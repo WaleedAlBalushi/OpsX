@@ -86,16 +86,20 @@ Retrieve the smallest relevant set of docs for the task.
 |docs/project/OPEN_QUESTIONS.md: Beyon/SOC Engineering facts that must not be guessed
 |docs/project/ROADMAP.md: phases, milestones, sequencing
 |docs/architecture/ARCHITECTURE.md: detailed system/application architecture and module boundaries
+|docs/architecture/ASSURANCE_MODEL.md: assurance statuses, confidence, deterministic aggregation, rule principles
 |docs/architecture/DATA_MODEL.md: domain entities, relationships, PostgreSQL design, history/current-state strategy
 |docs/architecture/DATA_FLOW.md: collection -> normalization -> persistence -> assurance -> API/UI
 |docs/architecture/diagrams/: architecture/data-flow diagrams
-|docs/integrations/: per-integration auth, permissions, fields, mapping, failures, tests
-|docs/security/: auth, authorization, secrets, data handling, customer separation, security requirements
-|docs/api/: API contracts, conventions, error model, versioning
-|docs/ui/: frontend information architecture, UX rules, component conventions
+|docs/integrations/: adapter contract, per-integration auth, permissions, fields, mapping, failures, tests
+|docs/security/SECURITY.md: auth, authorization, secrets, data handling, customer separation, security requirements
+|docs/api/API.md: API boundaries, draft resources, conventions, error model
+|docs/ui/UI.md: frontend information architecture, UX rules, status/freshness presentation
+|docs/deployment/DEPLOYMENT.md: runtime units, environments, configuration and deployment TBDs
+|docs/testing/TESTING.md: test strategy and required assurance/integration failure scenarios
+|docs/observability/OBSERVABILITY.md: OpsX platform, worker and integration-health observability
 |docs/decisions/: ADRs for important technical decisions and rationale
 |docs/progress/: dated milestone/session history; historical context, not current truth
-|docs/pdr/PDR.md: formal PDR once sufficiently mature
+|docs/pdr/PDR.md: formal PDR working shell until the design is mature
 ```
 
 If a referenced document does not exist yet, do not invent its contents.
@@ -103,14 +107,16 @@ If a referenced document does not exist yet, do not invent its contents.
 ## Task-Specific Retrieval
 
 - Architecture -> `ARCHITECTURE.md` + relevant ADRs.
+- Assurance rules -> `ASSURANCE_MODEL.md` + `MVP_SCOPE.md` + relevant data/integration docs.
 - Database/domain -> `DATA_MODEL.md` + relevant ADRs.
 - Collection/normalization -> `DATA_FLOW.md` + relevant integration docs.
-- Integration -> that integration doc + `DATA_FLOW.md` + security docs.
-- Assurance rules -> MVP scope + data model + relevant architecture/decision docs.
-- API -> `docs/api/` + relevant domain docs.
-- UI -> `docs/ui/` + API contract + MVP scope.
-- Authentication/security -> `docs/security/` + relevant ADRs.
-- Deployment/infrastructure -> architecture/security/deployment docs + ADRs.
+- Integration -> that integration doc + `DATA_FLOW.md` + `SECURITY.md`.
+- API -> `docs/api/API.md` + relevant domain docs.
+- UI -> `docs/ui/UI.md` + API contract + MVP scope.
+- Authentication/security -> `docs/security/SECURITY.md` + relevant ADRs.
+- Deployment/infrastructure -> `docs/deployment/DEPLOYMENT.md` + architecture/security docs + ADRs.
+- Testing -> `docs/testing/TESTING.md` + the contract being tested.
+- Observability -> `docs/observability/OBSERVABILITY.md` + integration/data-flow docs.
 
 Do not skip documentation that defines a contract you are changing.
 
@@ -180,12 +186,16 @@ Integration adapters must be testable without live production dependencies.
 Documentation is part of the implementation.
 
 - Architecture changed -> update architecture docs; ADR if significant.
+- Assurance behavior changed -> update `ASSURANCE_MODEL.md`.
 - Domain/schema changed -> update `DATA_MODEL.md`.
 - Data flow changed -> update `DATA_FLOW.md`.
 - Integration changed -> update its integration doc.
-- Security/auth changed -> update security docs.
-- API contract changed -> update API docs.
-- UI contract/pattern changed -> update UI docs.
+- Security/auth changed -> update `SECURITY.md`.
+- API contract changed -> update `API.md`.
+- UI contract/pattern changed -> update `UI.md`.
+- Deployment changed -> update `DEPLOYMENT.md`.
+- Test strategy changed -> update `TESTING.md`.
+- Observability changed -> update `OBSERVABILITY.md`.
 - MVP boundary changed -> update `MVP_SCOPE.md` and relevant decision record.
 
 Avoid duplicating detailed truth across many files. Keep one authoritative document per topic and index/link to it elsewhere.
@@ -207,7 +217,9 @@ Before ending:
 Good next task:
 
 ```text
-Implement the mock ingestion adapter using the integration adapter contract and return normalized daily-ingestion observations for the sample environments.
+Design the detailed domain/PostgreSQL model for Customer, Environment, ServiceBaseline,
+BaselineItem, ManagedComponent, ExternalResourceMapping, Integration, Observation,
+AssuranceRule, AssuranceResult and IntegrationHealth.
 ```
 
 Bad next task:
