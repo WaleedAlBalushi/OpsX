@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpsX | Integration Health</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body class="dashboard-body">
+
+<div class="app-shell">
+
+  <aside class="sidebar">
+
+    <div class="brand">
+      <div class="brand-mark">OX</div>
+
+      <div>
+        <h1>OpsX</h1>
+        <span>Operational Assurance</span>
+      </div>
+    </div>
+
+    <nav class="nav">
+
+      <a href="index.html" class="nav-item">
+        <span>◫</span>
+        Overview
+      </a>
+
+      <a href="index.html#customers" class="nav-item">
+        <span>◎</span>
+        Customers
+      </a>
+
+      <a href="tickets.html" class="nav-item">
+        <span>▣</span>
+        Linked Tickets
+      </a>
+
+      <a href="integrations.html" class="nav-item active">
+        <span>⛓</span>
+        Integrations
+      </a>
+
+    </nav>
+
+    <div class="sidebar-footer">
+
+      <div class="environment-indicator">
+        <span class="live-dot"></span>
+        Demo Environment
+      </div>
+
+      <small>Mock operational data</small>
+
+    </div>
+
+  </aside>
+
+
+  <main class="dashboard-main">
+
+    <header class="dashboard-topbar">
+
+      <div>
+        <p class="eyebrow">Platform Reliability</p>
+        <h2>Integration Health</h2>
+      </div>
+
+      <div class="topbar-actions">
+
+        <div class="last-update">
+          Last platform check
+          <strong>11:43 AM</strong>
+        </div>
+
+        <div class="demo-pill">
+          Read Only
+        </div>
+
+      </div>
+
+    </header>
+
+
+    <section class="hero-panel">
+
+      <div class="hero-content">
+
+        <p class="eyebrow">Trusted Data Matters</p>
+
+        <h1>
+          Know when the customer is unhealthy
+          <span>and when OpsX simply cannot see.</span>
+        </h1>
+
+        <p>
+          Integration health is evaluated separately from customer assurance.
+          Failed or stale data collection must never be interpreted as a
+          healthy customer environment.
+        </p>
+
+      </div>
+
+
+      <div class="hero-assurance">
+
+        <span>Collection Health</span>
+
+        <strong class="integration-summary-text">
+          3 / 4 Healthy
+        </strong>
+
+        <p>
+          1 degraded integration
+        </p>
+
+      </div>
+
+    </section>
+
+
+    <section class="kpi-grid integration-kpis">
+
+      <div class="kpi-card">
+        <span class="kpi-label">Configured Integrations</span>
+        <strong>4</strong>
+        <small>Operational data providers</small>
+      </div>
+
+      <div class="kpi-card healthy-accent">
+        <span class="kpi-label">Healthy</span>
+        <strong>3</strong>
+        <small>Collecting normally</small>
+      </div>
+
+      <div class="kpi-card warning-accent">
+        <span class="kpi-label">Degraded</span>
+        <strong>1</strong>
+        <small>Requires attention</small>
+      </div>
+
+      <div class="kpi-card unknown-accent">
+        <span class="kpi-label">Affected Environments</span>
+        <strong>1</strong>
+        <small>Data confidence reduced</small>
+      </div>
+
+    </section>
+
+
+    <section class="ops-statement">
+
+      <div class="statement-icon">i</div>
+
+      <div>
+
+        <span>Core Assurance Rule</span>
+
+        <strong>
+          Integration failure does not automatically mean customer failure.
+        </strong>
+
+        <p>
+          Infrastructure Monitoring has not produced fresh data for Customer
+          Delta. OpsX therefore reports the affected infrastructure assurance
+          as Unknown instead of falsely reporting the customer as Healthy or
+          Critical.
+        </p>
+
+      </div>
+
+    </section>
+
+
+    <section class="integration-health-grid">
+
+
+      <!-- TELEMETRY -->
+      <article class="integration-detail-card">
+
+        <div class="integration-detail-header">
+
+          <div class="integration-large-icon">
+            T
+          </div>
+
+          <div>
+
+            <span class="integration-type">
+              TELEMETRY
+            </span>
+
+            <h3>
+              Telemetry Platform
+            </h3>
+
+          </div>
+
+          <span class="status-badge healthy">
+            Healthy
+          </span>
+
+        </div>
+
+
+        <div class="integration-stats">
+
+          <div>
+            <span>Last Attempt</span>
+            <strong>11:42:18</strong>
+          </div>
+
+          <div>
+            <span>Last Success</span>
+            <strong>11:42:18</strong>
+          </div>
+
+          <div>
+            <span>Freshness</span>
+            <strong class="healthy-text">2 min</strong>
+          </div>
+
+        </div>
+
+
+        <div class="integration-domain">
+          <span>Provides</span>
+          <strong>Ingestion Assurance</strong>
+        </div>
+
+      </article>
+
+
+      <!-- SOURCE -->
+      <article class="integration-detail-card">
+
+        <div class="integration-detail-header">
+
+          <div class="integration-large-icon">
+            S
+          </div>
+
+          <div>
+
+            <span class="integration-type">
+              SOURCE HEALTH
+            </span>
+
+            <h3>
+              Source Monitoring
+            </h3>
+
+          </div>
+
+          <span class="status-badge healthy">
+            Healthy
+          </span>
+
+        </div>
+
+
+        <div class="integration-stats">
+
+          <div>
+            <span>Last Attempt</span>
+            <strong>11:43:04</strong>
+          </div>
+
+          <div>
+            <span>Last Success</span>
+            <strong>11:43:04</strong>
+          </div>
+
+          <div>
+            <span>Freshness</span>
+            <strong class="healthy-text">1 min</strong>
+          </div>
+
+        </div>
+
+
+        <div class="integration-domain">
+          <span>Provides</span>
+          <strong>Source Assurance</strong>
+        </div>
+
+      </article>
+
+
+      <!-- INFRA -->
+      <article class="integration-detail-card degraded-card">
+
+        <div class="integration-detail-header">
+
+          <div class="integration-large-icon warning-integration-icon">
+            I
+          </div>
+
+          <div>
+
+            <span class="integration-type">
+              INFRASTRUCTURE
+            </span>
+
+            <h3>
+              Infrastructure Monitoring
+            </h3>
+
+          </div>
+
+          <span class="status-badge warning">
+            Degraded
+          </span>
+
+        </div>
+
+
+        <div class="integration-stats">
+
+          <div>
+            <span>Last Attempt</span>
+            <strong>11:42:51</strong>
+          </div>
+
+          <div>
+            <span>Last Success</span>
+            <strong>11:16:03</strong>
+          </div>
+
+          <div>
+            <span>Freshness</span>
+            <strong class="warning-text">27 min</strong>
+          </div>
+
+        </div>
+
+
+        <div class="integration-error">
+
+          <strong>Collection warning</strong>
+
+          <p>
+            Provider request timed out during the latest collection attempt.
+          </p>
+
+        </div>
+
+
+        <div class="integration-domain">
+          <span>Affected</span>
+          <strong>Customer Delta · Infrastructure Assurance</strong>
+        </div>
+
+      </article>
+
+
+      <!-- TICKETING -->
+      <article class="integration-detail-card">
+
+        <div class="integration-detail-header">
+
+          <div class="integration-large-icon">
+            W
+          </div>
+
+          <div>
+
+            <span class="integration-type">
+              WORKFLOW
+            </span>
+
+            <h3>
+              Ticketing Platform
+            </h3>
+
+          </div>
+
+          <span class="status-badge healthy">
+            Healthy
+          </span>
+
+        </div>
+
+
+        <div class="integration-stats">
+
+          <div>
+            <span>Last Attempt</span>
+            <strong>11:40:00</strong>
+          </div>
+
+          <div>
+            <span>Last Success</span>
+            <strong>11:40:00</strong>
+          </div>
+
+          <div>
+            <span>Mode</span>
+            <strong>Read Only</strong>
+          </div>
+
+        </div>
+
+
+        <div class="integration-domain">
+          <span>Provides</span>
+          <strong>Linked Ticket Context</strong>
+        </div>
+
+      </article>
+
+    </section>
+
+
+    <section class="two-column-grid">
+
+
+      <article class="panel">
+
+        <div class="panel-heading">
+
+          <div>
+            <span>Collection Activity</span>
+            <h3>Latest Collection Runs</h3>
+          </div>
+
+        </div>
+
+
+        <div class="collection-list">
+
+          <div class="collection-row">
+
+            <div class="collection-indicator success-indicator"></div>
+
+            <div>
+              <strong>Source Monitoring</strong>
+              <span>Collection completed successfully</span>
+            </div>
+
+            <span>11:43</span>
+
+          </div>
+
+
+          <div class="collection-row">
+
+            <div class="collection-indicator failed-indicator"></div>
+
+            <div>
+              <strong>Infrastructure Monitoring</strong>
+              <span>Provider request timed out</span>
+            </div>
+
+            <span>11:42</span>
+
+          </div>
+
+
+          <div class="collection-row">
+
+            <div class="collection-indicator success-indicator"></div>
+
+            <div>
+              <strong>Telemetry Platform</strong>
+              <span>Collection completed successfully</span>
+            </div>
+
+            <span>11:42</span>
+
+          </div>
+
+
+          <div class="collection-row">
+
+            <div class="collection-indicator success-indicator"></div>
+
+            <div>
+              <strong>Ticketing Platform</strong>
+              <span>Linked ticket synchronization complete</span>
+            </div>
+
+            <span>11:40</span>
+
+          </div>
+
+        </div>
+
+      </article>
+
+
+      <article class="panel">
+
+        <div class="panel-heading">
+
+          <div>
+            <span>Impact Analysis</span>
+            <h3>Reduced Data Confidence</h3>
+          </div>
+
+        </div>
+
+
+        <div class="confidence-impact">
+
+          <div class="confidence-number">
+            <strong>1</strong>
+            <span>Affected Environment</span>
+          </div>
+
+          <div class="confidence-item">
+
+            <div>
+              <strong>Customer Delta</strong>
+              <span>Infrastructure Assurance</span>
+            </div>
+
+            <span class="status-badge unknown">
+              Unknown
+            </span>
+
+          </div>
+
+
+          <div class="confidence-explanation">
+
+            <strong>
+              Why Unknown?
+            </strong>
+
+            <p>
+              Required infrastructure data is not sufficiently fresh to make a
+              trusted assurance decision.
+            </p>
+
+          </div>
+
+        </div>
+
+      </article>
+
+    </section>
+
+
+    <section class="panel">
+
+      <div class="panel-heading">
+
+        <div>
+          <span>Adapter Inventory</span>
+          <h3>Integration Register</h3>
+        </div>
+
+        <div class="table-controls">
+          <input
+            type="text"
+            class="search-input"
+            data-search-target=".integration-register-row"
+            placeholder="Search integration..."
+          />
+        </div>
+
+      </div>
+
+
+      <div class="integration-register">
+
+        <div class="integration-register-row register-head">
+          <span>Integration</span>
+          <span>Domain</span>
+          <span>Status</span>
+          <span>Last Success</span>
+          <span>Freshness</span>
+          <span>Mode</span>
+        </div>
+
+
+        <div class="integration-register-row searchable-row">
+
+          <strong>Telemetry Platform</strong>
+
+          <span>Ingestion</span>
+
+          <span class="status-badge healthy">
+            Healthy
+          </span>
+
+          <span>11:42</span>
+
+          <span>2 min</span>
+
+          <span>Read Only</span>
+
+        </div>
+
+
+        <div class="integration-register-row searchable-row">
+
+          <strong>Source Monitoring</strong>
+
+          <span>Sources</span>
+
+          <span class="status-badge healthy">
+            Healthy
+          </span>
+
+          <span>11:43</span>
+
+          <span>1 min</span>
+
+          <span>Read Only</span>
+
+        </div>
+
+
+        <div class="integration-register-row searchable-row">
+
+          <strong>Infrastructure Monitoring</strong>
+
+          <span>Infrastructure</span>
+
+          <span class="status-badge warning">
+            Degraded
+          </span>
+
+          <span>11:16</span>
+
+          <span>27 min</span>
+
+          <span>Read Only</span>
+
+        </div>
+
+
+        <div class="integration-register-row searchable-row">
+
+          <strong>Ticketing Platform</strong>
+
+          <span>Workflow</span>
+
+          <span class="status-badge healthy">
+            Healthy
+          </span>
+
+          <span>11:40</span>
+
+          <span>4 min</span>
+
+          <span>Read Only</span>
+
+        </div>
+
+      </div>
+
+    </section>
+
+
+    <footer class="dashboard-footer">
+      OpsX Prototype · Integration information is synthetic demonstration data
+    </footer>
+
+  </main>
+
+</div>
+
+<script src="app.js"></script>
+
+</body>
+</html>

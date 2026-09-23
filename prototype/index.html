@@ -1,0 +1,1665 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <meta
+    name="description"
+    content="OpsX SOC Engineering Operations & Assurance Platform prototype"
+  />
+
+  <title>OpsX | Operations Overview</title>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body class="dashboard-body">
+
+  <div class="app-shell">
+
+    <!-- =====================================================
+         SIDEBAR
+    ====================================================== -->
+
+    <aside class="sidebar">
+
+      <div class="brand">
+
+        <div class="brand-mark">
+          OX
+        </div>
+
+        <div>
+          <h1>OpsX</h1>
+          <span>Operational Assurance</span>
+        </div>
+
+      </div>
+
+
+      <nav class="nav">
+
+        <a
+          href="index.html"
+          class="nav-item active"
+        >
+          <span>◫</span>
+          Overview
+        </a>
+
+
+        <a
+          href="#customers"
+          class="nav-item"
+        >
+          <span>◎</span>
+          Customers
+        </a>
+
+
+        <a
+          href="tickets.html"
+          class="nav-item"
+        >
+          <span>▣</span>
+          Linked Tickets
+        </a>
+
+
+        <a
+          href="integrations.html"
+          class="nav-item"
+        >
+          <span>⛓</span>
+          Integrations
+        </a>
+
+      </nav>
+
+
+      <div class="sidebar-footer">
+
+        <div class="environment-indicator">
+          <span class="live-dot"></span>
+          Demo Environment
+        </div>
+
+        <small>
+          Synthetic operational data
+        </small>
+
+      </div>
+
+    </aside>
+
+
+    <!-- =====================================================
+         MAIN
+    ====================================================== -->
+
+    <main class="dashboard-main">
+
+
+      <!-- TOP BAR -->
+
+      <header class="dashboard-topbar">
+
+        <div>
+
+          <p class="eyebrow">
+            SOC Engineering
+          </p>
+
+          <h2>
+            Operations Overview
+          </h2>
+
+        </div>
+
+
+        <div class="topbar-actions">
+
+          <div class="last-update">
+
+            Last evaluation
+
+            <strong>
+              11:42 AM
+            </strong>
+
+          </div>
+
+
+          <div class="demo-pill">
+            Prototype
+          </div>
+
+        </div>
+
+      </header>
+
+
+      <!-- =====================================================
+           HERO
+      ====================================================== -->
+
+      <section class="hero-panel">
+
+        <div class="hero-content">
+
+          <p class="eyebrow">
+            Operational Assurance
+          </p>
+
+          <h1>
+            Know what requires attention
+            <span>
+              before checking five different tools.
+            </span>
+          </h1>
+
+
+          <p>
+            OpsX compares expected customer service state against current
+            telemetry, source reporting, infrastructure health and data
+            confidence to provide SOC Engineering with one explainable
+            operational view.
+          </p>
+
+        </div>
+
+
+        <div class="hero-assurance">
+
+          <span>
+            Current Fleet State
+          </span>
+
+          <strong>
+            2 Critical
+          </strong>
+
+          <p>
+            3 Warning · 1 Unknown · 6 Healthy
+          </p>
+
+        </div>
+
+      </section>
+
+
+      <!-- =====================================================
+           KPI SUMMARY
+      ====================================================== -->
+
+      <section class="kpi-grid">
+
+        <div class="kpi-card">
+
+          <span class="kpi-label">
+            Managed Environments
+          </span>
+
+          <strong>
+            12
+          </strong>
+
+          <small>
+            Across active services
+          </small>
+
+        </div>
+
+
+        <div class="kpi-card critical-accent">
+
+          <span class="kpi-label">
+            Critical
+          </span>
+
+          <strong>
+            2
+          </strong>
+
+          <small>
+            Immediate attention
+          </small>
+
+        </div>
+
+
+        <div class="kpi-card warning-accent">
+
+          <span class="kpi-label">
+            Warning
+          </span>
+
+          <strong>
+            3
+          </strong>
+
+          <small>
+            Degraded conditions
+          </small>
+
+        </div>
+
+
+        <div class="kpi-card unknown-accent">
+
+          <span class="kpi-label">
+            Unknown
+          </span>
+
+          <strong>
+            1
+          </strong>
+
+          <small>
+            Insufficient trusted data
+          </small>
+
+        </div>
+
+
+        <div class="kpi-card healthy-accent">
+
+          <span class="kpi-label">
+            Complete Data
+          </span>
+
+          <strong>
+            10 / 12
+          </strong>
+
+          <small>
+            Environment confidence
+          </small>
+
+        </div>
+
+      </section>
+
+
+      <!-- =====================================================
+           OPSX EXPLANATION
+      ====================================================== -->
+
+      <section class="ops-statement">
+
+        <div class="statement-icon">
+          !
+        </div>
+
+
+        <div>
+
+          <span>
+            OpsX Operational Summary
+          </span>
+
+          <strong>
+            Two managed environments currently require immediate attention.
+          </strong>
+
+          <p>
+            Customer Gamma has exceeded its configured ingestion allowance.
+            Customer Orion has a required infrastructure component unavailable.
+            Customer Delta remains Unknown because infrastructure monitoring
+            data cannot currently be trusted.
+          </p>
+
+        </div>
+
+      </section>
+
+
+      <!-- =====================================================
+           ANALYTICS
+      ====================================================== -->
+
+      <section class="analytics-grid">
+
+
+        <!-- FLEET STATUS -->
+
+        <article class="panel">
+
+          <div class="panel-heading">
+
+            <div>
+
+              <span>
+                Fleet Assurance
+              </span>
+
+              <h3>
+                Current Distribution
+              </h3>
+
+            </div>
+
+          </div>
+
+
+          <div class="donut-section">
+
+            <div class="donut-chart">
+
+              <div class="donut-center">
+
+                <strong>
+                  12
+                </strong>
+
+                <span>
+                  Environments
+                </span>
+
+              </div>
+
+            </div>
+
+
+            <div class="chart-legend">
+
+              <div>
+
+                <span class="legend-dot healthy-dot"></span>
+
+                Healthy
+
+                <strong>
+                  6
+                </strong>
+
+              </div>
+
+
+              <div>
+
+                <span class="legend-dot warning-dot"></span>
+
+                Warning
+
+                <strong>
+                  3
+                </strong>
+
+              </div>
+
+
+              <div>
+
+                <span class="legend-dot critical-dot"></span>
+
+                Critical
+
+                <strong>
+                  2
+                </strong>
+
+              </div>
+
+
+              <div>
+
+                <span class="legend-dot unknown-dot"></span>
+
+                Unknown
+
+                <strong>
+                  1
+                </strong>
+
+              </div>
+
+            </div>
+
+          </div>
+
+        </article>
+
+
+        <!-- EVENT TREND -->
+
+        <article class="panel">
+
+          <div class="panel-heading">
+
+            <div>
+
+              <span>
+                24 Hour Activity
+              </span>
+
+              <h3>
+                Operational Events
+              </h3>
+
+            </div>
+
+
+            <span class="trend-label">
+              Today
+            </span>
+
+          </div>
+
+
+          <div class="trend-chart">
+
+            <div class="chart-bars">
+
+              <div style="height: 28%"></div>
+              <div style="height: 38%"></div>
+              <div style="height: 32%"></div>
+              <div style="height: 44%"></div>
+              <div style="height: 68%"></div>
+              <div style="height: 52%"></div>
+              <div style="height: 80%"></div>
+              <div style="height: 55%"></div>
+              <div style="height: 92%"></div>
+              <div style="height: 62%"></div>
+              <div style="height: 48%"></div>
+              <div style="height: 70%"></div>
+
+            </div>
+
+
+            <div class="chart-axis">
+
+              <span>00:00</span>
+              <span>06:00</span>
+              <span>12:00</span>
+              <span>18:00</span>
+              <span>Now</span>
+
+            </div>
+
+          </div>
+
+        </article>
+
+      </section>
+
+
+      <!-- =====================================================
+           PRIORITY ISSUES + TICKETS
+      ====================================================== -->
+
+      <section class="two-column-grid">
+
+
+        <!-- PRIORITY ISSUES -->
+
+        <article class="panel">
+
+          <div class="panel-heading">
+
+            <div>
+
+              <span>
+                Operational Attention
+              </span>
+
+              <h3>
+                Priority Issues
+              </h3>
+
+            </div>
+
+
+            <a
+              href="customer.html"
+              class="panel-link"
+            >
+              View assurance →
+            </a>
+
+          </div>
+
+
+          <div class="priority-list">
+
+
+            <!-- ISSUE 1 -->
+
+            <div class="priority-item">
+
+              <div class="priority-status critical-icon">
+                !
+              </div>
+
+
+              <div class="priority-content">
+
+                <div>
+
+                  <strong>
+                    Customer Gamma
+                  </strong>
+
+                  <span class="status-badge critical">
+                    Critical
+                  </span>
+
+                </div>
+
+
+                <p>
+                  Daily ingestion reached 31.8 GB against a configured
+                  20 GB/day service allowance.
+                </p>
+
+
+                <small>
+                  Ingestion Assurance · Observed 8 minutes ago
+                </small>
+
+              </div>
+
+            </div>
+
+
+            <!-- ISSUE 2 -->
+
+            <div class="priority-item">
+
+              <div class="priority-status critical-icon">
+                !
+              </div>
+
+
+              <div class="priority-content">
+
+                <div>
+
+                  <strong>
+                    Customer Orion
+                  </strong>
+
+                  <span class="status-badge critical">
+                    Critical
+                  </span>
+
+                </div>
+
+
+                <p>
+                  Required managed component SERVER-02 is unavailable
+                  according to infrastructure monitoring.
+                </p>
+
+
+                <small>
+                  Infrastructure Assurance · Observed 14 minutes ago
+                </small>
+
+              </div>
+
+            </div>
+
+
+            <!-- ISSUE 3 -->
+
+            <div class="priority-item">
+
+              <div class="priority-status unknown-icon">
+                ?
+              </div>
+
+
+              <div class="priority-content">
+
+                <div>
+
+                  <strong>
+                    Customer Delta
+                  </strong>
+
+                  <span class="status-badge unknown">
+                    Unknown
+                  </span>
+
+                </div>
+
+
+                <p>
+                  Infrastructure assurance cannot currently be evaluated
+                  because required monitoring data is unavailable.
+                </p>
+
+
+                <small>
+                  Last trusted observation 27 minutes ago
+                </small>
+
+              </div>
+
+            </div>
+
+          </div>
+
+        </article>
+
+
+        <!-- LINKED TICKETS -->
+
+        <article class="panel">
+
+          <div class="panel-heading">
+
+            <div>
+
+              <span>
+                External Workflow
+              </span>
+
+              <h3>
+                Latest Linked Tickets
+              </h3>
+
+            </div>
+
+
+            <a
+              href="tickets.html"
+              class="panel-link"
+            >
+              View all →
+            </a>
+
+          </div>
+
+
+          <div class="ticket-preview-list">
+
+
+            <div class="ticket-preview">
+
+              <div>
+
+                <span class="ticket-id">
+                  INC-2481
+                </span>
+
+                <strong>
+                  High ingestion – Customer Gamma
+                </strong>
+
+              </div>
+
+
+              <span class="ticket-state progress">
+                In Progress
+              </span>
+
+            </div>
+
+
+            <div class="ticket-preview">
+
+              <div>
+
+                <span class="ticket-id">
+                  INC-2478
+                </span>
+
+                <strong>
+                  SERVER-02 unavailable
+                </strong>
+
+              </div>
+
+
+              <span class="ticket-state open">
+                Open
+              </span>
+
+            </div>
+
+
+            <div class="ticket-preview">
+
+              <div>
+
+                <span class="ticket-id">
+                  INC-2475
+                </span>
+
+                <strong>
+                  Infrastructure data unavailable
+                </strong>
+
+              </div>
+
+
+              <span class="ticket-state progress">
+                In Progress
+              </span>
+
+            </div>
+
+
+            <div class="ticket-preview">
+
+              <div>
+
+                <span class="ticket-id">
+                  REQ-1042
+                </span>
+
+                <strong>
+                  Validate source mapping
+                </strong>
+
+              </div>
+
+
+              <span class="ticket-state pending">
+                Pending
+              </span>
+
+            </div>
+
+          </div>
+
+
+          <div class="ticket-note">
+
+            OpsX displays linked external workflow information only.
+            Ticket assignment, comments and closure remain in the existing
+            operational system.
+
+          </div>
+
+        </article>
+
+      </section>
+
+
+      <!-- =====================================================
+           CUSTOMER ENVIRONMENTS
+      ====================================================== -->
+
+      <section
+        class="panel customers-panel"
+        id="customers"
+      >
+
+        <div class="panel-heading">
+
+          <div>
+
+            <span>
+              Managed Services
+            </span>
+
+            <h3>
+              Customer Environments
+            </h3>
+
+          </div>
+
+
+          <div class="table-controls">
+
+            <input
+              type="text"
+              placeholder="Search customer..."
+              aria-label="Search customer environments"
+            />
+
+          </div>
+
+        </div>
+
+
+        <div class="customer-table">
+
+
+          <!-- HEADER -->
+
+          <div class="table-row table-head">
+
+            <span>
+              Customer
+            </span>
+
+            <span>
+              Environment
+            </span>
+
+            <span>
+              Assurance
+            </span>
+
+            <span>
+              Data Confidence
+            </span>
+
+            <span>
+              Issues
+            </span>
+
+            <span>
+              Last Evaluation
+            </span>
+
+          </div>
+
+
+          <!-- GAMMA -->
+
+          <a
+            href="customer.html"
+            class="table-row"
+          >
+
+            <div>
+
+              <strong>
+                Customer Gamma
+              </strong>
+
+              <small>
+                Managed Security Premium
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge critical">
+              Critical
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              2
+            </strong>
+
+
+            <span>
+              11:42
+            </span>
+
+          </a>
+
+
+          <!-- ORION -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Orion
+              </strong>
+
+              <small>
+                Managed Infrastructure
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge critical">
+              Critical
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              1
+            </strong>
+
+
+            <span>
+              11:40
+            </span>
+
+          </div>
+
+
+          <!-- BETA -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Beta
+              </strong>
+
+              <small>
+                Managed Security Standard
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge warning">
+              Warning
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              1
+            </strong>
+
+
+            <span>
+              11:41
+            </span>
+
+          </div>
+
+
+          <!-- NOVA -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Nova
+              </strong>
+
+              <small>
+                Managed Infrastructure
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge warning">
+              Warning
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              1
+            </strong>
+
+
+            <span>
+              11:38
+            </span>
+
+          </div>
+
+
+          <!-- ATLAS -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Atlas
+              </strong>
+
+              <small>
+                Managed Security Premium
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge warning">
+              Warning
+            </span>
+
+
+            <span>
+              Partial
+            </span>
+
+
+            <strong>
+              1
+            </strong>
+
+
+            <span>
+              11:37
+            </span>
+
+          </div>
+
+
+          <!-- DELTA -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Delta
+              </strong>
+
+              <small>
+                Managed Infrastructure
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge unknown">
+              Unknown
+            </span>
+
+
+            <span>
+              Unavailable
+            </span>
+
+
+            <strong>
+              1
+            </strong>
+
+
+            <span>
+              11:39
+            </span>
+
+          </div>
+
+
+          <!-- ALPHA -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Alpha
+              </strong>
+
+              <small>
+                Managed Security Premium
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge healthy">
+              Healthy
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              0
+            </strong>
+
+
+            <span>
+              11:42
+            </span>
+
+          </div>
+
+
+          <!-- SIGMA -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Sigma
+              </strong>
+
+              <small>
+                Managed Security Standard
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge healthy">
+              Healthy
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              0
+            </strong>
+
+
+            <span>
+              11:41
+            </span>
+
+          </div>
+
+
+          <!-- PHOENIX -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Phoenix
+              </strong>
+
+              <small>
+                Managed Infrastructure
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge healthy">
+              Healthy
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              0
+            </strong>
+
+
+            <span>
+              11:40
+            </span>
+
+          </div>
+
+
+          <!-- VECTOR -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Vector
+              </strong>
+
+              <small>
+                Managed Security Premium
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge healthy">
+              Healthy
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              0
+            </strong>
+
+
+            <span>
+              11:39
+            </span>
+
+          </div>
+
+
+          <!-- HORIZON -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Horizon
+              </strong>
+
+              <small>
+                Managed Security Standard
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge healthy">
+              Healthy
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              0
+            </strong>
+
+
+            <span>
+              11:38
+            </span>
+
+          </div>
+
+
+          <!-- APEX -->
+
+          <div class="table-row">
+
+            <div>
+
+              <strong>
+                Customer Apex
+              </strong>
+
+              <small>
+                Managed Infrastructure
+              </small>
+
+            </div>
+
+
+            <span>
+              Production
+            </span>
+
+
+            <span class="status-badge healthy">
+              Healthy
+            </span>
+
+
+            <span>
+              Complete
+            </span>
+
+
+            <strong>
+              0
+            </strong>
+
+
+            <span>
+              11:37
+            </span>
+
+          </div>
+
+        </div>
+
+      </section>
+
+
+      <!-- =====================================================
+           INTEGRATION HEALTH
+      ====================================================== -->
+
+      <section class="panel integration-overview">
+
+        <div class="panel-heading">
+
+          <div>
+
+            <span>
+              Data Collection
+            </span>
+
+            <h3>
+              Integration Health
+            </h3>
+
+          </div>
+
+
+          <a
+            href="integrations.html"
+            class="panel-link"
+          >
+            View integrations →
+          </a>
+
+        </div>
+
+
+        <div class="integration-grid">
+
+
+          <!-- TELEMETRY -->
+
+          <div class="integration-box">
+
+            <div class="integration-icon">
+              T
+            </div>
+
+
+            <div>
+
+              <strong>
+                Telemetry Platform
+              </strong>
+
+              <span>
+                Last collection 2 min ago
+              </span>
+
+            </div>
+
+
+            <span class="status-badge healthy">
+              Healthy
+            </span>
+
+          </div>
+
+
+          <!-- SOURCE -->
+
+          <div class="integration-box">
+
+            <div class="integration-icon">
+              S
+            </div>
+
+
+            <div>
+
+              <strong>
+                Source Monitoring
+              </strong>
+
+              <span>
+                Last collection 1 min ago
+              </span>
+
+            </div>
+
+
+            <span class="status-badge healthy">
+              Healthy
+            </span>
+
+          </div>
+
+
+          <!-- INFRASTRUCTURE -->
+
+          <div class="integration-box">
+
+            <div class="integration-icon">
+              I
+            </div>
+
+
+            <div>
+
+              <strong>
+                Infrastructure Monitoring
+              </strong>
+
+              <span>
+                Last successful collection 27 min ago
+              </span>
+
+            </div>
+
+
+            <span class="status-badge warning">
+              Degraded
+            </span>
+
+          </div>
+
+        </div>
+
+      </section>
+
+
+      <!-- =====================================================
+           RECENT ASSURANCE ACTIVITY
+      ====================================================== -->
+
+      <section class="panel assurance-history-panel">
+
+        <div class="panel-heading">
+
+          <div>
+
+            <span>
+              Latest Platform Activity
+            </span>
+
+            <h3>
+              Recent Assurance Events
+            </h3>
+
+          </div>
+
+
+          <span class="trend-label">
+            Live View
+          </span>
+
+        </div>
+
+
+        <div class="timeline">
+
+
+          <div class="timeline-item">
+
+            <div class="timeline-marker critical-marker"></div>
+
+            <div class="timeline-time">
+              11:42
+            </div>
+
+            <div class="timeline-content">
+
+              <strong class="critical-text">
+                Customer Gamma · Critical
+              </strong>
+
+              <p>
+                Ingestion reached 31.8 GB/day and exceeded the configured
+                service allowance.
+              </p>
+
+            </div>
+
+          </div>
+
+
+          <div class="timeline-item">
+
+            <div class="timeline-marker unknown-marker"></div>
+
+            <div class="timeline-time">
+              11:39
+            </div>
+
+            <div class="timeline-content">
+
+              <strong>
+                Customer Delta · Unknown
+              </strong>
+
+              <p>
+                Infrastructure data exceeded the accepted freshness window.
+              </p>
+
+            </div>
+
+          </div>
+
+
+          <div class="timeline-item">
+
+            <div class="timeline-marker warning-marker"></div>
+
+            <div class="timeline-time">
+              11:30
+            </div>
+
+            <div class="timeline-content">
+
+              <strong class="warning-text">
+                Customer Beta · Warning
+              </strong>
+
+              <p>
+                DB-01 source reporting exceeded its expected freshness
+                threshold.
+              </p>
+
+            </div>
+
+          </div>
+
+
+          <div class="timeline-item">
+
+            <div class="timeline-marker healthy-marker"></div>
+
+            <div class="timeline-time">
+              11:15
+            </div>
+
+            <div class="timeline-content">
+
+              <strong class="healthy-text">
+                Customer Alpha · Healthy
+              </strong>
+
+              <p>
+                Scheduled assurance evaluation completed with all required
+                checks within expected state.
+              </p>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      </section>
+
+
+      <!-- =====================================================
+           FOOTER
+      ====================================================== -->
+
+      <footer class="dashboard-footer">
+
+        OpsX Prototype · Synthetic demonstration data ·
+        No production systems connected
+
+      </footer>
+
+    </main>
+
+  </div>
+
+
+  <script src="app.js"></script>
+
+</body>
+
+</html>
