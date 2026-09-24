@@ -62,3 +62,4 @@ What future condition would justify reviewing the decision?
 - `ADR-0002-postgresql-primary-datastore.md`
 - `ADR-0003-deterministic-assurance.md`
 - `ADR-0004-mock-first-read-only-integrations.md`
+- `ADR-0005-universal-integration-layer.md`
