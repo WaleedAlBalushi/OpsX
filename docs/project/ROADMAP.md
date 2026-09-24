@@ -51,7 +51,9 @@ This prototype is intentionally outside the production implementation sequence a
 - Finalize the domain model.
 - Design PostgreSQL schema.
 - Define assurance-rule representation.
-- Define integration adapter contract.
+- Define a provider-neutral connector contract and capability model.
+- Define canonical normalized observations/domain structures.
+- Define external resource mapping and provenance requirements.
 - Define API and frontend information architecture.
 - Define how customer and Beyon service-delivery infrastructure are represented.
 - Define responsibility/ownership representation without inventing Beyon terminology.
@@ -59,6 +61,7 @@ This prototype is intentionally outside the production implementation sequence a
 - Preserve a path for baseline-drift findings.
 - Keep future workflow/notification capability extensible without adding remediation to the MVP.
 - Confirm security/testing/observability/deployment approach.
+- Plan Docker Compose as the local/demo/handover delivery target while leaving production hosting TBD.
 - Prepare specific SOC Engineering access/integration questions.
 
 ### Exit Criteria
@@ -67,6 +70,7 @@ This prototype is intentionally outside the production implementation sequence a
 - No important architecture decision depends on an unstated assumption.
 - Beyon-specific unknowns are isolated in `OPEN_QUESTIONS.md`.
 - The detailed model can represent customer assurance, Beyon service-delivery infrastructure, dependencies, responsibility and explainable impact.
+- A new provider can conceptually fit by implementing the connector contract and normalization mapping rather than redesigning the core platform.
 
 ---
 
@@ -77,16 +81,20 @@ This prototype is intentionally outside the production implementation sequence a
 - Initialize selected frontend/backend toolchains.
 - Create PostgreSQL development environment.
 - Create API and worker entry points from the same backend codebase.
-- Implement adapter and normalization contracts.
-- Implement synthetic/mock integration sources.
+- Implement the connector/core capability contracts.
+- Implement normalization contracts.
+- Implement synthetic/mock connectors through the same path intended for real integrations.
 - Seed realistic mock customer, service-delivery component and dependency data.
+- Introduce Dockerfiles/Docker Compose early enough that local development can use the final runtime shape.
 
 ### Exit Criteria
 
-- Worker can collect mock data.
+- Worker can collect mock data through the connector boundary.
 - Data is normalized and persisted.
 - API can read foundational domain data.
 - Mock shared infrastructure/dependency relationships can be queried.
+- Integration health is visible independently of customer health.
+- The core local stack can be started through documented Docker commands or is ready for that transition.
 - No production access is required.
 
 ---
@@ -112,6 +120,7 @@ Implement deterministic assurance for:
 - Known Critical + partial data behaves correctly.
 - Historical results remain explainable.
 - Shared-component impact can be derived without opaque AI scoring.
+- Assurance logic consumes canonical OpsX data rather than provider-specific schemas.
 
 ---
 
@@ -144,14 +153,15 @@ A SOC Engineer can use mock data to follow the full MVP workflow without inspect
 ### Goals
 
 - Confirm authoritative systems and access.
-- Implement approved read-only adapters.
-- Validate resource mapping and normalized data.
+- Implement approved read-only connectors using the common contract.
+- Use the transport appropriate to each approved system rather than assuming all providers are REST APIs.
+- Validate resource mapping, provenance and normalized data.
 - Validate customer-to-service/component dependency mapping where available.
-- Replace selected mock sources with real/test integrations.
+- Replace selected mock connectors with real/test connectors without changing core assurance logic.
 
 ### Exit Criteria
 
-At least the agreed pilot assurance signals are driven by approved real or controlled test data.
+At least the agreed pilot assurance signals are driven by approved real or controlled test data, and replacing a mock provider with the approved connector does not require redesigning the core platform.
 
 ---
 
@@ -161,10 +171,12 @@ At least the agreed pilot assurance signals are driven by approved real or contr
 
 - Functional testing.
 - Integration failure testing.
+- Connector/normalization failure testing.
 - Dependency/impact validation.
 - Security review.
 - Data freshness/staleness testing.
 - Performance review for pilot scale.
+- Container build/runtime validation.
 - Documentation reconciliation.
 
 ### Exit Criteria
@@ -172,6 +184,7 @@ At least the agreed pilot assurance signals are driven by approved real or contr
 - Known MVP scenarios pass.
 - Failure modes are visible and do not produce false Healthy results.
 - Impact/dependency views do not overstate certainty.
+- Docker-based local/demo startup is repeatable and documented.
 - Operational run/deployment instructions are documented.
 
 ---
@@ -183,12 +196,15 @@ At least the agreed pilot assurance signals are driven by approved real or contr
 - final demo,
 - reviewed PDR,
 - architecture/data documentation,
-- integration documentation,
+- integration/connector documentation,
 - deployment/run documentation,
+- Dockerfiles and Docker Compose for the approved local/demo stack,
 - test evidence,
 - known limitations,
 - future roadmap,
 - clean repository handover.
+
+The handover target is that another engineer can start the local/demo stack using documented Docker commands without manually installing every service runtime.
 
 ---
 
@@ -196,7 +212,8 @@ At least the agreed pilot assurance signals are driven by approved real or contr
 
 Potential later areas include:
 
-- additional cloud/infrastructure adapters,
+- additional cloud/infrastructure connectors,
+- additional connector transports where justified,
 - richer Beyon shared-service dependency maps,
 - baseline/configuration drift assurance,
 - EDR coverage assurance,
@@ -206,6 +223,9 @@ Potential later areas include:
 - approved workflow/notification automation,
 - email/Teams/other notification channels,
 - external ticket creation where explicitly approved,
+- connector contract/schema versioning,
+- connector conformance/test tooling,
+- richer audit/change history,
 - advanced anomaly detection,
 - guided engineering workflows,
 - safe automation/remediation only after explicit approval and separate security/design review.
