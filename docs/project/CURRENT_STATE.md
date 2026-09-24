@@ -14,6 +14,8 @@ A separate mock-data-only clickable prototype now exists under `prototype/` for 
 
 Complete the detailed technical design and PDR foundation before real backend/database/integration implementation, while preserving the prototype as a visual demonstration and keeping the repository as the project source of truth.
 
+A major architecture goal is now explicit: OpsX must support many different external systems through a provider-neutral connector layer so new technologies can be added without redesigning the core platform.
+
 ## Completed / Working Decisions
 
 ### Product
@@ -23,7 +25,7 @@ Complete the detailed technical design and PDR foundation before real backend/da
 - OpsX is an internal operational assurance platform.
 - Core model remains expected state vs actual observed state.
 - OpsX does not replace SIEM/Orryx, threat investigation, EDR, cloud/infrastructure monitoring, or external ticketing platforms.
-- The product vision has expanded to include both customer assurance and Beyon service-delivery infrastructure assurance.
+- The product vision includes both customer assurance and Beyon service-delivery infrastructure assurance.
 - OpsX should understand dependencies, responsibility/ownership and potential service impact where these can be represented deterministically and explainably.
 
 See `PRODUCT_VISION.md` for the latest product picture.
@@ -57,7 +59,7 @@ The expanded product vision must not silently turn future ideas into mandatory M
 
 ### Service-Delivery Infrastructure
 
-Infrastructure assurance is now explicitly understood to include infrastructure Beyon is responsible for in delivering the managed service, not only customer-owned infrastructure.
+Infrastructure assurance includes infrastructure Beyon is responsible for in delivering the managed service, not only customer-owned infrastructure.
 
 Potential examples include approved AWS resources, collectors, pipelines, shared servers, gateways and other service-delivery components.
 
@@ -76,6 +78,32 @@ The detailed design should support:
 
 Working responsibility categories such as Beyon / Customer / Third Party / Shared must be validated before becoming fixed production enums.
 
+### Universal Integration Layer
+
+OpsX now has an explicit provider-neutral integration principle:
+
+> **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
+
+Each external system should sit behind a connector/adapter that maps provider-specific data into canonical OpsX domain structures and observations.
+
+The connector architecture should be capability-based so different systems can expose only what they support, such as:
+
+- connection testing,
+- resource discovery,
+- observation/metric collection,
+- health/alarm collection,
+- relationship/dependency discovery,
+- ticket/workflow-context collection,
+- integration-health reporting.
+
+The architecture must not assume that every provider uses REST. Approved connectors may use APIs, cloud SDKs, read-only database access, scheduled polling, webhooks, controlled import mechanisms, or future event/stream patterns where justified.
+
+External resource identities remain mapped to internal OpsX components through `ExternalResourceMapping`.
+
+Normalization must preserve provenance so OpsX can still explain which integration supplied an observation and when it was observed/received.
+
+This decision is recorded in `docs/decisions/ADR-0005-universal-integration-layer.md`.
+
 ### Workflow / Notifications
 
 A future OpsX capability may support approved workflows such as:
@@ -88,30 +116,45 @@ Examples include email/notification on Critical assurance, integration failure a
 
 This is **not** current MVP production scope. The MVP remains read-only with no autonomous remediation or external production configuration changes.
 
+Future outbound notification/action integrations should use their own connector boundary rather than being hard-coded to one provider.
+
 ### Architecture
 
 - separate web frontend;
 - modular-monolith backend;
 - API and worker/scheduler are separate runtime processes from the same backend codebase;
-- external systems are isolated behind adapters;
+- provider-specific systems are isolated behind a universal connector/adapter layer;
 - external resource IDs map to internal OpsX components;
-- provider data is normalized before assurance logic;
+- provider data is normalized into canonical OpsX structures before assurance logic;
 - normalized observations/results are persisted for history/explainability;
 - PostgreSQL is the working primary datastore;
 - no microservices;
 - no Redis/message broker until justified.
 
-### Technology Direction
+### Technology / Delivery Direction
 
 Provisional production direction:
 
 - Frontend: React + Vite + TypeScript.
 - Backend: NestJS + TypeScript.
 - Alternative backend: FastAPI + Python if Beyon requirements justify it.
+- PostgreSQL: working primary datastore.
+- Docker Compose: working local/demo/handover delivery target.
 - Authentication/SSO: TBD with Beyon.
-- Deployment: TBD with Beyon.
+- Production hosting/runtime: TBD with Beyon.
 
 The current `prototype/` is intentionally plain HTML/CSS/JavaScript and is not a production framework decision.
+
+Docker should be introduced during the technical foundation rather than left until the final handover. The intended eventual local/demo runtime is approximately:
+
+```text
+frontend
+api
+worker
+postgres
+```
+
+with API and worker using the same backend image but different runtime commands.
 
 ## Prototype Status
 
@@ -170,11 +213,12 @@ Important unresolved items include:
 - customer and Beyon service-delivery infrastructure monitoring platforms;
 - which AWS/shared internal components are relevant;
 - component/service ownership and dependency sources;
-- available read-only APIs;
+- which integration mechanisms are available per system (API, database, webhook, export, SDK, etc.);
+- available read-only credentials/access;
 - operational thresholds;
 - pilot/test environment;
 - corporate SSO/authorization;
-- hosting/deployment platform;
+- production hosting/deployment platform;
 - current daily manual engineering checks;
 - approved notification/workflow channels and boundaries for any future automation.
 
@@ -182,11 +226,13 @@ Important unresolved items include:
 
 The documentation foundation is established and the proposal/demo prototype is available.
 
+The platform architecture now includes a provider-neutral connector layer and Docker Compose is the working local/demo/handover target.
+
 The project should now return to the real plan: detailed technical design before production implementation.
 
 ## Next Exact Task
 
-Design the detailed PostgreSQL/domain model, extending the original model to cover the expanded product vision without overbuilding future features.
+Design the detailed domain/PostgreSQL model **together with the connector contract and canonical observation model**, so the persistence layer and universal integration layer agree before implementation begins.
 
 At minimum evaluate/model:
 
@@ -200,7 +246,9 @@ At minimum evaluate/model:
 - ComponentDependency / service dependency relationships,
 - ExternalResourceMapping,
 - Integration,
-- Observation,
+- connector capability representation,
+- normalized Observation,
+- observation provenance/source metadata,
 - AssuranceRule/configuration,
 - AssuranceResult,
 - IntegrationHealth,
@@ -212,17 +260,20 @@ The design must define:
 - keys and relationships,
 - baseline versioning/effective state,
 - typed observation representation,
+- canonical normalized fields vs provider-specific supplemental metadata,
 - customer/environment/service scoping,
 - responsibility/ownership representation without inventing Beyon terminology,
 - dependency direction and validity,
+- connector responsibilities and capability boundaries,
+- resource mapping and provenance,
 - rule/result provenance,
 - timestamps/freshness,
 - indexes for latest/current, history and dependency-impact queries,
 - retention/deletion assumptions without inventing Beyon policy.
 
-Future workflow/notification configuration should be considered for extensibility, but should not block the MVP data model or introduce remediation capability.
+Future workflow/notification configuration, connector versioning, richer audit functionality and connector conformance tooling should remain extensible but should not block the MVP model or first technical foundation.
 
-After the detailed model, update `DATA_MODEL.md`, relevant architecture docs/ADRs if needed, and this file.
+After the detailed model/contract, update `DATA_MODEL.md`, integration docs, relevant ADRs if needed, and this file.
 
 ## End-of-Session Rule
 
