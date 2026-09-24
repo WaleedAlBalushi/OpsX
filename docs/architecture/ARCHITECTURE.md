@@ -12,8 +12,8 @@ The architecture must support:
 - expected customer/service baseline,
 - live operational observations,
 - customer and Beyon service-delivery infrastructure assurance,
-- read-only external integrations,
-- vendor normalization,
+- provider-neutral external integrations,
+- vendor normalization into a canonical OpsX model,
 - deterministic assurance,
 - responsibility/ownership metadata,
 - service/component dependency relationships,
@@ -21,7 +21,12 @@ The architecture must support:
 - history and explainability,
 - integration/data health,
 - a SOC Engineering frontend,
-- mock-first development.
+- mock-first development,
+- containerized local/demo delivery through Docker Compose.
+
+Core integration principle:
+
+> **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
 
 ---
 
@@ -35,9 +40,9 @@ flowchart TB
         UI["Web Frontend"]
         API["Backend API"]
         WORKER["Worker / Scheduler"]
-        ADAPTERS["Integration Adapters"]
+        CONNECTORS["Universal Integration / Connector Layer"]
         MAP["External Resource Mapping"]
-        NORM["Normalization Layer"]
+        NORM["Canonical Normalization Layer"]
         DB[("PostgreSQL")]
         ENGINE["Deterministic Assurance Engine"]
         IMPACT["Dependency / Impact Evaluation"]
@@ -48,20 +53,22 @@ flowchart TB
         ING["Ingestion System - TBD"]
         SRC["Source Monitoring - TBD"]
         INFRA["Customer / Beyon Infrastructure Monitoring - TBD"]
+        CLOUD["Cloud / AWS / Other Providers - TBD"]
         TICKETS["External Ticketing / Workflow - Optional Read-Only"]
     end
 
     USER --> UI --> API
     API --> DB
 
-    WORKER --> ADAPTERS
-    ADAPTERS --> ING
-    ADAPTERS --> SRC
-    ADAPTERS --> INFRA
-    ADAPTERS --> TICKETS
-    ADAPTERS --> MAP --> NORM --> DB
+    WORKER --> CONNECTORS
+    CONNECTORS --> BASE
+    CONNECTORS --> ING
+    CONNECTORS --> SRC
+    CONNECTORS --> INFRA
+    CONNECTORS --> CLOUD
+    CONNECTORS --> TICKETS
 
-    BASE --> DB
+    CONNECTORS --> MAP --> NORM --> DB
 
     DB --> ENGINE
     ENGINE --> DB
@@ -85,6 +92,8 @@ API and worker are **separate runtime processes, not separate services/repositor
 
 Do not split OpsX into microservices without a demonstrated requirement and an ADR.
 
+For local development/demo and final handover, the working deployment target is Docker Compose running the frontend, API, worker and PostgreSQL containers. Production hosting remains subject to Beyon requirements.
+
 ---
 
 ## 4. Logical Backend Modules
@@ -102,6 +111,8 @@ backend/
 ├── components/
 ├── dependencies/
 ├── integrations/
+│   ├── core/
+│   └── connectors/
 ├── normalization/
 ├── observations/
 ├── assurance/
@@ -137,13 +148,15 @@ Final folders depend on the selected backend framework.
 - validity/provenance of relationships.
 
 **Integrations**
-- vendor-specific connection/collection behavior behind adapter contracts.
+- provider-specific connection/collection behavior behind a common connector contract,
+- capability declaration so a connector implements only the operations relevant to that provider,
+- mock and real connectors using the same boundary.
 
 **Normalization**
-- translate provider-specific values into OpsX observations.
+- translate provider-specific values into canonical OpsX observations/domain structures.
 
 **Observations**
-- persistent actual-state facts.
+- persistent actual-state facts with typed values and provenance.
 
 **Assurance**
 - deterministic rules and aggregation.
@@ -164,10 +177,10 @@ Collection must not depend on a user opening the frontend.
 The worker/scheduler should:
 
 1. determine due integrations/collections;
-2. call the appropriate adapter;
+2. call the appropriate connector;
 3. record collection/integration health;
 4. map external resources to internal components;
-5. normalize provider data;
+5. normalize provider data into canonical OpsX structures;
 6. persist observations;
 7. trigger or schedule assurance evaluation;
 8. update or derive dependency-based impact where relevant.
@@ -178,7 +191,41 @@ Redis/message queues are not required until a real need appears.
 
 ---
 
-## 6. Infrastructure Scope
+## 6. Universal Integration Boundary
+
+OpsX must not assume all external systems use the same transport or schema.
+
+Approved connectors may use, where appropriate:
+
+- REST/HTTP APIs,
+- cloud/provider SDKs,
+- approved read-only database access,
+- scheduled polling,
+- webhooks,
+- controlled file/import mechanisms for pilot/bootstrap use,
+- future event/stream integrations only if justified.
+
+The connector boundary is capability-based. Example conceptual capabilities include:
+
+```text
+CONNECTION_TEST
+RESOURCE_DISCOVERY
+OBSERVATION_COLLECTION
+HEALTH_AND_ALARMS
+RELATIONSHIP_DISCOVERY
+TICKET_CONTEXT
+INTEGRATION_HEALTH
+```
+
+Not every connector must support every capability.
+
+After normalization, the assurance engine, impact logic and frontend must not need provider-specific knowledge.
+
+See `../integrations/README.md` and `../decisions/ADR-0005-universal-integration-layer.md`.
+
+---
+
+## 7. Infrastructure Scope
 
 Infrastructure assurance includes infrastructure relevant to managed-service delivery, whether customer-owned or Beyon-owned, when Beyon is responsible for assuring it.
 
@@ -196,7 +243,7 @@ OpsX should consume trusted health/metrics/alarms from existing monitoring syste
 
 ---
 
-## 7. Frontend Boundary
+## 8. Frontend Boundary
 
 The frontend consumes OpsX domain/API responses.
 
@@ -207,34 +254,13 @@ It must not need to understand:
 - provider authentication,
 - provider-specific error formats.
 
-A provider change should primarily affect the adapter/normalization layer, not the UI.
+A provider change should primarily affect the connector/normalization layer, not the UI.
 
 Frontend framework is provisional pending SSO/authentication requirements.
 
 ---
 
-## 8. Integration Boundary
-
-Each external system is isolated behind an adapter.
-
-Conceptual responsibilities:
-
-```text
-test connection
-collect resource/component references
-collect observations
-report integration/collection health
-```
-
-The exact code interface is not locked yet.
-
-Real and mock adapters must use the same core contract.
-
-External ticket/workflow data, if used in the MVP, is read-only context. OpsX does not own the ticket lifecycle.
-
----
-
-## 9. External Resource Mapping
+## 9. External Resource Mapping and Provenance
 
 Provider resource identities must map to internal `ManagedComponent` records.
 
@@ -247,7 +273,11 @@ Monitoring host-00982
 OpsX ManagedComponent COLLECTOR-02
 ```
 
+A single OpsX component may therefore have several provider-specific identities.
+
 Do not add vendor-specific identity columns such as `aws_instance_id`, `vendor_x_id`, etc. directly to the core component model for every provider.
+
+Normalization must preserve enough provenance to explain which integration supplied an observation and when it was observed/received. Raw/provider metadata may be retained where justified, subject to data-governance and retention decisions.
 
 ---
 
@@ -288,7 +318,7 @@ evaluation time
 assurance result
 ```
 
-It should also preserve enough dependency/ownership metadata to explain impact statements.
+It should also preserve enough dependency/ownership/provenance metadata to explain impact and data-source statements.
 
 History is initially the source of truth. A separate latest/current-state representation can be added later only if performance requires it.
 
@@ -305,9 +335,9 @@ OpsX must not:
 - restart resources,
 - modify SIEM/EDR/cloud settings.
 
-Authentication/SSO and deployment remain TBD with Beyon.
+Authentication/SSO and production deployment remain TBD with Beyon.
 
-Future notification/workflow actions such as email or external ticket creation require explicit approval and separate design. They are not permission for autonomous remediation.
+Future notification/workflow actions such as email or external ticket creation require explicit approval and separate design. They should use an outbound/action connector boundary rather than being hard-coded to one provider.
 
 See `../security/SECURITY.md`.
 
@@ -321,6 +351,7 @@ Current working candidates:
 - Backend: NestJS + TypeScript — provisional.
 - Alternative backend: FastAPI + Python if justified by Beyon standards/requirements.
 - Database: PostgreSQL — working choice.
+- Local/demo orchestration: Docker Compose — working delivery target.
 - Redis/message broker: not currently justified.
 
 Technology choices must not alter the core architecture without deliberate review.
@@ -331,7 +362,7 @@ Technology choices must not alter the core architecture without deliberate revie
 
 The architecture should allow, without requiring them now:
 
-- additional adapters,
+- additional connectors/transports,
 - richer service dependency maps,
 - baseline/configuration drift assurance,
 - EDR coverage assurance,
@@ -339,7 +370,12 @@ The architecture should allow, without requiring them now:
 - more cloud providers,
 - reliability/SLO-style objectives,
 - approved notifications/workflows,
+- connector contract/schema versioning,
+- connector conformance/test tooling,
+- richer audit/change history,
 - advanced behavioral/anomaly analysis,
 - separately scaled components only when justified.
+
+These items are extension points, not commitments for the first implementation.
 
 Future capability is not permission to pre-build unnecessary complexity.
