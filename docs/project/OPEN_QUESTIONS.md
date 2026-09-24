@@ -92,12 +92,12 @@ Possible examples include a service package, onboarding record, CMDB, internal p
 ## 5. Infrastructure Assurance
 
 ### OQ-013 — Infrastructure monitoring platforms
-**Question:** Which systems currently provide server/cloud availability, CPU, memory, disk and related health?
+**Question:** Which systems currently provide server/cloud availability, CPU, memory, disk and related health for customer and Beyon service-delivery infrastructure?
 
 **Status:** TBD — Confirm with SOC Engineering
 
 ### OQ-014 — AWS/CloudWatch scope
-**Question:** Where AWS is used, which CloudWatch/resource-health metrics and alarm states are relevant and accessible?
+**Question:** Where AWS is used by customers or by Beyon to deliver managed services, which CloudWatch/resource-health metrics and alarm states are relevant and accessible?
 
 **Status:** TBD — Confirm with SOC Engineering
 
@@ -111,7 +111,7 @@ Possible examples include a service package, onboarding record, CMDB, internal p
 ## 6. Integrations and Access
 
 ### OQ-016 — Cribl relevance
-**Question:** Is Cribl part of the relevant managed environment, and if so, what operational assurance data should OpsX obtain from it?
+**Question:** Is Cribl part of the relevant managed/service-delivery environment, and if so, what operational assurance data should OpsX obtain from it?
 
 **Status:** TBD — Confirm with SOC Engineering
 
@@ -185,6 +185,63 @@ Possible examples include a service package, onboarding record, CMDB, internal p
 **Question:** What customer/operational information is permitted to be stored by OpsX, and what fields must be excluded or masked?
 
 **Status:** TBD — Confirm with Beyon
+
+---
+
+## 11. Service Delivery, Ownership and Dependencies
+
+### OQ-028 — Beyon service-delivery infrastructure
+**Question:** Which Beyon-owned/shared infrastructure components are directly relevant to delivering managed SOC/security services and should be assured by OpsX?
+
+Examples might include approved collectors, pipelines, cloud resources, gateways, shared servers or other delivery components.
+
+**Status:** TBD — Confirm with SOC Engineering/Beyon
+
+### OQ-029 — Responsibility source
+**Question:** Is there an authoritative source that identifies whether a component/service is Beyon-owned, customer-owned, third-party or shared, and which operational team is responsible?
+
+**Status:** TBD — Confirm with SOC Engineering/Beyon
+
+### OQ-030 — Dependency source
+**Question:** Where can OpsX obtain trustworthy relationships between customers, managed services, shared collectors/pipelines and underlying infrastructure?
+
+**Status:** TBD — Confirm with SOC Engineering/Beyon
+
+### OQ-031 — Dependency granularity
+**Question:** Should the pilot map dependencies at service level, component level, source level, or a smaller combination sufficient to prove blast-radius value?
+
+**Status:** TBD — Confirm with SOC Engineering
+
+### OQ-032 — Baseline drift
+**Question:** Which changes between expected inventory/service coverage and observed inventory should OpsX flag for review, and which changes are normal/approved?
+
+**Status:** TBD — Confirm with SOC Engineering
+
+---
+
+## 12. External Tickets and Future Workflows
+
+### OQ-033 — Ticketing platform
+**Question:** Which operational ticket/case platform is used, and can OpsX receive approved read-only ticket references/status for linked context?
+
+**Status:** TBD — Confirm with SOC Engineering/Beyon
+
+### OQ-034 — Notification channels
+**Question:** If notification workflows are approved later, which channels are allowed (for example corporate email, Teams, another approved platform or webhook)?
+
+**Status:** TBD — Confirm with SOC Engineering/Beyon
+
+### OQ-035 — Workflow approval boundary
+**Question:** Which automated notification/escalation actions would be acceptable, who can configure them, and what approval/audit controls are required?
+
+**Status:** TBD — Confirm with SOC Engineering/Beyon
+
+### OQ-036 — Remediation boundary
+**Question:** Should OpsX remain notification-only for the foreseeable roadmap, or could any controlled remediation ever be considered after a separate security/design review?
+
+**Status:** TBD — Confirm with Beyon/SOC Engineering
+
+Current project rule remains: **no production remediation/write actions in the MVP.**
 
 ---
 
