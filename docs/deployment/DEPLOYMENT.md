@@ -1,6 +1,6 @@
 # OpsX Deployment and Environments
 
-**Status:** Deployment-neutral plan. Actual Beyon hosting platform is TBD.
+**Status:** Deployment-neutral production plan with Docker Compose as the working local/demo/handover target. Actual Beyon hosting platform is TBD.
 
 ## 1. Runtime Units
 
@@ -15,6 +15,20 @@ PostgreSQL
 
 API and worker come from the same backend codebase/application but run as separate processes.
 
+For local development, demo and internship handover, the target is to run these units through Docker Compose.
+
+Conceptually:
+
+```text
+docker compose up
+    -> frontend
+    -> api
+    -> worker
+    -> postgres
+```
+
+API and worker should normally use the same backend image with different runtime commands.
+
 ---
 
 ## 2. Environments
@@ -23,6 +37,7 @@ Expected lifecycle:
 
 ### Local Development
 
+- Docker Compose where practical once the real application foundation exists,
 - mock/synthetic data,
 - local/dev PostgreSQL,
 - no production credentials required.
@@ -39,15 +54,37 @@ Expected lifecycle:
 - approved read-only integrations,
 - controlled real/test customer data.
 
-Exact environment names/infrastructure are TBD.
+Exact production environment names/infrastructure are TBD.
 
 ---
 
 ## 3. Containerization
 
-Containerization is a likely deployment-neutral option, but it is not yet a Beyon-approved requirement.
+Docker containerization is the working delivery target for the application.
 
-Do not design Kubernetes-specific architecture unless Beyon uses/requires it.
+The repository should evolve toward a layout that supports:
+
+```text
+frontend/
+backend/
+docker-compose.yml
+.env.example
+```
+
+with Dockerfiles for the application runtime units.
+
+The intended local/demo experience is eventually close to:
+
+```bash
+git clone <repo>
+cd OpsX
+cp .env.example .env
+docker compose up -d
+```
+
+The exact production container runtime remains a Beyon decision.
+
+Do not introduce Kubernetes-specific architecture unless Beyon uses/requires it or scale demonstrates a real need.
 
 ---
 
@@ -64,13 +101,17 @@ Use environment/runtime configuration for:
 
 Do not commit secrets.
 
+Provide `.env.example` with non-secret documented configuration keys when implementation begins.
+
 ---
 
 ## 5. Database
 
 PostgreSQL is the working database choice.
 
-Deployment must define:
+For local Docker Compose development, PostgreSQL may run as a container with a persistent development volume.
+
+Pilot/production deployment must define:
 
 - managed vs self-hosted PostgreSQL,
 - backup/recovery,
@@ -79,7 +120,7 @@ Deployment must define:
 - connectivity,
 - encryption requirements.
 
-These are TBD with Beyon.
+These remain TBD with Beyon.
 
 ---
 
@@ -95,6 +136,8 @@ TBD:
 - DNS,
 - certificate requirements.
 
+Connector configuration must not assume all external systems are internet-accessible REST APIs.
+
 ---
 
 ## 7. CI/CD
@@ -108,7 +151,7 @@ Once implementation begins, the pipeline should at minimum support:
 - type checking,
 - unit tests,
 - integration tests where possible,
-- build,
+- application/container build,
 - security/dependency checks,
 - controlled deployment.
 
@@ -120,14 +163,34 @@ Database schema changes must be versioned through the selected backend ecosystem
 
 Never rely on manual production schema edits as the normal deployment process.
 
+Container startup must not hide uncontrolled schema changes; migrations should be explicit and repeatable.
+
 ---
 
-## 9. Open Deployment Questions
+## 9. Handover Goal
+
+A key delivery goal is that another engineer can start the approved local/demo OpsX stack using documented Docker commands without manually installing each runtime service.
+
+The final deployment documentation should explain:
+
+- prerequisites,
+- environment configuration,
+- build/start/stop commands,
+- migrations,
+- seed/mock data,
+- health checks,
+- logs,
+- backup/restore assumptions where applicable,
+- known production differences.
+
+---
+
+## 10. Open Deployment Questions
 
 See `../project/OPEN_QUESTIONS.md` for:
 
-- hosting platform,
-- container runtime,
+- production hosting platform,
+- approved production container runtime,
 - CI/CD standards,
 - network path,
 - secret-management platform,
