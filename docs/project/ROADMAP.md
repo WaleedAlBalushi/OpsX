@@ -29,6 +29,21 @@
 
 ---
 
+## Proposal / Concept Prototype — Completed Early Visual Sample
+
+A mock-data-only clickable prototype exists under `prototype/`.
+
+Its purpose is:
+
+- proposal screenshots,
+- explaining the concept to SOC Engineering,
+- validating the workflow/UI direction,
+- demonstrating customer assurance, integration health and linked operational context.
+
+This prototype is intentionally outside the production implementation sequence and does not replace the phases below.
+
+---
+
 ## Phase 1 — PDR and Detailed Technical Design
 
 ### Goals
@@ -38,6 +53,11 @@
 - Define assurance-rule representation.
 - Define integration adapter contract.
 - Define API and frontend information architecture.
+- Define how customer and Beyon service-delivery infrastructure are represented.
+- Define responsibility/ownership representation without inventing Beyon terminology.
+- Define component/service dependency relationships and impact/blast-radius queries.
+- Preserve a path for baseline-drift findings.
+- Keep future workflow/notification capability extensible without adding remediation to the MVP.
 - Confirm security/testing/observability/deployment approach.
 - Prepare specific SOC Engineering access/integration questions.
 
@@ -46,6 +66,7 @@
 - PDR is mature enough for review.
 - No important architecture decision depends on an unstated assumption.
 - Beyon-specific unknowns are isolated in `OPEN_QUESTIONS.md`.
+- The detailed model can represent customer assurance, Beyon service-delivery infrastructure, dependencies, responsibility and explainable impact.
 
 ---
 
@@ -58,12 +79,14 @@
 - Create API and worker entry points from the same backend codebase.
 - Implement adapter and normalization contracts.
 - Implement synthetic/mock integration sources.
+- Seed realistic mock customer, service-delivery component and dependency data.
 
 ### Exit Criteria
 
 - Worker can collect mock data.
 - Data is normalized and persisted.
 - API can read foundational domain data.
+- Mock shared infrastructure/dependency relationships can be queried.
 - No production access is required.
 
 ---
@@ -78,7 +101,9 @@ Implement deterministic assurance for:
 - source freshness/reporting,
 - infrastructure,
 - integration/data health,
-- customer-level aggregation.
+- customer-level aggregation,
+- service-delivery infrastructure assurance,
+- explainable dependency-based impact where justified by known relationships.
 
 ### Exit Criteria
 
@@ -86,6 +111,7 @@ Implement deterministic assurance for:
 - Data-confidence behavior is tested.
 - Known Critical + partial data behaves correctly.
 - Historical results remain explainable.
+- Shared-component impact can be derived without opaque AI scoring.
 
 ---
 
@@ -95,18 +121,21 @@ Implement deterministic assurance for:
 
 Build the operational experience for:
 
+- operations overview,
 - customer/environment overview,
 - customer assurance detail,
 - ingestion,
 - sources,
-- infrastructure,
+- customer and Beyon service-delivery infrastructure,
 - issue explanation,
 - integration health,
-- recent history.
+- recent history/change context,
+- linked external ticket context,
+- dependency/impact view where the model supports it.
 
 ### Exit Criteria
 
-A SOC Engineer can use mock data to follow the full MVP workflow without inspecting the database or backend directly.
+A SOC Engineer can use mock data to follow the full MVP workflow without inspecting the database or backend directly and can distinguish customer problems, Beyon delivery-infrastructure problems and OpsX data/integration problems.
 
 ---
 
@@ -117,6 +146,7 @@ A SOC Engineer can use mock data to follow the full MVP workflow without inspect
 - Confirm authoritative systems and access.
 - Implement approved read-only adapters.
 - Validate resource mapping and normalized data.
+- Validate customer-to-service/component dependency mapping where available.
 - Replace selected mock sources with real/test integrations.
 
 ### Exit Criteria
@@ -131,6 +161,7 @@ At least the agreed pilot assurance signals are driven by approved real or contr
 
 - Functional testing.
 - Integration failure testing.
+- Dependency/impact validation.
 - Security review.
 - Data freshness/staleness testing.
 - Performance review for pilot scale.
@@ -140,6 +171,7 @@ At least the agreed pilot assurance signals are driven by approved real or contr
 
 - Known MVP scenarios pass.
 - Failure modes are visible and do not produce false Healthy results.
+- Impact/dependency views do not overstate certainty.
 - Operational run/deployment instructions are documented.
 
 ---
@@ -165,9 +197,17 @@ At least the agreed pilot assurance signals are driven by approved real or contr
 Potential later areas include:
 
 - additional cloud/infrastructure adapters,
+- richer Beyon shared-service dependency maps,
+- baseline/configuration drift assurance,
 - EDR coverage assurance,
 - collector/pipeline assurance,
 - richer behavioral baselines,
+- reliability/SLO-style objectives,
+- approved workflow/notification automation,
+- email/Teams/other notification channels,
+- external ticket creation where explicitly approved,
 - advanced anomaly detection,
 - guided engineering workflows,
-- safe automation/remediation only if explicitly approved.
+- safe automation/remediation only after explicit approval and separate security/design review.
+
+Future capability is not permission to pre-build unnecessary complexity.
