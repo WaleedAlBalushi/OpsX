@@ -44,6 +44,29 @@ Healthy / Warning / Critical / Unknown
 Explain Why + Show Impact + Link Workflow Context
 ```
 
+## Universal Integration Principle
+
+OpsX should be able to connect to different technologies without redesigning its core for every provider.
+
+The working principle is:
+
+> **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
+
+Conceptually:
+
+```text
+External System
+    -> Connector / Adapter
+    -> Resource Mapping
+    -> Normalization
+    -> Canonical OpsX Data
+    -> Assurance / Dependency / Impact
+```
+
+The exact external systems are still TBD. Connectors may use the interface appropriate to each approved system, such as API, cloud SDK, read-only database access, scheduled polling, webhook or controlled import.
+
+“Universal” means a stable extension model, not zero integration work. Each provider still requires an approved connector and mapping.
+
 ## Three Health Domains
 
 ### 1. Customer Assurance
@@ -152,6 +175,19 @@ Examples:
 For the current MVP, external production integrations remain read-only and OpsX does not perform autonomous remediation.
 
 Notification/workflow actions must be explicitly approved before production implementation. Actions such as restarting servers, changing cloud resources, changing SIEM configuration, or other remediation are not part of the current MVP.
+
+## Delivery Vision
+
+The working local/demo/handover target is Docker Compose with the main runtime units:
+
+```text
+Frontend
+Backend API
+Worker / Scheduler
+PostgreSQL
+```
+
+API and worker come from the same backend application/codebase but run as separate processes. Actual Beyon production hosting remains TBD.
 
 ## UI Vision
 
