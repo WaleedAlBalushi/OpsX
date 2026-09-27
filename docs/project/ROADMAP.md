@@ -1,233 +1,144 @@
 # OpsX Roadmap
 
 **Status:** Working development sequence  
-**Rule:** Move forward by exit criteria, not by calendar dates invented in advance.
+**Rule:** Move forward by exit criteria, not invented calendar dates.
 
-## Phase 0 — Repository and Context Foundation
+## Phase 0 — Repository / Product Foundation
 
-### Goals
+Completed foundation includes:
 
-- Git repository is the source of truth.
-- README and AGENTS instructions exist.
-- Current state, scope, open questions, architecture and decisions are documented.
-- New AI chats can continue without previous chat history.
+- source-of-truth repository/docs;
+- initial architecture/ADRs;
+- mock visual prototype;
+- universal connector principle;
+- self-hosted organization-neutral direction;
+- first validated SOC Engineering reference domain.
 
-### Deliverables
-
-- `README.md`
-- `AGENTS.md`
-- `docs/project/*`
-- architecture docs
-- decision records
-- security/API/UI/testing/deployment/observability working docs
-
-### Exit Criteria
-
-- Documentation tree exists.
-- `CURRENT_STATE.md` has a concrete next task.
-- Major known decisions/TBDs are recorded.
-
----
-
-## Proposal / Concept Prototype — Completed Early Visual Sample
-
-A mock-data-only clickable prototype exists under `prototype/`.
-
-Its purpose is:
-
-- proposal screenshots,
-- explaining the concept to SOC Engineering,
-- validating the workflow/UI direction,
-- demonstrating customer assurance, integration health and linked operational context.
-
-This prototype is intentionally outside the production implementation sequence and does not replace the phases below.
-
----
-
-## Phase 1 — PDR and Detailed Technical Design
+## Phase 1 — Detailed Technical Design
 
 ### Goals
 
-- Finalize the domain model.
-- Design PostgreSQL schema.
-- Define assurance-rule representation.
-- Define a provider-neutral connector contract and capability model.
-- Define canonical normalized observations/domain structures.
-- Define external resource mapping and provenance requirements.
-- Define API and frontend information architecture.
-- Define how customer and Beyon service-delivery infrastructure are represented.
-- Define responsibility/ownership representation without inventing Beyon terminology.
-- Define component/service dependency relationships and impact/blast-radius queries.
-- Preserve a path for baseline-drift findings.
-- Keep future workflow/notification capability extensible without adding remediation to the MVP.
-- Confirm security/testing/observability/deployment approach.
-- Plan Docker Compose as the local/demo/handover delivery target while leaving production hosting TBD.
-- Prepare specific SOC Engineering access/integration questions.
+- finalize physical PostgreSQL schema;
+- finalize connector contract and canonical observations;
+- model the managed log-pipeline reference chain:
+  - source/host,
+  - collector,
+  - transport/VPN,
+  - SIEM/indexer,
+  - internal processing/errors;
+- model operational error classification/noise suppression;
+- model read-only troubleshooting/runbook references;
+- define API/frontend contracts required by the first build.
 
 ### Exit Criteria
 
-- PDR is mature enough for review.
-- No important architecture decision depends on an unstated assumption.
-- Beyon-specific unknowns are isolated in `OPEN_QUESTIONS.md`.
-- The detailed model can represent customer assurance, Beyon service-delivery infrastructure, dependencies, responsibility and explainable impact.
-- A new provider can conceptually fit by implementing the connector contract and normalization mapping rather than redesigning the core platform.
+- schema has keys/FKs/constraints/indexes;
+- no vendor/company-specific assumptions leak into the core;
+- first mock scenarios can be represented end-to-end;
+- open organization-specific unknowns remain configurable/TBD.
 
----
-
-## Phase 2 — Mock-First Technical Foundation
+## Phase 2 — Real Technical Foundation
 
 ### Goals
 
-- Initialize selected frontend/backend toolchains.
-- Create PostgreSQL development environment.
-- Create API and worker entry points from the same backend codebase.
-- Implement the connector/core capability contracts.
-- Implement normalization contracts.
-- Implement synthetic/mock connectors through the same path intended for real integrations.
-- Seed realistic mock customer, service-delivery component and dependency data.
-- Introduce Dockerfiles/Docker Compose early enough that local development can use the final runtime shape.
+- initialize frontend/backend toolchains;
+- create PostgreSQL dev environment;
+- create API + worker entry points;
+- implement connector/normalization contracts;
+- implement mock connectors;
+- introduce Dockerfiles and Docker Compose early;
+- seed sample pipeline topology/data.
 
 ### Exit Criteria
 
-- Worker can collect mock data through the connector boundary.
-- Data is normalized and persisted.
-- API can read foundational domain data.
-- Mock shared infrastructure/dependency relationships can be queried.
-- Integration health is visible independently of customer health.
-- The core local stack can be started through documented Docker commands or is ready for that transition.
-- No production access is required.
+```text
+Mock Connector
+    -> Normalize
+    -> PostgreSQL
+    -> API
+```
 
----
+works through the real architecture and the stack is runnable locally.
 
-## Phase 3 — Core Assurance Engine
+## Phase 3 — First Assurance Engine
 
-### Goals
+Implement deterministic rules for:
 
-Implement deterministic assurance for:
+- host/source freshness;
+- ingestion/license/capacity;
+- SIEM/indexer health;
+- collector health where data exists;
+- transport/VPN health where data exists;
+- operational-error classification;
+- integration/data health.
 
-- ingestion,
-- source freshness/reporting,
-- infrastructure,
-- integration/data health,
-- customer-level aggregation,
-- service-delivery infrastructure assurance,
-- explainable dependency-based impact where justified by known relationships.
+Exit when Healthy / Warning / Critical / Unknown and confidence behavior are directly tested.
 
-### Exit Criteria
+## Phase 4 — Operational UI
 
-- Healthy/Warning/Critical/Unknown scenarios have tests.
-- Data-confidence behavior is tested.
-- Known Critical + partial data behaves correctly.
-- Historical results remain explainable.
-- Shared-component impact can be derived without opaque AI scoring.
-- Assurance logic consumes canonical OpsX data rather than provider-specific schemas.
+Build:
 
----
+- operations overview;
+- environment/service detail;
+- pipeline view;
+- issue explanation;
+- operational errors;
+- integration health;
+- history;
+- guided troubleshooting/runbook context;
+- dependency/impact view where relationships exist.
 
-## Phase 4 — SOC Engineering Dashboard
+Exit when an engineer can investigate the sample scenarios without inspecting the database.
 
-### Goals
+## Phase 5 — First Real Connectors
 
-Build the operational experience for:
+After approved access is known:
 
-- operations overview,
-- customer/environment overview,
-- customer assurance detail,
-- ingestion,
-- sources,
-- customer and Beyon service-delivery infrastructure,
-- issue explanation,
-- integration health,
-- recent history/change context,
-- linked external ticket context,
-- dependency/impact view where the model supports it.
+- build selected SIEM/indexer connector(s);
+- build source/collector/monitoring connectors as applicable;
+- validate ingestion/license data;
+- replace mocks without redesigning core logic.
 
-### Exit Criteria
+## Phase 6 — Validation / Hardening
 
-A SOC Engineer can use mock data to follow the full MVP workflow without inspecting the database or backend directly and can distinguish customer problems, Beyon delivery-infrastructure problems and OpsX data/integration problems.
+- functional tests;
+- connector failure tests;
+- stale-data tests;
+- security review;
+- error/noise-rule validation;
+- dependency/impact validation;
+- Docker build/runtime validation;
+- documentation reconciliation.
 
----
+## Phase 7 — Self-Hosted Delivery / Handover
 
-## Phase 5 — Approved Real Integrations
+Target experience:
 
-### Goals
+```bash
+git clone <repo>
+cd OpsX
+cp .env.example .env
+docker compose up -d
+```
 
-- Confirm authoritative systems and access.
-- Implement approved read-only connectors using the common contract.
-- Use the transport appropriate to each approved system rather than assuming all providers are REST APIs.
-- Validate resource mapping, provenance and normalized data.
-- Validate customer-to-service/component dependency mapping where available.
-- Replace selected mock connectors with real/test connectors without changing core assurance logic.
+Deliver:
 
-### Exit Criteria
+- frontend/API/worker/PostgreSQL stack;
+- example/mock configuration;
+- connector documentation;
+- run/deployment documentation;
+- tests;
+- known limitations;
+- clean repository.
 
-At least the agreed pilot assurance signals are driven by approved real or controlled test data, and replacing a mock provider with the approved connector does not require redesigning the core platform.
+## Later — Not Required for First Build
 
----
-
-## Phase 6 — Validation and Hardening
-
-### Goals
-
-- Functional testing.
-- Integration failure testing.
-- Connector/normalization failure testing.
-- Dependency/impact validation.
-- Security review.
-- Data freshness/staleness testing.
-- Performance review for pilot scale.
-- Container build/runtime validation.
-- Documentation reconciliation.
-
-### Exit Criteria
-
-- Known MVP scenarios pass.
-- Failure modes are visible and do not produce false Healthy results.
-- Impact/dependency views do not overstate certainty.
-- Docker-based local/demo startup is repeatable and documented.
-- Operational run/deployment instructions are documented.
-
----
-
-## Phase 7 — Internship Delivery / Handover
-
-### Deliverables
-
-- final demo,
-- reviewed PDR,
-- architecture/data documentation,
-- integration/connector documentation,
-- deployment/run documentation,
-- Dockerfiles and Docker Compose for the approved local/demo stack,
-- test evidence,
-- known limitations,
-- future roadmap,
-- clean repository handover.
-
-The handover target is that another engineer can start the local/demo stack using documented Docker commands without manually installing every service runtime.
-
----
-
-## Future Expansion — Not a Commitment
-
-Potential later areas include:
-
-- additional cloud/infrastructure connectors,
-- additional connector transports where justified,
-- richer Beyon shared-service dependency maps,
-- baseline/configuration drift assurance,
-- EDR coverage assurance,
-- collector/pipeline assurance,
-- richer behavioral baselines,
-- reliability/SLO-style objectives,
-- approved workflow/notification automation,
-- email/Teams/other notification channels,
-- external ticket creation where explicitly approved,
-- connector contract/schema versioning,
-- connector conformance/test tooling,
-- richer audit/change history,
-- advanced anomaly detection,
-- guided engineering workflows,
-- safe automation/remediation only after explicit approval and separate security/design review.
-
-Future capability is not permission to pre-build unnecessary complexity.
+- additional connectors/providers;
+- outbound notifications/workflows;
+- email/Teams/webhooks;
+- ticket creation;
+- richer baseline drift;
+- SLO-style objectives;
+- advanced audit/connector SDK tooling;
+- AI-assisted investigation only if useful and never as opaque MVP health decisions;
+- controlled remediation only after separate approval/design.
