@@ -1,252 +1,156 @@
 # OpsX Integrations
 
-**Status:** Integration framework planning. Real authoritative systems are still TBD.
+**Status:** Integration framework planning  
+**Last Updated:** 2026-09-27
 
 ## Purpose
 
-OpsX consumes existing operational data rather than recreating the systems that generate/monitor it.
-
-The integration architecture is deliberately provider-neutral so OpsX can support different technologies without redesigning the platform each time.
-
-Core principle:
+OpsX is provider-neutral. External systems connect through adapters/connectors and are normalized before core logic consumes them.
 
 > **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
 
-Conceptually:
+## First Reference Integration Domains
+
+The first validated operational chain is:
 
 ```text
-External System
-    -> Connector / Adapter
-    -> External Resource Mapping
-    -> Normalization
-    -> Canonical OpsX Domain / Observation
-    -> Assurance / Dependency / Impact
+Source / Host
+    -> Collector
+    -> Transport / VPN
+    -> SIEM / Indexer
+    -> Internal Processing / Error Logs
 ```
 
-Every external provider must be isolated behind an integration connector/adapter and normalized before core OpsX logic consumes it.
+Relevant data domains now include:
 
----
+| Data Domain | Example Source | Status |
+|---|---|---|
+| Source reporting / last event | SIEM/source monitoring | TBD |
+| Ingestion / license capacity | SIEM/indexer/platform | TBD |
+| Collector health | collector/monitoring platform | TBD |
+| Transport/VPN health | network/VPN monitoring | TBD |
+| SIEM/indexer health | Splunk/Sentinel/other | TBD |
+| Operational errors | SIEM/platform internal logs | TBD |
+| Expected baseline/inventory | CMDB/onboarding/config/manual import | TBD |
 
-## Current Expected Data Domains
-
-| Data Domain | Authoritative System |
-|---|---|
-| Customer/service baseline | TBD |
-| GB/day / ingestion | TBD |
-| Source reporting / last event | TBD |
-| Customer infrastructure/server health | TBD |
-| Beyon service-delivery infrastructure | TBD |
-| AWS/cloud metrics where applicable | TBD |
-| External ticket/workflow context | Optional / TBD |
-| EDR/collectors/future areas | Future / TBD |
-
-Do not convert these TBDs into assumptions.
-
----
+Examples such as Splunk and Microsoft Sentinel are reference systems, not hard-coded platform requirements.
 
 ## Supported Integration Patterns
 
-OpsX should not assume every system exposes the same interface. The connector boundary should allow the integration mechanism required by the approved system, including where appropriate:
+Connectors may use where approved:
 
-- REST/HTTP APIs,
-- cloud/provider SDKs,
-- approved read-only database views/queries,
-- scheduled polling,
-- webhooks/event delivery,
-- controlled file/CSV import for pilot/bootstrap scenarios,
-- future event/stream integrations only when justified.
-
-Supporting these patterns means the architecture can accommodate different systems. It does not mean every pattern must be implemented in the MVP.
-
----
+- REST/HTTP APIs;
+- provider/cloud SDKs;
+- read-only database views/queries;
+- polling;
+- webhooks;
+- controlled CSV/file import;
+- future event/stream mechanisms if justified.
 
 ## Connector Capability Model
 
-Connectors should expose only the capabilities relevant to the provider rather than forcing every connector to implement unrelated operations.
-
-Potential capabilities include:
-
-- `CONNECTION_TEST`
-- `RESOURCE_DISCOVERY`
-- `OBSERVATION_COLLECTION`
-- `HEALTH_AND_ALARMS`
-- `RELATIONSHIP_DISCOVERY`
-- `TICKET_CONTEXT`
-- `INTEGRATION_HEALTH`
-
-Future outbound capabilities may include approved notifications or ticket creation, but these are separate from the current read-only collection contract.
-
-The exact TypeScript/Python interface and capability names are not locked until the backend stack and detailed design are finalized.
-
----
-
-## Canonical OpsX Model
-
-Provider data must be converted into stable OpsX concepts before assurance logic consumes it.
-
-Example provider differences:
+Potential capabilities:
 
 ```text
-Provider A: state=running
-Provider B: status=UP
-Provider C: availability=true
+TEST_CONNECTION
+DISCOVER_RESOURCES
+COLLECT_OBSERVATIONS
+COLLECT_HEALTH
+DISCOVER_RELATIONSHIPS
+COLLECT_WORKFLOW_CONTEXT
 ```
 
-After normalization, OpsX should work with a consistent internal representation.
+Not every connector implements every capability.
 
-Likewise, observations should preserve typed values such as numbers, timestamps, booleans and states rather than reducing everything to text.
+## Canonical Normalization
 
-The assurance engine, impact logic and frontend must not require knowledge of provider-specific schemas.
-
----
-
-## Adapter Principles
-
-A connector/adapter should conceptually support the capabilities it needs, such as:
-
-- connection/credential validation,
-- collection of external resources,
-- collection of observations,
-- provider alarm/health collection,
-- relationship/dependency collection where available,
-- ticket/workflow-context collection where approved,
-- integration/collection health reporting,
-- mapping provider data into canonical OpsX structures.
-
-The exact code interface is not locked yet.
-
----
-
-## Read-Only Requirement
-
-MVP real integrations are read-only.
-
-Do not request or use write/remediation permissions merely because an API supports them.
-
-Access requests to SOC Engineering should identify:
-
-- exact data required,
-- exact system,
-- read-only permission needed,
-- why it is required,
-- collection frequency,
-- what OpsX stores,
-- how the data is used.
-
-Future outbound notification/action connectors require explicit approval and separate design. They do not change the current read-only integration boundary.
-
----
-
-## Mock-First Requirement
-
-For every MVP data domain, support a mock/synthetic connector until real access is approved.
-
-Mock connectors must pass through the same path as real connectors:
-
-```text
-connector
--> resource mapping
--> normalization
--> persistence
--> assurance
--> integration health
-```
-
-Mocks should include failure scenarios, not only perfect Healthy data.
-
----
-
-## Resource Mapping
-
-Provider identities must map to internal OpsX `ManagedComponent` identities.
+Provider data must become stable OpsX concepts.
 
 Examples:
 
 ```text
-AWS i-12345 -> COLLECTOR-02
-Monitoring host-00982 -> COLLECTOR-02
+Provider A: last_seen=...
+Provider B: latest_event_time=...
+        ↓
+OpsX: metric_key=last_event_at
 ```
 
-A single OpsX component may therefore have mappings in multiple integrations.
+or:
 
-Provider-specific IDs should not be added as one-off columns to the core component model for every technology.
+```text
+Provider A: license_usage=94
+Provider B: daily_ingest_ratio=0.94
+        ↓
+OpsX canonical observation/configured assurance input
+```
 
----
+## Operational Error Collection
 
-## Provenance
+Connectors may also produce normalized `OperationalEvent` records for relevant platform/SIEM errors.
 
-Normalization must not erase where data came from.
+OpsX then applies deterministic configurable rules:
 
-For relevant observations/results OpsX should preserve enough provenance to explain:
+```text
+IGNORE
+INFO
+WARNING
+CRITICAL
+```
 
-- which integration supplied the data,
-- which external resource was mapped,
-- when the provider observed the value,
-- when OpsX received it,
-- provider/raw metadata where justified for troubleshooting.
+This allows known-noise suppression without hiding important errors.
 
-The exact raw-payload retention policy remains TBD and must respect Beyon data-governance requirements.
+## Resource Mapping
 
----
+External identities map to internal `ManagedComponent` records.
+
+A single component may be represented in more than one external system.
+
+Provider-specific IDs must not leak into core schema as one-off columns.
 
 ## Integration Health
 
-Track separately from customer/component health:
+Track separately:
 
-- last attempt,
-- last success,
-- error/failure state,
-- freshness,
-- affected data domain.
+- last attempt;
+- last success;
+- failure/error;
+- freshness;
+- affected domain.
 
-Integration failure must never become false Healthy customer state.
+Integration failure must not create false Healthy service state.
 
----
+## Mock-First Requirement
 
-## Future Output / Action Connectors
+First connectors should include synthetic versions for:
 
-OpsX may later support approved outbound connectors for capabilities such as:
+- source/host reporting;
+- ingestion/license;
+- collector health;
+- transport/VPN health;
+- SIEM/indexer health;
+- operational errors.
 
-- email,
-- Microsoft Teams or another collaboration channel,
-- webhooks,
-- approved external ticket creation.
+Mocks use exactly the same connector/normalization path as real integrations.
 
-These belong behind a separate outbound/action connector boundary so workflow logic is not coupled to one provider.
+## Real Connector Documentation
 
-Autonomous remediation is not part of the current MVP.
+For each approved real connector, document:
 
----
+1. purpose/data domain;
+2. authentication;
+3. minimum read-only permissions;
+4. transport/interface;
+5. capabilities;
+6. resources/endpoints used;
+7. fields collected;
+8. collection frequency;
+9. mapping;
+10. normalization;
+11. retry/rate limits;
+12. integration-health behavior;
+13. freshness expectations;
+14. sensitive-data handling;
+15. mock/test strategy;
+16. known limitations/open questions.
 
-## Per-Integration Documentation Template
-
-Create one file per approved real integration.
-
-Suggested filename:
-
-```text
-<provider-or-system>.md
-```
-
-Each file should include:
-
-1. purpose and data domain;
-2. system owner/contact role;
-3. authentication method;
-4. minimum read-only permissions;
-5. transport/interface used;
-6. connector capabilities;
-7. endpoints/resources used;
-8. fields collected;
-9. collection frequency;
-10. external resource mapping;
-11. normalization mapping;
-12. retry/rate-limit behavior;
-13. integration-health behavior;
-14. data freshness rules;
-15. sensitive-data handling;
-16. mock/test strategy;
-17. known limitations;
-18. open questions.
-
-Never place credentials/secrets in integration documentation.
+Never commit credentials or secrets.
