@@ -1,150 +1,125 @@
 # OpsX UI / Information Architecture
 
-**Status:** Working MVP information architecture plus expanded product-direction notes. Visual design system is not finalized.
+**Status:** Working MVP UI plan  
+**Last Updated:** 2026-09-27
 
-## 1. Primary User
+## Primary User
 
-SOC Engineer.
+SOC / Security Engineer.
 
-The UI should optimize for fast operational understanding, not management reporting or customer-facing presentation.
+The UI should optimize for fast operational understanding and troubleshooting.
 
----
-
-## 2. Core User Journey
+## Core User Journey
 
 ```text
 Open OpsX
--> see customer/service-delivery health
--> identify Critical/Warning/Unknown
--> open environment/component
--> understand affected area/component
--> see expected vs actual + reason + freshness/history
--> understand responsibility and known impact where available
--> see linked external workflow context
--> move to existing operational system if investigation/remediation is required
+-> see service/pipeline health
+-> identify Critical / Warning / Unknown
+-> open finding/component
+-> see expected vs actual
+-> see where in the pipeline the issue is
+-> see related operational errors/dependencies
+-> follow read-only troubleshooting guidance
+-> move to existing tools for remediation if needed
 ```
 
----
+## Core Views
 
-## 3. Core Views
-
-### Operations Overview
+### 1. Operations Overview
 
 Show:
 
-- overall managed-environment health,
-- Healthy / Warning / Critical / Unknown counts,
-- priority findings,
-- recent assurance activity,
-- integration/data health summary,
-- latest linked external tickets where available,
-- service-delivery infrastructure summary where relevant.
+- Healthy / Warning / Critical / Unknown counts;
+- priority findings;
+- integration/data health;
+- recent changes;
+- sample pipeline/service health.
 
-### Customer / Environment Overview
+### 2. Environment / Service Detail
 
 Show:
 
-- customer/environment identifier,
-- overall assurance status,
-- data confidence/freshness signal where relevant,
-- number/summary of active non-Healthy checks.
+- expected baseline;
+- source/host reporting;
+- ingestion/license;
+- collector health;
+- transport/VPN health;
+- SIEM/indexer health;
+- operational errors;
+- history;
+- dependencies/impact where known.
 
-### Customer / Environment Detail
+### 3. Pipeline View
 
-Show assurance areas:
-
-- expected service/baseline,
-- ingestion,
-- sources,
-- customer/service-delivery infrastructure,
-- integration/data health,
-- active issues,
-- linked external ticket context where available,
-- recent history.
-
-### Service-Delivery Infrastructure
-
-Show Beyon-owned/shared infrastructure relevant to managed-service delivery where approved data exists.
-
-Useful information may include:
-
-- component,
-- type/role,
-- responsibility/owner,
-- assurance status,
-- data confidence,
-- supporting service(s),
-- dependent customer environments,
-- known blast radius,
-- recent status/history.
-
-### Impact / Dependency View
-
-Where explicit dependency data exists, show relationships such as:
+Primary first-domain visualization:
 
 ```text
-Shared Collector
-    -> Managed Service
-    -> Customer Environments
+Sources
+  ↓
+Collector
+  ↓
+Transport / VPN
+  ↓
+SIEM / Indexer
+  ↓
+Processing
 ```
 
-Impact statements must be based on known relationships and must not imply unsupported root cause.
+Each stage should show assurance state and data confidence.
 
-### Assurance / Issue Detail
+### 4. Assurance / Issue Detail
 
 Show:
 
-- affected component/check,
-- expected state,
-- actual state,
-- status,
-- reason,
-- when observed,
-- data freshness,
-- source integration,
-- responsibility/owner where known,
-- known dependent services/environments where relevant,
-- recent history,
-- optional reference/link to existing operational system where approved/useful.
+- component / pipeline stage;
+- expected state;
+- actual state;
+- status;
+- reason;
+- observed/evaluated time;
+- freshness/confidence;
+- source integration;
+- related errors;
+- known dependencies/impact.
 
-### Integration Health
+### 5. Operational Errors
 
-Show clearly when OpsX cannot obtain trusted data.
+Show actionable normalized errors while allowing deterministic suppression of known noise.
 
-Useful information:
+Useful columns:
 
-- integration state,
-- last attempt,
-- last successful collection,
-- freshness,
-- affected data domains,
-- affected environments/components where known,
-- error category/message appropriate for the user.
+- time;
+- source/component;
+- pipeline stage;
+- external error code;
+- classification;
+- message;
+- rule/reason.
 
-### Linked Tickets / External Workflow Context
+### 6. Integration Health
 
-OpsX may show read-only references to existing operational tickets/cases.
+Show connector status, last attempt, last success, freshness and affected data domains.
 
-The UI should make clear that ticket assignment, comments, ownership and closure remain in the existing workflow platform unless a later approved design changes that boundary.
+### 7. Guided Troubleshooting
 
----
+For a finding such as `SOURCE_NOT_REPORTING`, show ordered read-only checks:
 
-## 4. Prototype
+```text
+1. Check last event
+2. Check collector
+3. Check transport/VPN
+4. Check SIEM/indexer
+5. Review related operational errors
+6. Open approved runbook/command reference
+```
 
-The current `prototype/` directory is a static HTML/CSS/JavaScript visual sample using synthetic data only.
+Do not provide remediation buttons in the MVP.
 
-It exists for:
+### 8. Dependency / Impact View
 
-- proposal screenshots,
-- concept explanation,
-- SOC Engineering discussion,
-- UI/workflow validation.
+Show explicit known relationships and affected services/environments without claiming unsupported root cause.
 
-It is not the production frontend implementation and does not change the provisional production technology direction.
-
----
-
-## 5. Status Presentation
+## Status Presentation
 
 Statuses:
 
@@ -153,105 +128,28 @@ Statuses:
 - Critical
 - Unknown
 
-Do not rely on color alone. Always include text/icon/label accessibility cues.
-
-Unknown must look materially different from Healthy.
-
-Data confidence may be:
+Data confidence:
 
 - Complete
 - Partial
 - Stale
 - Unavailable
 
-Do not hide a known Critical result because another data domain is unavailable.
+Do not rely on color alone.
 
----
+## Prototype
 
-## 6. Explainability
+`prototype/` remains a synthetic visual sample. It should eventually be refreshed to reflect the pipeline-centric UI, but it is not production code.
 
-Avoid red/green dashboards with no reason.
+## Future UI — Not First Build
 
-A non-Healthy result should answer:
+- workflow builder;
+- outbound notifications;
+- ticket creation;
+- remediation controls;
+- AI chat/root-cause decisions;
+- customer self-service/SaaS tenancy.
 
-- What is wrong?
-- What was expected?
-- What did OpsX observe?
-- Why is this Warning/Critical/Unknown?
-- When was the data observed?
-- Is the data current/trusted?
-- Which integration supplied it?
-- Who is responsible for the component/service, where known?
-- What known customers/services depend on it, where relevant?
+## Framework
 
----
-
-## 7. History and Change Context
-
-MVP history should prioritize operational usefulness over advanced analytics.
-
-Examples:
-
-- recent status transitions,
-- recent metric trend for relevant checks,
-- last-seen/source history where useful,
-- important baseline or dependency changes where available.
-
-A future useful pattern is a simple "What changed?" timeline around the beginning of an issue.
-
----
-
-## 8. Future Workflows / Notifications
-
-A future UI may include a Workflows/Notifications section using a simple pattern:
-
-```text
-Trigger -> Condition -> Approved Action
-```
-
-Examples:
-
-- customer becomes Critical -> email/notify SOC Engineering,
-- shared infrastructure remains Critical -> notify responsible team,
-- integration unavailable/stale -> notify platform team,
-- scheduled assurance summary -> send report.
-
-This is future scope unless explicitly approved. The current MVP does not require a workflow builder and does not include autonomous remediation.
-
----
-
-## 9. Out of Scope for Initial MVP UI
-
-Initial production UI does not require:
-
-- remediation buttons,
-- autonomous cloud/server actions,
-- full ticket assignment/management,
-- acknowledgements/ownership workflow,
-- full workflow builder,
-- AI chat troubleshooting,
-- customer self-service portal,
-- management-specific role dashboard unless later requested.
-
----
-
-## 10. Accessibility and Responsiveness
-
-Once production implementation begins:
-
-- keyboard navigation,
-- semantic structure,
-- sufficient contrast,
-- non-color status indicators,
-- readable dense operational tables,
-- responsive layout suitable for normal engineering workstations.
-
-Mobile-first consumer-app design is not the priority, but views should degrade sensibly.
-
----
-
-## 11. Framework
-
-React + Vite + TypeScript is provisional for the production frontend.
-
-Next.js remains possible if authentication/SSO or server-side frontend requirements justify it.
+Working production frontend: React + Vite + TypeScript.
