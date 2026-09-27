@@ -1,198 +1,126 @@
 # OpsX Deployment and Environments
 
-**Status:** Deployment-neutral production plan with Docker Compose as the working local/demo/handover target. Actual Beyon hosting platform is TBD.
+**Status:** Working self-hosted deployment plan  
+**Last Updated:** 2026-09-27
 
-## 1. Runtime Units
+## Deployment Model
 
-Current working runtime shape:
-
-```text
-Web Frontend
-Backend API
-Worker / Scheduler
-PostgreSQL
-```
-
-API and worker come from the same backend codebase/application but run as separate processes.
-
-For local development, demo and internship handover, the target is to run these units through Docker Compose.
-
-Conceptually:
+OpsX is designed to be self-hosted by the organization using it.
 
 ```text
-docker compose up
-    -> frontend
-    -> api
-    -> worker
-    -> postgres
+GitHub repository
+    -> clone
+    -> configure local integrations/rules
+    -> docker compose up
+    -> organization runs its own OpsX instance
 ```
 
-API and worker should normally use the same backend image with different runtime commands.
+One deployment represents one organization initially.
 
----
-
-## 2. Environments
-
-Expected lifecycle:
-
-### Local Development
-
-- Docker Compose where practical once the real application foundation exists,
-- mock/synthetic data,
-- local/dev PostgreSQL,
-- no production credentials required.
-
-### Shared Development / Test
-
-- team-accessible deployment if Beyon provides one,
-- mock/sanitized/test integrations,
-- integration and end-to-end testing.
-
-### Pilot
-
-- approved environment,
-- approved read-only integrations,
-- controlled real/test customer data.
-
-Exact production environment names/infrastructure are TBD.
-
----
-
-## 3. Containerization
-
-Docker containerization is the working delivery target for the application.
-
-The repository should evolve toward a layout that supports:
+## Runtime Units
 
 ```text
-frontend/
-backend/
-docker-compose.yml
-.env.example
+frontend
+api
+worker
+postgres
 ```
 
-with Dockerfiles for the application runtime units.
+API and worker come from the same backend codebase/image but run with different commands.
 
-The intended local/demo experience is eventually close to:
+## Local / Demo Target
+
+Docker Compose is the standard local/demo/handover target.
+
+Target experience:
 
 ```bash
-git clone <repo>
-cd OpsX
 cp .env.example .env
 docker compose up -d
 ```
 
-The exact production container runtime remains a Beyon decision.
+Exact commands will be finalized when application code exists.
 
-Do not introduce Kubernetes-specific architecture unless Beyon uses/requires it or scale demonstrates a real need.
+## Environments
 
----
+### Local Development
 
-## 4. Configuration
+- Docker Compose where practical;
+- synthetic/mock data;
+- local PostgreSQL;
+- no production credentials required.
 
-Use environment/runtime configuration for:
+### Shared Test / Pilot
 
-- database connection,
-- integration endpoints,
-- credentials/secret references,
-- collection settings,
-- authentication configuration,
+- organization-controlled environment;
+- sanitized/test or approved real integrations;
+- read-only connector access.
+
+### Production / Internal Deployment
+
+- chosen by the organization operating OpsX;
+- same application containers may be deployed using that organization's approved runtime and secret-management standards.
+
+## Configuration
+
+Use runtime configuration for:
+
+- database connection;
+- connector endpoints;
+- credential/secret references;
+- collection settings;
+- authentication/SSO;
+- organization-specific rules/thresholds;
 - environment flags.
 
-Do not commit secrets.
+Never commit secrets. Provide `.env.example` with placeholders only.
 
-Provide `.env.example` with non-secret documented configuration keys when implementation begins.
+## Database
 
----
+PostgreSQL is the working database.
 
-## 5. Database
+Production operators must define:
 
-PostgreSQL is the working database choice.
+- backup/recovery;
+- migrations;
+- retention;
+- connectivity;
+- encryption;
+- managed vs self-hosted database choice.
 
-For local Docker Compose development, PostgreSQL may run as a container with a persistent development volume.
+The repository must not assume one cloud provider.
 
-Pilot/production deployment must define:
+## Network Access
 
-- managed vs self-hosted PostgreSQL,
-- backup/recovery,
-- migrations,
-- retention,
-- connectivity,
-- encryption requirements.
+Each installation must have approved connectivity to the systems configured through OpsX connectors.
 
-These remain TBD with Beyon.
+Potential requirements include VPN/VPC routing, allowlists, proxies, DNS and certificates.
 
----
+## CI/CD
 
-## 6. Network Access
+Once implementation begins, CI should cover at minimum:
 
-Pilot deployment must have approved connectivity to required systems.
+- dependency install;
+- formatting/linting;
+- type checking;
+- unit tests;
+- connector/integration tests where possible;
+- application/container build;
+- dependency/security checks.
 
-TBD:
+## Database Migrations
 
-- private network/VPN/VPC requirements,
-- allowlists,
-- proxy,
-- DNS,
-- certificate requirements.
+Schema changes must be versioned and repeatable through the selected backend migration tooling.
 
-Connector configuration must not assume all external systems are internet-accessible REST APIs.
+Do not rely on manual production schema edits.
 
----
+## Handover Goal
 
-## 7. CI/CD
+Another engineer should eventually be able to clone the repository, configure environment variables, start the Docker stack, load mock/sample data and understand how to add a connector without manually installing every runtime service.
 
-Exact platform is TBD.
+## Out of Scope for Initial Delivery
 
-Once implementation begins, the pipeline should at minimum support:
-
-- dependency install,
-- formatting/linting,
-- type checking,
-- unit tests,
-- integration tests where possible,
-- application/container build,
-- security/dependency checks,
-- controlled deployment.
-
----
-
-## 8. Migration Strategy
-
-Database schema changes must be versioned through the selected backend ecosystem's migration tooling.
-
-Never rely on manual production schema edits as the normal deployment process.
-
-Container startup must not hide uncontrolled schema changes; migrations should be explicit and repeatable.
-
----
-
-## 9. Handover Goal
-
-A key delivery goal is that another engineer can start the approved local/demo OpsX stack using documented Docker commands without manually installing each runtime service.
-
-The final deployment documentation should explain:
-
-- prerequisites,
-- environment configuration,
-- build/start/stop commands,
-- migrations,
-- seed/mock data,
-- health checks,
-- logs,
-- backup/restore assumptions where applicable,
-- known production differences.
-
----
-
-## 10. Open Deployment Questions
-
-See `../project/OPEN_QUESTIONS.md` for:
-
-- production hosting platform,
-- approved production container runtime,
-- CI/CD standards,
-- network path,
-- secret-management platform,
-- database service,
-- environment availability.
+- Kubernetes-specific architecture;
+- hosted multi-tenant SaaS;
+- mandatory cloud-managed services;
+- external centralized OpsX control plane.
