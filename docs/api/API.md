@@ -1,121 +1,92 @@
 # OpsX API
 
-**Status:** API design principles and draft resource groups. Exact routes/contracts are not locked.
+**Status:** Working API design principles  
+**Last Updated:** 2026-09-27
 
-## 1. Purpose
+## Purpose
 
-The backend API exposes OpsX domain information to the web frontend.
+Expose canonical OpsX domain data to the frontend without leaking provider-specific schemas.
 
-The frontend should consume normalized OpsX concepts, not vendor-specific API schemas.
-
----
-
-## 2. API Principles
-
-- domain-oriented,
-- version/compatibility strategy to be selected before external consumers exist,
-- consistent validation/error responses,
-- customer/environment scoping on relevant resources,
-- timestamps use an explicit standard/timezone representation,
-- no secrets/provider credentials returned,
-- provider-specific payloads avoided unless explicitly needed,
-- current status plus explainability/freshness.
-
----
-
-## 3. Draft Resource Groups
-
-Potential resources:
+## Draft Resource Groups
 
 ```text
 customers
 environments
-baselines
+services
 components
+dependencies
+baselines
+observations
+operational-events
 assurance-results
-ingestion-assurance
-source-assurance
-infrastructure-assurance
 integrations
 integration-health
+troubleshooting-guides
 history
 ```
 
-These are conceptual API areas, not finalized endpoint paths.
+Exact routes are not locked yet.
 
----
+## First MVP Read Use Cases
 
-## 4. Important Response Concepts
+The API must support views for:
 
-An assurance response should be able to represent:
+- operations overview;
+- environment/service health;
+- pipeline stages/components;
+- source/host reporting;
+- ingestion/license assurance;
+- SIEM/indexer health;
+- operational errors and their classifications;
+- integration health;
+- issue detail/explainability;
+- troubleshooting/runbook context;
+- recent history;
+- dependency/impact queries.
 
-- status,
-- data confidence,
-- reason,
-- expected value/state,
-- actual value/state,
-- observed time,
-- evaluated time,
-- freshness,
-- component/environment scope.
+## Assurance Response Concepts
 
-Integration-health responses must be visibly distinct from customer/component health.
+Responses should be able to include:
 
----
+- status;
+- data confidence;
+- reason;
+- expected/actual state;
+- pipeline stage/component;
+- observed/evaluated time;
+- freshness;
+- source integration;
+- known impact/dependencies.
 
-## 5. Error Model
+## Operational Event Responses
 
-API errors should distinguish, where useful:
+Expose normalized fields, not raw provider payloads by default:
 
-- invalid request,
-- authentication failure,
-- authorization failure,
-- resource not found,
-- conflict/version issue,
-- internal OpsX error,
-- dependency/integration data unavailable.
+- event type/code;
+- message;
+- component/scope;
+- observed time;
+- classification;
+- classification reason/rule.
 
-Do not expose sensitive internal stack traces or credentials.
+## API Principles
 
----
+- domain-oriented;
+- consistent validation/errors;
+- explicit timestamps;
+- no credentials/secrets returned;
+- provider-specific payloads avoided unless explicitly justified;
+- pagination/filtering for history/events/results;
+- one-organization deployment assumption initially.
 
-## 6. Authentication
+## Authentication
 
-TBD with Beyon.
+Deployment-specific. The generic project must support organization-selected authentication later without hard-coding Beyon identity assumptions.
 
-The API design must accommodate corporate SSO/identity without locking a custom authentication scheme prematurely.
+## OpenAPI
 
----
+Use generated OpenAPI once the backend implementation starts where supported by the framework.
 
-## 7. Pagination / Filtering
+## Next Task
 
-Historical/observation/result resources are likely to require:
-
-- time range,
-- customer/environment filters,
-- status filters,
-- component/check type,
-- pagination.
-
-Exact query contracts should be designed from frontend use cases and pilot data volume.
-
----
-
-## 8. OpenAPI
-
-If the selected backend framework supports generated OpenAPI, use it as executable API documentation once implementation starts.
-
-Generated OpenAPI does not replace this document's architectural/API conventions.
-
----
-
-## 9. Next API Design Task
-
-After the detailed domain model is complete:
-
-1. identify the minimum frontend read use cases;
-2. define resource boundaries;
-3. define request/response schemas;
-4. define authentication/authorization handling;
-5. define standard errors;
-6. generate/validate OpenAPI from implementation.
+After the physical PostgreSQL schema is finalized, define the minimum request/response schemas required by the first frontend and mock pipeline scenarios.
