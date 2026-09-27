@@ -1,252 +1,207 @@
 # OpsX Open Questions
 
 **Status:** Active  
-**Purpose:** Track facts that require confirmation from SOC Engineering or Beyon. These items must not be guessed.
+**Last Updated:** 2026-09-27
 
-When an item is answered, move the durable answer into the appropriate authoritative document and close/update the item here.
+This file tracks facts that still require confirmation. Do not guess them.
 
----
+## Confirmed Direction from SOC Engineering
 
-## 1. Current SOC Engineering Workflow
+The first reference operational chain is:
 
-### OQ-001 — Daily operational checks
-**Question:** Which systems/tools do SOC Engineers currently open to verify the health of managed customer environments?
+```text
+Source / Host
+    -> Collector
+    -> Transport / VPN
+    -> SIEM / Indexer
+    -> Internal Processing
+```
 
-**Why it matters:** Confirms the real workflow OpsX should simplify and helps validate the MVP.
+Important problems confirmed:
 
-**Status:** TBD — Confirm with SOC Engineering
+- license / ingestion issues;
+- SIEM errors;
+- host/source not reporting;
+- operational errors where some are important and some can be ignored.
 
-### OQ-002 — Manual vs automated checks
-**Question:** Which existing health checks are manual, partially automated, or already automated?
+These are no longer open conceptual questions.
 
-**Why it matters:** Prevents OpsX from duplicating existing automation and identifies the highest-value gaps.
+## Baseline / Expected State
 
-**Status:** TBD — Confirm with SOC Engineering
+### OQ-001 — Baseline source
+Where does the authoritative expected customer/service/source inventory live?
 
----
+**Status:** TBD
 
-## 2. Expected Customer State / Baseline
+### OQ-002 — Baseline granularity
+Does it identify individual sources/components, package limits, relationships, or only summary values?
 
-### OQ-003 — Authoritative baseline source
-**Question:** Where is the authoritative definition of what Beyon is expected to provide/manage for each customer?
+**Status:** TBD
 
-Possible examples include a service package, onboarding record, CMDB, internal portal, service-management platform, database, or controlled document.
+## Source / Host Reporting
 
-**Status:** TBD — Confirm with SOC Engineering
+### OQ-003 — Last-event source
+Which system/API/query provides source/host last-event or reporting state?
 
-### OQ-004 — Baseline granularity
-**Question:** Does the authoritative baseline identify individual expected resources/sources, package-level counts, or both?
+**Status:** TBD
 
-**Status:** TBD — Confirm with SOC Engineering
+### OQ-004 — Freshness thresholds
+What thresholds apply per source/source type/customer?
 
-### OQ-005 — Baseline integration
-**Question:** Is the baseline available through a read-only API/database/interface, or should the MVP use controlled manual entry/import?
+**Status:** TBD
 
-**Status:** TBD — Confirm with SOC Engineering
+## Ingestion / License
 
----
+### OQ-005 — Ingestion data source
+Where are actual ingestion volume and license/capacity values exposed?
 
-## 3. Ingestion Assurance
+**Status:** TBD
 
-### OQ-006 — Authoritative GB/day source
-**Question:** Which system is authoritative for actual customer ingestion/GB per day?
+### OQ-006 — Capacity rules
+What Warning/Critical limits/tolerances should be used?
 
-**Status:** TBD — Confirm with SOC Engineering
+**Status:** TBD
 
-### OQ-007 — Ingestion history
-**Question:** What historical ingestion data is available and at what granularity?
+## Collector
 
-**Status:** TBD — Confirm with SOC Engineering
+### OQ-007 — Collector technologies
+Which collectors are used and what health/status data can be read?
 
-### OQ-008 — Capacity and behavioral rules
-**Question:** Should MVP ingestion assurance evaluate only service/package limits, or also expected customer behavior over time?
+**Status:** TBD
 
-**Status:** TBD — Confirm with SOC Engineering
+### OQ-008 — Collector/customer mapping
+How are sources/customers mapped to collectors?
 
-### OQ-009 — Ingestion thresholds
-**Question:** What Warning/Critical thresholds or tolerance rules should be used?
+**Status:** TBD
 
-**Status:** TBD — Confirm with SOC Engineering
+## Transport / VPN
 
----
+### OQ-009 — VPN/transport health source
+Which system can show tunnel/transport availability and state?
 
-## 4. Source Assurance
+**Status:** TBD
 
-### OQ-010 — Authoritative source-health system
-**Question:** Which system provides the expected/actual source-reporting view and last-event information?
+### OQ-010 — Topology mapping
+Can OpsX determine which collector/customer pipeline uses which tunnel/path?
 
-**Status:** TBD — Confirm with SOC Engineering
+**Status:** TBD
 
-### OQ-011 — Source inventory detail
-**Question:** Can OpsX obtain individual source identities, types and customer/environment mappings?
+## SIEM / Indexer
 
-**Status:** TBD — Confirm with SOC Engineering
+### OQ-011 — SIEM platforms in pilot
+Which SIEM/indexer systems should the first real connector support?
 
-### OQ-012 — Source freshness thresholds
-**Question:** Are source freshness/reporting thresholds already defined, and do they vary by source, source type or customer?
+Examples discussed include Splunk and Microsoft Sentinel, but the pilot target is not yet fixed.
 
-**Status:** TBD — Confirm with SOC Engineering
+**Status:** TBD
 
----
+### OQ-012 — SIEM access method
+Which approved interface is available: REST/API, SDK, database/query, export, other?
 
-## 5. Infrastructure Assurance
+**Status:** TBD
 
-### OQ-013 — Infrastructure monitoring platforms
-**Question:** Which systems currently provide server/cloud availability, CPU, memory, disk and related health for customer and Beyon service-delivery infrastructure?
+### OQ-013 — SIEM health/error sources
+Which indexes/logs/endpoints contain the operational errors and health information OpsX should consume?
 
-**Status:** TBD — Confirm with SOC Engineering
+**Status:** TBD
 
-### OQ-014 — AWS/CloudWatch scope
-**Question:** Where AWS is used by customers or by Beyon to deliver managed services, which CloudWatch/resource-health metrics and alarm states are relevant and accessible?
+## Operational Errors
 
-**Status:** TBD — Confirm with SOC Engineering
+### OQ-014 — Important vs ignorable errors
+What known error codes/messages should be classified as ignore/info/warning/critical?
 
-### OQ-015 — Existing infrastructure thresholds
-**Question:** Which existing alarms/thresholds should OpsX trust rather than reimplement?
+**Status:** TBD
 
-**Status:** TBD — Confirm with SOC Engineering
+### OQ-015 — Error ownership
+Who maintains/approves the error classification/noise-suppression rules?
 
----
+**Status:** TBD
 
-## 6. Integrations and Access
+## Dependencies / Impact
 
-### OQ-016 — Cribl relevance
-**Question:** Is Cribl part of the relevant managed/service-delivery environment, and if so, what operational assurance data should OpsX obtain from it?
+### OQ-016 — Relationship source
+Where can OpsX obtain trustworthy mappings between source -> collector -> transport -> SIEM/indexer?
 
-**Status:** TBD — Confirm with SOC Engineering
+**Status:** TBD
 
-### OQ-017 — Read-only APIs
-**Question:** Which required systems provide approved read-only APIs, service accounts, database views, exports or other interfaces?
+### OQ-017 — Shared components
+Which collectors/transports/indexers serve multiple customer environments?
 
-**Status:** TBD — Confirm with SOC Engineering
+**Status:** TBD
 
-### OQ-018 — API constraints
-**Question:** What rate limits, network restrictions, allowlists, authentication requirements and data-retention constraints apply?
+## Troubleshooting / Runbooks
 
-**Status:** TBD — Confirm with SOC Engineering/Beyon
+### OQ-018 — Existing scripts/runbooks
+Which scripts, commands or runbooks do SOC Engineers currently use for common issues?
 
----
+**Status:** TBD
 
-## 7. Pilot / Validation Environment
+### OQ-019 — Approved display
+Which commands/runbook references may OpsX display in read-only troubleshooting guidance?
 
-### OQ-019 — Pilot environment
-**Question:** Will initial validation use a real managed customer, test customer, lab environment, or sanitized dataset?
+**Status:** TBD
 
-**Status:** TBD — Confirm with SOC Engineering
+## Integrations / Access
 
-### OQ-020 — Approved operational data
-**Question:** What real operational data can the internship project access, and what must remain mocked/sanitized?
+### OQ-020 — Read-only credentials
+Which systems can provide approved read-only accounts/tokens/queries?
 
-**Status:** TBD — Confirm with SOC Engineering/Beyon
+**Status:** TBD
 
----
+### OQ-021 — Network restrictions
+What VPN/VPC/allowlist/proxy/certificate requirements apply to OpsX connectors?
 
-## 8. Authentication and Authorization
+**Status:** TBD
 
-### OQ-021 — Corporate identity provider
-**Question:** Which Beyon SSO/identity provider should OpsX use?
+## Pilot / Validation
 
-**Status:** TBD — Confirm with Beyon
+### OQ-022 — Pilot environment
+Will the first real validation use a test/lab environment, sanitized data or a managed customer?
 
-### OQ-022 — Authorization
-**Question:** Are all SOC Engineers allowed to view all pilot environments, or are customer/environment restrictions required?
+**Status:** TBD
 
-**Status:** TBD — Confirm with Beyon/SOC Engineering
+### OQ-023 — Allowed operational data
+What fields/data may be stored by OpsX and what must be masked/excluded?
 
----
+**Status:** TBD
 
-## 9. Deployment and Operations
+## Authentication / Deployment
 
-### OQ-023 — Hosting environment
-**Question:** Where should OpsX be deployed for development, testing and eventual pilot use?
+### OQ-024 — Organization authentication
+For the Beyon deployment, which SSO/identity provider should be used?
 
-**Status:** TBD — Confirm with Beyon
+**Status:** TBD
 
-### OQ-024 — Platform standards
-**Question:** Does Beyon require or prefer a particular backend runtime, container platform, CI/CD system, database service or logging/monitoring platform?
+### OQ-025 — Production hosting
+Where would the Beyon instance eventually run?
 
-**Status:** TBD — Confirm with Beyon
+**Status:** TBD
 
-### OQ-025 — Network path
-**Question:** From the OpsX runtime, how will approved external/internal systems be reachable?
+The generic project remains self-hostable through Docker Compose regardless of this answer.
 
-**Status:** TBD — Confirm with Beyon
-
----
-
-## 10. Data Governance
+## Retention / Governance
 
 ### OQ-026 — Retention
-**Question:** How long should normalized observations and assurance results be retained?
+How long should observations, operational events and assurance history be retained?
 
-**Status:** TBD — Confirm with Beyon/SOC Engineering
+**Status:** TBD
 
-### OQ-027 — Sensitive data
-**Question:** What customer/operational information is permitted to be stored by OpsX, and what fields must be excluded or masked?
+## Future Workflows
 
-**Status:** TBD — Confirm with Beyon
+### OQ-027 — Notification channels
+If workflows are approved later, which channels are allowed?
 
----
+**Status:** Future / TBD
 
-## 11. Service Delivery, Ownership and Dependencies
+### OQ-028 — Write/remediation boundary
+Could any write/remediation capability ever be approved after separate design/security review?
 
-### OQ-028 — Beyon service-delivery infrastructure
-**Question:** Which Beyon-owned/shared infrastructure components are directly relevant to delivering managed SOC/security services and should be assured by OpsX?
+**Status:** Future / TBD
 
-Examples might include approved collectors, pipelines, cloud resources, gateways, shared servers or other delivery components.
-
-**Status:** TBD — Confirm with SOC Engineering/Beyon
-
-### OQ-029 — Responsibility source
-**Question:** Is there an authoritative source that identifies whether a component/service is Beyon-owned, customer-owned, third-party or shared, and which operational team is responsible?
-
-**Status:** TBD — Confirm with SOC Engineering/Beyon
-
-### OQ-030 — Dependency source
-**Question:** Where can OpsX obtain trustworthy relationships between customers, managed services, shared collectors/pipelines and underlying infrastructure?
-
-**Status:** TBD — Confirm with SOC Engineering/Beyon
-
-### OQ-031 — Dependency granularity
-**Question:** Should the pilot map dependencies at service level, component level, source level, or a smaller combination sufficient to prove blast-radius value?
-
-**Status:** TBD — Confirm with SOC Engineering
-
-### OQ-032 — Baseline drift
-**Question:** Which changes between expected inventory/service coverage and observed inventory should OpsX flag for review, and which changes are normal/approved?
-
-**Status:** TBD — Confirm with SOC Engineering
-
----
-
-## 12. External Tickets and Future Workflows
-
-### OQ-033 — Ticketing platform
-**Question:** Which operational ticket/case platform is used, and can OpsX receive approved read-only ticket references/status for linked context?
-
-**Status:** TBD — Confirm with SOC Engineering/Beyon
-
-### OQ-034 — Notification channels
-**Question:** If notification workflows are approved later, which channels are allowed (for example corporate email, Teams, another approved platform or webhook)?
-
-**Status:** TBD — Confirm with SOC Engineering/Beyon
-
-### OQ-035 — Workflow approval boundary
-**Question:** Which automated notification/escalation actions would be acceptable, who can configure them, and what approval/audit controls are required?
-
-**Status:** TBD — Confirm with SOC Engineering/Beyon
-
-### OQ-036 — Remediation boundary
-**Question:** Should OpsX remain notification-only for the foreseeable roadmap, or could any controlled remediation ever be considered after a separate security/design review?
-
-**Status:** TBD — Confirm with Beyon/SOC Engineering
-
-Current project rule remains: **no production remediation/write actions in the MVP.**
-
----
+Current project rule: **no production remediation/write actions in the MVP.**
 
 ## Rule
 
-If any of these answers are required for implementation and have not been confirmed:
+If an answer is required and has not been confirmed:
 
-> **Do not invent the answer. Keep the design mockable/configurable and mark the item `TBD — Confirm with SOC Engineering/Beyon`.**
+> Keep the design configurable/mockable and mark it `TBD`. Do not invent organization-specific facts.
