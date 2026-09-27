@@ -1,165 +1,91 @@
 # OpsX Security
 
-**Status:** Working MVP security principles. Beyon-specific identity, hosting and data-governance requirements remain TBD.
+**Status:** Working security principles  
+**Last Updated:** 2026-09-27
 
-## 1. Security Goals
+## Security Goals
 
 OpsX must:
 
-- minimize access to production systems,
-- remain read-only for MVP integrations,
-- protect credentials/secrets,
-- maintain clear customer/environment data boundaries,
-- avoid false operational conclusions when data is unavailable,
-- support corporate identity/authorization requirements,
-- preserve useful auditability.
+- use least-privilege external-system access;
+- keep initial production connectors read-only;
+- protect secrets;
+- preserve customer/environment separation inside an installation;
+- avoid false Healthy conclusions when data is unavailable;
+- support organization-selected authentication/authorization;
+- remain safe for self-hosted deployment.
 
----
+## External-System Access
 
-## 2. External-System Access
+Initial real connectors are read-only. Request only the permissions/data required for assurance.
 
-MVP integrations are read-only.
+Write/remediation actions require a separate future security/design decision.
 
-Apply least privilege:
+## Authentication
 
-- only required systems,
-- only required endpoints/resources,
-- only required customer/environments,
-- only required fields,
-- no remediation/configuration permission.
+Authentication is deployment-specific.
 
-Write actions are future scope and require a separate decision/security review.
+The generic project must not hard-code one company's SSO. It should allow an organization to configure an approved identity provider later.
 
----
+## Authorization
 
-## 3. Authentication
+Primary user is SOC / Security Engineering.
 
-Preferred direction:
+One OpsX deployment represents one organization initially. Within it, customer/environment access restrictions may be added when required.
 
-> Beyon corporate SSO / identity provider.
+Hosted multi-tenant SaaS isolation is not part of the initial architecture.
 
-Exact provider/protocol is TBD.
+## Secrets
 
-Do not implement a custom username/password system until corporate authentication requirements are confirmed.
+Never commit passwords, API keys, access tokens, private keys, client secrets or real certificates.
 
----
+Use environment/runtime secret references. `.env.example` contains placeholders only.
 
-## 4. Authorization
+## Sensitive Data
 
-Primary confirmed user group: SOC Engineers.
+Mock/sample data must be synthetic.
 
-Open question:
+Before real connectors, each deployment must define:
 
-- whether all authorized SOC Engineers can view all pilot environments,
-- or whether customer/environment restrictions are required.
+- permitted fields;
+- masking/redaction;
+- storage/retention;
+- export restrictions;
+- raw operational-error payload handling.
 
-Design must not assume customer-facing SaaS tenancy.
+## Logging
 
----
+Application logs must not expose credentials, auth headers, secrets or unnecessarily sensitive provider/customer payloads.
 
-## 5. Secrets
-
-Never commit:
-
-- passwords,
-- API keys,
-- access/refresh tokens,
-- private keys,
-- client secrets,
-- production certificates,
-- real secret values in `.env.example`.
-
-Use environment/runtime secret configuration appropriate to the approved deployment platform.
-
----
-
-## 6. Sensitive Operational Data
-
-Repository and mock data must not contain unapproved real customer-sensitive information.
-
-Before real integrations, confirm:
-
-- permitted fields,
-- masking requirements,
-- storage/retention,
-- log redaction,
-- export restrictions.
-
-Data-governance requirements are TBD with Beyon.
-
----
-
-## 7. Customer / Environment Separation
-
-All customer-scoped data must have a clear customer/environment relationship.
-
-Application/API queries must avoid accidental cross-customer mixing.
-
-Physical database/schema separation is not currently required unless Beyon security requirements demand it.
-
----
-
-## 8. Logging
-
-Application logs should not leak:
-
-- credentials,
-- authorization headers,
-- secrets,
-- unnecessarily detailed customer payloads,
-- sensitive provider responses.
-
-Errors should be useful for operations without exposing secrets.
-
----
-
-## 9. Integration Failure Safety
-
-Security and reliability overlap here:
+## Integration Failure Safety
 
 ```text
 NO DATA != HEALTHY
 INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
 ```
 
-Do not hide failures or silently fall back to Healthy.
+## Self-Hosted Security
 
----
+Document clearly:
 
-## 10. Dependency / Supply-Chain Hygiene
+- exposed ports;
+- environment variables;
+- database credentials;
+- TLS/reverse-proxy expectations where applicable;
+- connector network requirements;
+- backup/restore responsibilities.
 
-Once implementation begins:
+## Supply Chain
 
-- pin/manage dependencies using the selected ecosystem's lockfile,
-- keep dependencies minimal,
-- use repository-supported vulnerability/dependency scanning where available,
-- avoid unmaintained packages for core security/authentication behavior.
+Use lockfiles, minimal dependencies and automated dependency/security scanning where practical.
 
-Exact CI/security tooling will be selected with the implementation stack.
+## Validation Before Real Use
 
----
-
-## 11. Security Validation Before Pilot
-
-At minimum:
-
-- authentication/authorization validation,
-- secret handling review,
-- read-only permission verification,
-- tenant/customer boundary tests,
-- error/log redaction review,
-- dependency scan,
-- API input validation,
-- integration failure tests.
-
----
-
-## 12. Open Security Decisions
-
-See `../project/OPEN_QUESTIONS.md` for:
-
-- SSO provider/protocol,
-- authorization model,
-- data classification,
-- retention,
-- hosting/network requirements.
+- auth/authz review if enabled;
+- secret handling review;
+- read-only permission verification;
+- data-boundary tests;
+- logging/redaction review;
+- dependency scan;
+- API input validation;
+- connector failure tests.
