@@ -1,102 +1,145 @@
 # OpsX Product Vision
 
 **Status:** Working product vision  
-**Last Updated:** 2026-09-24
+**Last Updated:** 2026-09-27
 
 ## Purpose
 
-OpsX is an internal SOC Engineering operational-assurance platform for Beyon Cyber.
+OpsX is a **self-hosted, organization-neutral operational-assurance platform** for SOC / Security Engineering teams.
 
-Its purpose is to answer, in one place:
+Its purpose is to answer:
 
-> Is the managed service healthy, is Beyon's service-delivery infrastructure healthy, what is affected, and why?
+> **Is the managed service healthy, where is the problem, what is affected, and why?**
 
-OpsX sits above existing operational systems. It does not replace SIEM, cloud monitoring, infrastructure monitoring, ticketing, or other source platforms.
+Beyon Cyber is the first reference use case, but OpsX core must not depend on Beyon-specific systems, names, thresholds or deployment assumptions.
 
-## Core Model
+## First Reference Domain — Managed Log Pipeline
 
-OpsX combines six concepts:
+SOC Engineering confirmed a practical service-delivery chain:
+
+```text
+Sources / Hosts / Network Devices / Cloud Apps
+        ↓
+     Collector
+        ↓
+ Transport / VPN
+        ↓
+  SIEM / Indexer
+        ↓
+Internal Processing / Filtering
+```
+
+The first implementation should make this chain observable and explainable.
+
+Key issues to assure include:
+
+- license / ingestion problems;
+- SIEM/indexer errors;
+- host/source not reporting;
+- collector/pipeline issues where observable;
+- transport/VPN issues where observable;
+- important operational errors mixed with ignorable noise.
+
+## Core Product Concepts
 
 1. **Expectation** — what should exist or happen.
 2. **Observation** — what is actually happening.
-3. **Assurance** — whether actual state satisfies the expectation.
+3. **Assurance** — Healthy / Warning / Critical / Unknown.
 4. **Dependency** — what depends on what.
-5. **Responsibility** — who is responsible for the component/service.
-6. **Impact** — which customers/services/components may be affected.
-
-Conceptually:
+5. **Responsibility** — who operates/owns a component or service.
+6. **Impact** — which services/customers/components may be affected.
+7. **Integration Health** — whether OpsX can trust the data it receives.
 
 ```text
-Expected Service / Baseline
-        +
-Customer Operational Data
-        +
-Beyon Service-Delivery Infrastructure
-        +
-Integration / Data Health
-        ↓
-       OpsX
-        ↓
+Expected State
+    +
+Operational Observations
+    +
+Service-Delivery Infrastructure
+    +
+Integration Health
+      ↓
+     OpsX
+      ↓
 Normalize + Map + Evaluate
-        ↓
+      ↓
 Healthy / Warning / Critical / Unknown
-        ↓
-Explain Why + Show Impact + Link Workflow Context
+      ↓
+Explain Why + Show Impact + Troubleshooting Context
 ```
 
 ## Universal Integration Principle
 
-OpsX should be able to connect to different technologies without redesigning its core for every provider.
-
-The working principle is:
-
 > **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
-
-Conceptually:
 
 ```text
 External System
-    -> Connector / Adapter
+    -> Connector
     -> Resource Mapping
     -> Normalization
     -> Canonical OpsX Data
     -> Assurance / Dependency / Impact
 ```
 
-The exact external systems are still TBD. Connectors may use the interface appropriate to each approved system, such as API, cloud SDK, read-only database access, scheduled polling, webhook or controlled import.
+Connectors may use REST, SDKs, approved read-only database access, polling, webhooks, controlled imports or future event/stream mechanisms where justified.
 
-“Universal” means a stable extension model, not zero integration work. Each provider still requires an approved connector and mapping.
+## Self-Hosted Product Model
 
-## Three Health Domains
+The intended deployment model is:
 
-### 1. Customer Assurance
+```text
+GitHub repository
+    -> clone
+    -> configure integrations / rules
+    -> docker compose up
+    -> organization runs its own local OpsX instance
+```
 
-Examples:
+One installation represents one organization initially. Full hosted multi-tenant SaaS is out of scope.
 
-- service/package expectations,
-- ingestion assurance,
-- source reporting/freshness,
-- customer-specific infrastructure or managed components.
+## Guided Troubleshooting Direction
 
-### 2. Beyon Service-Delivery Infrastructure Assurance
+OpsX should help engineers move from detection to investigation without forcing them to remember every script/command.
 
-OpsX should also understand infrastructure Beyon uses to deliver the managed service, not only customer-owned infrastructure.
+Example:
 
-Examples may include:
+```text
+Host not reporting
+  -> check last event
+  -> check collector
+  -> check transport/VPN
+  -> check SIEM/indexer
+  -> check related operational errors
+  -> show approved runbook/command references
+```
 
-- AWS resources,
-- collectors,
-- pipelines,
-- shared servers,
-- gateways,
-- cloud resources,
-- other service-delivery components.
+Initial troubleshooting remains read-only. OpsX does not execute remediation in the MVP.
 
-A shared Beyon component may support multiple managed customers.
+## Error Assurance Direction
 
-### 3. OpsX Integration / Data Health
+Operational error streams may contain both actionable errors and known noise.
 
-OpsX separately evaluates whether its own data sources are trustworthy and fresh.
+The first approach should be deterministic/configurable:
+
+```text
+Operational Errors
+      ↓
+Normalize
+      ↓
+Rule Classification
+      ↓
+Ignore Known Noise / Warning / Critical
+      ↓
+Show Useful Findings
+```
+
+No AI-based health decision is required for the first implementation.
+
+## Product Boundaries
+
+OpsX is not a SIEM, EDR, cloud-monitoring replacement, ticketing replacement or autonomous remediation platform.
+
+Its value is the assurance layer above existing tools.
 
 Core rules remain:
 
@@ -106,108 +149,19 @@ INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
 KNOWN CRITICAL MUST NOT BE HIDDEN BY UNKNOWN DATA ELSEWHERE
 ```
 
-## Dependency and Impact Vision
+## Delivery Direction
 
-A major product direction is to understand service dependencies and blast radius.
-
-Example:
+Working runtime target:
 
 ```text
-Beyon Collector-02
-        ↓
-Managed Log Collection
-        ↓
-Customer Alpha
-Customer Gamma
-Customer Delta
-Customer Orion
+frontend
+api
+worker
+postgres
 ```
 
-If the collector becomes unhealthy, OpsX should be able to show that the component is Beyon-owned/shared and identify potentially affected services/customers without pretending that every symptom is an independent failure.
-
-The MVP should remain deterministic and explainable. Dependency-based impact does not imply AI root-cause determination.
-
-## Responsibility / Ownership
-
-The model should preserve who is responsible for a service/component. Working categories to validate with Beyon include:
-
-- Beyon,
-- Customer,
-- Third Party,
-- Shared.
-
-Operational-team ownership may also be useful, but exact terminology and sources must be confirmed with SOC Engineering/Beyon.
-
-## Baseline Drift
-
-A future useful capability is identifying differences between the approved expected baseline and the currently observed inventory/configuration.
-
-Examples:
-
-- expected component missing,
-- new unrecognized component observed,
-- expected dependency changed,
-- expected service coverage no longer matches reality.
-
-Baseline drift should produce explainable assurance findings rather than an opaque score.
-
-## Workflow / Notification Vision
-
-OpsX may later include an approved workflow/notification capability.
-
-Working pattern:
-
-```text
-Trigger
-  ↓
-Condition
-  ↓
-Action
-```
-
-Examples:
-
-- customer becomes Critical -> send email/notification,
-- shared Beyon component remains Critical for configured time -> notify responsible team,
-- integration becomes unavailable/stale -> notify platform team,
-- scheduled assurance summary -> send report.
-
-For the current MVP, external production integrations remain read-only and OpsX does not perform autonomous remediation.
-
-Notification/workflow actions must be explicitly approved before production implementation. Actions such as restarting servers, changing cloud resources, changing SIEM configuration, or other remediation are not part of the current MVP.
-
-## Delivery Vision
-
-The working local/demo/handover target is Docker Compose with the main runtime units:
-
-```text
-Frontend
-Backend API
-Worker / Scheduler
-PostgreSQL
-```
-
-API and worker come from the same backend application/codebase but run as separate processes. Actual Beyon production hosting remains TBD.
-
-## UI Vision
-
-The operational experience may include:
-
-- Operations Overview,
-- Customer / Environment Assurance,
-- Service-Delivery Infrastructure,
-- Integration Health,
-- Linked Tickets / External Workflow Context,
-- Impact / Dependency View,
-- Recent Assurance / Change History,
-- future Workflows / Notifications.
-
-The current `prototype/` directory is a visual, mock-data-only demonstration used for proposal screenshots, concept explanation, and SOC Engineering feedback. It is not the production implementation.
+Docker Compose is the local/demo/self-hosted target.
 
 ## Product Principle
 
-OpsX should not try to become every underlying platform.
-
-The value is the assurance layer:
-
-> Know what Beyon should be delivering, observe what is actually happening across customer and Beyon-owned infrastructure, understand dependencies and data confidence, and show SOC Engineering what requires attention and why.
+> **Connect broadly, normalize consistently, evaluate deterministically, and explain operational problems in service context.**
