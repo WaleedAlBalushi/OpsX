@@ -1,45 +1,40 @@
 # OpsX Observability
 
-**Status:** Working observability requirements.
+**Status:** Working requirements  
+**Last Updated:** 2026-09-27
 
-OpsX is itself an assurance system. It must make its own failures visible so engineers can distinguish customer problems from OpsX data/processing problems.
+OpsX must make its own failures visible so engineers can distinguish managed-service problems from OpsX collection/processing problems.
 
-## 1. Observe OpsX Itself
+## Observe OpsX Itself
 
-Monitor/log at minimum:
+Track/log at minimum:
 
-- API availability/errors,
-- worker/scheduler health,
-- collection attempts,
-- integration success/failure,
-- collection duration,
-- normalization failures,
-- assurance evaluation failures,
-- database connectivity,
+- API availability/errors;
+- worker/scheduler health;
+- connector collection attempts;
+- connector success/failure;
+- collection duration;
+- normalization failures;
+- operational-event parsing/classification failures;
+- assurance evaluation failures;
+- database connectivity;
 - stale-data conditions.
 
----
+## Integration Health
 
-## 2. Integration Health
+For each integration preserve:
 
-For each integration, preserve operational signals such as:
-
-- last attempt,
-- last success,
-- current state,
-- failure/error category,
-- affected data domain,
+- last attempt;
+- last success;
+- state/error category;
+- affected data domain;
 - freshness age.
 
-Integration-health information is a product feature, not just an internal log.
+Integration health is a product feature, not only an internal log.
 
----
+## Freshness
 
-## 3. Data Freshness
-
-Freshness must be measurable.
-
-OpsX needs to distinguish:
+Keep distinct where available:
 
 ```text
 provider observed_at
@@ -47,70 +42,31 @@ OpsX received_at
 assurance evaluated_at
 ```
 
-where available.
+Stale input must not appear current.
 
-Stale input must not silently appear current.
+## Logging Principles
 
----
+- structured where practical;
+- correlate request/job/integration IDs;
+- useful for connector/assurance troubleshooting;
+- no secrets;
+- conservative with customer/provider raw payloads.
 
-## 4. Logging Principles
+## Candidate Metrics
 
-Logs should be:
+- API latency/error rate;
+- worker job success/failure;
+- connector duration/failure count;
+- observation/event count;
+- normalization/classification errors;
+- assurance evaluation count/errors;
+- freshness lag;
+- database query/errors.
 
-- structured where practical,
-- correlated by request/job/integration where useful,
-- useful for diagnosing collection/evaluation issues,
-- free of secrets,
-- conservative with customer-sensitive raw payloads.
+Exact metrics backend is chosen by the organization deploying OpsX.
 
----
+## Runtime Health
 
-## 5. Metrics
+Backend should expose standard health/readiness endpoints once implementation starts.
 
-Candidate internal metrics once implementation exists:
-
-- API request/error latency/rate,
-- worker job success/failure,
-- integration collection duration,
-- observation count,
-- normalization error count,
-- assurance evaluation count/error,
-- data freshness lag,
-- database query/error metrics.
-
-Exact metrics backend is TBD with Beyon.
-
----
-
-## 6. Alerts
-
-Do not create an uncontrolled alerting system before deployment requirements are known.
-
-At minimum, OpsX operators should eventually know when:
-
-- worker stops collecting,
-- required integration repeatedly fails,
-- database/API is unavailable,
-- data becomes systematically stale.
-
-Notification platform/ownership is TBD.
-
----
-
-## 7. Health Endpoints
-
-Backend deployment will likely need standard runtime health/readiness endpoints.
-
-Exact contract depends on the selected deployment platform.
-
-Do not conflate runtime readiness with customer assurance state.
-
----
-
-## 8. Open Questions
-
-- Beyon logging/metrics platform,
-- retention,
-- alert routing,
-- operational owner for OpsX,
-- required SLO/SLA if any.
+Runtime readiness must never be confused with managed-service assurance state.
