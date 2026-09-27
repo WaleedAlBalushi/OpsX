@@ -1,146 +1,155 @@
 # OpsX MVP Scope
 
 **Status:** Working scope  
-**Primary user:** SOC Engineer
+**Primary user:** SOC / Security Engineer
 
 ## MVP Goal
 
-Prove that OpsX can provide SOC Engineering with one reliable operational view of selected managed customer environments by comparing expected service state against live security/telemetry and infrastructure health, automatically detecting meaningful discrepancies, and explaining what requires attention.
+Prove that OpsX can provide one reliable operational view of a managed log-delivery pipeline, detect meaningful problems, explain where they occur, and preserve enough context for faster troubleshooting.
 
-The MVP is successful if it proves the **assurance model**, not if it integrates every customer technology.
+The first reference pipeline is:
 
----
+```text
+Source / Host
+    -> Collector
+    -> Transport / VPN
+    -> SIEM / Indexer
+    -> Internal Processing
+```
+
+The MVP proves the assurance model and universal connector architecture. It does not need to support every technology.
 
 ## In Scope
 
-### 1. Customer / Environment Overview
+### 1. Overview
 
-- Show selected pilot customer environments.
-- Show current overall assurance state.
-- Make unhealthy, degraded and unknown environments easy to identify.
+- Show selected environments/services.
+- Show Healthy / Warning / Critical / Unknown.
+- Surface active operational findings.
 
-### 2. Expected vs Actual
-
-- Maintain or receive an approved expected-state baseline.
-- Compare expected state with current observed state.
-- Explain mismatches.
-
-### 3. Ingestion Assurance
-
-- Actual GB/day.
-- Package/capacity limit comparison.
-- Warning/Critical conditions from configurable rules.
-- Detect near-zero or significantly reduced ingestion where a usable rule/baseline is available.
-- Preserve room for behavioral baselines without requiring advanced anomaly detection.
-
-### 4. Source Assurance
+### 2. Source / Host Reporting
 
 - Expected source inventory where available.
-- Current reporting state.
-- Last-seen/last-event time.
-- Configurable freshness threshold per source or source type.
-- Derived summary such as `18/20 reporting`.
+- Reporting state.
+- Last-seen / last-event time.
+- Configurable freshness thresholds.
+- Host/source not-reporting findings.
 
-### 5. Infrastructure Assurance
+### 3. Ingestion / License Assurance
 
-- Availability.
-- CPU.
-- Memory.
-- Disk/storage.
-- Existing provider/monitoring health or alarm state where available.
-- Configurable OpsX thresholds only where needed.
+- Actual ingestion where available.
+- Capacity/license expectation.
+- Configurable Warning/Critical rules.
+- Missing/near-zero ingestion when a usable expectation exists.
 
-### 6. Explainable Issue Visibility
+### 4. Collector / Pipeline Health
 
-Each assurance result should be able to communicate, where applicable:
+- Collector/component health where observable.
+- Pipeline dependency representation.
+- Shared-component impact where explicit relationships are known.
 
-- customer/environment,
-- component,
-- check type,
-- expected state/value,
-- actual state/value,
-- assurance status,
-- reason,
-- observed time,
-- evaluation time,
-- data freshness,
-- source integration.
+### 5. Transport / VPN Health
 
-### 7. Integration and Data Health
+- Represent transport/VPN as a pipeline stage.
+- Consume health/availability information where an approved source exists.
+- If no trusted data exists, show Unknown rather than inventing health.
 
-- Track whether required integrations are reachable.
-- Track last successful collection.
-- Detect stale or unavailable data.
-- Never treat missing integration data as Healthy.
+### 6. SIEM / Indexer Health
 
-### 8. Recent History
+- Consume operational SIEM/indexer health/errors through a connector.
+- Keep implementation vendor-neutral; Splunk/Sentinel are examples, not hard-coded assumptions.
 
-- Keep normalized observations and assurance results needed to understand recent changes.
-- Support questions such as:
-  - When did this become unhealthy?
-  - What observation caused the result?
-  - What rule was applied?
+### 7. Operational Error Assurance
 
-### 9. Read-Only External Access
+- Collect relevant operational errors.
+- Normalize error records.
+- Classify known errors deterministically/configurably.
+- Support known-noise suppression / ignore rules.
+- Surface Warning/Critical errors that need engineering attention.
 
-- MVP production integrations must be read-only.
-- No remediation or production configuration changes.
+### 8. Explainable Issue Visibility
 
-### 10. Mock-First Development
+Each non-Healthy finding should provide where applicable:
 
-- Full core flow must work with mock/synthetic/sanitized data.
-- Mock and real adapters must use the same internal contracts.
-- Real approved integrations should replace mocks without redesigning core OpsX.
+- environment/service/component;
+- pipeline stage;
+- check type;
+- expected state;
+- actual state;
+- assurance status;
+- reason;
+- observed/evaluated time;
+- freshness/confidence;
+- source integration;
+- known dependencies/impact.
 
----
+### 9. Guided Troubleshooting Context
+
+Provide read-only guidance such as:
+
+```text
+Host not reporting
+  -> check last event
+  -> check collector
+  -> check transport/VPN
+  -> check SIEM/indexer
+  -> review related operational errors
+  -> show approved runbook/command references
+```
+
+The MVP does not execute commands or remediation.
+
+### 10. Integration / Data Health
+
+- Track connection/collection failures.
+- Track last success and freshness.
+- Keep integration health separate from customer/component health.
+
+### 11. Recent History
+
+- Preserve observations and assurance results needed to answer when a condition changed and why.
+
+### 12. Universal Mock-First Connectors
+
+- Mock and real connectors use the same contract.
+- Core logic consumes canonical OpsX data, not provider-specific schemas.
+
+### 13. Self-Hosted Delivery
+
+- Docker Compose is the local/demo/self-hosted target.
+- One deployment represents one organization initially.
 
 ## Assurance States
 
 - **Healthy** — required checks are available and within expected limits.
-- **Warning** — degraded, approaching a limit, stale, or partially missing condition requiring attention.
-- **Critical** — significant required service/source/component issue or major limit violation.
-- **Unknown** — OpsX cannot confidently determine health because required data is missing, stale, or unavailable.
+- **Warning** — degraded, stale, approaching a limit or needs attention.
+- **Critical** — significant operational failure/violation.
+- **Unknown** — required evidence is unavailable or too stale to determine health.
 
-Assurance status is separate from data confidence.
+Data confidence remains separate from assurance status.
 
----
+## Out of Scope for Initial MVP
 
-## Explicitly Out of Scope for Initial MVP
-
-- automatic remediation,
-- production configuration changes,
-- engineering workflow automation,
-- guided troubleshooting as a full workflow system,
-- AI-generated health decisions,
-- AI root-cause determination,
-- ticket management,
-- acknowledgement/ownership workflow,
-- advanced machine-learning anomaly detection,
-- complete EDR event ingestion,
-- support for every EDR vendor,
-- support for every cloud provider,
-- support for every customer technology,
-- deep SIEM functionality,
-- threat investigation,
-- replacing Orryx,
-- customer-facing SaaS tenancy,
-- microservice architecture.
-
-These may become future capabilities if the assurance MVP proves useful.
-
----
+- autonomous remediation;
+- production configuration changes;
+- running troubleshooting commands from OpsX;
+- full workflow builder;
+- full ticket management;
+- AI health/root-cause decisions;
+- advanced anomaly detection;
+- every SIEM/cloud/vendor connector;
+- hosted multi-tenant SaaS;
+- microservices/Kubernetes without a real requirement.
 
 ## MVP Success Criteria
 
-The pilot/demo should show that a SOC Engineer can:
+A user can:
 
-1. select a managed customer/environment;
-2. understand the approved expected state;
-3. see current ingestion/source/infrastructure health from integrated or realistic data;
-4. see automatically evaluated discrepancies;
-5. understand why each non-Healthy state exists;
-6. distinguish customer problems from OpsX integration/data problems;
-7. view enough recent history to understand when a condition changed;
-8. use OpsX as a first operational view before moving to existing systems for investigation/remediation.
-
-Real Beyon data is preferred for validation if approved, but the architecture must remain demonstrable with sanitized/test data if access is constrained.
+1. open OpsX and see the health of a sample managed log pipeline;
+2. identify a host/source not reporting;
+3. identify an ingestion/license issue;
+4. see SIEM/indexer or operational-error findings;
+5. distinguish pipeline problems from OpsX integration-data problems;
+6. understand which stage/component is affected;
+7. follow guided read-only troubleshooting context;
+8. replace mock data with a real connector later without redesigning the core.
