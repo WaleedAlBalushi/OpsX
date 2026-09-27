@@ -1,185 +1,103 @@
 # OpsX Testing Strategy
 
-**Status:** Working strategy before implementation.
+**Status:** Working pre-implementation strategy  
+**Last Updated:** 2026-09-27
 
-## 1. Goals
+## Highest-Risk Failure
 
-Testing must prove both normal assurance behavior and failure safety.
+False operational conclusions, especially false Healthy states.
 
-The highest-risk mistakes are false operational conclusions, especially false Healthy states.
-
----
-
-## 2. Unit Tests
-
-### Assurance Rules
+## Unit Tests
 
 Directly test:
 
-- Healthy,
-- Warning,
-- Critical,
-- Unknown,
-- boundary values,
-- stale data,
-- missing data,
-- package limit logic,
-- source freshness,
-- provider alarm mapping.
+- Healthy / Warning / Critical / Unknown;
+- stale/missing data;
+- source freshness / host not reporting;
+- ingestion/license thresholds;
+- collector/transport/SIEM health mapping;
+- integration failure behavior;
+- operational-event classification;
+- known benign error -> IGNORE;
+- actionable error -> Warning/Critical;
+- dependency/impact traversal.
 
-### Aggregation
+## Connector / Normalization Tests
 
-Test:
+Every connector should be testable without production systems.
 
-- known Critical + partial data => Critical + Partial confidence,
-- no Critical + required unavailable data => Unknown,
-- Warning only => Warning,
-- all required Healthy => Healthy.
+Cover:
 
-### Normalization
+- successful collection;
+- auth/permission failure;
+- timeout;
+- malformed response;
+- partial/stale data;
+- resource mapping;
+- provider record -> canonical observation/event.
 
-Test provider payload -> normalized typed observation.
-
-### Resource Mapping
-
-Test external identity -> correct internal component.
-
----
-
-## 3. Integration Tests
-
-Test boundaries between:
-
-- adapter and normalization,
-- normalization and database,
-- database and assurance engine,
-- API and persistence/domain.
-
-Use mock provider servers/fixtures; do not require production systems.
-
----
-
-## 4. Adapter Contract Tests
-
-Every adapter implementation should pass a shared contract test suite where practical.
-
-Include:
-
-- successful collection,
-- authentication/permission failure,
-- timeout,
-- malformed provider response,
-- partial data,
-- rate-limit behavior if applicable,
-- stale collection,
-- external resource mapping.
-
----
-
-## 5. Database Tests
+## Database Tests
 
 Validate:
 
-- constraints,
-- customer/environment scoping,
-- baseline versioning once designed,
-- observation type correctness,
-- latest-state queries,
-- history queries,
+- PK/FK/unique/check constraints;
+- typed observation correctness;
+- dependency self/duplicate rules;
+- baseline versioning;
+- event classification persistence;
+- latest/history queries;
 - migrations.
 
----
-
-## 6. API Tests
+## API Tests
 
 Validate:
 
-- authentication/authorization once defined,
-- validation,
-- customer/environment filtering,
-- status/confidence representation,
-- errors,
-- pagination/filtering,
-- sensitive-data leakage.
+- canonical response shapes;
+- filtering/pagination;
+- assurance/confidence representation;
+- operational-event classification;
+- integration-health separation;
+- no secret/provider-sensitive leakage.
 
----
-
-## 7. Frontend Tests
-
-Prioritize critical workflows:
-
-- customer overview,
-- non-Healthy status visibility,
-- Unknown/integration failure display,
-- assurance detail explanation,
-- history,
-- empty/error/loading states.
-
----
-
-## 8. End-to-End MVP Scenarios
+## Frontend / E2E Scenarios
 
 At minimum:
 
-### Scenario A — Ingestion Over Limit
+### A — Healthy Pipeline
+All required stages/data are fresh -> Healthy.
 
-Expected `<= 20 GB/day`, actual `31.8` -> Critical with explanation.
+### B — Host Not Reporting
+Expected source exceeds freshness threshold -> Warning/Critical with reason and troubleshooting guide.
 
-### Scenario B — Missing Source
+### C — License/Ingestion Issue
+Configured limit exceeded -> Critical.
 
-Expected source exceeds configured freshness -> Warning/Critical according to rule.
+### D — SIEM Error
+Normalized actionable SIEM/indexer error -> surfaced finding.
 
-### Scenario C — Infrastructure Alarm
+### E — Known Noise
+Known benign operational error -> ignored/suppressed with explainable rule.
 
-Provider returns high-resource alarm -> normalized infrastructure assurance.
+### F — Integration Failure
+Required connector unavailable -> Unknown/reduced confidence, not Healthy.
 
-### Scenario D — Integration Failure
+### G — Shared Collector Failure
+One unhealthy collector -> dependency query identifies affected services/environments.
 
-Infrastructure provider unavailable -> affected area Unknown, not Healthy.
+## Docker Verification
 
-### Scenario E — Known Critical + Missing Other Data
+Once implementation exists, CI/local verification should include container build and `docker compose` startup/health checks.
 
-Ingestion Critical + infrastructure unavailable -> overall Critical + Partial confidence.
+## Security Tests
 
-### Scenario F — All Healthy
+Before real pilot use:
 
-All required data fresh/in-range -> Healthy.
+- auth/authz if configured;
+- secret/log leakage;
+- read-only connector permissions;
+- input validation;
+- dependency scanning.
 
----
+## Commands
 
-## 9. Performance Testing
-
-Do not invent production scale.
-
-After pilot data volumes are known, define:
-
-- environments,
-- components,
-- observation rate,
-- history retention,
-- dashboard query targets,
-- worker collection duration.
-
-Then test measured targets.
-
----
-
-## 10. Security Testing
-
-See `../security/SECURITY.md`.
-
-Before pilot, include:
-
-- auth/authz tests,
-- customer-boundary tests,
-- secret/log leakage checks,
-- dependency scanning,
-- input validation.
-
----
-
-## 11. Verification Commands
-
-TBD until the toolchain is initialized.
-
-Once frontend/backend frameworks are selected, replace this section with exact repository commands.
+TBD until toolchains are initialized. Replace this section with exact repository commands once implementation starts.
