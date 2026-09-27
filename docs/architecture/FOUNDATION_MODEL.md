@@ -1,113 +1,101 @@
 # OpsX Foundation Model and Connector Contract
 
 **Status:** Working detailed design  
-**Date:** 2026-09-24
+**Last Updated:** 2026-09-27
 
 ## Goal
 
-Define the minimum provider-neutral foundation required before implementation.
+Define the minimum provider-neutral foundation for a self-hosted OpsX instance.
 
-Beyon-specific systems, thresholds, ownership terminology and production access remain `TBD` and must not be invented.
+The first concrete reference domain is managed log-pipeline assurance, but the model must remain generic.
 
-The core design rule is:
-
-> External systems adapt to OpsX. OpsX core does not adapt itself separately for every provider.
-
----
-
-## 1. Core Flow
+## Core Flow
 
 ```text
 External System
     -> Connector
     -> External Resource Mapping
     -> Normalization
-    -> Canonical Observation
+    -> Canonical Observation / Operational Event
     -> PostgreSQL
     -> Assurance Engine
-    -> Dependency / Impact Evaluation
+    -> Dependency / Impact
     -> API / UI
 ```
 
----
-
-## 2. Minimum Domain Model
+## Core Domain
 
 ### Customer
 
-Represents a managed customer.
+A managed customer/account/service consumer inside the organization using OpsX.
 
 Minimum fields:
 
 - `id`
 - `name`
 - `status`
-- `created_at`
-- `updated_at`
+- timestamps
 
 ### Environment
 
-Represents a customer environment.
-
-Minimum fields:
+A managed environment belonging to a customer.
 
 - `id`
 - `customer_id`
 - `name`
-- optional environment classification if later confirmed
-- `created_at`
-- `updated_at`
-
-Relationship:
-
-```text
-Customer 1 -> N Environment
-```
+- optional classification
+- timestamps
 
 ### ManagedService
 
-Represents a service OpsX assures.
-
-Minimum fields:
+A service OpsX assures.
 
 - `id`
 - `name`
-- optional description
-- lifecycle/status metadata
-- `created_at`
-- `updated_at`
+- description/status
+- timestamps
 
-Use a link table rather than forcing every service to belong to exactly one environment:
-
-```text
-ServiceEnvironment
-- service_id
-- environment_id
-```
-
-This allows one service to support one or many customer environments where shared service-delivery infrastructure exists.
+Use a link table (`ServiceEnvironment`) so services can support one or multiple environments.
 
 ### ManagedComponent
 
-Vendor-neutral OpsX representation of a component.
+Vendor-neutral component representation.
 
-Examples may include server, source, collector, pipeline, gateway, cloud resource or logical service component.
+Examples:
+
+- source/host;
+- collector;
+- transport/VPN endpoint/path;
+- SIEM/indexer;
+- internal processing component;
+- cloud/server/network resource.
 
 Minimum fields:
 
 - `id`
 - `name`
 - `component_type`
+- optional `pipeline_stage`
 - lifecycle/status metadata
-- optional responsibility/owner reference
-- `created_at`
-- `updated_at`
+- optional responsibility reference
+- timestamps
+
+Working `pipeline_stage` values for mock/reference data may include:
+
+```text
+SOURCE
+COLLECTOR
+TRANSPORT
+SIEM_INDEXER
+PROCESSING
+OTHER
+```
+
+Keep this configurable/controlled rather than vendor-specific.
 
 ### ServiceComponent
 
-Links services to supporting components.
-
-Minimum fields:
+Links a service to components.
 
 - `service_id`
 - `component_id`
@@ -115,12 +103,18 @@ Minimum fields:
 
 ### ComponentDependency
 
-Directional dependency relationship.
-
-Meaning:
+Directional dependency:
 
 ```text
-Dependent Component -> Required Dependency
+Dependent -> Dependency
+```
+
+Example:
+
+```text
+Source -> Collector
+Collector -> Transport
+Transport -> SIEM/Indexer
 ```
 
 Minimum fields:
@@ -129,85 +123,56 @@ Minimum fields:
 - `dependent_component_id`
 - `dependency_component_id`
 - optional relationship type
-- provenance/source reference
+- provenance/source
 - optional effective dates
-- `created_at`
+- timestamps
 
 Rules:
 
-- no self-link;
-- duplicate active relationships should be prevented;
-- cycles must be detectable even if not universally forbidden;
-- dependency data must have provenance.
+- no self-links;
+- prevent duplicate active relationships;
+- preserve provenance;
+- detect cycles.
 
 ### ResponsibilityParty
 
-Provider-neutral reference to the party/team responsible for a component or service.
+Generic organization/team/party responsible for a service/component.
 
-Minimum fields:
+Do not hard-code one company's terminology.
 
-- `id`
-- `name`
-- optional `party_type`
+### ServiceBaseline / BaselineItem
 
-Do not hard-code Beyon / Customer / Third Party / Shared as production enums until terminology is confirmed.
+Versioned expected state.
 
-### ServiceBaseline
+Examples of baseline items:
 
-Versioned expected state for an environment/service.
+- expected source exists;
+- source freshness threshold;
+- ingestion/license limit;
+- required collector;
+- required pipeline dependency;
+- required SIEM/indexer service.
 
-Minimum fields:
+Baseline item configuration may use constrained JSON validated by `item_type`.
 
-- `id`
-- `environment_id`
-- optional `service_id`
-- `version`
-- `status`
-- `effective_from`
-- optional `effective_to`
-- provenance/source reference
-- `created_at`
-
-### BaselineItem
-
-One expected requirement.
-
-Minimum fields:
-
-- `id`
-- `baseline_id`
-- `item_type`
-- optional component/service reference
-- validated `config`
-- `created_at`
-
-`config` may use constrained JSON for type-specific configuration, but validation belongs to the known `item_type`; arbitrary unvalidated JSON must not become the domain model.
-
----
-
-## 3. Universal Integration Model
+## Integration Model
 
 ### Integration
 
-One configured external system connection.
-
-Minimum fields:
+Configured external connection:
 
 - `id`
 - `name`
 - `provider_key`
 - `connector_key`
 - `enabled`
-- configuration reference
-- secret reference only, never plain secret values
-- `created_at`
-- `updated_at`
+- config reference
+- secret reference only
+- timestamps
 
 ### IntegrationCapability
 
-Capabilities supported by an integration/connector.
-
-Initial capability keys:
+Initial conceptual capabilities:
 
 ```text
 TEST_CONNECTION
@@ -218,237 +183,225 @@ DISCOVER_RELATIONSHIPS
 COLLECT_WORKFLOW_CONTEXT
 ```
 
-Not every connector must implement every capability.
-
 ### ExternalResourceMapping
 
-Maps an external identity to one internal component.
+Maps external identities to `ManagedComponent`.
 
-Minimum fields:
-
-- `id`
-- `integration_id`
-- `managed_component_id`
-- `external_resource_type`
-- `external_resource_id`
-- optional external display name
-- `created_at`
-- `updated_at`
-
-Important uniqueness:
+Unique external identity:
 
 ```text
 (integration_id, external_resource_type, external_resource_id)
 ```
 
-One OpsX component may have mappings from several integrations.
+One internal component may have mappings from several systems.
 
----
+## Connector Contract
 
-## 4. Connector Contract
-
-The exact TypeScript interface will be finalized when backend implementation begins, but every connector follows the same conceptual contract.
+Conceptual interface:
 
 ```text
 Connector
 - key
 - capabilities
 - testConnection()
-- discoverResources()          optional capability
-- collectObservations()        optional capability
-- collectHealth()              optional capability
-- discoverRelationships()      optional capability
-- collectWorkflowContext()     optional capability
+- discoverResources()          optional
+- collectObservations()        optional
+- collectHealth()              optional
+- discoverRelationships()      optional
+- collectWorkflowContext()     optional
 ```
 
-All connector calls must return a common envelope containing:
+Every collection result should preserve:
 
-- integration identifier;
-- collection start/end time;
-- success/failure status;
-- normalized results or provider records ready for normalization;
-- errors in a common OpsX error shape;
-- source/provenance metadata.
+- integration ID;
+- collection start/end;
+- success/failure;
+- records/results;
+- normalized/common errors;
+- provenance.
 
-Transport is not fixed. A connector may use approved REST APIs, SDKs, read-only database access, polling, webhooks, controlled imports or future event/stream mechanisms.
+Mock and real connectors use the same contract.
 
-Mock connectors must use the same contract as real connectors.
-
----
-
-## 5. Canonical Observation
-
-Every provider ultimately becomes a canonical OpsX observation.
+## Canonical Observation
 
 Minimum fields:
 
 - `id`
 - `integration_id`
 - optional `managed_component_id`
-- optional customer/environment/service scope where required
+- optional customer/environment/service scope
 - `metric_key`
 - `value_type`
-- one typed value
-- optional `unit`
+- exactly one typed value
+- optional unit
 - `observed_at`
 - `received_at`
 - optional external resource reference
-- optional provider metadata / raw evidence reference
-- `created_at`
+- optional provider metadata/evidence reference
+- timestamps
 
-Supported typed-value pattern for the first implementation:
+Typed values:
 
 ```text
 value_number
 value_text
 value_boolean
 value_timestamp
-value_json     # only for controlled structured values
+value_json   # only for controlled structured values
 ```
 
-Constraint: exactly one value column must represent the observation according to `value_type`.
-
-Examples:
+Reference metrics may include:
 
 ```text
-cpu_utilization -> number -> 82.4 -> percent
-server_running  -> boolean -> true
-last_event_at   -> timestamp -> 2026-09-24T11:42:00Z
-instance_state  -> text -> running
+last_event_at
+source_reporting
+collector_healthy
+transport_available
+siem_healthy
+ingestion_gb_day
+license_usage_percent
 ```
 
-Normalization must preserve where the fact came from and when it was observed.
+## Operational Error Model
 
----
+OpsX also needs normalized operational error/event records because SIEM/platform error logs may contain important signals plus ignorable noise.
 
-## 6. Assurance Model Persistence
-
-### AssuranceRule
-
-Minimum fields:
-
-- `id`
-- `rule_type`
-- `version`
-- `enabled`
-- validated rule configuration
-- `created_at`
-- `updated_at`
-
-Rule implementation remains deterministic. Configuration may live in PostgreSQL, while rule behavior may be code-defined by `rule_type`.
-
-### AssuranceResult
-
-Minimum fields:
-
-- `id`
-- environment/service/component scope
-- `rule_id`
-- `check_type`
-- `status` — Healthy / Warning / Critical / Unknown
-- `data_confidence` — Complete / Partial / Stale / Unavailable
-- expected representation
-- actual representation
-- human-readable `reason`
-- input/provenance references
-- `observed_at`
-- `evaluated_at`
-- `created_at`
-
-### IntegrationHealth
-
-Separate from customer/component health.
+### OperationalEvent
 
 Minimum fields:
 
 - `id`
 - `integration_id`
-- `status`
-- `attempted_at`
-- optional `succeeded_at`
-- optional error code/message
-- optional freshness age/details
-- `created_at`
+- optional component/environment/service scope
+- `event_type`
+- `external_code` where available
+- `message`
+- optional structured metadata
+- `observed_at`
+- `received_at`
+- provenance/reference
 
----
+### OperationalEventRule
 
-## 7. Derived Impact
+Deterministic configurable classification rule.
 
-Do not create a separate source-of-truth impact table initially.
+Minimum fields:
 
-Impact should be derived from:
+- `id`
+- `rule_key`
+- match criteria/config
+- action/classification:
+  - `IGNORE`
+  - `WARNING`
+  - `CRITICAL`
+  - optional `INFO`
+- version/enabled
+- timestamps
+
+Rules must explain why an event was ignored or surfaced.
+
+## Assurance Persistence
+
+### AssuranceRule
+
+- `id`
+- `rule_type`
+- `version`
+- enabled
+- validated config
+- timestamps
+
+### AssuranceResult
+
+- `id`
+- environment/service/component scope
+- rule reference
+- check type
+- pipeline stage where relevant
+- `status`: Healthy / Warning / Critical / Unknown
+- `data_confidence`: Complete / Partial / Stale / Unavailable
+- expected representation
+- actual representation
+- reason
+- provenance/input references
+- observed/evaluated timestamps
+
+### IntegrationHealth
+
+Separate from service/component health.
+
+Track attempt, last success, state/error and freshness.
+
+## Guided Troubleshooting Model
+
+First version is read-only.
+
+### Runbook / TroubleshootingGuide
+
+Conceptually stores:
+
+- `id`
+- finding/check type or rule type
+- title/description
+- ordered troubleshooting steps
+- optional approved command/reference text
+- optional external documentation link/reference
+- version/enabled
+
+It must not execute commands in the MVP.
+
+Example mapping:
 
 ```text
-Current unhealthy component
-    +
-ComponentDependency
-    +
-ServiceComponent
-    +
-ServiceEnvironment
+SOURCE_NOT_REPORTING
+  -> check last event
+  -> check collector
+  -> check transport
+  -> check SIEM/indexer
+  -> check related errors
+```
+
+## Derived Impact
+
+Initially derive impact from:
+
+```text
+Unhealthy component
+    + ComponentDependency
+    + ServiceComponent
+    + ServiceEnvironment
     -> affected services/environments/customers
 ```
 
-This keeps impact explainable and traceable.
+Do not store an independent impact source of truth unless performance later requires materialization.
 
-If performance later requires materialization, it must remain derived from these source relationships.
+## First Mock Scenarios
 
----
-
-## 8. First Mock Scenarios
-
-The first implementation should seed at least:
+Seed at least:
 
 ```text
-Alpha  -> Healthy
-Beta   -> Warning: delayed source
-Gamma  -> Critical: ingestion above baseline
-Delta  -> Unknown: required integration unavailable
+Healthy pipeline
+Host/source not reporting
+Ingestion/license limit exceeded
+SIEM operational error
+Known benign error ignored
+Integration unavailable -> Unknown / reduced confidence
+Shared collector failure -> multiple affected environments
 ```
 
-And one shared-infrastructure case:
-
-```text
-COLLECTOR-02 -> Critical
-    -> supports multiple managed services/environments
-    -> impact query returns affected customers
-```
-
-These scenarios validate the model before any Beyon production integration is available.
-
----
-
-## 9. Deferred Until Later
+## Deferred
 
 Do not block the first build on:
 
-- workflow engine;
-- outbound email/Teams actions;
-- autonomous remediation;
-- advanced audit UI;
-- connector SDK packaging;
-- connector version-negotiation framework;
-- SLO/error-budget model;
-- AI root-cause analysis;
-- Kafka/Redis/event bus;
-- Kubernetes.
+- remediation;
+- workflow builder;
+- outbound notifications;
+- multi-tenant SaaS;
+- AI root cause;
+- Kafka/Redis;
+- Kubernetes;
+- connector SDK packaging/version negotiation.
 
-Keep extension points, but build them only when justified.
+## Next Design Step
 
----
-
-## 10. Next Design Step
-
-Translate this foundation into the first physical PostgreSQL schema:
-
-- table names;
-- PK/FK choices;
-- nullability;
-- unique/check constraints;
-- indexes;
-- baseline version constraints;
-- typed observation check constraint;
-- dependency indexes for impact queries;
-- migration approach.
-
-Beyon-specific values remain mock/configurable/TBD.
+Translate this model into the physical PostgreSQL schema with PK/FK/nullability/unique/check constraints and indexes, then begin the real backend/PostgreSQL implementation.
