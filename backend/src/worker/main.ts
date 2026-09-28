@@ -1,8 +1,9 @@
 import 'dotenv/config';
 
 import { database } from '../persistence/database';
-
 import { ObservationRepository } from '../observations/observation.repository';
+import { IntegrationHealthRepository } from '../integration-health/integration-health.repository';
+import { OperationalEventService } from '../operational-events/operational-event.service';
 
 import { ConnectorRegistry } from '../integrations/runtime/connector.registry';
 import { ConnectorRunner } from '../integrations/runtime/connector.runner';
@@ -18,6 +19,8 @@ const connectorRunner = new ConnectorRunner(
   new IntegrationRepository(),
   new ConnectorRegistry(),
   new ObservationRepository(),
+  new IntegrationHealthRepository(),
+  new OperationalEventService(),
 );
 
 const assuranceRunner = new AssuranceRunner();
@@ -25,36 +28,25 @@ const assuranceRunner = new AssuranceRunner();
 let running = false;
 
 async function runCycle(): Promise<void> {
-  if (running) {
-    console.log(
-      'Previous worker cycle still running, skipping.',
-    );
-    return;
-  }
+  if (running) return;
 
   running = true;
 
   try {
-    console.log(
-      `[${new Date().toISOString()}] Starting OpsX cycle`,
-    );
+    console.log('Starting OpsX cycle');
 
     await connectorRunner.run();
-
     await assuranceRunner.run();
 
-    console.log(
-      `[${new Date().toISOString()}] OpsX cycle complete`,
-    );
+    console.log('OpsX cycle complete');
   } catch (error) {
-    console.error('Worker cycle failed');
     console.error(error);
   } finally {
     running = false;
   }
 }
 
-async function shutdown(): Promise<void> {
+async function shutdown() {
   console.log('Stopping OpsX worker...');
   await database.end();
   process.exit(0);
@@ -63,9 +55,7 @@ async function shutdown(): Promise<void> {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-console.log(
-  `OpsX worker started. Interval: ${intervalMs}ms`,
-);
+console.log(`OpsX worker started. Interval: ${intervalMs}ms`);
 
 void runCycle();
 

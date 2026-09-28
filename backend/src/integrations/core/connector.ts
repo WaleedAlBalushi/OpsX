@@ -2,6 +2,7 @@ export type ConnectorCapability =
   | 'TEST_CONNECTION'
   | 'DISCOVER_RESOURCES'
   | 'COLLECT_OBSERVATIONS'
+  | 'COLLECT_OPERATIONAL_EVENTS'
   | 'COLLECT_HEALTH'
   | 'DISCOVER_RELATIONSHIPS'
   | 'COLLECT_WORKFLOW_CONTEXT';
@@ -22,9 +23,20 @@ export interface NormalizedObservation {
   value: number | string | boolean | Date | Record<string, unknown>;
 
   unit?: string;
-
   observedAt: Date;
   providerMetadata?: Record<string, unknown>;
+}
+
+export interface NormalizedOperationalEvent {
+  externalResourceType?: string;
+  externalResourceId?: string;
+
+  eventType: string;
+  externalCode?: string;
+  message: string;
+
+  observedAt: Date;
+  metadata?: Record<string, unknown>;
 }
 
 export interface Connector {
@@ -34,4 +46,6 @@ export interface Connector {
   testConnection(): Promise<boolean>;
 
   collectObservations?(): Promise<NormalizedObservation[]>;
+
+  collectOperationalEvents?(): Promise<NormalizedOperationalEvent[]>;
 }

@@ -2,6 +2,7 @@ import {
   Connector,
   ConnectorCapability,
   NormalizedObservation,
+  NormalizedOperationalEvent,
 } from '../../core/connector';
 
 export class MockConnector implements Connector {
@@ -10,6 +11,7 @@ export class MockConnector implements Connector {
   readonly capabilities: ConnectorCapability[] = [
     'TEST_CONNECTION',
     'COLLECT_OBSERVATIONS',
+    'COLLECT_OPERATIONAL_EVENTS',
   ];
 
   async testConnection(): Promise<boolean> {
@@ -28,6 +30,29 @@ export class MockConnector implements Connector {
         providerMetadata: {
           source: 'mock',
         },
+      },
+    ];
+  }
+
+  async collectOperationalEvents(): Promise<NormalizedOperationalEvent[]> {
+    return [
+      {
+        eventType: 'SIEM_ERROR',
+        externalCode: 'KNOWN_NOISE',
+        message: 'Known harmless mock platform message.',
+        observedAt: new Date(),
+      },
+      {
+        eventType: 'SIEM_ERROR',
+        externalCode: 'INDEXING_FAILURE',
+        message: 'Mock indexer cannot process incoming events.',
+        observedAt: new Date(),
+      },
+      {
+        eventType: 'PLATFORM_INFO',
+        externalCode: 'NORMAL_EVENT',
+        message: 'Normal informational event.',
+        observedAt: new Date(),
       },
     ];
   }
