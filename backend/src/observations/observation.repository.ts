@@ -6,6 +6,38 @@ export class ObservationRepository {
     integrationId: string,
     observation: NormalizedObservation,
   ): Promise<void> {
+    let externalMappingId: string | null = null;
+    let managedComponentId: string | null = null;
+
+    if (
+      observation.externalResourceType &&
+      observation.externalResourceId
+    ) {
+      const mappingResult = await database.query(
+        `
+        SELECT
+          id,
+          managed_component_id
+        FROM external_resource_mappings
+        WHERE integration_id = $1
+          AND external_resource_type = $2
+          AND external_resource_id = $3
+        LIMIT 1
+        `,
+        [
+          integrationId,
+          observation.externalResourceType,
+          observation.externalResourceId,
+        ],
+      );
+
+      if (mappingResult.rows.length > 0) {
+        externalMappingId = mappingResult.rows[0].id;
+        managedComponentId =
+          mappingResult.rows[0].managed_component_id;
+      }
+    }
+
     const columns = {
       valueNumber: null as number | null,
       valueText: null as string | null,
@@ -32,7 +64,8 @@ export class ObservationRepository {
         break;
 
       case 'JSON':
-        columns.valueJson = observation.value as Record<string, unknown>;
+        columns.valueJson =
+          observation.value as Record<string, unknown>;
         break;
     }
 
@@ -40,6 +73,8 @@ export class ObservationRepository {
       `
       INSERT INTO observations (
         integration_id,
+        managed_component_id,
+        external_mapping_id,
         metric_key,
         value_type,
         value_number,
@@ -53,12 +88,14 @@ export class ObservationRepository {
         provider_metadata
       )
       VALUES (
-        $1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, NOW(), $11
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, NOW(), $13
       )
       `,
       [
         integrationId,
+        managedComponentId,
+        externalMappingId,
         observation.metricKey,
         observation.valueType,
         columns.valueNumber,
