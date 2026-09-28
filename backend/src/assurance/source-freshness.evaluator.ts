@@ -1,4 +1,5 @@
 import { database } from '../persistence/database';
+import { evaluateSourceFreshness } from './source-freshness.logic';
 
 export class SourceFreshnessEvaluator {
   async evaluate(): Promise<void> {
@@ -64,80 +65,20 @@ export class SourceFreshnessEvaluator {
         ],
       );
 
-      let status:
-        | 'HEALTHY'
-        | 'WARNING'
-        | 'CRITICAL'
-        | 'UNKNOWN';
+      const observation =
+        observationResult.rows[0];
 
-      let confidence:
-        | 'COMPLETE'
-        | 'PARTIAL'
-        | 'STALE'
-        | 'UNAVAILABLE';
-
-      let reason: string;
-      let actualSnapshot: Record<string, unknown>;
-
-      const observation = observationResult.rows[0];
-
-      if (
-        integrationHealth &&
-        integrationHealth.status !== 'HEALTHY'
-      ) {
-        status = 'UNKNOWN';
-        confidence = 'UNAVAILABLE';
-
-        reason =
-          'Integration is unavailable, so source freshness cannot be determined.';
-
-        actualSnapshot = {
-          integrationStatus: integrationHealth.status,
-          integrationError:
-            integrationHealth.error_message ?? null,
-        };
-      } else if (!observation) {
-        status = 'UNKNOWN';
-        confidence = 'UNAVAILABLE';
-
-        reason =
-          'No last-event observation is available.';
-
-        actualSnapshot = {
-          lastEventAt: null,
-        };
-      } else {
-        const lastEventAt =
-          new Date(observation.value_timestamp);
-
-        const ageMs =
-          Date.now() - lastEventAt.getTime();
-
-        const ageMinutes =
-          ageMs / 1000 / 60;
-
-        if (ageMinutes > maxAgeMinutes) {
-          status = 'CRITICAL';
-          confidence = 'COMPLETE';
-
-          reason =
-            `Source exceeded freshness threshold. ` +
-            `Age: ${ageMinutes.toFixed(1)} minutes. ` +
-            `Maximum: ${maxAgeMinutes} minutes.`;
-        } else {
-          status = 'HEALTHY';
-          confidence = 'COMPLETE';
-
-          reason =
-            `Source is reporting within the ` +
-            `${maxAgeMinutes}-minute freshness threshold.`;
-        }
-
-        actualSnapshot = {
-          lastEventAt: lastEventAt.toISOString(),
-          ageMinutes,
-        };
-      }
+      const decision = evaluateSourceFreshness({
+        maxAgeMinutes,
+        now: new Date(),
+        integrationStatus:
+          integrationHealth?.status ?? null,
+        integrationError:
+          integrationHealth?.error_message ?? null,
+        lastEventAt: observation
+          ? new Date(observation.value_timestamp)
+          : null,
+      });
 
       const result = await database.query(
         `
@@ -178,13 +119,15 @@ export class SourceFreshnessEvaluator {
           requirement.service_id,
           requirement.component_id,
           requirement.rule_id,
-          status,
-          confidence,
+          decision.status,
+          decision.confidence,
           JSON.stringify({
             maxAgeMinutes,
           }),
-          JSON.stringify(actualSnapshot),
-          reason,
+          JSON.stringify(
+            decision.actualSnapshot,
+          ),
+          decision.reason,
         ],
       );
 
@@ -205,7 +148,7 @@ export class SourceFreshnessEvaluator {
       }
 
       console.log(
-        `SOURCE_FRESHNESS -> ${status}: ${reason}`,
+        `SOURCE_FRESHNESS -> ${decision.status}: ${decision.reason}`,
       );
     }
   }

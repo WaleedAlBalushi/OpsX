@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "vitest run",
     "start:api": "ts-node src/main.ts",
     "start:worker": "ts-node src/worker/main.ts",
     "migrate": "ts-node src/persistence/migrations/run-migrations.ts",
@@ -17,7 +17,8 @@
     "@types/node": "^26.6.3",
     "@types/pg": "^8.23.1",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.2"
   },
   "dependencies": {
     "@nestjs/common": "^12.1.0",
