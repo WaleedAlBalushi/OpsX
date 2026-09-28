@@ -14,8 +14,12 @@ export class MockConnector implements Connector {
     'COLLECT_OPERATIONAL_EVENTS',
   ];
 
+  constructor(
+    private readonly config: Record<string, unknown> = {},
+  ) {}
+
   async testConnection(): Promise<boolean> {
-    return true;
+    return this.config.simulateConnectionFailure !== true;
   }
 
   async collectObservations(): Promise<NormalizedObservation[]> {

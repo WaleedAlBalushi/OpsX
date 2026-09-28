@@ -26,6 +26,25 @@ export class SourceFreshnessEvaluator {
       const maxAgeMinutes =
         Number(requirement.config.max_age_minutes);
 
+      const healthResult = await database.query(
+        `
+        SELECT
+          ih.status,
+          ih.error_message
+        FROM external_resource_mappings erm
+        JOIN integration_health ih
+          ON ih.integration_id = erm.integration_id
+        WHERE erm.managed_component_id = $1
+          AND ih.capability_key = 'COLLECT_OBSERVATIONS'
+        ORDER BY ih.attempted_at DESC
+        LIMIT 1
+        `,
+        [requirement.component_id],
+      );
+
+      const integrationHealth =
+        healthResult.rows[0];
+
       const observationResult = await database.query(
         `
         SELECT
@@ -62,10 +81,28 @@ export class SourceFreshnessEvaluator {
 
       const observation = observationResult.rows[0];
 
-      if (!observation) {
+      if (
+        integrationHealth &&
+        integrationHealth.status !== 'HEALTHY'
+      ) {
         status = 'UNKNOWN';
         confidence = 'UNAVAILABLE';
-        reason = 'No last-event observation is available.';
+
+        reason =
+          'Integration is unavailable, so source freshness cannot be determined.';
+
+        actualSnapshot = {
+          integrationStatus: integrationHealth.status,
+          integrationError:
+            integrationHealth.error_message ?? null,
+        };
+      } else if (!observation) {
+        status = 'UNKNOWN';
+        confidence = 'UNAVAILABLE';
+
+        reason =
+          'No last-event observation is available.';
+
         actualSnapshot = {
           lastEventAt: null,
         };
@@ -82,6 +119,7 @@ export class SourceFreshnessEvaluator {
         if (ageMinutes > maxAgeMinutes) {
           status = 'CRITICAL';
           confidence = 'COMPLETE';
+
           reason =
             `Source exceeded freshness threshold. ` +
             `Age: ${ageMinutes.toFixed(1)} minutes. ` +
@@ -89,6 +127,7 @@ export class SourceFreshnessEvaluator {
         } else {
           status = 'HEALTHY';
           confidence = 'COMPLETE';
+
           reason =
             `Source is reporting within the ` +
             `${maxAgeMinutes}-minute freshness threshold.`;
