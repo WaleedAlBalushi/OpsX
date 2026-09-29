@@ -1,10 +1,10 @@
 import { database } from '../persistence/database';
-import { SourceFreshnessEvaluator } from './source-freshness.evaluator';
+import { AssuranceRunner } from './assurance.runner';
 
 async function run() {
-  const evaluator = new SourceFreshnessEvaluator();
+  const runner = new AssuranceRunner();
 
-  await evaluator.evaluate();
+  await runner.run();
 
   await database.end();
 }
