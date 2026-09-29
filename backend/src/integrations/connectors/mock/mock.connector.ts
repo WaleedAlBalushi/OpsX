@@ -35,6 +35,28 @@ export class MockConnector implements Connector {
           source: 'mock',
         },
       },
+      {
+        externalResourceType: 'collector',
+        externalResourceId: 'collector-01',
+        metricKey: 'operational_state',
+        valueType: 'TEXT',
+        value: 'UP',
+        observedAt: new Date(),
+        providerMetadata: {
+          source: 'mock',
+        },
+      },
+      {
+        externalResourceType: 'vpn',
+        externalResourceId: 'vpn-01',
+        metricKey: 'operational_state',
+        valueType: 'TEXT',
+        value: 'DEGRADED',
+        observedAt: new Date(),
+        providerMetadata: {
+          source: 'mock',
+        },
+      },
     ];
   }
 

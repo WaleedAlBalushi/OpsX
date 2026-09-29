@@ -1,5 +1,6 @@
 import { SourceFreshnessEvaluator } from './source-freshness.evaluator';
 import { IngestionUsageEvaluator } from './ingestion-usage.evaluator';
+import { ComponentHealthEvaluator } from './component-health.evaluator';
 
 export class AssuranceRunner {
   constructor(
@@ -8,10 +9,14 @@ export class AssuranceRunner {
 
     private readonly ingestionUsage =
       new IngestionUsageEvaluator(),
+
+    private readonly componentHealth =
+      new ComponentHealthEvaluator(),
   ) {}
 
   async run(): Promise<void> {
     await this.sourceFreshness.evaluate();
     await this.ingestionUsage.evaluate();
+    await this.componentHealth.evaluate();
   }
 }
