@@ -54,6 +54,42 @@ describe('DEPENDENCY_IMPACT', () => {
       dependencies,
     );
 
-    expect(new Set(result).size).toBe(result.length);
+    expect(new Set(result).size)
+      .toBe(result.length);
+  });
+
+  it('handles circular dependencies safely', () => {
+    const circular = [
+      {
+        dependencyId: 'A',
+        dependentId: 'B',
+      },
+      {
+        dependencyId: 'B',
+        dependentId: 'A',
+      },
+    ];
+
+    const result = findAffectedComponents(
+      'A',
+      circular,
+    );
+
+    expect(result).toEqual(['B']);
+    expect(result).not.toContain('A');
+  });
+
+  it('ignores self dependency', () => {
+    const result = findAffectedComponents(
+      'A',
+      [
+        {
+          dependencyId: 'A',
+          dependentId: 'A',
+        },
+      ],
+    );
+
+    expect(result).toEqual([]);
   });
 });

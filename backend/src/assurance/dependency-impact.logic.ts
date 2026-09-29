@@ -8,6 +8,11 @@ export function findAffectedComponents(
   dependencies: DependencyEdge[],
 ): string[] {
   const affected = new Set<string>();
+
+  const visited = new Set<string>([
+    failedComponentId,
+  ]);
+
   const queue = [failedComponentId];
 
   while (queue.length > 0) {
@@ -16,9 +21,11 @@ export function findAffectedComponents(
     for (const dependency of dependencies) {
       if (
         dependency.dependencyId === current &&
-        !affected.has(dependency.dependentId)
+        !visited.has(dependency.dependentId)
       ) {
+        visited.add(dependency.dependentId);
         affected.add(dependency.dependentId);
+
         queue.push(dependency.dependentId);
       }
     }

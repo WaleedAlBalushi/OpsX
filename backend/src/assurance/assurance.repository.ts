@@ -4,7 +4,7 @@ export class AssuranceRepository {
   async findLatest() {
     const result = await database.query(`
       SELECT DISTINCT ON (
-        ar.customer_id,
+        COALESCE(ar.customer_id, e.customer_id),
         ar.environment_id,
         ar.service_id,
         ar.managed_component_id,
@@ -24,16 +24,19 @@ export class AssuranceRepository {
       FROM assurance_results ar
       JOIN assurance_rules rules
         ON rules.id = ar.rule_id
-      LEFT JOIN customers c
-        ON c.id = ar.customer_id
       LEFT JOIN environments e
         ON e.id = ar.environment_id
+      LEFT JOIN customers c
+        ON c.id = COALESCE(
+          ar.customer_id,
+          e.customer_id
+        )
       LEFT JOIN managed_services ms
         ON ms.id = ar.service_id
       LEFT JOIN managed_components mc
         ON mc.id = ar.managed_component_id
       ORDER BY
-        ar.customer_id,
+        COALESCE(ar.customer_id, e.customer_id),
         ar.environment_id,
         ar.service_id,
         ar.managed_component_id,
@@ -48,16 +51,12 @@ export class AssuranceRepository {
       service: row.service,
       component: row.component,
       checkType: row.check_type,
-
       findingKey: row.rule_key,
-
       status: row.status,
       confidence: row.data_confidence,
       reason: row.reason,
-
       troubleshooting:
         `/troubleshooting/${row.rule_key}`,
-
       evaluatedAt: row.evaluated_at,
     }));
   }
