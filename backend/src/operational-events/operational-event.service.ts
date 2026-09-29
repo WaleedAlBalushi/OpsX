@@ -1,12 +1,17 @@
 import { database } from '../persistence/database';
 import { NormalizedOperationalEvent } from '../integrations/core/connector';
 
+import {
+  classifyOperationalEvent,
+  OperationalEventRule,
+} from './operational-event.logic';
+
 export class OperationalEventService {
   async insert(
     integrationId: string,
     event: NormalizedOperationalEvent,
   ): Promise<void> {
-    const rules = await database.query(`
+    const rulesResult = await database.query(`
       SELECT
         id,
         match_config,
@@ -17,27 +22,21 @@ export class OperationalEventService {
       ORDER BY priority ASC
     `);
 
-    let classification = 'INFO';
-    let matchedRuleId: string | null = null;
-    let reason = 'No matching classification rule.';
+    const rules: OperationalEventRule[] =
+      rulesResult.rows.map((rule) => ({
+        id: rule.id,
+        matchConfig: rule.match_config ?? {},
+        classification: rule.classification,
+        reasonTemplate: rule.reason_template,
+      }));
 
-    for (const rule of rules.rows) {
-      const expectedCode =
-        rule.match_config?.external_code;
-
-      if (
-        expectedCode &&
-        expectedCode === event.externalCode
-      ) {
-        classification = rule.classification;
-        matchedRuleId = rule.id;
-        reason =
-          rule.reason_template ??
-          'Matched operational event rule';
-
-        break;
-      }
-    }
+    const decision = classifyOperationalEvent(
+      {
+        eventType: event.eventType,
+        externalCode: event.externalCode,
+      },
+      rules,
+    );
 
     await database.query(
       `
@@ -62,16 +61,16 @@ export class OperationalEventService {
         event.eventType,
         event.externalCode ?? null,
         event.message,
-        classification,
-        matchedRuleId,
-        reason,
+        decision.classification,
+        decision.matchedRuleId,
+        decision.reason,
         JSON.stringify(event.metadata ?? {}),
         event.observedAt,
       ],
     );
 
     console.log(
-      `EVENT ${event.externalCode ?? event.eventType} -> ${classification}`,
+      `EVENT ${event.externalCode ?? event.eventType} -> ${decision.classification}`,
     );
   }
 }
