@@ -4,10 +4,16 @@ export class AssuranceRepository {
   async findLatest() {
     const result = await database.query(`
       SELECT DISTINCT ON (
+        ar.customer_id,
+        ar.environment_id,
+        ar.service_id,
         ar.managed_component_id,
         ar.check_type
       )
         ar.id,
+        c.name AS customer,
+        e.name AS environment,
+        ms.name AS service,
         mc.name AS component,
         ar.check_type,
         ar.status,
@@ -15,9 +21,18 @@ export class AssuranceRepository {
         ar.reason,
         ar.evaluated_at
       FROM assurance_results ar
+      LEFT JOIN customers c
+        ON c.id = ar.customer_id
+      LEFT JOIN environments e
+        ON e.id = ar.environment_id
+      LEFT JOIN managed_services ms
+        ON ms.id = ar.service_id
       LEFT JOIN managed_components mc
         ON mc.id = ar.managed_component_id
       ORDER BY
+        ar.customer_id,
+        ar.environment_id,
+        ar.service_id,
         ar.managed_component_id,
         ar.check_type,
         ar.evaluated_at DESC
@@ -25,6 +40,9 @@ export class AssuranceRepository {
 
     return result.rows.map((row) => ({
       id: row.id,
+      customer: row.customer,
+      environment: row.environment,
+      service: row.service,
       component: row.component,
       checkType: row.check_type,
       status: row.status,

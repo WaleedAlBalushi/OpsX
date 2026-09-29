@@ -13,12 +13,18 @@ export class OverviewRepository {
     const assurance = await database.query(`
       WITH latest AS (
         SELECT DISTINCT ON (
+          customer_id,
+          environment_id,
+          service_id,
           managed_component_id,
           check_type
         )
           status
         FROM assurance_results
         ORDER BY
+          customer_id,
+          environment_id,
+          service_id,
           managed_component_id,
           check_type,
           evaluated_at DESC
