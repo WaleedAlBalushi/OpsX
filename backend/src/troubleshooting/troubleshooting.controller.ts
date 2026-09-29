@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  NotFoundException,
   Param,
 } from '@nestjs/common';
 
@@ -16,8 +17,17 @@ export class TroubleshootingController {
     @Param('findingKey')
     findingKey: string,
   ) {
-    return this.service.findByFindingKey(
-      findingKey,
-    );
+    const guide =
+      await this.service.findByFindingKey(
+        findingKey,
+      );
+
+    if (!guide) {
+      throw new NotFoundException(
+        'Troubleshooting guide not found.',
+      );
+    }
+
+    return guide;
   }
 }

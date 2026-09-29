@@ -1,7 +1,9 @@
 import {
   Controller,
   Get,
+  NotFoundException,
   Param,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { ImpactService } from './impact.service';
@@ -13,8 +15,21 @@ export class ImpactController {
 
   @Get(':componentId')
   async findImpact(
-    @Param('componentId') componentId: string,
+    @Param(
+      'componentId',
+      new ParseUUIDPipe({ version: '4' }),
+    )
+    componentId: string,
   ) {
-    return this.service.findImpact(componentId);
+    const result =
+      await this.service.findImpact(componentId);
+
+    if (!result) {
+      throw new NotFoundException(
+        'Managed component not found.',
+      );
+    }
+
+    return result;
   }
 }
