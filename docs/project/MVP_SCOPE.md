@@ -1,155 +1,139 @@
 # OpsX MVP Scope
 
-**Status:** Working scope  
-**Primary user:** SOC / Security Engineer
+**Status:** Backend MVP implemented; frontend MVP next  
+**Primary user:** SOC / Security Engineer  
+**Last Updated:** 2026-09-29
 
 ## MVP Goal
 
-Prove that OpsX can provide one reliable operational view of a managed log-delivery pipeline, detect meaningful problems, explain where they occur, and preserve enough context for faster troubleshooting.
+Prove that OpsX can provide one reliable operational view of a managed log-delivery pipeline, detect meaningful problems, explain where they occur, preserve enough context for investigation, and remain provider-neutral.
 
-The first reference pipeline is:
+Reference pipeline:
 
 ```text
 Source / Host
     -> Collector
     -> Transport / VPN
     -> SIEM / Indexer
-    -> Internal Processing
+    -> Internal Processing / Operational Errors
 ```
 
-The MVP proves the assurance model and universal connector architecture. It does not need to support every technology.
+## Backend MVP — Completed
 
-## In Scope
+The implemented backend proves:
 
-### 1. Overview
+- canonical organization/customer/environment/service/component modeling;
+- generic connectors and external resource mapping;
+- normalized observations and operational events;
+- deterministic source freshness assurance;
+- deterministic ingestion/package usage assurance;
+- deterministic component operational-health assurance;
+- integration health separated from customer/component health;
+- operational-event classification and known-noise suppression;
+- event-to-resource mapping;
+- dependency/impact traversal;
+- read-only troubleshooting guides;
+- REST API for overview, assurance, events, integration health, impact and troubleshooting;
+- PostgreSQL migrations and demo seeds;
+- Docker Compose self-hosted backend runtime;
+- automated unit/integration testing.
 
-- Show selected environments/services.
-- Show Healthy / Warning / Critical / Unknown.
-- Surface active operational findings.
-
-### 2. Source / Host Reporting
-
-- Expected source inventory where available.
-- Reporting state.
-- Last-seen / last-event time.
-- Configurable freshness thresholds.
-- Host/source not-reporting findings.
-
-### 3. Ingestion / License Assurance
-
-- Actual ingestion where available.
-- Capacity/license expectation.
-- Configurable Warning/Critical rules.
-- Missing/near-zero ingestion when a usable expectation exists.
-
-### 4. Collector / Pipeline Health
-
-- Collector/component health where observable.
-- Pipeline dependency representation.
-- Shared-component impact where explicit relationships are known.
-
-### 5. Transport / VPN Health
-
-- Represent transport/VPN as a pipeline stage.
-- Consume health/availability information where an approved source exists.
-- If no trusted data exists, show Unknown rather than inventing health.
-
-### 6. SIEM / Indexer Health
-
-- Consume operational SIEM/indexer health/errors through a connector.
-- Keep implementation vendor-neutral; Splunk/Sentinel are examples, not hard-coded assumptions.
-
-### 7. Operational Error Assurance
-
-- Collect relevant operational errors.
-- Normalize error records.
-- Classify known errors deterministically/configurably.
-- Support known-noise suppression / ignore rules.
-- Surface Warning/Critical errors that need engineering attention.
-
-### 8. Explainable Issue Visibility
-
-Each non-Healthy finding should provide where applicable:
-
-- environment/service/component;
-- pipeline stage;
-- check type;
-- expected state;
-- actual state;
-- assurance status;
-- reason;
-- observed/evaluated time;
-- freshness/confidence;
-- source integration;
-- known dependencies/impact.
-
-### 9. Guided Troubleshooting Context
-
-Provide read-only guidance such as:
+## Current Sample Scenarios
 
 ```text
-Host not reporting
-  -> check last event
-  -> check collector
-  -> check transport/VPN
-  -> check SIEM/indexer
-  -> review related operational errors
-  -> show approved runbook/command references
+SERVER-04       -> source freshness HEALTHY
+SERVER-STALE    -> source freshness CRITICAL
+SERVER-NODATA   -> source freshness UNKNOWN
+COLLECTOR-01    -> component health HEALTHY
+VPN-01          -> component health WARNING
+Managed Service -> ingestion usage WARNING
 ```
 
-The MVP does not execute commands or remediation.
+Operational events demonstrate:
 
-### 10. Integration / Data Health
+```text
+KNOWN_NOISE      -> IGNORE
+INDEXING_FAILURE -> CRITICAL + COLLECTOR-01 mapping + impact link
+NORMAL_EVENT     -> INFO
+```
 
-- Track connection/collection failures.
-- Track last success and freshness.
-- Keep integration health separate from customer/component health.
+## Frontend MVP — Next
 
-### 11. Recent History
+The first real frontend should provide:
 
-- Preserve observations and assurance results needed to answer when a condition changed and why.
+### 1. Operations Overview
 
-### 12. Universal Mock-First Connectors
+- customer/environment/service context;
+- Healthy / Warning / Critical / Unknown totals;
+- active findings;
+- integration-health summary.
 
-- Mock and real connectors use the same contract.
-- Core logic consumes canonical OpsX data, not provider-specific schemas.
+### 2. Assurance Findings
 
-### 13. Self-Hosted Delivery
+- component/service scope;
+- check type;
+- finding key;
+- status/confidence;
+- reason;
+- evaluated time;
+- troubleshooting navigation.
 
-- Docker Compose is the local/demo/self-hosted target.
-- One deployment represents one organization initially.
+### 3. Operational Events
 
-## Assurance States
+- event type/code/message;
+- classification/reason;
+- mapped component;
+- impact link where available.
 
-- **Healthy** — required checks are available and within expected limits.
-- **Warning** — degraded, stale, approaching a limit or needs attention.
-- **Critical** — significant operational failure/violation.
-- **Unknown** — required evidence is unavailable or too stale to determine health.
+### 4. Dependency / Impact
 
-Data confidence remains separate from assurance status.
+- selected component;
+- direct/transitive dependent components;
+- clear language that impact is potential dependency impact, not proven outage/root cause.
+
+### 5. Troubleshooting
+
+- finding guide;
+- ordered read-only investigation steps.
+
+## In Scope for the Overall MVP
+
+- source/host reporting freshness;
+- ingestion/package capacity visibility;
+- collector health;
+- transport/VPN health where observable;
+- normalized operational/SIEM errors;
+- known-noise suppression;
+- integration/data health;
+- dependency/impact visibility;
+- explainable assurance;
+- read-only troubleshooting;
+- self-hosted deployment;
+- provider-neutral connector architecture.
 
 ## Out of Scope for Initial MVP
 
 - autonomous remediation;
+- running troubleshooting commands;
 - production configuration changes;
-- running troubleshooting commands from OpsX;
-- full workflow builder;
-- full ticket management;
-- AI health/root-cause decisions;
-- advanced anomaly detection;
+- opaque AI health/root-cause decisions;
 - every SIEM/cloud/vendor connector;
+- full ticket/workflow platform;
 - hosted multi-tenant SaaS;
-- microservices/Kubernetes without a real requirement.
+- mandatory microservices/Redis/broker/Kubernetes;
+- production authentication/SSO/RBAC implementation;
+- Change Management until scope is explicitly approved.
 
 ## MVP Success Criteria
 
-A user can:
+The MVP is successful when a SOC/Security Engineer can:
 
-1. open OpsX and see the health of a sample managed log pipeline;
-2. identify a host/source not reporting;
-3. identify an ingestion/license issue;
-4. see SIEM/indexer or operational-error findings;
-5. distinguish pipeline problems from OpsX integration-data problems;
-6. understand which stage/component is affected;
-7. follow guided read-only troubleshooting context;
-8. replace mock data with a real connector later without redesigning the core.
+1. open OpsX and understand the current sample pipeline state;
+2. identify a healthy source, a stale source and a no-data source;
+3. identify ingestion usage approaching its configured package limit;
+4. see collector and VPN operational state;
+5. distinguish integration-data problems from customer/component problems;
+6. see meaningful operational errors without known noise dominating the view;
+7. follow an event/resource into dependency impact;
+8. open a read-only troubleshooting guide;
+9. replace the mock connector with approved real connectors later without redesigning the core.

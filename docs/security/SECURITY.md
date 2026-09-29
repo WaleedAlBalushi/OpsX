@@ -1,91 +1,121 @@
 # OpsX Security
 
-**Status:** Working security principles  
-**Last Updated:** 2026-09-27
+**Status:** Backend MVP security boundary documented  
+**Last Updated:** 2026-09-29
 
-## Security Goals
+## Current Security Boundary
 
-OpsX must:
+OpsX backend MVP is designed as a self-hosted, read-only operational-assurance system.
 
-- use least-privilege external-system access;
-- keep initial production connectors read-only;
-- protect secrets;
-- preserve customer/environment separation inside an installation;
-- avoid false Healthy conclusions when data is unavailable;
-- support organization-selected authentication/authorization;
-- remain safe for self-hosted deployment.
+Current principles:
 
-## External-System Access
-
-Initial real connectors are read-only. Request only the permissions/data required for assurance.
-
-Write/remediation actions require a separate future security/design decision.
-
-## Authentication
-
-Authentication is deployment-specific.
-
-The generic project must not hard-code one company's SSO. It should allow an organization to configure an approved identity provider later.
-
-## Authorization
-
-Primary user is SOC / Security Engineering.
-
-One OpsX deployment represents one organization initially. Within it, customer/environment access restrictions may be added when required.
-
-Hosted multi-tenant SaaS isolation is not part of the initial architecture.
+- external integrations should use least privilege;
+- real production connectors should be read-only by default;
+- no autonomous remediation or command execution;
+- no credentials or secrets in Git;
+- no provider credentials returned by the API;
+- one deployment represents one organization initially;
+- hosted multi-tenant SaaS isolation is out of scope.
 
 ## Secrets
 
-Never commit passwords, API keys, access tokens, private keys, client secrets or real certificates.
+Root and backend `.env` files are ignored by Git.
 
-Use environment/runtime secret references. `.env.example` contains placeholders only.
+The repository contains `.env.example` placeholders only.
 
-## Sensitive Data
+Current Docker Compose requires a locally supplied PostgreSQL password through runtime environment configuration.
 
-Mock/sample data must be synthetic.
+Never commit:
 
-Before real connectors, each deployment must define:
+- database passwords;
+- API keys/tokens;
+- client secrets;
+- private keys;
+- real certificates;
+- production connector credentials.
 
-- permitted fields;
-- masking/redaction;
-- storage/retention;
-- export restrictions;
-- raw operational-error payload handling.
+## API Exposure
 
-## Logging
+Current local backend exposes:
 
-Application logs must not expose credentials, auth headers, secrets or unnecessarily sensitive provider/customer payloads.
+```text
+API: localhost:3000
+PostgreSQL development port: localhost:5433
+```
 
-## Integration Failure Safety
+For production/internal deployment, PostgreSQL should not be exposed unnecessarily and the API should sit behind the organization's approved TLS/reverse-proxy/network controls.
+
+## Validation Implemented
+
+Current API hardening includes:
+
+- UUID validation on impact lookups;
+- explicit not-found handling for unknown impact components;
+- explicit not-found handling for unknown troubleshooting guides;
+- canonical response shaping rather than raw provider payload exposure.
+
+## Authentication and Authorization
+
+Authentication/SSO/RBAC are **not implemented in the backend MVP**.
+
+Before real user/pilot deployment, add organization-approved authentication and authorization without hard-coding one company's identity system into the generic core.
+
+## Connector Safety
+
+Real connectors should document minimum read-only permissions.
+
+Core semantic safety rules:
 
 ```text
 NO DATA != HEALTHY
 INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
 ```
 
-## Self-Hosted Security
+This reduces the risk of a connector failure creating a false managed-service conclusion.
 
-Document clearly:
+## Troubleshooting Safety
 
-- exposed ports;
-- environment variables;
-- database credentials;
-- TLS/reverse-proxy expectations where applicable;
-- connector network requirements;
-- backup/restore responsibilities.
+Troubleshooting guides are read-only information.
 
-## Supply Chain
+OpsX does not execute commands, scripts or remediation actions in the MVP.
 
-Use lockfiles, minimal dependencies and automated dependency/security scanning where practical.
+## Data Handling
 
-## Validation Before Real Use
+Current demo data is synthetic.
 
-- auth/authz review if enabled;
-- secret handling review;
-- read-only permission verification;
-- data-boundary tests;
-- logging/redaction review;
-- dependency scan;
-- API input validation;
-- connector failure tests.
+Before real connectors, each deployment must define:
+
+- permitted fields;
+- retention;
+- redaction/masking;
+- raw event/payload handling;
+- export restrictions;
+- backup protection;
+- audit requirements.
+
+## Container / Supply-Chain Notes
+
+Current backend image:
+
+- uses Node 22 Alpine;
+- uses `npm ci` with lockfile;
+- uses a multi-stage build;
+- installs production dependencies only in the runtime stage;
+- excludes local `.env`, logs and build artifacts from Docker context.
+
+Recommended pilot hardening:
+
+- dependency/security scanning;
+- container image scanning;
+- pin/review base image updates;
+- non-root runtime user if required by deployment standard;
+- TLS/reverse proxy;
+- approved secret manager;
+- regular PostgreSQL backups;
+- authentication/authorization testing;
+- connector permission review;
+- log/secret leakage review.
+
+## Historical Note
+
+A development `.env` was accidentally committed earlier in project history and the credential was rotated. Current Git tracking ignores `.env` files. Before public release, repository-history cleanup should be considered even though the exposed credential is no longer active.

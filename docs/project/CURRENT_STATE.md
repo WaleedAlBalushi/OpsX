@@ -1,174 +1,222 @@
 # OpsX Current State
 
-**Last Updated:** 2026-09-27
+**Last Updated:** 2026-09-29  
+**Current Phase:** Backend MVP complete; frontend implementation is next.
 
-## Current Phase
+## Product Position
 
-PDR / Technical Foundation transitioning into real implementation planning.
+OpsX is a **self-hosted, organization-neutral operational-assurance platform for SOC / Security Engineering teams**.
 
-A mock-data-only clickable prototype exists under `prototype/`.
+Beyon Cyber is the first reference environment and design-validation context, not a hard-coded product dependency.
 
-## Current Product Direction
+One deployment represents one organization initially. Hosted multi-tenant SaaS is not part of the current MVP.
 
-OpsX is now defined as a **self-hosted, organization-neutral operational-assurance platform**.
-
-Beyon Cyber is the first reference use case, not a hard-coded platform dependency.
-
-One deployment represents one organization initially. Hosted multi-tenant SaaS is not required.
-
-The platform remains provider-neutral:
+Core principle:
 
 > **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
 
-## New Confirmed SOC Engineering Findings
-
-A SOC Engineering meeting on 2026-09-27 established the first real reference workflow:
-
-```text
-Customer / Managed Sources
-Linux / Windows / Routers / Switches / Network Devices / Cloud Apps
-        ↓
-     Collector
-        ↓
- Transport / VPN
-        ↓
-  SIEM / Indexer
-Splunk / Sentinel / other systems
-        ↓
-Internal Processing / Filtering
-```
-
-Important problems specifically highlighted:
-
-- license / ingestion issues;
-- SIEM errors;
-- host/source not reporting;
-- operational errors where some noise can be ignored and important errors need attention.
-
-See `SOC_ENGINEERING_FINDINGS_2026-09-27.md`.
-
 ## First Reference Domain
 
-The first implementation will focus on **end-to-end managed log-pipeline assurance** while preserving a generic core.
+The first implemented domain is managed log-pipeline assurance:
 
-Primary stages:
+```text
+Source / Host
+    -> Collector
+    -> Transport / VPN
+    -> SIEM / Indexer
+    -> Internal Processing / Operational Errors
+```
 
-- source/host;
-- collector;
-- transport/VPN;
-- SIEM/indexer;
-- internal processing/error signals.
+The design stays generic: these are canonical component and pipeline-stage roles, not vendor-specific classes.
 
-## Current MVP
+## Backend MVP Status
 
-The MVP should prove:
+The backend MVP is implemented and running through the real architecture.
 
-- host/source reporting freshness;
-- ingestion/license/capacity assurance;
-- collector/pipeline health where observable;
-- transport/VPN health where observable;
-- SIEM/indexer operational health;
-- deterministic operational-error classification / known-noise suppression;
-- integration/data health;
-- explainable findings;
-- recent history;
-- guided read-only troubleshooting context;
-- dependency/impact where explicit relationships are known.
+Completed capabilities:
 
-The MVP remains read-only. No autonomous remediation or production configuration changes.
+- NestJS + TypeScript API runtime;
+- independent worker runtime from the same backend codebase;
+- PostgreSQL 17 persistence;
+- eight versioned SQL migrations;
+- generic integration/connector contract;
+- mock connector using the same runtime path intended for real connectors;
+- external-resource mapping to canonical managed components;
+- normalized observations;
+- normalized operational events;
+- integration-health persistence;
+- deterministic operational-event classification;
+- source freshness assurance;
+- ingestion/package usage assurance;
+- component operational-health assurance;
+- dependency/impact traversal;
+- read-only troubleshooting guides;
+- overview, assurance, event, integration-health, impact and troubleshooting APIs;
+- UUID validation and not-found handling on applicable routes;
+- Docker Compose deployment for PostgreSQL, migrations, API and worker;
+- repeatable mock/demo seed data;
+- automated unit and backend integration tests;
+- customer/environment/service/component context in assurance responses;
+- cycle-safe dependency traversal.
 
-## Architecture Decisions
+## Verified Assurance Scenarios
 
-Current accepted direction:
+The current mock/demo dataset proves multiple states at the same time:
 
-- self-hosted organization-neutral core;
-- universal connector/adapter layer;
-- canonical normalization before assurance logic;
-- modular-monolith backend;
-- separate frontend;
-- backend API and worker as separate processes from the same backend codebase;
-- PostgreSQL primary datastore;
-- deterministic/explainable assurance;
-- integration health separate from service/component health;
-- Docker Compose local/demo/self-hosted target;
-- no microservices, Redis, broker or Kubernetes without demonstrated need.
+```text
+SERVER-04       SOURCE_FRESHNESS   HEALTHY
+SERVER-STALE    SOURCE_FRESHNESS   CRITICAL
+SERVER-NODATA   SOURCE_FRESHNESS   UNKNOWN
+COLLECTOR-01    COMPONENT_HEALTH   HEALTHY
+VPN-01          COMPONENT_HEALTH   WARNING
+Managed Service INGESTION_USAGE    WARNING
+```
 
-Relevant ADRs:
+This demonstrates the core rule:
 
-- ADR-0001 initial application architecture
-- ADR-0002 PostgreSQL primary datastore
-- ADR-0003 deterministic assurance
-- ADR-0004 mock-first/read-only integrations
-- ADR-0005 universal integration layer
-- ADR-0006 self-hosted organization-neutral platform
-- ADR-0007 log-pipeline assurance first reference domain
+```text
+NO DATA != HEALTHY
+```
 
-## Technology Direction
+and preserves assurance status separately from confidence.
 
-Working production direction:
+## Operational Event Flow
 
-- Frontend: React + Vite + TypeScript
-- Backend: NestJS + TypeScript
-- Database: PostgreSQL
-- Local/self-hosted orchestration: Docker Compose
+Implemented flow:
 
-The static `prototype/` does not define the production frontend stack.
+```text
+External Platform Event
+    -> Connector
+    -> NormalizedOperationalEvent
+    -> Deterministic Classification
+    -> Resource Mapping
+    -> Operational Event Persistence
+    -> Impact Link
+```
 
-## Still Unknown / Configurable
+Current mock examples:
 
-Important details still require confirmation or real connector work:
+- `KNOWN_NOISE` -> `IGNORE`;
+- `INDEXING_FAILURE` -> `CRITICAL` and mapped to `COLLECTOR-01`;
+- unmatched normal event -> `INFO`.
 
-- authoritative expected-state/baseline source;
-- exact SIEM/indexer access methods;
-- exact collector technologies/interfaces;
-- VPN/transport health source;
-- ingestion/license data source;
-- operational-error log source/schema;
-- known benign vs actionable error catalogue;
-- real thresholds/freshness expectations;
-- credentials/read-only access;
-- pilot environment / real data;
-- organization-specific SSO and production hosting.
+A mapped event can expose an `/impact/:componentId` link. Impact means **known dependent components may be affected**; it is not an automatic root-cause or outage claim.
 
-These must not block the generic/mock-first build.
+## Dependency / Impact
 
-## Current Work
+The current sample topology includes:
 
-The product direction and first real operational domain are now sufficiently clear to begin the real technical foundation.
+```text
+SERVER-04 depends on COLLECTOR-01
+COLLECTOR-01 depends on VPN-01
+```
+
+Therefore a VPN impact query can return both the collector and source as dependent components.
+
+Traversal is protected against duplicate, self and circular relationships.
+
+## Troubleshooting
+
+The MVP includes read-only troubleshooting guides for:
+
+- source not reporting;
+- ingestion capacity warning;
+- infrastructure component health.
+
+The API returns guidance only. OpsX does not execute remediation commands or change production systems.
+
+## Current API
+
+Implemented read endpoints:
+
+```text
+GET /health
+GET /overview
+GET /assurance
+GET /operational-events
+GET /integration-health
+GET /impact/:componentId
+GET /troubleshooting/:findingKey
+```
+
+See `docs/api/API.md`.
+
+## Test Status
+
+Current automated suite: **30 passing tests**.
+
+Coverage includes:
+
+- source freshness logic;
+- ingestion usage logic;
+- component health logic;
+- operational-event classification;
+- dependency-impact traversal including cycles/self-dependencies;
+- backend integration tests against PostgreSQL and Nest application routes.
+
+See `docs/testing/TESTING.md`.
+
+## Deployment Status
+
+Docker Compose now runs:
+
+```text
+postgres
+migrate
+api
+worker
+```
+
+The migration container exits successfully after applying pending migrations. The API and worker run as separate containers from the same backend image. PostgreSQL uses a persistent Docker volume.
+
+See `docs/deployment/DEPLOYMENT.md`.
+
+## Important Current Boundaries
+
+The backend MVP intentionally remains:
+
+- read-only toward external/production systems;
+- deterministic for assurance decisions;
+- provider-neutral;
+- organization-neutral;
+- modular-monolith based;
+- PostgreSQL backed;
+- self-hosted first.
+
+Not implemented as backend-MVP blockers:
+
+- real Splunk/Sentinel/AWS/vendor connectors;
+- authentication/SSO/RBAC;
+- frontend production application;
+- autonomous remediation;
+- command execution;
+- AI/LLM health-state decisions;
+- multi-tenant SaaS;
+- Redis/message broker/microservices/Kubernetes.
+
+## Known Follow-Up Improvements
+
+These are improvements, not blockers for the completed backend MVP:
+
+- add observation-age handling to ingestion/component-health telemetry beyond current source-freshness logic;
+- make integration-health reporting more granular per connector capability;
+- add pagination/filtering where event/history volume requires it;
+- introduce real connector credentials/read-only access after SOC Engineering approval;
+- add authentication/authorization before production user access;
+- add CI automation and stronger production secret-management guidance;
+- decide whether Change Management becomes an approved product scope item after SOC Engineering feedback.
 
 ## Next Exact Task
 
-Update the physical data/schema design around the confirmed log-pipeline reference domain, then initialize the real application foundation.
+Build the real frontend against the completed backend API.
 
-The detailed model must support at minimum:
+The frontend should first implement:
 
-- Customer / Environment / ManagedService;
-- ManagedComponent with generic component/pipeline-stage typing;
-- dependencies representing Source -> Collector -> Transport -> SIEM/Indexer;
-- ServiceBaseline / BaselineItem;
-- Integration / connector capability;
-- ExternalResourceMapping;
-- normalized Observation;
-- operational error observations/classification rules;
-- AssuranceRule / AssuranceResult;
-- IntegrationHealth;
-- guided troubleshooting/runbook references without execution capability.
+1. operations overview;
+2. assurance findings;
+3. operational events;
+4. integration health;
+5. issue/troubleshooting detail;
+6. dependency/impact visualization.
 
-Then:
-
-1. finalize PostgreSQL tables/constraints/indexes;
-2. initialize backend + PostgreSQL;
-3. implement mock connectors for the log-pipeline scenarios;
-4. introduce Docker Compose early;
-5. build the first assurance checks.
-
-## End-of-Session Rule
-
-For meaningful sessions:
-
-1. update authoritative docs;
-2. record significant decisions in ADRs;
-3. update open questions;
-4. add progress history for meaningful milestones;
-5. update this file;
-6. leave a concrete Next Exact Task.
+Do not redesign the backend core merely to create the UI. Use the canonical API and only extend it when a real frontend requirement demonstrates a gap.

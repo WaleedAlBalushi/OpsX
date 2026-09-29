@@ -1,144 +1,178 @@
 # OpsX Roadmap
 
-**Status:** Working development sequence  
-**Rule:** Move forward by exit criteria, not invented calendar dates.
+**Status:** Backend MVP complete; frontend phase next  
+**Last Updated:** 2026-09-29
 
-## Phase 0 — Repository / Product Foundation
+## Phase 0 — Product / Repository Foundation
 
-Completed foundation includes:
+Completed:
 
 - source-of-truth repository/docs;
-- initial architecture/ADRs;
-- mock visual prototype;
+- product vision and scope;
 - universal connector principle;
-- self-hosted organization-neutral direction;
-- first validated SOC Engineering reference domain.
+- organization-neutral/self-hosted direction;
+- first SOC Engineering reference domain;
+- initial prototype and architecture decisions.
 
-## Phase 1 — Detailed Technical Design
+## Phase 1 — Technical Design
 
-### Goals
+Completed:
 
-- finalize physical PostgreSQL schema;
-- finalize connector contract and canonical observations;
-- model the managed log-pipeline reference chain:
-  - source/host,
-  - collector,
-  - transport/VPN,
-  - SIEM/indexer,
-  - internal processing/errors;
-- model operational error classification/noise suppression;
-- model read-only troubleshooting/runbook references;
-- define API/frontend contracts required by the first build.
+- PostgreSQL physical schema;
+- canonical customer/environment/service/component model;
+- dependency model;
+- integration + capability model;
+- external resource mapping;
+- observations;
+- operational events;
+- baselines;
+- assurance rules/results;
+- integration health;
+- troubleshooting guide model;
+- API/runtime architecture.
 
-### Exit Criteria
+## Phase 2 — Backend Technical Foundation
 
-- schema has keys/FKs/constraints/indexes;
-- no vendor/company-specific assumptions leak into the core;
-- first mock scenarios can be represented end-to-end;
-- open organization-specific unknowns remain configurable/TBD.
+Completed:
 
-## Phase 2 — Real Technical Foundation
+- NestJS + TypeScript backend;
+- API and worker entry points;
+- PostgreSQL 17 development/runtime target;
+- migration runner;
+- connector contract and registry;
+- mock connector;
+- observation normalization/persistence;
+- operational-event normalization/classification;
+- integration-health persistence;
+- Dockerfile and Docker Compose.
 
-### Goals
+## Phase 3 — Backend Assurance MVP
 
-- initialize frontend/backend toolchains;
-- create PostgreSQL dev environment;
-- create API + worker entry points;
-- implement connector/normalization contracts;
-- implement mock connectors;
-- introduce Dockerfiles and Docker Compose early;
-- seed sample pipeline topology/data.
+Completed deterministic checks:
 
-### Exit Criteria
+- source freshness;
+- ingestion/package usage;
+- component operational health;
+- integration failure behavior;
+- operational-event classification;
+- known-noise suppression;
+- resource/event mapping;
+- dependency impact;
+- troubleshooting guides.
+
+Completed API routes:
 
 ```text
-Mock Connector
-    -> Normalize
-    -> PostgreSQL
-    -> API
+/health
+/overview
+/assurance
+/operational-events
+/integration-health
+/impact/:componentId
+/troubleshooting/:findingKey
 ```
 
-works through the real architecture and the stack is runnable locally.
+Completed backend hardening:
 
-## Phase 3 — First Assurance Engine
+- UUID validation;
+- not-found handling;
+- customer context fallback through environment;
+- cycle/self-safe dependency traversal;
+- removal of temporary connector scripts;
+- production TypeScript build;
+- Docker runtime validation.
 
-Implement deterministic rules for:
+Testing milestone:
 
-- host/source freshness;
-- ingestion/license/capacity;
-- SIEM/indexer health;
-- collector health where data exists;
-- transport/VPN health where data exists;
-- operational-error classification;
-- integration/data health.
+```text
+30 automated tests passing
+```
 
-Exit when Healthy / Warning / Critical / Unknown and confidence behavior are directly tested.
+## Phase 4 — Operational Frontend — NEXT
 
-## Phase 4 — Operational UI
+Build the real frontend against the backend API.
 
-Build:
+First screens/features:
 
-- operations overview;
-- environment/service detail;
-- pipeline view;
-- issue explanation;
-- operational errors;
-- integration health;
-- history;
-- guided troubleshooting/runbook context;
-- dependency/impact view where relationships exist.
+1. overview dashboard;
+2. assurance findings list/detail;
+3. operational events;
+4. integration health;
+5. troubleshooting guide view;
+6. dependency/impact view;
+7. basic navigation and error/loading states.
 
-Exit when an engineer can investigate the sample scenarios without inspecting the database.
+Exit criteria:
+
+- engineer can investigate the sample scenarios without database access;
+- frontend uses canonical API responses;
+- Healthy/Warning/Critical/Unknown and confidence are clearly distinguished;
+- operational-event noise suppression and mapped impact are visible;
+- troubleshooting remains read-only.
 
 ## Phase 5 — First Real Connectors
 
-After approved access is known:
+After approved access/data sources are confirmed:
 
-- build selected SIEM/indexer connector(s);
-- build source/collector/monitoring connectors as applicable;
-- validate ingestion/license data;
-- replace mocks without redesigning core logic.
+- select first SIEM/indexer connector;
+- select source/collector/monitoring integrations;
+- confirm ingestion/license telemetry source;
+- confirm VPN/transport telemetry source;
+- use read-only permissions;
+- replace mock data without changing core domain design.
 
-## Phase 6 — Validation / Hardening
+Possible examples include Splunk, Microsoft Sentinel, AWS, or organization-specific monitoring platforms, but none are hard-coded requirements.
 
-- functional tests;
-- connector failure tests;
-- stale-data tests;
-- security review;
-- error/noise-rule validation;
-- dependency/impact validation;
-- Docker build/runtime validation;
-- documentation reconciliation.
+## Phase 6 — Pilot Hardening
 
-## Phase 7 — Self-Hosted Delivery / Handover
+Before a real internal pilot:
 
-Target experience:
+- authentication/SSO/RBAC design and implementation;
+- production secret management;
+- TLS/reverse proxy/deployment guidance;
+- real connector timeout/auth/rate-limit handling;
+- per-capability integration health where needed;
+- observation-age policies for all relevant telemetry;
+- pagination/filtering for larger datasets;
+- CI automation;
+- security/dependency scanning;
+- backup/recovery procedure;
+- retention policy;
+- operational logging/metrics.
 
-```bash
-git clone <repo>
-cd OpsX
-cp .env.example .env
-docker compose up -d
+## Phase 7 — Handover / Internal Delivery
+
+Target outcome:
+
+```text
+clone repository
+configure secrets/environment
+start approved deployment
+run migrations
+configure/load expected state
+configure connectors
+open frontend
+investigate operational assurance
 ```
 
-Deliver:
+Deliverables:
 
-- frontend/API/worker/PostgreSQL stack;
-- example/mock configuration;
-- connector documentation;
-- run/deployment documentation;
+- frontend;
+- API/worker/PostgreSQL runtime;
+- Docker/self-hosted guidance;
+- real connector docs;
+- mock/demo configuration;
 - tests;
 - known limitations;
-- clean repository.
+- production/pilot checklist.
 
-## Later — Not Required for First Build
+## Later / Explicitly Deferred
 
-- additional connectors/providers;
-- outbound notifications/workflows;
-- email/Teams/webhooks;
-- ticket creation;
-- richer baseline drift;
-- SLO-style objectives;
-- advanced audit/connector SDK tooling;
-- AI-assisted investigation only if useful and never as opaque MVP health decisions;
-- controlled remediation only after separate approval/design.
+- hosted multi-tenant SaaS;
+- microservices migration without demonstrated need;
+- Kubernetes-specific design;
+- autonomous remediation;
+- command execution;
+- full workflow/ticketing system;
+- AI-generated authoritative health decisions;
+- Change Management unless explicitly approved into scope.

@@ -1,126 +1,248 @@
 # OpsX Deployment and Environments
 
-**Status:** Working self-hosted deployment plan  
-**Last Updated:** 2026-09-27
+**Status:** Implemented backend MVP deployment  
+**Last Updated:** 2026-09-29
 
 ## Deployment Model
 
 OpsX is designed to be self-hosted by the organization using it.
 
-```text
-GitHub repository
-    -> clone
-    -> configure local integrations/rules
-    -> docker compose up
-    -> organization runs its own OpsX instance
-```
-
 One deployment represents one organization initially.
 
-## Runtime Units
+## Current Runtime Units
+
+Docker Compose currently runs:
 
 ```text
-frontend
+postgres
+migrate
 api
 worker
-postgres
 ```
 
-API and worker come from the same backend codebase/image but run with different commands.
+The API and worker are built from the same backend image and started with different commands.
 
-## Local / Demo Target
+## Backend Image
 
-Docker Compose is the standard local/demo/handover target.
+`backend/Dockerfile` uses a multi-stage Node 22 Alpine build.
 
-Target experience:
+Build stage:
+
+```text
+npm ci
+TypeScript compile
+```
+
+Runtime stage:
+
+```text
+npm ci --omit=dev
+copy dist
+copy migrations
+run compiled Node entry point
+```
+
+The production image does not run tests or `ts-node`.
+
+## Docker Compose Services
+
+### postgres
+
+- image: `postgres:17-alpine`;
+- database: `opsx`;
+- user: `opsx`;
+- host development port: `5433`;
+- persistent named volume;
+- healthcheck with `pg_isready`.
+
+### migrate
+
+Runs compiled migration code after PostgreSQL becomes healthy.
+
+Expected steady state:
+
+```text
+Exited (0)
+```
+
+This is normal: the migration service is a one-shot task.
+
+### api
+
+Runs:
+
+```text
+node dist/main.js
+```
+
+Publishes:
+
+```text
+3000:3000
+```
+
+Nest listens on `0.0.0.0` so the service is reachable through Docker networking/port publishing.
+
+### worker
+
+Runs:
+
+```text
+node dist/worker/main.js
+```
+
+Default interval:
+
+```text
+60000 ms
+```
+
+The worker has no required public host port.
+
+## Environment Variables
+
+Root `.env` is used by Docker Compose for the PostgreSQL password.
+
+Backend local development uses variables such as:
+
+```text
+DB_HOST
+DB_PORT
+DB_USER
+DB_PASSWORD
+DB_NAME
+WORKER_INTERVAL_MS
+```
+
+Local `.env` files are ignored by Git.
+
+Never commit real passwords or production connector credentials.
+
+## Fresh Local Backend Startup
+
+From repository root:
 
 ```bash
-cp .env.example .env
-docker compose up -d
+# create a local .env containing POSTGRES_PASSWORD
+
+docker compose up -d --build postgres migrate api worker
 ```
 
-Exact commands will be finalized when application code exists.
+Check:
 
-## Environments
+```bash
+docker compose ps -a
+```
 
-### Local Development
+Expected shape:
 
-- Docker Compose where practical;
-- synthetic/mock data;
-- local PostgreSQL;
-- no production credentials required.
+```text
+postgres   Up (healthy)
+migrate    Exited (0)
+api        Up
+worker     Up
+```
 
-### Shared Test / Pilot
+Health check:
 
-- organization-controlled environment;
-- sanitized/test or approved real integrations;
-- read-only connector access.
+```bash
+curl http://localhost:3000/health
+```
 
-### Production / Internal Deployment
+Expected:
 
-- chosen by the organization operating OpsX;
-- same application containers may be deployed using that organization's approved runtime and secret-management standards.
+```json
+{"service":"opsx-api","status":"ok"}
+```
 
-## Configuration
+## Demo Seed Data
 
-Use runtime configuration for:
+The current backend includes explicit SQL seed files.
 
-- database connection;
-- connector endpoints;
-- credential/secret references;
-- collection settings;
-- authentication/SSO;
-- organization-specific rules/thresholds;
-- environment flags.
+Recommended demo seed order:
 
-Never commit secrets. Provide `.env.example` with placeholders only.
+```text
+mock-integration.sql
+mock-source.sql
+source-freshness.sql
+assurance-test-scenarios.sql
+operational-event-rules.sql
+ingestion-usage.sql
+component-health.sql
+dependency-impact.sql
+troubleshooting.sql
+```
 
-## Database
+The first file is important on a fresh database because later resource mappings and observations expect the `Mock Integration` record to exist.
 
-PostgreSQL is the working database.
+Example loader from repository root:
 
-Production operators must define:
+```bash
+for f in \
+  mock-integration.sql \
+  mock-source.sql \
+  source-freshness.sql \
+  assurance-test-scenarios.sql \
+  operational-event-rules.sql \
+  ingestion-usage.sql \
+  component-health.sql \
+  dependency-impact.sql \
+  troubleshooting.sql
+do
+  docker compose exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U opsx -d opsx \
+    < backend/seeds/$f
+done
+```
 
-- backup/recovery;
-- migrations;
-- retention;
-- connectivity;
-- encryption;
-- managed vs self-hosted database choice.
+Restarting the worker runs an immediate assurance cycle:
 
-The repository must not assume one cloud provider.
+```bash
+docker compose restart worker
+```
 
-## Network Access
+## Local Development Outside Docker
 
-Each installation must have approved connectivity to the systems configured through OpsX connectors.
+Backend can also run locally against PostgreSQL on host port 5433.
 
-Potential requirements include VPN/VPC routing, allowlists, proxies, DNS and certificates.
+Common commands:
 
-## CI/CD
+```bash
+cd backend
+npm run migrate
+npm run start:api
+npm run start:worker
+npm test
+npm run build
+```
 
-Once implementation begins, CI should cover at minimum:
+Do not run a local API on port 3000 at the same time as the Docker API.
 
-- dependency install;
-- formatting/linting;
-- type checking;
-- unit tests;
-- connector/integration tests where possible;
-- application/container build;
-- dependency/security checks.
+## Persistence
 
-## Database Migrations
+PostgreSQL data is stored in a named Docker volume.
 
-Schema changes must be versioned and repeatable through the selected backend migration tooling.
+`docker compose down` does not remove the volume by default.
 
-Do not rely on manual production schema edits.
+Removing the volume creates a fresh empty database and requires migrations + seeds again.
 
-## Handover Goal
+## Production Handover Requirements
 
-Another engineer should eventually be able to clone the repository, configure environment variables, start the Docker stack, load mock/sample data and understand how to add a connector without manually installing every runtime service.
+Before production use, an operator still needs to define:
 
-## Out of Scope for Initial Delivery
+- approved secret management;
+- backups/recovery;
+- database retention;
+- TLS/reverse proxy;
+- authentication/authorization;
+- organization network routing/allowlists;
+- real connector credentials;
+- logging/monitoring policy;
+- upgrade/migration procedure.
 
-- Kubernetes-specific architecture;
+## Out of Scope for Current MVP
+
+- Kubernetes-specific deployment;
 - hosted multi-tenant SaaS;
-- mandatory cloud-managed services;
+- mandatory cloud-managed dependencies;
 - external centralized OpsX control plane.

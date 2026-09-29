@@ -1,103 +1,162 @@
-# OpsX Testing Strategy
+# OpsX Testing Strategy and Current Coverage
 
-**Status:** Working pre-implementation strategy  
-**Last Updated:** 2026-09-27
+**Status:** Implemented backend MVP tests  
+**Last Updated:** 2026-09-29
 
-## Highest-Risk Failure
+## Current Result
 
-False operational conclusions, especially false Healthy states.
+The backend test suite currently has **30 passing automated tests**.
 
-## Unit Tests
+Run:
 
-Directly test:
+```bash
+cd backend
+npm test
+```
 
-- Healthy / Warning / Critical / Unknown;
-- stale/missing data;
-- source freshness / host not reporting;
-- ingestion/license thresholds;
-- collector/transport/SIEM health mapping;
-- integration failure behavior;
-- operational-event classification;
-- known benign error -> IGNORE;
-- actionable error -> Warning/Critical;
-- dependency/impact traversal.
+Current suite covers six test files:
 
-## Connector / Normalization Tests
+- source freshness logic;
+- ingestion usage logic;
+- component health logic;
+- operational-event classification logic;
+- dependency-impact logic;
+- backend integration/API tests.
 
-Every connector should be testable without production systems.
+## Unit Logic Coverage
 
-Cover:
+### Source Freshness
 
-- successful collection;
-- auth/permission failure;
-- timeout;
-- malformed response;
-- partial/stale data;
-- resource mapping;
-- provider record -> canonical observation/event.
+Covers:
 
-## Database Tests
+- fresh source -> Healthy;
+- stale source -> Critical;
+- missing observation -> Unknown;
+- integration unavailable -> Unknown.
 
-Validate:
+### Ingestion Usage
 
-- PK/FK/unique/check constraints;
-- typed observation correctness;
-- dependency self/duplicate rules;
-- baseline versioning;
-- event classification persistence;
-- latest/history queries;
-- migrations.
+Covers:
 
-## API Tests
+- below warning threshold -> Healthy;
+- warning threshold reached -> Warning;
+- limit exceeded -> Critical;
+- missing observation -> Unknown;
+- integration unavailable -> Unknown.
 
-Validate:
+### Component Health
 
-- canonical response shapes;
-- filtering/pagination;
-- assurance/confidence representation;
-- operational-event classification;
-- integration-health separation;
-- no secret/provider-sensitive leakage.
+Covers:
 
-## Frontend / E2E Scenarios
+- UP -> Healthy;
+- DEGRADED -> Warning;
+- DOWN -> Critical;
+- missing state -> Unknown;
+- integration unavailable -> Unknown.
 
-At minimum:
+### Operational Events
 
-### A — Healthy Pipeline
-All required stages/data are fresh -> Healthy.
+Covers:
 
-### B — Host Not Reporting
-Expected source exceeds freshness threshold -> Warning/Critical with reason and troubleshooting guide.
+- known noise -> Ignore;
+- indexing failure -> Critical;
+- unmatched normal event -> Info.
 
-### C — License/Ingestion Issue
-Configured limit exceeded -> Critical.
+### Dependency Impact
 
-### D — SIEM Error
-Normalized actionable SIEM/indexer error -> surfaced finding.
+Covers:
 
-### E — Known Noise
-Known benign operational error -> ignored/suppressed with explainable rule.
+- direct dependency impact;
+- transitive dependency impact;
+- no downstream impact;
+- no duplicate output;
+- circular dependency safety;
+- self-dependency safety.
 
-### F — Integration Failure
-Required connector unavailable -> Unknown/reduced confidence, not Healthy.
+## Backend Integration Tests
 
-### G — Shared Collector Failure
-One unhealthy collector -> dependency query identifies affected services/environments.
+The integration suite creates a Nest application and exercises real PostgreSQL-backed behavior.
+
+Current coverage includes:
+
+- `/health` returns application health;
+- `/assurance` returns persisted assurance data;
+- troubleshooting guide retrieval;
+- unknown troubleshooting guide -> 404;
+- invalid impact UUID -> 400;
+- real dependency-impact traversal using seeded database relationships;
+- mapped operational event context including component and impact link.
+
+## Why This Matters
+
+The backend is not only tested as isolated pure functions. The integration tests prove that:
+
+```text
+Nest API
+  + repositories
+  + PostgreSQL
+  + seeded canonical data
+  + dependency/guide/event queries
+```
+
+work together.
 
 ## Docker Verification
 
-Once implementation exists, CI/local verification should include container build and `docker compose` startup/health checks.
+The backend was also manually verified through Docker Compose with:
 
-## Security Tests
+```text
+postgres healthy
+migrate exited 0
+api up on port 3000
+worker up
+```
 
-Before real pilot use:
+Verified API behavior includes:
 
-- auth/authz if configured;
-- secret/log leakage;
-- read-only connector permissions;
-- input validation;
-- dependency scanning.
+```text
+GET /health
+GET /overview
+GET /assurance
+```
 
-## Commands
+Verified assurance results include customer/environment/service context and all four MVP states across the sample scenarios.
 
-TBD until toolchains are initialized. Replace this section with exact repository commands once implementation starts.
+## Fresh-Database Verification
+
+A clean Docker volume exposed an important seed-order dependency: `Mock Integration` must exist before resource-mapping and integration-linked observation seeds run.
+
+A dedicated `mock-integration.sql` seed was added and the recommended seed order is now documented.
+
+## Highest-Risk Failure
+
+The most important failure to prevent is a false Healthy operational conclusion.
+
+Core behavior therefore remains:
+
+```text
+NO DATA != HEALTHY
+```
+
+## Still Recommended Later
+
+The following are useful later, but are not backend-MVP blockers:
+
+- dedicated isolated test database/container per test run;
+- CI workflow for build + tests + container build;
+- migration tests from empty database in CI;
+- connector timeout/auth/malformed-response tests for each real connector;
+- observation-age tests for ingestion/component-health once stale policies are added;
+- authentication/authorization tests before production rollout;
+- security/dependency scanning;
+- frontend E2E tests.
+
+## Build Verification
+
+Production TypeScript compilation:
+
+```bash
+npm run build
+```
+
+Production build excludes `*.test.ts` and `*.spec.ts` files from compiled runtime output.

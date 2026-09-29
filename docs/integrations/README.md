@@ -1,156 +1,195 @@
 # OpsX Integrations
 
-**Status:** Integration framework planning  
-**Last Updated:** 2026-09-27
+**Status:** Implemented generic integration foundation; real vendor connectors pending approved access  
+**Last Updated:** 2026-09-29
 
-## Purpose
+## Principle
 
-OpsX is provider-neutral. External systems connect through adapters/connectors and are normalized before core logic consumes them.
+OpsX is provider-neutral.
 
 > **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
 
-## First Reference Integration Domains
+External systems connect through adapters/connectors and are normalized before assurance or UI logic consumes their data.
 
-The first validated operational chain is:
+## Current Integration Architecture
 
 ```text
-Source / Host
-    -> Collector
-    -> Transport / VPN
-    -> SIEM / Indexer
-    -> Internal Processing / Error Logs
+Integration Record
+    -> Connector Registry
+    -> Connector Instance
+    -> Connection Test
+    -> Capability Collection
+    -> Normalization
+    -> Resource Mapping
+    -> PostgreSQL
 ```
 
-Relevant data domains now include:
+The same path is used by the current mock connector and is intended for future real connectors.
 
-| Data Domain | Example Source | Status |
-|---|---|---|
-| Source reporting / last event | SIEM/source monitoring | TBD |
-| Ingestion / license capacity | SIEM/indexer/platform | TBD |
-| Collector health | collector/monitoring platform | TBD |
-| Transport/VPN health | network/VPN monitoring | TBD |
-| SIEM/indexer health | Splunk/Sentinel/other | TBD |
-| Operational errors | SIEM/platform internal logs | TBD |
-| Expected baseline/inventory | CMDB/onboarding/config/manual import | TBD |
-
-Examples such as Splunk and Microsoft Sentinel are reference systems, not hard-coded platform requirements.
-
-## Supported Integration Patterns
-
-Connectors may use where approved:
-
-- REST/HTTP APIs;
-- provider/cloud SDKs;
-- read-only database views/queries;
-- polling;
-- webhooks;
-- controlled CSV/file import;
-- future event/stream mechanisms if justified.
-
-## Connector Capability Model
-
-Potential capabilities:
+## Current Connector Capability Vocabulary
 
 ```text
 TEST_CONNECTION
 DISCOVER_RESOURCES
 COLLECT_OBSERVATIONS
+COLLECT_OPERATIONAL_EVENTS
 COLLECT_HEALTH
 DISCOVER_RELATIONSHIPS
 COLLECT_WORKFLOW_CONTEXT
 ```
 
-Not every connector implements every capability.
+Connectors may implement only the capabilities they need.
 
-## Canonical Normalization
+## Current Mock Connector
 
-Provider data must become stable OpsX concepts.
+The mock connector is not a shortcut around the architecture. It exercises the real connector runner and normalization path.
 
-Examples:
-
-```text
-Provider A: last_seen=...
-Provider B: latest_event_time=...
-        ↓
-OpsX: metric_key=last_event_at
-```
-
-or:
+Current observations include:
 
 ```text
-Provider A: license_usage=94
-Provider B: daily_ingest_ratio=0.94
-        ↓
-OpsX canonical observation/configured assurance input
+host/server-04
+  -> last_event_at = current timestamp
+
+collector/collector-01
+  -> operational_state = UP
+
+vpn/vpn-01
+  -> operational_state = DEGRADED
 ```
 
-## Operational Error Collection
-
-Connectors may also produce normalized `OperationalEvent` records for relevant platform/SIEM errors.
-
-OpsX then applies deterministic configurable rules:
+Current operational events include:
 
 ```text
-IGNORE
-INFO
-WARNING
-CRITICAL
+KNOWN_NOISE
+INDEXING_FAILURE
+NORMAL_EVENT
 ```
 
-This allows known-noise suppression without hiding important errors.
+`INDEXING_FAILURE` is associated with `collector/collector-01`, allowing OpsX to map the event to `COLLECTOR-01` and expose impact information.
 
-## Resource Mapping
+## External Resource Mapping
 
-External identities map to internal `ManagedComponent` records.
+Provider identities are mapped to canonical managed components through `external_resource_mappings`.
 
-A single component may be represented in more than one external system.
+Example:
 
-Provider-specific IDs must not leak into core schema as one-off columns.
+```text
+External:
+  type = collector
+  id   = collector-01
+
+OpsX:
+  ManagedComponent = COLLECTOR-01
+```
+
+This prevents vendor-specific IDs from leaking into the core schema as custom columns.
+
+## Canonical Observation Contract
+
+Normalized observations support stable concepts such as:
+
+```text
+external resource identity
+metric key
+value type
+number/text/boolean/timestamp/json value
+unit
+observed timestamp
+provider metadata
+```
+
+Current value types include:
+
+```text
+NUMBER
+TEXT
+BOOLEAN
+TIMESTAMP
+JSON
+```
+
+## Canonical Operational Event Contract
+
+Normalized operational events support:
+
+```text
+external resource type/id
+event type
+external code
+message
+observed timestamp
+metadata
+```
+
+Classification happens after normalization.
 
 ## Integration Health
 
-Track separately:
+The connector runner records success/failure independently of managed component health.
 
-- last attempt;
-- last success;
-- failure/error;
-- freshness;
-- affected domain.
+Current MVP behavior primarily records connector-cycle health under:
 
-Integration failure must not create false Healthy service state.
+```text
+COLLECT_OBSERVATIONS
+```
 
-## Mock-First Requirement
+This is sufficient for the MVP but should evolve toward per-capability health when real connectors need independent observation/event/health failure reporting.
 
-First connectors should include synthetic versions for:
+Core semantic rule:
+
+```text
+INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
+```
+
+## Current Reference Domains
+
+OpsX currently models integration data for:
 
 - source/host reporting;
-- ingestion/license;
+- ingestion/package usage;
 - collector health;
 - transport/VPN health;
-- SIEM/indexer health;
-- operational errors.
+- operational platform/SIEM events.
 
-Mocks use exactly the same connector/normalization path as real integrations.
+Real SIEM/indexer vendor integration is intentionally deferred until approved access and data sources are known.
 
-## Real Connector Documentation
+## Real Connector Requirements
 
-For each approved real connector, document:
+Every real connector should document:
 
-1. purpose/data domain;
-2. authentication;
+1. provider/system purpose;
+2. authentication method;
 3. minimum read-only permissions;
-4. transport/interface;
-5. capabilities;
-6. resources/endpoints used;
-7. fields collected;
-8. collection frequency;
-9. mapping;
-10. normalization;
-11. retry/rate limits;
-12. integration-health behavior;
-13. freshness expectations;
+4. transport/API mechanism;
+5. supported capabilities;
+6. resource identities;
+7. collected fields;
+8. polling/collection interval;
+9. external-to-canonical mapping;
+10. normalization rules;
+11. retry/rate-limit handling;
+12. integration-health semantics;
+13. data freshness expectations;
 14. sensitive-data handling;
-15. mock/test strategy;
-16. known limitations/open questions.
+15. test/mock strategy;
+16. known limitations.
 
-Never commit credentials or secrets.
+## Security Requirements
+
+- credentials must never be committed;
+- connectors should use read-only permissions wherever possible;
+- secret values belong in approved runtime secret configuration;
+- provider payloads should not be exposed through the API unless specifically justified;
+- connector failure must not create false Healthy assurance.
+
+## Not Yet Implemented
+
+- Splunk connector;
+- Microsoft Sentinel connector;
+- AWS connector;
+- production collector/VPN monitoring connectors;
+- automatic discovery/relationship synchronization;
+- per-capability integration health;
+- webhook/stream ingestion.
+
+These are post-MVP connector work, not missing core architecture.

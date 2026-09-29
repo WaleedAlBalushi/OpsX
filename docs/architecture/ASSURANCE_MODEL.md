@@ -1,78 +1,64 @@
 # OpsX Assurance Model
 
-**Status:** Working authoritative assurance model for the MVP
+**Status:** Implemented MVP assurance model  
+**Last Updated:** 2026-09-29
 
-## 1. Purpose
+## Purpose
 
 The assurance engine answers:
 
-> Given an approved expected state and current trusted observations, what operational state should OpsX report, and why?
+> Given an approved expected state and currently available evidence, what operational state should OpsX report, and why?
 
-MVP assurance must be deterministic, explainable, configurable and testable.
+The MVP assurance engine is deterministic, explainable, configurable and directly testable.
 
----
+## Assurance States
 
-## 2. Assurance Status
+### HEALTHY
 
-### Healthy
+Required evidence is sufficiently available and the observed condition is within expectation.
 
-All required data for the check is sufficiently available/fresh and the observed condition is within accepted expectations.
+### WARNING
 
-### Warning
+A known degraded or near-limit condition needs attention but has not crossed the Critical condition.
 
-A known condition requires attention but has not crossed the configured Critical condition.
-
-Examples may include:
-
-- approaching a capacity limit,
-- moderate degradation,
-- partially missing expected coverage,
-- source/metric near freshness threshold,
-- provider Warning state.
-
-### Critical
+### CRITICAL
 
 A known condition materially violates a required expectation.
 
-Examples may include:
+### UNKNOWN
 
-- required source outside configured Critical freshness,
-- required component unavailable,
-- package/capacity limit exceeded under the configured rule,
-- trusted provider Critical alarm affecting the managed service.
+OpsX cannot confidently determine health because required evidence is unavailable or insufficient.
 
-### Unknown
+Unknown is never treated as Healthy.
 
-OpsX cannot confidently determine the check's health because required evidence is missing, stale or unavailable.
+## Confidence
 
-Unknown is **not** a substitute for a known Critical/Warning result.
+Status and confidence are separate concepts.
 
----
-
-## 3. Data Confidence
-
-Assurance status and data confidence are separate.
-
-Working confidence states:
-
-- **Complete** — required inputs are available and fresh.
-- **Partial** — some relevant inputs are unavailable, but enough known information exists to report at least part of the assurance state.
-- **Stale** — available data exceeds its accepted freshness.
-- **Unavailable** — required source data cannot currently be obtained.
-
-Example:
+Current confidence vocabulary:
 
 ```text
-Ingestion = Critical
-Infrastructure = Unknown because AWS data is unavailable
-
-Overall known assurance = Critical
-Data confidence = Partial
+COMPLETE
+PARTIAL
+STALE
+UNAVAILABLE
 ```
 
----
+Examples:
 
-## 4. Core Safety Rules
+```text
+Status: CRITICAL
+Confidence: COMPLETE
+```
+
+or:
+
+```text
+Status: UNKNOWN
+Confidence: UNAVAILABLE
+```
+
+## Core Safety Rules
 
 ```text
 NO DATA != HEALTHY
@@ -80,131 +66,157 @@ INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
 KNOWN CRITICAL MUST NOT BE HIDDEN BY UNKNOWN DATA ELSEWHERE
 ```
 
-Integration health is evaluated separately from component/customer health.
+These rules are central to the product.
 
----
+## Implemented Checks
 
-## 5. Initial Customer-Level Aggregation
+### SOURCE_FRESHNESS
 
-Working deterministic aggregation:
+Purpose: determine whether an expected log source is still reporting within its configured freshness threshold.
 
-1. If any required known check is `Critical`, overall assurance is `Critical`.
-2. Otherwise, if a required health area cannot be evaluated because required data is unavailable/stale, overall assurance is `Unknown`.
-3. Otherwise, if one or more required checks are `Warning`, overall assurance is `Warning`.
-4. If all required checks are `Healthy`, overall assurance is `Healthy`.
+Inputs:
 
-Data-confidence metadata must still expose partial/stale/unavailable inputs.
+- expected managed component;
+- metric key, currently `last_event_at`;
+- `max_age_minutes` baseline configuration;
+- latest timestamp observation;
+- integration health when the component is externally mapped.
 
-This aggregation may evolve only through an explicit documented decision.
-
----
-
-## 6. Ingestion Assurance
-
-Two rule families are anticipated.
-
-### Capacity / Package
-
-Compare actual usage with an approved package/service limit.
-
-Example:
+Behavior:
 
 ```text
-Expected <= 20 GB/day
-Actual = 31.8 GB/day
-Result = Critical
-Reason = Package allowance exceeded
+integration unavailable -> UNKNOWN / UNAVAILABLE
+no observation          -> UNKNOWN / UNAVAILABLE
+age > threshold         -> CRITICAL / COMPLETE
+age <= threshold        -> HEALTHY / COMPLETE
 ```
 
-Exact Warning/Critical tolerances are TBD.
+Current demo examples:
 
-### Behavioral
+```text
+SERVER-04      -> HEALTHY
+SERVER-STALE   -> CRITICAL
+SERVER-NODATA  -> UNKNOWN
+```
 
-Compare current usage against a configured/historical expected pattern.
+### INGESTION_USAGE
 
-This should start with explainable statistics/configurable deviation logic if included. Advanced ML anomaly detection is not required for the MVP.
+Purpose: compare observed daily ingestion against an approved service/package limit.
 
----
+Current configuration example:
 
-## 7. Source Assurance
+```json
+{
+  "limit_gb_per_day": 20,
+  "warning_percent": 80
+}
+```
 
-Source assurance should evaluate individual expected sources where possible.
+Current behavior:
 
-Inputs may include:
+```text
+no observation          -> UNKNOWN
+integration unavailable -> UNKNOWN
+usage > 100%            -> CRITICAL
+usage >= warning%       -> WARNING
+otherwise               -> HEALTHY
+```
 
-- expected source identity/type,
-- required/optional flag,
-- configured freshness threshold,
-- last-event/last-seen timestamp,
-- provider-reported status where available.
+Current demo observation:
 
-A universal timeout for all source types must not be assumed.
+```text
+18 GB/day of 20 GB/day = 90% -> WARNING
+```
 
----
+This check is service-scoped, so a result may have no single component.
 
-## 8. Infrastructure Assurance
+### COMPONENT_HEALTH
 
-Prefer existing trusted monitoring/provider health/alarm states where available, while retaining useful raw metrics.
+Purpose: normalize component operational-state telemetry.
 
-Potential inputs:
+Current state mapping:
 
-- availability/state,
-- CPU,
-- memory,
-- disk,
-- provider alarm state.
+```text
+UP        -> HEALTHY / COMPLETE
+DEGRADED  -> WARNING / COMPLETE
+DOWN      -> CRITICAL / COMPLETE
+missing   -> UNKNOWN / UNAVAILABLE
+other     -> UNKNOWN / PARTIAL
+```
 
-OpsX rules should be configurable and only added where the source platform does not already provide a usable trusted condition.
+Current demo examples:
 
-Exact thresholds remain TBD.
+```text
+COLLECTOR-01 -> HEALTHY
+VPN-01       -> WARNING
+```
 
----
+## Integration Health
 
-## 9. Integration Health
+Integration health is stored separately from service/component assurance.
 
-An integration should expose operational state independent of customer health.
+A connector failure should cause affected checks to become Unknown/reduced confidence, not automatically claim the customer system is down.
 
-Useful fields include:
+The current MVP records connector-cycle health primarily under `COLLECT_OBSERVATIONS`. More granular per-capability health is a later enhancement.
 
-- integration identifier,
-- last attempt,
-- last successful collection,
-- current connection/collection state,
-- error category/message,
-- freshness,
-- affected data domains.
+## Operational Event Classification
 
-Adapter failure must drive affected checks toward Unknown/partial confidence, not false customer failure.
+Operational events use a separate deterministic classification model:
 
----
+```text
+IGNORE
+INFO
+WARNING
+CRITICAL
+```
 
-## 10. Assurance Result Explainability
+Current mock examples:
 
-An assurance result should be able to provide:
+```text
+KNOWN_NOISE       -> IGNORE
+INDEXING_FAILURE  -> CRITICAL
+NORMAL_EVENT      -> INFO
+```
 
-- customer/environment,
-- component,
-- check type,
-- expected state/value,
-- actual state/value,
-- status,
-- reason,
-- rule identifier/version where applicable,
-- observed time,
-- evaluated time,
-- freshness/confidence,
-- source integration.
+This is intentionally explainable and rule-driven.
 
-The final database representation is defined in `DATA_MODEL.md`.
+## Evidence and Explainability
 
----
+Assurance results persist context including:
 
-## 11. Not in MVP Assurance Logic
+- customer/environment/service/component scope;
+- rule/check type;
+- status;
+- confidence;
+- expected snapshot;
+- actual snapshot;
+- reason;
+- observed/evaluated timestamps;
+- links to supporting observations where available.
 
-- LLM-generated health states,
-- opaque AI scoring,
-- automatic root-cause conclusions,
-- autonomous remediation,
-- unexplainable weighted "health scores".
+The API also exposes a finding key and troubleshooting path.
 
-Any later intelligent/AI assistance should sit on top of authoritative deterministic observations/results unless explicitly redesigned.
+## Dependency / Impact
+
+Dependency traversal does not create a new health state by itself. It answers which known components depend on a selected component.
+
+The algorithm is:
+
+- transitive;
+- duplicate-safe;
+- cycle-safe;
+- self-dependency-safe.
+
+Impact means potentially affected according to known topology, not proven outage or root cause.
+
+## Current Limitations
+
+The MVP does not yet add age/freshness handling to every numeric/text observation type. Source freshness already evaluates event age directly; ingestion/component-health observation-age policies are later hardening work.
+
+## Explicitly Not Part of MVP Assurance
+
+- LLM-generated health states;
+- opaque scores;
+- automatic root-cause claims;
+- autonomous remediation;
+- unexplainable anomaly decisions.

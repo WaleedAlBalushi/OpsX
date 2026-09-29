@@ -1,164 +1,213 @@
 # OpsX Data Flow
 
-**Status:** Working MVP data-flow contract  
-**Last Updated:** 2026-09-27
+**Status:** Implemented backend MVP flow  
+**Last Updated:** 2026-09-29
 
-## 1. Expected-State Flow
-
-```text
-Baseline / Inventory Source
-        ↓
-Connector / Controlled Import
-        ↓
-Validation
-        ↓
-PostgreSQL Baseline
-```
-
-Expected state must preserve provenance.
-
-## 2. Live Observation Flow
+## End-to-End Runtime Flow
 
 ```text
-Worker / Scheduler
-        ↓
-Connector
-        ↓
-External System
-        ↓
-Resource Mapping
-        ↓
-Normalization
-        ↓
-Canonical Observation / Operational Event
-        ↓
-PostgreSQL
+External / Mock System
+        |
+        v
+Connector Registry
+        |
+        v
+Connector Instance
+        |
+        +-----------------------------+
+        |                             |
+        v                             v
+NormalizedObservation      NormalizedOperationalEvent
+        |                             |
+        v                             v
+External Resource Mapping      Event Classification
+        |                             |
+        v                             v
+Canonical Scope/Component      Resource Mapping
+        |                             |
+        +-------------+---------------+
+                      |
+                      v
+                 PostgreSQL
+                      |
+                      v
+                Assurance Runner
+                      |
+          +-----------+------------+
+          |           |            |
+          v           v            v
+Source Freshness  Ingestion     Component Health
+          \           |            /
+           \          |           /
+            +---------+----------+
+                      |
+                      v
+               Assurance Results
+                      |
+          +-----------+-------------+
+          |                         |
+          v                         v
+      REST API                Impact / Guides
+          |
+          v
+        Frontend
 ```
 
-Collection is independent of frontend requests.
+## Worker Cycle
 
-## 3. First Reference Pipeline
+Each worker cycle performs:
+
+1. load enabled integrations;
+2. instantiate the configured connector;
+3. test connection;
+4. collect observations if supported;
+5. normalize/persist observations;
+6. collect operational events if supported;
+7. classify and persist events;
+8. map event resources to canonical components where possible;
+9. record integration health;
+10. run assurance evaluators;
+11. persist results and evidence links.
+
+## Observation Flow
+
+A normalized observation carries stable fields such as:
 
 ```text
-Source / Host
-    ↓
-Collector
-    ↓
-Transport / VPN
-    ↓
-SIEM / Indexer
-    ↓
-Internal Processing / Error Signals
+externalResourceType
+externalResourceId
+metricKey
+valueType
+value
+unit
+observedAt
+providerMetadata
 ```
 
-OpsX may observe each stage through one or more connectors. Missing evidence must not become false Healthy state.
+The observation repository uses `external_resource_mappings` to associate external identities with canonical managed components.
 
-## 4. Operational Error Flow
+Examples:
 
 ```text
-SIEM / Platform Error Source
-        ↓
-Connector
-        ↓
-Normalize OperationalEvent
-        ↓
-Deterministic Event Rule
-        ↓
-IGNORE / INFO / WARNING / CRITICAL
-        ↓
-Assurance Finding / UI
+host/server-04
+    -> SERVER-04
+    -> last_event_at
 ```
-
-Known-noise suppression must be configurable and explainable.
-
-## 5. Assurance Evaluation
 
 ```text
-Expected Baseline
-      +
-Observations / Operational Events
-      +
-Rules / Configuration
-        ↓
-Assurance Engine
-        ↓
-Assurance Results
+collector/collector-01
+    -> COLLECTOR-01
+    -> operational_state=UP
 ```
-
-The engine must produce deterministic, explainable results.
-
-## 6. Dependency / Impact Flow
 
 ```text
-Current unhealthy component
-        +
-Known dependencies
-        ↓
-Affected service/environment/customer view
+vpn/vpn-01
+    -> VPN-01
+    -> operational_state=DEGRADED
 ```
 
-Impact is based on explicit relationships and does not automatically claim root cause.
+Service-level telemetry can also be stored without a component, as used by the ingestion-usage scenario.
 
-## 7. Troubleshooting Context Flow
+## Operational Event Flow
 
 ```text
-Assurance Finding
-        ↓
-Finding / Rule Type
-        ↓
-Troubleshooting Guide / Runbook
-        ↓
-Read-only recommended checks and references
+Provider Event
+  -> NormalizedOperationalEvent
+  -> deterministic rule match
+  -> classification
+  -> optional external-resource mapping
+  -> persisted operational_events row
+  -> API component + impact link
 ```
 
-The MVP does not execute commands or remediation.
-
-## 8. API / UI Flow
+Current example:
 
 ```text
-PostgreSQL
-   ↓
-Backend API
-   ↓
-Frontend
-   ↓
-SOC / Security Engineer
+INDEXING_FAILURE
+  -> CRITICAL
+  -> external resource collector/collector-01
+  -> COLLECTOR-01
+  -> /impact/<collector-id>
 ```
 
-The UI consumes canonical OpsX concepts, never provider-specific schemas.
+Older events created before resource mapping was introduced may legitimately have no component association.
 
-## 9. Failure Flow
+## Assurance Flow
+
+### Source Freshness
 
 ```text
-External system unreachable
-        ↓
-Connector collection fails
-        ↓
-IntegrationHealth records failure
-        ↓
-Required observations become stale/unavailable
-        ↓
-Relevant assurance becomes Unknown or confidence is reduced
+Baseline SOURCE_FRESHNESS
+  + latest last_event_at
+  + latest mapped integration health
+  -> deterministic decision
+  -> assurance_results
+  -> evidence link to observation
 ```
 
-Existing known Critical/Warning findings elsewhere remain visible.
-
-## 10. Mock-First Flow
+### Ingestion Usage
 
 ```text
-Synthetic Provider Response
-        ↓
-Mock Connector
-        ↓
-Mapping
-        ↓
-Normalization
-        ↓
-Persistence
-        ↓
-Assurance
-        ↓
-API / UI
+Service baseline INGESTION_USAGE
+  + latest service NUMBER observation
+  + latest integration health
+  -> usage percentage
+  -> HEALTHY/WARNING/CRITICAL/UNKNOWN
 ```
 
-Mocks must not bypass the real architecture.
+### Component Health
+
+```text
+Baseline COMPONENT_HEALTH
+  + latest operational_state text observation
+  + latest mapped integration health
+  -> HEALTHY/WARNING/CRITICAL/UNKNOWN
+```
+
+## Dependency / Impact Flow
+
+```text
+Selected managed component
+  -> load active component_dependencies
+  -> traverse dependent direction
+  -> return direct + transitive affected components
+```
+
+The source component is not returned as its own affected component. Cycles and self-dependencies are handled safely.
+
+## Troubleshooting Flow
+
+```text
+Assurance Result
+  -> findingKey
+  -> /troubleshooting/:findingKey
+  -> guide
+  -> ordered safe investigation steps
+```
+
+Troubleshooting is informational only in the MVP.
+
+## API Consumption
+
+The frontend consumes canonical API results rather than provider-specific records or direct database queries.
+
+Key routes:
+
+```text
+/overview
+/assurance
+/operational-events
+/integration-health
+/impact/:componentId
+/troubleshooting/:findingKey
+```
+
+## Failure Semantics
+
+Important behavior:
+
+```text
+No evidence        -> UNKNOWN, not HEALTHY
+Connector failure  -> integration problem, not automatic customer outage
+Known Critical     -> remains visible even if unrelated data is Unknown
+```

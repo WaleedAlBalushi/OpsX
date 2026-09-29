@@ -1,215 +1,240 @@
 # OpsX Architecture
 
-**Status:** Working application architecture
+**Status:** Implemented backend MVP architecture  
+**Last Updated:** 2026-09-29
 
 ## Architectural Goal
 
-OpsX is a self-hosted operational-assurance platform. The core must remain organization-neutral and provider-neutral.
-
-It must support:
-
-- expected state / baseline;
-- live operational observations;
-- universal connectors;
-- canonical normalization;
-- deterministic assurance;
-- dependency/impact relationships;
-- integration/data health;
-- read-only troubleshooting context;
-- Docker-based self-hosted delivery.
+OpsX is a self-hosted, provider-neutral operational-assurance platform for SOC / Security Engineering teams.
 
 Core principle:
 
 > **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
 
-## High-Level Architecture
-
-```mermaid
-flowchart TB
-    USER["SOC / Security Engineer"]
-
-    subgraph OPSX["OpsX"]
-        UI["Web Frontend"]
-        API["Backend API"]
-        WORKER["Worker / Scheduler"]
-        CONNECTORS["Universal Connector Layer"]
-        MAP["External Resource Mapping"]
-        NORM["Normalization"]
-        DB[("PostgreSQL")]
-        ENGINE["Assurance Engine"]
-        IMPACT["Dependency / Impact"]
-        GUIDE["Troubleshooting / Runbook Context"]
-    end
-
-    subgraph EXT["Organization Systems"]
-        BASE["Baseline / Inventory"]
-        SRC["Source / Host Data"]
-        COL["Collector / Monitoring"]
-        NET["Transport / VPN Monitoring"]
-        SIEM["SIEM / Indexer"]
-        OTHER["Other Approved Systems"]
-    end
-
-    USER --> UI --> API --> DB
-    WORKER --> CONNECTORS
-    CONNECTORS --> BASE
-    CONNECTORS --> SRC
-    CONNECTORS --> COL
-    CONNECTORS --> NET
-    CONNECTORS --> SIEM
-    CONNECTORS --> OTHER
-    CONNECTORS --> MAP --> NORM --> DB
-    DB --> ENGINE --> DB
-    DB --> IMPACT
-    DB --> GUIDE
-```
-
-## Runtime Shape
+## Runtime Architecture
 
 ```text
-frontend
-api
-worker
-postgres
+User / Frontend
+      |
+      v
+   NestJS API
+      |
+      v
+ PostgreSQL 17
+      ^
+      |
+    Worker
+      |
+      v
+Connector Registry
+      |
+      v
+Provider / Mock Connectors
+      |
+      v
+Normalization + Resource Mapping
 ```
 
-- API and worker use the same backend codebase/image with different commands.
-- PostgreSQL is the primary datastore.
-- Docker Compose is the local/demo/self-hosted target.
-- No microservices, Redis, broker or Kubernetes until a demonstrated requirement exists.
+The backend is a modular monolith. API and worker are separate runtime processes built from the same backend codebase/image.
 
-## First Reference Domain — Log Pipeline
+Docker Compose currently runs:
 
-The first concrete domain is:
+```text
+postgres
+migrate
+api
+worker
+```
+
+## First Reference Domain
+
+Implemented reference pipeline:
 
 ```text
 Source / Host
     -> Collector
     -> Transport / VPN
     -> SIEM / Indexer
-    -> Internal Processing
+    -> Internal Processing / Operational Errors
 ```
 
-The domain model must be generic enough that these are component/service roles, not hard-coded vendor classes.
+The model remains generic. Pipeline roles are represented through managed components, service relationships and metadata rather than vendor-specific tables.
 
-Examples of observations:
-
-- last event time;
-- source reporting state;
-- ingestion volume;
-- license/capacity state;
-- collector health;
-- VPN/transport health;
-- SIEM/indexer errors;
-- operational error events.
-
-## Backend Modules
-
-Conceptual modules:
+## Canonical Data Path
 
 ```text
-backend/
-├── api/
-├── worker/
-├── customers/
-├── environments/
-├── services/
-├── baselines/
-├── components/
-├── dependencies/
-├── integrations/
-│   ├── core/
-│   └── connectors/
-├── normalization/
-├── observations/
-├── errors/
-├── assurance/
-├── impact/
-├── troubleshooting/
-├── integration-health/
-└── persistence/
+Anything external
+    -> Connector / Adapter
+    -> Normalized Observation or Operational Event
+    -> External Resource Mapping
+    -> Canonical OpsX Data
+    -> Assurance / Classification / Impact
+    -> API
 ```
 
-## Universal Connector Boundary
+Provider-specific identities are linked to canonical `ManagedComponent` records through `external_resource_mappings`.
 
-A connector may support only relevant capabilities:
+## Connector Contract
+
+Current capability vocabulary includes:
 
 ```text
 TEST_CONNECTION
 DISCOVER_RESOURCES
 COLLECT_OBSERVATIONS
+COLLECT_OPERATIONAL_EVENTS
 COLLECT_HEALTH
 DISCOVER_RELATIONSHIPS
 COLLECT_WORKFLOW_CONTEXT
 ```
 
-Transport may be REST, SDK, read-only database access, polling, webhook, controlled import or another approved method.
+Not every connector needs every capability.
 
-After normalization, assurance/UI code must not need provider-specific schemas.
+The mock connector is the reference implementation and runs through the same registry/runner path expected for future real connectors.
 
-## External Resource Mapping
+## Persistence
 
-External IDs map to internal `ManagedComponent` records.
+PostgreSQL is the system of record.
+
+The schema is created through versioned migrations and currently includes the major domains:
+
+- customers and environments;
+- managed services and components;
+- service/component/environment relationships;
+- component dependencies;
+- integrations and capabilities;
+- external resource mappings;
+- observations;
+- operational events and classification rules;
+- service baselines and baseline items;
+- assurance rules and results;
+- assurance evidence links;
+- integration health;
+- troubleshooting guides and steps.
+
+See `POSTGRESQL_SCHEMA.md` for physical details.
+
+## Worker Execution Flow
+
+The worker performs a repeated cycle:
 
 ```text
-Provider A host-00982
-Provider B resource-123
-        ↓
-OpsX ManagedComponent COLLECTOR-02
+1. load enabled integrations
+2. test connector connection
+3. collect and persist observations
+4. collect, classify and persist operational events
+5. record integration health
+6. evaluate assurance rules
+7. persist assurance results/evidence
 ```
 
-Do not add one-off vendor ID columns to core tables.
+The cycle is guarded against overlap.
 
-## Assurance Boundary
+## Assurance Engine
 
-Assurance must be deterministic, explainable, configurable and testable.
+Implemented evaluators:
 
-Core rules:
+```text
+SOURCE_FRESHNESS
+INGESTION_USAGE
+COMPONENT_HEALTH
+```
+
+Core states:
+
+```text
+HEALTHY
+WARNING
+CRITICAL
+UNKNOWN
+```
+
+Confidence is separate from status.
+
+Core safety rules:
 
 ```text
 NO DATA != HEALTHY
 INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
+KNOWN CRITICAL MUST NOT BE HIDDEN BY UNKNOWN DATA ELSEWHERE
 ```
 
-Operational-error classification should initially use configurable deterministic rules, including known-noise suppression.
+The current engine is deterministic and testable. No LLM decides health state.
 
-## Troubleshooting Boundary
+## Operational Events
 
-The first troubleshooting capability is read-only guidance/context:
+Normalized events are classified using deterministic rules:
 
 ```text
-Finding
-  -> recommended checks
-  -> related pipeline stages
-  -> related observations/errors
-  -> approved runbook/command references
+IGNORE
+INFO
+WARNING
+CRITICAL
 ```
 
-OpsX does not execute remediation in the initial MVP.
+When an event carries an external resource identity, OpsX maps it to a managed component and exposes a dependency-impact link.
 
 ## Dependency / Impact
 
-Known relationships may represent:
+Dependencies are explicit directed relationships.
+
+Example sample topology:
 
 ```text
-Source -> Collector -> Transport -> SIEM/Indexer
+SERVER-04 -> depends on -> COLLECTOR-01
+COLLECTOR-01 -> depends on -> VPN-01
 ```
 
-Impact is derived from explicit relationships. It must not claim unsupported root cause.
+Impact traversal identifies downstream dependents and is protected against duplicate, self and circular relationships.
+
+Impact is potential dependency impact, not automatic root-cause proof.
+
+## Troubleshooting Boundary
+
+Troubleshooting is read-only guidance:
+
+```text
+Finding
+  -> guide
+  -> ordered investigation steps
+```
+
+The MVP does not execute commands, scripts, remediation or production changes.
+
+## API Boundary
+
+Implemented read APIs:
+
+```text
+GET /health
+GET /overview
+GET /assurance
+GET /operational-events
+GET /integration-health
+GET /impact/:componentId
+GET /troubleshooting/:findingKey
+```
+
+The frontend should consume these canonical responses rather than querying the database directly.
 
 ## Security Boundary
 
-Initial production integrations are read-only.
+- no production secrets committed;
+- local `.env` files are ignored;
+- connector direction is read-only for the MVP;
+- one deployment represents one organization initially;
+- no autonomous remediation;
+- no hosted multi-tenant control plane.
 
-Secrets live in secure runtime configuration/secret references, not normal records or repository files.
+## Deliberately Deferred
 
-One deployment represents one organization initially; hosted multi-tenant SaaS is out of scope.
+Not required for the backend MVP:
 
-## Working Technology Direction
-
-- React + Vite + TypeScript frontend
-- NestJS + TypeScript backend
-- PostgreSQL
-- Docker Compose
-
-These remain deliberate working choices, not permission to hard-code organization/vendor assumptions.
+- microservices;
+- Redis/message broker;
+- Kubernetes;
+- real vendor connectors;
+- authentication/SSO/RBAC;
+- AI-generated health decisions;
+- automatic remediation;
+- hosted multi-tenant SaaS.
