@@ -16,11 +16,14 @@ export class AssuranceRepository {
         ms.name AS service,
         mc.name AS component,
         ar.check_type,
+        rules.rule_key,
         ar.status,
         ar.data_confidence,
         ar.reason,
         ar.evaluated_at
       FROM assurance_results ar
+      JOIN assurance_rules rules
+        ON rules.id = ar.rule_id
       LEFT JOIN customers c
         ON c.id = ar.customer_id
       LEFT JOIN environments e
@@ -45,9 +48,16 @@ export class AssuranceRepository {
       service: row.service,
       component: row.component,
       checkType: row.check_type,
+
+      findingKey: row.rule_key,
+
       status: row.status,
       confidence: row.data_confidence,
       reason: row.reason,
+
+      troubleshooting:
+        `/troubleshooting/${row.rule_key}`,
+
       evaluatedAt: row.evaluated_at,
     }));
   }

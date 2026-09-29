@@ -69,6 +69,8 @@ export class MockConnector implements Connector {
         observedAt: new Date(),
       },
       {
+        externalResourceType: 'collector',
+        externalResourceId: 'collector-01',
         eventType: 'SIEM_ERROR',
         externalCode: 'INDEXING_FAILURE',
         message: 'Mock indexer cannot process incoming events.',
