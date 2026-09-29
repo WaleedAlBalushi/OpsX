@@ -5,6 +5,7 @@ import { AssuranceController } from './assurance/assurance.controller';
 import { OverviewController } from './overview/overview.controller';
 import { OperationalEventController } from './operational-events/operational-event.controller';
 import { IntegrationHealthController } from './integration-health/integration-health.controller';
+import { ImpactController } from './impact/impact.controller';
 
 @Module({
   controllers: [
@@ -13,6 +14,7 @@ import { IntegrationHealthController } from './integration-health/integration-he
     OverviewController,
     OperationalEventController,
     IntegrationHealthController,
+    ImpactController,
   ],
 })
 export class AppModule {}
