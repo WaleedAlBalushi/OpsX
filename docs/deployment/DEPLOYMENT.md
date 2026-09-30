@@ -1,7 +1,7 @@
 # OpsX Deployment and Environments
 
-**Status:** Implemented backend MVP deployment  
-**Last Updated:** 2026-09-29
+**Status:** Working self-hosted MVP/demo runtime  
+**Last Updated:** 2026-09-30
 
 ## Deployment Model
 
@@ -11,7 +11,7 @@ One deployment represents one organization initially.
 
 ## Current Runtime Units
 
-Docker Compose currently runs:
+Docker Compose runs:
 
 ```text
 postgres
@@ -19,6 +19,8 @@ migrate
 api
 worker
 ```
+
+The React/Vite frontend currently runs separately through the local development/demo workflow.
 
 The API and worker are built from the same backend image and started with different commands.
 
@@ -42,8 +44,6 @@ copy migrations
 run compiled Node entry point
 ```
 
-The production image does not run tests or `ts-node`.
-
 ## Docker Compose Services
 
 ### postgres
@@ -53,19 +53,17 @@ The production image does not run tests or `ts-node`.
 - user: `opsx`;
 - host development port: `5433`;
 - persistent named volume;
-- healthcheck with `pg_isready`.
+- `pg_isready` health check.
 
 ### migrate
 
-Runs compiled migration code after PostgreSQL becomes healthy.
+Runs compiled migrations after PostgreSQL becomes healthy.
 
 Expected steady state:
 
 ```text
 Exited (0)
 ```
-
-This is normal: the migration service is a one-shot task.
 
 ### api
 
@@ -81,8 +79,6 @@ Publishes:
 3000:3000
 ```
 
-Nest listens on `0.0.0.0` so the service is reachable through Docker networking/port publishing.
-
 ### worker
 
 Runs:
@@ -97,13 +93,90 @@ Default interval:
 60000 ms
 ```
 
-The worker has no required public host port.
+The worker starts a collection/assurance cycle when it starts and then repeats on the configured interval.
+
+## Frontend Runtime
+
+Current demo frontend:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Default Vite URL:
+
+```text
+http://localhost:5173
+```
+
+Production frontend packaging/reverse-proxy deployment is still a later hardening task.
+
+## OpsX Manager Script
+
+The recommended local/demo management entry point is now:
+
+```bash
+./opsx.sh
+```
+
+Interactive menu actions:
+
+```text
+1 Start OpsX
+2 Restart OpsX
+3 Stop OpsX
+4 Status / Health
+5 View Logs
+6 Build & Test
+7 Rebuild Everything
+8 Open Dashboard
+```
+
+Direct command mode:
+
+```bash
+./opsx.sh start
+./opsx.sh restart
+./opsx.sh stop
+./opsx.sh status
+./opsx.sh logs
+./opsx.sh test
+./opsx.sh rebuild
+./opsx.sh open
+```
+
+The script:
+
+- checks Docker, Compose, Node, npm and curl;
+- starts/stops Docker backend services;
+- starts the Vite frontend in the background;
+- records frontend PID/logs in a runtime directory;
+- checks PostgreSQL, API and frontend health;
+- exposes service logs;
+- runs frontend/backend builds and backend tests;
+- can rebuild Docker images;
+- preserves the PostgreSQL volume during normal stop/restart.
+
+Optional shell convenience:
+
+```bash
+sudo ln -sf /path/to/OpsX/opsx.sh /usr/local/bin/opsx
+```
+
+Then:
+
+```bash
+opsx start
+opsx status
+opsx stop
+```
 
 ## Environment Variables
 
 Root `.env` is used by Docker Compose for the PostgreSQL password.
 
-Backend local development uses variables such as:
+Backend variables include:
 
 ```text
 DB_HOST
@@ -114,17 +187,19 @@ DB_NAME
 WORKER_INTERVAL_MS
 ```
 
-Local `.env` files are ignored by Git.
+Never commit real production passwords or connector credentials.
 
-Never commit real passwords or production connector credentials.
+## Fresh Startup
 
-## Fresh Local Backend Startup
-
-From repository root:
+From repository root, preferred demo method:
 
 ```bash
-# create a local .env containing POSTGRES_PASSWORD
+./opsx.sh start
+```
 
+Manual backend equivalent:
+
+```bash
 docker compose up -d --build postgres migrate api worker
 ```
 
@@ -132,34 +207,12 @@ Check:
 
 ```bash
 docker compose ps -a
-```
-
-Expected shape:
-
-```text
-postgres   Up (healthy)
-migrate    Exited (0)
-api        Up
-worker     Up
-```
-
-Health check:
-
-```bash
 curl http://localhost:3000/health
-```
-
-Expected:
-
-```json
-{"service":"opsx-api","status":"ok"}
 ```
 
 ## Demo Seed Data
 
-The current backend includes explicit SQL seed files.
-
-Recommended demo seed order:
+Recommended seed order now includes the processing-stage seed:
 
 ```text
 mock-integration.sql
@@ -170,12 +223,11 @@ operational-event-rules.sql
 ingestion-usage.sql
 component-health.sql
 dependency-impact.sql
+processing-stage.sql
 troubleshooting.sql
 ```
 
-The first file is important on a fresh database because later resource mappings and observations expect the `Mock Integration` record to exist.
-
-Example loader from repository root:
+Example loader:
 
 ```bash
 for f in \
@@ -187,6 +239,7 @@ for f in \
   ingestion-usage.sql \
   component-health.sql \
   dependency-impact.sql \
+  processing-stage.sql \
   troubleshooting.sql
 do
   docker compose exec -T postgres \
@@ -195,7 +248,7 @@ do
 done
 ```
 
-Restarting the worker runs an immediate assurance cycle:
+Restart the worker to run an immediate fresh cycle:
 
 ```bash
 docker compose restart worker
@@ -203,9 +256,7 @@ docker compose restart worker
 
 ## Local Development Outside Docker
 
-Backend can also run locally against PostgreSQL on host port 5433.
-
-Common commands:
+Backend commands:
 
 ```bash
 cd backend
@@ -216,29 +267,43 @@ npm test
 npm run build
 ```
 
-Do not run a local API on port 3000 at the same time as the Docker API.
+Frontend commands:
+
+```bash
+cd frontend
+npm run dev
+npm run build
+```
+
+Do not run two APIs on port 3000 or two Vite instances on the same port.
 
 ## Persistence
 
 PostgreSQL data is stored in a named Docker volume.
 
-`docker compose down` does not remove the volume by default.
+```text
+docker compose down
+```
 
-Removing the volume creates a fresh empty database and requires migrations + seeds again.
+does not remove the volume by default.
+
+Avoid `docker compose down -v` unless intentionally resetting the database.
 
 ## Production Handover Requirements
 
-Before production use, an operator still needs to define:
+Before production use define:
 
 - approved secret management;
-- backups/recovery;
-- database retention;
+- backup/recovery;
+- retention;
 - TLS/reverse proxy;
+- production frontend serving;
 - authentication/authorization;
-- organization network routing/allowlists;
+- network routing/allowlists;
 - real connector credentials;
 - logging/monitoring policy;
-- upgrade/migration procedure.
+- upgrade/migration procedure;
+- Change Approval persistence/audit controls if that extension is approved.
 
 ## Out of Scope for Current MVP
 
