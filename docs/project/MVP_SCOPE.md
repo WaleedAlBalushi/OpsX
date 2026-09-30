@@ -1,12 +1,12 @@
 # OpsX MVP Scope
 
-**Status:** Backend MVP implemented; frontend MVP next  
+**Status:** Core operational-assurance MVP implemented; frontend demo complete; real integrations and production hardening next  
 **Primary user:** SOC / Security Engineer  
-**Last Updated:** 2026-09-29
+**Last Updated:** 2026-09-30
 
 ## MVP Goal
 
-Prove that OpsX can provide one reliable operational view of a managed log-delivery pipeline, detect meaningful problems, explain where they occur, preserve enough context for investigation, and remain provider-neutral.
+Prove that OpsX can provide one reliable operational view of a managed log-delivery pipeline, detect meaningful problems, explain where they occur, preserve investigation context, show known dependency impact, and remain provider-neutral.
 
 Reference pipeline:
 
@@ -15,125 +15,162 @@ Source / Host
     -> Collector
     -> Transport / VPN
     -> SIEM / Indexer
-    -> Internal Processing / Operational Errors
+    -> Processing
 ```
 
-## Backend MVP — Completed
+## Core MVP — Implemented
 
-The implemented backend proves:
+The current implementation proves:
 
-- canonical organization/customer/environment/service/component modeling;
-- generic connectors and external resource mapping;
-- normalized observations and operational events;
-- deterministic source freshness assurance;
+- canonical customer/environment/service/component modeling;
+- generic connectors and external-resource mapping;
+- normalized typed observations and operational events;
+- deterministic source-freshness assurance;
 - deterministic ingestion/package usage assurance;
-- deterministic component operational-health assurance;
-- integration health separated from customer/component health;
-- operational-event classification and known-noise suppression;
-- event-to-resource mapping;
+- deterministic component-health assurance;
+- integration health separated from component/customer health;
+- known-noise suppression;
 - dependency/impact traversal;
-- read-only troubleshooting guides;
-- REST API for overview, assurance, events, integration health, impact and troubleshooting;
-- PostgreSQL migrations and demo seeds;
-- Docker Compose self-hosted backend runtime;
-- automated unit/integration testing.
+- topology visualization;
+- read-only troubleshooting;
+- PostgreSQL persistence;
+- Docker Compose runtime;
+- React/Vite/TypeScript operational frontend;
+- Active Issues investigation flow;
+- operational activity timeline;
+- ingestion/license visualization;
+- direct component investigation from dashboard findings;
+- automated unit/integration tests;
+- simplified `opsx.sh` local management script.
 
-## Current Sample Scenarios
-
-```text
-SERVER-04       -> source freshness HEALTHY
-SERVER-STALE    -> source freshness CRITICAL
-SERVER-NODATA   -> source freshness UNKNOWN
-COLLECTOR-01    -> component health HEALTHY
-VPN-01          -> component health WARNING
-Managed Service -> ingestion usage WARNING
-```
-
-Operational events demonstrate:
+## Current Demo Scenarios
 
 ```text
-KNOWN_NOISE      -> IGNORE
-INDEXING_FAILURE -> CRITICAL + COLLECTOR-01 mapping + impact link
-NORMAL_EVENT     -> INFO
+SERVER-04        -> HEALTHY
+SERVER-STALE     -> CRITICAL
+SERVER-NODATA    -> UNKNOWN
+COLLECTOR-01     -> HEALTHY
+VPN-01           -> WARNING
+SIEM-01          -> CRITICAL
+PROCESSOR-01     -> HEALTHY
+Managed Service  -> INGESTION WARNING (18/20 GB/day)
 ```
 
-## Frontend MVP — Next
+Operational events:
 
-The first real frontend should provide:
+```text
+KNOWN_NOISE       -> IGNORE
+INDEXING_FAILURE  -> CRITICAL + SIEM-01 mapping + impact link
+NORMAL_EVENT      -> INFO
+```
 
-### 1. Operations Overview
+## Frontend MVP — Implemented
 
-- customer/environment/service context;
-- Healthy / Warning / Critical / Unknown totals;
-- active findings;
-- integration-health summary.
+### Operations Overview
 
-### 2. Assurance Findings
+- assurance summary cards;
+- service/customer context;
+- health distribution;
+- pipeline overview;
+- integration health;
+- ingestion/license gauge.
 
-- component/service scope;
-- check type;
-- finding key;
-- status/confidence;
-- reason;
-- evaluated time;
-- troubleshooting navigation.
+### Active Issues
 
-### 3. Operational Events
+- Critical / Warning / Unknown prioritization;
+- expected vs actual evidence;
+- related operational events;
+- dependency exposure;
+- direct Investigate navigation.
 
-- event type/code/message;
-- classification/reason;
-- mapped component;
-- impact link where available.
+### Service Investigation
 
-### 4. Dependency / Impact
+- topology grouped by pipeline stage;
+- selected component state;
+- current findings;
+- related events;
+- dependency impact;
+- troubleshooting guidance;
+- service-level checks.
 
-- selected component;
-- direct/transitive dependent components;
-- clear language that impact is potential dependency impact, not proven outage/root cause.
+### Operational Activity
 
-### 5. Troubleshooting
+- latest non-healthy assurance findings;
+- latest relevant operational events;
+- known noise excluded from the default timeline.
 
-- finding guide;
-- ordered read-only investigation steps.
+## Change Approval — Proposed Extension
 
-## In Scope for the Overall MVP
+A management-oriented Change Approval prototype has been added after feedback that approval is more useful than reporting alone.
+
+Current flow:
+
+```text
+Change Request
+    -> Impact Review
+    -> Approval Decision
+```
+
+The frontend currently supports:
+
+- target component selection;
+- planned window;
+- owner/team;
+- expected impact;
+- automatic dependency-impact review using OpsX data;
+- current operational-state review;
+- Approve / Reject / Request Changes demo decisions.
+
+This extension is **not yet part of the persisted backend MVP**. It remains a frontend prototype until SOC Engineering confirms workflow ownership, roles, persistence and integration requirements.
+
+## In Scope for Current MVP
 
 - source/host reporting freshness;
 - ingestion/package capacity visibility;
 - collector health;
 - transport/VPN health where observable;
-- normalized operational/SIEM errors;
+- SIEM/indexer health;
+- processing-stage health;
+- operational/SIEM error normalization;
 - known-noise suppression;
 - integration/data health;
 - dependency/impact visibility;
+- topology visualization;
 - explainable assurance;
 - read-only troubleshooting;
 - self-hosted deployment;
-- provider-neutral connector architecture.
+- provider-neutral connector architecture;
+- mock-first demo environment;
+- operational frontend.
 
-## Out of Scope for Initial MVP
+## Out of Scope for Current Production Boundary
 
 - autonomous remediation;
 - running troubleshooting commands;
 - production configuration changes;
 - opaque AI health/root-cause decisions;
 - every SIEM/cloud/vendor connector;
-- full ticket/workflow platform;
 - hosted multi-tenant SaaS;
-- mandatory microservices/Redis/broker/Kubernetes;
-- production authentication/SSO/RBAC implementation;
-- Change Management until scope is explicitly approved.
+- mandatory microservices/Redis/Kubernetes;
+- production authentication/SSO/RBAC;
+- persistent Change Approval backend until explicitly confirmed;
+- replacing enterprise ITSM platforms.
 
 ## MVP Success Criteria
 
 The MVP is successful when a SOC/Security Engineer can:
 
-1. open OpsX and understand the current sample pipeline state;
-2. identify a healthy source, a stale source and a no-data source;
+1. open OpsX and understand the current service state;
+2. identify healthy, stale and no-data sources;
 3. identify ingestion usage approaching its configured package limit;
-4. see collector and VPN operational state;
-5. distinguish integration-data problems from customer/component problems;
-6. see meaningful operational errors without known noise dominating the view;
-7. follow an event/resource into dependency impact;
-8. open a read-only troubleshooting guide;
-9. replace the mock connector with approved real connectors later without redesigning the core.
+4. identify collector, VPN, SIEM and processing states;
+5. distinguish integration-data problems from component problems;
+6. see important operational events without known noise dominating the view;
+7. understand service topology and dependency exposure;
+8. investigate an issue directly from the dashboard;
+9. see expected vs actual evidence and troubleshooting guidance;
+10. replace mock integrations with approved real connectors later without redesigning the core.
+
+## Next Scope Decision
+
+The next major scope decision is whether the Change Approval prototype becomes a persisted, authenticated OpsX capability after SOC Engineering review.
