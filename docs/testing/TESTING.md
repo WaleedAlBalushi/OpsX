@@ -1,11 +1,11 @@
 # OpsX Testing Strategy and Current Coverage
 
-**Status:** Implemented backend MVP tests  
-**Last Updated:** 2026-09-29
+**Status:** Backend automated suite implemented; frontend build verification implemented; frontend E2E testing later  
+**Last Updated:** 2026-09-30
 
 ## Current Result
 
-The backend test suite currently has **30 passing automated tests**.
+The backend suite contains **30 automated tests** across six test files.
 
 Run:
 
@@ -14,20 +14,23 @@ cd backend
 npm test
 ```
 
-Current suite covers six test files:
+Or through the root management script:
 
-- source freshness logic;
-- ingestion usage logic;
-- component health logic;
-- operational-event classification logic;
-- dependency-impact logic;
-- backend integration/API tests.
+```bash
+./opsx.sh test
+```
 
-## Unit Logic Coverage
+That command runs:
+
+```text
+frontend build
+backend build
+backend tests
+```
+
+## Backend Unit Coverage
 
 ### Source Freshness
-
-Covers:
 
 - fresh source -> Healthy;
 - stale source -> Critical;
@@ -36,17 +39,13 @@ Covers:
 
 ### Ingestion Usage
 
-Covers:
-
-- below warning threshold -> Healthy;
+- below threshold -> Healthy;
 - warning threshold reached -> Warning;
 - limit exceeded -> Critical;
 - missing observation -> Unknown;
 - integration unavailable -> Unknown.
 
 ### Component Health
-
-Covers:
 
 - UP -> Healthy;
 - DEGRADED -> Warning;
@@ -56,107 +55,134 @@ Covers:
 
 ### Operational Events
 
-Covers:
-
 - known noise -> Ignore;
 - indexing failure -> Critical;
 - unmatched normal event -> Info.
 
 ### Dependency Impact
 
-Covers:
-
-- direct dependency impact;
-- transitive dependency impact;
-- no downstream impact;
-- no duplicate output;
+- direct impact;
+- transitive impact;
+- no dependent impact;
+- duplicate protection;
 - circular dependency safety;
 - self-dependency safety.
 
 ## Backend Integration Tests
 
-The integration suite creates a Nest application and exercises real PostgreSQL-backed behavior.
+The integration suite exercises the Nest application against PostgreSQL-backed behavior.
 
-Current coverage includes:
+Coverage includes:
 
-- `/health` returns application health;
-- `/assurance` returns persisted assurance data;
-- troubleshooting guide retrieval;
-- unknown troubleshooting guide -> 404;
+- `/health`;
+- `/assurance` persisted results;
+- troubleshooting retrieval;
+- troubleshooting 404;
 - invalid impact UUID -> 400;
-- real dependency-impact traversal using seeded database relationships;
-- mapped operational event context including component and impact link.
+- dependency-impact traversal;
+- operational-event context and impact link.
 
-## Why This Matters
-
-The backend is not only tested as isolated pure functions. The integration tests prove that:
+The mapped event assertion now expects:
 
 ```text
-Nest API
-  + repositories
-  + PostgreSQL
-  + seeded canonical data
-  + dependency/guide/event queries
+INDEXING_FAILURE -> SIEM-01 -> CRITICAL
 ```
 
-work together.
+This replaced the older COLLECTOR-01 mapping after the demo model was expanded to include an explicit SIEM stage.
 
-## Docker Verification
+## Frontend Build Verification
 
-The backend was also manually verified through Docker Compose with:
-
-```text
-postgres healthy
-migrate exited 0
-api up on port 3000
-worker up
-```
-
-Verified API behavior includes:
-
-```text
-GET /health
-GET /overview
-GET /assurance
-```
-
-Verified assurance results include customer/environment/service context and all four MVP states across the sample scenarios.
-
-## Fresh-Database Verification
-
-A clean Docker volume exposed an important seed-order dependency: `Mock Integration` must exist before resource-mapping and integration-linked observation seeds run.
-
-A dedicated `mock-integration.sql` seed was added and the recommended seed order is now documented.
-
-## Highest-Risk Failure
-
-The most important failure to prevent is a false Healthy operational conclusion.
-
-Core behavior therefore remains:
-
-```text
-NO DATA != HEALTHY
-```
-
-## Still Recommended Later
-
-The following are useful later, but are not backend-MVP blockers:
-
-- dedicated isolated test database/container per test run;
-- CI workflow for build + tests + container build;
-- migration tests from empty database in CI;
-- connector timeout/auth/malformed-response tests for each real connector;
-- observation-age tests for ingestion/component-health once stale policies are added;
-- authentication/authorization tests before production rollout;
-- security/dependency scanning;
-- frontend E2E tests.
-
-## Build Verification
-
-Production TypeScript compilation:
+Production frontend verification:
 
 ```bash
+cd frontend
 npm run build
 ```
 
-Production build excludes `*.test.ts` and `*.spec.ts` files from compiled runtime output.
+This runs:
+
+```text
+tsc --noEmit
+vite build
+```
+
+The current dashboard, issue center, activity timeline, ingestion gauge, service investigation flow and Change Approval prototype have passed TypeScript/Vite build validation in the working demo flow.
+
+## Manual End-to-End Demo Verification
+
+Recommended pre-demo checks:
+
+1. Start OpsX.
+2. Confirm `/health` returns OK.
+3. Confirm dashboard loads.
+4. Confirm summary counts render.
+5. Confirm ingestion gauge renders 18/20 GB/day warning scenario.
+6. Confirm Active Issues includes stale/no-data/VPN/SIEM/ingestion findings.
+7. Confirm `Investigate` opens the selected service/component.
+8. Confirm topology includes Source -> Collector -> Transport -> SIEM -> Processing.
+9. Confirm SIEM-01 shows Critical / DOWN with indexing-failure context.
+10. Confirm impact output is labeled potential dependency impact.
+11. Confirm Change Approval opens and can progress through Request -> Impact Review -> Decision.
+
+## Docker Verification
+
+Expected backend runtime:
+
+```text
+postgres   Up (healthy)
+migrate    Exited (0)
+api        Up
+worker     Up
+```
+
+Check through:
+
+```bash
+./opsx.sh status
+```
+
+or manually:
+
+```bash
+docker compose ps -a
+curl http://localhost:3000/health
+```
+
+## Important Safety Behavior to Preserve
+
+The highest-risk class of failure is a false Healthy conclusion.
+
+Core rules under test/design review:
+
+```text
+NO DATA != HEALTHY
+INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
+KNOWN CRITICAL MUST NOT BE HIDDEN BY UNKNOWN DATA ELSEWHERE
+```
+
+## Change Approval Testing Boundary
+
+The current Change Approval feature is frontend-only demo state.
+
+Current validation is therefore limited to:
+
+- component selection;
+- impact API call;
+- current-assurance display;
+- workflow navigation;
+- decision-state rendering.
+
+Not yet testable as production behavior because there is no backend persistence/RBAC/audit model yet.
+
+## Recommended Next Testing Work
+
+- frontend component tests;
+- Playwright/Cypress-style E2E coverage;
+- isolated test database/container per run;
+- CI workflow for build/tests/container build;
+- migration-from-empty-database CI test;
+- real connector timeout/auth/malformed-response tests;
+- authentication/authorization tests;
+- Change Approval backend tests if that feature is accepted;
+- security/dependency scanning;
+- production deployment smoke test.
