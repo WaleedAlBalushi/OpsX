@@ -1,7 +1,7 @@
 # OpsX Architecture
 
-**Status:** Implemented backend MVP architecture  
-**Last Updated:** 2026-09-29
+**Status:** Implemented core MVP architecture with operational frontend  
+**Last Updated:** 2026-09-30
 
 ## Architectural Goal
 
@@ -14,28 +14,31 @@ Core principle:
 ## Runtime Architecture
 
 ```text
-User / Frontend
-      |
-      v
-   NestJS API
-      |
-      v
- PostgreSQL 17
-      ^
-      |
-    Worker
-      |
-      v
+User
+  |
+  v
+React + Vite Frontend
+  |
+  v
+NestJS API
+  |
+  v
+PostgreSQL 17
+  ^
+  |
+Worker / Scheduler
+  |
+  v
 Connector Registry
-      |
-      v
-Provider / Mock Connectors
-      |
-      v
+  |
+  v
+Mock / Future Real Connectors
+  |
+  v
 Normalization + Resource Mapping
 ```
 
-The backend is a modular monolith. API and worker are separate runtime processes built from the same backend codebase/image.
+The backend remains a modular monolith. API and worker are separate runtime processes built from the same backend codebase/image.
 
 Docker Compose currently runs:
 
@@ -46,6 +49,8 @@ api
 worker
 ```
 
+The frontend currently runs separately through Vite for the MVP/demo workflow.
+
 ## First Reference Domain
 
 Implemented reference pipeline:
@@ -55,28 +60,39 @@ Source / Host
     -> Collector
     -> Transport / VPN
     -> SIEM / Indexer
-    -> Internal Processing / Operational Errors
+    -> Processing
 ```
 
-The model remains generic. Pipeline roles are represented through managed components, service relationships and metadata rather than vendor-specific tables.
+Current demo chain:
+
+```text
+SERVER-04 / SERVER-STALE / SERVER-NODATA
+    -> COLLECTOR-01
+    -> VPN-01
+    -> SIEM-01
+    -> PROCESSOR-01
+```
+
+The model remains generic. Pipeline stages are canonical roles rather than vendor-specific classes.
 
 ## Canonical Data Path
 
 ```text
-Anything external
-    -> Connector / Adapter
-    -> Normalized Observation or Operational Event
+External System
+    -> Connector
+    -> Normalization
     -> External Resource Mapping
-    -> Canonical OpsX Data
+    -> Canonical Observation / Operational Event
     -> Assurance / Classification / Impact
     -> API
+    -> Frontend
 ```
 
 Provider-specific identities are linked to canonical `ManagedComponent` records through `external_resource_mappings`.
 
 ## Connector Contract
 
-Current capability vocabulary includes:
+Capability vocabulary includes:
 
 ```text
 TEST_CONNECTION
@@ -88,47 +104,39 @@ DISCOVER_RELATIONSHIPS
 COLLECT_WORKFLOW_CONTEXT
 ```
 
-Not every connector needs every capability.
-
-The mock connector is the reference implementation and runs through the same registry/runner path expected for future real connectors.
+The mock connector is the reference implementation and uses the same registry/runner path intended for real connectors.
 
 ## Persistence
 
-PostgreSQL is the system of record.
-
-The schema is created through versioned migrations and currently includes the major domains:
+PostgreSQL is the system of record for the implemented backend domains:
 
 - customers and environments;
 - managed services and components;
-- service/component/environment relationships;
+- service/component relationships;
 - component dependencies;
 - integrations and capabilities;
 - external resource mappings;
 - observations;
 - operational events and classification rules;
 - service baselines and baseline items;
-- assurance rules and results;
+- assurance rules/results;
 - assurance evidence links;
 - integration health;
 - troubleshooting guides and steps.
 
-See `POSTGRESQL_SCHEMA.md` for physical details.
-
 ## Worker Execution Flow
-
-The worker performs a repeated cycle:
 
 ```text
 1. load enabled integrations
 2. test connector connection
-3. collect and persist observations
-4. collect, classify and persist operational events
+3. collect/persist observations
+4. collect/classify/persist operational events
 5. record integration health
 6. evaluate assurance rules
-7. persist assurance results/evidence
+7. persist results/evidence
 ```
 
-The cycle is guarded against overlap.
+The worker starts a cycle at startup and repeats on the configured interval.
 
 ## Assurance Engine
 
@@ -140,7 +148,7 @@ INGESTION_USAGE
 COMPONENT_HEALTH
 ```
 
-Core states:
+Assurance states:
 
 ```text
 HEALTHY
@@ -159,11 +167,11 @@ INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
 KNOWN CRITICAL MUST NOT BE HIDDEN BY UNKNOWN DATA ELSEWHERE
 ```
 
-The current engine is deterministic and testable. No LLM decides health state.
+The assurance engine is deterministic and testable. No LLM decides health state.
 
 ## Operational Events
 
-Normalized events are classified using deterministic rules:
+Normalized operational events use deterministic classification:
 
 ```text
 IGNORE
@@ -172,34 +180,95 @@ WARNING
 CRITICAL
 ```
 
-When an event carries an external resource identity, OpsX maps it to a managed component and exposes a dependency-impact link.
+Current demo mapping:
+
+```text
+INDEXING_FAILURE -> SIEM-01 -> CRITICAL
+KNOWN_NOISE      -> IGNORE
+```
+
+Mapped events can expose dependency-impact links.
 
 ## Dependency / Impact
 
 Dependencies are explicit directed relationships.
 
-Example sample topology:
+Current demo relationships include:
 
 ```text
-SERVER-04 -> depends on -> COLLECTOR-01
-COLLECTOR-01 -> depends on -> VPN-01
+SERVER-*       -> COLLECTOR-01
+COLLECTOR-01   -> VPN-01
+VPN-01         -> SIEM-01
+SIEM-01        -> PROCESSOR-01
 ```
 
-Impact traversal identifies downstream dependents and is protected against duplicate, self and circular relationships.
+Impact traversal finds direct/transitive dependents and is cycle-safe.
 
-Impact is potential dependency impact, not automatic root-cause proof.
+Impact means potential modeled exposure, not automatic root-cause proof.
+
+## Topology API and Frontend
+
+The backend exposes:
+
+```text
+GET /topology/:environmentId/:serviceId
+```
+
+The frontend uses topology plus assurance data to render the service pipeline and investigate components by stage.
+
+The topology API describes relationships; assurance is evaluated independently.
+
+## Frontend Architecture
+
+Current frontend structure is component-based React + TypeScript.
+
+Key implemented UI capabilities:
+
+- overview dashboard;
+- dashboard insights;
+- ingestion gauge;
+- Active Issues queue;
+- operational timeline;
+- service investigation/topology;
+- operational-event context;
+- impact context;
+- Change Approval prototype.
+
+The frontend communicates through `/api` requests routed to the NestJS API and does not read PostgreSQL directly.
+
+## Change Approval Architecture Boundary
+
+The current Change Approval flow is intentionally a frontend prototype that reuses existing read APIs:
+
+```text
+GET /assurance
+GET /impact/:componentId
+```
+
+No change tables, approval repository, write controllers, authentication or audit model are implemented yet.
+
+If SOC Engineering accepts the workflow, the next architecture step should introduce a dedicated backend module, likely covering:
+
+```text
+changes
+change targets
+approval decisions
+approval history/audit
+```
+
+This should remain inside the modular monolith unless scale/operational evidence justifies otherwise.
+
+OpsX should not attempt to replace a full ITSM platform; integration with an authoritative ITSM may be preferable depending on confirmed requirements.
 
 ## Troubleshooting Boundary
 
-Troubleshooting is read-only guidance:
+Troubleshooting remains read-only guidance:
 
 ```text
-Finding
-  -> guide
-  -> ordered investigation steps
+Finding -> Guide -> Ordered Checks
 ```
 
-The MVP does not execute commands, scripts, remediation or production changes.
+The current platform does not execute remediation commands or production changes.
 
 ## API Boundary
 
@@ -213,28 +282,33 @@ GET /operational-events
 GET /integration-health
 GET /impact/:componentId
 GET /troubleshooting/:findingKey
+GET /topology/:environmentId/:serviceId
 ```
 
-The frontend should consume these canonical responses rather than querying the database directly.
+## Local Operator Layer
+
+Root-level `opsx.sh` wraps local/demo operational actions around Docker Compose and the Vite frontend.
+
+It is an operator convenience layer, not part of the application domain architecture.
 
 ## Security Boundary
 
 - no production secrets committed;
-- local `.env` files are ignored;
-- connector direction is read-only for the MVP;
+- local `.env` files ignored;
+- external connector direction remains read-only for MVP;
 - one deployment represents one organization initially;
 - no autonomous remediation;
-- no hosted multi-tenant control plane.
+- no hosted multi-tenant control plane;
+- Change Approval is not production-authoritative without authentication/RBAC/audit persistence.
 
 ## Deliberately Deferred
-
-Not required for the backend MVP:
 
 - microservices;
 - Redis/message broker;
 - Kubernetes;
 - real vendor connectors;
-- authentication/SSO/RBAC;
+- production authentication/SSO/RBAC;
+- persisted change-approval backend until workflow approval;
 - AI-generated health decisions;
 - automatic remediation;
 - hosted multi-tenant SaaS.
