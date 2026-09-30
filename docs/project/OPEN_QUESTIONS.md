@@ -1,7 +1,7 @@
 # OpsX Open Questions
 
 **Status:** Active  
-**Last Updated:** 2026-09-27
+**Last Updated:** 2026-09-30
 
 This file tracks facts that still require confirmation. Do not guess them.
 
@@ -24,7 +24,7 @@ Important problems confirmed:
 - host/source not reporting;
 - operational errors where some are important and some can be ignored.
 
-These are no longer open conceptual questions.
+The current frontend/demo now represents these areas directly.
 
 ## Baseline / Expected State
 
@@ -89,14 +89,14 @@ Can OpsX determine which collector/customer pipeline uses which tunnel/path?
 ## SIEM / Indexer
 
 ### OQ-011 — SIEM platforms in pilot
-Which SIEM/indexer systems should the first real connector support?
+Which SIEM/indexer system should the first real connector support?
 
-Examples discussed include Splunk and Microsoft Sentinel, but the pilot target is not yet fixed.
+Examples discussed include Splunk and Microsoft Sentinel, but the pilot target is not fixed.
 
 **Status:** TBD
 
 ### OQ-012 — SIEM access method
-Which approved interface is available: REST/API, SDK, database/query, export, other?
+Which approved interface is available: REST/API, SDK, query interface, export, other?
 
 **Status:** TBD
 
@@ -108,24 +108,24 @@ Which indexes/logs/endpoints contain the operational errors and health informati
 ## Operational Errors
 
 ### OQ-014 — Important vs ignorable errors
-What known error codes/messages should be classified as ignore/info/warning/critical?
+What known error codes/messages should be classified as Ignore/Info/Warning/Critical?
 
 **Status:** TBD
 
 ### OQ-015 — Error ownership
-Who maintains/approves the error classification/noise-suppression rules?
+Who maintains/approves error-classification and noise-suppression rules?
 
 **Status:** TBD
 
 ## Dependencies / Impact
 
 ### OQ-016 — Relationship source
-Where can OpsX obtain trustworthy mappings between source -> collector -> transport -> SIEM/indexer?
+Where can OpsX obtain trustworthy mappings between source -> collector -> transport -> SIEM/indexer -> processing?
 
 **Status:** TBD
 
 ### OQ-017 — Shared components
-Which collectors/transports/indexers serve multiple customer environments?
+Which collectors/transports/indexers/processors serve multiple customer environments?
 
 **Status:** TBD
 
@@ -156,7 +156,7 @@ What VPN/VPC/allowlist/proxy/certificate requirements apply to OpsX connectors?
 ## Pilot / Validation
 
 ### OQ-022 — Pilot environment
-Will the first real validation use a test/lab environment, sanitized data or a managed customer?
+Will first validation use a test/lab environment, sanitized data or a managed customer?
 
 **Status:** TBD
 
@@ -168,12 +168,12 @@ What fields/data may be stored by OpsX and what must be masked/excluded?
 ## Authentication / Deployment
 
 ### OQ-024 — Organization authentication
-For the Beyon deployment, which SSO/identity provider should be used?
+Which SSO/identity provider should be used for a real deployment?
 
 **Status:** TBD
 
 ### OQ-025 — Production hosting
-Where would the Beyon instance eventually run?
+Where would the first real OpsX instance run?
 
 **Status:** TBD
 
@@ -182,23 +182,85 @@ The generic project remains self-hostable through Docker Compose regardless of t
 ## Retention / Governance
 
 ### OQ-026 — Retention
-How long should observations, operational events and assurance history be retained?
+How long should observations, operational events, assurance history and future approval history be retained?
 
 **Status:** TBD
 
-## Future Workflows
+## Change Approval / Management Workflow
 
-### OQ-027 — Notification channels
-If workflows are approved later, which channels are allowed?
+The direction has changed from a reporting-only idea toward an **approval-focused workflow**. The current frontend prototype demonstrates Change Request -> Impact Review -> Approval Decision.
+
+The following details remain open before backend implementation.
+
+### OQ-027 — Official scope
+Should Change Approval become an official persisted OpsX capability after prototype review?
+
+**Status:** Review required
+
+### OQ-028 — System of record
+Should OpsX own the authoritative change record, or should it integrate with ServiceNow/another ITSM as the system of record?
+
+**Status:** TBD
+
+### OQ-029 — Requester roles
+Who is allowed to create and submit a change request?
+
+**Status:** TBD
+
+### OQ-030 — Approver roles
+Who can approve/reject/request changes?
+
+**Status:** TBD
+
+### OQ-031 — Approval levels
+Is one approval sufficient, or are multiple approval stages/teams required depending on risk/customer/component?
+
+**Status:** TBD
+
+### OQ-032 — Required change fields
+Besides title, owner, planned window, target and expected impact, which fields are mandatory?
+
+Examples to confirm:
+
+- implementation plan;
+- rollback/backout plan;
+- testing/validation plan;
+- risk level;
+- maintenance reference;
+- customer notification requirement.
+
+**Status:** TBD
+
+### OQ-033 — Change targets
+Should a change link directly to components, services, customers, environments, or all of them?
+
+**Status:** TBD
+
+### OQ-034 — Approval audit
+What identity, timestamp, comment, history and immutability requirements apply to approval decisions?
+
+**Status:** TBD
+
+### OQ-035 — Active-change operational behavior
+When an approved change is active, should OpsX only display it as context or influence any workflow behavior?
+
+Current safety rule: **it must not hide or downgrade real assurance findings.**
+
+**Status:** Context-only is the current safe default; final requirement TBD
+
+### OQ-036 — Notifications
+Should request/approval/rejection notifications be sent, and through which approved channels?
+
+**Status:** TBD
+
+## Future Write / Remediation Boundary
+
+### OQ-037 — Production write actions
+Could any remediation/write capability ever be approved after separate security and architecture review?
 
 **Status:** Future / TBD
 
-### OQ-028 — Write/remediation boundary
-Could any write/remediation capability ever be approved after separate design/security review?
-
-**Status:** Future / TBD
-
-Current project rule: **no production remediation/write actions in the MVP.**
+Current core rule: no automatic production remediation/write actions.
 
 ## Rule
 
