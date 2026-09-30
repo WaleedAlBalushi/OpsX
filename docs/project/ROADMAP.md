@@ -1,7 +1,7 @@
 # OpsX Roadmap
 
-**Status:** Backend MVP complete; frontend phase next  
-**Last Updated:** 2026-09-29
+**Status:** Core MVP demo implemented; real integrations and pilot hardening next  
+**Last Updated:** 2026-09-30
 
 ## Phase 0 — Product / Repository Foundation
 
@@ -9,10 +9,10 @@ Completed:
 
 - source-of-truth repository/docs;
 - product vision and scope;
+- provider-neutral/self-hosted direction;
 - universal connector principle;
-- organization-neutral/self-hosted direction;
 - first SOC Engineering reference domain;
-- initial prototype and architecture decisions.
+- architecture decisions and documentation foundation.
 
 ## Phase 1 — Technical Design
 
@@ -20,15 +20,15 @@ Completed:
 
 - PostgreSQL physical schema;
 - canonical customer/environment/service/component model;
-- dependency model;
-- integration + capability model;
+- component dependency model;
+- integration and capability model;
 - external resource mapping;
 - observations;
 - operational events;
 - baselines;
 - assurance rules/results;
 - integration health;
-- troubleshooting guide model;
+- troubleshooting model;
 - API/runtime architecture.
 
 ## Phase 2 — Backend Technical Foundation
@@ -37,7 +37,7 @@ Completed:
 
 - NestJS + TypeScript backend;
 - API and worker entry points;
-- PostgreSQL 17 development/runtime target;
+- PostgreSQL 17;
 - migration runner;
 - connector contract and registry;
 - mock connector;
@@ -46,7 +46,7 @@ Completed:
 - integration-health persistence;
 - Dockerfile and Docker Compose.
 
-## Phase 3 — Backend Assurance MVP
+## Phase 3 — Assurance MVP
 
 Completed deterministic checks:
 
@@ -60,7 +60,7 @@ Completed deterministic checks:
 - dependency impact;
 - troubleshooting guides.
 
-Completed API routes:
+Implemented read APIs:
 
 ```text
 /health
@@ -70,47 +70,70 @@ Completed API routes:
 /integration-health
 /impact/:componentId
 /troubleshooting/:findingKey
+/topology/:environmentId/:serviceId
 ```
-
-Completed backend hardening:
-
-- UUID validation;
-- not-found handling;
-- customer context fallback through environment;
-- cycle/self-safe dependency traversal;
-- removal of temporary connector scripts;
-- production TypeScript build;
-- Docker runtime validation.
 
 Testing milestone:
 
 ```text
-30 automated tests passing
+30 automated backend tests
 ```
 
-## Phase 4 — Operational Frontend — NEXT
+## Phase 4 — Operational Frontend — COMPLETED FOR DEMO
 
-Build the real frontend against the backend API.
+Implemented:
 
-First screens/features:
+- overview dashboard;
+- assurance summary cards;
+- dashboard insight diagrams;
+- ingestion/license gauge;
+- integration-health visualization;
+- pipeline visualization;
+- Active Issues queue;
+- operational activity timeline;
+- service cards;
+- service topology/investigation view;
+- direct component investigation;
+- expected vs actual evidence;
+- related events;
+- impact context;
+- troubleshooting guidance;
+- responsive multi-column design.
 
-1. overview dashboard;
-2. assurance findings list/detail;
-3. operational events;
-4. integration health;
-5. troubleshooting guide view;
-6. dependency/impact view;
-7. basic navigation and error/loading states.
+Exit criteria achieved for the mock/demo environment:
 
-Exit criteria:
-
-- engineer can investigate the sample scenarios without database access;
+- engineer can investigate sample scenarios without database access;
 - frontend uses canonical API responses;
-- Healthy/Warning/Critical/Unknown and confidence are clearly distinguished;
-- operational-event noise suppression and mapped impact are visible;
+- Healthy/Warning/Critical/Unknown are clearly distinguished;
+- known-noise suppression is visible in behavior;
+- topology and impact are explorable;
 - troubleshooting remains read-only.
 
-## Phase 5 — First Real Connectors
+## Phase 4A — Management Change Approval Prototype — ACTIVE REVIEW
+
+A frontend prototype now demonstrates:
+
+```text
+Change Request
+    -> Impact Review
+    -> Approve / Reject / Request Changes
+```
+
+Current prototype reuses OpsX dependency-impact and assurance data to support a more informed management decision.
+
+Before moving this into the core backend, confirm:
+
+- whether this is official OpsX scope;
+- who can submit;
+- who can approve;
+- whether multiple approval levels are required;
+- where authoritative change records should live;
+- whether OpsX owns the change or integrates with ITSM;
+- audit/history requirements;
+- notification requirements;
+- whether approved changes should only add context or affect other workflow behavior.
+
+## Phase 5 — First Real Connectors — NEXT
 
 After approved access/data sources are confirmed:
 
@@ -118,8 +141,9 @@ After approved access/data sources are confirmed:
 - select source/collector/monitoring integrations;
 - confirm ingestion/license telemetry source;
 - confirm VPN/transport telemetry source;
+- confirm dependency/topology source;
 - use read-only permissions;
-- replace mock data without changing core domain design.
+- replace mock data without changing the core domain design.
 
 Possible examples include Splunk, Microsoft Sentinel, AWS, or organization-specific monitoring platforms, but none are hard-coded requirements.
 
@@ -127,18 +151,19 @@ Possible examples include Splunk, Microsoft Sentinel, AWS, or organization-speci
 
 Before a real internal pilot:
 
-- authentication/SSO/RBAC design and implementation;
+- authentication/SSO/RBAC;
 - production secret management;
-- TLS/reverse proxy/deployment guidance;
-- real connector timeout/auth/rate-limit handling;
-- per-capability integration health where needed;
-- observation-age policies for all relevant telemetry;
+- TLS/reverse proxy deployment;
+- connector timeout/auth/rate-limit handling;
+- observation-age policies;
 - pagination/filtering for larger datasets;
 - CI automation;
 - security/dependency scanning;
 - backup/recovery procedure;
 - retention policy;
-- operational logging/metrics.
+- operational logging/metrics;
+- production frontend packaging;
+- approval persistence/audit controls if Change Approval is accepted.
 
 ## Phase 7 — Handover / Internal Delivery
 
@@ -146,33 +171,35 @@ Target outcome:
 
 ```text
 clone repository
-configure secrets/environment
-start approved deployment
+configure environment/secrets
+start OpsX
 run migrations
 configure/load expected state
 configure connectors
 open frontend
-investigate operational assurance
+investigate assurance
 ```
+
+The root `opsx.sh` script now simplifies local/demo management through start/restart/stop/status/logs/test/rebuild/open commands.
 
 Deliverables:
 
 - frontend;
 - API/worker/PostgreSQL runtime;
-- Docker/self-hosted guidance;
+- self-hosted guidance;
 - real connector docs;
 - mock/demo configuration;
 - tests;
 - known limitations;
-- production/pilot checklist.
+- production/pilot checklist;
+- approved management workflow documentation if Change Approval enters scope.
 
-## Later / Explicitly Deferred
+## Explicitly Deferred Unless Approved
 
 - hosted multi-tenant SaaS;
 - microservices migration without demonstrated need;
 - Kubernetes-specific design;
 - autonomous remediation;
 - command execution;
-- full workflow/ticketing system;
-- AI-generated authoritative health decisions;
-- Change Management unless explicitly approved into scope.
+- full ITSM/ticketing replacement;
+- AI-generated authoritative health decisions.
