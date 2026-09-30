@@ -1,7 +1,7 @@
 # OpsX UI / Information Architecture
 
 **Status:** Working MVP UI plan  
-**Last Updated:** 2026-09-27
+**Last Updated:** 2026-09-30
 
 ## Primary User
 
@@ -139,7 +139,9 @@ Do not rely on color alone.
 
 ## Prototype
 
-`prototype/` remains a synthetic visual sample. It should eventually be refreshed to reflect the pipeline-centric UI, but it is not production code.
+The old `prototype/` was removed on 2026-09-30 at the project owner's request because its design did not represent the intended OpsX idea. Do not reuse it as the frontend design starting point.
+
+Next: agree on the screens and layout around customer/service pipelines, expected vs actual, evidence, confidence, potential impact and read-only troubleshooting before coding. The views above are a working plan, not an approved final layout.
 
 ## Future UI — Not First Build
 

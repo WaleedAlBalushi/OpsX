@@ -1052,23 +1052,13 @@ The detailed roadmap is maintained in `docs/project/ROADMAP.md`.
 
 # 29. Current Phase
 
-OpsX is currently transitioning from **PDR / Technical Foundation** into real implementation planning.
+The backend MVP is complete. Frontend design is the next task.
 
-Already established:
+The old static prototype was removed on 2026-09-30 because it did not represent the intended OpsX workflow. It must not be used as the new frontend's design starting point.
 
-- product direction
-- self-hosted organization-neutral model
-- universal connector architecture
-- log-pipeline first reference domain
-- deterministic assurance model
-- dependency/impact direction
-- PostgreSQL working datastore
-- Docker Compose delivery target
-- clickable synthetic prototype
+> **Agree on the customer/service pipeline and expected-vs-actual screens before implementing the React + Vite + TypeScript frontend against the existing API.**
 
-The next technical task is:
-
-> **Finalize the physical PostgreSQL schema for the updated domain model, then initialize the real backend/database foundation and implement mock log-pipeline connectors.**
+See `docs/project/CURRENT_STATE.md` for implementation status.
 
 ---
 
@@ -1080,8 +1070,7 @@ Current/planned structure:
 OpsX/
 ├── README.md
 ├── AGENTS.md
-├── .env.example                 # when real application config begins
-├── docker-compose.yml           # planned runtime target
+├── docker-compose.yml           # backend runtime
 │
 ├── docs/
 │   ├── project/
@@ -1110,13 +1099,12 @@ OpsX/
 │   ├── progress/
 │   └── pdr/
 │
-├── prototype/
 ├── frontend/                    # planned production frontend
-├── backend/                     # planned production backend
+├── backend/                     # implemented backend MVP
 └── tests/                       # planned shared/e2e tests
 ```
 
-`prototype/` is a visual mock-data-only sample. It is not the production implementation.
+The previous `prototype/` was removed; its historical versions remain in Git history. The new frontend design is pending.
 
 ---
 

@@ -1,7 +1,7 @@
 # OpsX Current State
 
-**Last Updated:** 2026-09-29  
-**Current Phase:** Backend MVP complete; frontend implementation is next.
+**Last Updated:** 2026-09-30  
+**Current Phase:** Backend MVP complete; new frontend design pending.
 
 ## Product Position
 
@@ -206,9 +206,13 @@ These are improvements, not blockers for the completed backend MVP:
 - add CI automation and stronger production secret-management guidance;
 - decide whether Change Management becomes an approved product scope item after SOC Engineering feedback.
 
+## Prototype Removal — 2026-09-30
+
+The old static `prototype/` folder was removed at the project owner's request because it did not match the intended OpsX workflow. The replacement frontend will be designed from scratch around customer/service pipelines and expected-vs-actual assurance. Backend code is unchanged.
+
 ## Next Exact Task
 
-Build the real frontend against the completed backend API.
+Agree on the new frontend screens and layout before coding. Then build the real frontend against the existing backend API.
 
 The frontend should first implement:
 
