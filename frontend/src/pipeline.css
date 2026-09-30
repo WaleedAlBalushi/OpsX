@@ -1,0 +1,128 @@
+.service-heading { margin-top: 28px; }
+
+.diagram-scroll {
+  overflow-x: auto;
+  border: 1px solid #304057;
+  border-radius: 12px;
+  background: #101a28;
+}
+
+.diagram-canvas { position: relative; }
+
+.diagram-column {
+  position: absolute;
+  top: 0;
+  padding: 20px 16px;
+  border-right: 1px solid #243247;
+}
+
+.diagram-column > span {
+  color: #aabbd1;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.unmodeled {
+  margin-top: 44px;
+  font-size: 12px;
+  color: #8c9db5;
+}
+
+.diagram-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.diagram-node {
+  position: absolute;
+  width: 184px;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 15px;
+  background: #172335;
+  border: 1px solid currentColor;
+  border-left-width: 4px;
+  text-align: left;
+  transition: background .15s, box-shadow .15s;
+}
+
+.diagram-node strong { color: #ecf2fa; font-size: 13px; }
+.diagram-node > span { font-size: 11px; font-weight: 700; }
+.diagram-node small { font-size: 10px; color: #b4c2d6; }
+.diagram-node:hover { background: #23344b; }
+.diagram-node.node-selected { outline: 2px solid #f2f6fc; outline-offset: 4px; }
+.diagram-node.node-affected { box-shadow: 0 0 0 3px #72dfc045; }
+
+.diagram-note {
+  color: #9cacc1;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.impact-summary {
+  padding: 20px;
+  margin-bottom: 16px;
+  border: 1px solid #375b5b;
+  border-radius: 10px;
+  background: #122728;
+}
+
+.impact-summary p { color: #8ee4ca; }
+.impact-summary small { color: #b1c7c5; }
+
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.evidence-box {
+  padding: 16px;
+  border: 1px solid #304057;
+  border-radius: 8px;
+  background: #0e1825;
+}
+
+.evidence-box h4 { margin: 0 0 12px; font-size: 13px; }
+.evidence-box pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #b9cce4;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.age-banner {
+  padding: 14px 18px;
+  color: #f3ca7c;
+  border: 1px solid #796441;
+  border-radius: 8px;
+  line-height: 1.6;
+  font-size: 13px;
+}
+
+@media (max-width: 700px) {
+  .evidence-grid { grid-template-columns: 1fr; }
+}
+
+/* Investigation panels */
+.event-list { margin-top: 18px; }
+.event-timing { margin-top: 14px; font-size: 12px; }
+.event-timing summary { cursor: pointer; color: #b4c5dc; }
+.info { color: #93c5fd; }
+.ignore { color: #a6b1c3; }
+.troubleshooting { margin-top: 18px; }
+.guide-content { padding: 12px 0 0; }
+.guide-content h4 { font-size: 16px; }
+.guide-steps { padding-left: 24px; }
+.guide-steps li { padding: 4px 0 10px 8px; }
+.guide-steps li::marker { color: #72dfc0; font-weight: bold; }
+.guide-steps p { margin: 6px 0; }
+.impact-summary { margin-top: 18px; }
