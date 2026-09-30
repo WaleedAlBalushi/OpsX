@@ -1,17 +1,15 @@
 # OpsX API
 
-**Status:** Implemented backend MVP API  
-**Last Updated:** 2026-09-29
+**Status:** Implemented MVP API  
+**Last Updated:** 2026-09-30
 
 ## Purpose
 
 Expose canonical OpsX operational-assurance data to the frontend without leaking provider-specific schemas or credentials.
 
-The API currently serves read-only operational views. It does not execute remediation or change external systems.
+The current API is read-oriented. It does not execute remediation, modify production systems, or persist Change Approval decisions yet.
 
 ## Base Runtime
-
-Local Docker/API target:
 
 ```text
 http://localhost:3000
@@ -34,7 +32,7 @@ Example:
 
 ### `GET /overview`
 
-Returns high-level counts and latest assurance-state totals.
+Returns high-level inventory counts and latest assurance totals.
 
 Shape:
 
@@ -42,37 +40,45 @@ Shape:
 {
   "customers": 1,
   "environments": 1,
-  "components": 5,
+  "components": 7,
   "integrations": 1,
   "assurance": {
-    "healthy": 2,
+    "healthy": 3,
     "warning": 2,
-    "critical": 1,
+    "critical": 2,
     "unknown": 1
   }
 }
 ```
 
-Counts are derived from current persisted data. Assurance totals use the latest result per scoped check.
+Exact counts depend on current persisted demo data.
 
 ### `GET /assurance`
 
-Returns latest assurance results grouped by customer/environment/service/component/check type.
+Returns latest assurance results with customer/environment/service/component context.
 
 Important fields:
 
 ```text
 id
+customerId
+environmentId
+serviceId
+componentId
 customer
 environment
 service
 component
+pipelineStage
 checkType
 findingKey
 status
 confidence
+expected
+actual
 reason
 troubleshooting
+observedAt
 evaluatedAt
 ```
 
@@ -84,7 +90,7 @@ INGESTION_USAGE
 COMPONENT_HEALTH
 ```
 
-Current assurance states:
+Assurance states:
 
 ```text
 HEALTHY
@@ -93,7 +99,7 @@ CRITICAL
 UNKNOWN
 ```
 
-Current confidence states used by implemented rules include:
+Confidence values used by current rules include:
 
 ```text
 COMPLETE
@@ -101,8 +107,6 @@ PARTIAL
 STALE
 UNAVAILABLE
 ```
-
-The customer is resolved from the assurance result or its environment context so frontend results retain organization context even when `customer_id` is not written directly by an evaluator.
 
 ### `GET /operational-events`
 
@@ -123,68 +127,44 @@ impact
 observedAt
 ```
 
-`component` is present when the external event resource can be mapped to a canonical OpsX component.
-
-`impact` is a URL such as:
-
-```text
-/impact/<managed-component-id>
-```
-
-Current deterministic event classifications:
-
-```text
-IGNORE
-INFO
-WARNING
-CRITICAL
-```
-
-Example mock behavior:
+Current deterministic examples:
 
 ```text
 KNOWN_NOISE       -> IGNORE
-INDEXING_FAILURE  -> CRITICAL
+INDEXING_FAILURE  -> CRITICAL -> SIEM-01
 NORMAL_EVENT      -> INFO
 ```
 
+When an event maps to a managed component, `impact` can point to `/impact/<component-id>`.
+
 ### `GET /integration-health`
 
-Returns connector/integration collection health.
+Returns connector collection health.
 
-The MVP stores collection health separately from component/customer assurance so a connector failure does not automatically mean the managed service itself is down.
-
-Current implementation records the connector cycle primarily under the `COLLECT_OBSERVATIONS` capability. More granular per-capability health is a later improvement.
+Integration health is deliberately separated from component health. A failed connector does not prove that the external component is down.
 
 ### `GET /impact/:componentId`
 
-Returns the selected source component and components that depend on it through active explicit dependency relationships.
+Returns the selected component plus transitive components that depend on it through active explicit dependency relationships.
 
-The route validates UUID input.
-
-Invalid UUID:
+Input behavior:
 
 ```text
-400 Bad Request
+invalid UUID -> 400
+unknown valid UUID -> 404
 ```
 
-Unknown valid component UUID:
+Semantics:
 
-```text
-404 Not Found
-```
+> A returned dependent is potentially affected according to modeled topology. This is not root-cause proof or confirmation that the dependent is down.
 
-Impact semantics:
-
-> Dependent means potentially affected by this component according to known topology. It does not mean OpsX independently proved those dependents are down.
-
-Traversal is cycle-safe and avoids self/duplicate output.
+Traversal is cycle-safe and avoids duplicate/self output.
 
 ### `GET /troubleshooting/:findingKey`
 
-Returns a read-only troubleshooting guide and ordered steps for a finding type.
+Returns read-only troubleshooting guidance and ordered investigation steps.
 
-Current finding keys with seeded guides:
+Seeded finding keys include:
 
 ```text
 SOURCE_NOT_REPORTING
@@ -192,54 +172,89 @@ INGESTION_LIMIT
 COMPONENT_OPERATIONAL_HEALTH
 ```
 
-Unknown key:
+Unknown key -> `404`.
+
+OpsX returns guidance only; it does not execute steps.
+
+### `GET /topology/:environmentId/:serviceId`
+
+Returns a service-scoped topology for the frontend investigation view.
+
+The response includes managed components represented by the active baseline/service model together with explicit dependency edges.
+
+The frontend uses this route to render the operational pipeline by stage:
 
 ```text
-404 Not Found
+SOURCE
+COLLECTOR
+TRANSPORT
+SIEM
+PROCESSING
 ```
 
-OpsX only returns guidance. It does not execute the troubleshooting steps.
+Dependencies follow the OpsX relationship direction:
 
-## Example Assurance Response
-
-```json
-{
-  "customer": "Example Customer",
-  "environment": "Production",
-  "service": "Managed Log Delivery",
-  "component": "SERVER-STALE",
-  "checkType": "SOURCE_FRESHNESS",
-  "findingKey": "SOURCE_NOT_REPORTING",
-  "status": "CRITICAL",
-  "confidence": "COMPLETE",
-  "reason": "Source exceeded freshness threshold.",
-  "troubleshooting": "/troubleshooting/SOURCE_NOT_REPORTING"
-}
+```text
+dependent component -> dependency component
 ```
 
-Service-scoped checks such as ingestion usage may have `component: null` because the check applies to the managed service rather than one component.
+The topology endpoint is descriptive. It does not independently assign health; assurance results are loaded separately through `/assurance`.
+
+## Current Demo Mapping
+
+Current representative chain:
+
+```text
+SERVER-04 / SERVER-STALE / SERVER-NODATA
+    -> COLLECTOR-01
+    -> VPN-01
+    -> SIEM-01
+    -> PROCESSOR-01
+```
+
+Current mapped SIEM event:
+
+```text
+INDEXING_FAILURE -> SIEM-01
+```
+
+## Change Approval API Boundary
+
+The frontend Change Approval prototype currently reuses:
+
+```text
+GET /assurance
+GET /impact/:componentId
+```
+
+No Change Approval write/read backend endpoints exist yet.
+
+If the workflow is approved into product scope, future APIs may cover:
+
+- change creation;
+- submission for approval;
+- approval/rejection/requested-changes decisions;
+- approval history/audit;
+- linked targets/customers/services/components.
+
+Those APIs must not be added until persistence, ownership, authentication/RBAC and audit requirements are confirmed.
 
 ## API Design Principles
 
 - domain-oriented rather than provider-oriented;
 - canonical normalized responses;
-- read-only MVP behavior;
-- explicit assurance status and confidence;
-- no credentials/secrets in responses;
-- provider payloads remain behind connector/normalization boundaries;
-- deterministic error handling for validated routes;
-- one-organization-per-deployment assumption for the initial product.
+- explicit status and confidence;
+- no secrets/credentials in responses;
+- provider payloads stay behind connector/normalization boundaries;
+- dependency impact is explainable and bounded by known relationships;
+- one-organization-per-deployment assumption for the initial product;
+- deterministic operational decisions.
 
-## Current Limitations / Later Enhancements
+## Later Enhancements
 
-Not required for the current backend MVP:
-
-- pagination and advanced filtering for large histories;
+- pagination/filtering for larger histories;
 - OpenAPI/Swagger generation;
 - authentication/authorization;
-- write/configuration APIs;
-- full history endpoints;
+- persisted Change Approval APIs if approved;
 - outbound notifications/actions;
-- vendor-specific connector endpoints.
-
-These should be introduced only when frontend or deployment requirements justify them.
+- real vendor-specific connector endpoints only where required.
