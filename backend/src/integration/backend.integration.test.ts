@@ -140,7 +140,7 @@ describe('OpsX Backend Integration', () => {
           event.externalCode ===
             'INDEXING_FAILURE' &&
           event.component?.name ===
-            'COLLECTOR-01',
+            'SIEM-01',
       );
 
     expect(indexingFailure)

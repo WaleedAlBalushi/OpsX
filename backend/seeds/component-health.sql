@@ -30,6 +30,22 @@ WHERE NOT EXISTS (
   WHERE name = 'VPN-01'
 );
 
+-- SIEM / Indexer
+INSERT INTO managed_components (
+  name,
+  component_type,
+  pipeline_stage
+)
+SELECT
+  'SIEM-01',
+  'SIEM',
+  'SIEM'
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM managed_components
+  WHERE name = 'SIEM-01'
+);
+
 -- Link them to the service
 INSERT INTO service_components (
   service_id,
@@ -42,7 +58,7 @@ SELECT
   c.component_type
 FROM managed_services s
 JOIN managed_components c
-  ON c.name IN ('COLLECTOR-01', 'VPN-01')
+  ON c.name IN ('COLLECTOR-01', 'VPN-01', 'SIEM-01')
 WHERE s.name = 'Managed Log Delivery'
 ON CONFLICT DO NOTHING;
 
@@ -62,7 +78,7 @@ SELECT
   c.name
 FROM integrations i
 JOIN managed_components c
-  ON c.name IN ('COLLECTOR-01', 'VPN-01')
+  ON c.name IN ('COLLECTOR-01', 'VPN-01', 'SIEM-01')
 WHERE i.name = 'Mock Integration'
 ON CONFLICT (
   integration_id,
@@ -88,7 +104,7 @@ FROM service_baselines b
 JOIN managed_services s
   ON s.id = b.service_id
 JOIN managed_components c
-  ON c.name IN ('COLLECTOR-01', 'VPN-01')
+  ON c.name IN ('COLLECTOR-01', 'VPN-01', 'SIEM-01')
 WHERE s.name = 'Managed Log Delivery'
   AND b.status = 'ACTIVE'
   AND NOT EXISTS (

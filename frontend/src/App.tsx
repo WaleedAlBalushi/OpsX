@@ -1,3 +1,7 @@
+import ChangeApprovalWizard from './components/ChangeApprovalWizard';
+import OperationalTimeline from './components/OperationalTimeline';
+import IssueCenter from './components/IssueCenter';
+import DashboardInsights from './components/DashboardInsights';
 import ServiceView from './components/ServiceView';
 import { useEffect, useState } from 'react';
 import { getJson } from './lib/api';
@@ -60,7 +64,9 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [changeApprovalOpen, setChangeApprovalOpen] = useState(false);
   const [selectedScope, setSelectedScope] = useState<string | null>(null);
+  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [showHealthy, setShowHealthy] = useState(false);
 
   useEffect(() => {
@@ -145,8 +151,10 @@ export default function App() {
         key={`${selectedGroup.environmentId}/${selectedGroup.serviceId}`}
         environmentId={selectedGroup.environmentId}
         serviceId={selectedGroup.serviceId}
+        initialSelectedComponentId={selectedComponentId}
         onBack={() => {
           setSelectedScope(null);
+          setSelectedComponentId(null);
           setRefresh((value) => value + 1);
         }}
       />
@@ -158,8 +166,24 @@ export default function App() {
       <header className="topbar">
         <a className="brand" href="/">Ops<span>X</span></a>
         <span className="product-name">Operational Assurance</span>
-        <span className="demo-label">Mock data</span>
+        <div className="topbar-actions">
+          <button
+            className="change-approval-button"
+            onClick={() => setChangeApprovalOpen(true)}
+          >
+            Change Approval
+          </button>
+
+          <span className="demo-label">Mock data</span>
+        </div>
       </header>
+
+      {changeApprovalOpen && (
+        <ChangeApprovalWizard
+          findings={data?.findings ?? []}
+          onClose={() => setChangeApprovalOpen(false)}
+        />
+      )}
 
       <main>
         <div className="page-heading">
@@ -214,6 +238,25 @@ export default function App() {
                 </article>
               ))}
             </section>
+
+            <DashboardInsights
+              overview={data.overview}
+              findings={data.findings}
+            />
+
+            <div className="dashboard-workbench">
+              <IssueCenter
+                findings={data.findings}
+                onOpenFinding={(finding) => {
+                  setSelectedComponentId(finding.componentId);
+                  setSelectedScope(scopeKey(finding));
+                }}
+              />
+
+              <OperationalTimeline
+                findings={data.findings}
+              />
+            </div>
 
             <section className="section">
               <div className="section-heading">

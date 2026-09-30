@@ -33,6 +33,7 @@ interface Topology {
 interface Props {
   environmentId: string;
   serviceId: string;
+  initialSelectedComponentId?: string | null;
   onBack: () => void;
 }
 
@@ -94,6 +95,7 @@ function FindingCard({ finding }: { finding: DetailedFinding }) {
 export default function ServiceView({
   environmentId,
   serviceId,
+  initialSelectedComponentId = null,
   onBack,
 }: Props) {
   const [data, setData] = useState<{
@@ -102,7 +104,9 @@ export default function ServiceView({
     fetchedAt: string;
   } | null>(null);
 
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(
+    initialSelectedComponentId,
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);

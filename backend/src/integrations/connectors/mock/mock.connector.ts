@@ -31,9 +31,7 @@ export class MockConnector implements Connector {
         valueType: 'TIMESTAMP',
         value: new Date(),
         observedAt: new Date(),
-        providerMetadata: {
-          source: 'mock',
-        },
+        providerMetadata: { source: 'mock' },
       },
       {
         externalResourceType: 'collector',
@@ -42,9 +40,7 @@ export class MockConnector implements Connector {
         valueType: 'TEXT',
         value: 'UP',
         observedAt: new Date(),
-        providerMetadata: {
-          source: 'mock',
-        },
+        providerMetadata: { source: 'mock' },
       },
       {
         externalResourceType: 'vpn',
@@ -53,9 +49,16 @@ export class MockConnector implements Connector {
         valueType: 'TEXT',
         value: 'DEGRADED',
         observedAt: new Date(),
-        providerMetadata: {
-          source: 'mock',
-        },
+        providerMetadata: { source: 'mock' },
+      },
+      {
+        externalResourceType: 'siem',
+        externalResourceId: 'siem-01',
+        metricKey: 'operational_state',
+        valueType: 'TEXT',
+        value: 'DOWN',
+        observedAt: new Date(),
+        providerMetadata: { source: 'mock' },
       },
     ];
   }
@@ -69,17 +72,17 @@ export class MockConnector implements Connector {
         observedAt: new Date(),
       },
       {
-        externalResourceType: 'collector',
-        externalResourceId: 'collector-01',
+        externalResourceType: 'siem',
+        externalResourceId: 'siem-01',
         eventType: 'SIEM_ERROR',
         externalCode: 'INDEXING_FAILURE',
-        message: 'Mock indexer cannot process incoming events.',
+        message: 'SIEM indexer cannot process incoming events.',
         observedAt: new Date(),
       },
       {
         eventType: 'PLATFORM_INFO',
         externalCode: 'NORMAL_EVENT',
-        message: 'Normal informational event.',
+        message: 'Normal informational platform event.',
         observedAt: new Date(),
       },
     ];
