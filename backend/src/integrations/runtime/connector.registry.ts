@@ -1,3 +1,4 @@
+import { SplunkConnector } from '../connectors/splunk/splunk.connector';
 import { Connector } from '../core/connector';
 import { MockConnector } from '../connectors/mock/mock.connector';
 import { IntegrationRecord } from './integration';
@@ -10,6 +11,7 @@ export class ConnectorRegistry {
     new Map<string, ConnectorFactory>();
 
   constructor() {
+    this.register('splunk', integration => new SplunkConnector(integration.config));
     this.register(
       'mock',
       (integration) =>

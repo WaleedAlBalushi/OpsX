@@ -1,0 +1,5 @@
+services:
+  worker:
+    env_file:
+      - path: ../splunk-lab/opsx-splunk.env
+        format: raw

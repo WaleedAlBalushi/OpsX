@@ -1,3 +1,4 @@
+import { HistoricalController } from './historical/historical.controller';
 import { Module } from '@nestjs/common';
 
 import { AppController } from './app.controller';
@@ -11,6 +12,7 @@ import { TopologyController } from './topology/topology.controller';
 
 @Module({
   controllers: [
+    HistoricalController,
     AppController,
     AssuranceController,
     OverviewController,

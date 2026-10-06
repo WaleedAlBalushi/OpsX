@@ -1,3 +1,5 @@
+import HistoricalSources from './components/HistoricalSources';
+import HistoricalInfrastructure from './components/HistoricalInfrastructure';
 import ChangeApprovalWizard from './components/ChangeApprovalWizard';
 import OperationalTimeline from './components/OperationalTimeline';
 import IssueCenter from './components/IssueCenter';
@@ -174,7 +176,7 @@ export default function App() {
             Change Approval
           </button>
 
-          <span className="demo-label">Mock data</span>
+          <span className="demo-label">Mock assurance + historical lab</span>
         </div>
       </header>
 
@@ -216,6 +218,9 @@ export default function App() {
             Loading operational data…
           </p>
         )}
+
+        <HistoricalSources refreshKey={refresh} />
+        <HistoricalInfrastructure refreshKey={refresh} />
 
         {data && (
           <>

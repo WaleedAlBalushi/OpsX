@@ -1,8 +1,25 @@
 import { database } from '../persistence/database';
 import { evaluateSourceFreshness } from './source-freshness.logic';
 
+export type SourceFreshnessMode =
+  | 'live'
+  | 'historical';
+
+export interface SourceFreshnessEvaluationOptions {
+  mode?: SourceFreshnessMode;
+  evaluatedAt?: Date;
+}
+
 export class SourceFreshnessEvaluator {
-  async evaluate(): Promise<void> {
+  async evaluate(
+    options: SourceFreshnessEvaluationOptions = {},
+  ): Promise<void> {
+    const mode =
+      options.mode ?? 'live';
+
+    const evaluatedAt =
+      options.evaluatedAt ?? new Date();
+
     const requirements = await database.query(`
       SELECT
         bi.id AS baseline_item_id,
@@ -27,25 +44,45 @@ export class SourceFreshnessEvaluator {
       const maxAgeMinutes =
         Number(requirement.config.max_age_minutes);
 
+      /*
+       * Only use integration-health information
+       * that existed at the evaluation time.
+       *
+       * Important for historical replay:
+       * a 2026 integration state must not affect
+       * a 2018 BOTSv3 evaluation.
+       */
       const healthResult = await database.query(
         `
         SELECT
           ih.status,
-          ih.error_message
+          ih.error_message,
+          ih.attempted_at
         FROM external_resource_mappings erm
         JOIN integration_health ih
           ON ih.integration_id = erm.integration_id
         WHERE erm.managed_component_id = $1
           AND ih.capability_key = 'COLLECT_OBSERVATIONS'
+          AND ih.attempted_at <= $2
         ORDER BY ih.attempted_at DESC
         LIMIT 1
         `,
-        [requirement.component_id],
+        [
+          requirement.component_id,
+          evaluatedAt,
+        ],
       );
 
       const integrationHealth =
         healthResult.rows[0];
 
+      /*
+       * Read the latest observation that was
+       * available at the evaluation time.
+       *
+       * value_timestamp must also not be in
+       * the future relative to evaluatedAt.
+       */
       const observationResult = await database.query(
         `
         SELECT
@@ -56,12 +93,15 @@ export class SourceFreshnessEvaluator {
         WHERE managed_component_id = $1
           AND metric_key = $2
           AND value_type = 'TIMESTAMP'
+          AND observed_at <= $3
+          AND value_timestamp <= $3
         ORDER BY observed_at DESC
         LIMIT 1
         `,
         [
           requirement.component_id,
           requirement.metric_key,
+          evaluatedAt,
         ],
       );
 
@@ -70,11 +110,14 @@ export class SourceFreshnessEvaluator {
 
       const decision = evaluateSourceFreshness({
         maxAgeMinutes,
-        now: new Date(),
+        now: evaluatedAt,
+
         integrationStatus:
           integrationHealth?.status ?? null,
+
         integrationError:
           integrationHealth?.error_message ?? null,
+
         lastEventAt: observation
           ? new Date(observation.value_timestamp)
           : null,
@@ -109,8 +152,8 @@ export class SourceFreshnessEvaluator {
           $7,
           $8,
           $9,
-          NOW(),
-          NOW()
+          $10,
+          $11
         )
         RETURNING id
         `,
@@ -119,15 +162,24 @@ export class SourceFreshnessEvaluator {
           requirement.service_id,
           requirement.component_id,
           requirement.rule_id,
+
           decision.status,
           decision.confidence,
+
           JSON.stringify({
             maxAgeMinutes,
           }),
-          JSON.stringify(
-            decision.actualSnapshot,
-          ),
+
+          JSON.stringify({
+            ...decision.actualSnapshot,
+            evaluationMode: mode,
+          }),
+
           decision.reason,
+
+          observation?.observed_at ?? null,
+
+          evaluatedAt,
         ],
       );
 
@@ -148,7 +200,8 @@ export class SourceFreshnessEvaluator {
       }
 
       console.log(
-        `SOURCE_FRESHNESS -> ${decision.status}: ${decision.reason}`,
+        `[${mode.toUpperCase()}] SOURCE_FRESHNESS -> ` +
+        `${decision.status}: ${decision.reason}`,
       );
     }
   }
