@@ -10,3 +10,5 @@ createRoot(document.getElementById('root')!).render(
 );
 
 import './pipeline.css';
+
+import './theme.css';

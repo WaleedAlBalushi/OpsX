@@ -39,11 +39,35 @@ export interface NormalizedOperationalEvent {
   metadata?: Record<string, unknown>;
 }
 
+
+export type ConnectorCompleteness = 'COMPLETE' | 'PARTIAL' | 'UNKNOWN';
+
+export interface ConnectorBatch<T> {
+  records: T[];
+  completeness: ConnectorCompleteness;
+  cursorAfter?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface NormalizedDiscoveredResource {
+  externalResourceType: string;
+  externalResourceId: string;
+  displayName?: string;
+  resourceKind?: string;
+  attributes?: Record<string, unknown>;
+  observedAt: Date;
+}
+
 export interface Connector {
   readonly key: string;
   readonly capabilities: ConnectorCapability[];
 
   testConnection(): Promise<boolean>;
+
+  discoverResources?(): Promise<
+    ConnectorBatch<NormalizedDiscoveredResource>
+  >;
+
 
   collectObservations?(): Promise<NormalizedObservation[]>;
 

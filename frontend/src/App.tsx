@@ -1,3 +1,7 @@
+import InternalInfrastructureView from './components/InternalInfrastructureView';
+import InventoryView from './components/InventoryView';
+import CustomersView from './components/CustomersView';
+import ThemeToggle from './components/ThemeToggle';
 import ChangeApprovalWizard from './components/ChangeApprovalWizard';
 import OperationalTimeline from './components/OperationalTimeline';
 import IssueCenter from './components/IssueCenter';
@@ -68,6 +72,7 @@ export default function App() {
   const [selectedScope, setSelectedScope] = useState<string | null>(null);
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [showHealthy, setShowHealthy] = useState(false);
+  const [activePage, setActivePage] = useState<'overview' | 'customers' | 'inventory' | 'internal'>('overview');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,6 +150,18 @@ export default function App() {
     ? groups.get(selectedScope)?.[0]
     : null;
 
+  if (activePage === 'internal') {
+    return <InternalInfrastructureView onBack={() => setActivePage('overview')} />;
+  }
+
+  if (activePage === 'inventory') {
+    return <InventoryView onBack={() => setActivePage('overview')} />;
+  }
+
+  if (activePage === 'customers') {
+    return <CustomersView onBack={() => setActivePage('overview')} />;
+  }
+
   if (selectedGroup?.environmentId && selectedGroup.serviceId) {
     return (
       <ServiceView
@@ -174,6 +191,10 @@ export default function App() {
             Change Approval
           </button>
 
+          <ThemeToggle />
+          <button type="button" onClick={() => setActivePage("customers")}>Customers</button>
+          <button type="button" onClick={() => setActivePage("inventory")}>Assets & Infrastructure</button>
+          <button type="button" onClick={() => setActivePage("internal")}>Internal SOC</button>
           <span className="demo-label">Mock data</span>
         </div>
       </header>

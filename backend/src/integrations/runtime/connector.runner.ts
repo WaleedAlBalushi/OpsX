@@ -1,3 +1,4 @@
+import { DiscoveredResourceRepository } from './discovered-resource.repository';
 import { ObservationRepository } from '../../observations/observation.repository';
 import { IntegrationHealthRepository } from '../../integration-health/integration-health.repository';
 import { OperationalEventService } from '../../operational-events/operational-event.service';
@@ -5,6 +6,8 @@ import { ConnectorRegistry } from './connector.registry';
 import { IntegrationRepository } from './integration.repository';
 
 export class ConnectorRunner {
+  private readonly discoveredResources = new DiscoveredResourceRepository();
+
   constructor(
     private readonly integrations: IntegrationRepository,
     private readonly registry: ConnectorRegistry,
@@ -43,6 +46,20 @@ export class ConnectorRunner {
           );
 
           continue;
+        }
+
+
+        if (connector.discoverResources) {
+          const batch = await connector.discoverResources();
+
+          await this.discoveredResources.upsertMany(
+            integration.id,
+            batch.records,
+          );
+
+          console.log(
+            `Discovered ${batch.records.length} resources from ${integration.name}`,
+          );
         }
 
         if (connector.collectObservations) {

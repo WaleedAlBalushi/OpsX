@@ -1,3 +1,5 @@
+import { syncInternalIssues } from '../internal-infrastructure/internal-issue.service';
+import { runInternalAssurance } from '../internal-infrastructure/internal-assurance';
 import 'dotenv/config';
 
 import { database } from '../persistence/database';
@@ -37,6 +39,8 @@ async function runCycle(): Promise<void> {
 
     await connectorRunner.run();
     await assuranceRunner.run();
+    await runInternalAssurance();
+    await syncInternalIssues();
 
     console.log('OpsX cycle complete');
   } catch (error) {
