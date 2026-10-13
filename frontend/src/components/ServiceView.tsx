@@ -235,7 +235,7 @@ export default function ServiceView({
         <span className="brand">Ops<span>X</span></span>
         <span className="product-name">Service investigation</span>
         <ThemeToggle />
-          <span className="demo-label">Mock data</span>
+          <span className="demo-label">Simulation lab</span>
       </header>
 
       <main>

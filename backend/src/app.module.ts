@@ -1,3 +1,14 @@
+import { ServiceIncidentController } from './service-delivery/service-incident.controller';
+import { CustomerIssueNotesController } from './customer-issues/customer-issue-notes.controller';
+import { CustomerIssueActionsController } from './customer-issues/customer-issue-actions.controller';
+import { PipelineProbesController } from './pipeline-monitoring/pipeline-probes.controller';
+import { DeliveryEvidenceController } from './service-delivery/delivery-evidence.controller';
+import { ServiceDeliveryController } from './service-delivery/service-delivery.controller';
+import { ResourceMetricsController } from './infrastructure/resource-metrics.controller';
+import { CustomerIssueController } from './customer-issues/customer-issue.controller';
+import { SiemDiagnosticsController } from './siem-operations/siem-diagnostics.controller';
+import { SiemOperationsController } from './siem-operations/siem-operations.controller';
+import { CustomerIngestionController } from './customer-ingestion/customer-ingestion.controller';
 import { InternalIssueNotesController } from './internal-infrastructure/internal-issue-notes.controller';
 import { InternalIssueActionsController } from './internal-infrastructure/internal-issue-actions.controller';
 import { InternalIssueController } from './internal-infrastructure/internal-issue.controller';
@@ -19,6 +30,17 @@ import { TopologyController } from './topology/topology.controller';
 
 @Module({
   controllers: [
+    ServiceIncidentController,
+    CustomerIssueNotesController,
+    CustomerIssueActionsController,
+    PipelineProbesController,
+    DeliveryEvidenceController,
+    ServiceDeliveryController,
+    ResourceMetricsController,
+    CustomerIssueController,
+    SiemDiagnosticsController,
+    SiemOperationsController,
+    CustomerIngestionController,
     InternalIssueNotesController,
     InternalIssueActionsController,
     InternalIssueController,

@@ -14,6 +14,7 @@ export interface OperationalEventRule {
 export interface OperationalEventInput {
   eventType: string;
   externalCode?: string;
+  message?: string;
 }
 
 export interface OperationalEventDecision {
@@ -30,9 +31,20 @@ export function classifyOperationalEvent(
     const expectedCode =
       rule.matchConfig.external_code;
 
+    const messageContains = rule.matchConfig.message_contains;
+
     if (
       typeof expectedCode === 'string' &&
-      expectedCode === event.externalCode
+      expectedCode === event.externalCode &&
+      (
+        typeof messageContains !== 'string' ||
+        (
+          typeof event.message === 'string' &&
+          event.message.toLowerCase().includes(
+            messageContains.toLowerCase()
+          )
+        )
+      )
     ) {
       return {
         classification: rule.classification,

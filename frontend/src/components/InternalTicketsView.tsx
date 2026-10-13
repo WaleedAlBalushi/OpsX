@@ -1,3 +1,4 @@
+import CustomerTicketsView from './CustomerTicketsView';
 import InternalIssueNotes from './InternalIssueNotes';
 import { useEffect, useState } from 'react';
 import { getJson } from '../lib/api';
@@ -54,6 +55,8 @@ export default function InternalTicketsView({
 }: {
   onBack: () => void;
 }) {
+  const [ticketScope, setTicketScope] =
+    useState<'internal' | 'customer'>('internal');
   const [data, setData] = useState<IssuesResponse | null>(null);
   const [filter, setFilter] = useState<Filter>('OPEN');
   const [selected, setSelected] = useState<string | null>(null);
@@ -186,6 +189,14 @@ export default function InternalTicketsView({
     }
   }
 
+  if (ticketScope === 'customer') {
+    return (
+      <CustomerTicketsView
+        onBack={() => setTicketScope('internal')}
+      />
+    );
+  }
+
   const issues = (data?.issues ?? []).filter(issue =>
     filter === 'ALL' || issue.state === filter
   );
@@ -196,6 +207,12 @@ export default function InternalTicketsView({
         <span className="brand">Ops<span>X</span></span>
         <span className="product-name">SOC Tickets</span>
         <div className="topbar-actions">
+          <button
+            type="button"
+            onClick={() => setTicketScope('customer')}
+          >
+            Customer Tickets
+          </button>
           <button onClick={onBack}>Infrastructure</button>
           <ThemeToggle />
         </div>

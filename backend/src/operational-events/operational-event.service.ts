@@ -34,6 +34,7 @@ export class OperationalEventService {
       {
         eventType: event.eventType,
         externalCode: event.externalCode,
+        message: event.message,
       },
       rules,
     );
@@ -93,6 +94,7 @@ export class OperationalEventService {
         $1,$2,$3,$4,$5,$6,
         $7,$8,$9,$10,$11,NOW()
       )
+      ON CONFLICT DO NOTHING
       `,
       [
         integrationId,

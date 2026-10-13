@@ -1,3 +1,5 @@
+import SiemDiagnostics from './SiemDiagnostics';
+import SiemOperations from './SiemOperations';
 import InternalTicketsView from './InternalTicketsView';
 import InternalAssuranceFindings from './InternalAssuranceFindings';
 import { useEffect, useState } from 'react';
@@ -184,6 +186,9 @@ export default function InternalInfrastructureView({
         </div>
 
         <InternalAssuranceFindings />
+        <SiemDiagnostics />
+
+        <SiemOperations />
 
         <div className="soc-infra-section">
           <div>

@@ -195,7 +195,7 @@ export default function App() {
           <button type="button" onClick={() => setActivePage("customers")}>Customers</button>
           <button type="button" onClick={() => setActivePage("inventory")}>Assets & Infrastructure</button>
           <button type="button" onClick={() => setActivePage("internal")}>Internal SOC</button>
-          <span className="demo-label">Mock data</span>
+          <span className="demo-label">Simulation lab</span>
         </div>
       </header>
 

@@ -1,3 +1,6 @@
+import ServiceDelivery from './ServiceDelivery';
+import CustomerResourceMetrics from './CustomerResourceMetrics';
+import CustomerIngestion from './CustomerIngestion';
 import InfrastructureCoverage from './InfrastructureCoverage';
 import { useEffect, useState } from 'react';
 import { getJson } from '../lib/api';
@@ -286,7 +289,22 @@ export default function CustomersView({ onBack }: { onBack: () => void }) {
                             <Health status={health(serviceFindings)} />
                           </div>
 
+                          <ServiceDelivery
+                            environmentId={environment.id}
+                            serviceId={service.id}
+                          />
+
                           <InfrastructureCoverage
+                            environmentId={environment.id}
+                            serviceId={service.id}
+                          />
+
+                          <CustomerResourceMetrics
+                            environmentId={environment.id}
+                            serviceId={service.id}
+                          />
+
+                          <CustomerIngestion
                             environmentId={environment.id}
                             serviceId={service.id}
                           />

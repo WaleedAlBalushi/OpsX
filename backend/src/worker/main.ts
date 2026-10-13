@@ -1,3 +1,8 @@
+import { evaluateProcessingDiagnostics } from '../service-delivery/processing-diagnostics.evaluator';
+import { runPipelineProbes } from '../pipeline-monitoring/pipeline-probe.runner';
+import { evaluateLabResources } from '../infrastructure/resource-assurance';
+import { replayInfrastructureMetrics } from '../infrastructure/resource-replay';
+import { syncCustomerIssues } from '../customer-issues/customer-issue.service';
 import { syncInternalIssues } from '../internal-infrastructure/internal-issue.service';
 import { runInternalAssurance } from '../internal-infrastructure/internal-assurance';
 import 'dotenv/config';
@@ -38,9 +43,14 @@ async function runCycle(): Promise<void> {
     console.log('Starting OpsX cycle');
 
     await connectorRunner.run();
+    await replayInfrastructureMetrics();
     await assuranceRunner.run();
+    await evaluateLabResources();
     await runInternalAssurance();
     await syncInternalIssues();
+    await runPipelineProbes();
+    await evaluateProcessingDiagnostics();
+    await syncCustomerIssues();
 
     console.log('OpsX cycle complete');
   } catch (error) {

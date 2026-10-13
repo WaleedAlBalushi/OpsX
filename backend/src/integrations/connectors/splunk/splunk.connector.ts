@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import {
   Connector,
   ConnectorBatch,
   ConnectorCapability,
   NormalizedDiscoveredResource,
   NormalizedObservation,
+  NormalizedOperationalEvent,
 } from '../../core/connector';
 
 import {
@@ -24,6 +26,7 @@ export class SplunkConnector
       'TEST_CONNECTION',
       'DISCOVER_RESOURCES',
       'COLLECT_OBSERVATIONS',
+      'COLLECT_OPERATIONAL_EVENTS',
     ];
 
 
@@ -98,36 +101,225 @@ export class SplunkConnector
 
 
   async collectObservations(): Promise<NormalizedObservation[]> {
-    const query =
-      `search index=${this.index}${this.source ? ` source="${this.source}"` : ''} ` +
-      '| stats max(_time) as lastTime latest(customer) as customer by host ' +
-      '| table host customer lastTime';
+    const scope = `search index=${this.index}${this.source ? ` source="${this.source}"` : ''}`;
 
-    const results = await this.client.exportSearch(query);
+    // Existing source inventory and latest event time.
+    const hosts = await this.client.exportSearch(
+      `${scope} | stats max(_time) as lastTime latest(customer) as customer by host | table host customer lastTime`
+    );
+
+    // A rolling 24-hour raw-payload-size estimate.
+    // len(_raw) is a proxy; this is NOT licensed/billable ingestion.
+    const volumes = await this.client.exportSearch(
+      `${scope} earliest=-24h latest=now ` +
+      '| eval rawSize=len(_raw) ' +
+      '| stats sum(rawSize) as rawSize count as eventCount by host ' +
+      '| table host rawSize eventCount'
+    );
+
+    const volumeByHost = new Map(
+      volumes
+        .filter(row => row.host?.trim())
+        .map(row => [
+          row.host.trim(),
+          {
+            size: Number(row.rawSize) || 0,
+            count: Number(row.eventCount) || 0,
+          },
+        ])
+    );
+
+    const now = new Date();
     const observations: NormalizedObservation[] = [];
 
-    for (const row of results) {
+    for (const row of hosts) {
       const host = row.host?.trim();
       const seconds = Number(row.lastTime);
 
       if (!host || !Number.isFinite(seconds) || seconds <= 0) continue;
 
-      observations.push({
+      const identity = {
         externalResourceType: 'splunk_host',
         externalResourceId: host,
+        observedAt: now,
+      };
+
+      const metadata = {
+        provider: 'splunk',
+        index: this.index,
+        customer: row.customer ?? null,
+      };
+
+      observations.push({
+        ...identity,
         metricKey: 'last_event_at',
         valueType: 'TIMESTAMP',
         value: new Date(seconds * 1000),
-        observedAt: new Date(),
+        providerMetadata: metadata,
+      });
+
+      const volume = volumeByHost.get(host) ?? { size: 0, count: 0 };
+
+      observations.push({
+        ...identity,
+        metricKey: 'splunk_raw_size_estimate_24h',
+        valueType: 'NUMBER',
+        value: volume.size,
+        unit: 'approx_bytes',
         providerMetadata: {
-          provider: 'splunk',
-          index: this.index,
-          customer: row.customer ?? null,
+          ...metadata,
+          measurement: 'len(_raw)',
+          windowHours: 24,
+          billingMetric: false,
+          simulation: true,
+        },
+      });
+
+      observations.push({
+        ...identity,
+        metricKey: 'splunk_event_count_24h',
+        valueType: 'NUMBER',
+        value: volume.count,
+        unit: 'events',
+        providerMetadata: {
+          ...metadata,
+          windowHours: 24,
+          simulation: true,
         },
       });
     }
 
+
+    // Platform metrics belong to the Splunk index, not a customer.
+    const addIndexMetric = (
+      metricKey: string, value: number, unit: string, windowMinutes: number
+    ) => {
+      observations.push({
+        externalResourceType: 'splunk_index',
+        externalResourceId: this.index,
+        metricKey,
+        valueType: 'NUMBER',
+        value,
+        unit,
+        observedAt: new Date(),
+        providerMetadata: {
+          provider: 'splunk',
+          index: this.index,
+          scope: 'INDEX',
+          windowMinutes,
+          source: '_internal',
+          simulation: true,
+        },
+      });
+    };
+
+    // Reported license usage for this index during the last 24 hours.
+    try {
+      const rows = await this.client.exportSearch(
+        `search index=_internal earliest=-24h latest=now ` +
+        `source=*license_usage.log* type=Usage idx=${this.index} ` +
+        '| stats sum(b) as usageBytes count as sampleCount'
+      );
+
+      const samples = Number(rows[0]?.sampleCount ?? 0);
+      const bytes = Number(rows[0]?.usageBytes);
+
+      if (samples > 0 && Number.isFinite(bytes) && bytes >= 0) {
+        addIndexMetric('splunk_license_bytes_24h', bytes, 'bytes', 1440);
+      }
+    } catch (error) {
+      console.warn('Splunk license telemetry unavailable:', error);
+    }
+
+    // Platform diagnostic logs. Counts are evidence, not incident verdicts.
+    try {
+      const rows = await this.client.exportSearch(
+        'search index=_internal sourcetype=splunkd ' +
+        'earliest=-15m latest=now ' +
+        '| stats count as sampleCount ' +
+        'count(eval(upper(log_level)="ERROR")) as errorCount ' +
+        'count(eval(match(upper(log_level),"^WARN"))) as warningCount'
+      );
+
+      const samples = Number(rows[0]?.sampleCount ?? 0);
+      const errors = Number(rows[0]?.errorCount);
+      const warnings = Number(rows[0]?.warningCount);
+
+      if (
+        samples > 0 &&
+        Number.isFinite(errors) &&
+        Number.isFinite(warnings)
+      ) {
+        addIndexMetric('splunk_internal_log_samples_15m', samples, 'events', 15);
+        addIndexMetric('splunk_internal_errors_15m', errors, 'events', 15);
+        addIndexMetric('splunk_internal_warnings_15m', warnings, 'events', 15);
+      }
+    } catch (error) {
+      console.warn('Splunk operational diagnostics unavailable:', error);
+    }
+
     return observations;
+  }
+
+
+
+  async collectOperationalEvents(): Promise<NormalizedOperationalEvent[]> {
+    try {
+      const rows = await this.client.exportSearch(
+        'search index=_internal sourcetype=splunkd ' +
+        'earliest=-15m latest=now ' +
+        '(log_level=ERROR OR log_level=WARN OR log_level=WARNING) ' +
+        '| eval eventTs=tonumber(_time) ' +
+        '| table eventTs host log_level component message _raw ' +
+        '| head 200'
+      );
+
+      const events: NormalizedOperationalEvent[] = [];
+
+      for (const row of rows) {
+        const level = (row.log_level ?? '').toUpperCase();
+        const timestamp = Number(row.eventTs);
+        const raw = (row._raw ?? row.message ?? '').trim();
+
+        if (
+          !Number.isFinite(timestamp) ||
+          timestamp <= 0 ||
+          !raw
+        ) continue;
+
+        const eventId = createHash('sha256')
+          .update([
+            this.index,
+            String(timestamp),
+            row.host ?? '',
+            raw,
+          ].join('|'))
+          .digest('hex');
+
+        events.push({
+          eventType: 'SPLUNK_DIAGNOSTIC',
+          externalCode: level === 'ERROR'
+            ? 'SPLUNK_INTERNAL_ERROR'
+            : 'SPLUNK_INTERNAL_WARNING',
+          message: (row.message?.trim() || raw).slice(0, 2000),
+          observedAt: new Date(timestamp * 1000),
+          metadata: {
+            eventId,
+            provider: 'splunk',
+            index: this.index,
+            logLevel: level,
+            host: row.host ?? null,
+            component: row.component ?? null,
+            scope: 'SIEM_PLATFORM',
+          },
+        });
+      }
+
+      return events;
+    } catch (error) {
+      console.warn('Splunk diagnostics collection unavailable:', error);
+      return [];
+    }
   }
 
   async discoverResources():

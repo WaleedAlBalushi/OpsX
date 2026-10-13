@@ -12,10 +12,13 @@ interface Note {
 export default function InternalIssueNotes({
   issueId,
   onChanged,
+  scope = 'internal',
 }: {
   issueId: string;
+  scope?: 'internal' | 'customer';
   onChanged: () => void;
 }) {
+  const base = scope === 'customer' ? '/customer-issues' : '/internal-infrastructure/issues';
   const [notes, setNotes] = useState<Note[]>([]);
   const [author, setAuthor] = useState('');
   const [content, setContent] = useState('');
@@ -29,7 +32,7 @@ export default function InternalIssueNotes({
     async function load() {
       try {
         const data = await getJson<{ notes: Note[] }>(
-          `/internal-infrastructure/issues/${issueId}/notes`,
+          `${base}/${issueId}/notes`,
           controller.signal,
         );
 
@@ -46,7 +49,7 @@ export default function InternalIssueNotes({
 
     void load();
     return () => controller.abort();
-  }, [issueId, reload]);
+  }, [issueId, reload, base]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,7 +61,7 @@ export default function InternalIssueNotes({
 
     try {
       const response = await fetch(
-        `/api/internal-infrastructure/issues/${issueId}/notes`,
+         `/api${base}/${issueId}/notes`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

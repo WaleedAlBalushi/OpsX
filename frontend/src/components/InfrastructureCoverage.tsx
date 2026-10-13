@@ -6,6 +6,12 @@ interface Stage {
   stage: string;
   componentCount: number;
   modelStatus: string;
+  monitoringStatus: string;
+  evaluatedCount: number;
+  healthyCount: number;
+  warningCount: number;
+  criticalCount: number;
+  unknownCount: number;
 }
 
 interface CoverageResponse {
@@ -96,11 +102,27 @@ export default function InfrastructureCoverage({
                 {labels[stage.stage] ?? stage.stage}
               </span>
 
-              <strong>{stage.componentCount}</strong>
+              <strong>{stage.componentCount} components</strong>
 
               <span className="infra-stage-status">
-                {modeled ? 'Configured' : 'Not modeled'}
+                {modeled
+                  ? `Monitoring: ${stage.monitoringStatus}`
+                  : 'Not modeled'}
               </span>
+
+              {modeled && (
+                <div className="infra-stage-details">
+                  <p>
+                    Evaluated: {stage.evaluatedCount}/{stage.componentCount}
+                  </p>
+                  <p>
+                    Healthy: {stage.healthyCount} ·
+                    Warning: {stage.warningCount} ·
+                    Critical: {stage.criticalCount} ·
+                    Unknown: {stage.unknownCount}
+                  </p>
+                </div>
+              )}
             </article>
           );
         })}
