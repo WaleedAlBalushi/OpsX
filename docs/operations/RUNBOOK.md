@@ -2,6 +2,16 @@
 
 **Development-lab runbook** (not an emergency production incident response procedure).
 
+## One-command BOTSv3 simulation startup
+
+```bash
+cd ~/OpsX
+./opsx.sh sim
+./opsx.sh sim status
+```
+
+Enter Splunk username/password when requested and open http://localhost:5173/simulation-lab. See [Simulation Quickstart](../lab/SIMULATION_QUICKSTART.md).
+
 ## First check — is the platform accessible?
 
 ```bash

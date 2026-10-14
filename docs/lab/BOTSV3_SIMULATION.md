@@ -34,27 +34,26 @@ Collector and Transport nodes are simulated **queue processing stages**. "VPN pa
 - OpsX at `~/OpsX`; PostgreSQL/API/worker Docker Compose running.
 - Configured Splunk Enterprise lab reachable on local REST port 8089 with BOTSv3 index loaded and HEC credentials available. Do not document secrets in repository.
 - External `~/splunk-lab/simulator` with `pipeline.py`, `full_replay.py`, `replay.py`, SQLite initialization/state as required.
-- Python 3 and tmux if using lab manager. Check host/port/cert assumptions against your own local environment.
+- Python 3; no tmux is required by the updated manager. Check host/port/cert assumptions against your own local environment.
 
-## Start/inspect lab processes
+## Start everything with one command (preferred)
 
 ```bash
 cd ~/OpsX
-# Docker services and API first
-docker compose ps
-curl -fsS http://localhost:3000/health
-
-# Lab process status, queue status and Compose service status
-bash scripts/lab/opsx-lab.sh status
-
-# If prepared and stopped, start independent tmux sessions
-bash scripts/lab/opsx-lab.sh start
-
-# Replay prompts for Splunk credentials, when newly started:
-bash scripts/lab/opsx-lab.sh attach replay
+./opsx.sh sim
 ```
 
-The manager creates/reuses `opsx-pipeline` (`pipeline.py run`), `opsx-assurance` (`queue-assurance.py --interval 30`) and `opsx-replay` (`full_replay.py --limit 0 --batch 20 --delay 2`) tmux sessions, and skips known already-running processes. `start` may require interactive credential entry. **Do not run multiple publishers or replay processes without checking locks/checkpoints.**
+The new manager checks the existing local Splunk lab, starts the `opsx-splunk` container as necessary, starts the OpsX database/API/worker/frontend, then starts queue processing and assurance and prompts for Splunk credentials **once** in the terminal when replay is not running. Replay runs in the background; tmux attach/detach is no longer needed.
+
+```bash
+./opsx.sh sim status
+./opsx.sh sim logs
+./opsx.sh sim stop
+./opsx.sh sim pause "Cedar Logistics"
+./opsx.sh sim resume "Cedar Logistics"
+```
+
+See [SIMULATION_QUICKSTART.md](SIMULATION_QUICKSTART.md). The external `~/splunk-lab`, BOTSv3 index and HEC token must already be prepared. The launcher does **not** provision the lab or erase its existing queue/checkpoint data. Existing legacy managed `opsx-*` tmux sessions are closed on first use to avoid duplicate replay processes.
 
 ## Read-only status and targeted CLI control
 
@@ -71,13 +70,13 @@ python3 ~/splunk-lab/simulator/pipeline.py resume 'Cedar Logistics' TRANSPORT
 
 The commands mutate local SQLite controls, **not** live networking infrastructure. Record that the test is ongoing, restore all paused stages before leaving, and confirm replay publisher remains alive. `queue-assurance.py --once` can publish a single snapshot where safe; normal publisher runs every 30 seconds. Ticket synchronization runs on a separate worker interval (Docker default ~60 seconds), so issue appearance/recovery is not instantaneous.
 
-Stop gracefully:
+Stop managed simulator processes:
 
 ```bash
-bash scripts/lab/opsx-lab.sh stop
+./opsx.sh sim stop
 ```
 
-This asks tmux sessions to stop; manually started processes need manual shutdown. Never delete SQLite/spool/checkpoint state casually; doing so may cause duplicate replays, counters reset or lost evidence.
+The OpsX API, PostgreSQL and frontend remain available; no SQLite or PostgreSQL data is removed. Never delete SQLite/spool/checkpoint state casually; doing so may cause duplicate replays, counters reset or lost evidence.
 
 ## Queue assurance logic — from `queue-assurance.py`
 

@@ -1,5 +1,7 @@
 # OpsX — SOC Engineering Operations & Assurance Platform
 
+> **Run the BOTSv3 simulation:** `./opsx.sh sim` (prepared local `~/splunk-lab` required). [Quickstart](docs/lab/SIMULATION_QUICKSTART.md).
+
 **Status:** Working multi-customer development/lab prototype; not production-ready.  
 **Updated:** 2026-10-14 · **Current documentation:** [docs/README.md](docs/README.md) · **Design rules:** [docs/ui/DESIGN_SYSTEM.md](docs/ui/DESIGN_SYSTEM.md).
 

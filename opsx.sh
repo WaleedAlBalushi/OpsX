@@ -546,6 +546,9 @@ main_menu() {
         printf '  8) Open Dashboard\n'
         printf '     Open OpsX in the browser\n\n'
 
+        printf '  9) Start BOTSv3 Simulation\n'
+        printf '     Start Splunk, OpsX and replay with one command\n\n'
+
         printf '  0) Exit\n\n'
 
         printf 'Choose: '
@@ -583,6 +586,10 @@ main_menu() {
                 open_dashboard
                 pause
                 ;;
+            9)
+                bash "$BASE_DIR/scripts/lab/opsx-lab.sh" start
+                pause
+                ;;
             0)
                 exit 0
                 ;;
@@ -600,6 +607,14 @@ main_menu() {
 # ==========================================================
 
 case "${1:-menu}" in
+    sim|simulation)
+        if (( $# > 1 )); then
+            shift
+            bash "$BASE_DIR/scripts/lab/opsx-lab.sh" "$@"
+        else
+            bash "$BASE_DIR/scripts/lab/opsx-lab.sh" start
+        fi
+        ;;
     start)
         start_all
         ;;
@@ -638,6 +653,7 @@ case "${1:-menu}" in
         printf '  %s test\n' "$0"
         printf '  %s rebuild\n' "$0"
         printf '  %s open\n' "$0"
+        printf '  %s sim [start|status|stop|logs|pause|resume]\n' "$0"
         exit 1
         ;;
 esac
