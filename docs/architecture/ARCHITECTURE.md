@@ -1,314 +1,106 @@
-# OpsX Architecture
+# OpsX System Architecture — October 2026
 
-**Status:** Implemented core MVP architecture with operational frontend  
-**Last Updated:** 2026-09-30
+**Reference:** `main` 2026-10-14. This refresh supersedes the September-only mock MVP architecture description while preserving ADR-0001–0007 as the original rationale.
 
-## Architectural Goal
+## Design intent
 
-OpsX is a self-hosted, provider-neutral operational-assurance platform for SOC / Security Engineering teams.
+An **organization-neutral, self-hosted SOC Engineering Operations and Assurance Platform**. It sits above monitoring and security systems, compares actual telemetry against expected service baselines, creates explainable results and persistent operational issue records, and supports engineer investigation. A single organization per deployment is the initial deployment assumption; multiple **customers** can be modeled within that organization. This is distinct from hosted multi-tenant SaaS tenant isolation.
 
-Core principle:
+Core: **expected baseline + typed observation/events + provider/mapping quality + rule + dependency context -> assurance status/confidence and linked issues**.
 
-> **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
+## Runtime architecture
 
-## Runtime Architecture
-
-```text
-User
-  |
-  v
-React + Vite Frontend
-  |
-  v
-NestJS API
-  |
-  v
-PostgreSQL 17
-  ^
-  |
-Worker / Scheduler
-  |
-  v
-Connector Registry
-  |
-  v
-Mock / Future Real Connectors
-  |
-  v
-Normalization + Resource Mapping
+```mermaid
+flowchart TD
+  Browser[React / Vite / React Router UI] --> API[NestJS HTTP API]
+  API --> DB[(PostgreSQL 17)]
+  Worker[NestJS independent worker] --> DB
+  Worker --> Registry[Provider-neutral connector registry / runner]
+  Registry --> Mock[Mock connector - historical test fixtures]
+  Registry --> Splunk[Splunk lab connector - read-only]
+  Splunk --> SIEM[Splunk REST Search API]
+  Worker --> Evaluators[Deterministic assurance and ticket synchronization]
+  Evaluators --> DB
+  LabReplay[BOTSv3 historical replay] --> Collector[Simulated Collector queue]
+  Collector --> Transport[Simulated Transport queue]
+  Transport --> HEC[Splunk HEC]
+  LabQueue[Local queue assurance publisher] --> DB
+  LocalMonitor[Local Docker monitoring process] --> DB
+  DB --> API
 ```
 
-The backend remains a modular monolith. API and worker are separate runtime processes built from the same backend codebase/image.
+The **lab replay/queue/monitor process scripts are separate from the Docker Compose API/worker/database runtime**. No Redis/message broker/microservice orchestration is required for current lab model. `migrate` is a one-shot migration container; PostgreSQL persists on a Docker volume.
 
-Docker Compose currently runs:
+## Core modules
 
-```text
-postgres
-migrate
-api
-worker
+- `backend/src/customers`, `inventory`, `topology`, `impact`: canonical customer, service, component, and dependency context.
+- `integrations/core`, `integrations/runtime`, `integrations/connectors`: provider-agnostic collection, capabilities, mapping, persistence and health.
+- `observations`, `operational-events`: normalized measurements, event classification and provenance.
+- `assurance`: deterministic baseline-driven fresh-source, ingestion, component-health and estimated-ingestion logic.
+- `infrastructure`: active service-stage coverage, resource snapshot/evaluation and lab resource replay.
+- `service-delivery`, `pipeline-monitoring`: stage assurance, incidents, source delivery evidence, optional TCP probe evidence and processing diagnostics.
+- `internal-infrastructure`: Docker asset measurements, internal assurance and operational incidents.
+- `customer-issues`: persisted customer incidents, transitions, assignment/acknowledgement and notes.
+- `devices`, `operations-visuals`, `siem-operations`, `simulation-lab`: bounded reporting APIs used by modern chart/diagram pages.
+- `frontend/src`: single routed `Workspace.tsx` shell and domain screens; `lib/api.ts` is the API boundary.
+
+## Worker cycle (implementation order)
+
+`backend/src/worker/main.ts` executes on startup and approximately every `WORKER_INTERVAL_MS` (Docker default 60 seconds). An in-process lock prevents overlapping cycles. Actual sequence:
+
+1. `connectorRunner.run()` (integration test, discovery, observations/events, integration health)
+2. `replayInfrastructureMetrics()` (lab resource replay)
+3. `assuranceRunner.run()` — `SourceFreshness`, `IngestionUsage`, `ComponentHealth`, `CustomerIngestionEstimate`
+4. `evaluateLabResources()`
+5. `runInternalAssurance()`
+6. `syncInternalIssues()`
+7. `runPipelineProbes()` (only enabled/configured targets)
+8. `evaluateProcessingDiagnostics()`
+9. `syncCustomerIssues()`
+
+The BOTSv3 `queue-assurance.py` process separately reads `~/splunk-lab/simulator/pipeline_queue.sqlite3` and publishes customer-specific `BOTSV3_PIPELINE_QUEUE` assurance; it must be running for up-to-date queue evidence. Its default loop interval in the lab manager is 30 seconds.
+
+## Canonical domain relationships
+
+```mermaid
+flowchart LR
+  Customer --> Environment
+  Environment --> Service[Managed Service]
+  Service --> Baseline[Active Service Baseline]
+  Baseline --> Check[Required Baseline Items]
+  Check --> Component[Managed Component]
+  Component --> Dependency[Component Dependencies]
+  Integration --> Mapping[External Resource Mapping]
+  Mapping --> Component
+  Integration --> Observation
+  Observation --> Assurance[Assurance Result]
+  Baseline --> Assurance
+  Assurance --> Ticket[Customer or Internal Issue]
+  Ticket --> Event[Issue Events / History]
 ```
 
-The frontend currently runs separately through Vite for the MVP/demo workflow.
+Some baseline items are service-level (component null) and some are component-level; no fake "all metrics belong to one host" assumption. Evidence links and confidence provide traceability.
 
-## First Reference Domain
+## Three separate meanings of a pipeline
 
-Implemented reference pipeline:
+1. **Customer service model**: Source -> Collector -> Transport/VPN -> SIEM -> Processing, usually a configured baseline, not an automatically observed network.
+2. **Actual OpsX collection data path**: provider adapter -> normalized observation/event -> PostgreSQL -> assurance -> REST API -> UI.
+3. **BOTSv3 lab scenario**: historical records -> simulated Collector -> simulated Transport -> HEC acknowledgement -> assurance publisher; this does not mean production VPN connectivity or verified indexing.
 
-```text
-Source / Host
-    -> Collector
-    -> Transport / VPN
-    -> SIEM / Indexer
-    -> Processing
-```
+Never connect these in diagrams without labeling which meaning is intended.
 
-Current demo chain:
+## Topology semantics
 
-```text
-SERVER-04 / SERVER-STALE / SERVER-NODATA
-    -> COLLECTOR-01
-    -> VPN-01
-    -> SIEM-01
-    -> PROCESSOR-01
-```
+`component_dependencies` expresses `DEPENDS_ON`; impact follows downstream dependents. React Flow arrows are converted for readability, displaying required-by relationship. The browser cannot claim all network paths or root cause from the model alone. Missing topology data should be represented as `not modeled`, not absent actual traffic.
 
-The model remains generic. Pipeline stages are canonical roles rather than vendor-specific classes.
+## Multi-customer scope, security and write boundaries
 
-## Canonical Data Path
+Customer/environment/service IDs model operational records. They do **not** provide authorization. API reads and engineer ticket POST/PATCH actions remain unauthenticated in this prototype. No production exposure until authentication/RBAC/authorization is completed. Connector ingestion is intended read-only; ticket ownership/notes and lab CLI queue control are separate, bounded forms of writes.
 
-```text
-External System
-    -> Connector
-    -> Normalization
-    -> External Resource Mapping
-    -> Canonical Observation / Operational Event
-    -> Assurance / Classification / Impact
-    -> API
-    -> Frontend
-```
+## Deployment
 
-Provider-specific identities are linked to canonical `ManagedComponent` records through `external_resource_mappings`.
+`docker-compose.yml`: `postgres` (`5433:5432` host dev mapping), `migrate`, `api` (`3000:3000`), `worker`. Local frontend development via Vite (`5173`) proxies `/api` to NestJS (`3000`). External Splunk lab environment and some Python process state reside outside Compose and require separate provisioning.
 
-## Connector Contract
+## Future-proofing
 
-Capability vocabulary includes:
-
-```text
-TEST_CONNECTION
-DISCOVER_RESOURCES
-COLLECT_OBSERVATIONS
-COLLECT_OPERATIONAL_EVENTS
-COLLECT_HEALTH
-DISCOVER_RELATIONSHIPS
-COLLECT_WORKFLOW_CONTEXT
-```
-
-The mock connector is the reference implementation and uses the same registry/runner path intended for real connectors.
-
-## Persistence
-
-PostgreSQL is the system of record for the implemented backend domains:
-
-- customers and environments;
-- managed services and components;
-- service/component relationships;
-- component dependencies;
-- integrations and capabilities;
-- external resource mappings;
-- observations;
-- operational events and classification rules;
-- service baselines and baseline items;
-- assurance rules/results;
-- assurance evidence links;
-- integration health;
-- troubleshooting guides and steps.
-
-## Worker Execution Flow
-
-```text
-1. load enabled integrations
-2. test connector connection
-3. collect/persist observations
-4. collect/classify/persist operational events
-5. record integration health
-6. evaluate assurance rules
-7. persist results/evidence
-```
-
-The worker starts a cycle at startup and repeats on the configured interval.
-
-## Assurance Engine
-
-Implemented evaluators:
-
-```text
-SOURCE_FRESHNESS
-INGESTION_USAGE
-COMPONENT_HEALTH
-```
-
-Assurance states:
-
-```text
-HEALTHY
-WARNING
-CRITICAL
-UNKNOWN
-```
-
-Confidence is separate from status.
-
-Core safety rules:
-
-```text
-NO DATA != HEALTHY
-INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
-KNOWN CRITICAL MUST NOT BE HIDDEN BY UNKNOWN DATA ELSEWHERE
-```
-
-The assurance engine is deterministic and testable. No LLM decides health state.
-
-## Operational Events
-
-Normalized operational events use deterministic classification:
-
-```text
-IGNORE
-INFO
-WARNING
-CRITICAL
-```
-
-Current demo mapping:
-
-```text
-INDEXING_FAILURE -> SIEM-01 -> CRITICAL
-KNOWN_NOISE      -> IGNORE
-```
-
-Mapped events can expose dependency-impact links.
-
-## Dependency / Impact
-
-Dependencies are explicit directed relationships.
-
-Current demo relationships include:
-
-```text
-SERVER-*       -> COLLECTOR-01
-COLLECTOR-01   -> VPN-01
-VPN-01         -> SIEM-01
-SIEM-01        -> PROCESSOR-01
-```
-
-Impact traversal finds direct/transitive dependents and is cycle-safe.
-
-Impact means potential modeled exposure, not automatic root-cause proof.
-
-## Topology API and Frontend
-
-The backend exposes:
-
-```text
-GET /topology/:environmentId/:serviceId
-```
-
-The frontend uses topology plus assurance data to render the service pipeline and investigate components by stage.
-
-The topology API describes relationships; assurance is evaluated independently.
-
-## Frontend Architecture
-
-Current frontend structure is component-based React + TypeScript.
-
-Key implemented UI capabilities:
-
-- overview dashboard;
-- dashboard insights;
-- ingestion gauge;
-- Active Issues queue;
-- operational timeline;
-- service investigation/topology;
-- operational-event context;
-- impact context;
-- Change Approval prototype.
-
-The frontend communicates through `/api` requests routed to the NestJS API and does not read PostgreSQL directly.
-
-## Change Approval Architecture Boundary
-
-The current Change Approval flow is intentionally a frontend prototype that reuses existing read APIs:
-
-```text
-GET /assurance
-GET /impact/:componentId
-```
-
-No change tables, approval repository, write controllers, authentication or audit model are implemented yet.
-
-If SOC Engineering accepts the workflow, the next architecture step should introduce a dedicated backend module, likely covering:
-
-```text
-changes
-change targets
-approval decisions
-approval history/audit
-```
-
-This should remain inside the modular monolith unless scale/operational evidence justifies otherwise.
-
-OpsX should not attempt to replace a full ITSM platform; integration with an authoritative ITSM may be preferable depending on confirmed requirements.
-
-## Troubleshooting Boundary
-
-Troubleshooting remains read-only guidance:
-
-```text
-Finding -> Guide -> Ordered Checks
-```
-
-The current platform does not execute remediation commands or production changes.
-
-## API Boundary
-
-Implemented read APIs:
-
-```text
-GET /health
-GET /overview
-GET /assurance
-GET /operational-events
-GET /integration-health
-GET /impact/:componentId
-GET /troubleshooting/:findingKey
-GET /topology/:environmentId/:serviceId
-```
-
-## Local Operator Layer
-
-Root-level `opsx.sh` wraps local/demo operational actions around Docker Compose and the Vite frontend.
-
-It is an operator convenience layer, not part of the application domain architecture.
-
-## Security Boundary
-
-- no production secrets committed;
-- local `.env` files ignored;
-- external connector direction remains read-only for MVP;
-- one deployment represents one organization initially;
-- no autonomous remediation;
-- no hosted multi-tenant control plane;
-- Change Approval is not production-authoritative without authentication/RBAC/audit persistence.
-
-## Deliberately Deferred
-
-- microservices;
-- Redis/message broker;
-- Kubernetes;
-- real vendor connectors;
-- production authentication/SSO/RBAC;
-- persisted change-approval backend until workflow approval;
-- AI-generated health decisions;
-- automatic remediation;
-- hosted multi-tenant SaaS.
+Add providers through connector contract; add assurance dimensions as rule/evaluator/baseline combinations with proper evidence and tests; keep query/pagination performance bounded; move beyond lab only with approved sources, identity, retention and deployment controls. Refer to `ASSURANCE_CHECK_CATALOG.md`, `SCHEMA_EXTENSIONS.md`, and `../ui/DESIGN_SYSTEM.md`.

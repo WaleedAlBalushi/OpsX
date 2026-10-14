@@ -1,207 +1,57 @@
-# OpsX Current State
+# OpsX — Current State (2026-10-14)
 
-**Last Updated:** 2026-09-30  
-**Current Phase:** Working end-to-end MVP demo with operational dashboard, service topology, investigation workflow, dependency impact, and a proposed Change Approval extension.
+**Reference branch:** merged `main`, `6bdbea8bfc3f2ddbb3e7e8dc878741a5e23a0e12`. **Phase:** feature-rich SOC Engineering lab prototype under active development, **not** production-ready. The earlier 2026-09-30 MVP current-state document was superseded by the October branch merges.
 
-## Product Position
+## Product and user
 
-OpsX is a self-hosted, organization-neutral operational-assurance platform for SOC / Security Engineering teams.
+OpsX answers whether a managed SOC service meets its expected baseline, how reliable the evidence is, where operational degradation is likely, and what configured customers/services/devices depend on it. Primary user: SOC Engineer; secondary audiences: SOC management and academic reviewers. First reference context: Beyon Cyber. Core implementation stays organization-neutral and provider-neutral.
 
-Beyon Cyber is the first reference environment and validation context, not a hard-coded product dependency.
+## Implemented system
 
-Core principle:
+1. **Core domain:** customers -> environments -> services -> components, managed baselines/required checks, integration mappings, typed observations, normalized events, relationships and potential-impact traversal.
+2. **Runtime:** modular NestJS backend, PostgreSQL 17 migrations, Docker API + worker + migration job + Postgres, plus React/Vite frontend. The OpsX worker handles connectors, resource replay, deterministic assurance, internal infrastructure checks, probes, diagnostics and ticket transitions.
+3. **Connectors:** provider-neutral contract/registry/runner, mock connector and **Splunk lab connector** for discovery, observation collection and operational diagnostics. Connector failures are tracked separately from component health.
+4. **Customer assurance:** source freshness, ingestion/package estimates, component operational state, simulated resource CPU/RAM/disk and AWS-like signals, pipeline queue/processing diagnostics. Thresholds and freshness depend on particular rules and measurement context.
+5. **Issues:** customer and internal issue persistence, opening/escalation/recovery transitions, history, acknowledge/assignment, engineer notes. History records are audit-style *application records*, not proof of production access control.
+6. **Simulation:** historical BOTSv3 events converted to recent simulated arrivals, split across Aster Finance/Cedar Logistics/Nova Retail, routed through simulated Collector and TRANSPORT queues, then sent to Splunk HEC. Separate queue assurance process publishes observations; 6h history endpoint supports charts.
+7. **UI (routed):** global collapsible/mobile sidebar, Overview, Customers, Service Investigation (pipeline / topology / devices / monitoring / incidents / evidence), Device Investigation (overview / metrics / issues / evidence), Customer Tickets and detail, Assets, Internal Platform and Tickets, SIEM Analytics, Simulation Lab. React Flow for interactive service and architecture diagrams; Recharts for numeric history; Lucide icons.
+8. **Visual data endpoints:** internal Docker CPU/memory six-hour history, Splunk numeric diagnostic/license six-hour history, BOTSv3 queue depth/delivered counters six-hour history, device 24h history. Samples are collected data, not fictional chart points.
+9. **Change Approval:** separate frontend-only workflow prototype; no trusted approver identity, persisted approval domain or authorization.
+10. **Existing foundation:** product vision, PDR, foundation model, baseline data model, ADRs 0001–0007, architecture and original test suite. Older seed/mock demo objects still live in repository and must be explicitly distinguished from current simulation evidence.
 
-> New technology should normally require a new connector and mapping, not a redesign of OpsX.
+## Evidence boundaries — especially important
 
-OpsX does not replace the SIEM, monitoring tools, cloud platforms, EDR, or ITSM. It sits above them as an operational-assurance layer.
+- `HEALTHY` / `WARNING` / `CRITICAL` / `UNKNOWN` are assurance outcomes, not self-proving service availability.
+- Status and `data_confidence` are separate; stale, uncollected, or unavailable evidence may only justify `UNKNOWN` in live-style summaries.
+- Reported Splunk index license usage is **not customer-specific usage** and may be unavailable. Estimated raw-event bytes using `len(_raw)` are **not official licensed bytes**.
+- Splunk `_internal` warnings/errors are **observed diagnostic counts/events**, not confirmed incidents or automatic root cause.
+- Recent simulated BOTSv3 events do **not** transform historical sources into real live endpoints. Collector and VPN/transport stages are simulation queues. Delivery to HEC does **not** verify indexing.
+- Docker monitor measures local lab containers, not automatically the customer's own AWS servers.
+- React Flow service edges show **modeled `DEPENDS_ON`** relationships; internal platform graph is explicitly a reference dependency diagram, not discovered network links.
+- A device can appear in multiple service baselines; current device investigation selects one active service scope, not all service memberships.
+- The UI has more features than full automated regression coverage; frontend/backend build success alone is insufficient for a production-ready claim.
 
-## Reference Service
+## Recent verified milestone
 
-Current demo service: **Managed Log Delivery**.
+In WSL during October development, user reported both `npm run build` commands succeeding and Docker API health returning HTTP 200. The frontend build emitted a >500 kB minified JavaScript warning (~922 kB) but completed. The latest feature branch was merged into GitHub `main` through PR #1; documentation reflects code inspection, **not an independently executed full end-to-end suite**.
 
-```text
-Source / Host
-  -> Collector
-  -> Transport / VPN
-  -> SIEM / Indexer
-  -> Processing
-```
+## Known gaps / risks
 
-Current demo components:
+- No authenticated user/SSO/RBAC or access boundaries for user-facing ticket POST/PATCH actions. Do **not** expose to an untrusted network.
+- Read-only is a principle for **monitoring integrations**, not a claim that all OpsX APIs are GET-only.
+- Deployment TLS/reverse proxy, secrets management, scoped audit identity, CSRF/session design, backup/retention, monitoring, recovery drills and production connector permissions need work.
+- Frontend still contains legacy components, duplicated CSS conventions, stale prose/text labels and a few unresolved UX correctness risks. `docs/ui/DESIGN_SYSTEM.md` becomes the enforcement standard for the next refactor.
+- Frontend bundle is large and not yet code-split; additional routes/charts may raise performance cost.
+- The historical simulation environment lives outside repository in `~/splunk-lab`; reproducible provisioning and lab security need improvement.
+- Not all endpoints enforce customer/user access authorization; never treat customer IDs in URL parameters as a security boundary.
+- UI/testing deficiencies: chart empty/stale/gap handling, route navigation, actual API response contracts and lab incident timing must be verified in a browser.
 
-- SERVER-04
-- SERVER-STALE
-- SERVER-NODATA
-- COLLECTOR-01
-- VPN-01
-- SIEM-01
-- PROCESSOR-01
+## Next decisions
 
-## Current Assurance Scenarios
+1. Validate with SOC Engineering: expected source of service/package baselines, accepted monitoring providers, mapping ownership, default thresholds and source of truth, scope of ticketing and approvals.
+2. Add auth/RBAC/access-scoped queries **before any production-like external access**.
+3. Establish frontend design tokens/shared components and incremental responsive/E2E tests without wholesale rewrite.
+4. Harden Splunk reads, error catalog, per-capability integration health, indexing verification and realistic test fixtures.
+5. Define baseline coverage and operational assurance acceptance criteria, performance evaluation, retention, data minimization, backup and deployment plan.
 
-```text
-SERVER-04        SOURCE_FRESHNESS   HEALTHY
-SERVER-STALE     SOURCE_FRESHNESS   CRITICAL
-SERVER-NODATA    SOURCE_FRESHNESS   UNKNOWN
-COLLECTOR-01     COMPONENT_HEALTH   HEALTHY
-VPN-01           COMPONENT_HEALTH   WARNING
-SIEM-01          COMPONENT_HEALTH   CRITICAL
-PROCESSOR-01     COMPONENT_HEALTH   HEALTHY
-Managed Service  INGESTION_USAGE    WARNING
-```
-
-Current ingestion demo:
-
-```text
-Actual: 18 GB/day
-Limit: 20 GB/day
-Utilization: 90%
-Status: WARNING
-```
-
-Operational-event examples:
-
-```text
-KNOWN_NOISE       -> IGNORE
-INDEXING_FAILURE  -> CRITICAL -> SIEM-01
-NORMAL_EVENT      -> INFO
-```
-
-Core safety rules remain:
-
-```text
-NO DATA != HEALTHY
-INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
-KNOWN CRITICAL MUST NOT BE HIDDEN BY UNKNOWN DATA ELSEWHERE
-```
-
-## Backend Status
-
-Implemented:
-
-- NestJS + TypeScript API;
-- independent worker runtime;
-- PostgreSQL 17;
-- versioned migrations;
-- generic connector contract and mock connector;
-- external-resource mapping;
-- normalized observations and operational events;
-- integration-health persistence;
-- deterministic event classification;
-- source freshness, ingestion usage, and component-health assurance;
-- dependency/impact traversal;
-- topology endpoint;
-- read-only troubleshooting;
-- Docker Compose runtime;
-- automated unit and backend integration tests.
-
-## Current API
-
-```text
-GET /health
-GET /overview
-GET /assurance
-GET /operational-events
-GET /integration-health
-GET /impact/:componentId
-GET /troubleshooting/:findingKey
-GET /topology/:environmentId/:serviceId
-```
-
-## Frontend Status
-
-React + Vite + TypeScript frontend is implemented and connected to the real OpsX API.
-
-Current UI includes:
-
-- overview and assurance counts;
-- dashboard insight diagrams;
-- pipeline visualization;
-- ingestion/license gauge;
-- integration-health view;
-- Active Issues investigation queue;
-- recent operational activity timeline;
-- customer/service cards;
-- service topology view;
-- direct component investigation;
-- expected-vs-actual evidence;
-- related events;
-- dependency impact;
-- troubleshooting guidance;
-- responsive multi-column dashboard layout.
-
-## Change Approval Extension
-
-SOC Engineering feedback indicated the management requirement is more useful for **approval** than simple reporting.
-
-A proposed 3-step frontend workflow is implemented:
-
-```text
-1. Change Request
-2. Operational Impact Review
-3. Management Approval
-```
-
-It captures title, owner/team, target component, planned window, and expected impact. OpsX then reuses current assurance data and `/impact/:componentId` to show modeled exposure before a management decision.
-
-Demo decisions:
-
-```text
-APPROVED
-REJECTED
-REQUESTED_CHANGES
-```
-
-Important boundary: this is currently a **frontend prototype only**. Approval decisions are not yet stored in PostgreSQL and there is no authenticated approver identity, RBAC, audit-history backend, or ITSM integration.
-
-Approved-change context must never hide existing assurance findings or turn an unhealthy state into Healthy.
-
-## OpsX Manager
-
-Root-level `opsx.sh` now provides simplified platform operations.
-
-Supported commands:
-
-```text
-./opsx.sh
-./opsx.sh start
-./opsx.sh restart
-./opsx.sh stop
-./opsx.sh status
-./opsx.sh logs
-./opsx.sh test
-./opsx.sh rebuild
-./opsx.sh open
-```
-
-The script manages Docker backend services plus the local Vite frontend, performs health checks, exposes logs, runs build/tests, and preserves the PostgreSQL Docker volume during normal stop/restart.
-
-## Testing
-
-Backend suite: **30 automated tests** across unit and PostgreSQL-backed integration tests.
-
-The mapped operational-event integration test now expects `INDEXING_FAILURE` on `SIEM-01`.
-
-Frontend production build is verified through TypeScript and Vite.
-
-## Current Boundaries
-
-Not production-ready yet:
-
-- real Splunk/Sentinel/AWS/vendor connectors;
-- production SSO/authentication/RBAC;
-- persistent Change Approval backend;
-- autonomous remediation or production write actions;
-- AI/LLM health-state decisions;
-- hosted multi-tenant SaaS;
-- unnecessary microservices/Redis/Kubernetes.
-
-## Next Practical Work
-
-1. demonstrate the completed MVP to SOC Engineering;
-2. validate real data sources and read-only access;
-3. validate topology and shared-component mappings;
-4. confirm the Change Approval workflow and approver roles;
-5. decide whether Change Approval moves from prototype to official persisted scope;
-6. select the first real connector;
-7. add authentication, production security, retention, backup and deployment hardening before pilot use.
+See `FEATURE_MATRIX.md`, `ROADMAP.md`, `DOC_CURRENCY_AUDIT.md` and `../ui/DESIGN_SYSTEM.md`.

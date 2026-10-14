@@ -1,174 +1,56 @@
-# OpsX Agent Instructions
+# OpsX Contributor and Coding-Agent Instructions
 
-OpsX is a **self-hosted, organization-neutral operational-assurance platform** for SOC / Security Engineering teams.
+**Read before editing anything:** `README.md`, `docs/README.md`, `docs/project/CURRENT_STATE.md`, `docs/ui/DESIGN_SYSTEM.md`, affected feature code, and relevant accepted ADRs. This file is part of the contribution contract.
 
-Beyon Cyber is the first reference use case, but the core platform must not hard-code Beyon-specific systems, names, thresholds or deployment assumptions.
+## Product invariant
 
-## Source of Truth
+OpsX is a self-hosted, organization-neutral, **SOC engineering operational assurance** platform—not a new SIEM, EDR, ITSM, orchestration/remediation engine or cloud-hosted multi-tenant SaaS.
 
-The Git repository is authoritative. Before changes:
+The core path is *expected baseline + actual evidence + confidence/freshness + dependency context -> explainable operational result*. Never treat no evidence as Healthy. Never conflate failed connector with host outage. Never suppress a real Critical because another part is Unknown. No LLM-based health verdict in the core.
 
-1. inspect the repository;
-2. read `README.md`;
-3. read `docs/project/CURRENT_STATE.md`;
-4. read `docs/project/OPEN_QUESTIONS.md`;
-5. read relevant architecture/MVP/integration docs;
-6. read accepted ADRs;
-7. inspect affected code/tests.
+## Architectural constraints
 
-## Current Product Focus
+- Keep a React/TypeScript frontend, modular NestJS backend, separate worker, PostgreSQL system of record, and Docker Compose lab environment unless an ADR justifies change.
+- New vendors should normally require **connectors + normalized mappings**, not domain-schema/provider-specific UI rewrites.
+- Integration reads are read-only. API ticket ownership/notes are limited development workflows; do not add new production mutations or remote commands without security/authorization design.
+- Protect data provenance and distinguish: production-like replay, synthetic scope, actual recorded lab observations, live Docker sample, and hypothetical planned integration.
+- Preserve source/event timestamps *and* observation/evaluation timestamps; document each chart's unit, aggregation and window.
+- Explicit baselines are the authority for which components/checks a service should have. Missing baseline coverage stays visible.
+- Keep any historical sample/mock code clearly labeled. Do not quietly revive old prototype seeds as customer production data.
 
-The first validated reference domain is managed log-pipeline assurance:
+## Required UI rules — non-negotiable
 
-```text
-Source / Host
-    -> Collector
-    -> Transport / VPN
-    -> SIEM / Indexer
-    -> Internal Processing / Error Signals
-```
+Read **`docs/ui/DESIGN_SYSTEM.md`** in full before any React/CSS work.
 
-Important confirmed problems include:
+- One page = one primary question. No giant multi-purpose dashboard.
+- Navigation: global scope in sidebar; domain tabs within detail pages; selection inspector for specific nodes; deep pages for investigations.
+- Show only summary-critical data at top. Move deep evidence into a dedicated `Evidence` tab, side inspector or `<details>`.
+- Use **existing** page shell, card, status, chart and diagram conventions. Prefer extending/reusing over inventing another style namespace.
+- Functional charts only: bounded, labeled, gaps for missing points, no fake values/smoothing that implies unmeasured trends. Mark rolling values and simulated measurements.
+- Diagrams must describe relationship type, direction, scope and evidence limitations. No fabricated links or status.
+- Use consistent spacing/type scales, desktop/mobile layouts, light/dark themes, accessible contrast, icon+label (not just color).
+- Require loading, empty, error, stale and partial-data states. No console/TypeScript errors.
+- Add no more than a compact handful of top-level KPIs; avoid endless vertically stacked cards, duplicate titles/topbars, raw JSON on overview.
 
-- license / ingestion issues;
-- SIEM errors;
-- host/source not reporting;
-- actionable operational errors mixed with ignorable noise.
+## Change and review protocol
 
-See `docs/project/SOC_ENGINEERING_FINDINGS_2026-09-27.md`.
+1. Search existing code/docs and map the new feature to **one owner page and one primary API contract**.
+2. Identify what is implemented, simulated, future, or unverified; do not invent capabilities or metrics.
+3. Specify expected user decision and UI layout *before* coding, including the chart/diagram reason.
+4. Implement minimally; keep changes modular and no unnecessary new global dependencies.
+5. Run backend build, frontend build, relevant tests, and a route-by-route manual smoke check.
+6. Update API docs, relevant architecture/assurance docs, UI design rules if a pattern changed, current-state, feature matrix, progress log and evaluation tests.
+7. Review `git diff`, confirm no secrets/generated lab files/data, and ask for approval before committing/pushing unless explicitly authorized.
 
-## Core Architecture Rules
+## Current lab caveats
 
-Treat these as constraints unless an accepted ADR changes them:
+Splunk integration exists for the lab; older docs referring to *no Splunk connector* are historical. BOTSv3 historical records can be timestamp-replayed and split across synthetic customers Aster Finance, Cedar Logistics and Nova Retail. Collector/transport are queue models; pause/resume is a **local CLI action**, not a production VPN operation. Splunk HEC delivery is not independent indexing proof. All API write workflows currently lack end-user auth/RBAC; do not expose publicly.
 
-- self-hosted, one organization per deployment initially;
-- separate web frontend;
-- modular-monolith backend;
-- API and worker/scheduler run separately from the same backend codebase/image;
-- PostgreSQL primary datastore;
-- Docker Compose local/demo/self-hosted target;
-- universal provider-neutral connector layer;
-- external IDs map to internal `ManagedComponent` records;
-- normalize provider data before assurance logic;
-- preserve typed observations and provenance;
-- deterministic/explainable/configurable/testable assurance;
-- no LLM deciding Healthy / Warning / Critical / Unknown in the MVP;
-- integration health separate from managed-service/component health;
-- `NO DATA != HEALTHY`;
-- `INTEGRATION DOWN != CUSTOMER COMPONENT DOWN`;
-- assurance status and data confidence are separate;
-- no microservices, Redis, broker or Kubernetes without demonstrated need.
+## Key documents
 
-## Universal Integration Principle
-
-> **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
-
-Mock and real connectors must use the same contract/path.
-
-Connectors may use REST, SDKs, approved read-only DB access, polling, webhooks or controlled imports as appropriate.
-
-## MVP Boundaries
-
-Initial production integrations are read-only.
-
-Do not add:
-
-- autonomous remediation;
-- production configuration changes;
-- command execution from troubleshooting UI;
-- full workflow builder;
-- ticket-management replacement;
-- hosted multi-tenant SaaS behavior;
-- opaque AI health/root-cause decisions.
-
-Guided troubleshooting is read-only context/runbook guidance in the MVP.
-
-## Working Technology Direction
-
-- Frontend: React + Vite + TypeScript
-- Backend: NestJS + TypeScript
-- Database: PostgreSQL
-- Orchestration: Docker Compose
-
-Change deliberately only if a real requirement justifies it.
-
-## Important Docs
-
-```text
-README.md
-AGENTS.md
-docs/project/CURRENT_STATE.md
-docs/project/PRODUCT_VISION.md
-docs/project/MVP_SCOPE.md
-docs/project/OPEN_QUESTIONS.md
-docs/project/ROADMAP.md
-docs/project/SOC_ENGINEERING_FINDINGS_2026-09-27.md
-docs/architecture/ARCHITECTURE.md
-docs/architecture/FOUNDATION_MODEL.md
-docs/architecture/DATA_MODEL.md
-docs/architecture/DATA_FLOW.md
-docs/architecture/ASSURANCE_MODEL.md
-docs/integrations/README.md
-docs/ui/UI.md
-docs/deployment/DEPLOYMENT.md
-docs/decisions/*
-docs/progress/*
-```
-
-## Unknown Organization-Specific Facts
-
-Do not invent:
-
-- baseline/inventory source;
-- SIEM/indexer connector details;
-- collector interfaces;
-- VPN/transport health source;
-- ingestion/license data source;
-- real error catalogue;
-- thresholds/freshness rules;
-- credentials/access;
-- production hosting/SSO;
-- retention/data-governance rules.
-
-Keep these mockable/configurable until confirmed.
-
-## Security Guardrails
-
-Never commit secrets, credentials, real customer-sensitive data or confidential production infrastructure details.
-
-Use environment/secret references. `.env.example` contains placeholders only.
-
-## Change Discipline
-
-- search for existing abstractions before adding new ones;
-- keep changes coherent and minimal;
-- update docs/contracts when architecture/schema/API behavior changes;
-- add ADRs for durable decisions;
-- do not silently conflict with accepted ADRs.
-
-## Testing Expectations
-
-Assurance tests must cover:
-
-- Healthy / Warning / Critical / Unknown;
-- stale/unavailable data;
-- integration failures;
-- source not reporting;
-- ingestion/license issue;
-- actionable operational error;
-- known benign error ignored;
-- shared dependency impact.
-
-Connector tests must not require live production systems.
-
-## End-of-Session Rule
-
-For meaningful sessions:
-
-1. verify work;
-2. update authoritative docs;
-3. record significant decisions;
-4. update open questions;
-5. add progress history for meaningful milestones;
-6. update `CURRENT_STATE.md`;
-7. leave a concrete Next Exact Task.
+- `docs/ui/DESIGN_SYSTEM.md` — design constitution.
+- `docs/ui/FRONTEND_IMPLEMENTATION.md` — routes and components.
+- `docs/architecture/ASSURANCE_CHECK_CATALOG.md` — assurance semantics.
+- `docs/lab/BOTSV3_SIMULATION.md` — lab controls/scope.
+- `docs/security/SECURITY_STATUS.md` — pre-pilot gates.
+- `docs/project/DOC_CURRENCY_AUDIT.md` — existing historical documents and conflicts.

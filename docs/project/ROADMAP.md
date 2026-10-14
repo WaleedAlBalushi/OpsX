@@ -1,205 +1,52 @@
-# OpsX Roadmap
+# OpsX Roadmap — Next Iterations
 
-**Status:** Core MVP demo implemented; real integrations and pilot hardening next  
-**Last Updated:** 2026-09-30
+**Updated 2026-10-14.** This roadmap is **technical guidance**, not a promise of completed features or an academic submission schedule. Earlier September milestones were superseded by October lab and UI work.
 
-## Phase 0 — Product / Repository Foundation
+## Completed-to-prototype milestones
 
-Completed:
+1. Canonical data model, PostgreSQL migrations, NestJS API/worker, provider-neutral connectors, deterministic assurance, event classification, dependencies and troubleshooting.
+2. Mock foundation, first customer/service/infrastructure dashboard and initial change-approval demonstration.
+3. Splunk BOTSv3 lab: replay, multiple synthetic customers, simulated Collector/Transport queues, customer queue assurance, processing and resource evidence, ticket transitions.
+4. Internal Docker asset monitoring and operational ticketing with history/actions/notes.
+5. New workspace: global sidebar and portfolio -> service -> device drill-down; interactive topology; dedicated customer ticket center; infrastructure command center; SIEM analytics; Simulation Lab; numeric historical charts.
+6. Feature branch merged to `main` via PR #1 (2026-10-14). **Not a production release.**
 
-- source-of-truth repository/docs;
-- product vision and scope;
-- provider-neutral/self-hosted direction;
-- universal connector principle;
-- first SOC Engineering reference domain;
-- architecture decisions and documentation foundation.
+## Priority P0 — Stabilize and validate prototype
 
-## Phase 1 — Technical Design
+- Run all routes against lab data, capture screenshots and fix broken/unreachable links, old page duplication, inconsistent CSS, loading/error/freshness bugs and chart behavior.
+- Validate frontend build and backend build/tests; collect per-route API smoke responses.
+- Document reproducible BOTSv3 lab provisioning, credentials handling, replay stop/restart/state, retention and safe failure simulation.
+- Add at least one repeatable end-to-end workflow test: baseline -> failure -> `CRITICAL`/`WARNING` -> issue -> recovery -> issue resolution and evidence history.
+- Establish chart/diagram semantics (source, freshness, time axis, units, modeled-vs-observed). Introduce shared UI primitives incrementally.
 
-Completed:
+## Priority P1 — SOC Engineering product validation
 
-- PostgreSQL physical schema;
-- canonical customer/environment/service/component model;
-- component dependency model;
-- integration and capability model;
-- external resource mapping;
-- observations;
-- operational events;
-- baselines;
-- assurance rules/results;
-- integration health;
-- troubleshooting model;
-- API/runtime architecture.
+- Confirm baseline ownership and authoritative customer/service/package inventory.
+- Confirm operational signal sources (Splunk/Sentinel, collector, transport/VPN, platform health, AWS, M365/Azure as appropriate).
+- Define severity, thresholds, freshness SLAs, ticketing integration and who investigates which class of issue.
+- Review whether Change Approval belongs to OpsX or an ITSM integration. Do not persist/execute changes before approvals.
+- Agree on first read-only production connector and data minimization policy.
 
-## Phase 2 — Backend Technical Foundation
+## Priority P2 — Security and reliability prerequisites
 
-Completed:
+- Authentication/SSO, RBAC and **customer-scoped authorization** for all read and write endpoints.
+- Audit actor identity, anti-forgery/session design, request validation and rate limiting.
+- Proper secrets/TLS/cert validation, network exposure restrictions and secure provisioning.
+- Database backups/restore tests, retention, storage growth controls, health/alerting, time sync, connector retries and per-capability health.
+- Container/dependency scans, CI build/tests, migration tests from blank DB, smoke tests and performance budgets.
 
-- NestJS + TypeScript backend;
-- API and worker entry points;
-- PostgreSQL 17;
-- migration runner;
-- connector contract and registry;
-- mock connector;
-- observation normalization/persistence;
-- operational-event normalization/classification;
-- integration-health persistence;
-- Dockerfile and Docker Compose.
+## Priority P3 — Functional coverage and scaling
 
-## Phase 3 — Assurance MVP
+- Per-service ingestion allocation and verified indexing where provider permits, alert classification and known-noise catalog.
+- Further connectors via canonical model (e.g., approved Sentinel/AWS/platform monitors) without vendor-specific UI redesign.
+- Scale API pagination, bounded history querying, configurable periods/time zones, data downsampling and cache policy.
+- Formal evaluation of false alarms, delay, coverage and recovery accuracy across simulation scenarios.
+- Enhanced workflow integrations only after SOC Engineer approval and ownership confirmation.
 
-Completed deterministic checks:
+## UI acceptance gate for every increment
 
-- source freshness;
-- ingestion/package usage;
-- component operational health;
-- integration failure behavior;
-- operational-event classification;
-- known-noise suppression;
-- resource/event mapping;
-- dependency impact;
-- troubleshooting guides.
+New work must pass the design checklist in `../ui/DESIGN_SYSTEM.md` and update current-state docs, API/architecture if changed, and an evaluation scenario. New charts/diagrams are not automatically valuable; they must answer an investigation question. Prevent noise by keeping details behind tabs or contextual selection and limiting summary content.
 
-Implemented read APIs:
+## Exit criteria (pilot, not today)
 
-```text
-/health
-/overview
-/assurance
-/operational-events
-/integration-health
-/impact/:componentId
-/troubleshooting/:findingKey
-/topology/:environmentId/:serviceId
-```
-
-Testing milestone:
-
-```text
-30 automated backend tests
-```
-
-## Phase 4 — Operational Frontend — COMPLETED FOR DEMO
-
-Implemented:
-
-- overview dashboard;
-- assurance summary cards;
-- dashboard insight diagrams;
-- ingestion/license gauge;
-- integration-health visualization;
-- pipeline visualization;
-- Active Issues queue;
-- operational activity timeline;
-- service cards;
-- service topology/investigation view;
-- direct component investigation;
-- expected vs actual evidence;
-- related events;
-- impact context;
-- troubleshooting guidance;
-- responsive multi-column design.
-
-Exit criteria achieved for the mock/demo environment:
-
-- engineer can investigate sample scenarios without database access;
-- frontend uses canonical API responses;
-- Healthy/Warning/Critical/Unknown are clearly distinguished;
-- known-noise suppression is visible in behavior;
-- topology and impact are explorable;
-- troubleshooting remains read-only.
-
-## Phase 4A — Management Change Approval Prototype — ACTIVE REVIEW
-
-A frontend prototype now demonstrates:
-
-```text
-Change Request
-    -> Impact Review
-    -> Approve / Reject / Request Changes
-```
-
-Current prototype reuses OpsX dependency-impact and assurance data to support a more informed management decision.
-
-Before moving this into the core backend, confirm:
-
-- whether this is official OpsX scope;
-- who can submit;
-- who can approve;
-- whether multiple approval levels are required;
-- where authoritative change records should live;
-- whether OpsX owns the change or integrates with ITSM;
-- audit/history requirements;
-- notification requirements;
-- whether approved changes should only add context or affect other workflow behavior.
-
-## Phase 5 — First Real Connectors — NEXT
-
-After approved access/data sources are confirmed:
-
-- select first SIEM/indexer connector;
-- select source/collector/monitoring integrations;
-- confirm ingestion/license telemetry source;
-- confirm VPN/transport telemetry source;
-- confirm dependency/topology source;
-- use read-only permissions;
-- replace mock data without changing the core domain design.
-
-Possible examples include Splunk, Microsoft Sentinel, AWS, or organization-specific monitoring platforms, but none are hard-coded requirements.
-
-## Phase 6 — Pilot Hardening
-
-Before a real internal pilot:
-
-- authentication/SSO/RBAC;
-- production secret management;
-- TLS/reverse proxy deployment;
-- connector timeout/auth/rate-limit handling;
-- observation-age policies;
-- pagination/filtering for larger datasets;
-- CI automation;
-- security/dependency scanning;
-- backup/recovery procedure;
-- retention policy;
-- operational logging/metrics;
-- production frontend packaging;
-- approval persistence/audit controls if Change Approval is accepted.
-
-## Phase 7 — Handover / Internal Delivery
-
-Target outcome:
-
-```text
-clone repository
-configure environment/secrets
-start OpsX
-run migrations
-configure/load expected state
-configure connectors
-open frontend
-investigate assurance
-```
-
-The root `opsx.sh` script now simplifies local/demo management through start/restart/stop/status/logs/test/rebuild/open commands.
-
-Deliverables:
-
-- frontend;
-- API/worker/PostgreSQL runtime;
-- self-hosted guidance;
-- real connector docs;
-- mock/demo configuration;
-- tests;
-- known limitations;
-- production/pilot checklist;
-- approved management workflow documentation if Change Approval enters scope.
-
-## Explicitly Deferred Unless Approved
-
-- hosted multi-tenant SaaS;
-- microservices migration without demonstrated need;
-- Kubernetes-specific design;
-- autonomous remediation;
-- command execution;
-- full ITSM/ticketing replacement;
-- AI-generated authoritative health decisions.
+Documented agreed scope, real approved data sources, auth/RBAC, security review, verified production-style deployment, monitoring/backup/recovery, non-synthetic acceptance data, completed tests and SOC Engineering sign-off. Until then label OpsX **prototype/lab**.

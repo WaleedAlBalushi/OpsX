@@ -1,260 +1,105 @@
-# OpsX API
+# OpsX API Reference — Current Development Routes
 
-**Status:** Implemented MVP API  
-**Last Updated:** 2026-09-30
+**Reference:** NestJS controllers under `backend/src` on `main`, 2026-10-14. **Base:** API `http://localhost:3000`; Vite frontend proxies requests `/api/...` to equivalent API paths (prefix stripped). The service currently lacks general end-user auth/RBAC; **never publish this API on untrusted networks**.
 
-## Purpose
+## Read endpoints
 
-Expose canonical OpsX operational-assurance data to the frontend without leaking provider-specific schemas or credentials.
+| HTTP | Route | Purpose / response shape | Scope / cautions |
+|---|---|---|---|
+| GET | `/health` | `{service,status}` | Process health, not full platform dependency check |
+| GET | `/overview` | customer/environment/component/integration counts, assurance counts | Latest findings may include stale evaluations |
+| GET | `/assurance` | array of latest `Finding` results | Status+confidence/expected/actual/evaluatedAt |
+| GET | `/customers` | array of portfolio customer records/counts | Operational customer scope, not auth |
+| GET | `/customers/:id` | customer with environments/services/components | UUID; returns 404 if not found |
+| GET | `/inventory` | canonical inventory | Validate response against live code |
+| GET | `/operational-events` | recent normalized/classified events | Includes relevant mapping/impact context |
+| GET | `/integration-health` | connector health evidence | Connector down != customer down |
+| GET | `/impact/:componentId` | modeled affected dependents | UUID; potential exposure, not confirmed outage |
+| GET | `/topology/:environmentId/:serviceId` | nodes/edges for scoped service | Two UUIDs; model/configured dependencies |
+| GET | `/troubleshooting/:findingKey` | read-only runbook steps | No command execution |
+| GET | `/infrastructure/coverage` | `{services,note}` with stage coverage | Configured vs evaluated separately |
+| GET | `/infrastructure/resource-metrics/:environmentId/:serviceId` | scoped `{components}` with per-metric latest values | Stale/historical => Unknown, units/mounts matter |
+| GET | `/customer-ingestion` | `{services}` usage/estimate by service | Estimated bytes vs official license bytes |
+| GET | `/service-delivery/:environmentId/:serviceId` | service summary, pipeline stages, risk, source coverage | Derived from active baselines and recent results |
+| GET | `/service-evidence/:environmentId/:serviceId` | expected source/delivery evidence | Last event not proof host online |
+| GET | `/pipeline-probes/:environmentId/:serviceId` | `{stages}` reachability status | Optional opt-in TCP check, not tunnel proof |
+| GET | `/service-incidents/:environmentId/:serviceId` | `{customer,stages,tickets,history,note}` | queue assurance + related pipeline tickets |
+| GET | `/device-investigation/:customerId/:deviceId` | `{device,findings,history,issues,note}` | device mapped into active customer service; one scope selected |
+| GET | `/internal-infrastructure` | `{summary,assets}` of local Docker services | Running/no health check != Healthy |
+| GET | `/internal-infrastructure/assurance` | latest internal assurance findings | Local platform only |
+| GET | `/internal-infrastructure/issues` | internal issue list/summary | Separate from customer issues |
+| GET | `/internal-infrastructure/issues/:id/history` | internal issue history array | Numeric issue ID |
+| GET | `/internal-infrastructure/issues/:id/notes` | internal note list | Response details in controller |
+| GET | `/operations-visuals/infrastructure-history` | `{rangeHours:6,sampling,source,samples}` | CPU/memory 5-minute buckets, local Docker |
+| GET | `/siem-operations` | `{scope,note,integrations}` | Index/platform Splunk latest telemetry |
+| GET | `/siem-operations/history` | `{rangeHours:6,sampling,source,samples}` | 5min sampled rolling license/diagnostic values |
+| GET | `/siem-operations/diagnostics` | `{source,events,note}` | Classification != confirmed incident |
+| GET | `/simulation-lab` | `{mode,dataset,rangeHours,sampledEveryMinutes,collectedAt,scopes,samples,note}` | Synthetic scopes; queue 6h sampled history |
+| GET | `/customer-issues` | `{summary,issues}` | Latest sorted issues, current list bounded to 200 |
+| GET | `/customer-issues/:id/history` | event array | Numeric issue ID |
+| GET | `/customer-issues/:id/notes` | `{notes}` | Numeric issue ID |
 
-The current API is read-oriented. It does not execute remediation, modify production systems, or persist Change Approval decisions yet.
+Use `curl -i` against current API for every endpoint: some historical routes and fields may evolve. Do not assume "full platform healthy" from one successful GET.
 
-## Base Runtime
+## Write endpoints — development only
 
-```text
-http://localhost:3000
-```
+| HTTP | Route | Payload | Effect |
+|---|---|---|---|
+| PATCH | `/customer-issues/:id/acknowledge` | `{ "operator": "Engineer Name" }` | Acknowledge currently open, not already acknowledged; records transition |
+| PATCH | `/customer-issues/:id/assign` | `{ "assignee": "Engineer Name" }` | Assign currently open issue; records transition |
+| POST | `/customer-issues/:id/notes` | `{ "author": "Engineer", "content": "..." }` | Adds note, audit-style event |
+| PATCH | `/internal-infrastructure/issues/:id/acknowledge` | See internal actions controller | Internal issue acknowledgement |
+| PATCH | `/internal-infrastructure/issues/:id/assign` | See internal actions controller | Internal issue ownership |
+| POST | `/internal-infrastructure/issues/:id/notes` | Author/content | Internal investigation note |
 
-## Implemented Routes
+These routes are **not** evidence of production-secure authorization. Client-provided names are untrusted text, not identity assertions. Do not add service control to the browser API without authentication, policy and audit design.
 
-### `GET /health`
+## Canonical finding
 
-Simple application-health endpoint.
-
-Example:
+Representative shape returned by `/assurance`:
 
 ```json
 {
-  "service": "opsx-api",
-  "status": "ok"
+  "id": "<result-uuid>",
+  "customerId": "<uuid-or-null>",
+  "environmentId": "<uuid-or-null>",
+  "serviceId": "<uuid-or-null>",
+  "componentId": "<uuid-or-null>",
+  "customer": "<name-or-null>",
+  "environment": "<name-or-null>",
+  "service": "<name-or-null>",
+  "component": "<name-or-null>",
+  "pipelineStage": "COLLECTOR",
+  "checkType": "PIPELINE_MONITORING",
+  "findingKey": "<assurance-rule-key>",
+  "status": "WARNING",
+  "confidence": "PARTIAL",
+  "expected": null,
+  "actual": {"simulation": true},
+  "reason": "<explainable finding>",
+  "troubleshooting": "/troubleshooting/<assurance-rule-key>",
+  "observedAt": null,
+  "evaluatedAt": "<ISO timestamp>"
 }
 ```
 
-### `GET /overview`
+**Illustration only:** replace placeholders with real IDs/results. `actual` is rule-dependent JSON; never hardcode `queueDepth` to all check types.
 
-Returns high-level inventory counts and latest assurance totals.
+## Observability and error behavior
 
-Shape:
+- Many component/customer scoped paths use `ParseUUIDPipe` and produce 400 on bad UUID; missing scope returns 404 where implemented.
+- API data may be missing or stale even when HTTP 200; check payload semantics, timestamps and confidence.
+- Query returns can be object-wrapped or arrays; TypeScript generics in `getJson<T>()` do **not** validate data at runtime. Treat the API contract as versioned.
+- Avoid reproducing raw credentials or full external event payloads in frontend or logs.
+- Time-window sampling is described by each response (`rangeHours`, `sampling`) and corresponding source code; future expansion needs paging/range parameters with bounds.
 
-```json
-{
-  "customers": 1,
-  "environments": 1,
-  "components": 7,
-  "integrations": 1,
-  "assurance": {
-    "healthy": 3,
-    "warning": 2,
-    "critical": 2,
-    "unknown": 1
-  }
-}
+## Smoke check
+
+```bash
+for path in health overview assurance customers customer-issues internal-infrastructure siem-operations siem-operations/history simulation-lab operations-visuals/infrastructure-history; do
+  printf '%-48s' "$path"
+  curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:3000/$path"
+done
 ```
 
-Exact counts depend on current persisted demo data.
-
-### `GET /assurance`
-
-Returns latest assurance results with customer/environment/service/component context.
-
-Important fields:
-
-```text
-id
-customerId
-environmentId
-serviceId
-componentId
-customer
-environment
-service
-component
-pipelineStage
-checkType
-findingKey
-status
-confidence
-expected
-actual
-reason
-troubleshooting
-observedAt
-evaluatedAt
-```
-
-Current check types:
-
-```text
-SOURCE_FRESHNESS
-INGESTION_USAGE
-COMPONENT_HEALTH
-```
-
-Assurance states:
-
-```text
-HEALTHY
-WARNING
-CRITICAL
-UNKNOWN
-```
-
-Confidence values used by current rules include:
-
-```text
-COMPLETE
-PARTIAL
-STALE
-UNAVAILABLE
-```
-
-### `GET /operational-events`
-
-Returns recent normalized operational events.
-
-Fields include:
-
-```text
-id
-integration
-eventType
-externalCode
-message
-classification
-reason
-component
-impact
-observedAt
-```
-
-Current deterministic examples:
-
-```text
-KNOWN_NOISE       -> IGNORE
-INDEXING_FAILURE  -> CRITICAL -> SIEM-01
-NORMAL_EVENT      -> INFO
-```
-
-When an event maps to a managed component, `impact` can point to `/impact/<component-id>`.
-
-### `GET /integration-health`
-
-Returns connector collection health.
-
-Integration health is deliberately separated from component health. A failed connector does not prove that the external component is down.
-
-### `GET /impact/:componentId`
-
-Returns the selected component plus transitive components that depend on it through active explicit dependency relationships.
-
-Input behavior:
-
-```text
-invalid UUID -> 400
-unknown valid UUID -> 404
-```
-
-Semantics:
-
-> A returned dependent is potentially affected according to modeled topology. This is not root-cause proof or confirmation that the dependent is down.
-
-Traversal is cycle-safe and avoids duplicate/self output.
-
-### `GET /troubleshooting/:findingKey`
-
-Returns read-only troubleshooting guidance and ordered investigation steps.
-
-Seeded finding keys include:
-
-```text
-SOURCE_NOT_REPORTING
-INGESTION_LIMIT
-COMPONENT_OPERATIONAL_HEALTH
-```
-
-Unknown key -> `404`.
-
-OpsX returns guidance only; it does not execute steps.
-
-### `GET /topology/:environmentId/:serviceId`
-
-Returns a service-scoped topology for the frontend investigation view.
-
-The response includes managed components represented by the active baseline/service model together with explicit dependency edges.
-
-The frontend uses this route to render the operational pipeline by stage:
-
-```text
-SOURCE
-COLLECTOR
-TRANSPORT
-SIEM
-PROCESSING
-```
-
-Dependencies follow the OpsX relationship direction:
-
-```text
-dependent component -> dependency component
-```
-
-The topology endpoint is descriptive. It does not independently assign health; assurance results are loaded separately through `/assurance`.
-
-## Current Demo Mapping
-
-Current representative chain:
-
-```text
-SERVER-04 / SERVER-STALE / SERVER-NODATA
-    -> COLLECTOR-01
-    -> VPN-01
-    -> SIEM-01
-    -> PROCESSOR-01
-```
-
-Current mapped SIEM event:
-
-```text
-INDEXING_FAILURE -> SIEM-01
-```
-
-## Change Approval API Boundary
-
-The frontend Change Approval prototype currently reuses:
-
-```text
-GET /assurance
-GET /impact/:componentId
-```
-
-No Change Approval write/read backend endpoints exist yet.
-
-If the workflow is approved into product scope, future APIs may cover:
-
-- change creation;
-- submission for approval;
-- approval/rejection/requested-changes decisions;
-- approval history/audit;
-- linked targets/customers/services/components.
-
-Those APIs must not be added until persistence, ownership, authentication/RBAC and audit requirements are confirmed.
-
-## API Design Principles
-
-- domain-oriented rather than provider-oriented;
-- canonical normalized responses;
-- explicit status and confidence;
-- no secrets/credentials in responses;
-- provider payloads stay behind connector/normalization boundaries;
-- dependency impact is explainable and bounded by known relationships;
-- one-organization-per-deployment assumption for the initial product;
-- deterministic operational decisions.
-
-## Later Enhancements
-
-- pagination/filtering for larger histories;
-- OpenAPI/Swagger generation;
-- authentication/authorization;
-- persisted Change Approval APIs if approved;
-- outbound notifications/actions;
-- real vendor-specific connector endpoints only where required.
+See `../testing/TESTING.md` for deeper route and behavior verification.

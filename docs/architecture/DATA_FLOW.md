@@ -1,213 +1,69 @@
-# OpsX Data Flow
+# OpsX Data Flow — Current Implementation
 
-**Status:** Implemented backend MVP flow  
-**Last Updated:** 2026-09-29
+**2026-10-14.** Three distinct pathways coexist; older September-only mock diagrams are no longer exhaustive.
 
-## End-to-End Runtime Flow
+## 1. Read-only provider collection and normalization
 
-```text
-External / Mock System
-        |
-        v
-Connector Registry
-        |
-        v
-Connector Instance
-        |
-        +-----------------------------+
-        |                             |
-        v                             v
-NormalizedObservation      NormalizedOperationalEvent
-        |                             |
-        v                             v
-External Resource Mapping      Event Classification
-        |                             |
-        v                             v
-Canonical Scope/Component      Resource Mapping
-        |                             |
-        +-------------+---------------+
-                      |
-                      v
-                 PostgreSQL
-                      |
-                      v
-                Assurance Runner
-                      |
-          +-----------+------------+
-          |           |            |
-          v           v            v
-Source Freshness  Ingestion     Component Health
-          \           |            /
-           \          |           /
-            +---------+----------+
-                      |
-                      v
-               Assurance Results
-                      |
-          +-----------+-------------+
-          |                         |
-          v                         v
-      REST API                Impact / Guides
-          |
-          v
-        Frontend
+```mermaid
+flowchart LR
+  Provider[Mock / Splunk Lab / Future Approved Provider] --> Connector[Connector Contract]
+  Connector --> Discover[Discover Resources]
+  Connector --> Observe[Typed Observations]
+  Connector --> Events[Operational Events]
+  Discover --> Mapping[External Identity Mapping]
+  Observe --> DB[(PostgreSQL)]
+  Events --> DB
+  Mapping --> DB
+  Connector --> Health[Integration Health]
+  Health --> DB
 ```
 
-## Worker Cycle
+The connector runner tests connection, optionally discovers resources/collects observations/events, maps external IDs where available, normalizes types and timestamps, persists records and logs integration health. Missing observation can reflect disconnected integration, unmapped resource or genuinely absent source data; none alone proves customer host DOWN.
 
-Each worker cycle performs:
+## 2. Baseline evaluation and issue synchronization
 
-1. load enabled integrations;
-2. instantiate the configured connector;
-3. test connection;
-4. collect observations if supported;
-5. normalize/persist observations;
-6. collect operational events if supported;
-7. classify and persist events;
-8. map event resources to canonical components where possible;
-9. record integration health;
-10. run assurance evaluators;
-11. persist results and evidence links.
-
-## Observation Flow
-
-A normalized observation carries stable fields such as:
-
-```text
-externalResourceType
-externalResourceId
-metricKey
-valueType
-value
-unit
-observedAt
-providerMetadata
+```mermaid
+flowchart LR
+  Baseline[Active Service Baseline + Required Check] --> Evaluate[Rule Evaluators]
+  DB[(Observations / Events)] --> Evaluate
+  Health[Integration Data Health + Freshness] --> Evaluate
+  Evaluate --> Result[Status, Confidence, Reason, Expected/Actual]
+  Result --> Sync[Customer / Internal Issue Synchronizers]
+  Sync --> Issue[(Issues, History, Notes)]
+  Result --> UI[Read API -> React UI]
+  Issue --> UI
 ```
 
-The observation repository uses `external_resource_mappings` to associate external identities with canonical managed components.
+Specialized evaluators include Source Freshness, Ingestion Usage/Estimate, Component Health, lab resource checks, internal Docker assurance, processing diagnostics and simulated queue assurance. `UNKNOWN` results must not be converted to Healthy or automatically close unresolved tickets. The issue lifecycle is episodic, bounded by scope and evidence.
 
-Examples:
+## 3. BOTSv3 simulation (different trust boundary)
 
-```text
-host/server-04
-    -> SERVER-04
-    -> last_event_at
+```mermaid
+flowchart LR
+  Original[Original Historical BOTSv3 in Splunk] --> Replay[Re-time and Synthetic Attribution]
+  Replay --> Collector[SQLite Collector Queue]
+  Collector --> Transport[SQLite Transport Queue]
+  Transport --> HEC[Splunk HEC]
+  SQLite[Queue State Snapshot] --> Publisher[queue-assurance.py]
+  Publisher --> Assurance[(OpsX Assurance Results)]
+  Assurance --> Tickets[(Customer Tickets)]
 ```
 
-```text
-collector/collector-01
-    -> COLLECTOR-01
-    -> operational_state=UP
-```
+This path uses an **active lab HEC writer** and simulated queues, unlike the read-only collection connector. `indexingVerified: false` is explicit in queue publisher. Distinguish accepted HEC deliveries from actually indexed events.
+
+## 4. UI data consumption
 
 ```text
-vpn/vpn-01
-    -> VPN-01
-    -> operational_state=DEGRADED
+React Router URL -> scoped `/api/...` fetch -> NestJS controller
+  -> PostgreSQL query/rollup (already normalized)
+  -> typed response -> summary / diagram / chart / evidence inspector
 ```
 
-Service-level telemetry can also be stored without a component, as used by the ingestion-usage scenario.
+Current chart paths:
 
-## Operational Event Flow
+- Device: customer/device scoped numeric observations, 24h.
+- Internal: local Docker samples, 6h, latest/5min.
+- SIEM: per-Splunk integration index-level rolling metrics, 6h, latest/5min.
+- Lab: queue assurance results, 6h, latest/5min; cumulative delivered counter.
 
-```text
-Provider Event
-  -> NormalizedOperationalEvent
-  -> deterministic rule match
-  -> classification
-  -> optional external-resource mapping
-  -> persisted operational_events row
-  -> API component + impact link
-```
-
-Current example:
-
-```text
-INDEXING_FAILURE
-  -> CRITICAL
-  -> external resource collector/collector-01
-  -> COLLECTOR-01
-  -> /impact/<collector-id>
-```
-
-Older events created before resource mapping was introduced may legitimately have no component association.
-
-## Assurance Flow
-
-### Source Freshness
-
-```text
-Baseline SOURCE_FRESHNESS
-  + latest last_event_at
-  + latest mapped integration health
-  -> deterministic decision
-  -> assurance_results
-  -> evidence link to observation
-```
-
-### Ingestion Usage
-
-```text
-Service baseline INGESTION_USAGE
-  + latest service NUMBER observation
-  + latest integration health
-  -> usage percentage
-  -> HEALTHY/WARNING/CRITICAL/UNKNOWN
-```
-
-### Component Health
-
-```text
-Baseline COMPONENT_HEALTH
-  + latest operational_state text observation
-  + latest mapped integration health
-  -> HEALTHY/WARNING/CRITICAL/UNKNOWN
-```
-
-## Dependency / Impact Flow
-
-```text
-Selected managed component
-  -> load active component_dependencies
-  -> traverse dependent direction
-  -> return direct + transitive affected components
-```
-
-The source component is not returned as its own affected component. Cycles and self-dependencies are handled safely.
-
-## Troubleshooting Flow
-
-```text
-Assurance Result
-  -> findingKey
-  -> /troubleshooting/:findingKey
-  -> guide
-  -> ordered safe investigation steps
-```
-
-Troubleshooting is informational only in the MVP.
-
-## API Consumption
-
-The frontend consumes canonical API results rather than provider-specific records or direct database queries.
-
-Key routes:
-
-```text
-/overview
-/assurance
-/operational-events
-/integration-health
-/impact/:componentId
-/troubleshooting/:findingKey
-```
-
-## Failure Semantics
-
-Important behavior:
-
-```text
-No evidence        -> UNKNOWN, not HEALTHY
-Connector failure  -> integration problem, not automatic customer outage
-Known Critical     -> remains visible even if unrelated data is Unknown
-```
+**Never combine metrics across customer, SIEM platform and internal Docker domains without explicit scope labels or validated mapping.** For diagrams/axes/units see `../ui/DESIGN_SYSTEM.md`.

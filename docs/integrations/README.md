@@ -1,195 +1,70 @@
-# OpsX Integrations
+# OpsX Provider-Neutral Integrations — Current Implementation
 
-**Status:** Implemented generic integration foundation; real vendor connectors pending approved access  
-**Last Updated:** 2026-09-29
+**Updated 2026-10-14.** Older September statement "Splunk connector not yet implemented" is superseded: mock connector and **Splunk development-lab connector** exist. Production-approved Splunk/Sentinel/AWS deployments and other providers are not yet established.
 
 ## Principle
 
-OpsX is provider-neutral.
+**New technology should normally mean a new connector and mapping, not a redesign of OpsX.** The platform stores canonical typed observations, discovered resources, operational events, integration health, customer baseline expectations, and assurance results independent of any vendor-specific API name.
 
-> **New technology should normally require a new connector and mapping, not a redesign of OpsX.**
+## Connector API
 
-External systems connect through adapters/connectors and are normalized before assurance or UI logic consumes their data.
-
-## Current Integration Architecture
+`backend/src/integrations/core/connector.ts` defines:
 
 ```text
-Integration Record
-    -> Connector Registry
-    -> Connector Instance
-    -> Connection Test
-    -> Capability Collection
-    -> Normalization
-    -> Resource Mapping
-    -> PostgreSQL
+Connector.key
+Connector.capabilities[]
+Connector.testConnection()
+Connector.discoverResources?()
+Connector.collectObservations?()
+Connector.collectOperationalEvents?()
 ```
 
-The same path is used by the current mock connector and is intended for future real connectors.
+Vocabulary includes `TEST_CONNECTION`, `DISCOVER_RESOURCES`, `COLLECT_OBSERVATIONS`, `COLLECT_OPERATIONAL_EVENTS`, `COLLECT_HEALTH`, `DISCOVER_RELATIONSHIPS`, `COLLECT_WORKFLOW_CONTEXT`, but declaration != implemented callback for every provider. `ConnectorBatch` conveys records, completeness (`COMPLETE/PARTIAL/UNKNOWN`), optional cursor/metadata. `NormalizedObservation` supports numeric/text/boolean/time/JSON values with metric key, observed time, unit and provider metadata.
 
-## Current Connector Capability Vocabulary
+## Execution and persistence
 
-```text
-TEST_CONNECTION
-DISCOVER_RESOURCES
-COLLECT_OBSERVATIONS
-COLLECT_OPERATIONAL_EVENTS
-COLLECT_HEALTH
-DISCOVER_RELATIONSHIPS
-COLLECT_WORKFLOW_CONTEXT
+```mermaid
+flowchart LR
+  Integration[Enabled Integration] --> Registry[Connector Registry]
+  Registry --> Check[Connection Test]
+  Check --> Discover[Resource Discovery]
+  Discover --> Collect[Observations + Events]
+  Collect --> Normalize[Canonical Normalization]
+  Normalize --> Map[External Resource Mappings]
+  Map --> DB[(PostgreSQL)]
+  Check --> Health[Integration Health]
+  Collect --> Health
+  Health --> DB
 ```
 
-Connectors may implement only the capabilities they need.
+`ConnectorRunner` attempts connection, optional discovery, optional observations and events, persists each and records success/failure. Currently runner processing is sequential per enabled integration. Provider errors must never be converted to component "DOWN" without component evidence.
 
-## Current Mock Connector
+## Implemented adapters
 
-The mock connector is not a shortcut around the architecture. It exercises the real connector runner and normalization path.
+- **Mock:** tests canonical runner, mapping and normalization with intentionally synthetic event/health data. Still in repository; do not confuse with current full BOTSv3 scenarios.
+- **Splunk:** REST export searches for host discovery, last event timestamps, estimated raw event size/count, index-level license usage when available, diagnostic counts and `_internal` operational events. Credentials are supplied at runtime; see `SPLUNK_CONNECTOR.md` for query meaning and limitations.
 
-Current observations include:
+## Unimplemented or unapproved production connectors
 
-```text
-host/server-04
-  -> last_event_at = current timestamp
+Sentinel, AWS production monitoring, Azure/M365, dedicated VPN/collector monitors, EDR integrations and proprietary SIEMs remain **candidates**, not existing generalized production support. In particular the lab's `ec2_status_check_failed_max` resource replay is not a working AWS account connector.
 
-collector/collector-01
-  -> operational_state = UP
+## Implementing an adapter
 
-vpn/vpn-01
-  -> operational_state = DEGRADED
-```
+1. Document exact authorized system/API and least-privilege **read-only** permissions.
+2. Define and validate credentials/config in `ConnectorRegistry` / connector constructor, not frontend.
+3. Normalize stable provider identities (type, ID), timestamps, metrics/units and events.
+4. Map to canonical managed components; avoid vendor IDs as new columns in domain model.
+5. Define behavior for complete/partial/unavailable discovery, errors, timeouts, rate limits, retries and deduplication.
+6. Set valid observation timestamps; never claim a 2018 event is currently fresh without explicit time-replay provenance.
+7. Add integration health and rule-specific baseline mapping.
+8. Verify connector cannot mutate external monitoring systems; do not enable active scanning or commands as a default.
+9. Write unit/integration tests for missing data, stale values, permission failure, invalid provider response and duplication.
+10. Update docs, feature matrix, diagrams and evaluation scenarios.
 
-Current operational events include:
+## Required provider document fields
 
-```text
-KNOWN_NOISE
-INDEXING_FAILURE
-NORMAL_EVENT
-```
+System name/version, purpose, auth and secret storage, minimum permissions, API endpoints/search queries, capabilities, external resource identities, field names and units, timestamps/timezones, data minimization/redaction, interval, freshness, mapping approach, retry/rate limits, partial coverage, expected baselines, integration health, security and known limitations.
 
-`INDEXING_FAILURE` is associated with `collector/collector-01`, allowing OpsX to map the event to `COLLECTOR-01` and expose impact information.
+## Invariants
 
-## External Resource Mapping
-
-Provider identities are mapped to canonical managed components through `external_resource_mappings`.
-
-Example:
-
-```text
-External:
-  type = collector
-  id   = collector-01
-
-OpsX:
-  ManagedComponent = COLLECTOR-01
-```
-
-This prevents vendor-specific IDs from leaking into the core schema as custom columns.
-
-## Canonical Observation Contract
-
-Normalized observations support stable concepts such as:
-
-```text
-external resource identity
-metric key
-value type
-number/text/boolean/timestamp/json value
-unit
-observed timestamp
-provider metadata
-```
-
-Current value types include:
-
-```text
-NUMBER
-TEXT
-BOOLEAN
-TIMESTAMP
-JSON
-```
-
-## Canonical Operational Event Contract
-
-Normalized operational events support:
-
-```text
-external resource type/id
-event type
-external code
-message
-observed timestamp
-metadata
-```
-
-Classification happens after normalization.
-
-## Integration Health
-
-The connector runner records success/failure independently of managed component health.
-
-Current MVP behavior primarily records connector-cycle health under:
-
-```text
-COLLECT_OBSERVATIONS
-```
-
-This is sufficient for the MVP but should evolve toward per-capability health when real connectors need independent observation/event/health failure reporting.
-
-Core semantic rule:
-
-```text
-INTEGRATION DOWN != CUSTOMER COMPONENT DOWN
-```
-
-## Current Reference Domains
-
-OpsX currently models integration data for:
-
-- source/host reporting;
-- ingestion/package usage;
-- collector health;
-- transport/VPN health;
-- operational platform/SIEM events.
-
-Real SIEM/indexer vendor integration is intentionally deferred until approved access and data sources are known.
-
-## Real Connector Requirements
-
-Every real connector should document:
-
-1. provider/system purpose;
-2. authentication method;
-3. minimum read-only permissions;
-4. transport/API mechanism;
-5. supported capabilities;
-6. resource identities;
-7. collected fields;
-8. polling/collection interval;
-9. external-to-canonical mapping;
-10. normalization rules;
-11. retry/rate-limit handling;
-12. integration-health semantics;
-13. data freshness expectations;
-14. sensitive-data handling;
-15. test/mock strategy;
-16. known limitations.
-
-## Security Requirements
-
-- credentials must never be committed;
-- connectors should use read-only permissions wherever possible;
-- secret values belong in approved runtime secret configuration;
-- provider payloads should not be exposed through the API unless specifically justified;
-- connector failure must not create false Healthy assurance.
-
-## Not Yet Implemented
-
-- Splunk connector;
-- Microsoft Sentinel connector;
-- AWS connector;
-- production collector/VPN monitoring connectors;
-- automatic discovery/relationship synchronization;
-- per-capability integration health;
-- webhook/stream ingestion.
-
-These are post-MVP connector work, not missing core architecture.
+No secrets in Git; do not return credentials or bulk raw sensitive event payloads in API; connector unavailable != monitored host down; provider metric reported != complete monitoring coverage. Keep platform/index-wide Splunk metrics separate from customer-specific estimates.
