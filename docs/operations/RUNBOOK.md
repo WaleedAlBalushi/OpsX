@@ -6,8 +6,8 @@
 
 ```bash
 cd ~/OpsX
-./opsx.sh sim
-./opsx.sh sim status
+./scripts/lab/opsx-lab.sh
+./scripts/lab/opsx-lab.sh status
 ```
 
 Enter Splunk username/password when requested and open http://localhost:5173/simulation-lab. See [Simulation Quickstart](../lab/SIMULATION_QUICKSTART.md).

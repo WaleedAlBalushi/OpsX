@@ -40,17 +40,17 @@ Collector and Transport nodes are simulated **queue processing stages**. "VPN pa
 
 ```bash
 cd ~/OpsX
-./opsx.sh sim
+./scripts/lab/opsx-lab.sh
 ```
 
 The new manager checks the existing local Splunk lab, starts the `opsx-splunk` container as necessary, starts the OpsX database/API/worker/frontend, then starts queue processing and assurance and prompts for Splunk credentials **once** in the terminal when replay is not running. Replay runs in the background; tmux attach/detach is no longer needed.
 
 ```bash
-./opsx.sh sim status
-./opsx.sh sim logs
-./opsx.sh sim stop
-./opsx.sh sim pause "Cedar Logistics"
-./opsx.sh sim resume "Cedar Logistics"
+./scripts/lab/opsx-lab.sh status
+./scripts/lab/opsx-lab.sh logs
+./scripts/lab/opsx-lab.sh stop
+./scripts/lab/opsx-lab.sh pause "Cedar Logistics"
+./scripts/lab/opsx-lab.sh resume "Cedar Logistics"
 ```
 
 See [SIMULATION_QUICKSTART.md](SIMULATION_QUICKSTART.md). The external `~/splunk-lab`, BOTSv3 index and HEC token must already be prepared. The launcher does **not** provision the lab or erase its existing queue/checkpoint data. Existing legacy managed `opsx-*` tmux sessions are closed on first use to avoid duplicate replay processes.
@@ -73,7 +73,7 @@ The commands mutate local SQLite controls, **not** live networking infrastructur
 Stop managed simulator processes:
 
 ```bash
-./opsx.sh sim stop
+./scripts/lab/opsx-lab.sh stop
 ```
 
 The OpsX API, PostgreSQL and frontend remain available; no SQLite or PostgreSQL data is removed. Never delete SQLite/spool/checkpoint state casually; doing so may cause duplicate replays, counters reset or lost evidence.

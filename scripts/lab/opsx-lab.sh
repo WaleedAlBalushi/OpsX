@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # OpsX one-command local BOTSv3 simulation manager.
-# Run: ./opsx.sh sim [start|status|stop|logs|pause|resume]
+# Run: ./scripts/lab/opsx-lab.sh [start|status|stop|logs|pause|resume]
 set -Eeuo pipefail
 umask 077
 
@@ -136,8 +136,8 @@ start() {
   printf '\n==========================================\n'
   ok 'OpsX simulation launched!'
   printf '  Dashboard: %s\n' "$DASHBOARD"
-  printf '  Check:     ./opsx.sh sim status\n'
-  printf '  Stop:      ./opsx.sh sim stop\n'
+  printf '  Check:     ./scripts/lab/opsx-lab.sh status\n'
+  printf '  Stop:      ./scripts/lab/opsx-lab.sh stop\n'
   printf '==========================================\n\n'
   # Some Linux/WSL environments may not support browser opening. Failure is benign.
   if command -v cmd.exe >/dev/null 2>&1; then
@@ -224,7 +224,7 @@ logs() {
 
 usage() {
   cat <<'EOF'
-Usage: ./opsx.sh sim [start|status|stop|logs|pause|resume]
+Usage: ./scripts/lab/opsx-lab.sh [start|status|stop|logs|pause|resume]
   start (default)  Start Splunk, OpsX UI/API, pipeline, assurance and replay
   status           Show process health and customer queue state
   stop             Stop managed simulator processes (preserves all data)
