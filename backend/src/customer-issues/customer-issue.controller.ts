@@ -15,6 +15,9 @@ export class CustomerIssueController {
       SELECT
         i.id::text AS id,
         i.customer_id AS "customerId",
+        i.environment_id AS "environmentId",
+        i.service_id AS "serviceId",
+        i.component_id AS "componentId",
         c.name AS customer,
         e.name AS environment,
         s.name AS service,

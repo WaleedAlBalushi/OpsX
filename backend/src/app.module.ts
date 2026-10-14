@@ -1,3 +1,7 @@
+import { SimulationLabController } from './simulation-lab/simulation-lab.controller';
+import { SiemHistoryController } from './siem-operations/siem-history.controller';
+import { OperationsVisualsController } from './operations-visuals/operations-visuals.controller';
+import { DeviceInvestigationController } from './devices/device-investigation.controller';
 import { ServiceIncidentController } from './service-delivery/service-incident.controller';
 import { CustomerIssueNotesController } from './customer-issues/customer-issue-notes.controller';
 import { CustomerIssueActionsController } from './customer-issues/customer-issue-actions.controller';
@@ -30,6 +34,10 @@ import { TopologyController } from './topology/topology.controller';
 
 @Module({
   controllers: [
+    SimulationLabController,
+    SiemHistoryController,
+    OperationsVisualsController,
+    DeviceInvestigationController,
     ServiceIncidentController,
     CustomerIssueNotesController,
     CustomerIssueActionsController,
