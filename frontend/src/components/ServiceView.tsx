@@ -1,3 +1,4 @@
+import ThemeToggle from './ThemeToggle';
 import TroubleshootingGuide from './TroubleshootingGuide';
 import OperationalEvents from './OperationalEvents';
 import { useEffect, useState } from 'react';
@@ -233,7 +234,8 @@ export default function ServiceView({
       <header className="topbar">
         <span className="brand">Ops<span>X</span></span>
         <span className="product-name">Service investigation</span>
-        <span className="demo-label">Mock data</span>
+        <ThemeToggle />
+          <span className="demo-label">Simulation lab</span>
       </header>
 
       <main>

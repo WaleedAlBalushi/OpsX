@@ -18,6 +18,52 @@ function numberValue(
 export default function IngestionGauge({
   findings,
 }: Props) {
+  const estimates = findings
+    .filter(item => item.checkType === 'INGESTION_ESTIMATE')
+    .sort((a, b) => (a.customer ?? '').localeCompare(b.customer ?? ''));
+
+  if (estimates.length > 0) {
+    return (
+      <article className="diagram-panel ingestion-panel">
+        <div className="diagram-panel-heading">
+          <div>
+            <span className="diagram-kicker">CUSTOMER CAPACITY</span>
+            <h3>Simulated Ingestion Assurance</h3>
+          </div>
+        </div>
+
+        <p className="muted">
+          Rolling 24-hour raw-size estimates compared with
+          configured simulation caps, not licensed ingestion.
+        </p>
+
+        <div className="ingestion-values">
+          {estimates.map(item => {
+            const percent = item.actual?.usagePercent;
+            return (
+              <span key={item.id}>
+                <strong>{item.customer ?? 'Unknown customer'}</strong>
+                <span className={`badge ${item.status.toLowerCase()}`}>
+                  {item.status}
+                </span>
+                <strong>
+                  {typeof percent === 'number'
+                    ? `${percent.toFixed(1)}%`
+                    : 'Unknown'}
+                </strong>
+                <small>Lab capacity estimate</small>
+              </span>
+            );
+          })}
+        </div>
+
+        <p className="diagram-note">
+          View Customers for per-source evidence and package details.
+        </p>
+      </article>
+    );
+  }
+
   const finding = findings.find(
     (item) =>
       item.checkType === 'INGESTION_USAGE',

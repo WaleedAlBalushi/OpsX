@@ -36,13 +36,17 @@ export class IngestionUsageEvaluator {
           value_number,
           observed_at
         FROM observations
-        WHERE service_id = $1
-          AND metric_key = $2
+        WHERE environment_id = $1
+          AND service_id = $2
+          AND metric_key = $3
           AND value_type = 'NUMBER'
+          AND observed_at >= NOW() - INTERVAL '5 minutes'
+          AND (provider_metadata->>'source') IS DISTINCT FROM 'mock'
         ORDER BY observed_at DESC
         LIMIT 1
         `,
         [
+          requirement.environment_id,
           requirement.service_id,
           requirement.metric_key,
         ],
