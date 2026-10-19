@@ -16,6 +16,11 @@ This is the starting point for anyone continuing OpsX. The repo is authoritative
 | Connector author | `integrations/README.md` | `integrations/SPLUNK_CONNECTOR.md`, `security/SECURITY_STATUS.md` |
 | Tester | `testing/TESTING.md` | `testing/DEMO_AND_EVALUATION.md` |
 
+## Active weekly execution plans
+
+- [Planning index](plans/README.md) — weekly execution priorities and standing scope decisions.
+- [19–25 October 2026 plan](plans/2026-10-19-weekly-plan.md) — Splunk on-prem focus and the daily non-reporting-host sheet.
+
 ## Document map
 
 ### Product and status
