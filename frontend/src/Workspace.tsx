@@ -1,5 +1,7 @@
+import RealServerInfrastructure from './components/RealServerInfrastructure';
 import SimulationLab from './components/SimulationLab';
 import SiemAnalytics from './components/SiemAnalytics';
+import LicenseDashboard from './components/LicenseDashboard';
 import InfrastructureCommandCenter from './components/InfrastructureCommandCenter';
 import TicketCenter from './components/TicketCenter';
 import { useEffect, useState } from 'react';
@@ -9,7 +11,7 @@ import {
 } from 'react-router-dom';
 import {
   LayoutDashboard, Building2, Server,
-  Ticket, Activity, Database, Shield,
+  Ticket, Activity, Database, Shield, BarChart3,
   PanelLeftClose, PanelLeftOpen, Menu,
   X, GitBranch, Workflow, ChevronRight,
 } from 'lucide-react';
@@ -27,6 +29,8 @@ import ThemeToggle from './components/ThemeToggle';
 
 import { getJson } from './lib/api';
 import type { Finding } from './lib/api';
+import DailyHostReport from './components/DailyHostReport';
+import { ClipboardList } from 'lucide-react';
 import './workspace.css';
 
 const navigation = [
@@ -37,15 +41,18 @@ const navigation = [
       { to: '/customers', label: 'Customers', icon: Building2 },
       { to: '/assets', label: 'Assets & Devices', icon: Server },
       { to: '/tickets', label: 'Customer Issues', icon: Ticket },
+      { to: '/host-report', label: 'Host Reporting', icon: ClipboardList },
     ],
   },
   {
     heading: 'SOC ENGINEERING',
     items: [
       { to: '/platform', label: 'Infrastructure', icon: Activity },
+      { to: '/platform/internal', label: 'OpsX Platform Health', icon: Server },
       { to: '/platform/tickets', label: 'Internal Issues', icon: Shield },
       { to: '/siem', label: 'SIEM Operations', icon: Database },
-      { to: '/simulation-lab', label: 'Simulation Lab', icon: Workflow },
+      { to: '/licensing', label: 'License & Ingestion', icon: BarChart3 },
+      
     ],
   },
 ];
@@ -60,12 +67,12 @@ function AssetsRoute() {
 }
 
 function PlatformRoute() {
-  return <InfrastructureCommandCenter />;
+  return <RealServerInfrastructure />;
 }
 
 function InternalTicketsRoute() {
   const navigate = useNavigate();
-  return <InternalTicketsView onBack={() => navigate('/platform')} />;
+  return <InternalTicketsView onBack={() => navigate('/platform/internal')} />;
 }
 
 function CustomerTicketsRoute() {
@@ -194,7 +201,7 @@ function Shell() {
           <span className="opsx-lab-dot" />
           {!collapsed && (
             <div>
-              <strong>Simulation workspace</strong>
+              <strong>OpsX Development</strong>
               <small>BOTSv3 development environment</small>
             </div>
           )}
@@ -275,10 +282,13 @@ export default function Workspace() {
           <Route path="/customers/:customerId/services/:environmentId/:serviceId" element={<CustomerWorkspace />} />
           <Route path="/assets" element={<AssetsRoute />} />
           <Route path="/tickets" element={<TicketCenter />} />
+          <Route path="/host-report" element={<DailyHostReport />} />
           <Route path="/tickets/:id" element={<TicketCenter />} />
           <Route path="/platform" element={<PlatformRoute />} />
+          <Route path="/platform/internal" element={<InfrastructureCommandCenter />} />
           <Route path="/platform/tickets" element={<InternalTicketsRoute />} />
           <Route path="/siem" element={<SIEMPage />} />
+          <Route path="/licensing" element={<LicenseDashboard />} />
           <Route path="/simulation-lab" element={<SimulationLab />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

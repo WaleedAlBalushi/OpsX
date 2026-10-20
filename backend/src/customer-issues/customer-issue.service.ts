@@ -29,6 +29,7 @@ export async function syncCustomerIssues() {
         AND ar.service_id IS NOT NULL
         AND ar.check_type IN (
           'SOURCE_FRESHNESS',
+          'SPLUNK_INDEX_INGESTION',
           'INGESTION_ESTIMATE',
           'COMPONENT_HEALTH',
           'PIPELINE_MONITORING',
@@ -62,9 +63,29 @@ export async function syncCustomerIssues() {
         ar.id DESC
     `);
 
+
+    // Customer-level licensing assurance, independent of services.
+    const licenseFindings = await client.query(`
+      SELECT DISTINCT ON (ar.customer_id)
+        ar.customer_id,
+        NULL::uuid AS environment_id,
+        NULL::uuid AS service_id,
+        NULL::uuid AS component_id,
+        ar.check_type,
+        ar.status,
+        ar.data_confidence AS confidence,
+        ar.reason
+      FROM assurance_results ar
+      JOIN customers c ON c.id = ar.customer_id
+      WHERE c.status = 'ACTIVE'
+        AND ar.check_type = 'CUSTOMER_LICENSE_USAGE'
+        AND ar.evaluated_at >= NOW() - INTERVAL '5 minutes'
+      ORDER BY ar.customer_id, ar.evaluated_at DESC, ar.id DESC
+    `);
+
     let transitions = 0;
 
-    for (const finding of findings.rows) {
+    for (const finding of [...findings.rows, ...licenseFindings.rows]) {
       const status = finding.status;
 
       // Missing evidence cannot open or resolve an incident.
@@ -74,12 +95,14 @@ export async function syncCustomerIssues() {
 
       if (!failing && status !== 'HEALTHY') continue;
 
-      const scopeKey = [
-        finding.environment_id,
-        finding.service_id,
-        finding.component_id ?? 'SERVICE',
-        finding.check_type,
-      ].join(':');
+      const scopeKey = finding.check_type === 'CUSTOMER_LICENSE_USAGE'
+        ? `CUSTOMER:${finding.customer_id}:CUSTOMER_LICENSE_USAGE`
+        : [
+            finding.environment_id,
+            finding.service_id,
+            finding.component_id ?? 'SERVICE',
+            finding.check_type,
+          ].join(':');
 
       const existing = await client.query(`
         SELECT *

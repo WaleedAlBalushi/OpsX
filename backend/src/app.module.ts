@@ -1,3 +1,9 @@
+import { RealServersController } from './infrastructure/real-servers.controller';
+import { SiemFailuresController } from './siem-operations/siem-failures.controller';
+import { SiemIndexIngestionController } from './siem-operations/siem-index-ingestion.controller';
+import { DailyHostSnapshotController } from './assurance/daily-host-snapshot.controller';
+import { DailyHostReportController } from './assurance/daily-host-report.controller';
+import { LicenseAttributionController } from './customer-ingestion/license-attribution.controller';
 import { SimulationLabController } from './simulation-lab/simulation-lab.controller';
 import { SiemHistoryController } from './siem-operations/siem-history.controller';
 import { OperationsVisualsController } from './operations-visuals/operations-visuals.controller';
@@ -34,6 +40,12 @@ import { TopologyController } from './topology/topology.controller';
 
 @Module({
   controllers: [
+    RealServersController,
+    SiemFailuresController,
+    SiemIndexIngestionController,
+    DailyHostSnapshotController,
+    DailyHostReportController,
+    LicenseAttributionController,
     SimulationLabController,
     SiemHistoryController,
     OperationsVisualsController,

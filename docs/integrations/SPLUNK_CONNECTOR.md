@@ -20,7 +20,7 @@ Connector requires valid `index` name; optional validated `source`; `baseUrl` de
 | `last_event_at` | Host/source | Timestamp of latest indexed source event | A fresh index event != host health; replayed data has simulated provenance |
 | `splunk_raw_size_estimate_24h` | Host/index source | Approx bytes/rolling 24h | Sum of `len(_raw)`; **not** billable licensed ingestion |
 | `splunk_event_count_24h` | Host/index source | Events/rolling 24h | Ingested/replayed event count in query window |
-| `splunk_license_bytes_24h` | **Splunk index** | Bytes/rolling 24h | `_internal` license usage where logs available; not per-customer |
+| `splunk_license_bytes_today` | **Splunk index** | Bytes/calendar day | `_internal` license usage where logs available; not per-customer |
 | `splunk_internal_log_samples_15m` | SIEM platform | Events/rolling 15min | Count of diagnostic log samples |
 | `splunk_internal_errors_15m` | SIEM platform | Events/rolling 15min | Unclassified observation count, not confirmed incidents |
 | `splunk_internal_warnings_15m` | SIEM platform | Events/rolling 15min | Same caveat |
@@ -35,7 +35,7 @@ Events classified as `SPLUNK_DIAGNOSTIC` carry external codes such as `SPLUNK_IN
 
 `GET /siem-operations`: latest available index/platform metrics if observed within 5 minutes; unknown otherwise. `GET /siem-operations/history`: last six hours, most recent sample in each 5-minute bucket for each metric/integration. `GET /siem-operations/diagnostics`: recent classified events. `SiemAnalytics.tsx` selects one integration, renders the logical Splunk -> Connector -> Observations -> Assurance flow and two chart panels.
 
-**Chart caution:** a 24-hour rolling license value sampled every five minutes is not 5-minute ingestion. Similarly 15-minute rolling diagnostic counts overlap across samples. Avoid summing the chart series or claiming discrete per-interval flow. Empty/unavailable measurements must remain unavailable, not zero.
+**Chart caution:** a calendar-day cumulative license value sampled every five minutes is not 5-minute ingestion. Similarly 15-minute rolling diagnostic counts overlap across samples. Avoid summing the chart series or claiming discrete per-interval flow. Empty/unavailable measurements must remain unavailable, not zero.
 
 ## Security/testing
 

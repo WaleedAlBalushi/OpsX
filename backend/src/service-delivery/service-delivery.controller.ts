@@ -97,7 +97,11 @@ export class ServiceDeliveryController {
     const now = Date.now();
 
     const pipeline = stages.map(stage => {
-      const rows = result.rows.filter(row => row.stage === stage);
+      const rows = result.rows.filter(row =>
+        row.stage === stage &&
+        (stage !== 'SOURCE' ||
+          row.checkType === 'SOURCE_FRESHNESS')
+      );
       const components = new Set(rows.map(row => row.componentId));
 
       const evaluations = rows.map(row => {
@@ -135,23 +139,45 @@ export class ServiceDeliveryController {
     // Latest service-level ingestion estimate.
     // Kept separate from infrastructure stages.
     const serviceResults = await database.query(`
-      SELECT DISTINCT ON (ar.check_type)
-        ar.check_type AS "checkType",
-        ar.status,
-        ar.data_confidence AS confidence,
-        ar.reason,
-        ar.actual_snapshot AS actual,
-        ar.evaluated_at AS "evaluatedAt"
-      FROM assurance_results ar
-      WHERE ar.environment_id = $1
-        AND ar.service_id = $2
-        AND ar.managed_component_id IS NULL
-        AND ar.check_type = 'INGESTION_ESTIMATE'
-      ORDER BY ar.check_type, ar.evaluated_at DESC, ar.id DESC
+      SELECT DISTINCT ON (bi.item_type)
+        bi.item_type AS "checkType",
+        f.status,
+        f.data_confidence AS confidence,
+        f.reason,
+        f.actual_snapshot AS actual,
+        f.evaluated_at AS "evaluatedAt"
+      FROM service_baselines b
+      JOIN baseline_items bi ON bi.baseline_id = b.id
+      LEFT JOIN LATERAL (
+        SELECT
+          ar.status, ar.data_confidence,
+          ar.reason, ar.actual_snapshot, ar.evaluated_at
+        FROM assurance_results ar
+        WHERE ar.environment_id = b.environment_id
+          AND ar.service_id = b.service_id
+          AND ar.managed_component_id IS NULL
+          AND ar.check_type = bi.item_type
+        ORDER BY ar.evaluated_at DESC, ar.id DESC
+        LIMIT 1
+      ) f ON TRUE
+      WHERE b.environment_id = $1
+        AND b.service_id = $2
+        AND b.status = 'ACTIVE'
+        AND bi.required = TRUE
+        AND bi.item_type IN (
+          'INGESTION_ESTIMATE',
+          'SPLUNK_INDEX_INGESTION'
+        )
+        AND (b.effective_from IS NULL OR b.effective_from <= NOW())
+        AND (b.effective_to IS NULL OR b.effective_to > NOW())
+      ORDER BY bi.item_type, b.version DESC
     `, [environmentId, serviceId]);
 
     const serviceChecks = serviceResults.rows.map(row => {
-      const age = now - new Date(row.evaluatedAt).getTime();
+      const evaluated = row.evaluatedAt
+        ? new Date(row.evaluatedAt).getTime()
+        : NaN;
+      const age = now - evaluated;
 
       const fresh = Number.isFinite(age) &&
         age >= -60000 && age <= 300000;
@@ -168,17 +194,111 @@ export class ServiceDeliveryController {
             ? row.actual.usagePercent
             : null,
         simulated: true,
+        actual: fresh ? row.actual ?? null : null,
       };
     });
+
+    const indexResult = await database.query(`
+      SELECT
+        i.name AS "integrationName",
+        i.config->>'index' AS "indexName",
+        d.checked_at AS "deliveryCheckedAt",
+        d.sample_size AS "sampleSize",
+        d.confirmed_count AS "confirmedCount",
+        d.unverifiable_count AS "unverifiableCount",
+        lag.value_number AS "lagP95Seconds"
+      FROM service_baselines b
+      JOIN baseline_items bi ON bi.baseline_id = b.id
+      JOIN integrations i
+        ON i.id::text = bi.config->>'integrationId'
+      LEFT JOIN LATERAL (
+        SELECT
+          checked_at, sample_size,
+          confirmed_count, unverifiable_count
+        FROM lab_delivery_samples
+        WHERE integration_id = i.id
+        ORDER BY checked_at DESC, id DESC
+        LIMIT 1
+      ) d ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT value_number
+        FROM observations
+        WHERE integration_id = i.id
+          AND metric_key = 'splunk_index_lag_p95_seconds_15m'
+          AND value_type = 'NUMBER'
+          AND provider_metadata->>'index' = i.config->>'index'
+          AND observed_at >= NOW() - INTERVAL '5 minutes'
+          AND observed_at <= NOW() + INTERVAL '1 minute'
+        ORDER BY observed_at DESC, id DESC
+        LIMIT 1
+      ) lag ON TRUE
+      WHERE b.environment_id = $1
+        AND b.service_id = $2
+        AND b.status = 'ACTIVE'
+        AND bi.required = TRUE
+        AND bi.item_type = 'SPLUNK_INDEX_INGESTION'
+        AND i.enabled = TRUE
+        AND (b.effective_from IS NULL OR b.effective_from <= NOW())
+        AND (b.effective_to IS NULL OR b.effective_to > NOW())
+      LIMIT 1
+    `, [environmentId, serviceId]);
+
+    const indexRow = indexResult.rows[0];
+    const indexCheck = serviceChecks.find(
+      check => check.checkType === 'SPLUNK_INDEX_INGESTION'
+    );
+
+    const sampleAge = indexRow?.deliveryCheckedAt
+      ? now - new Date(indexRow.deliveryCheckedAt).getTime()
+      : NaN;
+
+    const sampleFresh =
+      Number.isFinite(sampleAge) &&
+      sampleAge >= -60000 &&
+      sampleAge <= 720000;
+
+    const sampled = Number(indexRow?.sampleSize ?? 0);
+    const confirmed = Number(indexRow?.confirmedCount ?? 0);
+
+    const serviceIndexEvidence = indexRow ? {
+      integrationName: indexRow.integrationName,
+      indexName: indexRow.indexName,
+      status: indexCheck?.status ?? 'UNKNOWN',
+      confidence: indexCheck?.confidence ?? 'UNAVAILABLE',
+      reason: indexCheck?.reason ??
+        'No recent customer index evaluation.',
+      indexedEvents15m:
+        typeof indexCheck?.actual?.eventCount15m === 'number'
+          ? indexCheck.actual.eventCount15m : null,
+      lagP95Seconds: indexRow.lagP95Seconds === null
+        ? null : Number(indexRow.lagP95Seconds),
+      deliveryVerification: {
+        status: !indexRow.deliveryCheckedAt
+          ? 'UNKNOWN'
+          : !sampleFresh
+            ? 'STALE'
+            : sampled === 0
+              ? 'UNKNOWN'
+              : confirmed === sampled
+                ? 'VERIFIED_SAMPLE'
+                : 'NEEDS_REVIEW',
+        sampled,
+        confirmed,
+        checkedAt: indexRow.deliveryCheckedAt ?? null,
+        unverifiable: Number(indexRow.unverifiableCount ?? 0),
+      },
+    } : null;
 
     const statuses = [
       ...pipeline.map(p => p.status),
       ...serviceChecks.map(c => c.status),
     ];
 
-    const monitoringCoverage = pipeline.every(
-      p => p.modeled && p.status !== 'UNKNOWN'
-    ) ? 'FULLY_EVALUATED' : 'INCOMPLETE';
+    const monitoringCoverage =
+      pipeline.every(p => p.modeled && p.status !== 'UNKNOWN') &&
+      serviceChecks.every(check => check.status !== 'UNKNOWN') &&
+      serviceChecks.length > 0
+        ? 'FULLY_EVALUATED' : 'INCOMPLETE';
 
     const riskDrivers = [
       ...serviceChecks
@@ -270,6 +390,7 @@ export class ServiceDeliveryController {
       summaryStatus,
       monitoringCoverage,
       serviceChecks,
+      serviceIndexEvidence,
       riskDrivers,
       siemConnectorEvidence,
       sourceDeliveryEvidence: {

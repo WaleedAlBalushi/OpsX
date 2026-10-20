@@ -36,8 +36,8 @@ export class CustomerIssueController {
         i.resolved_at AS "resolvedAt"
       FROM customer_issues i
       JOIN customers c ON c.id = i.customer_id
-      JOIN environments e ON e.id = i.environment_id
-      JOIN managed_services s ON s.id = i.service_id
+      LEFT JOIN environments e ON e.id = i.environment_id
+      LEFT JOIN managed_services s ON s.id = i.service_id
       LEFT JOIN managed_components mc ON mc.id = i.component_id
       ORDER BY
         CASE WHEN i.state = 'OPEN' THEN 0 ELSE 1 END,
