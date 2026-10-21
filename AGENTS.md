@@ -1,3 +1,7 @@
+**October 21 AI handoff:** Read [AI Handoff](docs/project/AI_HANDOFF_2026-10-21.md) and [Current State](docs/project/CURRENT_STATE.md) before coding. Use feature/opsx-production-reshape, not older main. User prefers a complete paste-ready WSL milestone rather than microsteps. FIRST NEXT TASK: connect monitored_servers/monitored_server_samples to existing managed_components/observations/baseline_items/assurance_results/customer_issues via explicit mapping, keeping WSL as unassigned LAB. Fix SSH-origin source metadata. Do not rebuild dashboards or install a VM. Phase 1 Monitoring & Assurance only; Phase 4 auth/RBAC frozen. No application code pushes without authorization.
+
+---
+
 # OpsX Contributor and Coding-Agent Instructions
 
 **Read before editing anything:** `README.md`, `docs/README.md`, `docs/project/CURRENT_STATE.md`, `docs/ui/DESIGN_SYSTEM.md`, affected feature code, and relevant accepted ADRs. This file is part of the contribution contract.
