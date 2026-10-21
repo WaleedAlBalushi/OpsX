@@ -1,3 +1,11 @@
+## 2026-10-21 operational additions
+
+Active branch: feature/opsx-production-reshape. Useful safe GETs: /health, /daily-host-report/current, /daily-host-report/snapshots, /license-attribution, /siem-index-ingestion, /real-servers. Browser /platform now shows WSL LAB Linux monitored host; /platform/internal preserves OpsX Docker container monitoring.
+
+Local collector: scripts/infrastructure/linux_host_collector.py once or --loop; a tmux session named opsx-real-linux-monitor may host its recurring process. Optional scripts/infrastructure/remote_linux_collector.py status checks external registered SSH targets; none independently verified in the recorded lab. The SSH script currently reuses local-source publishing tags and needs provenance correction. Sampled HEC ID checks are in scripts/lab/reconcile_hec_index.py and publish_delivery_assurance.py; external SQLite and independent recurring processes are prerequisites. Don't start duplicate replay processes or reset checkpoints, and don't treat missing metric collection as a physical server DOWN verdict.
+
+---
+
 # OpsX Lab Operations and Investigation Runbook
 
 **Development-lab runbook** (not an emergency production incident response procedure).

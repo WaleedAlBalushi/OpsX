@@ -1,3 +1,5 @@
+import { generateDailyReportIfDue } from '../assurance/daily-report-scheduler';
+import { runCustomerLicenseAssurance } from '../customer-ingestion/license-assurance.evaluator';
 import { evaluateProcessingDiagnostics } from '../service-delivery/processing-diagnostics.evaluator';
 import { runPipelineProbes } from '../pipeline-monitoring/pipeline-probe.runner';
 import { evaluateLabResources } from '../infrastructure/resource-assurance';
@@ -45,12 +47,20 @@ async function runCycle(): Promise<void> {
     await connectorRunner.run();
     await replayInfrastructureMetrics();
     await assuranceRunner.run();
+    await runCustomerLicenseAssurance();
     await evaluateLabResources();
     await runInternalAssurance();
     await syncInternalIssues();
     await runPipelineProbes();
     await evaluateProcessingDiagnostics();
     await syncCustomerIssues();
+    // Scheduled, idempotent daily host-report snapshot.
+    try {
+      await generateDailyReportIfDue();
+    } catch (error) {
+      console.error('Daily report generation failed:', error);
+    }
+
 
     console.log('OpsX cycle complete');
   } catch (error) {

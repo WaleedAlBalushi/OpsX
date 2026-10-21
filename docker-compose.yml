@@ -52,6 +52,8 @@ services:
     restart: unless-stopped
 
   worker:
+    secrets:
+      - opsx-splunk-password
     build:
       context: ./backend
     command:
@@ -71,3 +73,7 @@ services:
 
 volumes:
   opsx_postgres_data:
+
+secrets:
+  opsx-splunk-password:
+    file: ./secrets/opsx-splunk-password

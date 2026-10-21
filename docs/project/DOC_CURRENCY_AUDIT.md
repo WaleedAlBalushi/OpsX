@@ -1,3 +1,9 @@
+## October 21 follow-up audit
+
+The authoritative current-state bundle is AI_HANDOFF_2026-10-21.md, CURRENT_STATE.md, FEATURE_MATRIX.md, ROADMAP.md. Old October 14 main descriptions below are historical. Newly implemented: three Splunk customer indexes and 18 expected source identities; daily host snapshots/XLSX; license host attribution; 15-minute per-index events and P95 lag; sampled HEC-to-searchable IDs; categorized shared operational errors; WSL Linux host inventory at /platform with Docker internal monitoring at /platform/internal. Real host tables remain disconnected from canonical customer baseline assurance and issues. User reported 60/60 sampled indexed event IDs, but no new builds, runtime checks or E2E tests were executed for documentation.
+
+---
+
 # Documentation Currency Audit
 
 **Audited 2026-10-14 against `main`.** The documents under `docs/` were initially written during the September mock MVP. They were not wrong for that milestone, but some **present-tense statements became outdated** after October simulation, SIEM and UI updates.

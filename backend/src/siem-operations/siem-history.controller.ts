@@ -27,7 +27,7 @@ export class SiemHistoryController {
           AND o.observed_at >= NOW() - INTERVAL '6 hours'
           AND o.observed_at <= NOW() + INTERVAL '1 minute'
           AND o.metric_key IN (
-            'splunk_license_bytes_24h',
+            'splunk_license_bytes_today',
             'splunk_internal_log_samples_15m',
             'splunk_internal_errors_15m',
             'splunk_internal_warnings_15m'

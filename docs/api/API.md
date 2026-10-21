@@ -1,3 +1,23 @@
+## 2026-10-21 additional API routes (current branch)
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | /daily-host-report/current | Current expected Splunk log-source reporting with evidence freshness; not physical host uptime |
+| GET | /daily-host-report/snapshots | Date/timezone report archive |
+| POST | /daily-host-report/snapshots | Save today's snapshot, idempotent; unauthenticated DEV write |
+| GET | /daily-host-report/snapshots/:id | Archived snapshot |
+| GET | /daily-host-report/snapshots/:id/xlsx | Excel export |
+| GET | /license-attribution | Host license byte attribution, optional customer limits, partial evidence |
+| GET | /license-attribution/history | Historical license attribution |
+| GET | /siem-index-ingestion | 15m indexed events, index freshness, P95 indexing lag, sampled delivery proof |
+| GET | /siem-operations/failures?integrationId=UUID | Categorized shared Splunk operational patterns; 0 matches != no errors |
+| GET | /real-servers | Real local WSL LAB server CPU/RAM/disk/uptime readings; NOT canonical customer assurance |
+| GET | /real-servers/:id/history | Six-hour real Linux host sample history |
+
+Service-delivery/:environmentId/:serviceId also includes serviceIndexEvidence from index assurance and delivery sample data. No trusted end-user auth/RBAC; do not expose externally. Original endpoint table below is a historical October 14 snapshot. See docs/project/AI_HANDOFF_2026-10-21.md.
+
+---
+
 # OpsX API Reference — Current Development Routes
 
 **Reference:** NestJS controllers under `backend/src` on `main`, 2026-10-14. **Base:** API `http://localhost:3000`; Vite frontend proxies requests `/api/...` to equivalent API paths (prefix stripped). The service currently lacks general end-user auth/RBAC; **never publish this API on untrusted networks**.

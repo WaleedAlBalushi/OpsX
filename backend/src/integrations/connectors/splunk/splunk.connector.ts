@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { buildHostLicenseUsageTodaySearch } from './license-usage';
+import { buildLicenseUsageTodaySearch } from './license-usage';
 import {
   Connector,
   ConnectorBatch,
@@ -206,29 +208,75 @@ export class SplunkConnector
           provider: 'splunk',
           index: this.index,
           scope: 'INDEX',
-          windowMinutes,
+          windowMinutes: windowMinutes || null,
+          window: windowMinutes ? 'ROLLING' : 'CALENDAR_DAY',
           source: '_internal',
-          simulation: true,
         },
       });
     };
 
-    // Reported license usage for this index during the last 24 hours.
+    // Actual calendar-day license usage from Splunk's internal records.
     try {
       const rows = await this.client.exportSearch(
-        `search index=_internal earliest=-24h latest=now ` +
-        `source=*license_usage.log* type=Usage idx=${this.index} ` +
-        '| stats sum(b) as usageBytes count as sampleCount'
+        buildLicenseUsageTodaySearch(this.index)
       );
 
       const samples = Number(rows[0]?.sampleCount ?? 0);
       const bytes = Number(rows[0]?.usageBytes);
 
       if (samples > 0 && Number.isFinite(bytes) && bytes >= 0) {
-        addIndexMetric('splunk_license_bytes_24h', bytes, 'bytes', 1440);
+        addIndexMetric('splunk_license_bytes_today', bytes, 'bytes', 0);
       }
     } catch (error) {
       console.warn('Splunk license telemetry unavailable:', error);
+    }
+
+
+    // Licensed bytes by host, preserving unattributed volume separately.
+    try {
+      const rows = await this.client.exportSearch(
+        buildHostLicenseUsageTodaySearch(this.index)
+      );
+
+      for (const row of rows) {
+        const host = row.usageHost?.trim();
+        const bytes = Number(row.usageBytes);
+        const count = Number(row.sampleCount);
+
+        if (!host || !Number.isFinite(bytes) ||
+            bytes < 0 || !Number.isFinite(count) || count <= 0) {
+          continue;
+        }
+
+        if (host === '__UNATTRIBUTED__') {
+          addIndexMetric(
+            'splunk_license_unattributed_bytes_today',
+            bytes, 'bytes', 0
+          );
+          continue;
+        }
+
+        observations.push({
+          externalResourceType: 'splunk_host',
+          externalResourceId: host,
+          metricKey: 'splunk_host_license_bytes_today',
+          valueType: 'NUMBER',
+          value: bytes,
+          unit: 'bytes',
+          observedAt: new Date(),
+          providerMetadata: {
+            provider: 'splunk',
+            index: this.index,
+            scope: 'HOST',
+            source: '_internal',
+            measurement: 'LICENSE_USAGE_LOG',
+            attribution: 'HOST',
+            window: 'CALENDAR_DAY',
+          },
+        });
+      }
+    } catch (error) {
+      console.warn('Splunk host licensing unavailable:', error);
     }
 
     // Platform diagnostic logs. Counts are evidence, not incident verdicts.
@@ -256,6 +304,101 @@ export class SplunkConnector
       }
     } catch (error) {
       console.warn('Splunk operational diagnostics unavailable:', error);
+    }
+
+
+    // Index-level ingestion evidence for operational assurance.
+    const latestSeconds = Math.max(
+      0,
+      ...hosts.map(row => Number(row.lastTime))
+        .filter(value => Number.isFinite(value) && value > 0)
+    );
+
+    if (latestSeconds > 0) {
+      observations.push({
+        externalResourceType: 'splunk_index',
+        externalResourceId: this.index,
+        metricKey: 'splunk_index_last_event_at',
+        valueType: 'TIMESTAMP',
+        value: new Date(latestSeconds * 1000),
+        observedAt: new Date(),
+        providerMetadata: {
+          provider: 'splunk',
+          index: this.index,
+          scope: 'INDEX',
+          simulation: true,
+        },
+      });
+    }
+
+    try {
+      const rows = await this.client.exportSearch(
+        `search index=${this.index} earliest=-15m latest=now ` +
+        '| stats count as eventCount'
+      );
+
+      const count = Number(rows[0]?.eventCount);
+
+      if (
+        rows.length > 0 &&
+        Number.isFinite(count) &&
+        Number.isInteger(count) &&
+        count >= 0
+      ) {
+        addIndexMetric(
+          'splunk_index_event_count_15m',
+          count,
+          'events',
+          15,
+        );
+      }
+    } catch (error) {
+      console.warn('Index ingestion measurement failed:', error);
+    }
+
+
+    // Measured indexing delay: Splunk _indextime minus event _time.
+    // BOTSv3 replay timestamps are synthetic live arrival times.
+    try {
+      const rows = await this.client.exportSearch(
+        `search index=${this.index} earliest=-15m latest=now ` +
+        '| eval indexLagSeconds=if(_indextime>=_time,_indextime-_time,0) ' +
+        '| stats count as sampleCount perc95(indexLagSeconds) as p95Seconds'
+      );
+
+      const samples = Number(rows[0]?.sampleCount ?? 0);
+      const p95 = Number(rows[0]?.p95Seconds);
+
+      if (
+        samples > 0 &&
+        Number.isFinite(p95) &&
+        p95 >= 0
+      ) {
+        observations.push({
+          externalResourceType: 'splunk_index',
+          externalResourceId: this.index,
+          metricKey: 'splunk_index_lag_p95_seconds_15m',
+          valueType: 'NUMBER',
+          value: p95,
+          unit: 'seconds',
+          observedAt: new Date(),
+          providerMetadata: {
+            provider: 'splunk',
+            index: this.index,
+            scope: 'INDEX',
+            source: 'INDEXED_EVENTS',
+            measurement: '_indextime_minus__time',
+            percentile: 95,
+            windowMinutes: 15,
+            simulation: true,
+          },
+        });
+      }
+    } catch (error) {
+      console.warn(
+        `Index latency measurement unavailable for ${this.index}:`,
+        error
+      );
     }
 
     return observations;

@@ -1,57 +1,28 @@
-# OpsX — Current State (2026-10-14)
+# OpsX — Current State (2026-10-21)
+**Authoritative source branch: `feature/opsx-production-reshape`. Phase 1 Monitoring & Assurance. Advanced development LAB prototype, NOT production-ready.** Start with [AI handoff](AI_HANDOFF_2026-10-21.md). Prior 2026-10-14 `main` state is historical.
 
-**Reference branch:** merged `main`, `6bdbea8bfc3f2ddbb3e7e8dc878741a5e23a0e12`. **Phase:** feature-rich SOC Engineering lab prototype under active development, **not** production-ready. The earlier 2026-09-30 MVP current-state document was superseded by the October branch merges.
+## Product
+OpsX provides a self-hosted SOC Engineering assurance layer comparing **expected customer services/packages/required components** against **actual mapped monitoring evidence**, with explicit confidence, operational findings and issue investigation. Not a SIEM/EDR/ITSM or auto-remediation tool.
 
-## Product and user
+## Existing foundation
+NestJS TypeScript API + independent ~60s worker; PostgreSQL migrations; React 19/Vite TypeScript UI; Docker Compose; read-only lab Splunk REST connector and mock adapter. Canonical customer/environment/service/component identities, dependencies, active versioned baselines, resource mappings, typed observations and classified events, deterministic evaluator results and persisted issue episodes/notes/assignment. Stale/missing observations produce UNKNOWN as appropriate.
 
-OpsX answers whether a managed SOC service meets its expected baseline, how reliable the evidence is, where operational degradation is likely, and what configured customers/services/devices depend on it. Primary user: SOC Engineer; secondary audiences: SOC management and academic reviewers. First reference context: Beyon Cyber. Core implementation stays organization-neutral and provider-neutral.
+## Implemented additional October features inspected in source
+- Three fictional clients on **one** local Splunk server: Aster index `opsx_aster` (5 required Splunk host-field identities), Cedar `opsx_cedar` (4), Nova `opsx_nova` (9). Original BOTSv3 history is not modified; replay sends lab recent events to customer-specific indexes. Aggregate `serverless` is not a physical server.
+- Current 18-source reporting screen from active lab baselines, source freshness and connector health. Dated Asia/Bahrain daily snapshots, worker after default 08:00, report archive, .xlsx export.
+- Splunk index event count/15m, last indexed event, warning/critical inactivity, P95 indexing latency; link into service investigation and issue engine. Persistent sampled accepted-to-searchable ID comparison. Shared `_internal` error matching/dedup display, not customer incident proof.
+- Host-scoped license attribution, optional approved customer limits, percentage assurance and history; incomplete attribution may be PARTIAL/UNKNOWN. Raw `len(_raw)` ingestion estimate is a different measurement.
+- Two current infrastructure representations: BOTSv3-based simulated CPU/RAM/disk and AWS-like signals in canonical managed components/observations/assurance; plus real WSL Linux /proc host metrics stored in `monitored_servers / monitored_server_samples` and shown on `/platform` with charts. Remote SSH collector code exists but no separate successfully monitored Linux target demonstrated. OpsX Docker internal monitor remains `/platform/internal`.
+- Customer portfolio, service pipeline, topology, device, Monitoring, Incident, Evidence pages; customer and internal ticket flows and history. Lab queue collector/transport simulation and developer simulation route.
 
-## Implemented system
+## Evidence provided by user, NOT fresh release certification
+On 2026-10-20 terminal verification reported **60/60 sampled HEC-accepted event IDs searchable** (20 per customer index). Aster index snapshot showed HEALTHY, 1,884 events/15 minutes, P95 indexing lag 0.1 sec, 20/20 delivery sample confirmation. High-signal Splunk failure signals UI showed 0 matches; this does not mean the platform has zero diagnostic errors. Prior successful builds/deploys were user-reported. This doc-only update has not run a fresh backend/frontend suite or browser E2E.
 
-1. **Core domain:** customers -> environments -> services -> components, managed baselines/required checks, integration mappings, typed observations, normalized events, relationships and potential-impact traversal.
-2. **Runtime:** modular NestJS backend, PostgreSQL 17 migrations, Docker API + worker + migration job + Postgres, plus React/Vite frontend. The OpsX worker handles connectors, resource replay, deterministic assurance, internal infrastructure checks, probes, diagnostics and ticket transitions.
-3. **Connectors:** provider-neutral contract/registry/runner, mock connector and **Splunk lab connector** for discovery, observation collection and operational diagnostics. Connector failures are tracked separately from component health.
-4. **Customer assurance:** source freshness, ingestion/package estimates, component operational state, simulated resource CPU/RAM/disk and AWS-like signals, pipeline queue/processing diagnostics. Thresholds and freshness depend on particular rules and measurement context.
-5. **Issues:** customer and internal issue persistence, opening/escalation/recovery transitions, history, acknowledge/assignment, engineer notes. History records are audit-style *application records*, not proof of production access control.
-6. **Simulation:** historical BOTSv3 events converted to recent simulated arrivals, split across Aster Finance/Cedar Logistics/Nova Retail, routed through simulated Collector and TRANSPORT queues, then sent to Splunk HEC. Separate queue assurance process publishes observations; 6h history endpoint supports charts.
-7. **UI (routed):** global collapsible/mobile sidebar, Overview, Customers, Service Investigation (pipeline / topology / devices / monitoring / incidents / evidence), Device Investigation (overview / metrics / issues / evidence), Customer Tickets and detail, Assets, Internal Platform and Tickets, SIEM Analytics, Simulation Lab. React Flow for interactive service and architecture diagrams; Recharts for numeric history; Lucide icons.
-8. **Visual data endpoints:** internal Docker CPU/memory six-hour history, Splunk numeric diagnostic/license six-hour history, BOTSv3 queue depth/delivered counters six-hour history, device 24h history. Samples are collected data, not fictional chart points.
-9. **Change Approval:** separate frontend-only workflow prototype; no trusted approver identity, persisted approval domain or authorization.
-10. **Existing foundation:** product vision, PDR, foundation model, baseline data model, ADRs 0001–0007, architecture and original test suite. Older seed/mock demo objects still live in repository and must be explicitly distinguished from current simulation evidence.
+## Priority gaps
+1. **Unified infrastructure assurance:** real host samples are NOT mapped to canonical customer-managed components, active baseline item checks, normalized observation/evaluation or automatic customer issues. API displays standalone host thresholds; fix remote/local source attribution, preserve WSL LAB scope and use existing resource/issue architecture instead of another engine/dashboard.
+2. **Expected service/package coverage:** required source/service/component/licensing information is partly modeled, but not a fully trustworthy expected-vs-actual operational package roll-up from an approved source of truth.
+3. **Integrated failure/recovery:** independently validate stage distinctions and risk rollups across source/index/license/collector/transport/server, including UNKNOWN and correct customer scope; maintain shared Splunk platform distinctions.
+4. **Prototype quality:** full lab E2E tests, clean database migrations, scripts external to Compose, browser routes, export, smoke/performance, documentation freshness. API has NO trusted user auth/RBAC; do not expose publicly.
 
-## Evidence boundaries — especially important
-
-- `HEALTHY` / `WARNING` / `CRITICAL` / `UNKNOWN` are assurance outcomes, not self-proving service availability.
-- Status and `data_confidence` are separate; stale, uncollected, or unavailable evidence may only justify `UNKNOWN` in live-style summaries.
-- Reported Splunk index license usage is **not customer-specific usage** and may be unavailable. Estimated raw-event bytes using `len(_raw)` are **not official licensed bytes**.
-- Splunk `_internal` warnings/errors are **observed diagnostic counts/events**, not confirmed incidents or automatic root cause.
-- Recent simulated BOTSv3 events do **not** transform historical sources into real live endpoints. Collector and VPN/transport stages are simulation queues. Delivery to HEC does **not** verify indexing.
-- Docker monitor measures local lab containers, not automatically the customer's own AWS servers.
-- React Flow service edges show **modeled `DEPENDS_ON`** relationships; internal platform graph is explicitly a reference dependency diagram, not discovered network links.
-- A device can appear in multiple service baselines; current device investigation selects one active service scope, not all service memberships.
-- The UI has more features than full automated regression coverage; frontend/backend build success alone is insufficient for a production-ready claim.
-
-## Recent verified milestone
-
-In WSL during October development, user reported both `npm run build` commands succeeding and Docker API health returning HTTP 200. The frontend build emitted a >500 kB minified JavaScript warning (~922 kB) but completed. The latest feature branch was merged into GitHub `main` through PR #1; documentation reflects code inspection, **not an independently executed full end-to-end suite**.
-
-## Known gaps / risks
-
-- No authenticated user/SSO/RBAC or access boundaries for user-facing ticket POST/PATCH actions. Do **not** expose to an untrusted network.
-- Read-only is a principle for **monitoring integrations**, not a claim that all OpsX APIs are GET-only.
-- Deployment TLS/reverse proxy, secrets management, scoped audit identity, CSRF/session design, backup/retention, monitoring, recovery drills and production connector permissions need work.
-- Frontend still contains legacy components, duplicated CSS conventions, stale prose/text labels and a few unresolved UX correctness risks. `docs/ui/DESIGN_SYSTEM.md` becomes the enforcement standard for the next refactor.
-- Frontend bundle is large and not yet code-split; additional routes/charts may raise performance cost.
-- The historical simulation environment lives outside repository in `~/splunk-lab`; reproducible provisioning and lab security need improvement.
-- Not all endpoints enforce customer/user access authorization; never treat customer IDs in URL parameters as a security boundary.
-- UI/testing deficiencies: chart empty/stale/gap handling, route navigation, actual API response contracts and lab incident timing must be verified in a browser.
-
-## Next decisions
-
-1. Validate with SOC Engineering: expected source of service/package baselines, accepted monitoring providers, mapping ownership, default thresholds and source of truth, scope of ticketing and approvals.
-2. Add auth/RBAC/access-scoped queries **before any production-like external access**.
-3. Establish frontend design tokens/shared components and incremental responsive/E2E tests without wholesale rewrite.
-4. Harden Splunk reads, error catalog, per-capability integration health, indexing verification and realistic test fixtures.
-5. Define baseline coverage and operational assurance acceptance criteria, performance evaluation, retention, data minimization, backup and deployment plan.
-
-See `FEATURE_MATRIX.md`, `ROADMAP.md`, `DOC_CURRENCY_AUDIT.md` and `../ui/DESIGN_SYSTEM.md`.
+## Work direction
+[A unified four-milestone roadmap](ROADMAP.md): A Infrastructure Assurance (FIRST), B Package expected-vs-actual, C integrated SOC workflow, D regression/demo. **Phase 4 auth/RBAC/security hardening FROZEN pending explicit user request.** Avoid mandatory new VMs; reuse existing WSL host and labeled simulation. Do not push code without user approval.

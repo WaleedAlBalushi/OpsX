@@ -1,3 +1,7 @@
+**CURRENT DOCUMENTATION — October 21, 2026:** Begin with [AI Handoff](project/AI_HANDOFF_2026-10-21.md), [Current State](project/CURRENT_STATE.md), [Roadmap](project/ROADMAP.md), and [Feature Matrix](project/FEATURE_MATRIX.md). These supersede October 14 main-branch implementation descriptions below. Current branch feature/opsx-production-reshape; Phase 1 only. Next priority: unify real Linux sample data with existing customer baseline/assurance/tickets, not a third engine or dashboard.
+
+---
+
 # OpsX Documentation — Current Index
 
 **Documentation snapshot:** 2026-10-14 · **Repository reference:** `main`, merge `6bdbea8bfc3f2ddbb3e7e8dc878741a5e23a0e12` · **Classification:** Development/lab, not production-ready.

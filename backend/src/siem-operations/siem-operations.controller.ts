@@ -16,7 +16,7 @@ export class SiemOperationsController {
           AND i.connector_key = 'splunk'
           AND o.observed_at >= NOW() - INTERVAL '5 minutes'
           AND o.metric_key IN (
-            'splunk_license_bytes_24h',
+            'splunk_license_bytes_today',
             'splunk_internal_log_samples_15m',
             'splunk_internal_errors_15m',
             'splunk_internal_warnings_15m'
@@ -27,7 +27,7 @@ export class SiemOperationsController {
       metrics AS (
         SELECT integration_id,
           MAX(value_number) FILTER (
-            WHERE metric_key = 'splunk_license_bytes_24h'
+            WHERE metric_key = 'splunk_license_bytes_today'
           ) AS license_bytes,
           MAX(value_number) FILTER (
             WHERE metric_key = 'splunk_internal_log_samples_15m'
@@ -63,7 +63,7 @@ export class SiemOperationsController {
         name: row.name,
         indexName: row.indexName,
         licenseStatus: row.licenseBytes === null ? 'UNKNOWN' : 'AVAILABLE',
-        licenseMB24h: row.licenseBytes === null
+        licenseMBToday: row.licenseBytes === null
           ? null : Number((Number(row.licenseBytes) / 1e6).toFixed(3)),
         diagnosticsStatus: row.logSamples === null ? 'UNKNOWN' : 'AVAILABLE',
         logSamples15m: row.logSamples === null ? null : Number(row.logSamples),

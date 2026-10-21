@@ -1,21 +1,41 @@
+import SplunkFailurePanel from './SplunkFailurePanel';
+import IndexIngestionPanel from './IndexIngestionPanel';
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Activity, Database, RefreshCw, RadioTower,
-  ArrowRight, ShieldCheck, Filter
-} from 'lucide-react';
+import { RefreshCw, Filter } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import {
   ResponsiveContainer, LineChart, Line,
   CartesianGrid, XAxis, YAxis, Tooltip, Legend
 } from 'recharts';
 import { getJson } from '../lib/api';
 import './siem-analytics.css';
+import './daily-host-report.css';
+
+interface HostCoverage {
+  sources: {
+    customer: string;
+    host: string;
+    splunkIndex: string | null;
+    reportingStatus: 'REPORTING' | 'NOT_REPORTING' | 'UNKNOWN';
+    lastEventAt: string | null;
+    issueId: string | null;
+  }[];
+}
+
+interface CollectorHealth {
+  integration: string;
+  capability: string;
+  status: string;
+  attemptedAt: string;
+  errorMessage: string | null;
+}
 
 interface Integration {
   id: string;
   name: string;
   indexName: string;
   licenseStatus: string;
-  licenseMB24h: number | null;
+  licenseMBToday: number | null;
   diagnosticsStatus: string;
   logSamples15m: number | null;
   errors15m: number | null;
@@ -48,29 +68,6 @@ interface Trend {
   license: number | null;
 }
 
-const steps = [
-  {
-    name: 'Splunk',
-    detail: 'Indexed data and platform logs',
-    icon: Database,
-  },
-  {
-    name: 'Connector',
-    detail: 'Read-only Splunk searches',
-    icon: RadioTower,
-  },
-  {
-    name: 'Observations',
-    detail: 'Normalized metrics and events',
-    icon: Activity,
-  },
-  {
-    name: 'OpsX Assurance',
-    detail: 'Operational evidence and checks',
-    icon: ShieldCheck,
-  },
-];
-
 const fmt = (value: string) =>
   new Date(value).toLocaleTimeString([], {
     hour: '2-digit', minute: '2-digit'
@@ -80,8 +77,11 @@ export default function SiemAnalytics() {
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [history, setHistory] = useState<Sample[]>([]);
   const [events, setEvents] = useState<Diagnostic[]>([]);
+  const [hostCoverage, setHostCoverage] = useState<HostCoverage | null>(null);
+  const [collectorHealth, setCollectorHealth] =
+    useState<CollectorHealth[] | null>(null);
+
   const [selectedId, setSelectedId] = useState('');
-  const [selectedStep, setSelectedStep] = useState(0);
   const [showNoise, setShowNoise] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
@@ -107,12 +107,21 @@ export default function SiemAnalytics() {
       getJson<{ events: Diagnostic[] }>(
         '/siem-operations/diagnostics', controller.signal
       ),
-    ]).then(([operations, trends, diagnostics]) => {
+      getJson<HostCoverage>(
+        '/daily-host-report/current', controller.signal
+      ).catch(() => null),
+      getJson<CollectorHealth[]>(
+        '/integration-health', controller.signal
+      ).catch(() => null),
+    ]).then(([operations, trends, diagnostics, coverage, health]) => {
       if (controller.signal.aborted) return;
 
       setIntegrations(operations.integrations);
       setHistory(trends.samples);
       setEvents(diagnostics.events);
+      setHostCoverage(coverage);
+      setCollectorHealth(health);
+
 
       setSelectedId(current =>
         operations.integrations.some(i => i.id === current)
@@ -131,6 +140,44 @@ export default function SiemAnalytics() {
   }, [refresh]);
 
   const selected = integrations.find(i => i.id === selectedId);
+
+  // SPLUNK_CUSTOMER_COVERAGE_V1
+  const customerSources = (hostCoverage?.sources ?? []).filter(
+    source => source.splunkIndex === selected?.indexName
+  );
+
+  const notReporting = customerSources.filter(
+    source => source.reportingStatus === 'NOT_REPORTING'
+  );
+
+  const unknownSources = customerSources.filter(
+    source => source.reportingStatus === 'UNKNOWN'
+  );
+
+  const reporting = customerSources.filter(
+    source => source.reportingStatus === 'REPORTING'
+  );
+
+  const collection = collectorHealth?.find(
+    item => item.integration === selected?.name &&
+      item.capability === 'COLLECT_OBSERVATIONS'
+  );
+
+  const collectionAge = collection
+    ? Date.now() - new Date(collection.attemptedAt).getTime()
+    : NaN;
+
+  const collectionCurrent =
+    Number.isFinite(collectionAge) &&
+    collectionAge >= -60000 &&
+    collectionAge <= 300000;
+
+  const collectionStatus = !collectorHealth || !collection
+    ? 'UNKNOWN'
+    : !collectionCurrent
+      ? 'STALE'
+      : collection.status;
+
 
   const trends = useMemo(() => {
     const buckets = new Map<number, Trend>();
@@ -162,7 +209,7 @@ export default function SiemAnalytics() {
       if (item.metricKey === 'splunk_internal_warnings_15m')
         row.warnings = item.value;
 
-      if (item.metricKey === 'splunk_license_bytes_24h')
+      if (item.metricKey === 'splunk_license_bytes_today')
         row.license = item.value / 1_000_000;
     }
 
@@ -221,13 +268,13 @@ export default function SiemAnalytics() {
       {selected && <>
         <div className="sa-metrics">
           {[
-            ['Reported license / 24h',
-              selected.licenseMB24h === null
+            ['Licensed ingestion today',
+              selected.licenseMBToday === null
                 ? 'Unavailable'
-                : `${selected.licenseMB24h.toFixed(2)} MB`],
-            ['Errors / 15m', selected.errors15m ?? 'Unavailable'],
-            ['Warnings / 15m', selected.warnings15m ?? 'Unavailable'],
-            ['Diagnostic samples / 15m',
+                : `${selected.licenseMBToday.toFixed(2)} MB`],
+            ['Platform errors / 15m', selected.errors15m ?? 'Unavailable'],
+            ['Platform warnings / 15m', selected.warnings15m ?? 'Unavailable'],
+            ['Platform samples / 15m',
               selected.logSamples15m ?? 'Unavailable'],
           ].map(([label, value]) =>
             <article key={label} className="sa-metric">
@@ -240,43 +287,105 @@ export default function SiemAnalytics() {
         <section className="sa-panel">
           <div className="sa-section-head">
             <div>
-              <h2>Operational data flow</h2>
-              <p>Click a stage to understand where the evidence comes from.</p>
+              <h2>Customer log-source coverage</h2>
+              <p>
+                Expected sources and observed reporting state
+                for the selected Splunk integration.
+              </p>
             </div>
-            <Activity size={19}/>
-          </div>
-
-          <div className="sa-flow">
-            {steps.map((step, index) => {
-              const Icon = step.icon;
-              return (
-                <div className="sa-flow-segment" key={step.name}>
-                  <button
-                    className={`sa-flow-node ${selectedStep === index ? 'selected' : ''}`}
-                    onClick={() => setSelectedStep(index)}
-                    aria-pressed={selectedStep === index}
-                  >
-                    <Icon size={22}/>
-                    <strong>{step.name}</strong>
-                  </button>
-                  {index < steps.length - 1 &&
-                    <ArrowRight size={17} className="sa-arrow"/>}
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="sa-flow-explainer">
-            <strong>{steps[selectedStep].name}</strong>
-            <span>{steps[selectedStep].detail}</span>
+            <Link to="/host-report"
+              style={{ color: 'var(--shell-accent)' }}>
+              Open Host Reporting
+            </Link>
           </div>
 
           <p className="sa-note">
-            Logical monitoring-data flow, not a discovered network route.
-            Connector reachability does not prove that every event
-            has been indexed or processed.
+            Connector collection: <strong>{collectionStatus}</strong>
+            {' · '}
+            Last checked:{' '}
+            {collection?.attemptedAt
+              ? new Date(collection.attemptedAt).toLocaleString()
+              : 'Unavailable'}
+          </p>
+
+          {collectionCurrent &&
+            collection?.status !== 'HEALTHY' &&
+            collection?.errorMessage && (
+              <p className="sa-error" role="alert">
+                {collection.errorMessage}
+              </p>
+            )}
+
+          {hostCoverage ? (
+            <>
+              <div style={{
+                display: 'flex',
+                gap: 20,
+                flexWrap: 'wrap',
+                margin: '18px 0'
+              }}>
+                <span>Expected: <strong>{customerSources.length}</strong></span>
+                <span>Reporting: <strong>{reporting.length}</strong></span>
+                <span>Not reporting: <strong>{notReporting.length}</strong></span>
+                <span>Unknown: <strong>{unknownSources.length}</strong></span>
+              </div>
+
+              {notReporting.concat(unknownSources).length > 0 ? (
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="hr-table">
+                    <thead>
+                      <tr>
+                        <th>Host / source</th>
+                        <th>Reporting state</th>
+                        <th>Last event</th>
+                        <th>Issue</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {notReporting.concat(unknownSources)
+                        .slice(0, 8).map(source => (
+                          <tr key={`${source.customer}:${source.host}`}>
+                            <td>{source.host}</td>
+                            <td>{source.reportingStatus.replace('_', ' ')}</td>
+                            <td>
+                              {source.lastEventAt
+                                ? new Date(source.lastEventAt).toLocaleString()
+                                : 'No evidence'}
+                            </td>
+                            <td>
+                              {source.issueId
+                                ? <Link to={`/tickets/${source.issueId}`}>
+                                    #{source.issueId}
+                                  </Link>
+                                : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="sa-empty">
+                  {customerSources.length
+                    ? 'No sources currently require attention.'
+                    : 'No expected sources are mapped to this integration.'}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="sa-empty">
+              Customer reporting evidence is unavailable.
+            </p>
+          )}
+
+          <p className="sa-note">
+            Log-source status is not physical host availability.
+            Missing or stale collection evidence is UNKNOWN.
           </p>
         </section>
+
+        <IndexIngestionPanel integrationId={selectedId} />
+        <SplunkFailurePanel integrationId={selectedId} />
 
         <div className="sa-charts">
           <section className="sa-panel">
@@ -312,7 +421,7 @@ export default function SiemAnalytics() {
 
           <section className="sa-panel">
             <h2>Reported license usage</h2>
-            <p>Sampled rolling 24-hour index usage · MB</p>
+            <p>Calendar-day licensed ingestion · MB · resets daily</p>
 
             {hasLicense ? (
               <div className="sa-chart">
@@ -379,7 +488,7 @@ export default function SiemAnalytics() {
         <p className="sa-note">
           Splunk _internal diagnostics are platform-level observations,
           not customer-specific confirmed incidents. The license chart
-          shows repeated measurements of a rolling 24-hour value,
+          shows repeated measurements of today's cumulative value,
           not new ingestion in each five-minute interval.
         </p>
       </>}

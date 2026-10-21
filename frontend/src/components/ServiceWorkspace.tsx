@@ -59,6 +59,22 @@ interface Delivery {
     overdue: number;
     unverified: number;
   };
+  serviceIndexEvidence?: {
+    integrationName: string;
+    indexName: string;
+    status: string;
+    confidence: string;
+    reason: string;
+    indexedEvents15m: number | null;
+    lagP95Seconds: number | null;
+    deliveryVerification: {
+      status: string;
+      sampled: number;
+      confirmed: number;
+      checkedAt: string | null;
+      unverifiable: number;
+    };
+  } | null;
   serviceChecks: {
     checkType: string;
     status: string;
@@ -316,6 +332,72 @@ export default function ServiceWorkspace({
 
           {tab === 'pipeline' && (
             <>
+
+              {delivery.serviceIndexEvidence && (
+                <section className="svc-panel">
+                  <div className="svc-panel-heading">
+                    <div>
+                      <span className="svc-kicker">
+                        END-TO-END SIEM ASSURANCE
+                      </span>
+                      <h2>Customer index delivery</h2>
+                      <p>
+                        {delivery.serviceIndexEvidence.integrationName}
+                        {' · '}
+                        {delivery.serviceIndexEvidence.indexName}
+                      </p>
+                    </div>
+                    <Pill value={delivery.serviceIndexEvidence.status}/>
+                  </div>
+
+                  <div className="svc-quick-stats">
+                    <div>
+                      <span>Indexed events / 15m</span>
+                      <strong>
+                        {delivery.serviceIndexEvidence.indexedEvents15m
+                          ?? 'Unavailable'}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>P95 indexing lag</span>
+                      <strong>
+                        {delivery.serviceIndexEvidence.lagP95Seconds === null
+                          ? 'Unavailable'
+                          : `${delivery.serviceIndexEvidence.lagP95Seconds.toFixed(1)}s`}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>HEC → Searchable</span>
+                      <strong>
+                        {delivery.serviceIndexEvidence.deliveryVerification.status
+                          === 'VERIFIED_SAMPLE'
+                          ? `${delivery.serviceIndexEvidence.deliveryVerification.confirmed}/` +
+                            delivery.serviceIndexEvidence.deliveryVerification.sampled
+                          : delivery.serviceIndexEvidence.deliveryVerification.status.replaceAll('_', ' ')}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <p>{delivery.serviceIndexEvidence.reason}</p>
+
+                  <p className="svc-note">
+                    Ingestion confidence:{' '}
+                    {delivery.serviceIndexEvidence.confidence}.
+                    Index measurements are from Splunk.
+                    Delivery verification is sampled, not a guarantee of
+                    zero loss. Customer CPU, RAM, disk and cloud-status
+                    replay remains simulated historical evidence.
+                  </p>
+
+                  <Link to="/siem" className="svc-details-link">
+                    Investigate SIEM operations <ExternalLink size={14}/>
+                  </Link>
+                </section>
+              )}
+
+
               <section className="svc-panel">
                 <div className="svc-panel-heading">
                   <div>
@@ -340,6 +422,14 @@ export default function ServiceWorkspace({
                           <strong>{names[stage]}</strong>
                           <Pill value={item?.status ?? 'UNKNOWN'}/>
                           <small>{item?.componentCount ?? 0} components</small>
+                          {stage === 'SIEM' && delivery.serviceIndexEvidence && (
+                            <small>
+                              Index ingestion: {delivery.serviceIndexEvidence.status}
+                              {' · '}
+                              {delivery.serviceIndexEvidence.indexedEvents15m ?? 'Unknown'}
+                              {' events / 15m'}
+                            </small>
+                          )}
                         </button>
                         {index < stages.length - 1 &&
                           <ArrowRight className="svc-flow-arrow" size={18}/>}
@@ -362,6 +452,23 @@ export default function ServiceWorkspace({
                   </div>
                   <Pill value={activeStage?.status ?? 'UNKNOWN'}/>
                 </div>
+
+                {selectedStage === 'SIEM' &&
+                  delivery.serviceIndexEvidence && (
+                  <div className="svc-evaluation">
+                    <strong>
+                      {delivery.serviceIndexEvidence.indexName}
+                    </strong>
+                    <small>Verified index-ingestion evidence</small>
+                    <Pill value={delivery.serviceIndexEvidence.status}/>
+                    <p>{delivery.serviceIndexEvidence.reason}</p>
+                    <p className="svc-note">
+                      This measures indexed log activity.
+                      It does not independently confirm SIEM server
+                      availability, collector health or VPN health.
+                    </p>
+                  </div>
+                )}
 
                 {!activeStage?.modeled && (
                   <p className="svc-empty">This stage has no modeled components.</p>

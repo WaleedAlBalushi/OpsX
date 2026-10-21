@@ -27,8 +27,22 @@ export interface IngestionUsageDecision {
 export function evaluateIngestionUsage(
   input: IngestionUsageInput,
 ): IngestionUsageDecision {
+
   if (
-    input.integrationStatus &&
+    !Number.isFinite(input.limitGbPerDay) ||
+    input.limitGbPerDay <= 0 ||
+    !Number.isFinite(input.warningPercent) ||
+    input.warningPercent < 0 ||
+    input.warningPercent > 100
+  ) {
+    return {
+      status: 'UNKNOWN',
+      confidence: 'UNAVAILABLE',
+      reason: 'Invalid ingestion limit or warning threshold.',
+    };
+  }
+
+  if (
     input.integrationStatus !== 'HEALTHY'
   ) {
     return {
@@ -44,6 +58,17 @@ export function evaluateIngestionUsage(
       status: 'UNKNOWN',
       confidence: 'UNAVAILABLE',
       reason: 'No ingestion usage observation is available.',
+    };
+  }
+
+  if (
+    !Number.isFinite(input.actualGbPerDay) ||
+    input.actualGbPerDay < 0
+  ) {
+    return {
+      status: 'UNKNOWN',
+      confidence: 'UNAVAILABLE',
+      reason: 'Invalid ingestion measurement.',
     };
   }
 

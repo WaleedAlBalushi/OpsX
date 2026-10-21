@@ -1,3 +1,7 @@
+**October 21 current branch:** [AI Handoff](docs/project/AI_HANDOFF_2026-10-21.md) · [Current State](docs/project/CURRENT_STATE.md) · [Roadmap](docs/project/ROADMAP.md) · [Feature Matrix](docs/project/FEATURE_MATRIX.md). This feature branch has newer code than the October 14 main snapshot described below. Real Linux host inventory is at /platform, internal Docker health at /platform/internal. The priority is to unify existing host metrics with canonical customer assurance and issues—not build another monitoring engine. Phase 1 only; Phase 4 frozen.
+
+---
+
 # OpsX — SOC Engineering Operations & Assurance Platform
 
 > **Run the BOTSv3 simulation:** `./scripts/lab/opsx-lab.sh` (prepared local `~/splunk-lab` required). [Quickstart](docs/lab/SIMULATION_QUICKSTART.md).

@@ -1,3 +1,19 @@
+## 2026-10-21 migration addendum
+
+Additional versioned migrations present on feature/opsx-production-reshape:
+- 20261022_customer_license_limits.sql: explicitly configured customer license limits; no made-up contracts.
+- 20261023_customer_license_assurance.sql and 20261024_customer_scoped_issues.sql: customer-scoped licensing assurance and issue support.
+- 20261025_customer_splunk_source_baselines.sql: newer active fictional customer baselines with 18 original Splunk host-field identities (5 Aster, 4 Cedar, 9 Nova).
+- 20261026_daily_host_snapshots.sql: durable dated report JSONB snapshots and uniqueness per date/timezone.
+- 20261027_splunk_index_ingestion.sql: per-customer index ingestion baseline/rule.
+- 20261028_splunk_failure_detection.sql: high-signal operational pattern classifications.
+- 20261029_delivery_assurance.sql: lab_delivery_samples for sampled HEC-to-indexed verification.
+- 20261030_real_server_monitoring.sql: monitored_servers and monitored_server_samples, separate from canonical customer components/observations.
+
+**Unfinished integration:** monitored_server samples do not yet produce canonical baseline-driven customer assurance/tickets. Explicit mapping and provenance are required; WSL is a LAB host. Consult physical migration files for exact SQL and docs/project/AI_HANDOFF_2026-10-21.md.
+
+---
+
 # Persistence Model and October Schema Extensions
 
 **2026-10-14.** This document complements the original extensive `POSTGRESQL_SCHEMA.md` and physical migration files; **the SQL migrations are authoritative**. It describes the *current* domains in addition to the original canonical schema.

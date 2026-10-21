@@ -64,3 +64,36 @@ describe('INGESTION_USAGE', () => {
     expect(result.status).toBe('UNKNOWN');
   });
 });
+
+describe('ingestion evidence safety', () => {
+  const base = {
+    limitGbPerDay: 20,
+    warningPercent: 80,
+    actualGbPerDay: 10,
+    integrationStatus: 'HEALTHY',
+  };
+
+  it('rejects zero license limits', () => {
+    expect(evaluateIngestionUsage({
+      ...base, limitGbPerDay: 0,
+    }).status).toBe('UNKNOWN');
+  });
+
+  it('rejects negative ingestion measurements', () => {
+    expect(evaluateIngestionUsage({
+      ...base, actualGbPerDay: -1,
+    }).status).toBe('UNKNOWN');
+  });
+
+  it('rejects missing integration health', () => {
+    expect(evaluateIngestionUsage({
+      ...base, integrationStatus: null,
+    }).status).toBe('UNKNOWN');
+  });
+
+  it('rejects invalid warning thresholds', () => {
+    expect(evaluateIngestionUsage({
+      ...base, warningPercent: 120,
+    }).status).toBe('UNKNOWN');
+  });
+});

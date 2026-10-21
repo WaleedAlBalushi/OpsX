@@ -1,3 +1,11 @@
+## 2026-10-21 testing addendum — not a new certified test run
+
+The user reported 60/60 sampled accepted HEC event IDs searchable (20 each from Aster, Cedar and Nova), and an Aster snapshot of 1,884 indexed events per 15m, 0.1s P95 lag and 20/20 sample. These are snapshots, not all-event SLA or current results.
+
+Next regression must cover: clean migration through 20261030; current 18 expected source identities with REPORTING/NOT_REPORTING/UNKNOWN and connector failure; Asia/Bahrain dated snapshot list, idempotent POST and XLSX; customer licensing absent limit/partial attribution; index throughput/age and P95 freshness; sampled HEC IDs and stale/unknown results; shared error pattern positive/zero-match; real server fresh/stale CPU/RAM/disk/history; separate Docker internal health. For unified infrastructure, test explicit LAB/customer mapping, simulated vs actual provenance, thresholds, missing collection UNKNOWN (not host DOWN), issue open/recovery and cross-customer isolation. Builds and docs alone do not establish pass.
+
+---
+
 # OpsX Testing and Verification — October 2026
 
 **Status:** Existing backend unit/integration tests and TypeScript/Vite builds; full browser E2E, security testing and lab automation are **not complete**. Earlier September claims of 30 automated tests refer to that snapshot; rerun/measure current tests to establish a present count.
