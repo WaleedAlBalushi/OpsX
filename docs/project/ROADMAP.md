@@ -1,52 +1,29 @@
-# OpsX Roadmap — Next Iterations
+# OpsX — Implementation Roadmap (2026-10-21)
+**Reference: `feature/opsx-production-reshape` | Active phase: 1 Monitoring & Assurance only | Phase 4 frozen.**
 
-**Updated 2026-10-14.** This roadmap is **technical guidance**, not a promise of completed features or an academic submission schedule. Earlier September milestones were superseded by October lab and UI work.
+## Direction
+Stop adding isolated dashboards/metrics. **Reuse the extensive implemented system to make one complete, trustworthy SOC Engineering workflow.** The user wants large coordinated implementations, not dozens of disconnected minor steps. User runs copy-paste WSL commands; AI reviews branch before work. No new VM prerequisite or unapproved real customer access.
 
-## Completed-to-prototype milestones
+## Milestone A — Unified Customer Infrastructure Assurance (FIRST, P0)
+Existing replayed resource flow: `managed_components -> baseline_items -> observations -> assurance_results -> customer_issues`. Separately implemented real Linux flow: `monitored_servers -> monitored_server_samples -> /real-servers -> /platform`. **Bridge, don't rebuild.**
 
-1. Canonical data model, PostgreSQL migrations, NestJS API/worker, provider-neutral connectors, deterministic assurance, event classification, dependencies and troubleshooting.
-2. Mock foundation, first customer/service/infrastructure dashboard and initial change-approval demonstration.
-3. Splunk BOTSv3 lab: replay, multiple synthetic customers, simulated Collector/Transport queues, customer queue assurance, processing and resource evidence, ticket transitions.
-4. Internal Docker asset monitoring and operational ticketing with history/actions/notes.
-5. New workspace: global sidebar and portfolio -> service -> device drill-down; interactive topology; dedicated customer ticket center; infrastructure command center; SIEM analytics; Simulation Lab; numeric historical charts.
-6. Feature branch merged to `main` via PR #1 (2026-10-14). **Not a production release.**
+Deliverable: explicit verified monitored-server ↔ canonical managed-component ↔ customer/environment/service mapping; proper real local vs remote SSH vs BOTSv3 simulation provenance; use existing typed observations and freshness; active baseline CPU/RAM/disk/availability expectations with explainable thresholds; UNKNOWN for no reliable recent evidence, never false server DOWN; assurance results/evidence links and existing issue open/recovery; reuse Service Monitoring and per-asset history. Keep WSL as unassigned LAB unless deliberately modeled. Fix the incorrect SSH source marker inherited from local Linux publisher.
+**Acceptance:** one modeled host has traceable baseline→real/simulated metric→verdict→issue→recovery history with correct customer ownership. Valid high load and missing/expired/recovered collection scenarios, plus negative no-customer-assignment case.
 
-## Priority P0 — Stabilize and validate prototype
+## Milestone B — Expected vs Actual Customer Packages (P0)
+Compare managed service package/baseline expectations with actual log source counts/health, index ingestion/license usage, configured active components, infrastructure metrics and collector/transport only when independent evidence exists. Existing `baseline_items` and customer licensing check already exist. **No fake commercial limits or claims of real VPN/collector availability.**
+**Acceptance:** every required package dimension is supported by evidence or clearly UNKNOWN/NOT_MODELED with time, expectation origin and affected service.
 
-- Run all routes against lab data, capture screenshots and fix broken/unreachable links, old page duplication, inconsistent CSS, loading/error/freshness bugs and chart behavior.
-- Validate frontend build and backend build/tests; collect per-route API smoke responses.
-- Document reproducible BOTSv3 lab provisioning, credentials handling, replay stop/restart/state, retention and safe failure simulation.
-- Add at least one repeatable end-to-end workflow test: baseline -> failure -> `CRITICAL`/`WARNING` -> issue -> recovery -> issue resolution and evidence history.
-- Establish chart/diagram semantics (source, freshness, time axis, units, modeled-vs-observed). Introduce shared UI primitives incrementally.
+## Milestone C — Unified SOC Incident Workflow (P0)
+Connect Overview → Customer → Service → evidence (sources, SIEM index, sampled delivery, licensing, infrastructure) → issue → recovery, across Aster/Cedar/Nova. Fix any misleading stage rollups without turning unmeasured stages green. Keep shared Splunk platform events distinct from customer-specific index issues.
+**Acceptance:** repeatable scoped failure, warning/critical, ticket creation, recovery and no cross-customer contamination; preserve UNKNOWN semantics.
 
-## Priority P1 — SOC Engineering product validation
+## Milestone D — Stabilization & Demonstration (P1)
+Full backend test/build and frontend build; relevant route/API smoke and responsive UI; baseline/migration from clean DB; daily host XLSX; live replay and Python collector runbooks; deterministic fault scenarios with recorded detection/recovery delay; remove proven dead duplicate UI only after import graph review; update docs and honest limitations.
+**Acceptance:** reproducible concise SOC Engineering demonstration with evidence and explicit gaps.
 
-- Confirm baseline ownership and authoritative customer/service/package inventory.
-- Confirm operational signal sources (Splunk/Sentinel, collector, transport/VPN, platform health, AWS, M365/Azure as appropriate).
-- Define severity, thresholds, freshness SLAs, ticketing integration and who investigates which class of issue.
-- Review whether Change Approval belongs to OpsX or an ITSM integration. Do not persist/execute changes before approvals.
-- Agree on first read-only production connector and data minimization policy.
+## Deferred, not silently authorized
+Authentication/SSO/RBAC and Phase 4 hardening, production exposure, unauthorized integrations or remote commands, true customer network/VPN instrumentation, autonomous remediation, ITSM replacement, additional SIEM vendors without provider requirements. These are pilot dependencies only, not current work.
 
-## Priority P2 — Security and reliability prerequisites
-
-- Authentication/SSO, RBAC and **customer-scoped authorization** for all read and write endpoints.
-- Audit actor identity, anti-forgery/session design, request validation and rate limiting.
-- Proper secrets/TLS/cert validation, network exposure restrictions and secure provisioning.
-- Database backups/restore tests, retention, storage growth controls, health/alerting, time sync, connector retries and per-capability health.
-- Container/dependency scans, CI build/tests, migration tests from blank DB, smoke tests and performance budgets.
-
-## Priority P3 — Functional coverage and scaling
-
-- Per-service ingestion allocation and verified indexing where provider permits, alert classification and known-noise catalog.
-- Further connectors via canonical model (e.g., approved Sentinel/AWS/platform monitors) without vendor-specific UI redesign.
-- Scale API pagination, bounded history querying, configurable periods/time zones, data downsampling and cache policy.
-- Formal evaluation of false alarms, delay, coverage and recovery accuracy across simulation scenarios.
-- Enhanced workflow integrations only after SOC Engineer approval and ownership confirmation.
-
-## UI acceptance gate for every increment
-
-New work must pass the design checklist in `../ui/DESIGN_SYSTEM.md` and update current-state docs, API/architecture if changed, and an evaluation scenario. New charts/diagrams are not automatically valuable; they must answer an investigation question. Prevent noise by keeping details behind tabs or contextual selection and limiting summary content.
-
-## Exit criteria (pilot, not today)
-
-Documented agreed scope, real approved data sources, auth/RBAC, security review, verified production-style deployment, monitoring/backup/recovery, non-synthetic acceptance data, completed tests and SOC Engineering sign-off. Until then label OpsX **prototype/lab**.
+## Execution protocol
+Inspect latest feature branch and user WSL status before edits; identify existing files to reuse and required changes; deliver each milestone as **one coherent migration + backend + UI + tests + deploy block**, with safe guards and one meaningful end-to-end verification. Do not push code until user explicitly requests.
