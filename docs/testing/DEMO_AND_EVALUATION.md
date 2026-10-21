@@ -1,3 +1,9 @@
+## 2026-10-21 demonstration extension
+
+A truthful current demo can show 18 expected log-source identities, reporting sheet and dated XLSX, per-index 15m indexed event counts/P95 lag, sampled HEC accepted-to-searchable confirmation, partial licensing attribution, shared Splunk diagnostic patterns, separately measured WSL LAB Linux CPU/RAM/disk under /platform and BOTSv3-simulated customer infrastructure in the Service Monitoring tab. Prior user output verified a 60/60 searchable sample, not full data-loss prevention. Do NOT claim the WSL machine is a managed customer server or that three customer indexes are three Splunk instances. The most important work **not yet implemented** is merging real server metrics into canonical customer baseline assurance/tickets; report it openly. Capture fresh build and failure/recovery evidence before making product-quality claims.
+
+---
+
 # OpsX SOC Engineer Demo and Academic Evaluation Plan
 
 **A working demonstration is not the final evaluation.** This document provides a short SOC Engineer storyline and a repeatable testing methodology aligned to the project goal.

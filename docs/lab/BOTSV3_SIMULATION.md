@@ -1,3 +1,11 @@
+## 2026-10-21 customer replay/index assurance update
+
+Additional scripts/lab/botsv3_customer_converter.py, customer_source_stage.py, customer_stream.py and customer_replay.py replay original BOTSv3 host/source/sourcetype identities into three separate customer index scopes on ONE Splunk lab instance: Aster opsx_aster (5), Cedar opsx_cedar (4), Nova opsx_nova (9), with original historical index untouched and original timestamps separately retained. Splunk source-host identities are not physical machine verification: serverless is an aggregate feed.
+
+Reconciliation script scripts/lab/reconcile_hec_index.py verifies up to 20 recently accepted HEC event IDs/index via direct Splunk searches. scripts/lab/publish_delivery_assurance.py persists sampled evidence to PostgreSQL lab_delivery_samples; both depend on external replay SQLite state and an optionally separate recurring process. User reported 60/60 searchable sample on October 20. Do not treat this as complete delivery certification. Do not restart duplicate customer streams or delete the external replay checkpoints/queue. Queue transport is not a physical VPN.
+
+---
+
 # BOTSv3 Multi-Customer Simulation Lab — Operator and Developer Guide
 
 **Lab only; not a real customer's traffic or VPN.** Reviewed against `scripts/lab/*` on `main` and associated `~/splunk-lab/simulator` path assumptions. Treat external home-directory state as **untracked local prerequisites**: cloning OpsX does not provision this lab automatically.

@@ -1,3 +1,22 @@
+## 2026-10-21 route update
+
+The active frontend/src/Workspace.tsx on feature/opsx-production-reshape uses these additional or changed routes:
+
+| Route | Purpose |
+|---|---|
+| /host-report | DailyHostReport — expected source reporting, dated snapshots, Excel |
+| /licensing | LicenseDashboard — partial host license attribution and configured limits |
+| /siem | SiemAnalytics — source coverage, IndexIngestionPanel, sampled HEC-to-searchable status, SplunkFailurePanel |
+| /platform | RealServerInfrastructure — real WSL LAB Linux /proc CPU/RAM/disk/uptime inventory + history |
+| /platform/internal | InfrastructureCommandCenter — local OpsX Docker asset monitoring |
+| /platform/tickets | Existing internal Docker health issues |
+| /customers/:customerId/services/:environmentId/:serviceId | Existing ServiceWorkspace with SIEM index delivery, stage context, simulated customer resource Monitoring |
+| /simulation-lab | Development route still present but hidden from main sidebar |
+
+**Next UI work:** reuse the customer Service Monitoring tab and component views for *explicitly mapped* real host telemetry, not another global dashboard. Real WSL LAB != customer server; a Splunk host field != powered-on physical host. Older route table below predates this change.
+
+---
+
 # OpsX Frontend — Current Information Architecture
 
 **Updated:** 2026-10-14 · **Mandatory style reference:** `DESIGN_SYSTEM.md`. Historical September frontend descriptions have been superseded by the React Router workspace on main.

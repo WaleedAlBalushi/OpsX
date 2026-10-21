@@ -1,3 +1,13 @@
+## 2026-10-21 architecture addendum — feature/opsx-production-reshape
+
+This addendum supersedes older main-branch status in this file. Current worker additionally runs Splunk index-ingestion assurance, customer license assurance, and daily host snapshot scheduling (Asia/Bahrain after 08:00). The one lab Splunk Enterprise instance holds three fictional customer indexes: opsx_aster (5 expected host identities), opsx_cedar (4), opsx_nova (9), retaining original botsv3 historical source data.
+
+Index monitoring now includes events per rolling 15 minutes, last-indexed timestamp, P95 _indextime minus _time, matched shared _internal diagnostic patterns, and sampled exact HEC accepted-to-searchable IDs saved in lab_delivery_samples. Partial host license attribution is separate from raw _raw-size estimates. Neither shared _internal error nor Splunk source host-field absence automatically proves a physical customer machine down.
+
+**Current architectural seam:** canonical customer resource assurance uses managed_components + active baseline_items + observations + assurance_results + customer_issues. Real WSL Linux /proc readings use monitored_servers + monitored_server_samples and GET /real-servers on /platform, without canonical customer mappings or auto customer tickets yet. Internal Docker platform remains /platform/internal. Fix that seam before adding another monitoring engine/dashboard. See docs/project/AI_HANDOFF_2026-10-21.md.
+
+---
+
 # OpsX System Architecture — October 2026
 
 **Reference:** `main` 2026-10-14. This refresh supersedes the September-only mock MVP architecture description while preserving ADR-0001–0007 as the original rationale.

@@ -1,3 +1,11 @@
+## 2026-10-21 connector evidence addendum
+
+Splunk lab now has three synthetic customer index scopes on ONE server: opsx_aster (5 source identities), opsx_cedar (4), opsx_nova (9). Original botsv3 historical index unchanged. In addition to earlier metrics, the connector collects splunk_index_event_count_15m, splunk_index_last_event_at, splunk_index_lag_p95_seconds_15m (P95 of _indextime minus _time) and splunk_host_license_bytes_today if available. Splunk index assurance gates verdicts on fresh integration evidence.
+
+Shared _internal diagnostic patterns are grouped/deduplicated in the failure read API; zero pattern matches is not zero Splunk errors. Host attribution may be partial and raw len(_raw) bytes are not licensed bytes. HEC acceptance is independently checked only for SAMPLED event IDs via reconcile_hec_index.py and publish_delivery_assurance.py. User-reported 60/60 IDs were searchable on October 20, not proof of all-event delivery. See docs/project/AI_HANDOFF_2026-10-21.md.
+
+---
+
 # Splunk Development-Lab Connector
 
 **Implementation:** `backend/src/integrations/connectors/splunk/splunk.connector.ts` and `splunk.client.ts`. Status **implemented for the lab**, not an approved production Splunk integration. This adapter is read-only from OpsX (Splunk search/export endpoints); the independent BOTSv3 simulator uses HEC **writes** to populate the lab.
