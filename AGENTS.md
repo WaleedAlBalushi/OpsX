@@ -1,60 +1,78 @@
-**October 21 AI handoff:** Read [AI Handoff](docs/project/AI_HANDOFF_2026-10-21.md) and [Current State](docs/project/CURRENT_STATE.md) before coding. Use feature/opsx-production-reshape, not older main. User prefers a complete paste-ready WSL milestone rather than microsteps. FIRST NEXT TASK: connect monitored_servers/monitored_server_samples to existing managed_components/observations/baseline_items/assurance_results/customer_issues via explicit mapping, keeping WSL as unassigned LAB. Fix SSH-origin source metadata. Do not rebuild dashboards or install a VM. Phase 1 Monitoring & Assurance only; Phase 4 auth/RBAC frozen. No application code pushes without authorization.
+# OpsX — Contributor and Coding-Agent Instructions (v2)
 
----
+Applies to every human and AI contributor. Read before editing anything:
+`README.md`, `docs/v2/PLAN.md`, `docs/v2/REUSE.md`, `docs/ui/DESIGN_SYSTEM.md`,
+the code you are changing, and relevant ADRs in `docs/decisions/`.
 
-# OpsX Contributor and Coding-Agent Instructions
-
-**Read before editing anything:** `README.md`, `docs/README.md`, `docs/project/CURRENT_STATE.md`, `docs/ui/DESIGN_SYSTEM.md`, affected feature code, and relevant accepted ADRs. This file is part of the contribution contract.
+> v1 (prototype) is preserved in git history. v2 is a clean rebuild on branch
+> `rebuild/v2`. Older docs describing v1 behaviour are history, not instructions.
 
 ## Product invariant
 
-OpsX is a self-hosted, organization-neutral, **SOC engineering operational assurance** platform—not a new SIEM, EDR, ITSM, orchestration/remediation engine or cloud-hosted multi-tenant SaaS.
+OpsX is a self-hosted, organization-neutral **SOC engineering operational
+assurance** platform — not a SIEM, EDR, ITSM or general automation engine.
 
-The core path is *expected baseline + actual evidence + confidence/freshness + dependency context -> explainable operational result*. Never treat no evidence as Healthy. Never conflate failed connector with host outage. Never suppress a real Critical because another part is Unknown. No LLM-based health verdict in the core.
+Core path: *approved expectations + actual evidence + freshness/confidence +
+dependency context → explainable result → investigation → verified recovery.*
 
-## Architectural constraints
+- Never treat no evidence as Healthy.
+- Never treat a failed integration as a customer outage.
+- Never suppress a real Broken because another part is Unknown.
+- Keep condition and evidence quality as two separate answers.
+- Causes are hypotheses until a human confirms them.
+- No LLM-based health verdict in the core.
 
-- Keep a React/TypeScript frontend, modular NestJS backend, separate worker, PostgreSQL system of record, and Docker Compose lab environment unless an ADR justifies change.
-- New vendors should normally require **connectors + normalized mappings**, not domain-schema/provider-specific UI rewrites.
-- Integration reads are read-only. API ticket ownership/notes are limited development workflows; do not add new production mutations or remote commands without security/authorization design.
-- Protect data provenance and distinguish: production-like replay, synthetic scope, actual recorded lab observations, live Docker sample, and hypothetical planned integration.
-- Preserve source/event timestamps *and* observation/evaluation timestamps; document each chart's unit, aggregation and window.
-- Explicit baselines are the authority for which components/checks a service should have. Missing baseline coverage stays visible.
-- Keep any historical sample/mock code clearly labeled. Do not quietly revive old prototype seeds as customer production data.
+## Architecture
 
-## Required UI rules — non-negotiable
+- React + TypeScript frontend, modular NestJS API, separate worker,
+  PostgreSQL system of record, Docker images per service. Change only via ADR.
+- New vendors = a **connector + normalized mapping**, never vendor-specific
+  domain schema or UI rewrites.
+- One API for everything: the web UI, `opsxctl` and integrations call the same
+  endpoints with the same validation, permissions and audit logging.
+- Keep source/event timestamps *and* observation/evaluation timestamps.
+- Approved baselines decide what a service should have. Missing coverage stays visible.
 
-Read **`docs/ui/DESIGN_SYSTEM.md`** in full before any React/CSS work.
+## Data rules
 
-- One page = one primary question. No giant multi-purpose dashboard.
-- Navigation: global scope in sidebar; domain tabs within detail pages; selection inspector for specific nodes; deep pages for investigations.
-- Show only summary-critical data at top. Move deep evidence into a dedicated `Evidence` tab, side inspector or `<details>`.
-- Use **existing** page shell, card, status, chart and diagram conventions. Prefer extending/reusing over inventing another style namespace.
-- Functional charts only: bounded, labeled, gaps for missing points, no fake values/smoothing that implies unmeasured trends. Mark rolling values and simulated measurements.
-- Diagrams must describe relationship type, direction, scope and evidence limitations. No fabricated links or status.
-- Use consistent spacing/type scales, desktop/mobile layouts, light/dark themes, accessible contrast, icon+label (not just color).
-- Require loading, empty, error, stale and partial-data states. No console/TypeScript errors.
-- Add no more than a compact handful of top-level KPIs; avoid endless vertically stacked cards, duplicate titles/topbars, raw JSON on overview.
+- **No fake or seeded data in the product database.** Ever.
+- Test data lives only in test fixtures (recorded real responses where possible).
+- A fresh install shows honest empty states, not demo content.
+- Label provenance: real customer, lab, shadow mode.
 
-## Change and review protocol
+## Security rules
 
-1. Search existing code/docs and map the new feature to **one owner page and one primary API contract**.
-2. Identify what is implemented, simulated, future, or unverified; do not invent capabilities or metrics.
-3. Specify expected user decision and UI layout *before* coding, including the chart/diagram reason.
-4. Implement minimally; keep changes modular and no unnecessary new global dependencies.
-5. Run backend build, frontend build, relevant tests, and a route-by-route manual smoke check.
-6. Update API docs, relevant architecture/assurance docs, UI design rules if a pattern changed, current-state, feature matrix, progress log and evaluation tests.
-7. Review `git diff`, confirm no secrets/generated lab files/data, and ask for approval before committing/pushing unless explicitly authorized.
+- Every user action needs an authenticated user, a role check and an audit entry.
+- Roles: Viewer, Engineer, SOC Lead (approver), Admin. Nobody approves their own request.
+- Secrets: encrypted at rest, never logged, never returned by the API, never in git.
+- Connectors read with least-privilege, read-only credentials.
+- Commands/scripts on production targets run only after an Approval step,
+  with output logged. Code nodes run sandboxed (no network, no files, time limit).
+- Approval links in email never approve by themselves — they open OpsX + MFA.
+- Outbound HTTP from workflows uses an allow-list.
 
-## Current lab caveats
+## UI rules — non-negotiable
 
-Splunk integration exists for the lab; older docs referring to *no Splunk connector* are historical. BOTSv3 historical records can be timestamp-replayed and split across synthetic customers Aster Finance, Cedar Logistics and Nova Retail. Collector/transport are queue models; pause/resume is a **local CLI action**, not a production VPN operation. Splunk HEC delivery is not independent indexing proof. All API write workflows currently lack end-user auth/RBAC; do not expose publicly.
+- One page = one primary question. Status first; "Why?" leads to the detail.
+- Every page has empty, loading, error, stale and "not connected" states.
+- Light and dark themes via design tokens; status always uses icon/label + colour.
+- Charts: bounded, labelled, gaps for missing data, no invented values.
+- Diagrams show relationship type, direction and evidence limits. No fabricated links.
+- Accessible: real buttons/links/labels, keyboard reachable, 4.5:1 text contrast.
 
-## Key documents
+## Change protocol
 
-- `docs/ui/DESIGN_SYSTEM.md` — design constitution.
-- `docs/ui/FRONTEND_IMPLEMENTATION.md` — routes and components.
-- `docs/architecture/ASSURANCE_CHECK_CATALOG.md` — assurance semantics.
-- `docs/lab/BOTSV3_SIMULATION.md` — lab controls/scope.
-- `docs/security/SECURITY_STATUS.md` — pre-pilot gates.
-- `docs/project/DOC_CURRENCY_AUDIT.md` — existing historical documents and conflicts.
+1. Map the change to one owner page and one API contract.
+2. Say what is implemented, planned or unverified — never invent capabilities.
+3. Smallest change that solves it. Add tests with the change.
+4. Run backend build, frontend build, tests and a manual route check.
+5. Update docs that the change makes wrong.
+6. Review the diff for secrets, generated files and lab data.
+7. Ask before committing or pushing unless explicitly authorized.
+
+## Lab
+
+The lab runs on AWS (provider-owned servers) with Splunk instances holding
+BOTSv3 slices acting as separate on-prem SIEMs. Access via IAM roles + SSM,
+not stored SSH keys. Never expose Splunk ports publicly. Never reset Splunk
+data, Docker volumes, the BOTSv3 dataset or lab queues/checkpoints.
