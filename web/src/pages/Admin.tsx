@@ -1,0 +1,427 @@
+import { useMemo, useState, type FormEvent } from "react";
+import { api, ROLE_LABEL, when, type Role } from "../api";
+import { useAuth } from "../auth";
+import { Badge, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { ChangePasswordForm } from "./AuthPages";
+
+interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  mfa_enabled: boolean;
+  disabled: boolean;
+  must_change_password: boolean;
+  last_login_at: string | null;
+}
+const ROLES: Role[] = ["viewer", "engineer", "soc_lead", "admin"];
+
+export function Users() {
+  const { me } = useAuth();
+  const { data, error, reload } = useLoad(() => api.get<User[]>("/users"));
+  const [f, setF] = useState({ name: "", email: "", role: "engineer" });
+  const [secret, setSecret] = useState<{
+    who: string;
+    password: string;
+  } | null>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
+  const act = async (fn: () => Promise<unknown>) => {
+    setActionError(null);
+    try {
+      await fn();
+      reload();
+    } catch (err) {
+      setActionError(err);
+    }
+  };
+  const create = (e: FormEvent) => {
+    e.preventDefault();
+    act(async () => {
+      const r = await api.post<{ temporaryPassword: string }>("/users", f);
+      setSecret({ who: f.email, password: r.temporaryPassword });
+      setF({ name: "", email: "", role: "engineer" });
+    });
+  };
+  const resetPassword = (u: User) =>
+    act(async () => {
+      const r = await api.post<{ temporaryPassword: string }>(
+        `/users/${u.id}/reset-password`,
+      );
+      setSecret({ who: u.email, password: r.temporaryPassword });
+    });
+
+  return (
+    <>
+      <PageHead
+        title="Users & roles"
+        sub="Who can see and do what. Every change is written to the audit log."
+      />
+      <form className="card stack" onSubmit={create}>
+        <h2>Invite user</h2>
+        <div className="form">
+          <label className="field">
+            Full name
+            <input
+              value={f.name}
+              onChange={(e) => setF({ ...f, name: e.target.value })}
+              required
+            />
+          </label>
+          <label className="field">
+            Email
+            <input
+              type="email"
+              value={f.email}
+              onChange={(e) => setF({ ...f, email: e.target.value })}
+              required
+            />
+          </label>
+          <label className="field">
+            Role
+            <select
+              value={f.role}
+              onChange={(e) => setF({ ...f, role: e.target.value })}
+            >
+              {ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABEL[r]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="btn btn-primary">Create user</button>
+        </div>
+        <p className="muted small">
+          OpsX creates a temporary password. The user must change it and set up
+          MFA at first sign-in.
+        </p>
+      </form>
+      {secret && (
+        <div className="card stack" role="status">
+          <strong>Temporary password for {secret.who} — shown once</strong>
+          <div className="secret-once">{secret.password}</div>
+          <p className="muted small">
+            Give it to the user through a safe channel. It stops working once
+            they set their own.
+          </p>
+          <div>
+            <button className="btn btn-sm" onClick={() => setSecret(null)}>
+              I have copied it
+            </button>
+          </div>
+        </div>
+      )}
+      <ErrorNote error={error || actionError} />
+      {!data && !error && <Loading />}
+      {data && (
+        <section className="card flush">
+          <table>
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Role</th>
+                <th>MFA</th>
+                <th>State</th>
+                <th>Last sign-in</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((u) => {
+                const self = u.id === me?.user.id;
+                return (
+                  <tr key={u.id}>
+                    <td>
+                      <strong>{u.name}</strong>
+                      {self && <span className="muted small"> (you)</span>}
+                      <div className="muted small">{u.email}</div>
+                    </td>
+                    <td>
+                      {self ? (
+                        ROLE_LABEL[u.role]
+                      ) : (
+                        <select
+                          aria-label={`Role of ${u.name}`}
+                          value={u.role}
+                          onChange={(e) =>
+                            act(() =>
+                              api.patch(`/users/${u.id}`, {
+                                role: e.target.value,
+                              }),
+                            )
+                          }
+                        >
+                          {ROLES.map((r) => (
+                            <option key={r} value={r}>
+                              {ROLE_LABEL[r]}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </td>
+                    <td>
+                      <Badge value={u.mfa_enabled ? "ok" : "warn"} />
+                    </td>
+                    <td>
+                      {u.disabled ? (
+                        <Badge value="disabled" />
+                      ) : u.must_change_password ? (
+                        <span className="muted small">temporary password</span>
+                      ) : (
+                        <Badge value="live" />
+                      )}
+                    </td>
+                    <td className="small">{when(u.last_login_at)}</td>
+                    <td>
+                      {!self && (
+                        <div className="row" style={{ gap: 6 }}>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => resetPassword(u)}
+                          >
+                            Reset password
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() =>
+                              act(() => api.post(`/users/${u.id}/reset-mfa`))
+                            }
+                          >
+                            Reset MFA
+                          </button>
+                          <button
+                            className="btn btn-sm btn-danger"
+                            onClick={() =>
+                              act(() =>
+                                api.patch(`/users/${u.id}`, {
+                                  disabled: !u.disabled,
+                                }),
+                              )
+                            }
+                          >
+                            {u.disabled ? "Enable" : "Disable"}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
+  );
+}
+
+interface AuditRow {
+  id: string;
+  at: string;
+  actor_label: string;
+  action: string;
+  target_type: string | null;
+  detail: Record<string, unknown>;
+  ip: string | null;
+}
+
+export function Audit() {
+  const { data, error } = useLoad(() => api.get<AuditRow[]>("/audit"));
+  const [q, setQ] = useState("");
+  const rows = useMemo(
+    () =>
+      (data ?? []).filter(
+        (r) =>
+          !q ||
+          `${r.actor_label} ${r.action} ${JSON.stringify(r.detail)}`
+            .toLowerCase()
+            .includes(q.toLowerCase()),
+      ),
+    [data, q],
+  );
+  return (
+    <>
+      <PageHead
+        title="Audit log"
+        sub="Who did what, when. Append-only — entries cannot be changed or deleted."
+        actions={
+          <input
+            aria-label="Filter"
+            placeholder="Filter…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        }
+      />
+      <ErrorNote error={error} />
+      {!data && !error && <Loading />}
+      {data && (
+        <section className="card flush">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Who</th>
+                <th>Action</th>
+                <th>Detail</th>
+                <th>From</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="mono" style={{ whiteSpace: "nowrap" }}>
+                    {when(r.at)}
+                  </td>
+                  <td>{r.actor_label}</td>
+                  <td className="mono">{r.action}</td>
+                  <td className="muted small">
+                    {Object.keys(r.detail).length
+                      ? JSON.stringify(r.detail)
+                      : "—"}
+                  </td>
+                  <td className="mono muted">{r.ip ?? "—"}</td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="muted">
+                    No entries match.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
+  );
+}
+
+interface PlatformInfo {
+  version: string;
+  worker: { ok: boolean; beat: { worker_id: string; age: number } | null };
+  migrations: Array<{ filename: string; applied_at: string }>;
+  database: { version: string; size: string };
+}
+
+export function Platform() {
+  const { data, error, reload } = useLoad(() =>
+    api.get<PlatformInfo>("/platform"),
+  );
+  return (
+    <>
+      <PageHead
+        title="Platform health"
+        sub="Is OpsX itself working? If OpsX is blind, it says so."
+        actions={
+          <button className="btn" onClick={reload}>
+            Refresh
+          </button>
+        }
+      />
+      <ErrorNote error={error} />
+      {!data && !error && <Loading />}
+      {data && (
+        <>
+          <div className="grid4">
+            <div className="card kpi">
+              <span className="muted small">Version</span>
+              <span className="value">{data.version}</span>
+            </div>
+            <div className="card kpi">
+              <span className="muted small">Worker</span>
+              <span className="value">
+                <Badge value={data.worker.ok ? "ok" : "failed"} />
+              </span>
+              <span className="muted small">
+                {data.worker.beat
+                  ? `last heartbeat ${data.worker.beat.age}s ago`
+                  : "never seen"}
+              </span>
+            </div>
+            <div className="card kpi">
+              <span className="muted small">Database</span>
+              <span className="value">{data.database.size}</span>
+              <span className="muted small">
+                {data.database.version.split(" on ")[0]}
+              </span>
+            </div>
+            <div className="card kpi">
+              <span className="muted small">Migrations</span>
+              <span className="value">{data.migrations.length}</span>
+              <span className="muted small">applied</span>
+            </div>
+          </div>
+          {!data.worker.ok && (
+            <div className="alert alert-bad">
+              The worker is not running. Nothing will be evaluated until it is
+              back — all results must be treated as stale.
+            </div>
+          )}
+          <section className="card flush">
+            <table>
+              <thead>
+                <tr>
+                  <th>Migration</th>
+                  <th>Applied</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.migrations.map((m) => (
+                  <tr key={m.filename}>
+                    <td className="mono">{m.filename}</td>
+                    <td>{when(m.applied_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+export function Account() {
+  const { me, refresh } = useAuth();
+  const [done, setDone] = useState(false);
+  if (!me) return null;
+  return (
+    <>
+      <PageHead title="My account" />
+      <div className="row">
+        <section className="card stack grow">
+          <h2>Profile</h2>
+          <p>
+            <strong>{me.user.name}</strong>
+          </p>
+          <p className="muted">{me.user.email}</p>
+          <p>
+            Role: <strong>{ROLE_LABEL[me.user.role]}</strong>
+          </p>
+          <p>
+            MFA: <Badge value={me.user.mfaEnabled ? "ok" : "warn"} />
+          </p>
+          <p className="muted small">
+            To reset MFA on a new phone, ask an Admin.
+          </p>
+        </section>
+        <section className="card stack grow">
+          <h2>Change password</h2>
+          {done && (
+            <div className="alert alert-ok">
+              Password changed. Your other sessions were signed out.
+            </div>
+          )}
+          <ChangePasswordForm
+            onDone={async () => {
+              setDone(true);
+              await refresh();
+            }}
+          />
+        </section>
+      </div>
+    </>
+  );
+}

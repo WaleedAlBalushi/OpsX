@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# End-to-end smoke test on a throwaway stack (own project, ports and volume; removed at the end).
+set -Eeuo pipefail
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+P=opsx-v2-smoke
+ENV=$(mktemp) JAR=$(mktemp) JAR2=$(mktemp)
+BASE=http://127.0.0.1:5190/api
+PASS=0 FAIL=0
+cleanup() { docker compose -p $P --env-file "$ENV" -f "$ROOT/deploy/docker-compose.yml" down -v >/dev/null 2>&1 || true; rm -f "$ENV" "$JAR" "$JAR2"; }
+trap cleanup EXIT
+
+TOKEN=$(openssl rand -hex 16)
+cat >"$ENV" <<EOF
+OPSX_BIND=127.0.0.1
+OPSX_WEB_PORT=5190
+OPSX_DB_PORT=5450
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+OPSX_MASTER_KEY=$(openssl rand -base64 32)
+OPSX_SETUP_TOKEN=$TOKEN
+EOF
+dc() { docker compose -p $P --env-file "$ENV" -f "$ROOT/deploy/docker-compose.yml" "$@"; }
+
+check() { # name expected actual
+  if [[ "$3" == *"$2"* ]]; then PASS=$((PASS + 1)); printf '  ✓ %s\n' "$1"; else FAIL=$((FAIL + 1)); printf '  ✕ %s\n    expected: %s\n    got: %s\n' "$1" "$2" "$3"; fi
+}
+call() { # jar method path [json]
+  curl -sS -b "$1" -c "$1" -X "$2" -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' ${4:+-d "$4"} -w ' HTTP%{http_code}' "$BASE$3"
+}
+totp() { docker run --rm -v "$ROOT/server/dist:/d:ro" node:22-alpine node -e "const t=require('/d/security/totp.js');console.log(t.totpAt('$1',t.currentStep()))"; }
+
+echo "Starting throwaway stack…"
+dc up -d --build >/dev/null 2>&1
+for _ in $(seq 1 60); do curl -fsS "$BASE/health" >/dev/null 2>&1 && break; sleep 2; done
+
+echo "Setup and security"
+check "health responds" '"db":true' "$(curl -sS $BASE/health)"
+check "fresh install needs setup" '"needsSetup":true' "$(curl -sS $BASE/auth/setup)"
+check "POST without CSRF header refused" 'HTTP403' "$(curl -sS -X POST -H 'Content-Type: application/json' -d '{}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
+check "wrong setup token refused" 'HTTP403' "$(call "$JAR" POST /auth/setup '{"setupToken":"nope","name":"A","email":"a@x.io","password":"long-password-123"}')"
+check "short password refused" 'HTTP400' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"A\",\"email\":\"a@x.io\",\"password\":\"short\"}")"
+check "first admin created" '"ok":true' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"Ada Admin\",\"email\":\"admin@lab.io\",\"password\":\"long-password-123\"}")"
+check "setup works only once" 'HTTP403' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"B\",\"email\":\"b@x.io\",\"password\":\"long-password-123\"}")"
+check "unauthenticated API refused" 'HTTP401' "$(call "$JAR2" GET /overview)"
+
+echo "Sign-in with MFA"
+check "wrong password refused" 'HTTP401' "$(call "$JAR" POST /auth/login '{"email":"admin@lab.io","password":"wrong-password-1"}')"
+check "login asks for MFA enrolment" '"stage":"enroll"' "$(call "$JAR" POST /auth/login '{"email":"admin@lab.io","password":"long-password-123"}')"
+check "data blocked until MFA" 'HTTP403' "$(call "$JAR" GET /overview)"
+SECRET=$(call "$JAR" POST /auth/mfa/enroll/start | sed -E 's/.*"secret":"([A-Z2-7]+)".*/\1/')
+check "wrong MFA code refused" 'HTTP400' "$(call "$JAR" POST /auth/mfa/enroll/confirm '{"code":"000000"}')"
+check "MFA enrolment completes sign-in" '"stage":"full"' "$(call "$JAR" POST /auth/mfa/enroll/confirm "{\"code\":\"$(totp "$SECRET")\"}")"
+check "empty overview is Unknown, not Healthy" '"condition":"Unknown"' "$(call "$JAR" GET /overview)"
+
+echo "Setup model"
+CUST=$(call "$JAR" POST /customers '{"name":"Cedar Logistics","code":"cedar"}')
+check "customer created" '"id"' "$CUST"
+CID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CUST")
+check "duplicate code refused" 'HTTP400' "$(call "$JAR" POST /customers '{"name":"Other","code":"CEDAR"}')"
+PKG=$(call "$JAR" POST /packages '{"name":"Standard SOC"}'); PID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$PKG")
+check "expectation added" '"id"' "$(call "$JAR" POST "/packages/$PID/expectations" '{"area":"telemetry","name":"Firewall logs every 5 min"}')"
+check "package assigned" '"ok":true' "$(call "$JAR" POST "/customers/$CID/packages" "{\"packageId\":\"$PID\"}")"
+check "URL as host refused" 'HTTP400' "$(call "$JAR" POST /connections '{"name":"bad","kind":"splunk","host":"http://evil","port":8089}')"
+CONN=$(call "$JAR" POST /connections "{\"name\":\"Lab DB\",\"kind\":\"http\",\"host\":\"db\",\"port\":5432,\"useTls\":false,\"secret\":\"Sup3r-S3cret-Value\",\"customerId\":\"$CID\"}")
+KID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CONN")
+LIST=$(call "$JAR" GET /connections)
+check "secret stored" '"has_secret":true' "$LIST"
+if [[ "$LIST" == *Sup3r-S3cret-Value* ]]; then check "secret never returned" 'absent' 'present'; else check "secret never returned" 'x' 'x'; fi
+DOC=$(call "$JAR" POST "/connections/$KID/test")
+check "doctor: DNS and network checked for real" '"name":"Network","state":"ok"' "$DOC"
+check "doctor: connector steps skipped, not passed" '"status":"partial"' "$DOC"
+DBDUMP=$(dc exec -T db psql -U opsx -d opsx -Atc "select ciphertext from secrets" 2>/dev/null)
+if [[ "$DBDUMP" == *Sup3r-S3cret-Value* ]]; then check "secret encrypted in database" 'encrypted' 'plaintext'; else check "secret encrypted in database" 'v1:' "$DBDUMP"; fi
+
+echo "Users, roles, audit"
+NEWU=$(call "$JAR" POST /users '{"name":"Eve Engineer","email":"eve@lab.io","role":"engineer"}')
+TEMP=$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$NEWU")
+check "user created with temporary password" '"temporaryPassword"' "$NEWU"
+check "new user must change password first" '"stage":"change_password"' "$(call "$JAR2" POST /auth/login "{\"email\":\"eve@lab.io\",\"password\":\"$TEMP\"}")"
+call "$JAR2" POST /auth/password "{\"current\":\"$TEMP\",\"next\":\"eve-own-password-1\"}" >/dev/null
+ESECRET=$(call "$JAR2" POST /auth/mfa/enroll/start | sed -E 's/.*"secret":"([A-Z2-7]+)".*/\1/')
+call "$JAR2" POST /auth/mfa/enroll/confirm "{\"code\":\"$(totp "$ESECRET")\"}" >/dev/null
+check "engineer cannot manage users" 'HTTP403' "$(call "$JAR2" GET /users)"
+check "engineer cannot create customers" 'HTTP403' "$(call "$JAR2" POST /customers '{"name":"X","code":"x"}')"
+check "engineer can read customers" 'Cedar' "$(call "$JAR2" GET /customers)"
+check "audit log records actions" 'connection.tested' "$(call "$JAR" GET /audit)"
+check "audit log is append-only" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c 'delete from audit_log' 2>&1 || true)"
+
+echo "Lockout"
+for _ in 1 2 3 4 5; do call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"wrong-password-x"}' >/dev/null; done
+check "account locks after 5 failures" 'locked' "$(call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"eve-own-password-1"}')"
+
+echo
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

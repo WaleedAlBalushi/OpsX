@@ -1,0 +1,99 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider, useAuth } from "./auth";
+import { Shell } from "./Shell";
+import {
+  ChangePassword,
+  Enroll,
+  Login,
+  MfaVerify,
+  Setup,
+} from "./pages/AuthPages";
+import { Home } from "./pages/Home";
+import { CustomerDetail, Customers } from "./pages/Customers";
+import { Packages } from "./pages/Packages";
+import { Connections } from "./pages/Connections";
+import { Account, Audit, Platform, Users } from "./pages/Admin";
+import { Pending } from "./pages/Pending";
+import "./styles.css";
+
+const STAGE_PATH = {
+  mfa: "/login/mfa",
+  change_password: "/login/password",
+  enroll: "/login/enroll",
+} as const;
+
+function Routed() {
+  const { me, needsSetup, ready } = useAuth();
+  if (!ready)
+    return (
+      <p className="muted" style={{ padding: 24 }}>
+        Loading…
+      </p>
+    );
+
+  if (!me) {
+    return (
+      <Routes>
+        <Route
+          path="/setup"
+          element={needsSetup ? <Setup /> : <Navigate to="/login" replace />}
+        />
+        <Route
+          path="/login"
+          element={needsSetup ? <Navigate to="/setup" replace /> : <Login />}
+        />
+        <Route
+          path="*"
+          element={<Navigate to={needsSetup ? "/setup" : "/login"} replace />}
+        />
+      </Routes>
+    );
+  }
+
+  if (me.stage !== "full") {
+    return (
+      <Routes>
+        <Route path="/login/mfa" element={<MfaVerify />} />
+        <Route path="/login/password" element={<ChangePassword forced />} />
+        <Route path="/login/enroll" element={<Enroll />} />
+        <Route
+          path="*"
+          element={<Navigate to={STAGE_PATH[me.stage]} replace />}
+        />
+      </Routes>
+    );
+  }
+
+  const role = me.user.role;
+  const admin = role === "admin";
+  const lead = admin || role === "soc_lead";
+  return (
+    <Shell>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/customers" element={<Customers />} />
+        <Route path="/customers/:id" element={<CustomerDetail />} />
+        <Route path="/packages" element={<Packages />} />
+        <Route path="/connections" element={<Connections />} />
+        <Route path="/account" element={<Account />} />
+        {admin && <Route path="/admin/users" element={<Users />} />}
+        {lead && <Route path="/admin/audit" element={<Audit />} />}
+        {lead && <Route path="/admin/platform" element={<Platform />} />}
+        <Route path="/:area" element={<Pending />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Shell>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <Routed />
+      </AuthProvider>
+    </BrowserRouter>
+  </StrictMode>,
+);

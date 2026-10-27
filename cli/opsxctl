@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# opsxctl — operate an OpsX installation. Run `opsxctl help`.
+set -Eeuo pipefail
+IFS=$'\n\t'
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)
+DEPLOY="$ROOT/deploy"
+ENV_FILE="$DEPLOY/.env"
+BACKUP_DIR="$DEPLOY/backups"
+
+ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; WARNINGS=$((WARNINGS + 1)); }
+bad()  { printf '  \033[31m✕\033[0m %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
+die()  { printf 'error: %s\n' "$*" >&2; exit 2; }
+WARNINGS=0 FAILURES=0
+
+compose() {
+  [ -f "$ENV_FILE" ] || die "no $ENV_FILE — run: opsxctl init"
+  docker compose --env-file "$ENV_FILE" -f "$DEPLOY/docker-compose.yml" "$@"
+}
+
+env_value() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d "'"; }
+
+cmd_init() {
+  if [ -f "$ENV_FILE" ] && [ "${1:-}" != "--force" ]; then
+    die "$ENV_FILE already exists. Secrets would be replaced and the database password would no longer match. Use --force only for a fresh install."
+  fi
+  command -v openssl >/dev/null || die "openssl is required"
+  local token
+  token=$(openssl rand -hex 16)
+  umask 077
+  {
+    printf "OPSX_VERSION='2.0.0-dev'\n"
+    printf "OPSX_BIND='127.0.0.1'\n"
+    printf "OPSX_WEB_PORT='5180'\n"
+    printf "OPSX_DB_PORT='5440'\n"
+    printf "POSTGRES_PASSWORD='%s'\n" "$(openssl rand -hex 24)"
+    printf "OPSX_MASTER_KEY='%s'\n" "$(openssl rand -base64 32)"
+    printf "OPSX_SETUP_TOKEN='%s'\n" "$token"
+    printf "OPSX_COOKIE_SECURE='false'\n"
+  } >"$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  echo "Created $ENV_FILE (mode 600)."
+  echo
+  echo "  Setup token (creates the first admin, works once): $token"
+  echo
+  echo "Keep OPSX_MASTER_KEY safe — without it stored secrets cannot be decrypted. Next: opsxctl start"
+}
+
+cmd_start() {
+  compose up -d --build
+  echo "Waiting for OpsX to become healthy…"
+  for _ in $(seq 1 60); do
+    if curl -fsS "$(web_url)/api/health" >/dev/null 2>&1; then
+      echo "OpsX is up: $(web_url)"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "OpsX did not become healthy in time. Run: opsxctl doctor" >&2
+  exit 1
+}
+
+web_url() { printf 'http://%s:%s' "$(env_value OPSX_BIND || echo 127.0.0.1)" "$(env_value OPSX_WEB_PORT || echo 5180)"; }
+
+cmd_doctor() {
+  echo "OpsX doctor"
+  command -v docker >/dev/null && ok "Docker available" || bad "Docker not found"
+  if [ -f "$ENV_FILE" ]; then
+    [ "$(stat -c %a "$ENV_FILE")" = 600 ] && ok ".env permissions 600" || warn ".env should be mode 600 (chmod 600 $ENV_FILE)"
+    [ "$(env_value OPSX_MASTER_KEY | base64 -d 2>/dev/null | wc -c)" = 32 ] && ok "Master key is 32 bytes" || bad "OPSX_MASTER_KEY is not a 32-byte base64 key"
+  else
+    bad "No .env — run opsxctl init"
+    exit 1
+  fi
+  for svc in db api worker web; do
+    state=$(compose ps --format '{{.State}}' "$svc" 2>/dev/null | head -1)
+    [ "$state" = running ] && ok "Container $svc running" || bad "Container $svc is ${state:-not created}"
+  done
+  health=$(curl -fsS --max-time 5 "$(web_url)/api/health" 2>/dev/null || true)
+  case "$health" in
+    *'"status":"ok"'*) ok "API healthy ($health)" ;;
+    *'"status":"degraded"'*) warn "API up but degraded — worker heartbeat missing ($health)" ;;
+    *) bad "API health endpoint not reachable at $(web_url)/api/health" ;;
+  esac
+  free_pct=$(df --output=pcent "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /)" 2>/dev/null | tail -1 | tr -dc '0-9')
+  [ -n "$free_pct" ] && { [ "$free_pct" -lt 85 ] && ok "Disk ${free_pct}% used" || warn "Disk ${free_pct}% used"; }
+  if command -v timedatectl >/dev/null && timedatectl show -p NTPSynchronized --value >/dev/null 2>&1; then
+    [ "$(timedatectl show -p NTPSynchronized --value)" = yes ] && ok "Clock synchronised (NTP)" || warn "Clock not NTP-synchronised — freshness checks depend on correct time"
+  else
+    warn "Cannot verify clock sync on this host"
+  fi
+  echo
+  echo "$FAILURES failed, $WARNINGS warnings"
+  [ "$FAILURES" -eq 0 ] || exit 1
+}
+
+cmd_backup() {
+  mkdir -p "$BACKUP_DIR"
+  chmod 700 "$BACKUP_DIR"
+  local file
+  file="$BACKUP_DIR/opsx-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  umask 077
+  compose exec -T db pg_dump -U opsx -d opsx -Fc >"$file"
+  echo "Backup written: $file ($(du -h "$file" | cut -f1)). It contains encrypted secrets; keep the master key separately."
+}
+
+cmd_help() {
+  cat <<'EOF'
+opsxctl — operate OpsX
+
+  init [--force]   create deploy/.env with generated secrets and a one-time setup token
+  start            build and start all services, wait until healthy
+  stop             stop all services (data is kept)
+  restart          restart all services
+  status           show containers
+  logs [service]   follow logs (db, migrate, api, worker, web)
+  doctor           check containers, health, secrets file, disk and clock
+  backup           write a database backup to deploy/backups/
+  url              print the web address
+EOF
+}
+
+case "${1:-help}" in
+  init) shift; cmd_init "$@" ;;
+  start) cmd_start ;;
+  stop) compose stop ;;
+  restart) compose restart ;;
+  status) compose ps ;;
+  logs) shift; compose logs -f --tail 100 "$@" ;;
+  doctor) cmd_doctor ;;
+  backup) cmd_backup ;;
+  url) web_url; echo ;;
+  help|-h|--help) cmd_help ;;
+  *) cmd_help; exit 2 ;;
+esac

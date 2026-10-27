@@ -1,0 +1,341 @@
+import { useState, type FormEvent } from "react";
+import { Plug } from "lucide-react";
+import { api, when } from "../api";
+import { useAuth } from "../auth";
+import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+
+interface Check {
+  name: string;
+  state: "ok" | "warn" | "fail" | "skip";
+  detail: string;
+  fix?: string;
+}
+interface Connection {
+  id: string;
+  name: string;
+  kind: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  host: string;
+  port: number;
+  use_tls: boolean;
+  username: string | null;
+  has_secret: boolean;
+  status: string;
+  last_test_at: string | null;
+  last_test_result: Check[] | null;
+}
+
+const KINDS = [
+  { key: "splunk", label: "Splunk (REST)", port: 8089 },
+  { key: "aws", label: "AWS (CloudWatch / SSM)", port: 443 },
+  { key: "slack", label: "Slack", port: 443 },
+  { key: "email", label: "Email (SMTP)", port: 587 },
+  { key: "http", label: "Other HTTP service", port: 443 },
+];
+
+function Doctor({ checks }: { checks: Check[] }) {
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="doctor">
+        {checks.map((c) => (
+          <div key={c.name} className={`doc ${c.state}`}>
+            <span
+              className="row"
+              style={{ gap: 6, justifyContent: "space-between" }}
+            >
+              <strong>{c.name}</strong>
+              <Badge value={c.state} />
+            </span>
+            <span className="muted small">{c.detail}</span>
+          </div>
+        ))}
+      </div>
+      {checks
+        .filter((c) => c.fix && c.state !== "ok")
+        .map((c) => (
+          <div
+            key={c.name}
+            className={`alert ${c.state === "fail" ? "alert-bad" : "alert-warn"}`}
+          >
+            <strong>{c.name}:</strong> {c.fix}
+          </div>
+        ))}
+    </div>
+  );
+}
+
+function NewConnection({
+  customers,
+  onDone,
+}: {
+  customers: Array<{ id: string; name: string }>;
+  onDone: () => void;
+}) {
+  const [f, setF] = useState({
+    name: "",
+    kind: "splunk",
+    host: "",
+    port: 8089,
+    useTls: true,
+    username: "",
+    secret: "",
+    customerId: "",
+  });
+  const [error, setError] = useState<unknown>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post("/connections", {
+        ...f,
+        customerId: f.customerId || undefined,
+        username: f.username || undefined,
+        secret: f.secret || undefined,
+      });
+      onDone();
+    } catch (err) {
+      setError(err);
+    }
+  };
+  return (
+    <form className="card stack" onSubmit={submit}>
+      <h2>Add connection</h2>
+      <div className="form">
+        <label className="field">
+          Type
+          <select
+            value={f.kind}
+            onChange={(e) =>
+              setF({
+                ...f,
+                kind: e.target.value,
+                port:
+                  KINDS.find((k) => k.key === e.target.value)?.port ?? f.port,
+              })
+            }
+          >
+            {KINDS.map((k) => (
+              <option key={k.key} value={k.key}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Name
+          <input
+            value={f.name}
+            onChange={(e) => setF({ ...f, name: e.target.value })}
+            placeholder="e.g. SIEM-2 (Splunk)"
+            required
+          />
+        </label>
+        <label className="field">
+          Host <span className="hint">hostname or IP, no URL</span>
+          <input
+            value={f.host}
+            onChange={(e) => setF({ ...f, host: e.target.value })}
+            required
+          />
+        </label>
+        <label className="field">
+          Port
+          <input
+            type="number"
+            min={1}
+            max={65535}
+            value={f.port}
+            onChange={(e) => setF({ ...f, port: Number(e.target.value) })}
+            required
+          />
+        </label>
+        <label className="field">
+          Customer <span className="hint">empty = shared</span>
+          <select
+            value={f.customerId}
+            onChange={(e) => setF({ ...f, customerId: e.target.value })}
+          >
+            <option value="">Shared (all customers)</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Username <span className="hint">read-only account</span>
+          <input
+            value={f.username}
+            onChange={(e) => setF({ ...f, username: e.target.value })}
+            autoComplete="off"
+          />
+        </label>
+        <label className="field">
+          Password / token{" "}
+          <span className="hint">stored encrypted, never shown again</span>
+          <input
+            type="password"
+            value={f.secret}
+            onChange={(e) => setF({ ...f, secret: e.target.value })}
+            autoComplete="new-password"
+          />
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={f.useTls}
+            onChange={(e) => setF({ ...f, useTls: e.target.checked })}
+          />{" "}
+          Use TLS
+        </label>
+      </div>
+      <ErrorNote error={error} />
+      <div>
+        <button className="btn btn-primary">Save connection</button>
+      </div>
+    </form>
+  );
+}
+
+export function Connections() {
+  const role = useAuth().me?.user.role;
+  const isAdmin = role === "admin";
+  const canTest = role !== "viewer";
+  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const list = useLoad(() => api.get<Connection[]>("/connections"));
+  const customers = useLoad(() =>
+    api.get<Array<{ id: string; name: string }>>("/customers"),
+  );
+
+  const test = async (id: string) => {
+    setBusy(id);
+    setError(null);
+    try {
+      await api.post(`/connections/${id}/test`);
+      setOpen(id);
+      list.reload();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const remove = async (k: Connection) => {
+    if (!confirm(`Delete connection "${k.name}" and its stored secret?`))
+      return;
+    try {
+      await api.del(`/connections/${k.id}`);
+      list.reload();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <>
+      <PageHead
+        title="Connections"
+        sub="Where OpsX reads evidence from. Read-only accounts only."
+        actions={
+          isAdmin && (
+            <button
+              className="btn btn-primary"
+              onClick={() => setAdding(!adding)}
+            >
+              {adding ? "Close" : "Add connection"}
+            </button>
+          )
+        }
+      />
+      {adding && (
+        <NewConnection
+          customers={customers.data ?? []}
+          onDone={() => {
+            setAdding(false);
+            list.reload();
+          }}
+        />
+      )}
+      <div className="alert alert-warn small">
+        Connection Doctor checks DNS, network and TLS for real. Login,
+        permission and test query run once the vendor connector is installed —
+        until then they show "Not run", never "OK".
+      </div>
+      <ErrorNote error={error || list.error} />
+      {!list.data && !list.error && <Loading />}
+      {list.data && list.data.length === 0 && (
+        <Empty
+          icon={<Plug size={22} />}
+          title="No connections yet"
+          action={
+            isAdmin &&
+            !adding && (
+              <button
+                className="btn btn-primary"
+                onClick={() => setAdding(true)}
+              >
+                Add your first connection
+              </button>
+            )
+          }
+        >
+          Add your SIEM (for example a Splunk server in the AWS lab). OpsX only
+          reads — it never changes anything there.
+        </Empty>
+      )}
+      {list.data?.map((k) => (
+        <section key={k.id} className="card stack">
+          <div className="page-head">
+            <div>
+              <h2>{k.name}</h2>
+              <p className="muted small">
+                {KINDS.find((x) => x.key === k.kind)?.label ?? k.kind} ·{" "}
+                <span className="mono">
+                  {k.host}:{k.port}
+                </span>{" "}
+                · {k.use_tls ? "TLS" : "no TLS"} · {k.customer_name ?? "shared"}{" "}
+                · secret {k.has_secret ? "stored" : "none"} · tested{" "}
+                {when(k.last_test_at)}
+              </p>
+            </div>
+            <div className="row" style={{ gap: 8, alignItems: "center" }}>
+              <Badge value={k.status} />
+              {canTest && (
+                <button
+                  className="btn btn-sm"
+                  disabled={busy === k.id}
+                  onClick={() => test(k.id)}
+                >
+                  {busy === k.id ? "Testing…" : "Run Connection Doctor"}
+                </button>
+              )}
+              {k.last_test_result && (
+                <button
+                  className="btn btn-sm"
+                  onClick={() => setOpen(open === k.id ? null : k.id)}
+                >
+                  {open === k.id ? "Hide result" : "Show result"}
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  className="btn btn-sm btn-danger"
+                  onClick={() => remove(k)}
+                >
+                  Delete
+                </button>
+              )}
+            </div>
+          </div>
+          {open === k.id && k.last_test_result && (
+            <Doctor checks={k.last_test_result} />
+          )}
+        </section>
+      ))}
+    </>
+  );
+}

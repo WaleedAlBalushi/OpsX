@@ -1,0 +1,60 @@
+import "reflect-metadata";
+import { Module } from "@nestjs/common";
+import { APP_GUARD, NestFactory } from "@nestjs/core";
+import type { NextFunction, Request, Response } from "express";
+import { AuditController, UsersController } from "./admin/users.controller";
+import { AuthController } from "./auth/auth.controller";
+import { AuthGuard } from "./auth/guard";
+import { config } from "./config";
+import { PlatformController } from "./platform.controller";
+import {
+  CustomersController,
+  PackagesController,
+} from "./setup/catalog.controller";
+import { ConnectionsController } from "./setup/connections.controller";
+import { seal } from "./security/secretbox";
+
+@Module({
+  controllers: [
+    AuthController,
+    UsersController,
+    AuditController,
+    CustomersController,
+    PackagesController,
+    ConnectionsController,
+    PlatformController,
+  ],
+  providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
+})
+class AppModule {}
+
+function securityHeaders(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}
+
+async function bootstrap(): Promise<void> {
+  seal("startup-check"); // fail fast if OPSX_MASTER_KEY is missing or malformed
+  const app = await NestFactory.create(AppModule, {
+    logger: ["error", "warn", "log"],
+  });
+  app.getHttpAdapter().getInstance().set("trust proxy", 1);
+  app.getHttpAdapter().getInstance().disable("x-powered-by");
+  app.use(securityHeaders);
+  app.setGlobalPrefix("api");
+  app.enableShutdownHooks();
+  await app.listen(config.port, "0.0.0.0");
+  console.log(`OpsX API ${config.version} listening on ${config.port}`);
+}
+
+bootstrap().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

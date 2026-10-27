@@ -41,3 +41,7 @@ dist/
 **/secrets/
 **/checkpoint.json
 **/full_checkpoint.json
+
+# v2
+deploy/.env
+deploy/backups/

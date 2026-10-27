@@ -64,11 +64,14 @@ If two skills fit, use the OpsX one first.
 
 ## Commands
 ```bash
-[TBD — filled when the v2 scaffold exists]
-# dev:    docker compose up -d
-# test:   npm test
-# health: opsxctl doctor
+cli/opsxctl init | start | stop | status | logs <svc> | doctor | backup
+cd server && npm run build && npm test     # API + worker, unit tests
+cd web && npm run build                    # web app (tsc + vite)
+deploy/smoke-test.sh                       # end-to-end on a throwaway stack
 ```
+- Layout: `server/` (NestJS API + worker, `migrations/*.sql`), `web/` (React), `cli/opsxctl`, `deploy/`, `legacy/` (v1, reference only).
+- Every route is denied unless marked `@Public()`; writes need header `X-OpsX-Request: 1`; use `@Roles()` for permissions.
+- A milestone is not done until its docs are written (`docs/v2/progress/`, `docs/v2/runbooks/`).
 
 ## Key docs
 - `AGENTS.md` — shared rules for all AI tools
