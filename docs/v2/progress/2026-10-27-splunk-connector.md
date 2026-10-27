@@ -32,3 +32,13 @@ permissions and can search — before any discovery or monitoring is built on to
   The Doctor called it a bad response and suggested checking the port — misleading, since login worked. Fixed: 503 is
   now `unavailable`, and Splunk's own error text is shown with likely causes (disk space for searches, search limits,
   licence block). Root cause on Server 02 still to be found.
+
+## Result after fixing Server 02
+- Server 02 root cause (found from Splunk's own log via the new error message): free disk 4.9 GB, below Splunk's
+  5,000 MB minimum for the search dispatch directory, so **every** search on that Splunk was refused — not only OpsX's.
+  The space was taken by a 4 GB unused swap file. Swap shrunk to 1 GB (now in `/etc/fstab`); 7.9 GB free.
+- **Both connections now pass all six Doctor checks.** Splunk 02 (`opsx_monitor_reader`) sees index `main`.
+- Lesson for monitoring: "search headroom" (free disk vs Splunk's `minFreeSpace`) must be a check that turns
+  Degraded *before* searches stop.
+- Home page wording updated: assurance stays **Unknown** because no assurance checks run yet, not because no
+  connector exists.

@@ -50,12 +50,13 @@ export class PlatformController {
       (SELECT count(*) FROM users)::int AS users`);
     return {
       counts: c,
-      // Nothing is evaluated until a connector exists, so every result is Unknown — never Healthy.
+      // No assurance checks run yet, so every result is Unknown — never Healthy.
       assurance: {
         evaluated: 0,
         condition: "Unknown",
-        reason:
-          "No connector is installed yet, so OpsX cannot collect evidence.",
+        reason: c?.connections_ok
+          ? "Connections are verified, but no assurance checks run yet — discovery and approved baselines come next."
+          : "No verified connection yet, so OpsX cannot collect evidence.",
       },
     };
   }

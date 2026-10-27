@@ -43,7 +43,7 @@ export function Home() {
     {
       done: c.connections_tested > 0,
       title: "Run the Connection Doctor",
-      note: "Check DNS, network and TLS before going live.",
+      note: "Check network, certificate, login and permissions before going live.",
       to: "/connections",
     },
   ];
@@ -94,7 +94,7 @@ export function Home() {
         <Kpi
           label="Checks running"
           value={data.assurance.evaluated}
-          note="starts after a connector is installed"
+          note="start after a baseline is approved"
         />
       </div>
       <section className="card stack">
