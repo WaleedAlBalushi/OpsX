@@ -18,6 +18,9 @@ beforeAll(async () => {
       else if (req.url === "/401") (res.statusCode = 401), res.end("{}");
       else if (req.url === "/403") (res.statusCode = 403), res.end("{}");
       else if (req.url === "/html") res.end("<html>Splunk Web</html>");
+      else if (req.url === "/503")
+        (res.statusCode = 503),
+          res.end('{"messages":[{"type":"ERROR","text":"Search not executed: low disk space."}]}');
       else if (req.url === "/slow") setTimeout(() => res.end("{}"), 1000);
       else (res.statusCode = 500), res.end("{}");
     });
@@ -45,6 +48,13 @@ describe("requestJson", () => {
   it("reports non-JSON and server errors as bad_response", async () => {
     expect(await requestJson(ep(), "/html", { limits: FAST })).toMatchObject({ ok: false, kind: "bad_response" });
     expect(await requestJson(ep(), "/500", { limits: FAST })).toMatchObject({ ok: false, kind: "bad_response", detail: "HTTP 500." });
+  });
+  it("maps 503 to unavailable and keeps the server's own message", async () => {
+    expect(await requestJson(ep(), "/503", { limits: FAST })).toEqual({
+      ok: false,
+      kind: "unavailable",
+      detail: "HTTP 503 — Search not executed: low disk space.",
+    });
   });
   it("times out a slow answer", async () => {
     expect(await requestJson(ep(), "/slow", { limits: FAST })).toMatchObject({ ok: false, kind: "timeout" });

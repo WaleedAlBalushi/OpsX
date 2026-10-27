@@ -39,7 +39,7 @@ until an admin uses **Forget certificate** and trusts the new one. Both actions 
 
 ## Limits and failure handling
 Connect timeout 5 s, read timeout 30 s, 2 retries with backoff (only when unreachable or timed out), answers capped at
-5 MB. Failures are typed (`auth_failed`, `permission_denied`, `timeout`, `unreachable`, `untrusted_certificate`,
+5 MB. Failures are typed (`auth_failed`, `permission_denied`, `timeout`, `unreachable`, `untrusted_certificate`, `unavailable` (HTTP 503 — Splunk refused, its message is shown),
 `bad_response`) and mean **the integration failed** — never that the customer is down.
 
 ## Verification status

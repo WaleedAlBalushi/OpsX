@@ -10,6 +10,7 @@ export type FailureKind =
   | "timeout"
   | "unreachable"
   | "untrusted_certificate"
+  | "unavailable"
   | "bad_response";
 export type Result<T> =
   { ok: true; value: T } | { ok: false; kind: FailureKind; detail: string };
@@ -162,6 +163,21 @@ async function once(
   });
 }
 
+// The server's own error text (e.g. Splunk's {"messages":[{"text":…}]}), shortened. Empty when there is none.
+export function serverMessage(body: string): string {
+  try {
+    const messages = (JSON.parse(body) as { messages?: unknown })?.messages;
+    if (!Array.isArray(messages)) return "";
+    const text = messages
+      .map((m) => (m as { text?: unknown })?.text)
+      .filter((t): t is string => typeof t === "string" && t.length > 0)
+      .join(" ");
+    return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+  } catch {
+    return "";
+  }
+}
+
 // Calls a JSON API. Retries only when the server could not be reached in time; never on auth or data errors.
 export async function requestJson(
   ep: Endpoint,
@@ -186,24 +202,19 @@ export async function requestJson(
         opts.form,
         limits,
       );
-      if (res.status === 401)
-        return {
-          ok: false,
-          kind: "auth_failed",
-          detail: "HTTP 401 — credentials rejected.",
-        };
-      if (res.status === 403)
-        return {
-          ok: false,
-          kind: "permission_denied",
-          detail: "HTTP 403 — not allowed.",
-        };
-      if (res.status < 200 || res.status > 299)
-        return {
-          ok: false,
-          kind: "bad_response",
-          detail: `HTTP ${res.status}.`,
-        };
+      if (res.status < 200 || res.status > 299) {
+        const said = serverMessage(res.body);
+        const detail = `HTTP ${res.status}${said ? ` — ${said}` : "."}`;
+        const kind: FailureKind =
+          res.status === 401
+            ? "auth_failed"
+            : res.status === 403
+              ? "permission_denied"
+              : res.status === 503
+                ? "unavailable"
+                : "bad_response";
+        return { ok: false, kind, detail };
+      }
       try {
         return { ok: true, value: JSON.parse(res.body) };
       } catch {

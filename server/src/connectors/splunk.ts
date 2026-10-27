@@ -109,6 +109,8 @@ const FIX: Record<FailureKind, string> = {
   unreachable:
     "Check splunkd is running and the security group allows OpsX on this port.",
   untrusted_certificate: "Trust the certificate in the TLS step first.",
+  unavailable:
+    "Splunk is running but refused the request. Common causes: free disk space below Splunk's minimum for searches, a search concurrency limit, or a licence block. Splunk's own message is shown above; also check splunkd.log on that server.",
   bad_response:
     "Check this is Splunk's management port (8089), not Splunk Web or HEC.",
 };
