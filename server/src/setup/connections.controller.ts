@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -12,13 +13,13 @@ import {
 import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
-import { seal } from "../security/secretbox";
+import { open, seal } from "../security/secretbox";
 import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
-import { runDoctor, summarize } from "./doctor";
+import { peerCertificate, runDoctor, summarize } from "./doctor";
 
 const KINDS = ["splunk", "aws", "slack", "email", "http"] as const;
 const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k.host, k.port, k.use_tls, k.username,
-  (k.secret_id IS NOT NULL) AS has_secret, k.status, k.last_test_at, k.last_test_result, k.created_at`;
+  (k.secret_id IS NOT NULL) AS has_secret, k.tls_fingerprint, k.status, k.last_test_at, k.last_test_result, k.created_at`;
 
 @Controller("connections")
 export class ConnectionsController {
@@ -120,15 +121,23 @@ export class ConnectionsController {
       port: number;
       use_tls: boolean;
       kind: string;
-    }>("SELECT host, port, use_tls, kind FROM connections WHERE id = $1", [
-      uuid(id),
-    ]);
+      username: string | null;
+      tls_fingerprint: string | null;
+      ciphertext: string | null;
+    }>(
+      `SELECT k.host, k.port, k.use_tls, k.kind, k.username, k.tls_fingerprint, s.ciphertext
+       FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1`,
+      [uuid(id)],
+    );
     if (!conn) throw new NotFoundException();
     const checks = await runDoctor({
       host: conn.host,
       port: conn.port,
       useTls: conn.use_tls,
       kind: conn.kind,
+      username: conn.username,
+      secret: conn.ciphertext ? open(conn.ciphertext) : null,
+      tlsFingerprint: conn.tls_fingerprint,
     });
     const status = summarize(checks);
     await query(
@@ -143,5 +152,64 @@ export class ConnectionsController {
       clientIp(req),
     );
     return { status, checks };
+  }
+
+  // Pins the certificate the admin saw in the Doctor. It must still be the one the server presents now.
+  @Post(":id/trust-certificate")
+  @Roles("admin")
+  async trust(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const fingerprint = reqText(body, "fingerprint", 100).toUpperCase();
+    if (!/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(fingerprint))
+      throw new BadRequestException("fingerprint must be a SHA-256 fingerprint (AB:CD:…).");
+    const conn = await one<{ host: string; port: number; use_tls: boolean }>(
+      "SELECT host, port, use_tls FROM connections WHERE id = $1",
+      [uuid(id)],
+    );
+    if (!conn) throw new NotFoundException();
+    if (!conn.use_tls) throw new BadRequestException("This connection does not use TLS.");
+    let current: string;
+    try {
+      current = (await peerCertificate(conn.host, conn.port)).fingerprint;
+    } catch {
+      throw new BadRequestException("Could not read the server certificate. Run the Connection Doctor.");
+    }
+    if (current !== fingerprint)
+      throw new ConflictException(
+        "The server now presents a different certificate. Run the Connection Doctor again.",
+      );
+    await query(
+      "UPDATE connections SET tls_fingerprint = $2, status = 'not_tested', updated_at = NOW() WHERE id = $1",
+      [id, fingerprint],
+    );
+    await audit(
+      req.auth.user,
+      "connection.certificate_trusted",
+      { type: "connection", id },
+      { fingerprint },
+      clientIp(req),
+    );
+    return { ok: true };
+  }
+
+  @Delete(":id/trust-certificate")
+  @Roles("admin")
+  async forget(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const row = await one<{ id: string }>(
+      "UPDATE connections SET tls_fingerprint = NULL, status = 'not_tested', updated_at = NOW() WHERE id = $1 RETURNING id",
+      [uuid(id)],
+    );
+    if (!row) throw new NotFoundException();
+    await audit(
+      req.auth.user,
+      "connection.certificate_forgotten",
+      { type: "connection", id },
+      {},
+      clientIp(req),
+    );
+    return { ok: true };
   }
 }

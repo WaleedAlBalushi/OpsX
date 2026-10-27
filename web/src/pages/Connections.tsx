@@ -9,6 +9,7 @@ interface Check {
   state: "ok" | "warn" | "fail" | "skip";
   detail: string;
   fix?: string;
+  fingerprint?: string;
 }
 interface Connection {
   id: string;
@@ -21,6 +22,7 @@ interface Connection {
   use_tls: boolean;
   username: string | null;
   has_secret: boolean;
+  tls_fingerprint: string | null;
   status: string;
   last_test_at: string | null;
   last_test_result: Check[] | null;
@@ -34,7 +36,13 @@ const KINDS = [
   { key: "http", label: "Other HTTP service", port: 443 },
 ];
 
-function Doctor({ checks }: { checks: Check[] }) {
+function Doctor({
+  checks,
+  onTrust,
+}: {
+  checks: Check[];
+  onTrust?: (fingerprint: string) => void;
+}) {
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="doctor">
@@ -59,6 +67,23 @@ function Doctor({ checks }: { checks: Check[] }) {
             className={`alert ${c.state === "fail" ? "alert-bad" : "alert-warn"}`}
           >
             <strong>{c.name}:</strong> {c.fix}
+            {c.fingerprint && (
+              <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+                <span className="mono small" style={{ wordBreak: "break-all" }}>
+                  SHA-256 {c.fingerprint}
+                </span>
+                {onTrust && c.state === "warn" && (
+                  <div>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => onTrust(c.fingerprint!)}
+                    >
+                      Trust this certificate
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ))}
     </div>
@@ -224,6 +249,35 @@ export function Connections() {
       setBusy(null);
     }
   };
+  const trust = async (k: Connection, fingerprint: string) => {
+    if (
+      !confirm(
+        `Trust only this certificate for "${k.name}"?\n\nSHA-256 ${fingerprint}\n\nCompare it with the fingerprint shown on the server itself first.`,
+      )
+    )
+      return;
+    setError(null);
+    try {
+      await api.post(`/connections/${k.id}/trust-certificate`, { fingerprint });
+      await test(k.id);
+    } catch (err) {
+      setError(err);
+    }
+  };
+  const forget = async (k: Connection) => {
+    if (
+      !confirm(
+        `Forget the trusted certificate for "${k.name}"? OpsX stops sending the token until a certificate is trusted again.`,
+      )
+    )
+      return;
+    try {
+      await api.del(`/connections/${k.id}/trust-certificate`);
+      list.reload();
+    } catch (err) {
+      setError(err);
+    }
+  };
   const remove = async (k: Connection) => {
     if (!confirm(`Delete connection "${k.name}" and its stored secret?`))
       return;
@@ -261,9 +315,10 @@ export function Connections() {
         />
       )}
       <div className="alert alert-warn small">
-        Connection Doctor checks DNS, network and TLS for real. Login,
-        permission and test query run once the vendor connector is installed —
-        until then they show "Not run", never "OK".
+        Connection Doctor checks DNS, network and TLS for real. Splunk
+        connections also check login, permission and a test query. Other types
+        show "Not run" until their connector is installed — never "OK". OpsX
+        only sends credentials to a trusted or pinned certificate.
       </div>
       <ErrorNote error={error || list.error} />
       {!list.data && !list.error && <Loading />}
@@ -297,7 +352,13 @@ export function Connections() {
                 <span className="mono">
                   {k.host}:{k.port}
                 </span>{" "}
-                · {k.use_tls ? "TLS" : "no TLS"} · {k.customer_name ?? "shared"}{" "}
+                ·{" "}
+                {k.use_tls
+                  ? k.tls_fingerprint
+                    ? "TLS (pinned certificate)"
+                    : "TLS"
+                  : "no TLS"}{" "}
+                · {k.customer_name ?? "shared"}{" "}
                 · secret {k.has_secret ? "stored" : "none"} · tested{" "}
                 {when(k.last_test_at)}
               </p>
@@ -321,6 +382,11 @@ export function Connections() {
                   {open === k.id ? "Hide result" : "Show result"}
                 </button>
               )}
+              {isAdmin && k.tls_fingerprint && (
+                <button className="btn btn-sm" onClick={() => forget(k)}>
+                  Forget certificate
+                </button>
+              )}
               {isAdmin && (
                 <button
                   className="btn btn-sm btn-danger"
@@ -332,7 +398,10 @@ export function Connections() {
             </div>
           </div>
           {open === k.id && k.last_test_result && (
-            <Doctor checks={k.last_test_result} />
+            <Doctor
+              checks={k.last_test_result}
+              onTrust={isAdmin ? (fp) => trust(k, fp) : undefined}
+            />
           )}
         </section>
       ))}

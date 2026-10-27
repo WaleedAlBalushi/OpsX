@@ -68,6 +68,10 @@ if [[ "$LIST" == *Sup3r-S3cret-Value* ]]; then check "secret never returned" 'ab
 DOC=$(call "$JAR" POST "/connections/$KID/test")
 check "doctor: DNS and network checked for real" '"name":"Network","state":"ok"' "$DOC"
 check "doctor: connector steps skipped, not passed" '"status":"partial"' "$DOC"
+check "certificate trust refused without TLS" 'HTTP400' "$(call "$JAR" POST "/connections/$KID/trust-certificate" '{"fingerprint":"AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA"}')"
+SPL=$(call "$JAR" POST /connections '{"name":"Fake Splunk","kind":"splunk","host":"db","port":5432,"useTls":false,"secret":"not-a-real-token"}')
+SID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$SPL")
+check "splunk doctor: login runs and fails on a non-Splunk port" '"name":"Login","state":"fail"' "$(call "$JAR" POST "/connections/$SID/test")"
 DBDUMP=$(dc exec -T db psql -U opsx -d opsx -Atc "select ciphertext from secrets" 2>/dev/null)
 if [[ "$DBDUMP" == *Sup3r-S3cret-Value* ]]; then check "secret encrypted in database" 'encrypted' 'plaintext'; else check "secret encrypted in database" 'v1:' "$DBDUMP"; fi
 

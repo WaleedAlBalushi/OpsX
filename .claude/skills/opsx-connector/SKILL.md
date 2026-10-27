@@ -10,7 +10,7 @@ A connector reads evidence from another system and maps it to OpsX's normalized 
 ## Rules
 1. **Read-only, least privilege.** Document the exact permissions needed (e.g. Splunk role capabilities, IAM actions). Never request admin.
 2. **Timeouts and retries on every call.** A slow system must never stall the worker. Default: connect 5 s, read 30 s, 2 retries with backoff.
-3. **Failure = integration failed, not customer down.** Return a typed result: `ok | auth_failed | permission_denied | timeout | unreachable | empty_result | bad_response`.
+3. **Failure = integration failed, not customer down.** Return a typed result: `ok | auth_failed | permission_denied | timeout | unreachable | untrusted_certificate | empty_result | bad_response`. Use `server/src/connectors/http.ts`; never send credentials to an untrusted, unpinned certificate.
 4. **Keep both timestamps:** source/event time and observed time.
 5. **Secrets:** taken from the encrypted secret store by reference. Never log them, never return them from the API, never put them in errors.
 6. **Normalize at the edge.** Vendor field names stop inside the connector; the rest of OpsX sees the normalized model.
