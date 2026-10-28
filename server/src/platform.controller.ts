@@ -51,7 +51,8 @@ export class PlatformController {
       (SELECT count(*) FROM users)::int AS users,
       (SELECT count(*) FROM discovery_runs)::int AS discovery_runs,
       (SELECT count(*) FROM baseline_items WHERE status = 'proposed')::int AS baseline_proposed,
-      (SELECT count(*) FROM baseline_items WHERE status = 'approved')::int AS baseline_approved`);
+      (SELECT count(*) FROM baseline_items WHERE status = 'approved')::int AS baseline_approved,
+      (SELECT count(*) FROM issues WHERE closed_at IS NULL)::int AS open_issues`);
     // Latest result per approved item; a result older than 15 min means checks stopped, so it counts as Unknown.
     const latest = await query<{ condition: Condition }>(
       `SELECT CASE WHEN r.evaluated_at < NOW() - interval '15 minutes' THEN 'unknown' ELSE r.condition::text END AS condition

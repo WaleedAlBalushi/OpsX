@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ListChecks } from "lucide-react";
 import { api, when } from "../api";
@@ -12,6 +12,7 @@ interface Kind {
   label: string;
   unit: string;
   evaluated: boolean;
+  subject: "index" | "source";
 }
 interface Item {
   id: string;
@@ -38,6 +39,7 @@ interface Result {
   expected: string;
   actual: string | null;
   explanation: string;
+  detail: { usedMib?: number; approvedMib?: number; percent?: number };
   source_time: string | null;
   evaluated_at: string;
   evaluation_stale: boolean;
@@ -56,6 +58,12 @@ const EVIDENCE: Record<string, string> = {
   integration_failed: "Integration failed",
   not_configured: "Not configured",
   never_observed: "Never observed",
+};
+
+const AREA: Record<string, string> = {
+  service: "Service",
+  telemetry: "Telemetry",
+  infrastructure: "Infrastructure",
 };
 
 const fmt = (n: number) =>
@@ -89,6 +97,23 @@ function Source({ item }: { item: Item }) {
   );
 }
 
+// Today's usage against the approved allowance, with the 80% line. Measured, never projected.
+function Meter({ percent }: { percent: number }) {
+  return (
+    <span
+      className="meter"
+      role="img"
+      aria-label={`${percent}% of the allowance used today`}
+    >
+      <span
+        className={`fill ${percent >= 100 ? "bad" : percent >= 80 ? "warn" : "ok"}`}
+        style={{ width: `${Math.min(100, percent)}%` }}
+      />
+      <span className="mark" style={{ left: "80%" }} />
+    </span>
+  );
+}
+
 function ResultLine({ kind, result }: { kind: Kind; result?: Result }) {
   if (!kind.evaluated)
     return (
@@ -115,12 +140,16 @@ function ResultLine({ kind, result }: { kind: Kind; result?: Result }) {
     <span className="stack" style={{ gap: 4 }}>
       <span className="row small" style={{ gap: 8, alignItems: "center" }}>
         <Badge value={result.condition} />
+        {result.actual && <strong>{result.actual}</strong>}
         <span className="muted">
-          {EVIDENCE[result.evidence] ?? result.evidence}
+          {EVIDENCE[result.evidence] ?? result.evidence} · checked{" "}
+          {ago(result.evaluated_at)}
         </span>
-        <span className="muted">· checked {ago(result.evaluated_at)}</span>
       </span>
-      <span className="small">{result.explanation}</span>
+      {typeof result.detail?.percent === "number" && (
+        <Meter percent={result.detail.percent} />
+      )}
+      <span className="small muted">{result.explanation}</span>
     </span>
   );
 }
@@ -170,8 +199,15 @@ function ManualForm({
           </select>
         </label>
         <label className="field">
-          Index
+          {kinds[f.kind]?.subject === "source"
+            ? "Index/host or sourcetype"
+            : "Index"}
           <input
+            placeholder={
+              kinds[f.kind]?.subject === "source"
+                ? "opsx_aster/PCERF-L"
+                : "opsx_aster"
+            }
             value={f.subject}
             onChange={(e) => setF({ ...f, subject: e.target.value })}
             required
@@ -227,6 +263,20 @@ export function Baseline({
   const approved = items.filter((i) => i.status === "approved");
   const label = (i: Item) => kinds[i.kind]?.label ?? i.kind;
 
+  // One request per item, so every approval is audited on its own.
+  const approveAll = async () => {
+    setBusy("all");
+    setError(null);
+    try {
+      for (const i of proposed) await api.post(`/baseline/${i.id}/approve`);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(null);
+      data.reload();
+    }
+  };
+
   const decide = async (id: string, to: "approve" | "ignore") => {
     setBusy(id);
     setError(null);
@@ -267,93 +317,147 @@ export function Baseline({
 
       {proposed.length > 0 && (
         <section className="card stack">
-          <h2>To review ({proposed.length})</h2>
-          <p className="muted small">
-            Found in the configuration or learned from traffic. A found value is
-            a candidate, not proof of what the customer was promised.
-          </p>
-          {proposed.map((i) => (
-            <div
-              key={i.id}
-              className="step"
-              style={{ alignItems: "flex-start" }}
-            >
-              <span className="stack" style={{ flex: 1, gap: 4 }}>
-                <strong>
-                  {label(i)} · <span className="mono">{i.subject}</span>
-                </strong>
-                {i.approved_value !== null ? (
-                  <span>
-                    <Badge value="changed" /> Approved {fmt(i.approved_value)} →
-                    found <strong>{fmt(i.expected_value)}</strong> {i.unit}. The
-                    approved value stays in use until you decide.
-                  </span>
-                ) : (
-                  <span>
-                    Proposed: <strong>{fmt(i.expected_value)}</strong> {i.unit}
-                  </span>
-                )}
-                <Source item={i} />
-              </span>
-              {canEdit && (
-                <span className="row" style={{ gap: 8 }}>
-                  <button
-                    className="btn btn-primary btn-sm"
-                    disabled={busy === i.id}
-                    onClick={() => decide(i.id, "approve")}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    className="btn btn-sm"
-                    disabled={busy === i.id}
-                    onClick={() => decide(i.id, "ignore")}
-                  >
-                    Ignore
-                  </button>
-                </span>
-              )}
+          <div className="page-head">
+            <div>
+              <h2>To review ({proposed.length})</h2>
+              <p className="muted small">
+                Found in the configuration or learned from 24 h of traffic. A
+                found value is a candidate, not proof of what the customer was
+                promised.
+              </p>
             </div>
-          ))}
+            {canEdit && (
+              <button
+                className="btn btn-primary btn-sm"
+                disabled={busy !== null}
+                onClick={approveAll}
+              >
+                {busy === "all"
+                  ? "Approving…"
+                  : `Approve all ${proposed.length}`}
+              </button>
+            )}
+          </div>
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Expectation</th>
+                  <th>Proposed</th>
+                  <th>Where it comes from</th>
+                  {canEdit && <th />}
+                </tr>
+              </thead>
+              <tbody>
+                {proposed.map((i) => (
+                  <tr key={i.id}>
+                    <td>
+                      {label(i)}
+                      <div className="mono">{i.subject}</div>
+                    </td>
+                    <td>
+                      {i.approved_value !== null && (
+                        <>
+                          <Badge value="changed" /> {fmt(i.approved_value)}{" "}
+                          →{" "}
+                        </>
+                      )}
+                      <strong>{fmt(i.expected_value)}</strong>{" "}
+                      <span className="muted small">{i.unit}</span>
+                    </td>
+                    <td className="stack" style={{ gap: 2 }}>
+                      <Source item={i} />
+                    </td>
+                    {canEdit && (
+                      <td>
+                        <span
+                          className="row"
+                          style={{ gap: 6, flexWrap: "nowrap" }}
+                        >
+                          <button
+                            className="btn btn-sm"
+                            disabled={busy !== null}
+                            onClick={() => decide(i.id, "approve")}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            disabled={busy !== null}
+                            onClick={() => decide(i.id, "ignore")}
+                          >
+                            Ignore
+                          </button>
+                        </span>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
       {approved.length > 0 && (
         <section className="card stack">
-          <h2>Approved expectations</h2>
-          {approved.map((i) => (
-            <div
-              key={i.id}
-              className="step"
-              style={{ alignItems: "flex-start" }}
-            >
-              <span className="stack" style={{ flex: 1, gap: 4 }}>
-                <strong>
-                  {label(i)} · <span className="mono">{i.subject}</span>
-                </strong>
-                <span>
-                  Expected <strong>{fmt(i.expected_value)}</strong> {i.unit}{" "}
-                  <span className="muted small">
-                    · v{i.version} ·{" "}
-                    {i.provenance === "manual" ? "entered" : "approved"} by{" "}
-                    {i.decided_by ?? "—"} {when(i.decided_at)}
-                  </span>
-                </span>
-                <ResultLine
-                  kind={kinds[i.kind]}
-                  result={results.find((r) => r.baseline_item_id === i.id)}
-                />
-                <details>
-                  <summary className="muted small">
-                    Where this value comes from
-                  </summary>
-                  <div className="stack" style={{ gap: 4, marginTop: 6 }}>
-                    <Source item={i} />
-                  </div>
-                </details>
-              </span>
-            </div>
-          ))}
+          <h2>Approved expectations ({approved.length})</h2>
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Expectation</th>
+                  <th>Expected</th>
+                  <th>Latest result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {approved.map((i, n) => (
+                  <Fragment key={i.id}>
+                    {i.area !== approved[n - 1]?.area && (
+                      <tr className="group">
+                        <th colSpan={3}>{AREA[i.area] ?? i.area}</th>
+                      </tr>
+                    )}
+                    <tr>
+                      <td>
+                        {label(i)}
+                        <div className="mono">{i.subject}</div>
+                      </td>
+                      <td>
+                        <strong>{fmt(i.expected_value)}</strong>{" "}
+                        <span className="muted small">{i.unit}</span>
+                        <details>
+                          <summary className="muted small">
+                            v{i.version} ·{" "}
+                            {i.provenance === "manual" ? "entered" : "approved"}{" "}
+                            by {i.decided_by ?? "—"}
+                          </summary>
+                          <div
+                            className="stack"
+                            style={{ gap: 4, marginTop: 6 }}
+                          >
+                            <span className="muted small">
+                              {when(i.decided_at)}
+                            </span>
+                            <Source item={i} />
+                          </div>
+                        </details>
+                      </td>
+                      <td>
+                        <ResultLine
+                          kind={kinds[i.kind]}
+                          result={results.find(
+                            (r) => r.baseline_item_id === i.id,
+                          )}
+                        />
+                      </td>
+                    </tr>
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 

@@ -46,8 +46,18 @@ until an admin uses **Forget certificate** and trusts the new one. Both actions 
 | Index settings | `GET /services/data/indexes` | Retention (`frozenTimePeriodInSecs`), size, oldest/newest event. If the role cannot read it, the step warns and retention can be entered manually |
 | Central monitor records | `search index=* source=opsx_license_usage | dedup customer_index` over 24 h | The lab's API-based ingestion monitor (Server 02) — **not** a Splunk License Manager. Fields used: `customer`, `customer_index`, `plan_mib`, `used_mib`, `usage_percent`, `collection_status`, `assurance_status`, `day_utc`. Units MiB, day = UTC |
 
-Checks also read `index=_internal source=*license_usage.log* type=Usage idx=<index>` (sum of `b`) on the customer's
-own Splunk as a second measurement of daily ingestion. Index names are validated (`[A-Za-z0-9_-]`) before they
+Discovery also learns **hosts and sourcetypes** per index (same 1-minute rhythm search, `by index host` and
+`by index sourcetype`). Values are kept only when printable and ≤ 200 characters; they never reach a search string
+(checks filter them in OpsX).
+
+Every 5 minutes OpsX reads the **health report** (`GET /services/server/health/splunkd/details`, needs `list_health`)
+of every tested Splunk connection. Without `list_health` the result is Unknown with "permission denied" and the fix.
+The response shape is walked generically (features → leaf features with `health` and `reasons`); it is **not yet
+recorded from the lab**.
+
+Checks also read `index=_internal source=*license_usage.log* type=Usage` (sum of `b` for the index, and the newest
+entry for freshness) from the customer's local midnight to now on the customer's
+own Splunk. This is the measurement of daily ingestion. Index names are validated (`[A-Za-z0-9_-]`) before they
 are placed, quoted, in any search.
 
 ## Limits and failure handling

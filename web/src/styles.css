@@ -139,3 +139,16 @@ td { padding: 10px 16px; border-top: 1px solid var(--border); vertical-align: mi
   .page { padding: 16px; }
   .auth-side { padding: 24px 16px; }
 }
+
+/* Tables inside a padded card: bleed to the card edge, scroll sideways on small screens. */
+.flush-table { margin: 0 -20px; overflow-x: auto; }
+.flush-table table td, .flush-table table th { vertical-align: top; }
+tr.group th { background: var(--canvas); font-size: 12px; color: var(--muted-fg); }
+
+/* Measured usage against a limit, with a marker at the warning line. */
+.meter { position: relative; display: block; height: 8px; max-width: 280px; border-radius: 999px; background: var(--muted); }
+.meter .fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; }
+.meter .fill.ok { background: var(--ok); }
+.meter .fill.warn { background: var(--warn); }
+.meter .fill.bad { background: var(--bad); }
+.meter .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--fg); opacity: 0.6; }

@@ -5,12 +5,17 @@ import monitor from "../../test/fixtures/splunk/search-monitor-records.json";
 import { parseResults } from "./splunk";
 import {
   isIndexName,
+  isSourceValue,
+  licenceUsageSpl,
   monitorSpl,
-  nativeUsageSpl,
+  parseHealth,
   parseIndexActivity,
   parseIndexConfigs,
+  parseLatest,
   parseMonitorRecords,
-  readLastEvent,
+  parseSourceActivity,
+  readLatest,
+  readLicenceUsage,
   readMonitorRecords,
 } from "./splunk-reads";
 
@@ -60,15 +65,112 @@ describe("search safety", () => {
   it("accepts only plain index names", () => {
     expect(isIndexName("opsx_aster")).toBe(true);
     expect(isIndexName("cust-01")).toBe(true);
-    for (const bad of ['a" | delete', "a b", "", "x*", "-lead"]) expect(isIndexName(bad)).toBe(false);
+    for (const bad of ['a" | delete', "a b", "", "x*", "-lead"])
+      expect(isIndexName(bad)).toBe(false);
   });
   it("puts the index name only inside quotes", () => {
     expect(monitorSpl("opsx_aster")).toContain('customer_index="opsx_aster"');
-    expect(nativeUsageSpl("opsx_aster")).toContain('idx="opsx_aster"');
+    expect(licenceUsageSpl("opsx_aster")).toContain('idx="opsx_aster"');
   });
   it("refuses an unsafe index name before any request is made", async () => {
-    const t = { host: "203.0.113.1", port: 1, useTls: false, tlsFingerprint: null, username: null, token: "x" };
-    expect(await readMonitorRecords(t, 'x" | delete')).toMatchObject({ ok: false, kind: "bad_response" });
-    expect(await readLastEvent(t, "a b")).toMatchObject({ ok: false, kind: "bad_response" });
+    const t = {
+      host: "203.0.113.1",
+      port: 1,
+      useTls: false,
+      tlsFingerprint: null,
+      username: null,
+      token: "x",
+    };
+    expect(await readMonitorRecords(t, 'x" | delete')).toMatchObject({
+      ok: false,
+      kind: "bad_response",
+    });
+    expect(await readLatest(t, "a b")).toMatchObject({
+      ok: false,
+      kind: "bad_response",
+    });
+    expect(
+      await readLicenceUsage(t, "a b", new Date(0), new Date()),
+    ).toMatchObject({ ok: false, kind: "bad_response" });
+  });
+  it("keeps only printable, short host and sourcetype values", () => {
+    expect(isSourceValue("WinEventLog:Security")).toBe(true);
+    expect(isSourceValue("PCERF-L.froth.ly")).toBe(true);
+    for (const bad of ["", " lead", "a\nb", "x".repeat(201), 5])
+      expect(isSourceValue(bad)).toBe(false);
+  });
+});
+
+describe("sources and health", () => {
+  it("reads host activity per index", () => {
+    const rows = [
+      {
+        index: "opsx_aster",
+        host: "PCERF-L",
+        events: "120",
+        last_bucket: "1793170740",
+        max_gap_s: "300",
+      },
+      { index: "opsx_aster", host: "bad\nhost", events: "1" },
+    ];
+    expect(parseSourceActivity(rows, "host")).toEqual([
+      {
+        index: "opsx_aster",
+        value: "PCERF-L",
+        events24h: 120,
+        lastBucket: new Date(1793170740 * 1000),
+        maxGapSeconds: 300,
+      },
+    ]);
+  });
+  it("reads the newest event per host and sourcetype", () => {
+    expect(
+      parseLatest([
+        { host: "h", sourcetype: "syslog", last_time: "1793170740" },
+        { host: "h" },
+      ]),
+    ).toEqual([
+      { host: "h", sourcetype: "syslog", last: new Date(1793170740 * 1000) },
+    ]);
+  });
+  // Synthetic shape (not yet recorded from the lab): categories hold features, leaves carry a colour.
+  it("flattens the health report to leaf features with their reasons", () => {
+    const body = {
+      entry: [
+        {
+          content: {
+            health: "red",
+            features: {
+              "Index Processor": {
+                health: "red",
+                features: {
+                  "Disk Space": {
+                    health: "red",
+                    reasons: {
+                      red: {
+                        a: { indicator: "x", reason: "Free space is low." },
+                      },
+                    },
+                  },
+                  Buckets: { health: "green" },
+                },
+              },
+            },
+          },
+        },
+      ],
+    };
+    expect(parseHealth(body)).toEqual({
+      health: "red",
+      features: [
+        {
+          name: "Index Processor › Disk Space",
+          health: "red",
+          reasons: ["Free space is low."],
+        },
+        { name: "Index Processor › Buckets", health: "green", reasons: [] },
+      ],
+    });
+    expect(parseHealth({ entry: [{}] })).toBeNull();
   });
 });

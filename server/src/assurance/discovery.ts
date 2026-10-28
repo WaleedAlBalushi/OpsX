@@ -4,8 +4,11 @@ import {
   readIndexActivity,
   readIndexConfigs,
   readMonitorRecords,
+  readSourceActivity,
   INDEX_ACTIVITY_SPL,
   monitorSpl,
+  sourceActivitySpl,
+  SourceField,
 } from "../connectors/splunk-reads";
 import { open } from "../security/secretbox";
 import type { Check } from "../setup/doctor";
@@ -60,7 +63,7 @@ export async function loadSplunkTarget(
   };
 }
 
-async function saveFact(
+export async function saveFact(
   connectionId: string,
   kind: string,
   subject: string,
@@ -125,6 +128,39 @@ export async function runDiscovery(connectionId: string): Promise<{
     });
   }
 
+  const sources: string[] = [];
+  for (const field of ["host", "sourcetype"] as SourceField[]) {
+    const r = await readSourceActivity(conn.target, field);
+    if (!r.ok) {
+      steps.push(
+        failedStep(`${field === "host" ? "Hosts" : "Sourcetypes"}`, r),
+      );
+      continue;
+    }
+    for (const a of r.value)
+      await saveFact(
+        conn.id,
+        `${field}_activity`,
+        `${a.index}/${a.value}`,
+        {
+          events24h: a.events24h,
+          maxGapSeconds: a.maxGapSeconds,
+          lastBucket: a.lastBucket?.toISOString() ?? null,
+        },
+        sourceActivitySpl(field),
+        a.lastBucket,
+      );
+    sources.push(
+      `${r.value.length} ${field === "host" ? "host" : "sourcetype"}(s)`,
+    );
+  }
+  if (sources.length)
+    steps.push({
+      name: "Hosts and sourcetypes",
+      state: "ok",
+      detail: `${sources.join(" and ")} with events in 24 h, with their rhythm.`,
+    });
+
   const configs = await readIndexConfigs(conn.target);
   if (!configs.ok)
     steps.push({
@@ -185,11 +221,14 @@ export async function runDiscovery(connectionId: string): Promise<{
   }
 
   const proposals = await proposeAll();
+  const waiting = await one<{ n: number }>(
+    "SELECT count(*)::int AS n FROM baseline_items WHERE status = 'proposed'",
+  );
   steps.push({
     name: "Proposals",
     state: proposals.unmatched.length ? "warn" : "ok",
     detail:
-      `${proposals.created} new, ${proposals.updated} updated, ${proposals.withdrawn} withdrawn.` +
+      `${proposals.created} new, ${proposals.updated} updated, ${proposals.withdrawn} withdrawn · ${waiting?.n ?? 0} waiting for approval in total.` +
       (proposals.unmatched.length
         ? ` Not matched to a customer: ${proposals.unmatched.join(", ")}.`
         : ""),
@@ -198,7 +237,7 @@ export async function runDiscovery(connectionId: string): Promise<{
     }),
   });
 
-  const reads = steps.slice(0, 3);
+  const reads = steps.filter((s) => s.name !== "Proposals");
   const status = reads.every((s) => s.state === "fail")
     ? "failed"
     : steps.some((s) => s.state === "fail" || s.state === "warn")
@@ -281,7 +320,26 @@ async function candidates(): Promise<{
         factId: f.id,
         note:
           `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events, ` +
-          `largest gap ${gap === null ? "unknown" : `${Math.ceil(gap / 60)} min`}. Proposed: 3× the largest gap, at least 15 min.`,
+          `largest gap ${gap === null ? "unknown (seen in one minute only)" : `${Math.ceil(gap / 60)} min`}. Proposed: 3× the largest gap, 15 min to 24 h.`,
+      });
+    }
+    if (
+      (f.kind === "host_activity" || f.kind === "sourcetype_activity") &&
+      f.customer_id &&
+      Number(f.value.events24h) > 0
+    ) {
+      const gap =
+        f.value.maxGapSeconds === null ? null : Number(f.value.maxGapSeconds);
+      const field = f.kind === "host_activity" ? "host" : "sourcetype";
+      list.push({
+        customerId: f.customer_id,
+        kind: field === "host" ? "telemetry_host" : "telemetry_sourcetype",
+        subject: f.subject,
+        value: silenceThresholdMinutes(gap),
+        factId: f.id,
+        note:
+          `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events from this ${field}, ` +
+          `largest gap ${gap === null ? "unknown (seen in one minute only)" : `${Math.ceil(gap / 60)} min`}. Proposed: 3× the largest gap, 15 min to 24 h.`,
       });
     }
     if (

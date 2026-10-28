@@ -108,9 +108,14 @@ export function Home() {
           to="/connections"
         />
         <Kpi
-          label="Checks running"
-          value={data.assurance.evaluated}
-          note={a.evaluated ? "every 5 min, against live evidence" : "start after a baseline is approved"}
+          label="Open issues"
+          value={c.open_issues}
+          note={
+            a.evaluated
+              ? `${a.evaluated} checks running every 5 min`
+              : "checks start after a baseline is approved"
+          }
+          to="/issues"
         />
       </div>
       <section className="card stack">

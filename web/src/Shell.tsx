@@ -40,7 +40,6 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         label: "Issues",
         to: "/issues",
         icon: <AlertTriangle size={16} />,
-        pending: true,
       },
       { label: "Customers", to: "/customers", icon: <Users size={16} /> },
     ],

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Plug } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
@@ -26,6 +27,10 @@ interface Connection {
   status: string;
   last_test_at: string | null;
   last_test_result: Check[] | null;
+  health: {
+    value: { condition: string; actual: string | null; explanation: string };
+    observed_at: string;
+  } | null;
   last_discovery: {
     status: string;
     started_at: string;
@@ -377,8 +382,8 @@ export function Connections() {
                     ? "TLS (pinned certificate)"
                     : "TLS"
                   : "no TLS"}{" "}
-                · {k.customer_name ?? "shared"}{" "}
-                · secret {k.has_secret ? "stored" : "none"} · tested{" "}
+                · {k.customer_name ?? "shared"} · secret{" "}
+                {k.has_secret ? "stored" : "none"} · tested{" "}
                 {when(k.last_test_at)}
                 {k.last_discovery &&
                   ` · discovered ${when(k.last_discovery.finished_at ?? k.last_discovery.started_at)}`}
@@ -398,7 +403,11 @@ export function Connections() {
               {canTest && k.kind === "splunk" && (
                 <button
                   className="btn btn-sm"
-                  disabled={busy === k.id || k.status === "not_tested" || k.status === "failed"}
+                  disabled={
+                    busy === k.id ||
+                    k.status === "not_tested" ||
+                    k.status === "failed"
+                  }
                   title={
                     k.status === "ok" || k.status === "partial"
                       ? "Find indexes, rhythm, settings and monitor records, and propose a baseline"
@@ -432,6 +441,20 @@ export function Connections() {
               )}
             </div>
           </div>
+          {k.health && (
+            <p className="row small" style={{ gap: 8, alignItems: "center" }}>
+              <span className="muted">Splunk health report</span>
+              <Badge value={k.health.value.condition} />
+              <span className="muted">
+                {k.health.value.condition === "healthy" ? (
+                  k.health.value.explanation
+                ) : (
+                  <Link to="/issues">{k.health.value.explanation}</Link>
+                )}{" "}
+                · read {when(k.health.observed_at)}
+              </span>
+            </p>
+          )}
           {open === k.id && k.last_test_result && (
             <Doctor
               checks={k.last_test_result}
@@ -442,11 +465,14 @@ export function Connections() {
             <div className="stack" style={{ gap: 8 }}>
               <h3 className="small">
                 Discovery · <Badge value={k.last_discovery.status} />{" "}
-                <span className="muted">{when(k.last_discovery.finished_at)}</span>
+                <span className="muted">
+                  {when(k.last_discovery.finished_at)}
+                </span>
               </h3>
               <Doctor checks={k.last_discovery.steps} />
               <p className="muted small">
-                Proposals appear on each customer's <strong>Baseline</strong> tab for approval.
+                Proposals appear on each customer's <strong>Baseline</strong>{" "}
+                tab for approval.
               </p>
             </div>
           )}

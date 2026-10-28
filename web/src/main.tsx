@@ -11,6 +11,7 @@ import {
   Setup,
 } from "./pages/AuthPages";
 import { Home } from "./pages/Home";
+import { Issues } from "./pages/Issues";
 import { CustomerDetail, Customers } from "./pages/Customers";
 import { Packages } from "./pages/Packages";
 import { Connections } from "./pages/Connections";
@@ -73,6 +74,7 @@ function Routed() {
     <Shell>
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/issues" element={<Issues />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<CustomerDetail />} />
         <Route path="/packages" element={<Packages />} />

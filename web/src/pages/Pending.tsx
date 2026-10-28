@@ -14,11 +14,6 @@ import { Empty, PageHead } from "../ui";
 // Areas that need evidence. They stay honest and empty until a connector delivers data.
 const AREAS: Record<string, { title: string; icon: ReactNode; text: string }> =
   {
-    issues: {
-      title: "Issues",
-      icon: <AlertTriangle size={22} />,
-      text: 'Findings, situations and the "Why?" explanation appear here once OpsX collects evidence from a connection.',
-    },
     telemetry: {
       title: "Telemetry",
       icon: <Radio size={22} />,

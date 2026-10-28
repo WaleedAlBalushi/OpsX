@@ -2,7 +2,7 @@ import { hostname } from "os";
 import { config } from "./config";
 import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
-import { runChecks } from "./assurance/runner";
+import { runChecks, runHealthChecks } from "./assurance/runner";
 
 const workerId = `${hostname()}-${process.pid}`;
 
@@ -44,6 +44,12 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     },
   },
   {
+    name: "splunk-health",
+    run: async () => {
+      if (due("splunk-health", 5 * MINUTE)) await runHealthChecks();
+    },
+  },
+  {
     name: "discovery",
     run: async () => {
       if (!due("discovery", 360 * MINUTE)) return;
@@ -54,7 +60,9 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
         try {
           await runDiscovery(c.id);
         } catch (error) {
-          console.error(`discovery on ${c.name} failed: ${(error as Error).message}`);
+          console.error(
+            `discovery on ${c.name} failed: ${(error as Error).message}`,
+          );
         }
       }
     },
@@ -63,7 +71,9 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     name: "results-retention",
     run: async () => {
       if (due("results-retention", 1440 * MINUTE))
-        await query("DELETE FROM assurance_results WHERE evaluated_at < NOW() - interval '30 days'");
+        await query(
+          "DELETE FROM assurance_results WHERE evaluated_at < NOW() - interval '30 days'",
+        );
     },
   },
 ];

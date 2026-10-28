@@ -2,7 +2,11 @@
 
 export type Area = "service" | "telemetry" | "infrastructure";
 export type BaselineKind =
-  "ingestion_allowance" | "telemetry_index" | "index_retention";
+  | "ingestion_allowance"
+  | "telemetry_index"
+  | "telemetry_host"
+  | "telemetry_sourcetype"
+  | "index_retention";
 
 export const BASELINE_KINDS: Record<
   BaselineKind,
@@ -14,14 +18,17 @@ export const BASELINE_KINDS: Record<
     evaluated: boolean;
     // A later discovery that finds a different value proposes a change.
     tracksChanges: boolean;
+    // Subject format: an index name, or "index/value" for a host or sourcetype in that index.
+    subject: "index" | "source";
   }
 > = {
   ingestion_allowance: {
     area: "service",
     label: "Daily ingestion allowance",
-    unit: "MiB/day (UTC)",
+    unit: "MiB/day",
     evaluated: true,
     tracksChanges: true,
+    subject: "index",
   },
   telemetry_index: {
     area: "telemetry",
@@ -30,6 +37,23 @@ export const BASELINE_KINDS: Record<
     evaluated: true,
     // The threshold is learned from traffic, not configured, so it is proposed once and then owned by people.
     tracksChanges: false,
+    subject: "index",
+  },
+  telemetry_host: {
+    area: "telemetry",
+    label: "Host keeps sending",
+    unit: "min of silence allowed",
+    evaluated: true,
+    tracksChanges: false,
+    subject: "source",
+  },
+  telemetry_sourcetype: {
+    area: "telemetry",
+    label: "Sourcetype keeps arriving",
+    unit: "min of silence allowed",
+    evaluated: true,
+    tracksChanges: false,
+    subject: "source",
   },
   index_retention: {
     area: "service",
@@ -37,17 +61,25 @@ export const BASELINE_KINDS: Record<
     unit: "days",
     evaluated: false,
     tracksChanges: true,
+    subject: "index",
   },
 };
+
+// "index/value": index names cannot contain "/", so the first "/" separates them.
+export function splitSource(subject: string): { index: string; value: string } {
+  const at = subject.indexOf("/");
+  return { index: subject.slice(0, at), value: subject.slice(at + 1) };
+}
 
 export function isBaselineKind(v: unknown): v is BaselineKind {
   return typeof v === "string" && v in BASELINE_KINDS;
 }
 
-// Silence allowed before data counts as stopped: 3× the largest gap seen in 24 h, never under 15 min.
+// Silence allowed before data counts as stopped: 3× the largest gap seen in 24 h, between 15 min and 24 h.
+// No gap means data was seen in a single minute, so only "something every day" can be proposed.
 export function silenceThresholdMinutes(maxGapSeconds: number | null): number {
-  const gapMinutes = Math.ceil((maxGapSeconds ?? 60) / 60);
-  return Math.max(15, gapMinutes * 3);
+  if (maxGapSeconds === null) return 1440;
+  return Math.min(1440, Math.max(15, Math.ceil(maxGapSeconds / 60) * 3));
 }
 
 export type Decision =

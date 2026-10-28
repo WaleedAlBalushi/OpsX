@@ -1,63 +1,107 @@
 import { describe, expect, it } from "vitest";
-import { evaluateAllowance, evaluateSilence, overall } from "./checks";
+import {
+  dayStart,
+  evaluateAllowance,
+  evaluateHealth,
+  evaluateSilence,
+  overall,
+} from "./checks";
 
 const T = new Date("2026-10-28T06:46:26Z");
-const at = (minutesAfter: number) => new Date(T.getTime() + minutesAfter * 60_000);
-// The record recorded from Server 02 on 2026-10-28.
-const record = { time: T, usedMib: 17.617, planMib: 20, collectionStatus: "AVAILABLE", dayUtc: "2026-10-28" };
+const at = (minutesAfter: number) =>
+  new Date(T.getTime() + minutesAfter * 60_000);
+const usage = (mib: number, lastEntry: Date | null = at(-1)) => ({
+  mib,
+  lastEntry,
+});
+
+describe("customer day", () => {
+  it.each([
+    // Bahrain is UTC+3 all year.
+    [
+      "2026-10-28T20:59:59Z",
+      "Asia/Bahrain",
+      "2026-10-27T21:00:00.000Z",
+      "2026-10-28",
+    ],
+    [
+      "2026-10-28T21:00:00Z",
+      "Asia/Bahrain",
+      "2026-10-28T21:00:00.000Z",
+      "2026-10-29",
+    ],
+    ["2026-10-28T06:46:26Z", "UTC", "2026-10-28T00:00:00.000Z", "2026-10-28"],
+  ])("%s in %s starts at %s", (now, tz, start, day) => {
+    const d = dayStart(new Date(now), tz);
+    expect(d.start.toISOString()).toBe(start);
+    expect(d.day).toBe(day);
+  });
+});
 
 describe("ingestion vs approved allowance", () => {
+  const base = { approvedMib: 20, timeZone: "Asia/Bahrain", now: at(0) };
   it.each([
     ["healthy below 80%", 15.99, "healthy"],
     ["degraded at exactly 80%", 16, "degraded"],
-    ["degraded — the real Aster record (88.08%)", 17.617, "degraded"],
+    [
+      "degraded — the real Aster value on 2026-10-28 (88.08%)",
+      17.617,
+      "degraded",
+    ],
+    ["degraded just below 100%", 19.99, "degraded"],
     ["broken at exactly 100%", 20, "broken"],
-    ["broken above 100%", 24.5, "broken"],
+    ["broken — the real Aster value later that day", 20.38, "broken"],
   ])("%s", (_n, used, condition) => {
-    const r = evaluateAllowance({ approvedMib: 20, record: { ...record, usedMib: used }, now: at(2) });
-    expect(r).toMatchObject({ condition, evidence: "fresh" });
+    expect(evaluateAllowance({ ...base, usage: usage(used) })).toMatchObject({
+      condition,
+      evidence: "fresh",
+    });
   });
-  it("explains the real record in plain words", () => {
-    const r = evaluateAllowance({ approvedMib: 20, record, now: at(2) });
-    expect(r.explanation).toBe("17.62 MiB of the approved 20 MiB used today (UTC) — at or above 80%.");
-    expect(r.actual).toBe("17.62 MiB (88.08%)"); // same as the monitor's own usage_percent
+  it("does not round 79.95% up to the degraded threshold", () => {
+    const r = evaluateAllowance({ ...base, usage: usage(15.99) });
+    expect(r.condition).toBe("healthy");
+    expect(r.actual).toBe("15.99 MiB (79.95%)");
+  });
+  it("explains the day in the customer's time zone", () => {
+    const r = evaluateAllowance({ ...base, usage: usage(17.617) });
+    expect(r.explanation).toBe(
+      "17.62 MiB of the approved 20 MiB used on 2026-10-28 (Asia/Bahrain) — at or above 80%.",
+    );
+    expect(r.actual).toBe("17.62 MiB (88.08%)");
+    expect(r.detail).toMatchObject({
+      usedMib: 17.617,
+      approvedMib: 20,
+      percent: 88.08,
+    });
   });
   it.each([
-    ["no record → unknown, never observed", { record: null }, "never_observed"],
-    ["monitor unreadable → unknown, integration failed", { record: null, recordError: "timeout" }, "integration_failed"],
-    ["record 16 min old → unknown, stale", { record, now: at(16) }, "stale"],
-    ["collection failed → unknown", { record: { ...record, collectionStatus: "UNAVAILABLE" } }, "integration_failed"],
-    ["yesterday's record → unknown, stale", { record: { ...record, dayUtc: "2026-10-27" } }, "stale"],
-  ])("%s", (_n, input, evidence) => {
-    const r = evaluateAllowance({ approvedMib: 20, now: at(2), ...input } as Parameters<typeof evaluateAllowance>[0]);
-    expect(r).toMatchObject({ condition: "unknown", evidence, actual: null });
+    [
+      "licence log unreadable → integration failed",
+      { error: "timeout on Splunk 01" },
+      "integration_failed",
+    ],
+    [
+      "no entry yet today → never observed (zero is not assumed)",
+      usage(0, null),
+      "never_observed",
+    ],
+    ["log 16 min behind → stale", usage(5, at(-16)), "stale"],
+  ])("%s", (_n, u, evidence) => {
+    expect(evaluateAllowance({ ...base, usage: u })).toMatchObject({
+      condition: "unknown",
+      evidence,
+      actual: null,
+    });
   });
   it("is still current at exactly 15 min", () => {
-    expect(evaluateAllowance({ approvedMib: 20, record, now: at(15) }).condition).toBe("degraded");
-  });
-  it("uses the approved value, not the monitor's configured plan", () => {
-    const r = evaluateAllowance({ approvedMib: 17, record, now: at(2) });
-    expect(r.condition).toBe("broken");
-    expect(r.explanation).toContain("configured with 20 MiB/day; OpsX uses the approved 17 MiB");
-  });
-  it("records agreement with the second measurement", () => {
-    const r = evaluateAllowance({ approvedMib: 20, record, native: { mib: 17.5 }, now: at(2) });
-    expect(r.detail.crossCheck).toEqual({ state: "agrees", nativeMib: 17.5 });
-    expect(r.explanation).toContain("Confirmed by the customer Splunk's own licence log");
-  });
-  it("uses the higher value when the two measurements disagree — a breach is never hidden", () => {
-    const r = evaluateAllowance({ approvedMib: 20, record, native: { mib: 21 }, now: at(2) });
-    expect(r.condition).toBe("broken");
-    expect(r.detail.crossCheck).toMatchObject({ state: "disagrees" });
-  });
-  it("says when only one source is available", () => {
-    const r = evaluateAllowance({ approvedMib: 20, record, native: { error: "timeout" }, now: at(2) });
-    expect(r.explanation).toContain("single source");
+    expect(
+      evaluateAllowance({ ...base, usage: usage(17.617, at(-15)) }).condition,
+    ).toBe("degraded");
   });
 });
 
 describe("data keeps arriving", () => {
-  const base = { index: "opsx_aster", maxSilenceMinutes: 15, now: at(0) };
+  const base = { what: "opsx_aster", maxSilenceMinutes: 15, now: at(0) };
   it.each([
     ["healthy when recent", at(-1), "healthy"],
     ["healthy at exactly the limit", at(-15), "healthy"],
@@ -66,13 +110,72 @@ describe("data keeps arriving", () => {
     expect(evaluateSilence({ ...base, lastEvent }).condition).toBe(condition),
   );
   it("no events in 24 h is broken with empty evidence (the search worked)", () => {
-    expect(evaluateSilence({ ...base, lastEvent: null })).toMatchObject({ condition: "broken", evidence: "empty" });
+    expect(evaluateSilence({ ...base, lastEvent: null })).toMatchObject({
+      condition: "broken",
+      evidence: "empty",
+    });
   });
   it("a failed search is unknown, not broken", () => {
-    expect(evaluateSilence({ ...base, lastEvent: null, error: "timeout" })).toMatchObject({
+    expect(
+      evaluateSilence({ ...base, lastEvent: null, error: "timeout" }),
+    ).toMatchObject({
       condition: "unknown",
       evidence: "integration_failed",
     });
+  });
+});
+
+describe("Splunk health report", () => {
+  const f = (name: string, health: string, reasons: string[] = []) => ({
+    name,
+    health,
+    reasons,
+  });
+  it("all green is healthy", () => {
+    expect(
+      evaluateHealth({
+        server: "Splunk 02",
+        report: { features: [f("a", "green"), f("b", "green")] },
+      }).condition,
+    ).toBe("healthy");
+  });
+  it("red is broken and names the feature with Splunk's reason", () => {
+    const r = evaluateHealth({
+      server: "Splunk 02",
+      report: {
+        features: [
+          f("Index Processor › Disk Space", "red", [
+            "Free space below 5000 MB.",
+          ]),
+          f("x", "yellow"),
+        ],
+      },
+    });
+    expect(r.condition).toBe("broken");
+    expect(r.explanation).toBe(
+      "Red on Splunk 02: Index Processor › Disk Space (Free space below 5000 MB.). Yellow: x.",
+    );
+  });
+  it("yellow only is degraded", () => {
+    expect(
+      evaluateHealth({
+        server: "s",
+        report: {
+          features: [f("Search Scheduler › Searches Skipped", "yellow")],
+        },
+      }).condition,
+    ).toBe("degraded");
+  });
+  it("an unreadable report is unknown, never healthy", () => {
+    expect(
+      evaluateHealth({ server: "s", report: null, error: "permission denied" }),
+    ).toMatchObject({
+      condition: "unknown",
+      evidence: "integration_failed",
+    });
+    expect(
+      evaluateHealth({ server: "s", report: { features: [] } }),
+    ).toMatchObject({ condition: "unknown", evidence: "empty" });
   });
 });
 

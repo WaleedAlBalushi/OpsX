@@ -79,6 +79,65 @@ export async function readIndexActivity(
   return r.ok ? { ok: true, value: parseIndexActivity(r.value) } : r;
 }
 
+// --- Host and sourcetype activity (same rhythm, one level deeper) ---------------------------
+
+export type SourceField = "host" | "sourcetype";
+
+export interface SourceActivity {
+  index: string;
+  value: string;
+  events24h: number;
+  lastBucket: Date | null;
+  maxGapSeconds: number | null;
+}
+
+export function sourceActivitySpl(field: SourceField): string {
+  return (
+    `| tstats count where index=* by index ${field} _time span=1m` +
+    ` | sort 0 index ${field} _time` +
+    ` | streamstats current=f last(_time) as prev by index ${field}` +
+    " | eval gap=_time-prev" +
+    ` | stats sum(count) as events max(_time) as last_bucket max(gap) as max_gap_s by index ${field}`
+  );
+}
+
+// Host and sourcetype values are free text: kept only when printable and short. They never reach a search string.
+export function isSourceValue(v: unknown): v is string {
+  return typeof v === "string" && /^[\x21-\x7e][\x20-\x7e]{0,199}$/.test(v);
+}
+
+export function parseSourceActivity(
+  rows: Array<Record<string, unknown>>,
+  field: SourceField,
+): SourceActivity[] {
+  return rows.flatMap((r) => {
+    const value = r[field];
+    if (
+      typeof r.index !== "string" ||
+      !isIndexName(r.index) ||
+      !isSourceValue(value)
+    )
+      return [];
+    return [
+      {
+        index: r.index,
+        value,
+        events24h: num(r.events) ?? 0,
+        lastBucket: epoch(r.last_bucket),
+        maxGapSeconds: num(r.max_gap_s),
+      },
+    ];
+  });
+}
+
+export async function readSourceActivity(
+  t: SplunkTarget,
+  field: SourceField,
+): Promise<Result<SourceActivity[]>> {
+  const r = rowsOf(await search(t, sourceActivitySpl(field), "-24h"));
+  return r.ok ? { ok: true, value: parseSourceActivity(r.value, field) } : r;
+}
+
 // --- Index settings (configured retention and size) -----------------------------------------
 
 export interface IndexConfig {
@@ -196,48 +255,143 @@ export async function readMonitorRecords(
   return r.ok ? { ok: true, value: parseMonitorRecords(r.value) } : r;
 }
 
-// --- Splunk's own licence usage log (independent second measurement) ------------------------
+// --- Splunk's own licence usage log -------------------------------------------------------
+// Bytes counted against the licence for one index, plus the newest log entry for any index
+// (proves the log is being written, so zero usage is not mistaken for "no log").
 
-export function nativeUsageSpl(index: string): string {
-  return `search index=_internal source=*license_usage.log* type=Usage idx="${index}" | stats sum(b) as bytes`;
+export function licenceUsageSpl(index: string): string {
+  return (
+    "search index=_internal source=*license_usage.log* type=Usage" +
+    ` | stats sum(eval(if(idx="${index}", b, 0))) as bytes max(_time) as last_time`
+  );
 }
 
-// MiB indexed into `index` between `from` and `to` according to this Splunk's licence usage log.
-export async function readNativeUsageMib(
+export interface LicenceUsage {
+  mib: number;
+  lastEntry: Date | null;
+}
+
+export async function readLicenceUsage(
   t: SplunkTarget,
   index: string,
   from: Date,
   to: Date,
-): Promise<Result<number>> {
+): Promise<Result<LicenceUsage>> {
   if (!isIndexName(index))
     return { ok: false, kind: "bad_response", detail: "Invalid index name." };
   const r = rowsOf(
     await search(
       t,
-      nativeUsageSpl(index),
+      licenceUsageSpl(index),
       String(Math.floor(from.getTime() / 1000)),
       String(Math.ceil(to.getTime() / 1000)),
     ),
   );
   if (!r.ok) return r;
-  const bytes = num(r.value[0]?.bytes) ?? 0;
-  return { ok: true, value: bytes / 1024 / 1024 };
+  return {
+    ok: true,
+    value: {
+      mib: (num(r.value[0]?.bytes) ?? 0) / 1024 / 1024,
+      lastEntry: epoch(r.value[0]?.last_time),
+    },
+  };
 }
 
-// --- Latest event in an index (silence check) ------------------------------------------------
+// --- Newest event per host and sourcetype in one index (all silence checks, one search) ---------
 
-export async function readLastEvent(
+export interface Latest {
+  host: string;
+  sourcetype: string;
+  last: Date;
+}
+
+export function parseLatest(rows: Array<Record<string, unknown>>): Latest[] {
+  return rows.flatMap((r) => {
+    const last = epoch(r.last_time);
+    return typeof r.host === "string" &&
+      typeof r.sourcetype === "string" &&
+      last
+      ? [{ host: r.host, sourcetype: r.sourcetype, last }]
+      : [];
+  });
+}
+
+export async function readLatest(
   t: SplunkTarget,
   index: string,
-): Promise<Result<Date | null>> {
+): Promise<Result<Latest[]>> {
   if (!isIndexName(index))
     return { ok: false, kind: "bad_response", detail: "Invalid index name." };
   const r = rowsOf(
     await search(
       t,
-      `| tstats max(_time) as last_time where index="${index}"`,
+      `| tstats max(_time) as last_time where index="${index}" by host sourcetype`,
       "-24h",
     ),
   );
-  return r.ok ? { ok: true, value: epoch(r.value[0]?.last_time) } : r;
+  return r.ok ? { ok: true, value: parseLatest(r.value) } : r;
+}
+
+// --- Splunk's own health report (disk space, skipped searches, queues, buckets …) ---------------
+// GET /services/server/health/splunkd/details. Needs the list_health capability.
+// The tree is walked generically: each feature without sub-features is one leaf with a colour.
+
+export interface HealthFeature {
+  name: string;
+  health: string;
+  reasons: string[];
+}
+
+function reasonTexts(node: unknown, out: string[] = []): string[] {
+  if (node && typeof node === "object")
+    for (const [k, v] of Object.entries(node))
+      if (k === "reason" && typeof v === "string") out.push(v.slice(0, 300));
+      else reasonTexts(v, out);
+  return out;
+}
+
+function walkFeatures(node: unknown, path: string, out: HealthFeature[]): void {
+  const features = (node as { features?: unknown })?.features;
+  if (!features || typeof features !== "object") return;
+  for (const [name, child] of Object.entries(features)) {
+    const p = path ? `${path} › ${name}` : name;
+    const c = child as {
+      features?: unknown;
+      health?: unknown;
+      reasons?: unknown;
+    };
+    if (c?.features && typeof c.features === "object") walkFeatures(c, p, out);
+    else if (typeof c?.health === "string")
+      out.push({ name: p, health: c.health, reasons: reasonTexts(c.reasons) });
+  }
+}
+
+export function parseHealth(
+  body: unknown,
+): { health: string; features: HealthFeature[] } | null {
+  const content = (body as { entry?: Array<{ content?: unknown }> })?.entry?.[0]
+    ?.content as { health?: unknown } | undefined;
+  if (typeof content?.health !== "string") return null;
+  const features: HealthFeature[] = [];
+  walkFeatures(content, "", features);
+  return { health: content.health, features };
+}
+
+export async function readHealth(
+  t: SplunkTarget,
+): Promise<Result<{ health: string; features: HealthFeature[] }>> {
+  const r = await requestJson(
+    t,
+    "/services/server/health/splunkd/details?output_mode=json",
+    { bearer: t.token ?? undefined },
+  );
+  if (!r.ok) return r;
+  const parsed = parseHealth(r.value);
+  return parsed
+    ? { ok: true, value: parsed }
+    : {
+        ok: false,
+        kind: "bad_response",
+        detail: "Unexpected answer from server/health/splunkd/details.",
+      };
 }

@@ -13,12 +13,17 @@ interface Customer {
   status: string;
   owner_team: string | null;
   notes: string | null;
+  timezone: string;
   packages: number;
   connections: number;
   created_at: string;
 }
 
 const STATUSES = ["onboarding", "shadow", "live", "paused"];
+const ZONES = [
+  "UTC",
+  ...Intl.supportedValuesOf("timeZone").filter((z) => z !== "UTC"),
+];
 
 function useCanEdit() {
   const role = useAuth().me?.user.role;
@@ -243,26 +248,55 @@ export function CustomerDetail() {
         sub={`Code ${c.code} · added ${when(c.created_at)}`}
         actions={
           canEdit ? (
-            <label
-              className="field"
-              style={{ flexDirection: "row", alignItems: "center" }}
-            >
-              Status
-              <select
-                value={c.status}
-                onChange={(e) =>
-                  act(() =>
-                    api.patch(`/customers/${id}`, { status: e.target.value }),
-                  )
-                }
+            <>
+              <label
+                className="field"
+                style={{ flexDirection: "row", alignItems: "center" }}
               >
-                {STATUSES.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
+                Status
+                <select
+                  value={c.status}
+                  onChange={(e) =>
+                    act(() =>
+                      api.patch(`/customers/${id}`, { status: e.target.value }),
+                    )
+                  }
+                >
+                  {STATUSES.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+              <label
+                className="field"
+                style={{ flexDirection: "row", alignItems: "center" }}
+                title="Daily allowances reset at midnight in this time zone"
+              >
+                Day starts in
+                <select
+                  value={c.timezone}
+                  onChange={(e) =>
+                    act(() =>
+                      api.patch(`/customers/${id}`, {
+                        timezone: e.target.value,
+                      }),
+                    )
+                  }
+                >
+                  {ZONES.includes(c.timezone) ? null : (
+                    <option>{c.timezone}</option>
+                  )}
+                  {ZONES.map((z) => (
+                    <option key={z}>{z}</option>
+                  ))}
+                </select>
+              </label>
+            </>
           ) : (
-            <Badge value={c.status} />
+            <>
+              <Badge value={c.status} />
+              <span className="muted small">Day starts in {c.timezone}</span>
+            </>
           )
         }
       />
@@ -283,101 +317,102 @@ export function CustomerDetail() {
       {tab === "baseline" ? (
         <Baseline customerId={id} canEdit={canEdit} />
       ) : (
-      <div className="row">
-        <section className="card stack grow">
-          <h2>Service packages</h2>
-          <p className="muted small">
-            What this customer is promised. OpsX checks every expectation in
-            these packages.
-          </p>
-          {c.packages.length === 0 && (
-            <p className="muted small">No package assigned yet.</p>
-          )}
-          {c.packages.map((p) => (
-            <div key={p.id} className="step">
-              <span style={{ flex: 1 }}>
-                <strong>{p.name}</strong>{" "}
-                <span className="muted small">
-                  v{p.version} · {p.expectations} expectations
-                </span>
-              </span>
-              {canEdit && (
-                <button
-                  className="btn btn-sm"
-                  onClick={() =>
-                    act(() => api.del(`/customers/${id}/packages/${p.id}`))
-                  }
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-          ))}
-          {canEdit &&
-            (unassigned.length ? (
-              <div className="row" style={{ gap: 8 }}>
-                <select
-                  value={pick}
-                  onChange={(e) => setPick(e.target.value)}
-                  aria-label="Package to assign"
-                >
-                  <option value="">Choose a package…</option>
-                  {unassigned.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} v{p.version}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="btn"
-                  disabled={!pick}
-                  onClick={() =>
-                    act(async () => {
-                      await api.post(`/customers/${id}/packages`, {
-                        packageId: pick,
-                      });
-                      setPick("");
-                    })
-                  }
-                >
-                  Assign
-                </button>
-              </div>
-            ) : (
-              <Link className="small" to="/packages">
-                Create a package first →
-              </Link>
-            ))}
-        </section>
-        <section className="card stack grow">
-          <h2>Connections</h2>
-          {c.connections.length === 0 ? (
-            <Empty
-              icon={<Plug size={20} />}
-              title="Not connected"
-              action={
-                <Link className="btn" to="/connections">
-                  Add a connection
-                </Link>
-              }
-            >
-              No evidence source for this customer, so everything stays Unknown.
-            </Empty>
-          ) : (
-            c.connections.map((k) => (
-              <div key={k.id} className="step">
+        <div className="row">
+          <section className="card stack grow">
+            <h2>Service packages</h2>
+            <p className="muted small">
+              What this customer is promised. OpsX checks every expectation in
+              these packages.
+            </p>
+            {c.packages.length === 0 && (
+              <p className="muted small">No package assigned yet.</p>
+            )}
+            {c.packages.map((p) => (
+              <div key={p.id} className="step">
                 <span style={{ flex: 1 }}>
-                  <strong>{k.name}</strong>{" "}
+                  <strong>{p.name}</strong>{" "}
                   <span className="muted small">
-                    {k.kind} · tested {when(k.last_test_at)}
+                    v{p.version} · {p.expectations} expectations
                   </span>
                 </span>
-                <Badge value={k.status} />
+                {canEdit && (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() =>
+                      act(() => api.del(`/customers/${id}/packages/${p.id}`))
+                    }
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
-            ))
-          )}
-        </section>
-      </div>
+            ))}
+            {canEdit &&
+              (unassigned.length ? (
+                <div className="row" style={{ gap: 8 }}>
+                  <select
+                    value={pick}
+                    onChange={(e) => setPick(e.target.value)}
+                    aria-label="Package to assign"
+                  >
+                    <option value="">Choose a package…</option>
+                    {unassigned.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} v{p.version}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn"
+                    disabled={!pick}
+                    onClick={() =>
+                      act(async () => {
+                        await api.post(`/customers/${id}/packages`, {
+                          packageId: pick,
+                        });
+                        setPick("");
+                      })
+                    }
+                  >
+                    Assign
+                  </button>
+                </div>
+              ) : (
+                <Link className="small" to="/packages">
+                  Create a package first →
+                </Link>
+              ))}
+          </section>
+          <section className="card stack grow">
+            <h2>Connections</h2>
+            {c.connections.length === 0 ? (
+              <Empty
+                icon={<Plug size={20} />}
+                title="Not connected"
+                action={
+                  <Link className="btn" to="/connections">
+                    Add a connection
+                  </Link>
+                }
+              >
+                No evidence source for this customer, so everything stays
+                Unknown.
+              </Empty>
+            ) : (
+              c.connections.map((k) => (
+                <div key={k.id} className="step">
+                  <span style={{ flex: 1 }}>
+                    <strong>{k.name}</strong>{" "}
+                    <span className="muted small">
+                      {k.kind} · tested {when(k.last_test_at)}
+                    </span>
+                  </span>
+                  <Badge value={k.status} />
+                </div>
+              ))
+            )}
+          </section>
+        </div>
       )}
     </>
   );

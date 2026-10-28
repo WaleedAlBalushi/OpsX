@@ -18,6 +18,15 @@ import { oneOf, req as reqText, text, uuid } from "../validate";
 const STATUSES = ["onboarding", "shadow", "live", "paused"] as const;
 const AREAS = ["service", "telemetry", "infrastructure"] as const;
 
+// The customer's day starts at midnight in this zone (used by daily allowances).
+function validTimeZone(zone: string): string {
+  if (!Intl.supportedValuesOf("timeZone").includes(zone) && zone !== "UTC")
+    throw new BadRequestException(
+      "timezone must be an IANA zone, e.g. Asia/Bahrain.",
+    );
+  return zone;
+}
+
 function uniqueViolation(error: unknown, message: string): never {
   if ((error as { code?: string }).code === "23505")
     throw new BadRequestException(message);
@@ -111,15 +120,22 @@ export class CustomersController {
       body?.notes === undefined
         ? current.notes
         : text(body, "notes", { optional: true, max: 2000 });
+    const timezone =
+      body?.timezone === undefined
+        ? current.timezone
+        : validTimeZone(reqText(body, "timezone", 64));
     await query(
-      "UPDATE customers SET name = $2, status = $3, notes = $4, updated_at = NOW() WHERE id = $1",
-      [id, name, status, notes],
+      "UPDATE customers SET name = $2, status = $3, notes = $4, timezone = $5, updated_at = NOW() WHERE id = $1",
+      [id, name, status, notes, timezone],
     );
     await audit(
       req.auth.user,
       "customer.updated",
       { type: "customer", id },
-      { status: { from: current.status, to: status } },
+      {
+        status: { from: current.status, to: status },
+        timezone: { from: current.timezone, to: timezone },
+      },
       clientIp(req),
     );
     return { ok: true };

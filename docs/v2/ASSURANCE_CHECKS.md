@@ -19,24 +19,34 @@ Logic: `server/src/assurance/checks.ts` (pure functions, table tests in `checks.
 ## Checks
 | Kind | Area | Expected | Evidence | Result |
 |---|---|---|---|---|
-| `ingestion_allowance` | Service | ≤ approved MiB per **UTC day** | Latest central-monitor record for the index (`used_mib`), cross-checked with the customer Splunk's own `license_usage.log` for the same UTC day up to the record time | **Healthy** < 80 % · **Degraded** ≥ 80 % · **Broken** ≥ 100 % (exact value; shown percentage is rounded down). **Unknown** when the record is older than 15 min, is for another day, the monitor reports a collection failure, or the monitor cannot be read |
-| `telemetry_index` | Telemetry | New events at least every *N* min | `| tstats max(_time)` on the customer's own Splunk, last 24 h | **Healthy** ≤ N min · **Broken** > N min or no events in 24 h (evidence *empty*). **Unknown** if the search fails |
+| `ingestion_allowance` | Service | ≤ approved MiB per **customer day** (midnight in the customer's time zone, e.g. Asia/Bahrain) | Customer Splunk's own `license_usage.log` (`type=Usage`, sum of `b` for the index) from local midnight to now | **Healthy** < 80 % · **Degraded** ≥ 80 % · **Broken** ≥ 100 % (exact value; shown percentage is rounded down). **Unknown** when the log has no entry yet today, is more than 15 min behind, or cannot be read |
+| `telemetry_index` | Telemetry | New events in the index at least every *N* min | `| tstats max(_time) … by host sourcetype` on the customer's own Splunk, last 24 h — **one search per index per run**, shared by all silence checks | **Healthy** ≤ N min · **Broken** > N min or no events in 24 h (evidence *empty*). **Unknown** if the search fails |
+| `telemetry_host` | Telemetry | New events from this host at least every *N* min | Same search, filtered to the host | Same rules |
+| `telemetry_sourcetype` | Telemetry | New events of this sourcetype at least every *N* min | Same search, filtered to the sourcetype | Same rules |
 | `index_retention` | Service | Configured retention ≥ approved days | `frozenTimePeriodInSecs` from index settings | Not evaluated on a schedule yet — change detection only. Configuration is not proof of the promise or that old data exists |
+| Splunk health report | Per connection | Every feature green | `GET /services/server/health/splunkd/details` (needs `list_health`), every 5 min, for every tested Splunk connection — customer-owned or shared | **Broken** if any feature is red · **Degraded** if any is yellow · **Healthy** if all green. **Unknown** if the report cannot be read or is empty. Covers what Splunk itself watches: disk space, skipped/delayed searches, buckets, ingestion latency, forwarding. Splunk's own thresholds decide — nothing is learned, so no approval |
 
 ### Learned values
-- **Silence allowed** (`telemetry_index`): 3 × the largest gap between 1-minute buckets in the last 24 h, at least
-  15 min. Proposed once; after approval it is owned by people (no automatic change proposals).
+- **Silence allowed** (`telemetry_index`, `telemetry_host`, `telemetry_sourcetype`): 3 × the largest gap between
+  1-minute buckets in the last 24 h, between 15 min and 24 h. Seen in one minute only → 24 h. Proposed once; after
+  approval it is owned by people (no automatic change proposals).
 - **Allowance** (`ingestion_allowance`): the central monitor's configured `plan_mib`. The customer is matched by the
   index found on that customer's own Splunk, otherwise by exact customer name; ambiguous matches stay unmatched.
+  The monitor's own daily usage (UTC day) is no longer used for the check: the customer's day is local.
 
 ### Evidence rules
-- Two measurements agree when they differ by ≤ 3 % or ≤ 0.1 MiB. If they disagree, the **higher** value decides the
-  condition, so a breach is never hidden, and the explanation says so.
-- If the monitor's configured plan differs from the approved value, the approved value is used and the explanation
-  says so.
 - Overall status: Broken > Degraded > Unknown > Healthy. A Broken item is never hidden by Unknown ones. A latest
   result older than 15 minutes counts as Unknown (checks not running).
+- A connection failure is Unknown for every check on it, never Broken.
+
+## Issues
+Every check result keeps one **issue** current (`issues` table, `GET /api/issues`, page *Issues*):
+- opened on the first Broken, Degraded or Unknown result; updated while it stays that way; closed on Healthy;
+- closed when its item is no longer approved or the customer is paused;
+- issues with the same customer, condition and explanation are shown as one row ("48 checks"), so one unreachable
+  Splunk is one line, not 48;
+- an empty list is only called "all clear" when checks ran in the last 15 minutes.
 
 ## Not yet
-Unknown → issue after a window, situations for shared components, recovery verification, search headroom
-(free disk vs Splunk's minimum), forwarders, HEC, skipped searches, Splunk health report.
+Situations for shared components, recovery verification, forwarders (lab sends without forwarders), HEC input
+health (not in Splunk's health report), retention evaluation, infrastructure (CPU/RAM/disk via AWS).

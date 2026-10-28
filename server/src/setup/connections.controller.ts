@@ -21,7 +21,9 @@ const KINDS = ["splunk", "aws", "slack", "email", "http"] as const;
 const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k.host, k.port, k.use_tls, k.username,
   (k.secret_id IS NOT NULL) AS has_secret, k.tls_fingerprint, k.status, k.last_test_at, k.last_test_result, k.created_at,
   (SELECT row_to_json(d) FROM (SELECT status, started_at, finished_at, steps FROM discovery_runs
-     WHERE connection_id = k.id ORDER BY started_at DESC LIMIT 1) d) AS last_discovery`;
+     WHERE connection_id = k.id ORDER BY started_at DESC LIMIT 1) d) AS last_discovery,
+  (SELECT row_to_json(h) FROM (SELECT value, observed_at FROM discovered_facts
+     WHERE connection_id = k.id AND kind = 'health_report') h) AS health`;
 
 @Controller("connections")
 export class ConnectionsController {
@@ -166,18 +168,23 @@ export class ConnectionsController {
   ) {
     const fingerprint = reqText(body, "fingerprint", 100).toUpperCase();
     if (!/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(fingerprint))
-      throw new BadRequestException("fingerprint must be a SHA-256 fingerprint (AB:CD:…).");
+      throw new BadRequestException(
+        "fingerprint must be a SHA-256 fingerprint (AB:CD:…).",
+      );
     const conn = await one<{ host: string; port: number; use_tls: boolean }>(
       "SELECT host, port, use_tls FROM connections WHERE id = $1",
       [uuid(id)],
     );
     if (!conn) throw new NotFoundException();
-    if (!conn.use_tls) throw new BadRequestException("This connection does not use TLS.");
+    if (!conn.use_tls)
+      throw new BadRequestException("This connection does not use TLS.");
     let current: string;
     try {
       current = (await peerCertificate(conn.host, conn.port)).fingerprint;
     } catch {
-      throw new BadRequestException("Could not read the server certificate. Run the Connection Doctor.");
+      throw new BadRequestException(
+        "Could not read the server certificate. Run the Connection Doctor.",
+      );
     }
     if (current !== fingerprint)
       throw new ConflictException(

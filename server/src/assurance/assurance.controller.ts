@@ -12,9 +12,9 @@ import {
 import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
-import { isIndexName } from "../connectors/splunk-reads";
+import { isIndexName, isSourceValue } from "../connectors/splunk-reads";
 import { oneOf, req as reqText, uuid } from "../validate";
-import { BASELINE_KINDS, BaselineKind } from "./baseline";
+import { BASELINE_KINDS, BaselineKind, splitSource } from "./baseline";
 import { runDiscovery } from "./discovery";
 
 // A latest result older than this means checks are not running, so it no longer counts as current.
@@ -81,6 +81,32 @@ export class AssuranceController {
       items,
       results,
     };
+  }
+
+  // Primary question of the Issues page: what is not Healthy right now, and why?
+  @Get("issues")
+  async issues() {
+    const cols = `i.id, i.title, i.condition, i.evidence, i.explanation, i.opened_at, i.last_seen_at, i.closed_at,
+      i.customer_id, c.name AS customer_name, c.status AS customer_status, k.name AS connection_name,
+      i.last_seen_at < NOW() - make_interval(mins => ${RESULT_STALE_MINUTES}) AS check_stale`;
+    const from = `FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id`;
+    const open = await query(
+      `SELECT ${cols} ${from} WHERE i.closed_at IS NULL
+       ORDER BY array_position(ARRAY['broken','degraded','unknown']::text[], i.condition::text), i.opened_at`,
+    );
+    const closed = await query(
+      `SELECT ${cols} ${from} WHERE i.closed_at > NOW() - interval '24 hours' ORDER BY i.closed_at DESC LIMIT 100`,
+    );
+    // An empty list only means "all clear" when checks are actually running.
+    const watching = await one<{ checks: number; health: number }>(
+      `SELECT
+         (SELECT count(DISTINCT baseline_item_id) FROM assurance_results
+           WHERE evaluated_at > NOW() - make_interval(mins => $1))::int AS checks,
+         (SELECT count(*) FROM discovered_facts
+           WHERE kind = 'health_report' AND observed_at > NOW() - make_interval(mins => $1))::int AS health`,
+      [RESULT_STALE_MINUTES],
+    );
+    return { open, closed, watching };
   }
 
   @Post("baseline/:id/approve")
@@ -159,10 +185,19 @@ export class AssuranceController {
       "kind",
       Object.keys(BASELINE_KINDS) as BaselineKind[],
     );
-    const subject = reqText(body, "subject", 80);
-    if (!isIndexName(subject))
+    const subject = reqText(body, "subject", 281);
+    const source = splitSource(subject);
+    const valid =
+      BASELINE_KINDS[kind].subject === "index"
+        ? isIndexName(subject)
+        : subject.includes("/") &&
+          isIndexName(source.index) &&
+          isSourceValue(source.value);
+    if (!valid)
       throw new BadRequestException(
-        "subject must be an index name (letters, digits, _ and -).",
+        BASELINE_KINDS[kind].subject === "index"
+          ? "subject must be an index name (letters, digits, _ and -)."
+          : "subject must be index/value, e.g. opsx_aster/PCERF-L.",
       );
     const value = Number(body?.value);
     if (!Number.isFinite(value) || value <= 0 || value > 1e9)
