@@ -4,6 +4,8 @@ import { Link } from "react-router-dom";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { Topbar } from "../kit";
+import { CONNECTION_TABS } from "./Setup";
 
 interface Check {
   name: string;
@@ -333,6 +335,7 @@ export function Connections() {
 
   return (
     <>
+      <Topbar crumbs={["Connections", "Manage"]} tabs={CONNECTION_TABS} />
       <PageHead
         title="Connections"
         sub="Where OpsX reads evidence from. Read-only accounts only."

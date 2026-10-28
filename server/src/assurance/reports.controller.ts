@@ -1,0 +1,269 @@
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Query,
+} from "@nestjs/common";
+import { one, query } from "../db";
+import { uuid } from "../validate";
+import { BASELINE_KINDS } from "./baseline";
+import { dayStart } from "./checks";
+
+// Reports: proof for customers, managers and auditors, generated only from stored evidence.
+// A period without check results is "not verified" — never counted as delivered.
+
+const CHECK_EVERY_MIN = 5;
+const label = (k: string) =>
+  BASELINE_KINDS[k as keyof typeof BASELINE_KINDS]?.label ?? k;
+const firstSentence = (s: string) => s.split(/(?<=\.)\s/)[0];
+
+@Controller("reports")
+export class ReportsController {
+  // Service report for one customer over a period (default: this month in the customer's time zone).
+  @Get("service")
+  async service(
+    @Query("customerId") customerId: string,
+    @Query("month") month?: string,
+  ) {
+    const c = await one<{
+      id: string;
+      name: string;
+      timezone: string;
+      status: string;
+    }>("SELECT id, name, timezone, status FROM customers WHERE id = $1", [
+      uuid(customerId ?? ""),
+    ]);
+    if (!c) throw new NotFoundException();
+    const now = new Date();
+    const m =
+      month ??
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: c.timezone,
+        year: "numeric",
+        month: "2-digit",
+      }).format(now);
+    if (!/^\d{4}-\d{2}$/.test(m))
+      throw new BadRequestException("month must be YYYY-MM.");
+    const from = dayStart(new Date(`${m}-01T12:00:00Z`), c.timezone).start;
+    const [y, mo] = m.split("-").map(Number);
+    const next = dayStart(
+      new Date(Date.UTC(mo === 12 ? y + 1 : y, mo === 12 ? 0 : mo, 1, 12)),
+      c.timezone,
+    ).start;
+    const to = next < now ? next : now;
+    const items = await query<{
+      id: string;
+      kind: string;
+      subject: string;
+      value: number;
+      unit: string;
+      since: string;
+      healthy: number;
+      problem: number;
+      unknown: number;
+    }>(
+      `SELECT b.id, b.kind, b.subject, b.expected_value::float8 AS value, b.unit, GREATEST(COALESCE(b.decided_at, b.created_at), $2) AS since,
+         count(r.*) FILTER (WHERE r.condition = 'healthy')::int AS healthy,
+         count(r.*) FILTER (WHERE r.condition IN ('degraded', 'broken'))::int AS problem,
+         count(r.*) FILTER (WHERE r.condition = 'unknown')::int AS unknown
+       FROM baseline_items b
+       LEFT JOIN assurance_results r ON r.baseline_item_id = b.id AND r.evaluated_at >= $2 AND r.evaluated_at < $3
+       WHERE b.customer_id = $1 AND b.status = 'approved' AND b.kind = ANY($4)
+       GROUP BY b.id`,
+      [
+        c.id,
+        from,
+        to,
+        Object.keys(BASELINE_KINDS).filter(
+          (k) => BASELINE_KINDS[k as keyof typeof BASELINE_KINDS].evaluated,
+        ),
+      ],
+    );
+    // Expected results: one per check interval from when the expectation applied (approval or period start).
+    let expected = 0,
+      healthy = 0,
+      problem = 0;
+    for (const i of items) {
+      const slots = Math.max(
+        0,
+        Math.floor(
+          (to.getTime() - new Date(i.since).getTime()) /
+            (CHECK_EVERY_MIN * 60_000),
+        ),
+      );
+      expected += slots;
+      healthy += Math.min(i.healthy, slots);
+      problem += Math.min(i.problem, Math.max(0, slots - i.healthy));
+    }
+    const pct = (n: number) =>
+      expected ? Math.round((n / expected) * 1000) / 10 : null;
+    const issues = await query<{
+      id: string;
+      title: string;
+      condition: string;
+      explanation: string;
+      opened_at: string;
+      closed_at: string | null;
+      cause: string | null;
+    }>(
+      `SELECT id, title, condition::text AS condition, explanation, opened_at, closed_at, cause FROM issues
+       WHERE customer_id = $1 AND opened_at < $3 AND (closed_at IS NULL OR closed_at >= $2) ORDER BY opened_at`,
+      [c.id, from, to],
+    );
+    const changes = await query<{
+      number: number;
+      title: string;
+      status: string;
+      done_at: string | null;
+      window_start: string | null;
+    }>(
+      `SELECT number, title, status::text AS status, done_at, window_start FROM change_requests
+       WHERE customer_id = $1 AND requested_at < $3 AND (done_at IS NULL OR done_at >= $2) ORDER BY requested_at`,
+      [c.id, from, to],
+    );
+    const windows = await query<{
+      reason: string;
+      starts_at: string;
+      ends_at: string;
+    }>(
+      `SELECT reason, starts_at, ends_at FROM maintenance_windows WHERE customer_id = $1 AND starts_at < $3 AND ends_at > $2`,
+      [c.id, from, to],
+    );
+    const packages = await query<{ name: string; version: number }>(
+      "SELECT p.name, p.version FROM customer_packages cp JOIN service_packages p ON p.id = cp.package_id WHERE cp.customer_id = $1",
+      [c.id],
+    );
+    // What we delivered: one line per kind of expectation.
+    const byKind = new Map<string, typeof items>();
+    for (const i of items)
+      byKind.set(i.kind, [...(byKind.get(i.kind) ?? []), i]);
+    const delivered = [...byKind.entries()].map(([kind, list]) => {
+      const h = list.reduce((n, i) => n + i.healthy, 0);
+      const all = list.reduce(
+        (n, i) => n + i.healthy + i.problem + i.unknown,
+        0,
+      );
+      return `${label(kind)}: ${list.length} expectation(s) · ${all ? Math.round((h / all) * 1000) / 10 : 0}% of ${all.toLocaleString("en-US")} checks Healthy`;
+    });
+    return {
+      kind: "service",
+      title: `${c.name} · monthly service report`,
+      audience: "customer-facing",
+      period: { from, to, month: m, timeZone: c.timezone },
+      package:
+        packages.map((p) => `${p.name} v${p.version}`).join(", ") ||
+        "no package",
+      kpis: {
+        delivered: pct(healthy),
+        notVerified: pct(Math.max(0, expected - healthy - problem)),
+        notDelivered: pct(problem),
+        issues: issues.length,
+        verifiedRecovered: issues.filter((i) => i.closed_at).length,
+      },
+      delivered,
+      wrong: issues.map((i) => ({
+        at: i.opened_at,
+        text: `${i.title} — ${firstSentence(i.explanation)}`,
+        state: i.closed_at
+          ? `verified recovered after ${Math.max(1, Math.round((new Date(i.closed_at).getTime() - new Date(i.opened_at).getTime()) / 60_000))} min`
+          : "open",
+        cause: i.cause,
+        id: i.id,
+      })),
+      planned: [
+        ...changes.map(
+          (ch) =>
+            `CHG-${String(ch.number).padStart(3, "0")} ${ch.title} · ${ch.status === "done" ? "done" : ch.status}`,
+        ),
+        ...windows.map((w) => `Maintenance: ${w.reason}`),
+      ],
+      rows: items.map((i) => ({
+        expectation: label(i.kind),
+        subject: i.subject,
+        expected: `${i.value} ${i.unit}`,
+        healthy: i.healthy,
+        problem: i.problem,
+        unknown: i.unknown,
+      })),
+    };
+  }
+
+  // Daily host report, all customers: which hosts reported today and which are silent right now.
+  @Get("hosts")
+  async hosts() {
+    const rows = await query<{
+      customer: string;
+      subject: string;
+      condition: string | null;
+      actual: string | null;
+      evaluated_at: string | null;
+      stale: boolean;
+    }>(
+      `SELECT c.name AS customer, b.subject, r.condition::text AS condition, r.actual, r.evaluated_at,
+         COALESCE(r.evaluated_at < NOW() - interval '15 minutes', true) AS stale
+       FROM baseline_items b JOIN customers c ON c.id = b.customer_id
+       LEFT JOIN LATERAL (SELECT condition, actual, evaluated_at FROM assurance_results WHERE baseline_item_id = b.id
+                          ORDER BY evaluated_at DESC LIMIT 1) r ON true
+       WHERE b.status = 'approved' AND b.kind = 'telemetry_host' ORDER BY c.name, b.subject`,
+    );
+    const customers = [...new Set(rows.map((r) => r.customer))].map((name) => {
+      const list = rows.filter((r) => r.customer === name);
+      return {
+        name,
+        total: list.length,
+        reporting: list.filter((r) => r.condition === "healthy" && !r.stale)
+          .length,
+        silent: list
+          .filter((r) => r.condition === "broken" && !r.stale)
+          .map((r) => `${r.subject.split("/")[1]} (${r.actual ?? "silent"})`),
+        unknown: list.filter(
+          (r) => !r.condition || r.stale || r.condition === "unknown",
+        ).length,
+      };
+    });
+    return {
+      kind: "hosts",
+      title: "Daily host report · all customers",
+      audience: "internal",
+      at: new Date(),
+      customers,
+      rows,
+    };
+  }
+
+  // Evidence pack for one change request: the request, OpsX's report, the decision trail and the proof.
+  @Get("evidence/:changeId")
+  async evidence(@Param("changeId") id: string) {
+    const r = await one<
+      Record<string, unknown> & { issue_id: string | null; number: number }
+    >(
+      `SELECT r.*, ru.name AS requested_by_name, du.name AS decided_by_name, xu.name AS done_by_name,
+         i.title AS issue_title, i.closed_at AS issue_closed_at, i.opened_at AS issue_opened_at
+       FROM change_requests r LEFT JOIN users ru ON ru.id = r.requested_by LEFT JOIN users du ON du.id = r.decided_by
+       LEFT JOIN users xu ON xu.id = r.done_by LEFT JOIN issues i ON i.id = r.issue_id WHERE r.id = $1`,
+      [uuid(id)],
+    );
+    if (!r) throw new NotFoundException();
+    const trail = await query(
+      "SELECT at, actor_label, action, detail FROM audit_log WHERE target_type = 'change_request' AND target_id = $1 ORDER BY at",
+      [id],
+    );
+    const history = r.issue_id
+      ? await query(
+          `SELECT evaluated_at, condition, actual FROM assurance_results r JOIN issues i ON i.baseline_item_id = r.baseline_item_id
+           WHERE i.id = $1 AND r.evaluated_at > NOW() - interval '7 days' ORDER BY evaluated_at DESC LIMIT 50`,
+          [r.issue_id],
+        )
+      : [];
+    return {
+      kind: "evidence",
+      title: `Evidence pack · CHG-${String(r.number).padStart(3, "0")}`,
+      audience: "audit",
+      request: r,
+      trail,
+      history,
+    };
+  }
+}

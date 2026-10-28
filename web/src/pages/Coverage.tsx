@@ -1,0 +1,143 @@
+import { api } from "../api";
+import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { KpiCard, Progress, StateBadge, Topbar } from "../kit";
+import { SERVICE_TABS } from "./Packages";
+
+// Service & Packages · Coverage. Primary question: "What can we verify right now?"
+// Condition and evidence are two separate answers. Owner API: GET /api/coverage.
+
+interface Cell {
+  condition: string;
+  evidence: string;
+  detail: string;
+}
+interface Data {
+  customers: Array<{ id: string; name: string; status: string }>;
+  rows: Array<{
+    key: string;
+    label: string;
+    area: string;
+    cells: Record<string, Cell>;
+  }>;
+  totals: {
+    cells: number;
+    fresh: number;
+    notConfigured: number;
+    failed: number;
+  };
+}
+
+const EVIDENCE: Record<string, { label: string; tone: string }> = {
+  fresh: { label: "Fresh", tone: "fg" },
+  stale: { label: "Stale", tone: "warn" },
+  empty: { label: "Empty result", tone: "warn" },
+  integration_failed: { label: "Integration failed", tone: "bad" },
+  not_configured: { label: "Not configured", tone: "muted" },
+  never_observed: { label: "Never observed", tone: "info" },
+};
+
+export function Coverage() {
+  const { data, error } = useLoad(() => api.get<Data>("/coverage"));
+  const pct = (n: number) =>
+    data?.totals.cells ? Math.round((n / data.totals.cells) * 100) : 0;
+  return (
+    <>
+      <Topbar crumbs={["Service & Packages", "Coverage"]} tabs={SERVICE_TABS} />
+      <PageHead
+        title="Coverage & Visibility"
+        sub="What can we verify right now? Condition and evidence are two separate answers."
+      />
+      <ErrorNote error={error} />
+      {!data && !error && <Loading />}
+      {data && (
+        <>
+          <div className="grid-kpi">
+            <KpiCard
+              label="Expectations verifiable now"
+              value={`${pct(data.totals.fresh)}%`}
+              note={
+                <span className="stack" style={{ gap: 8 }}>
+                  <Progress percent={pct(data.totals.fresh)} tone="ok" />
+                  {data.totals.fresh} of {data.totals.cells} have fresh evidence
+                </span>
+              }
+            />
+            <KpiCard
+              label="Not configured"
+              value={`${pct(data.totals.notConfigured)}%`}
+              note={
+                <span className="stack" style={{ gap: 8 }}>
+                  <Progress
+                    percent={pct(data.totals.notConfigured)}
+                    tone="muted"
+                  />
+                  {data.totals.notConfigured} have no evidence source
+                </span>
+              }
+            />
+            <KpiCard
+              label="Failed / stale / empty"
+              value={`${pct(data.totals.failed)}%`}
+              tone={data.totals.failed ? "warn" : "fg"}
+              note={
+                <span className="stack" style={{ gap: 8 }}>
+                  <Progress percent={pct(data.totals.failed)} tone="warn" />
+                  {data.totals.failed} cannot be read right now
+                </span>
+              }
+            />
+          </div>
+          <section className="card" style={{ overflowX: "auto" }}>
+            <table
+              className="matrix"
+              style={{ minWidth: 300 + data.customers.length * 260 }}
+            >
+              <thead>
+                <tr>
+                  <th>Expectation</th>
+                  {data.customers.map((c) => (
+                    <th key={c.id}>{c.name}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((r) => (
+                  <tr key={r.key}>
+                    <td>
+                      {r.label}
+                      <div className="muted small">{r.area}</div>
+                    </td>
+                    {data.customers.map((c) => {
+                      const cell = r.cells[c.id];
+                      const ev = EVIDENCE[cell.evidence] ?? {
+                        label: cell.evidence,
+                        tone: "muted",
+                      };
+                      return (
+                        <td key={c.id}>
+                          <div className="cellbox">
+                            <span className="row" style={{ gap: 6 }}>
+                              <StateBadge value={cell.condition} />
+                              <span className={`chip tone-${ev.tone}`}>
+                                {ev.label}
+                              </span>
+                            </span>
+                            <span className="small muted">{cell.detail}</span>
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <p className="muted small">
+            A last Healthy reading with stale evidence shows "Unknown · Stale" —
+            history is never shown as current health.
+          </p>
+        </>
+      )}
+    </>
+  );
+}

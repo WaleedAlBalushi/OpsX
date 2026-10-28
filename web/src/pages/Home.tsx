@@ -139,12 +139,12 @@ export function Home() {
               <Link to="/customers">Add a customer</Link>
             </li>
             <li>
-              <Link to="/connections">
+              <Link to="/connections/manage">
                 Add a connection and run the Connection Doctor
               </Link>
             </li>
             <li>
-              <Link to="/connections">Run discovery</Link>
+              <Link to="/connections/manage">Run discovery</Link>
             </li>
             <li>
               <Link to="/customers">Approve the proposed baseline</Link> —

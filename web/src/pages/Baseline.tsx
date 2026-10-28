@@ -314,7 +314,7 @@ export function Baseline({
           icon={<ListChecks size={22} />}
           title="Nothing to review yet"
           action={
-            <Link className="btn" to="/connections">
+            <Link className="btn" to="/connections/manage">
               Run discovery
             </Link>
           }

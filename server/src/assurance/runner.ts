@@ -4,6 +4,7 @@ import {
   Latest,
   readHealth,
   readHostMetrics,
+  readPipelineStats,
   readLatest,
   readLicenceUsage,
   readUsageBreakdown,
@@ -20,6 +21,9 @@ import { ConnectionTarget, loadSplunkTarget, saveFact } from "./discovery";
 import { explainUsage } from "./investigate";
 import { runPlaybook } from "./playbooks";
 import { notifyIssue } from "../notify";
+
+// Consecutive Healthy checks (5 min apart) before a recovery counts as verified.
+export const RECOVERY_CHECKS = 3;
 
 // Runs every approved, evaluated baseline item against fresh evidence, stores the result and keeps issues current.
 
@@ -161,12 +165,19 @@ async function trackIssue(
   now: Date,
 ): Promise<void> {
   if (result.condition === "healthy") {
+    // Recovering until RECOVERY_CHECKS Healthy results in a row; only then is the recovery verified and closed.
     const closed = await query<{ id: string; notified_at: Date | null }>(
-      "UPDATE issues SET closed_at = $2 WHERE key = $1 AND closed_at IS NULL RETURNING id, notified_at",
-      [key, now],
+      `UPDATE issues SET healthy_streak = healthy_streak + 1, last_seen_at = $2::timestamptz,
+         closed_at = CASE WHEN healthy_streak + 1 >= $3::int THEN $2::timestamptz ELSE NULL END
+       WHERE key = $1 AND closed_at IS NULL RETURNING id, notified_at, closed_at`,
+      [key, now, RECOVERY_CHECKS],
     );
-    for (const c of closed)
-      if (c.notified_at) await notifyIssue(c.id, "resolved");
+    for (const c of closed as Array<{
+      id: string;
+      notified_at: Date | null;
+      closed_at: Date | null;
+    }>)
+      if (c.closed_at && c.notified_at) await notifyIssue(c.id, "resolved");
     return;
   }
   const row = await one<{
@@ -179,7 +190,7 @@ async function trackIssue(
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $9, $9)
      ON CONFLICT (key) WHERE closed_at IS NULL DO UPDATE
        SET condition = EXCLUDED.condition, evidence = EXCLUDED.evidence, explanation = EXCLUDED.explanation,
-           detail = EXCLUDED.detail, title = EXCLUDED.title, last_seen_at = EXCLUDED.last_seen_at
+           detail = EXCLUDED.detail, title = EXCLUDED.title, last_seen_at = EXCLUDED.last_seen_at, healthy_streak = 0
      RETURNING id, (xmax = 0) AS inserted, (SELECT condition FROM prev) AS previous`,
     [
       key,
@@ -327,13 +338,24 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
     );
     // Server resources (CPU, memory, disk) as Splunk itself records them; shown on Infrastructure.
     const m = await readHostMetrics(conn.target);
+    const pipe = await readPipelineStats(conn.target);
     await saveFact(
       id,
       "host_metrics",
       "introspection",
-      m.ok
-        ? { hosts: m.value }
-        : { hosts: [], error: `${m.kind.replace("_", " ")}: ${m.detail}` },
+      {
+        ...(m.ok
+          ? { hosts: m.value }
+          : { hosts: [], error: `${m.kind.replace("_", " ")}: ${m.detail}` }),
+        ...(pipe.ok
+          ? {
+              queueFillPercent: pipe.value.queueFillPercent,
+              forwarders: pipe.value.forwarders,
+            }
+          : {
+              pipelineError: `${pipe.kind.replace("_", " ")}: ${pipe.detail}`,
+            }),
+      },
       "index=_introspection component=Hostwide / Partitions (last 30 min)",
       null,
     );

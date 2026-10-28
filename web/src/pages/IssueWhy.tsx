@@ -1,22 +1,15 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, when } from "../api";
+import { Check, Circle, Minus, X } from "lucide-react";
+import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, useLoad } from "../ui";
-import {
-  Bars,
-  KeyValues,
-  Section,
-  StateBadge,
-  Steps,
-  Topbar,
-  timeLabel,
-} from "../kit";
+import { Bars, Section, StateBadge, Topbar, timeLabel, toneOf } from "../kit";
 import type { InvestigationData } from "./Investigation";
 import { WhyDetails } from "./Why";
 
-// Issues · Why?  Primary question: "Why is this not Healthy, and what did OpsX already check?"
-// Owner API: GET /api/issues/:id. Same page for every kind of issue.
+// Issues · Why?  Primary question: "Why is this not Healthy, what did OpsX already check, and what next?"
+// Owner APIs: GET /api/issues/:id, GET /api/issues/:id/volume. Same page for every kind of finding.
 
 interface Data {
   issue: {
@@ -26,11 +19,13 @@ interface Data {
     evidence: string;
     explanation: string;
     detail: Parameters<typeof WhyDetails>[0]["detail"];
-    investigation: InvestigationData | null;
+    investigation: (InvestigationData & { next?: string[] }) | null;
     opened_at: string;
     last_seen_at: string;
     closed_at: string | null;
     notified_at: string | null;
+    acknowledged_at: string | null;
+    healthy_streak: number;
     customer_id: string | null;
     customer_name: string | null;
     customer_status: string | null;
@@ -42,42 +37,78 @@ interface Data {
     expected_value: number | null;
     unit: string | null;
   };
-  label: string;
   history: Array<{
     evaluated_at: string;
     condition: string;
-    actual: string | null;
     silent_minutes: number | null;
     used_mib: number | null;
   }>;
   sameCause: number;
+  lastEvent: string | null;
+  firstFailed: string | null;
+  impact: Array<{ who: string; effect: string; note: string }>;
   changes: Array<{
     id: string;
     title: string;
     status: string;
     requested_at: string;
   }>;
-  events: Array<{ at: string; actor_label: string; action: string }>;
+}
+interface Volume {
+  points: Array<{ start: string; count: number }> | null;
+  band?: { low: number; high: number };
+  source?: string;
+  error?: string;
 }
 
 const EVIDENCE: Record<string, string> = {
-  fresh: "Fresh evidence",
-  stale: "Stale evidence",
+  fresh: "Fresh",
+  stale: "Stale",
   empty: "Search worked, no events",
-  integration_failed: "Could not read evidence",
+  integration_failed: "Could not read",
   not_configured: "Not configured",
   never_observed: "Never observed",
 };
+const ICON = {
+  ok: <Check size={13} />,
+  warn: <Minus size={13} />,
+  fail: <X size={13} />,
+  skip: <Circle size={10} />,
+};
+const EFFECT_TONE: Record<string, string> = {
+  Confirmed: "tone-bad",
+  Possible: "tone-warn",
+  "Visibility lost": "tone-warn",
+  "Shows it": "tone-muted",
+  Watch: "tone-muted",
+};
+const clock = (iso: string | null, tz?: string) =>
+  iso
+    ? new Intl.DateTimeFormat("en-GB", {
+        timeZone: tz,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }).format(new Date(iso))
+    : "—";
 
-function Evidence({ d }: { d: Data }) {
+function Observed({ d }: { d: Data }) {
   const i = d.issue;
   const tz = i.timezone ?? undefined;
+  const isSource = !!i.kind?.startsWith("telemetry_");
+  const vol = useLoad(
+    () =>
+      isSource
+        ? api.get<Volume>(`/issues/${i.id}/volume`)
+        : Promise.resolve({ points: null } as Volume),
+    [i.id],
+  );
   if (i.kind === "ingestion_allowance" && i.expected_value) {
     const pts = d.history.filter((h) => h.used_mib !== null);
     return (
       <Section
         title="Expected vs observed"
-        sub={`MiB used today at each check · last 24 h · allowance ${i.expected_value} MiB/day`}
+        sub={`MiB used today at each check · allowance ${i.expected_value} MiB/day (${tz ?? "UTC"})`}
       >
         {pts.length ? (
           <Bars
@@ -94,8 +125,9 @@ function Evidence({ d }: { d: Data }) {
                       ? "warn"
                       : "info",
             }))}
+            maxBars={48}
             unit="MiB"
-            height={180}
+            height={190}
             lines={[
               { value: i.expected_value, label: "allowance", tone: "bad" },
               { value: i.expected_value * 0.8, label: "80%", tone: "warn" },
@@ -104,54 +136,86 @@ function Evidence({ d }: { d: Data }) {
             ariaLabel="Daily usage at each check"
           />
         ) : (
-          <p className="muted small">No measured usage in the last 24 h.</p>
+          <p className="muted small">No measured usage yet today.</p>
         )}
         <WhyDetails detail={i.detail} />
       </Section>
     );
   }
-  if (i.kind?.startsWith("telemetry_") && i.expected_value) {
+  if (isSource && vol.data?.points) {
+    const band = vol.data.band!;
     return (
       <Section
         title="Expected vs observed"
-        sub={`Minutes since the newest event, at each check · last 24 h · allowed ${i.expected_value} min`}
+        sub={`Events per 5 min · last 3 h · band = typical range of the 24 h before (10th–90th percentile)`}
       >
-        {d.history.length ? (
-          <Bars
-            points={d.history.map((h) => ({
-              label: timeLabel(h.evaluated_at, tz),
-              value: h.silent_minutes,
-              tone:
-                h.silent_minutes === null
-                  ? undefined
-                  : h.silent_minutes > i.expected_value!
-                    ? "bad"
-                    : "ok",
-            }))}
-            unit="min"
-            height={180}
-            lines={[
-              {
-                value: i.expected_value,
-                label: "allowed silence",
-                tone: "bad",
-              },
-            ]}
-            axis={[timeLabel(d.history[0].evaluated_at, tz), "now"]}
-            ariaLabel="Minutes of silence at each check"
-          />
-        ) : (
-          <p className="muted small">No checks in the last 24 h.</p>
-        )}
-        <p className="muted small">
-          Hatched = the check could not measure (for example Splunk
-          unreachable). That is Unknown, not silence.
-        </p>
+        <Bars
+          points={vol.data.points.map((p) => ({
+            label: timeLabel(p.start, tz),
+            value: p.count,
+            tone: p.count === 0 || p.count < band.low ? "bad" : "info",
+          }))}
+          band={{
+            ...band,
+            label: `typical ${band.low}–${band.high} events per 5 min`,
+          }}
+          unit="events"
+          height={190}
+          axis={["-3 h", "-90 min", "now"]}
+          ariaLabel="Events per 5 minutes against the typical range"
+        />
+        <span
+          className="mono"
+          style={{ fontSize: 11, color: "var(--muted-fg)" }}
+        >
+          {vol.data.source}
+        </span>
       </Section>
     );
   }
+  if (isSource)
+    return (
+      <Section
+        title="Expected vs observed"
+        sub={`Minutes since the newest event at each check · allowed ${i.expected_value} min`}
+      >
+        {vol.loading ? (
+          <Loading />
+        ) : (
+          <>
+            {vol.data?.error && (
+              <p className="small tone-warn">
+                Live volume not available: {vol.data.error}
+              </p>
+            )}
+            <Bars
+              points={d.history.map((h) => ({
+                label: timeLabel(h.evaluated_at, tz),
+                value: h.silent_minutes,
+                tone:
+                  h.silent_minutes === null
+                    ? undefined
+                    : h.silent_minutes > (i.expected_value ?? 0)
+                      ? "bad"
+                      : "ok",
+              }))}
+              unit="min"
+              height={190}
+              lines={[
+                {
+                  value: i.expected_value ?? 0,
+                  label: "allowed silence",
+                  tone: "bad",
+                },
+              ]}
+              ariaLabel="Minutes of silence at each check"
+            />
+          </>
+        )}
+      </Section>
+    );
   return (
-    <Section title="Evidence" sub="What the check saw">
+    <Section title="Expected vs observed">
       <p className="small">{i.explanation}</p>
     </Section>
   );
@@ -160,136 +224,171 @@ function Evidence({ d }: { d: Data }) {
 export function IssueWhy() {
   const { id = "" } = useParams();
   const role = useAuth().me?.user.role;
-  const canRun = role === "admin" || role === "soc_lead" || role === "engineer";
+  const canAct = role === "admin" || role === "soc_lead" || role === "engineer";
   const { data, error, reload } = useLoad(
     () => api.get<Data>(`/issues/${id}`),
     [id],
   );
   const [busy, setBusy] = useState(false);
-  const [runError, setRunError] = useState<unknown>(null);
+  const [actError, setActError] = useState<unknown>(null);
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
   const i = data.issue;
   const inv = i.investigation;
+  const tz = i.timezone ?? undefined;
+  const state = i.closed_at ? "healthy" : i.condition;
+  const stateLabel = i.closed_at
+    ? "Verified recovery"
+    : i.healthy_streak > 0
+      ? "Recovering"
+      : undefined;
   const headline = i.explanation.split(/(?<=\.)\s/)[0];
-  const rerun = async () => {
+  const act = async (path: string) => {
     setBusy(true);
-    setRunError(null);
+    setActError(null);
     try {
-      await api.post(`/issues/${id}/investigate`);
+      await api.post(path);
       reload();
     } catch (e) {
-      setRunError(e);
+      setActError(e);
     } finally {
       setBusy(false);
     }
   };
-  const change = new URLSearchParams({
-    issueId: i.id,
-    title: i.title,
-    ...(i.customer_id ? { customerId: i.customer_id } : {}),
-  });
+  const change = `/changes/new?${new URLSearchParams({ issueId: i.id, title: i.title, ...(i.customer_id ? { customerId: i.customer_id } : {}) })}`;
   const timeline: Array<[string, string]> = [
-    ["Opened", when(i.opened_at)],
-    ...(inv
-      ? ([["Investigated", when(inv.ranAt)]] as Array<[string, string]>)
-      : []),
+    ["Last event seen", clock(data.lastEvent, tz)],
+    ["First failed check", clock(data.firstFailed, tz)],
+    ["Detected by OpsX", clock(i.opened_at, tz)],
+    ["Investigation done", clock(inv?.ranAt ?? null, tz)],
     ...(i.notified_at
-      ? ([["Sent to Slack", when(i.notified_at)]] as Array<[string, string]>)
+      ? ([["Sent to Slack", clock(i.notified_at, tz)]] as Array<
+          [string, string]
+        >)
       : []),
-    ...data.changes.map(
-      (c) =>
-        [`Change requested (${c.status})`, when(c.requested_at)] as [
-          string,
-          string,
-        ],
-    ),
-    ...data.events.map(
-      (e) =>
-        [
-          `${e.action.replace("issue.", "")} by ${e.actor_label}`,
-          when(e.at),
-        ] as [string, string],
-    ),
+    ...(i.acknowledged_at
+      ? ([["Acknowledged", clock(i.acknowledged_at, tz)]] as Array<
+          [string, string]
+        >)
+      : []),
     [
-      i.closed_at ? "Resolved" : "Last checked",
-      when(i.closed_at ?? i.last_seen_at),
+      "Verified recovery",
+      i.closed_at
+        ? clock(i.closed_at, tz)
+        : i.healthy_streak
+          ? `${i.healthy_streak} of 3 checks`
+          : "—",
     ],
   ];
   return (
     <>
-      <Topbar crumbs={["Issues", "Why?"]} />
-      <Section>
-        <div className="hero">
-          <div className="meta">
-            <StateBadge
-              value={i.closed_at ? "healthy" : i.condition}
-              label={i.closed_at ? "Resolved" : undefined}
-            />
-            <span>{EVIDENCE[i.evidence] ?? i.evidence}</span>
-            <span>·</span>
-            <span>{i.customer_name ?? `Shared · ${i.connection_name}`}</span>
-            <span>·</span>
-            <span>{i.title}</span>
-          </div>
-          <h1>{headline}</h1>
-          {inv && (
-            <p>
-              <span className="muted">OpsX investigated (read-only): </span>
-              {inv.conclusion}
-            </p>
-          )}
-          <ErrorNote error={runError} />
+      <Topbar
+        crumbs={[
+          "Issues",
+          `Why is this ${stateLabel ?? i.condition.charAt(0).toUpperCase() + i.condition.slice(1)}?`,
+        ]}
+        actions={
+          canAct && (
+            <Link className="btn btn-sm" to={change}>
+              Request a change →
+            </Link>
+          )
+        }
+      />
+      <section className={`card stack hero-card tone-border-${toneOf(state)}`}>
+        <div className="row" style={{ gap: 8 }}>
+          <StateBadge value={state} label={stateLabel} />
+          <span className="chip">
+            Evidence: {EVIDENCE[i.evidence] ?? i.evidence} ·{" "}
+            {clock(i.last_seen_at, tz)}
+          </span>
+          <span className="chip">
+            {i.customer_name ?? `Shared · ${i.connection_name}`} · {i.title}
+          </span>
+        </div>
+        <h1 style={{ fontSize: 24 }}>{headline}</h1>
+        {inv && (
+          <p>
+            <span className="tone-warn">Hypothesis (not proven):</span>{" "}
+            {inv.conclusion}
+          </p>
+        )}
+        <ErrorNote error={actError} />
+        {canAct && (
           <div className="row" style={{ gap: 8 }}>
-            {canRun && (
-              <button className="btn btn-sm" disabled={busy} onClick={rerun}>
-                {busy
-                  ? "Investigating…"
-                  : inv
-                    ? "Investigate again"
-                    : "Investigate"}
+            <Link className="btn btn-primary" to="/issues/situations">
+              Open situation
+              {data.sameCause ? ` (${data.sameCause + 1} checks)` : ""}
+            </Link>
+            {!i.acknowledged_at && !i.closed_at && (
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => act(`/situations/${i.id}/acknowledge`)}
+              >
+                Acknowledge
               </button>
             )}
-            {canRun && (
-              <Link
-                className="btn btn-sm btn-primary"
-                to={`/changes?${change}`}
-              >
-                Request a change →
-              </Link>
-            )}
-            {i.customer_id && (
-              <Link
-                className="btn btn-sm"
-                to={`/customers/${i.customer_id}?tab=baseline`}
-              >
-                Customer baseline
-              </Link>
-            )}
-            {i.connection_id && (
-              <Link
-                className="btn btn-sm"
-                to={`/infrastructure/${i.connection_id}`}
-              >
-                Server why? CPU · RAM · disk
-              </Link>
-            )}
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => act(`/issues/${i.id}/investigate`)}
+            >
+              {busy ? "Working…" : "Re-run investigation"}
+            </button>
+            <Link className="btn btn-dashed" to={change}>
+              Fix it → request change approval
+            </Link>
           </div>
-        </div>
-      </Section>
+        )}
+      </section>
       <div className="split">
         <div className="main-col stack">
-          <Evidence d={data} />
+          <Observed d={data} />
           <Section
             title="Auto-investigation"
             sub={
               inv
-                ? `Playbook "${inv.title}" · read-only · ran ${when(inv.ranAt)}`
+                ? `Playbook "${inv.title}" · read-only · ran ${clock(inv.ranAt, tz)}`
                 : "Not investigated yet"
             }
+            actions={
+              canAct && (
+                <button
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => act(`/issues/${i.id}/investigate`)}
+                >
+                  Re-run
+                </button>
+              )
+            }
           >
-            {inv && inv.steps.length > 0 ? (
-              <Steps steps={inv.steps} />
+            {inv?.steps.length ? (
+              <ol className="invsteps">
+                {inv.steps.map((s, n) => (
+                  <li key={n}>
+                    <span
+                      className={`n tone-${toneOf(s.state)}`}
+                      aria-label={s.state}
+                    >
+                      {ICON[s.state]}
+                    </span>
+                    <span className="stack" style={{ gap: 3 }}>
+                      <span style={{ fontWeight: 500 }}>{s.name}</span>
+                      <span className="small">{s.detail}</span>
+                      {(s as { query?: string }).query && (
+                        <span
+                          className="mono"
+                          style={{ fontSize: 11, color: "var(--muted-fg)" }}
+                        >
+                          {(s as { query?: string }).query}
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ol>
             ) : (
               <p className="muted small">No steps recorded.</p>
             )}
@@ -297,42 +396,53 @@ export function IssueWhy() {
         </div>
         <div className="side-col stack">
           <Section title="Impact">
-            <KeyValues
-              rows={[
-                [
-                  "Customer",
-                  i.customer_name ?? "Shared — every customer on this server",
-                ],
-                [
-                  "Alerts",
-                  !i.customer_id || i.customer_status === "live"
-                    ? "On (live)"
-                    : `Off (${i.customer_status})`,
-                ],
-                [
-                  "Same cause",
-                  data.sameCause
-                    ? `${data.sameCause} more open check(s)`
-                    : "Only this check",
-                ],
-                [
-                  "Expected",
-                  i.expected_value !== null
-                    ? `${i.expected_value} ${i.unit}`
-                    : "Every feature green",
-                ],
-              ]}
-            />
+            {data.impact.map((m) => (
+              <div
+                key={m.who}
+                className="row small"
+                style={{ justifyContent: "space-between", gap: 8 }}
+              >
+                <span>{m.who}</span>
+                <span className={EFFECT_TONE[m.effect] ?? ""}>
+                  {m.effect} · {m.note}
+                </span>
+              </div>
+            ))}
+            {data.sameCause > 0 && (
+              <span className="small muted">
+                {data.sameCause} more check(s) share this cause.
+              </span>
+            )}
           </Section>
           <Section title="Timeline">
-            <KeyValues rows={timeline} />
+            {timeline.map(([k, v]) => (
+              <div
+                key={k}
+                className="row small"
+                style={{ justifyContent: "space-between", gap: 8 }}
+              >
+                <span className="muted">{k}</span>
+                <span className="mono">{v}</span>
+              </div>
+            ))}
           </Section>
-          <Section title="Suggested next">
-            <p className="small">
-              {inv?.conclusion ?? "Run the investigation to get a suggestion."}
-            </p>
+          <Section title="Suggested next checks">
+            {inv?.next?.length ? (
+              <ol
+                className="small"
+                style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}
+              >
+                {inv.next.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ol>
+            ) : (
+              <p className="small muted">
+                Run the investigation to get suggestions.
+              </p>
+            )}
             <Link className="small" to="/playbooks">
-              How the playbooks work →
+              Save these steps as a playbook →
             </Link>
           </Section>
         </div>

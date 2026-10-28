@@ -21,9 +21,12 @@ export const toneOf = (condition: string | null | undefined): Tone =>
 export function Topbar({
   crumbs,
   tabs,
+  actions,
 }: {
   crumbs: string[];
-  tabs?: Array<{ label: string; to: string; end?: boolean }>;
+  // `active` set: the tab is matched by the caller (e.g. ?tab= query), not by the path.
+  tabs?: Array<{ label: string; to: string; end?: boolean; active?: boolean }>;
+  actions?: ReactNode;
 }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById("topbar-slot")), []);
@@ -42,11 +45,28 @@ export function Topbar({
       </nav>
       {tabs && (
         <div className="seg" role="tablist" aria-label="Area pages">
-          {tabs.map((t) => (
-            <NavLink key={t.to} to={t.to} end={t.end ?? true} role="tab">
-              {t.label}
-            </NavLink>
-          ))}
+          {tabs.map((t) =>
+            t.active === undefined ? (
+              <NavLink key={t.to} to={t.to} end={t.end ?? true} role="tab">
+                {t.label}
+              </NavLink>
+            ) : (
+              <Link
+                key={t.to}
+                to={t.to}
+                role="tab"
+                aria-selected={t.active}
+                className={t.active ? "active" : undefined}
+              >
+                {t.label}
+              </Link>
+            ),
+          )}
+        </div>
+      )}
+      {actions && (
+        <div className="row" style={{ gap: 8 }}>
+          {actions}
         </div>
       )}
     </>,
@@ -196,29 +216,72 @@ export interface BarPoint {
   tone?: Tone;
 }
 
+// Long series are grouped into at most `maxBars` bars (the worst / highest value of each group is kept, so a
+// spike or a breach is never averaged away). A group with no value at all stays a gap.
+function group(points: BarPoint[], maxBars: number): BarPoint[] {
+  if (points.length <= maxBars) return points;
+  const size = Math.ceil(points.length / maxBars);
+  const rank: Record<string, number> = {
+    bad: 4,
+    warn: 3,
+    info: 2,
+    ok: 1,
+    muted: 0,
+  };
+  const out: BarPoint[] = [];
+  for (let i = 0; i < points.length; i += size) {
+    const g = points.slice(i, i + size);
+    const vals = g.filter((p) => p.value !== null);
+    const top = vals.reduce<BarPoint | null>(
+      (a, p) => (!a || (p.value as number) > (a.value as number) ? p : a),
+      null,
+    );
+    const tone = vals.reduce<Tone | undefined>(
+      (t, p) =>
+        (rank[p.tone ?? "info"] ?? 0) > (rank[t ?? "muted"] ?? 0)
+          ? (p.tone ?? "info")
+          : t,
+      undefined,
+    );
+    out.push({
+      label: `${g[0].label}–${g[g.length - 1].label}`,
+      value: top ? top.value : null,
+      tone,
+    });
+  }
+  return out;
+}
+
 export function Bars({
-  points,
+  points: raw,
   lines = [],
+  band,
   max,
   height = 200,
   unit,
   axis,
   ariaLabel,
+  maxBars = 96,
 }: {
   points: BarPoint[];
   lines?: Array<{ value: number; label: string; tone: Tone }>;
+  // Shaded typical range, e.g. the normal band for a source.
+  band?: { low: number; high: number; label: string };
   max?: number;
   height?: number;
   unit: string;
   axis?: string[];
   ariaLabel: string;
+  maxBars?: number;
 }) {
+  const points = group(raw, maxBars);
   const top =
     max ??
     Math.max(
       1,
       ...points.map((p) => p.value ?? 0),
       ...lines.map((l) => l.value),
+      band?.high ?? 0,
     ) * 1.15;
   const pct = (v: number) => `${Math.min(100, (v / top) * 100)}%`;
   return (
@@ -232,6 +295,16 @@ export function Bars({
         <span className="ymax">
           {Math.round(top * 10) / 10} {unit}
         </span>
+        {band && (
+          <span
+            className="band"
+            style={{
+              bottom: pct(band.low),
+              height: `calc(${pct(band.high)} - ${pct(band.low)})`,
+            }}
+            title={band.label}
+          />
+        )}
         {lines.map((l) => (
           <span
             key={l.label}
@@ -364,3 +437,39 @@ export const dayLabel = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(
     new Date(iso),
   );
+
+// Small daily strip (e.g. 30 days): one bar per day, green = all Healthy, red = some not, hatched = no checks.
+export function DayStrip({
+  days,
+  label,
+}: {
+  days: Array<{ day: string; value: number | null }>;
+  label: string;
+}) {
+  return (
+    <div
+      className="strip"
+      role="img"
+      aria-label={`${label}: ${days.map((d) => `${d.day} ${d.value === null ? "no checks" : `${d.value}%`}`).join(", ")}`}
+    >
+      {days.map((d) => (
+        <span
+          key={d.day}
+          className={
+            d.value === null
+              ? "gap"
+              : d.value >= 99
+                ? "bg-ok"
+                : d.value >= 90
+                  ? "bg-warn"
+                  : "bg-bad"
+          }
+          style={{
+            height: d.value === null ? "100%" : `${Math.max(35, d.value)}%`,
+          }}
+          title={`${d.day} · ${d.value === null ? "no checks" : `${d.value}% Healthy`}`}
+        />
+      ))}
+    </div>
+  );
+}

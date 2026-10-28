@@ -100,9 +100,26 @@ export class PlatformController {
     const db = await one<{ version: string; size: string }>(
       "SELECT version() AS version, pg_size_pretty(pg_database_size(current_database())) AS size",
     );
+    // Worker cycle time per 10 minutes over 24 h, and gaps where no cycle ran (missed cycles).
+    const cycles = await query<{ bucket: string; avg_s: number; max_s: number; n: number; failed: number }>(
+      `SELECT date_trunc('hour', started_at) + floor(extract(minute FROM started_at) / 10) * interval '10 min' AS bucket,
+         round(avg(duration_ms) / 1000.0, 2)::float8 AS avg_s, round(max(duration_ms) / 1000.0, 2)::float8 AS max_s,
+         count(*)::int AS n, sum(failed_jobs)::int AS failed
+       FROM worker_cycles WHERE started_at > NOW() - interval '24 hours' GROUP BY 1 ORDER BY 1`,
+    );
+    const parts = await one<Record<string, unknown>>(
+      `SELECT (SELECT max(evaluated_at) FROM assurance_results) AS last_check,
+         (SELECT count(*) FROM baseline_items WHERE status = 'approved')::int AS approved,
+         (SELECT count(*) FROM connections WHERE kind = 'splunk')::int AS splunk,
+         (SELECT count(*) FROM connections WHERE kind = 'splunk' AND status <> 'ok')::int AS splunk_bad,
+         (SELECT count(*) FROM issues WHERE closed_at IS NULL AND evidence = 'integration_failed')::int AS connector_errors`,
+    );
     return {
       version: config.version,
       now: new Date(),
+      intervalMs: config.workerIntervalMs,
+      cycles,
+      parts,
       worker,
       migrations,
       database: db,

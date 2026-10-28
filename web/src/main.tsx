@@ -26,11 +26,13 @@ import {
 } from "./pages/Infrastructure";
 import { Reports } from "./pages/Reports";
 import { Playbooks } from "./pages/Playbooks";
-import { Changes } from "./pages/Changes";
+import { ChangeNew, Changes } from "./pages/Changes";
 import { Lab } from "./pages/Lab";
 import { CustomerDetail, Customers } from "./pages/Customers";
 import { Packages } from "./pages/Packages";
+import { Coverage } from "./pages/Coverage";
 import { Connections } from "./pages/Connections";
+import { Integrations, Notifications, Onboarding } from "./pages/Setup";
 import { Account, Audit, Platform, Users } from "./pages/Admin";
 import { Pending } from "./pages/Pending";
 import "./styles.css";
@@ -96,6 +98,7 @@ function Routed() {
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<CustomerDetail />} />
         <Route path="/packages" element={<Packages />} />
+        <Route path="/packages/coverage" element={<Coverage />} />
         <Route path="/telemetry" element={<TelemetrySources />} />
         <Route path="/telemetry/licence" element={<TelemetryLicence />} />
         <Route path="/telemetry/siem" element={<TelemetrySiem />} />
@@ -105,8 +108,12 @@ function Routed() {
         <Route path="/reports" element={<Reports />} />
         <Route path="/playbooks" element={<Playbooks />} />
         <Route path="/changes" element={<Changes />} />
+        <Route path="/changes/new" element={<ChangeNew />} />
         <Route path="/lab" element={<Lab />} />
-        <Route path="/connections" element={<Connections />} />
+        <Route path="/connections" element={<Onboarding />} />
+        <Route path="/connections/integrations" element={<Integrations />} />
+        <Route path="/connections/notifications" element={<Notifications />} />
+        <Route path="/connections/manage" element={<Connections />} />
         <Route path="/account" element={<Account />} />
         {admin && <Route path="/admin/users" element={<Users />} />}
         {lead && <Route path="/admin/audit" element={<Audit />} />}

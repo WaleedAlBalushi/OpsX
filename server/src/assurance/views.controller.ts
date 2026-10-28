@@ -29,7 +29,9 @@ export class ViewsController {
       `SELECT b.id, b.customer_id, c.name AS customer_name, c.status AS customer_status, c.timezone,
          b.kind, b.subject, b.expected_value::float8 AS value, b.unit,
          r.condition, r.evidence, r.actual, r.explanation, r.detail, r.evaluated_at,
-         r.evaluated_at < NOW() - make_interval(mins => $2) AS stale
+         r.evaluated_at < NOW() - make_interval(mins => $2) AS stale,
+         EXISTS (SELECT 1 FROM maintenance_windows m WHERE m.customer_id = b.customer_id
+                 AND m.starts_at <= NOW() AND m.ends_at > NOW()) AS maintenance
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id
        LEFT JOIN LATERAL (SELECT condition, evidence, actual, explanation, detail, evaluated_at FROM assurance_results
                           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
@@ -44,7 +46,11 @@ export class ViewsController {
   infrastructure() {
     return query(
       `SELECT k.id, k.name, k.host, k.port, k.status, k.customer_id, c.name AS customer_name,
-         h.value AS health, h.observed_at AS health_at, m.value AS resources, m.observed_at AS resources_at
+         h.value AS health, h.observed_at AS health_at, m.value AS resources, m.observed_at AS resources_at,
+         k.last_test_at,
+         (SELECT json_agg(x ORDER BY x.opened_at DESC) FROM (
+            SELECT i.opened_at, i.closed_at, i.condition, i.evidence, i.explanation, i.id FROM issues i
+            WHERE i.connection_id = k.id AND (i.closed_at IS NULL OR i.closed_at > NOW() - interval '24 hours')) x) AS problems
        FROM connections k LEFT JOIN customers c ON c.id = k.customer_id
        LEFT JOIN discovered_facts h ON h.connection_id = k.id AND h.kind = 'health_report'
        LEFT JOIN discovered_facts m ON m.connection_id = k.id AND m.kind = 'host_metrics'

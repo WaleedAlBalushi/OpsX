@@ -127,3 +127,64 @@ describe("playbooks", () => {
     ).toMatch(/^Disk is the likely cause: 4\.8 GB free on \/ \(s02\)/);
   });
 });
+
+describe("lab reaction checklist", () => {
+  it("passes when the source issue was investigated and recovered", async () => {
+    const { reactions } = await import("./lab");
+    const hit = {
+      id: "i1",
+      title: "Host keeps sending",
+      condition: "broken",
+      evidence: "fresh",
+      kind: "telemetry_host",
+      health: false,
+      opened_at: at(20),
+      closed_at: at(50),
+      playbook: "source_silent",
+      conclusion: "Only host X stopped: 40 of 41 other sources …",
+    };
+    const r = reactions(
+      "one_source_silent",
+      {
+        state: "detected",
+        minutes: 20,
+        issue: { id: "i1", title: "t" },
+        violations: [],
+      },
+      [hit],
+    );
+    expect(r.map((x) => x.state)).toEqual(["ok", "ok", "ok", "ok"]);
+  });
+  it("stays pending before anything happens, and fails on noise", async () => {
+    const { reactions } = await import("./lab");
+    expect(
+      reactions(
+        "one_source_silent",
+        { state: "waiting", violations: [] },
+        [],
+      ).every((x) => x.state === "pending"),
+    ).toBe(true);
+    const noisy = [1, 2].map((n) => ({
+      id: `i${n}`,
+      title: "t",
+      condition: "broken",
+      evidence: "fresh",
+      kind: "telemetry_host",
+      health: false,
+      opened_at: at(n),
+      playbook: "source_silent",
+      conclusion: "Only …",
+    }));
+    const r = reactions(
+      "one_source_silent",
+      {
+        state: "detected",
+        minutes: 1,
+        issue: { id: "i1", title: "t" },
+        violations: [],
+      },
+      noisy,
+    );
+    expect(r[1].state).toBe("fail");
+  });
+});

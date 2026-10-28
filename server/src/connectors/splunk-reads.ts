@@ -658,3 +658,81 @@ export async function readResourceHistory(
   });
   return { ok: true, value: { resources, disks } };
 }
+
+// Events per 5 minutes for an index, optionally one host or sourcetype, for the "expected vs observed" chart.
+// Values with quotes or backslashes are refused rather than escaped. Missing buckets are real zeros.
+export async function readVolume(
+  t: SplunkTarget,
+  index: string,
+  filter: { field: SourceField; value: string } | null,
+  hours = 27,
+): Promise<Result<Array<{ start: Date; count: number }>>> {
+  if (!isIndexName(index) || (filter && (!isSourceValue(filter.value) || /["\\]/.test(filter.value))))
+    return { ok: false, kind: "bad_response", detail: "Invalid index or source name." };
+  const where = filter ? ` ${filter.field}="${filter.value}"` : "";
+  const r = rowsOf(await search(t, `| tstats count where index="${index}"${where} by _time span=5m`, `-${hours}h`));
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.flatMap((row) => {
+      const start = epoch(row._time) ?? date(row._time);
+      return start ? [{ start, count: num(row.count) ?? 0 }] : [];
+    }),
+  };
+}
+
+// --- Pipeline inside Splunk: indexing queue fill and connected forwarders (metrics.log in _internal) ----
+
+export const QUEUE_SPL =
+  "search index=_internal source=*metrics.log* group=queue name=indexqueue" +
+  " | eval fill=if(max_size_kb>0, current_size_kb/max_size_kb*100, null()) | stats avg(fill) as fill max(_time) as t";
+
+export const FORWARDERS_SPL =
+  "search index=_internal source=*metrics.log* group=tcpin_connections" +
+  " | stats max(_time) as last by hostname";
+
+export interface PipelineStats {
+  queueFillPercent: number | null;
+  forwarders: Array<{ name: string; last: Date }>;
+}
+
+export async function readPipelineStats(t: SplunkTarget): Promise<Result<PipelineStats>> {
+  const q = rowsOf(await search(t, QUEUE_SPL, "-15m"));
+  if (!q.ok) return q;
+  const f = rowsOf(await search(t, FORWARDERS_SPL, "-24h"));
+  if (!f.ok) return f;
+  const fill = num(q.value[0]?.fill);
+  return {
+    ok: true,
+    value: {
+      queueFillPercent: fill === null ? null : Math.round(fill * 10) / 10,
+      forwarders: f.value.flatMap((r) => {
+        const name = str(r.hostname);
+        const last = epoch(r.last);
+        return name && isSourceValue(name) && last ? [{ name, last }] : [];
+      }),
+    },
+  };
+}
+
+// Top processes by CPU and memory over the last 10 min (splunkd, searches, python …), from _introspection.
+export const TOP_PROCESSES_SPL =
+  "search index=_introspection component=PerProcess" +
+  ' | rename "data.process" as process "data.pct_cpu" as cpu "data.mem_used" as mem' +
+  " | stats avg(cpu) as cpu avg(mem) as mem_mb by process | sort - cpu | head 8";
+
+export async function readTopProcesses(
+  t: SplunkTarget,
+): Promise<Result<Array<{ process: string; cpuPercent: number | null; memMb: number | null }>>> {
+  const r = rowsOf(await search(t, TOP_PROCESSES_SPL, "-10m"));
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.flatMap((row) => {
+      const p = str(row.process);
+      return p && isSourceValue(p)
+        ? [{ process: p, cpuPercent: num(row.cpu) === null ? null : Math.round(num(row.cpu)! * 10) / 10, memMb: num(row.mem_mb) === null ? null : Math.round(num(row.mem_mb)!) }]
+        : [];
+    }),
+  };
+}

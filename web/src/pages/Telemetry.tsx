@@ -4,6 +4,7 @@ import { Radio } from "lucide-react";
 import { api } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import {
+  toneOf,
   Bars,
   Distribution,
   KpiCard,
@@ -40,6 +41,7 @@ interface Row {
   detail: { silentMinutes?: number } | null;
   evaluated_at: string | null;
   stale: boolean | null;
+  maintenance?: boolean;
 }
 
 const KIND: Record<string, string> = {
@@ -49,6 +51,51 @@ const KIND: Record<string, string> = {
 };
 const ORDER = ["broken", "degraded", "unknown", "healthy"];
 const state = (r: Row) => (!r.condition || r.stale ? "unknown" : r.condition);
+// What the row shows: maintenance and never-seen are told apart from plain Unknown.
+const shownState = (r: Row): { value: string; label?: string } =>
+  r.maintenance
+    ? { value: "unknown", label: "Maintenance" }
+    : !r.condition
+      ? { value: "unknown", label: "Never seen" }
+      : { value: state(r) };
+
+function exportCsv(rows: Row[]) {
+  const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [
+    [
+      "Source",
+      "Kind",
+      "Index",
+      "Customer",
+      "Condition",
+      "Latest",
+      "Threshold (min)",
+      "Checked at",
+    ]
+      .map(q)
+      .join(","),
+    ...rows.map((r) =>
+      [
+        nameOf(r),
+        KIND[r.kind],
+        r.subject.split("/")[0],
+        r.customer_name,
+        shownState(r).label ?? state(r),
+        r.actual,
+        r.value,
+        r.evaluated_at,
+      ]
+        .map(q)
+        .join(","),
+    ),
+  ];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([lines.join("\n")], { type: "text/csv" }),
+  );
+  a.download = `opsx-host-reporting-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+}
 const nameOf = (r: Row) =>
   r.kind === "telemetry_index"
     ? r.subject
@@ -77,6 +124,16 @@ export function TelemetrySources() {
       <PageHead
         title="Host Reporting"
         sub={`Every expected source, per host and log type${tz ? ` · ${tz}` : ""}. Stopped logs ≠ host down.`}
+        actions={
+          sources.length > 0 && (
+            <button
+              className="btn btn-primary"
+              onClick={() => exportCsv(sources)}
+            >
+              Export .csv
+            </button>
+          )
+        }
       />
       <ErrorNote error={error} />
       {!data && !error && <Loading />}
@@ -155,7 +212,7 @@ export function TelemetrySources() {
                           </td>
                           <td className="small">{r.customer_name}</td>
                           <td>
-                            <StateBadge value={state(r)} />
+                            <StateBadge {...shownState(r)} />
                           </td>
                           <td className="small">
                             {r.actual ?? "—"}
@@ -394,8 +451,9 @@ export function TelemetryLicence() {
                   </>
                 ) : (
                   <p className="muted small">
-                    OpsX breaks usage down by source when the allowance reaches
-                    80%. Today is below that.
+                    {percent !== null && percent >= 80
+                      ? "No breakdown stored yet — open the ingestion issue and re-run the investigation."
+                      : "OpsX breaks usage down by source when the allowance reaches 80%. Today is below that."}
                   </p>
                 )}
                 <Link className="btn btn-sm" to="/issues">
@@ -422,11 +480,11 @@ interface Siem {
   host: string;
   status: string;
   customer_name: string | null;
+  last_test_at: string | null;
   health: {
     condition: string;
     explanation: string;
     notGreen?: Array<{ name: string; health: string; reasons: string[] }>;
-    features?: number;
   } | null;
   health_at: string | null;
   resources: {
@@ -442,12 +500,69 @@ interface Siem {
       }>;
     }>;
     error?: string;
+    queueFillPercent?: number | null;
+    forwarders?: Array<{ name: string; last: string }>;
+    pipelineError?: string;
   } | null;
+  problems: Array<{
+    id: string;
+    opened_at: string;
+    closed_at: string | null;
+    condition: string;
+    evidence: string;
+    explanation: string;
+  }> | null;
+}
+
+const fresh = (iso: string | null, min = 15) =>
+  !!iso && Date.now() - new Date(iso).getTime() < min * 60_000;
+
+function Meter2({
+  label,
+  value,
+  text,
+  warnAt = 80,
+  badAt = 90,
+}: {
+  label: string;
+  value: number | null;
+  text: string;
+  warnAt?: number;
+  badAt?: number;
+}) {
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <span className="row small" style={{ justifyContent: "space-between" }}>
+        <span className="muted">{label}</span>
+        <span>{text}</span>
+      </span>
+      {value !== null && (
+        <Progress
+          percent={value}
+          tone={value >= badAt ? "bad" : value >= warnAt ? "warn" : "ok"}
+        />
+      )}
+    </div>
+  );
 }
 
 export function TelemetrySiem() {
   const { data, error } = useLoad(() => api.get<Siem[]>("/infrastructure"));
-  const cond = (s: Siem) => s.health?.condition ?? "unknown";
+  const cond = (s: Siem) =>
+    fresh(s.health_at) ? (s.health?.condition ?? "unknown") : "unknown";
+  const reachable = (s: Siem) =>
+    fresh(s.health_at) && s.health?.condition !== "unknown";
+  const fwd = (s: Siem) => {
+    const all = s.resources?.forwarders ?? [];
+    return { all, up: all.filter((f) => fresh(f.last)) };
+  };
+  const totals = (data ?? []).reduce(
+    (t, s) => ({ up: t.up + fwd(s).up.length, all: t.all + fwd(s).all.length }),
+    { up: 0, all: 0 },
+  );
+  const problems = (data ?? [])
+    .flatMap((s) => (s.problems ?? []).map((p) => ({ ...p, siem: s })))
+    .sort((a, b) => b.opened_at.localeCompare(a.opened_at));
   return (
     <>
       <Topbar crumbs={["Telemetry", "SIEM health"]} tabs={TELEMETRY_TABS} />
@@ -461,15 +576,27 @@ export function TelemetrySiem() {
         <>
           <div className="grid-kpi">
             <KpiCard
-              label="SIEMs"
+              label="SIEM instances"
               value={data.length}
               note="Splunk servers OpsX reads"
             />
             <KpiCard
-              label="Healthy"
-              value={data.filter((s) => cond(s) === "healthy").length}
-              tone="ok"
-              note="all features green"
+              label="Reachable by OpsX"
+              value={`${data.filter(reachable).length} / ${data.length}`}
+              tone={data.every(reachable) ? "ok" : "warn"}
+              note="REST read-only role · read in the last 15 min"
+            />
+            <KpiCard
+              label="Forwarders connected"
+              value={totals.all ? `${totals.up} / ${totals.all}` : "—"}
+              tone={totals.all && totals.up < totals.all ? "bad" : "fg"}
+              note={
+                totals.all
+                  ? totals.up < totals.all
+                    ? `${totals.all - totals.up} not seen in 15 min`
+                    : "all seen in the last 15 min"
+                  : "none seen in 24 h — data may arrive by HEC"
+              }
             />
             <KpiCard
               label="Not healthy"
@@ -482,16 +609,15 @@ export function TelemetrySiem() {
                   ? "bad"
                   : "fg"
               }
-              note="red or yellow in Splunk's report"
-            />
-            <KpiCard
-              label="Unknown"
-              value={data.filter((s) => cond(s) === "unknown").length}
-              tone="muted"
-              note="report not readable — customers show Unknown, not Broken"
+              note="red or yellow in Splunk's health report"
             />
           </div>
-          <div className="grid2">
+          <div
+            className="grid2"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+            }}
+          >
             {data.map((s) => {
               const h = s.resources?.hosts[0];
               const mem =
@@ -505,68 +631,84 @@ export function TelemetrySiem() {
                   ? ((disk.capacityMb - disk.availableMb) / disk.capacityMb) *
                     100
                   : null;
+              const f = fwd(s);
+              const down = f.all.filter((x) => !fresh(x.last));
               return (
-                <Section
+                <section
                   key={s.id}
-                  title={s.name}
-                  sub={`${s.customer_name ?? "shared"} · ${s.host}`}
-                  actions={<StateBadge value={cond(s)} />}
+                  className={`card stack tone-border-${toneOf(cond(s))}`}
                 >
-                  {[
-                    [
-                      "CPU",
-                      h?.cpuPercent ?? null,
+                  <div className="section-head">
+                    <div>
+                      <h2>{s.name} (Splunk)</h2>
+                      <p className="muted small">
+                        {s.customer_name ?? "shared"} · {s.host}
+                      </p>
+                    </div>
+                    <StateBadge value={cond(s)} />
+                  </div>
+                  <Meter2
+                    label={`Disk ${disk?.mount ?? ""}`}
+                    value={diskUsed}
+                    text={
+                      disk?.availableMb != null
+                        ? `${Math.round(diskUsed ?? 0)}% used · ${(disk.availableMb / 1024).toFixed(1)} GB free`
+                        : "not reported"
+                    }
+                  />
+                  <Meter2
+                    label="Indexing queue"
+                    value={s.resources?.queueFillPercent ?? null}
+                    text={
+                      s.resources?.queueFillPercent != null
+                        ? `${s.resources.queueFillPercent}% full`
+                        : s.resources?.pipelineError
+                          ? "not readable"
+                          : "not reported"
+                    }
+                    warnAt={60}
+                    badAt={90}
+                  />
+                  <Meter2
+                    label="CPU"
+                    value={h?.cpuPercent ?? null}
+                    text={
                       h?.cpuPercent != null
                         ? `${h.cpuPercent}%`
-                        : "not reported",
-                    ],
-                    [
-                      "Memory",
-                      mem,
-                      mem !== null ? `${Math.round(mem)}%` : "not reported",
-                    ],
-                    [
-                      `Disk ${disk?.mount ?? ""}`,
-                      diskUsed,
-                      disk?.availableMb != null
-                        ? `${(disk.availableMb / 1024).toFixed(1)} GB free`
-                        : "not reported",
-                    ],
-                  ].map(([k, v, text]) => (
-                    <div key={k as string} className="stack" style={{ gap: 4 }}>
-                      <span
-                        className="row small"
-                        style={{ justifyContent: "space-between" }}
-                      >
-                        <span className="muted">{k}</span>
-                        <span>{text}</span>
-                      </span>
-                      {typeof v === "number" && (
-                        <Progress
-                          percent={v}
-                          tone={v >= 90 ? "bad" : v >= 80 ? "warn" : "ok"}
-                        />
-                      )}
-                    </div>
-                  ))}
-                  <p className="small">
-                    {s.health?.explanation ?? "Health report not read yet."}
-                  </p>
-                  {s.health?.notGreen?.map((f) => (
-                    <div key={f.name} className="row small" style={{ gap: 8 }}>
-                      <StateBadge
-                        value={f.health === "red" ? "broken" : "degraded"}
-                        label={f.health}
-                      />
-                      <span>
-                        {f.name}
-                        {f.reasons[0] && (
-                          <span className="muted"> — {f.reasons[0]}</span>
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                  <span className="muted small">read {ago(s.health_at)}</span>
+                        : "not reported"
+                    }
+                  />
+                  <Meter2
+                    label="Memory"
+                    value={mem}
+                    text={mem !== null ? `${Math.round(mem)}%` : "not reported"}
+                  />
+                  <div className="kvrows">
+                    <span>Forwarders</span>
+                    <span>
+                      {f.all.length
+                        ? `${f.up.length} / ${f.all.length}${down.length ? ` · ${down.map((d) => d.name).join(", ")} down` : ""}`
+                        : "none seen · HEC or local input"}
+                    </span>
+                    <span>Health report</span>
+                    <span>
+                      {s.health?.notGreen?.length
+                        ? s.health.notGreen
+                            .map((n) => `${n.name} (${n.health})`)
+                            .join(", ")
+                        : s.health
+                          ? "all features green"
+                          : "not read yet"}
+                    </span>
+                    <span>OpsX link</span>
+                    <span className={reachable(s) ? "" : "tone-warn"}>
+                      {reachable(s)
+                        ? `REST ok · ${ago(s.health_at)}`
+                        : s.health_at
+                          ? `last read ${ago(s.health_at)}`
+                          : "not read yet"}
+                    </span>
+                  </div>
                   <Link
                     className="why-link"
                     to={`/infrastructure/${s.id}`}
@@ -574,14 +716,66 @@ export function TelemetrySiem() {
                   >
                     Why? CPU · RAM · disk →
                   </Link>
-                </Section>
+                </section>
               );
             })}
           </div>
-          <p className="muted small">
-            Shared SIEM problems stay at SIEM level. If OpsX cannot reach a
-            SIEM, its customers show Unknown — not Broken.
-          </p>
+          <Section
+            title="SIEM problems · last 24 h"
+            sub="Shared SIEM problems stay at SIEM level. If OpsX cannot reach a SIEM, its customers show Unknown — not Broken."
+          >
+            {problems.length === 0 ? (
+              <p className="muted small">None in the last 24 h.</p>
+            ) : (
+              <div className="flush-table">
+                <table>
+                  <tbody>
+                    {problems.map((p) => (
+                      <tr key={p.id}>
+                        <td className="mono">
+                          {new Date(p.opened_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </td>
+                        <td>{p.siem.name}</td>
+                        <td className="small">
+                          <Link to={`/issues/${p.id}`}>
+                            {p.explanation.length > 110
+                              ? `${p.explanation.slice(0, 110)}…`
+                              : p.explanation}
+                          </Link>
+                        </td>
+                        <td>
+                          <StateBadge
+                            value={
+                              p.closed_at
+                                ? "healthy"
+                                : p.evidence === "integration_failed"
+                                  ? "unknown"
+                                  : p.condition
+                            }
+                            label={
+                              p.closed_at
+                                ? "Recovered"
+                                : p.evidence === "integration_failed"
+                                  ? "Integration failed"
+                                  : undefined
+                            }
+                          />
+                        </td>
+                        <td className="small muted">
+                          {p.siem.customer_name
+                            ? `customer impact: ${p.siem.customer_name}`
+                            : "shared — customers show Unknown, not Broken"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Section>
         </>
       )}
     </>

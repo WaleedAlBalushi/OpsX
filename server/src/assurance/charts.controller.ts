@@ -9,9 +9,11 @@ import { one, query } from "../db";
 import {
   readLicenceHourly,
   readResourceHistory,
+  readTopProcesses,
+  readVolume,
 } from "../connectors/splunk-reads";
 import { uuid } from "../validate";
-import { BASELINE_KINDS } from "./baseline";
+import { BASELINE_KINDS, splitSource } from "./baseline";
 import { Condition, dayStart, overall } from "./checks";
 import { loadSplunkTarget } from "./discovery";
 import { concludeHealth } from "./playbooks";
@@ -75,8 +77,79 @@ async function latestResults(): Promise<Latest[]> {
   );
 }
 
+function data_note(i: Record<string, unknown>): string {
+  return i.kind === "ingestion_allowance"
+    ? "over its daily allowance"
+    : i.kind
+      ? "source checks failing"
+      : "server";
+}
+
 @Controller()
 export class ChartsController {
+  // Issues · Why?: events per 5 min for the last 3 h against the typical range of the 24 h before.
+  @Get("issues/:id/volume")
+  async volume(@Param("id") id: string) {
+    const i = await one<{
+      customer_id: string | null;
+      kind: string | null;
+      subject: string | null;
+    }>(
+      `SELECT i.customer_id, b.kind, b.subject FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id WHERE i.id = $1`,
+      [uuid(id)],
+    );
+    if (!i) throw new NotFoundException();
+    if (!i.kind?.startsWith("telemetry_") || !i.customer_id || !i.subject)
+      return { points: null };
+    const src = i.kind === "telemetry_index" ? null : splitSource(i.subject);
+    const index = src?.index ?? i.subject;
+    const connId = await ownConnectionId(i.customer_id, index);
+    const conn = connId ? await loadSplunkTarget(connId) : null;
+    if (!conn)
+      return {
+        points: null,
+        error: "No connection of this customer has this index.",
+      };
+    const field = i.kind === "telemetry_host" ? "host" : "sourcetype";
+    const r = await cached(`vol:${id}`, 2 * 60_000, () =>
+      readVolume(
+        conn.target,
+        index,
+        src ? { field, value: src.value } : null,
+        27,
+      ),
+    );
+    if (!r.ok)
+      return {
+        points: null,
+        error: `${r.kind.replace("_", " ")}: ${r.detail}`,
+      };
+    const step = 300_000;
+    const end = Math.floor(Date.now() / step) * step;
+    const at = new Map(
+      r.value.map((p) => [
+        Math.floor(p.start.getTime() / step) * step,
+        p.count,
+      ]),
+    );
+    const series = (from: number, to: number) => {
+      const out: Array<{ start: string; count: number }> = [];
+      for (let t = from; t < to; t += step)
+        out.push({ start: new Date(t).toISOString(), count: at.get(t) ?? 0 });
+      return out;
+    };
+    const before = series(end - 27 * 3_600_000, end - 3 * 3_600_000)
+      .map((p) => p.count)
+      .sort((a, b) => a - b);
+    const pct = (q: number) =>
+      before[Math.min(before.length - 1, Math.floor(q * before.length))] ?? 0;
+    return {
+      points: series(end - 3 * 3_600_000, end),
+      band: { low: pct(0.1), high: pct(0.9) },
+      source: `${conn.name} · | tstats count where index="${index}"${src ? ` ${field}="${src.value}"` : ""} by _time span=5m`,
+    };
+  }
+
   // Home · Control Tower: "Are we delivering what we promised — and what proves it?"
   @Get("control-tower")
   async controlTower(@Query("days") daysRaw?: string) {
@@ -254,7 +327,70 @@ export class ChartsController {
           [i.connection_id],
         )
       : null;
+    // Timeline facts: newest event seen, first failed check of this episode.
+    const lastEvent = i.baseline_item_id
+      ? await one<{ at: string | null }>(
+          `SELECT source_time AS at FROM assurance_results WHERE baseline_item_id = $1 AND source_time IS NOT NULL
+           ORDER BY evaluated_at DESC LIMIT 1`,
+          [i.baseline_item_id],
+        )
+      : null;
+    const firstFailed = i.baseline_item_id
+      ? await one<{ at: string | null }>(
+          `SELECT min(evaluated_at) AS at FROM assurance_results WHERE baseline_item_id = $1 AND condition <> 'healthy'
+             AND evaluated_at >= COALESCE((SELECT max(evaluated_at) FROM assurance_results
+               WHERE baseline_item_id = $1 AND condition = 'healthy' AND evaluated_at < $2), '-infinity')`,
+          [i.baseline_item_id, i.opened_at],
+        )
+      : null;
+    // Impact: the customer this is about, and who else shares the same Splunk server.
+    const conn = i.connection_id
+      ? i.connection_id
+      : i.customer_id && i.subject
+        ? await ownConnectionId(
+            i.customer_id,
+            (i.kind as string | null)?.startsWith("telemetry_") &&
+              i.kind !== "telemetry_index"
+              ? splitSource(i.subject as string).index
+              : (i.subject as string),
+          )
+        : null;
+    const sharing = conn
+      ? await query<{ name: string; id: string }>(
+          `SELECT DISTINCT c.id, c.name FROM connections k JOIN customers c ON c.id = k.customer_id WHERE k.id = $1`,
+          [conn],
+        )
+      : [];
+    const impact = [
+      ...(i.customer_id
+        ? [
+            {
+              who: i.customer_name as string,
+              effect:
+                i.condition === "unknown" ? "Visibility lost" : "Confirmed",
+              note: data_note(i),
+            },
+          ]
+        : sharing.map((c) => ({
+            who: c.name,
+            effect: i.condition === "broken" ? "Possible" : "Watch",
+            note: "uses this Splunk server",
+          }))),
+      ...(i.customer_id
+        ? [
+            {
+              who: "Daily report",
+              effect: "Shows it",
+              note: `reported as ${i.condition}`,
+            },
+          ]
+        : []),
+    ];
     return {
+      lastEvent: lastEvent?.at ?? null,
+      firstFailed: firstFailed?.at ?? null,
+      impact,
+      connectionId: conn,
       issue: i,
       label: i.kind
         ? (BASELINE_KINDS[i.kind as keyof typeof BASELINE_KINDS]?.label ??
@@ -366,6 +502,21 @@ export class ChartsController {
     const history = await cached(`res:${conn.id}`, 5 * 60_000, () =>
       readResourceHistory(conn.target, 24),
     );
+    const processes = await cached(`proc:${conn.id}`, 2 * 60_000, () =>
+      readTopProcesses(conn.target),
+    );
+    // Disk: which indexes take the space (from index settings read by discovery).
+    const indexes = await query<{
+      subject: string;
+      size_mb: number | null;
+      max_mb: number | null;
+      observed_at: string;
+    }>(
+      `SELECT subject, (value->>'currentSizeMb')::float8 AS size_mb, (value->>'maxSizeMb')::float8 AS max_mb, observed_at
+       FROM discovered_facts WHERE connection_id = $1 AND kind = 'index_config'
+       ORDER BY (value->>'currentSizeMb')::float8 DESC NULLS LAST LIMIT 8`,
+      [conn.id],
+    );
     const hosts =
       (metrics?.value.hosts as Array<{
         host: string;
@@ -415,6 +566,11 @@ export class ChartsController {
       historyError: history.ok
         ? null
         : `${history.kind.replace("_", " ")}: ${history.detail}`,
+      processes: processes.ok ? processes.value : null,
+      processesError: processes.ok
+        ? null
+        : `${processes.kind.replace("_", " ")}: ${processes.detail}`,
+      indexes,
       conclusion:
         health || metrics ? concludeHealth({ notGreen, lowDisk, busy }) : null,
       issues,
@@ -497,12 +653,32 @@ export class ChartsController {
   // Customers · Assurance profile: "Is this customer getting what they were promised, area by area?"
   @Get("customers/:id/profile")
   async profile(@Param("id") id: string) {
-    const c = await one<{ id: string; name: string; status: string; timezone: string; owner_team: string | null }>(
+    const c = await one<{
+      id: string;
+      name: string;
+      status: string;
+      timezone: string;
+      owner_team: string | null;
+    }>(
       "SELECT id, name, status, timezone, owner_team FROM customers WHERE id = $1",
       [uuid(id)],
     );
     if (!c) throw new NotFoundException();
-    const items = await query<{ id: string; area: string; kind: string; subject: string; value: number; unit: string; connection_name: string | null; condition: string | null; evidence: string | null; actual: string | null; explanation: string | null; evaluated_at: string | null; stale: boolean | null }>(
+    const items = await query<{
+      id: string;
+      area: string;
+      kind: string;
+      subject: string;
+      value: number;
+      unit: string;
+      connection_name: string | null;
+      condition: string | null;
+      evidence: string | null;
+      actual: string | null;
+      explanation: string | null;
+      evaluated_at: string | null;
+      stale: boolean | null;
+    }>(
       `SELECT b.id, b.area::text AS area, b.kind, b.subject, b.expected_value::float8 AS value, b.unit, k.name AS connection_name,
          r.condition::text AS condition, r.evidence::text AS evidence, r.actual, r.explanation, r.evaluated_at,
          r.evaluated_at < NOW() - make_interval(mins => $2) AS stale
@@ -513,7 +689,15 @@ export class ChartsController {
        WHERE b.customer_id = $1 AND b.status = 'approved' ORDER BY b.area, b.kind, b.subject`,
       [c.id, STALE_MINUTES],
     );
-    const conns = await query<{ id: string; name: string; kind: string; status: string; health: string | null; health_explanation: string | null; last_discovery: string | null }>(
+    const conns = await query<{
+      id: string;
+      name: string;
+      kind: string;
+      status: string;
+      health: string | null;
+      health_explanation: string | null;
+      last_discovery: string | null;
+    }>(
       `SELECT k.id, k.name, k.kind::text AS kind, k.status::text AS status,
          CASE WHEN f.observed_at < NOW() - make_interval(mins => $2) THEN 'unknown' ELSE f.value->>'condition' END AS health,
          f.value->>'explanation' AS health_explanation,
@@ -526,7 +710,11 @@ export class ChartsController {
       `SELECT p.name, p.version FROM customer_packages cp JOIN service_packages p ON p.id = cp.package_id WHERE cp.customer_id = $1`,
       [c.id],
     );
-    const counts = await one<{ proposed: number; open_issues: number; broken_issues: number }>(
+    const counts = await one<{
+      proposed: number;
+      open_issues: number;
+      broken_issues: number;
+    }>(
       `SELECT (SELECT count(*) FROM baseline_items WHERE customer_id = $1 AND status = 'proposed')::int AS proposed,
          (SELECT count(*) FROM issues WHERE customer_id = $1 AND closed_at IS NULL)::int AS open_issues,
          (SELECT count(*) FROM issues WHERE customer_id = $1 AND closed_at IS NULL AND condition = 'broken')::int AS broken_issues`,
@@ -547,7 +735,26 @@ export class ChartsController {
         condition: cs.length ? overall(cs) : null,
       };
     };
-    const infra = conns.filter((k) => k.kind === "splunk").map((k) => (k.health ?? "unknown") as Condition);
+    const infra = conns
+      .filter((k) => k.kind === "splunk")
+      .map((k) => (k.health ?? "unknown") as Condition);
+    // 30 days per area: share of Healthy results per day (null = no checks that day).
+    const days = await query<{
+      area: string;
+      day: string;
+      healthy: number;
+      total: number;
+    }>(
+      `SELECT b.area::text AS area, to_char(date_trunc('day', r.evaluated_at AT TIME ZONE $2), 'YYYY-MM-DD') AS day,
+         count(*) FILTER (WHERE r.condition = 'healthy')::int AS healthy, count(*)::int AS total
+       FROM assurance_results r JOIN baseline_items b ON b.id = r.baseline_item_id
+       WHERE b.customer_id = $1 AND r.evaluated_at > NOW() - interval '30 days' GROUP BY 1, 2`,
+      [c.id, c.timezone],
+    );
+    const verified = await one<{ n: number }>(
+      "SELECT count(*)::int AS n FROM issues WHERE customer_id = $1 AND closed_at > NOW() - interval '7 days'",
+      [c.id],
+    );
     const fresh = items.filter((i) => i.condition && !i.stale).length;
     const evaluated = items.filter((i) => state(i) !== "none").length;
     return {
@@ -564,29 +771,85 @@ export class ChartsController {
       },
       // How this customer's promise is checked, step by step — each step says whether it is in place.
       steps: [
-        { name: "Package assigned", state: packages.length ? "ok" : "warn", detail: packages.length ? packages.map((p) => `${p.name} v${p.version}`).join(", ") : "No package — expectations come only from the baseline." },
-        { name: "Connections verified", state: !conns.length ? "fail" : conns.every((k) => k.status === "ok") ? "ok" : "warn", detail: conns.length ? `${conns.filter((k) => k.status === "ok").length} of ${conns.length} pass the Connection Doctor` : "No connection — nothing can be checked." },
-        { name: "Discovery", state: conns.some((k) => k.last_discovery) ? "ok" : "warn", detail: conns.some((k) => k.last_discovery) ? "Indexes, hosts, log types and settings found" : "Not run yet" },
-        { name: "Baseline approved", state: items.length ? (counts?.proposed ? "warn" : "ok") : "fail", detail: `${items.length} approved${counts?.proposed ? ` · ${counts.proposed} waiting for review` : ""}` },
-        { name: "Checks running", state: !evaluated ? "skip" : fresh === evaluated ? "ok" : "warn", detail: evaluated ? `${fresh} of ${evaluated} checked in the last 15 min` : "Nothing to check yet" },
-        { name: "Issues", state: counts?.broken_issues ? "fail" : counts?.open_issues ? "warn" : "ok", detail: counts?.open_issues ? `${counts.open_issues} open · ${counts.broken_issues} broken` : "None open" },
+        {
+          name: "Package assigned",
+          state: packages.length ? "ok" : "warn",
+          detail: packages.length
+            ? packages.map((p) => `${p.name} v${p.version}`).join(", ")
+            : "No package — expectations come only from the baseline.",
+        },
+        {
+          name: "Connections verified",
+          state: !conns.length
+            ? "fail"
+            : conns.every((k) => k.status === "ok")
+              ? "ok"
+              : "warn",
+          detail: conns.length
+            ? `${conns.filter((k) => k.status === "ok").length} of ${conns.length} pass the Connection Doctor`
+            : "No connection — nothing can be checked.",
+        },
+        {
+          name: "Discovery",
+          state: conns.some((k) => k.last_discovery) ? "ok" : "warn",
+          detail: conns.some((k) => k.last_discovery)
+            ? "Indexes, hosts, log types and settings found"
+            : "Not run yet",
+        },
+        {
+          name: "Baseline approved",
+          state: items.length ? (counts?.proposed ? "warn" : "ok") : "fail",
+          detail: `${items.length} approved${counts?.proposed ? ` · ${counts.proposed} waiting for review` : ""}`,
+        },
+        {
+          name: "Checks running",
+          state: !evaluated ? "skip" : fresh === evaluated ? "ok" : "warn",
+          detail: evaluated
+            ? `${fresh} of ${evaluated} checked in the last 15 min`
+            : "Nothing to check yet",
+        },
+        {
+          name: "Issues",
+          state: counts?.broken_issues
+            ? "fail"
+            : counts?.open_issues
+              ? "warn"
+              : "ok",
+          detail: counts?.open_issues
+            ? `${counts.open_issues} open · ${counts.broken_issues} broken`
+            : "None open",
+        },
       ],
       items: items.map((i) => ({
         ...i,
-        label: BASELINE_KINDS[i.kind as keyof typeof BASELINE_KINDS]?.label ?? i.kind,
+        label:
+          BASELINE_KINDS[i.kind as keyof typeof BASELINE_KINDS]?.label ??
+          i.kind,
         state: state(i),
       })),
       connections: conns,
       openIssues: counts?.open_issues ?? 0,
+      areaDays: days,
+      verifiedRecoveries: verified?.n ?? 0,
     };
   }
 
   // Customers · Topology: how this customer's data travels, from discovery only.
   @Get("customers/:id/topology")
   async topology(@Param("id") id: string) {
-    const c = await one<{ id: string; name: string }>("SELECT id, name FROM customers WHERE id = $1", [uuid(id)]);
+    const c = await one<{ id: string; name: string }>(
+      "SELECT id, name FROM customers WHERE id = $1",
+      [uuid(id)],
+    );
     if (!c) throw new NotFoundException();
-    const conns = await query<{ id: string; name: string; host: string; status: string; health: string | null; health_explanation: string | null }>(
+    const conns = await query<{
+      id: string;
+      name: string;
+      host: string;
+      status: string;
+      health: string | null;
+      health_explanation: string | null;
+    }>(
       `SELECT k.id, k.name, k.host, k.status::text AS status,
          CASE WHEN f.observed_at < NOW() - make_interval(mins => $2) THEN 'unknown' ELSE f.value->>'condition' END AS health,
          f.value->>'explanation' AS health_explanation
@@ -596,14 +859,25 @@ export class ChartsController {
     );
     const ids = conns.map((k) => k.id);
     const facts = ids.length
-      ? await query<{ connection_id: string; kind: string; subject: string; events: number; last: string | null }>(
+      ? await query<{
+          connection_id: string;
+          kind: string;
+          subject: string;
+          events: number;
+          last: string | null;
+        }>(
           `SELECT connection_id, kind, subject, (value->>'events24h')::float8 AS events, value->>'lastBucket' AS last
            FROM discovered_facts WHERE connection_id = ANY($1)
              AND kind IN ('index_activity', 'host_activity', 'sourcetype_activity') AND (value->>'events24h')::float8 > 0`,
           [ids],
         )
       : [];
-    const latest = await query<{ kind: string; subject: string; condition: string; actual: string | null }>(
+    const latest = await query<{
+      kind: string;
+      subject: string;
+      condition: string;
+      actual: string | null;
+    }>(
       `SELECT b.kind, b.subject,
          CASE WHEN r.evaluated_at IS NULL OR r.evaluated_at < NOW() - make_interval(mins => $2) THEN 'unknown' ELSE r.condition::text END AS condition,
          r.actual
@@ -612,7 +886,8 @@ export class ChartsController {
        WHERE b.customer_id = $1 AND b.status = 'approved'`,
       [c.id, STALE_MINUTES],
     );
-    const check = (kind: string, subject: string) => latest.find((l) => l.kind === kind && l.subject === subject) ?? null;
+    const check = (kind: string, subject: string) =>
+      latest.find((l) => l.kind === kind && l.subject === subject) ?? null;
     const indexes = facts.filter((f) => f.kind === "index_activity");
     const monitors = indexes.length
       ? await query<{ name: string; subject: string }>(
@@ -624,13 +899,27 @@ export class ChartsController {
     return {
       customer: c,
       connections: conns,
-      indexes: indexes.map((x) => ({ ...x, check: check("telemetry_index", x.subject), allowance: check("ingestion_allowance", x.subject) })),
+      indexes: indexes.map((x) => ({
+        ...x,
+        check: check("telemetry_index", x.subject),
+        allowance: check("ingestion_allowance", x.subject),
+      })),
       hosts: facts
         .filter((f) => f.kind === "host_activity")
-        .map((f) => ({ ...f, index: f.subject.split("/")[0], name: f.subject.slice(f.subject.indexOf("/") + 1), check: check("telemetry_host", f.subject) })),
+        .map((f) => ({
+          ...f,
+          index: f.subject.split("/")[0],
+          name: f.subject.slice(f.subject.indexOf("/") + 1),
+          check: check("telemetry_host", f.subject),
+        })),
       sourcetypes: facts
         .filter((f) => f.kind === "sourcetype_activity")
-        .map((f) => ({ ...f, index: f.subject.split("/")[0], name: f.subject.slice(f.subject.indexOf("/") + 1), check: check("telemetry_sourcetype", f.subject) })),
+        .map((f) => ({
+          ...f,
+          index: f.subject.split("/")[0],
+          name: f.subject.slice(f.subject.indexOf("/") + 1),
+          check: check("telemetry_sourcetype", f.subject),
+        })),
       monitors,
     };
   }

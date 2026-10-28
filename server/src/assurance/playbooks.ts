@@ -10,42 +10,136 @@ import { explainUsage } from "./investigate";
 // Playbooks: read-only investigations OpsX runs by itself when an issue opens (and again on request).
 // Each one narrows down where the problem is and ends with a plain conclusion. Nothing is changed anywhere.
 
+// Each step: what an engineer would do (guide) and the read-only tool OpsX uses for it, in the order the
+// investigation returns its results.
 export const PLAYBOOKS = {
-  cannot_read: {
-    title: "OpsX cannot read the evidence",
-    when: "A check is Unknown because a connection failed",
-    steps: [
-      "Run the Connection Doctor again: DNS, network, TLS, login, permission, test search",
-      "Name the first failing step and its fix",
-    ],
-  },
   source_silent: {
-    title: "A source stopped sending",
+    code: "SOURCE_NOT_REPORTING",
+    title: "Source Not Reporting",
     when: "A host, sourcetype or index check is Broken",
+    description:
+      "Guided investigation for a source that is no longer reporting within its expected freshness window.",
     steps: [
-      "When did this source last send?",
-      "Is the rest of the index still arriving? (one source vs the whole feed)",
-      "Is the customer's Splunk healthy?",
+      {
+        guide:
+          "Confirm the last event time and how long the source has been silent.",
+        tool: "SIEM search",
+        target: "newest event per host and sourcetype",
+      },
+      {
+        guide:
+          "Check whether the rest of the index still arrives — one source, or the whole feed?",
+        tool: "SIEM search",
+        target: "other hosts and sourcetypes, last 15 min",
+      },
+      {
+        guide: "Check that the SIEM itself is healthy.",
+        tool: "SIEM REST read",
+        target: "Splunk health report",
+      },
     ],
   },
   ingestion_over: {
-    title: "Ingestion over the allowance",
+    code: "INGESTION_LIMIT",
+    title: "Ingestion Capacity Warning",
     when: "The daily ingestion allowance is Degraded or Broken",
+    description:
+      "Find which sources make up today's volume, compared with the same time yesterday.",
     steps: [
-      "What makes up today's usage (by sourcetype and host, vs the same time yesterday)?",
-      "Is the last full hour still above the even pace for the allowance?",
+      {
+        guide:
+          "Break today's usage down by sourcetype and host, against the same time yesterday.",
+        tool: "Licence usage log",
+        target: "license_usage.log by st and h",
+      },
+      {
+        guide:
+          "Check whether the last full hour is still above the even pace for the allowance.",
+        tool: "Compare values",
+        target: "MiB per hour vs allowance / 24",
+      },
     ],
   },
   splunk_unhealthy: {
-    title: "Splunk reports a problem",
+    code: "COMPONENT_OPERATIONAL_HEALTH",
+    title: "Infrastructure Component Health",
     when: "Splunk's health report is red or yellow",
+    description:
+      "Find why the SIEM reports a problem: Splunk's own reasons, disk, CPU and memory.",
     steps: [
-      "Which features are red or yellow, and Splunk's own reasons",
-      "Disk: free space vs Splunk's 5 GB search minimum",
-      "CPU and memory",
+      {
+        guide:
+          "Read which features are red or yellow, with Splunk's own reasons.",
+        tool: "SIEM REST read",
+        target: "server/health/splunkd/details",
+      },
+      {
+        guide: "Check free disk against Splunk's 5 GB search minimum.",
+        tool: "_introspection",
+        target: "Partitions",
+      },
+      {
+        guide: "Check CPU and memory on the SIEM server.",
+        tool: "_introspection",
+        target: "Hostwide",
+      },
+    ],
+  },
+  cannot_read: {
+    code: "EVIDENCE_UNREACHABLE",
+    title: "OpsX Cannot Read the Evidence",
+    when: "A check is Unknown because a connection failed",
+    description:
+      "Run the Connection Doctor and name the first failing step — a blind spot is not an outage.",
+    steps: [
+      {
+        guide: "Resolve the server name.",
+        tool: "Connection Doctor",
+        target: "DNS",
+      },
+      {
+        guide: "Open the network path to the REST port.",
+        tool: "Connection Doctor",
+        target: "TCP 8089",
+      },
+      {
+        guide: "Check the certificate against the pinned fingerprint.",
+        tool: "Connection Doctor",
+        target: "TLS",
+      },
+      {
+        guide: "Sign in with the OpsX token.",
+        tool: "Connection Doctor",
+        target: "login",
+      },
+      {
+        guide: "Check the role's capabilities and searchable indexes.",
+        tool: "Connection Doctor",
+        target: "permission",
+      },
+      {
+        guide: "Run a small test search.",
+        tool: "Connection Doctor",
+        target: "test query",
+      },
     ],
   },
 } as const;
+
+// Building blocks playbooks may use. Read-only; anything that changes a system is locked until it has an
+// approved change and a security design.
+export const STEP_LIBRARY = [
+  { name: "SIEM search", locked: false },
+  { name: "SIEM REST read", locked: false },
+  { name: "Licence usage log", locked: false },
+  { name: "_introspection", locked: false },
+  { name: "Connection Doctor", locked: false },
+  { name: "Compare values", locked: false },
+  { name: "Dependency map", locked: false },
+  { name: "AWS SSM read-only", locked: true },
+  { name: "Port check from collector", locked: true },
+  { name: "Restart a service", locked: true },
+];
 export type PlaybookId = keyof typeof PLAYBOOKS;
 
 export interface Investigation {
@@ -53,6 +147,8 @@ export interface Investigation {
   title: string;
   steps: Check[];
   conclusion: string;
+  // Suggested next checks for the engineer — what OpsX cannot see from Splunk.
+  next: string[];
   ranAt: string;
 }
 
@@ -104,6 +200,50 @@ export function concludeHealth(input: {
   return parts.length
     ? parts.join(" ")
     : "Splunk reported a problem, but it is green again and disk, CPU and memory look normal.";
+}
+
+// What the engineer should check next — the parts OpsX cannot see from Splunk. Pure.
+export function nextChecks(id: PlaybookId, conclusion: string): string[] {
+  if (id === "cannot_read")
+    return [
+      "Apply the fix named for the failing Connection Doctor step, then run the Doctor again.",
+      "Check the security group / firewall for port 8089 from the OpsX server.",
+      "Check that the OpsX token and role still exist on the Splunk server.",
+    ];
+  if (id === "ingestion_over")
+    return [
+      "Is the largest source sending duplicates or a new kind of data?",
+      "Was a new host or input added today?",
+      "Should the allowance change? Request a change with the evidence.",
+    ];
+  if (id === "splunk_unhealthy")
+    return conclusion.startsWith("Disk")
+      ? [
+          "Free space on the Splunk server (old logs, dispatch, swap files) or grow the disk.",
+          "Check index retention and size limits.",
+          "Confirm searches run again after the fix.",
+        ]
+      : [
+          "Open Splunk's health report on the server for the full reason.",
+          "Check splunkd.log around the time it turned red or yellow.",
+          "Confirm the feature is green again after the fix.",
+        ];
+  return conclusion.startsWith("Only")
+    ? [
+        "Is the sender running (host, agent, forwarder or simulator for this source)?",
+        "Was its configuration or input changed recently?",
+        "Can it reach Splunk (receiving port or HEC)?",
+      ]
+    : conclusion.startsWith("The whole feed")
+      ? [
+          "Is the replay / forwarder / HEC sender for this customer running?",
+          "Is the Splunk input (receiving port or HEC token) enabled?",
+          "Is the network path from the senders to Splunk open?",
+        ]
+      : [
+          "Check the Splunk health issue first.",
+          "Then confirm data arrives again.",
+        ];
 }
 
 // --- Runners ---------------------------------------------------------------------------------
@@ -256,6 +396,7 @@ async function sourceSilent(
   const steps: Check[] = [
     {
       name: `When did ${source} last send?`,
+      query: `${conn.name} · | tstats max(_time) where index="${index}" by host sourcetype · last 24 h`,
       state: last ? "warn" : "fail",
       detail: last
         ? `Last event ${ago(last)} (${last.toISOString()}).`
@@ -264,16 +405,19 @@ async function sourceSilent(
     wholeIndex
       ? {
           name: "Is any source in the index still sending?",
+          query: `${conn.name} · same search, newest event per host/sourcetype vs the last 15 min`,
           state: freshOthers ? "ok" : "fail",
           detail: `${freshOthers} of ${others.length} host/sourcetype pairs sent data in the last 15 min.`,
         }
       : {
           name: `Is the rest of ${index} still arriving?`,
+          query: `${conn.name} · same search, the other hosts/sourcetypes in ${index} vs the last 15 min`,
           state: freshOthers ? "ok" : "fail",
           detail: `${freshOthers} of ${others.length} other host/sourcetype pairs sent data in the last 15 min.`,
         },
     {
       name: `Is ${conn.name} healthy?`,
+      query: `${conn.name} · GET /services/server/health/splunkd/details`,
       state:
         splunk === "healthy"
           ? "ok"
@@ -337,14 +481,16 @@ async function ingestionOver(
     steps: [
       {
         name: "What makes up today's usage?",
+        query: `${conn.name} · index=_internal source=*license_usage.log* type=Usage idx="${i.subject}" · by sourcetype and host, today vs same time yesterday`,
         state: "warn",
         detail: why.summary,
       },
       {
         name: "Is the last full hour above the even pace?",
+        query: `${conn.name} · licence usage log · bin _time span=1h`,
         state: above === null ? "skip" : above ? "warn" : "ok",
         detail: lastHour
-          ? `${lastHour.mib} MiB in the hour from ${lastHour.start}; even pace for ${i.value} MiB/day is ${Math.round(pace * 100) / 100} MiB/h.`
+          ? `${lastHour.mib} MiB in the hour from ${lastHour.start}; even pace for ${i.value} MiB/day is ${pace >= 0.1 ? Math.round(pace * 100) / 100 : Number(pace.toPrecision(2))} MiB/h.`
           : "No full hour yet today.",
       },
     ],
@@ -404,6 +550,7 @@ async function splunkUnhealthy(
     steps: [
       {
         name: "What Splunk reports",
+        query: "GET /services/server/health/splunkd/details",
         state: notGreen.some((f) => f.health === "red")
           ? "fail"
           : notGreen.length
@@ -415,6 +562,7 @@ async function splunkUnhealthy(
       },
       {
         name: "Disk",
+        query: "index=_introspection component=Partitions · last 30 min",
         state: !hosts.length ? "skip" : lowDisk.length ? "fail" : "ok",
         detail: hosts.length
           ? hosts
@@ -429,6 +577,7 @@ async function splunkUnhealthy(
       },
       {
         name: "CPU and memory",
+        query: "index=_introspection component=Hostwide · last 30 min",
         state: !hosts.length ? "skip" : busy.length ? "warn" : "ok",
         detail: hosts.length
           ? hosts
@@ -446,6 +595,7 @@ async function splunkUnhealthy(
 
 export async function runPlaybook(
   issueId: string,
+  persist = true,
 ): Promise<Investigation | null> {
   const i = await one<IssueRow>(
     `SELECT i.id, i.condition, i.evidence, i.connection_id, i.customer_id, b.kind, b.subject,
@@ -481,11 +631,13 @@ export async function runPlaybook(
     playbook: id,
     title: PLAYBOOKS[id].title,
     ...out,
+    next: nextChecks(id, out.conclusion),
     ranAt: new Date().toISOString(),
   };
-  await one("UPDATE issues SET investigation = $2 WHERE id = $1 RETURNING id", [
-    issueId,
-    JSON.stringify(investigation),
-  ]);
+  if (persist)
+    await one(
+      "UPDATE issues SET investigation = $2 WHERE id = $1 RETURNING id",
+      [issueId, JSON.stringify(investigation)],
+    );
   return investigation;
 }

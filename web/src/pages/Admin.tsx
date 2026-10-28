@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { api, ROLE_LABEL, when, type Role } from "../api";
 import { useAuth } from "../auth";
 import { Badge, ErrorNote, Loading, PageHead, useLoad } from "../ui";
-import { Topbar } from "../kit";
+import { Bars, Section, Topbar } from "../kit";
 
 // Admin area: Users & roles (admin) · Audit log · Platform health (admin, SOC lead).
 function AdminBar({ here }: { here: string }) {
@@ -226,6 +226,61 @@ export function Users() {
           </table>
         </section>
       )}
+      <Section
+        title="What each role can do"
+        sub="Enforced by the API on every request — not just hidden buttons"
+      >
+        <div className="flush-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Action</th>
+                <th>Viewer</th>
+                <th>Engineer</th>
+                <th>SOC Lead</th>
+                <th>Admin</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(
+                [
+                  ["View dashboards, issues and reports", 1, 1, 1, 1],
+                  ["Acknowledge, assign, add notes, record cause", 0, 1, 1, 1],
+                  ["Run read-only playbooks, dry runs, discovery", 0, 1, 1, 1],
+                  ["Request a change, start lab scenarios", 0, 1, 1, 1],
+                  ["Approve or reject a change (never your own)", 0, 0, 1, 1],
+                  ["Approve the baseline, start maintenance", 0, 0, 1, 1],
+                  [
+                    "Customers, packages, audit log, platform health",
+                    0,
+                    0,
+                    1,
+                    1,
+                  ],
+                  ["Connections, secrets, certificates, users", 0, 0, 0, 1],
+                ] as const
+              ).map(([action, ...cells]) => (
+                <tr key={action}>
+                  <td>{action}</td>
+                  {cells.map((c, i) => (
+                    <td
+                      key={i}
+                      className={c ? "tone-ok" : "muted"}
+                      aria-label={c ? "allowed" : "not allowed"}
+                    >
+                      {c ? "✓" : "—"}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="small muted">
+          Local accounts with MFA. Company single sign-on (OIDC / SAML) is a
+          later phase.
+        </p>
+      </Section>
     </>
   );
 }
@@ -315,6 +370,21 @@ export function Audit() {
 }
 
 interface PlatformInfo {
+  intervalMs: number;
+  cycles: Array<{
+    bucket: string;
+    avg_s: number;
+    max_s: number;
+    n: number;
+    failed: number;
+  }>;
+  parts: {
+    last_check: string | null;
+    approved: number;
+    splunk: number;
+    splunk_bad: number;
+    connector_errors: number;
+  };
   version: string;
   worker: { ok: boolean; beat: { worker_id: string; age: number } | null };
   migrations: Array<{ filename: string; applied_at: string }>;
@@ -370,6 +440,81 @@ export function Platform() {
               <span className="muted small">applied</span>
             </div>
           </div>
+          <Section
+            title="Worker cycle time · last 24 h"
+            sub="Slowest cycle per 10 minutes (target under 60 s) · hatched = no cycle ran (missed)"
+            actions={
+              <span className="muted small">
+                every {Math.round(data.intervalMs / 1000)} s
+              </span>
+            }
+          >
+            <Bars
+              points={Array.from({ length: 144 }, (_, i) => {
+                const t =
+                  Math.floor(Date.now() / 600_000) * 600_000 -
+                  (143 - i) * 600_000;
+                const c = data.cycles.find(
+                  (x) => Math.abs(new Date(x.bucket).getTime() - t) < 300_000,
+                );
+                return {
+                  label: new Date(t).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
+                  value: c ? c.max_s : null,
+                  tone: !c
+                    ? undefined
+                    : c.max_s > 60 || c.failed
+                      ? "bad"
+                      : c.max_s > 50
+                        ? "warn"
+                        : "ok",
+                };
+              })}
+              unit="s"
+              height={140}
+              lines={[{ value: 60, label: "60 s", tone: "warn" }]}
+              axis={["-24 h", "-12 h", "now"]}
+              ariaLabel="Worker cycle time per 10 minutes"
+            />
+          </Section>
+          <Section title="Parts of OpsX">
+            <div className="kvrows">
+              <span>Worker</span>
+              <span>
+                {data.worker.ok
+                  ? `running · heartbeat ${data.worker.beat?.age}s ago`
+                  : "NOT running"}
+              </span>
+              <span>Last evaluation</span>
+              <span>
+                {data.parts.last_check ? when(data.parts.last_check) : "never"}
+              </span>
+              <span>Checks per cycle</span>
+              <span>{data.parts.approved} approved expectations</span>
+              <span>Splunk connector</span>
+              <span>
+                {data.parts.splunk} instance(s)
+                {data.parts.splunk_bad
+                  ? ` · ${data.parts.splunk_bad} not passing the Doctor`
+                  : ""}
+              </span>
+              <span>Connector errors now</span>
+              <span>
+                {data.parts.connector_errors} issue(s) with "could not read
+                evidence"
+              </span>
+              <span>Database</span>
+              <span>
+                {data.database.size} · {data.migrations.length} migrations
+              </span>
+            </div>
+            <p className="small muted">
+              Watchdog: a check result older than 15 min counts as Unknown ·
+              Stale — never left showing Healthy.
+            </p>
+          </Section>
           {!data.worker.ok && (
             <div className="alert alert-bad">
               The worker is not running. Nothing will be evaluated until it is

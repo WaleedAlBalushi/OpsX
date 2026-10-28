@@ -23,9 +23,27 @@ function AuthLayout({ children }: { children: ReactNode }) {
             your name and written to the audit log.
           </p>
         </div>
-        <p className="muted small">
-          Accounts are created by an Admin. MFA is required for everyone.
-        </p>
+        <div className="rolecards">
+          {[
+            [
+              "Engineer",
+              "Investigate, acknowledge, run read-only playbooks, request changes",
+              "info",
+            ],
+            [
+              "SOC Lead",
+              "Everything an engineer can do + approve or reject changes",
+              "warn",
+            ],
+            ["Admin", "Users, roles, connections and settings", "bad"],
+            ["Viewer", "Read only — dashboards and reports", "muted"],
+          ].map(([role, what, tone]) => (
+            <div key={role} className="rolecard">
+              <strong className={`small tone-${tone}`}>{role}</strong>
+              <span className="small muted">{what}</span>
+            </div>
+          ))}
+        </div>
       </section>
       <section className="auth-main">
         <button type="button" className="btn btn-sm corner" onClick={toggle}>
@@ -181,9 +199,16 @@ export function Login() {
         <button className="btn btn-primary" disabled={busy}>
           Continue
         </button>
+        <div className="or">
+          <span>or</span>
+        </div>
+        <button type="button" className="btn btn-dashed-muted" disabled>
+          Company single sign-on · later phase
+        </button>
         <p className="muted small">
           5 failed attempts lock the account for 15 minutes. Sessions end after
-          8 hours.
+          8 hours. Accounts are created by an Admin — no self sign-up. MFA is
+          required for everyone.
         </p>
       </form>
     </AuthLayout>

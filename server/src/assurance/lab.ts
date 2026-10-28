@@ -74,6 +74,115 @@ export interface RunIssue {
   kind: string | null;
   health: boolean;
   opened_at: Date;
+  closed_at?: Date | null;
+  playbook?: string | null;
+  conclusion?: string | null;
+}
+
+export type Reaction = { text: string; state: "ok" | "fail" | "pending" };
+
+// "OpsX should react like this" — each line checked against what actually happened during the run.
+export function reactions(
+  id: string,
+  j: Judgement,
+  during: RunIssue[],
+): Reaction[] {
+  const hit =
+    j.state === "detected"
+      ? (during.find((i) => i.id === j.issue.id) ?? null)
+      : null;
+  const pend = (ok: boolean | null): Reaction["state"] =>
+    ok === null ? "pending" : ok ? "ok" : "fail";
+  const detected =
+    j.state === "detected" ? true : j.state === "missed" ? false : null;
+  const ran = (pb: string) =>
+    hit ? hit.playbook === pb : detected === false ? false : null;
+  const recovered = hit ? (hit.closed_at ? true : null) : null;
+  const telemetry = during.filter((i) => i.kind?.startsWith("telemetry_"));
+  switch (id) {
+    case "one_source_silent":
+      return [
+        { text: "An issue opens for that source", state: pend(detected) },
+        {
+          text: "No noise: other sources stay quiet (at most one issue)",
+          state: pend(hit ? telemetry.length <= 1 : null),
+        },
+        {
+          text: 'Playbook "Source Not Reporting" runs and says only that source stopped',
+          state: pend(
+            hit
+              ? hit.playbook === "source_silent" &&
+                  !!hit.conclusion?.startsWith("Only")
+              : ran("source_silent"),
+          ),
+        },
+        {
+          text: "Resume → recovery verified with fresh evidence",
+          state: pend(recovered),
+        },
+      ];
+    case "whole_feed_silent":
+      return [
+        { text: "The index is reported silent", state: pend(detected) },
+        {
+          text: "The investigation points at the data path, not one host",
+          state: pend(
+            hit ? !!hit.conclusion?.startsWith("The whole feed") : null,
+          ),
+        },
+        {
+          text: "Resume → recovery verified with fresh evidence",
+          state: pend(recovered),
+        },
+      ];
+    case "ingestion_over":
+      return [
+        {
+          text: "The allowance turns Degraded / Broken",
+          state: pend(detected),
+        },
+        {
+          text: "The investigation names the largest source",
+          state: pend(hit ? !!hit.conclusion?.includes("Largest") : null),
+        },
+        {
+          text: "No customer outage raised (no source Broken)",
+          state: pend(
+            hit ? !telemetry.some((i) => i.condition === "broken") : null,
+          ),
+        },
+      ];
+    case "splunk_unreachable":
+      return [
+        {
+          text: "Checks turn Unknown with the failing step named",
+          state: pend(detected),
+        },
+        {
+          text: "Never reported as an outage (no Broken)",
+          state: pend(j.violations.length ? false : hit ? true : null),
+        },
+        {
+          text: 'Playbook "OpsX Cannot Read the Evidence" runs the Doctor',
+          state: pend(ran("cannot_read")),
+        },
+        { text: "Restore → recovery verified", state: pend(recovered) },
+      ];
+    case "splunk_disk_low":
+      return [
+        {
+          text: "Splunk's health report turns yellow or red",
+          state: pend(detected),
+        },
+        {
+          text: "The investigation names disk as the likely cause",
+          state: pend(hit ? !!hit.conclusion?.startsWith("Disk") : null),
+        },
+        { text: "Free the space → recovery verified", state: pend(recovered) },
+      ];
+    default:
+      return [];
+  }
 }
 
 export type Judgement =

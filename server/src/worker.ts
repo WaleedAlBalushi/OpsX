@@ -81,12 +81,26 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
 let stopping = false;
 
 async function cycle(): Promise<void> {
+  const started = new Date();
+  let failed = 0;
   for (const job of jobs) {
     try {
       await job.run();
     } catch (error) {
+      failed++;
       console.error(`job ${job.name} failed: ${(error as Error).message}`);
     }
+  }
+  // Recorded so Platform health can show cycle time and missed cycles (OpsX watching itself).
+  try {
+    await query(
+      "INSERT INTO worker_cycles (worker_id, started_at, duration_ms, failed_jobs) VALUES ($1, $2, $3, $4)",
+      [workerId, started, Date.now() - started.getTime(), failed],
+    );
+    if (due("cycles-retention", 1440 * MINUTE))
+      await query("DELETE FROM worker_cycles WHERE started_at < NOW() - interval '7 days'");
+  } catch (error) {
+    console.error(`recording the cycle failed: ${(error as Error).message}`);
   }
 }
 

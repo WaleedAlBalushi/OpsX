@@ -1,12 +1,17 @@
 import { useState, type FormEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { Plug, Users } from "lucide-react";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Baseline } from "./Baseline";
 import { AssuranceProfile, CustomerTopology } from "./CustomerViews";
-import { Segmented, Topbar } from "../kit";
+import { Topbar } from "../kit";
 
 interface Customer {
   id: string;
@@ -225,12 +230,22 @@ export function CustomerDetail() {
   );
   const [pick, setPick] = useState("");
   const [error, setError] = useState<unknown>(null);
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const all = useLoad(() =>
+    api.get<Array<{ id: string; name: string }>>("/customers"),
+  );
+  const issues = useLoad(
+    () => api.get<{ open: Array<{ customer_id: string | null }> }>("/issues"),
+    [id],
+  );
+  const openIssues =
+    issues.data?.open.filter((i) => i.customer_id === id).length ?? 0;
   const TABS = [
     ["profile", "Assurance profile"],
     ["topology", "Topology"],
     ["baseline", "Baseline"],
-    ["setup", "Packages & connections"],
+    ["setup", "Settings"],
   ] as const;
   type Tab = (typeof TABS)[number][0];
   const tab: Tab = (TABS.find(([k]) => k === params.get("tab"))?.[0] ??
@@ -253,76 +268,102 @@ export function CustomerDetail() {
 
   return (
     <>
-      <Topbar crumbs={["Customers", c.name]} />
+      <Topbar
+        crumbs={["Customers", c.name]}
+        tabs={TABS.map(([key, label]) => ({
+          label,
+          to:
+            key === "profile"
+              ? `/customers/${id}`
+              : `/customers/${id}?tab=${key}`,
+          active: tab === key,
+        }))}
+      />
       <PageHead
         title={c.name}
-        sub={`Code ${c.code} · added ${when(c.created_at)}`}
+        sub={`${c.packages.length ? c.packages.map((p) => `${p.name} v${p.version}`).join(" · ") : "No package"} · ${c.owner_team ? `owner: ${c.owner_team}` : "no owner team"} · ${c.status}`}
         actions={
-          canEdit ? (
-            <>
-              <label
-                className="field"
-                style={{ flexDirection: "row", alignItems: "center" }}
-              >
-                Status
-                <select
-                  value={c.status}
-                  onChange={(e) =>
-                    act(() =>
-                      api.patch(`/customers/${id}`, { status: e.target.value }),
-                    )
-                  }
-                >
-                  {STATUSES.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </label>
-              <label
-                className="field"
-                style={{ flexDirection: "row", alignItems: "center" }}
-                title="Daily allowances reset at midnight in this time zone"
-              >
-                Day starts in
-                <select
-                  value={c.timezone}
-                  onChange={(e) =>
-                    act(() =>
-                      api.patch(`/customers/${id}`, {
-                        timezone: e.target.value,
-                      }),
-                    )
-                  }
-                >
-                  {ZONES.includes(c.timezone) ? null : (
-                    <option>{c.timezone}</option>
-                  )}
-                  {ZONES.map((z) => (
-                    <option key={z}>{z}</option>
-                  ))}
-                </select>
-              </label>
-            </>
-          ) : (
-            <>
-              <Badge value={c.status} />
-              <span className="muted small">Day starts in {c.timezone}</span>
-            </>
-          )
+          <>
+            <select
+              aria-label="Switch customer"
+              value={id}
+              onChange={(e) =>
+                navigate(
+                  `/customers/${e.target.value}${tab === "profile" ? "" : `?tab=${tab}`}`,
+                )
+              }
+            >
+              {(all.data ?? [{ id, name: c.name }]).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            {openIssues > 0 && (
+              <Link className="btn btn-primary" to="/issues/situations">
+                {openIssues} open situation{openIssues > 1 ? "s" : ""}
+              </Link>
+            )}
+          </>
         }
       />
       <ErrorNote error={error} />
-      <Segmented
-        label="Customer sections"
-        value={tab}
-        onChange={(t) => setParams(t === "profile" ? {} : { tab: t })}
-        options={TABS.map(([key, label]) => ({ key, label }))}
-      />
       {tab === "profile" && <AssuranceProfile customerId={id} />}
       {tab === "topology" && <CustomerTopology customerId={id} />}
       {tab === "baseline" && <Baseline customerId={id} canEdit={canEdit} />}
       {tab === "setup" && (
         <div className="row">
+          <section className="card stack grow">
+            <h2>Customer settings</h2>
+            {canEdit ? (
+              <div className="form">
+                <label className="field">
+                  Status <span className="hint">alerts only when live</span>
+                  <select
+                    value={c.status}
+                    onChange={(e) =>
+                      act(() =>
+                        api.patch(`/customers/${id}`, {
+                          status: e.target.value,
+                        }),
+                      )
+                    }
+                  >
+                    {STATUSES.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Day starts in{" "}
+                  <span className="hint">
+                    daily allowances reset at midnight here
+                  </span>
+                  <select
+                    value={c.timezone}
+                    onChange={(e) =>
+                      act(() =>
+                        api.patch(`/customers/${id}`, {
+                          timezone: e.target.value,
+                        }),
+                      )
+                    }
+                  >
+                    {ZONES.includes(c.timezone) ? null : (
+                      <option>{c.timezone}</option>
+                    )}
+                    {ZONES.map((z) => (
+                      <option key={z}>{z}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ) : (
+              <p className="small">
+                <Badge value={c.status} /> · day starts in {c.timezone}
+              </p>
+            )}
+          </section>
           <section className="card stack grow">
             <h2>Service packages</h2>
             <p className="muted small">
@@ -395,7 +436,7 @@ export function CustomerDetail() {
                 icon={<Plug size={20} />}
                 title="Not connected"
                 action={
-                  <Link className="btn" to="/connections">
+                  <Link className="btn" to="/connections/manage">
                     Add a connection
                   </Link>
                 }

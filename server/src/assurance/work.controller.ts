@@ -14,8 +14,8 @@ import { audit, clientIp } from "../audit";
 import { one, query } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { req as reqText, text, uuid } from "../validate";
-import { judgeRun, RunIssue, SCENARIOS } from "./lab";
-import { PLAYBOOKS, runPlaybook } from "./playbooks";
+import { judgeRun, reactions, RunIssue, SCENARIOS } from "./lab";
+import { PLAYBOOKS, STEP_LIBRARY, runPlaybook } from "./playbooks";
 
 // Playbooks, Change Approval and Lab & Scenarios. All read-only towards customer systems:
 // playbooks only read, change requests are a decision record, lab runs are started by hand on the lab.
@@ -43,7 +43,67 @@ export class WorkController {
        FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id
        WHERE i.investigation IS NOT NULL ORDER BY i.investigation->>'ranAt' DESC LIMIT 20`,
     );
-    return { playbooks: PLAYBOOKS, runs, recent };
+    // Test cases: issues this playbook ran on (open first) — a dry run replays the playbook on one of them.
+    const cases = await query<{
+      id: string;
+      title: string;
+      playbook: string;
+      customer_name: string | null;
+      closed_at: string | null;
+    }>(
+      `SELECT DISTINCT ON (i.investigation->>'playbook') i.id, i.title, i.investigation->>'playbook' AS playbook,
+         c.name AS customer_name, i.closed_at
+       FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
+       WHERE i.investigation IS NOT NULL AND (i.closed_at IS NULL OR i.closed_at > NOW() - interval '7 days')
+       ORDER BY i.investigation->>'playbook', (i.closed_at IS NULL) DESC, i.opened_at DESC`,
+    );
+    const total = await query<{ playbook: string; n: number }>(
+      "SELECT investigation->>'playbook' AS playbook, count(*)::int AS n FROM issues WHERE investigation IS NOT NULL GROUP BY 1",
+    );
+    return {
+      playbooks: PLAYBOOKS,
+      library: STEP_LIBRARY,
+      runs,
+      recent,
+      cases,
+      total,
+    };
+  }
+
+  // Dry run: replay a playbook on a real issue now and show every step's result, without saving it.
+  @Post("playbooks/:id/dry-run")
+  @Roles("admin", "soc_lead", "engineer")
+  async dryRun(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    if (!(id in PLAYBOOKS)) throw new NotFoundException();
+    const issueId = text(body, "issueId", { optional: true, max: 36 });
+    const target = issueId
+      ? await one<{ id: string }>("SELECT id FROM issues WHERE id = $1", [
+          uuid(issueId),
+        ])
+      : await one<{ id: string }>(
+          `SELECT id FROM issues WHERE investigation->>'playbook' = $1
+           ORDER BY (closed_at IS NULL) DESC, opened_at DESC LIMIT 1`,
+          [id],
+        );
+    if (!target)
+      throw new BadRequestException("No issue to test this playbook on yet.");
+    const result = await runPlaybook(target.id, false);
+    if (!result || result.playbook !== id)
+      throw new BadRequestException(
+        "That issue is handled by a different playbook.",
+      );
+    await audit(
+      req.auth.user,
+      "playbook.dry_run",
+      { type: "issue", id: target.id },
+      { playbook: id },
+      clientIp(req),
+    );
+    return { issueId: target.id, result };
   }
 
   @Post("issues/:id/investigate")
@@ -62,153 +122,6 @@ export class WorkController {
       clientIp(req),
     );
     return result;
-  }
-
-  // --- Change Approval: "What is waiting for a decision, and who decided what?" ----------------
-
-  @Get("changes")
-  async changes() {
-    const baseline = await query(
-      `SELECT b.id, b.customer_id, c.name AS customer_name, b.kind, b.subject, b.expected_value::float8 AS value, b.unit,
-         b.provenance_note, b.created_at,
-         (SELECT a.expected_value::float8 FROM baseline_items a
-           WHERE a.customer_id = b.customer_id AND a.kind = b.kind AND a.subject = b.subject AND a.status = 'approved') AS approved_value
-       FROM baseline_items b JOIN customers c ON c.id = b.customer_id
-       WHERE b.status = 'proposed' ORDER BY lower(c.name), b.kind, b.subject`,
-    );
-    const requests = await query(
-      `SELECT r.*, c.name AS customer_name, i.title AS issue_title,
-         ru.name AS requested_by_name, du.name AS decided_by_name, xu.name AS done_by_name
-       FROM change_requests r LEFT JOIN customers c ON c.id = r.customer_id LEFT JOIN issues i ON i.id = r.issue_id
-       LEFT JOIN users ru ON ru.id = r.requested_by LEFT JOIN users du ON du.id = r.decided_by
-       LEFT JOIN users xu ON xu.id = r.done_by
-       ORDER BY array_position(ARRAY['requested','approved','done','rejected']::text[], r.status::text), r.requested_at DESC
-       LIMIT 200`,
-    );
-    const decisions = await query(
-      `SELECT at, actor_label, action, detail FROM audit_log
-       WHERE action IN ('baseline.approved', 'baseline.ignored', 'baseline.manual')
-       ORDER BY at DESC LIMIT 30`,
-    );
-    return { baseline, requests, decisions };
-  }
-
-  @Post("changes")
-  @Roles("admin", "soc_lead", "engineer")
-  async request(
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    const title = reqText(body, "title", 200);
-    const reason = reqText(body, "reason", 2000);
-    const customerId = text(body, "customerId", { optional: true, max: 36 });
-    const issueId = text(body, "issueId", { optional: true, max: 36 });
-    const row = await one<{ id: string }>(
-      `INSERT INTO change_requests (title, reason, customer_id, issue_id, requested_by)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [
-        title,
-        reason,
-        customerId ? uuid(customerId) : null,
-        issueId ? uuid(issueId) : null,
-        req.auth.user.id,
-      ],
-    );
-    await audit(
-      req.auth.user,
-      "change.requested",
-      { type: "change_request", id: row!.id },
-      { title },
-      clientIp(req),
-    );
-    return row;
-  }
-
-  @Post("changes/:id/approve")
-  @Roles("admin", "soc_lead")
-  approve(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    return this.decide(
-      id,
-      "approved",
-      text(body, "note", { optional: true, max: 2000 }),
-      req,
-    );
-  }
-
-  @Post("changes/:id/reject")
-  @Roles("admin", "soc_lead")
-  reject(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    return this.decide(id, "rejected", reqText(body, "note", 2000), req);
-  }
-
-  // Separation of duties: the person who asked cannot approve their own request.
-  private async decide(
-    id: string,
-    to: "approved" | "rejected",
-    note: string | null,
-    req: AuthedRequest,
-  ) {
-    const r = await one<{ status: string; requested_by: string | null }>(
-      "SELECT status, requested_by FROM change_requests WHERE id = $1",
-      [uuid(id)],
-    );
-    if (!r) throw new NotFoundException();
-    if (r.status !== "requested")
-      throw new ConflictException("Only a waiting request can be decided.");
-    if (r.requested_by === req.auth.user.id)
-      throw new ForbiddenException("You cannot decide your own request.");
-    await query(
-      "UPDATE change_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4 WHERE id = $1",
-      [id, to, req.auth.user.id, note],
-    );
-    await audit(
-      req.auth.user,
-      `change.${to}`,
-      { type: "change_request", id },
-      { note },
-      clientIp(req),
-    );
-    return { ok: true };
-  }
-
-  // OpsX does not carry out the change; a person records that it was done and how.
-  @Post("changes/:id/done")
-  @Roles("admin", "soc_lead", "engineer")
-  async done(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    const note = reqText(body, "note", 2000);
-    const r = await one<{ status: string }>(
-      "SELECT status FROM change_requests WHERE id = $1",
-      [uuid(id)],
-    );
-    if (!r) throw new NotFoundException();
-    if (r.status !== "approved")
-      throw new ConflictException(
-        "Only an approved request can be marked done.",
-      );
-    await query(
-      "UPDATE change_requests SET status = 'done', done_by = $2, done_at = NOW(), done_note = $3 WHERE id = $1",
-      [id, req.auth.user.id, note],
-    );
-    await audit(
-      req.auth.user,
-      "change.done",
-      { type: "change_request", id },
-      { note },
-      clientIp(req),
-    );
-    return { ok: true };
   }
 
   // --- Lab & Scenarios: "Does OpsX catch what it should?" ---------------------------------------
@@ -237,15 +150,35 @@ export class WorkController {
       if (!s) continue;
       const issues = await query<RunIssue>(
         `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, b.kind,
-           (i.baseline_item_id IS NULL AND i.connection_id IS NOT NULL) AS health, i.opened_at
+           (i.baseline_item_id IS NULL AND i.connection_id IS NOT NULL) AS health, i.opened_at, i.closed_at,
+           i.investigation->>'playbook' AS playbook, i.investigation->>'conclusion' AS conclusion
          FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id
          WHERE (i.closed_at IS NULL OR i.closed_at >= $1) AND i.opened_at <= COALESCE($2, NOW())
            AND ($3::uuid IS NULL OR i.customer_id = $3 OR i.customer_id IS NULL)`,
         [r.started_at, r.finished_at, r.customer_id],
       );
-      judged.push({ ...r, judgement: judgeRun(s, r, issues, now) });
+      const judgement = judgeRun(s, r, issues, now);
+      const during = issues.filter(
+        (i) =>
+          i.opened_at >= r.started_at &&
+          (!r.finished_at || i.opened_at <= r.finished_at),
+      );
+      judged.push({
+        ...r,
+        judgement,
+        reactions: reactions(r.scenario, judgement, during),
+      });
     }
-    return { scenarios: SCENARIOS, runs: judged };
+    // The checklist each scenario is tested against, before any run.
+    const expected = Object.fromEntries(
+      Object.keys(SCENARIOS).map((k) => [
+        k,
+        reactions(k, { state: "waiting", violations: [] }, []).map(
+          (r) => r.text,
+        ),
+      ]),
+    );
+    return { scenarios: SCENARIOS, expected, runs: judged };
   }
 
   @Post("lab/runs")

@@ -86,7 +86,7 @@ export function Infrastructure() {
           icon={<Server size={22} />}
           title="No servers connected"
           action={
-            <Link className="btn" to="/connections">
+            <Link className="btn" to="/connections/manage">
               Add a connection
             </Link>
           }
@@ -260,7 +260,7 @@ export function Infrastructure() {
                   </Link>
                   <Link
                     className="btn btn-sm"
-                    to={`/changes?title=${encodeURIComponent(`Change on ${picked.name}`)}`}
+                    to={`/changes/new?title=${encodeURIComponent(`Change on ${picked.name}`)}`}
                   >
                     Request a change
                   </Link>
@@ -282,6 +282,17 @@ export function Infrastructure() {
 // --- Server why?: "Why is this server under pressure?" ------------------------------------------
 
 interface ServerData {
+  processes: Array<{
+    process: string;
+    cpuPercent: number | null;
+    memMb: number | null;
+  }> | null;
+  processesError: string | null;
+  indexes: Array<{
+    subject: string;
+    size_mb: number | null;
+    max_mb: number | null;
+  }>;
   id: string;
   name: string;
   host: string;
@@ -336,6 +347,80 @@ function slots<T extends { time: string }>(
     out.push({ t, value: r ? value(r) : null });
   }
   return out;
+}
+
+// Who uses the resource: processes for CPU / memory (last 10 min), customer indexes by size for disk.
+function TopConsumers({ d, metric }: { d: ServerData; metric: Metric }) {
+  if (metric === "disk") {
+    const top = Math.max(1, ...d.indexes.map((i) => i.size_mb ?? 0));
+    return (
+      <Section
+        title="Top disk users"
+        sub="Customer indexes by size · from Splunk index settings (internal indexes not included)"
+      >
+        {d.indexes.length === 0 && (
+          <p className="muted small">
+            No index sizes read yet — run discovery.
+          </p>
+        )}
+        {d.indexes.map((i) => (
+          <div key={i.subject} className="toprow">
+            <span className="mono">{i.subject}</span>
+            <Progress percent={((i.size_mb ?? 0) / top) * 100} />
+            <span className="small">
+              {i.size_mb == null
+                ? "—"
+                : i.size_mb < 1024
+                  ? `${Math.round(i.size_mb)} MB`
+                  : `${(i.size_mb / 1024).toFixed(2)} GB`}
+            </span>
+            <span className="small muted">
+              {i.max_mb ? `max ${(i.max_mb / 1024).toFixed(0)} GB` : ""}
+            </span>
+          </div>
+        ))}
+      </Section>
+    );
+  }
+  const key = metric === "cpu" ? "cpuPercent" : "memMb";
+  const list = [...(d.processes ?? [])].sort(
+    (a, b) => (b[key] ?? 0) - (a[key] ?? 0),
+  );
+  const top = Math.max(1, ...list.map((p) => p[key] ?? 0));
+  return (
+    <Section
+      title={`Top processes by ${metric === "cpu" ? "CPU" : "memory"}`}
+      sub="Average over the last 10 min · Splunk _introspection (PerProcess)"
+    >
+      {d.processesError && (
+        <p className="small tone-warn">Not readable: {d.processesError}</p>
+      )}
+      {!d.processesError && list.length === 0 && (
+        <p className="muted small">
+          No per-process readings in the last 10 min.
+        </p>
+      )}
+      {list.map((p) => (
+        <div key={p.process} className="toprow">
+          <span className="mono">{p.process}</span>
+          <Progress
+            percent={((p[key] ?? 0) / top) * 100}
+            tone={
+              metric === "cpu" && (p.cpuPercent ?? 0) > 80 ? "warn" : "info"
+            }
+          />
+          <span className="small">
+            {metric === "cpu"
+              ? `${p.cpuPercent ?? "—"}%`
+              : p.memMb == null
+                ? "—"
+                : `${p.memMb} MB`}
+          </span>
+          <span />
+        </div>
+      ))}
+    </Section>
+  );
 }
 
 export function ServerWhy() {
@@ -414,55 +499,57 @@ export function ServerWhy() {
         </Section>
       )}
       <div className="split">
-        <Section
-          className="main-col"
-          title={`${metric === "disk" ? `Disk free on ${mount}` : metric === "cpu" ? "CPU used" : "Memory used"} · now ${nowText}`}
-          sub="Last 24 h in 10-minute steps · hatched = no reading"
-          actions={
-            <StateBadge value={data.health?.value.condition ?? "unknown"} />
-          }
-        >
-          {data.historyError ? (
-            <div className="alert alert-warn small">
-              Could not read the 24 h history: {data.historyError}
-            </div>
-          ) : (
-            <Bars
-              points={series.map((s) => ({
-                label: timeLabel(new Date(s.t).toISOString()),
-                value: s.value,
-                tone:
-                  s.value === null
-                    ? undefined
-                    : metric === "disk"
-                      ? s.value * 1024 < SPLUNK_MIN_FREE_MB * 1.2
-                        ? "bad"
-                        : "info"
-                      : s.value >= 90
-                        ? "bad"
-                        : s.value >= 80
-                          ? "warn"
-                          : "info",
-              }))}
-              max={metric === "disk" ? undefined : 100}
-              unit={metric === "disk" ? "GB" : "%"}
-              height={220}
-              lines={
-                metric === "disk"
-                  ? [
-                      {
-                        value: SPLUNK_MIN_FREE_MB / 1024,
-                        label: "Splunk stops searches (5 GB default)",
-                        tone: "bad",
-                      },
-                    ]
-                  : [{ value: 90, label: "90%", tone: "warn" }]
-              }
-              axis={["-24 h", "-12 h", "now"]}
-              ariaLabel={`${metric} over 24 hours`}
-            />
-          )}
-        </Section>
+        <div className="main-col stack">
+          <Section
+            title={`${metric === "disk" ? `Disk free on ${mount}` : metric === "cpu" ? "CPU used" : "Memory used"} · now ${nowText}`}
+            sub="Last 24 h in 10-minute steps · hatched = no reading"
+            actions={
+              <StateBadge value={data.health?.value.condition ?? "unknown"} />
+            }
+          >
+            {data.historyError ? (
+              <div className="alert alert-warn small">
+                Could not read the 24 h history: {data.historyError}
+              </div>
+            ) : (
+              <Bars
+                points={series.map((s) => ({
+                  label: timeLabel(new Date(s.t).toISOString()),
+                  value: s.value,
+                  tone:
+                    s.value === null
+                      ? undefined
+                      : metric === "disk"
+                        ? s.value * 1024 < SPLUNK_MIN_FREE_MB * 1.2
+                          ? "bad"
+                          : "info"
+                        : s.value >= 90
+                          ? "bad"
+                          : s.value >= 80
+                            ? "warn"
+                            : "info",
+                }))}
+                max={metric === "disk" ? undefined : 100}
+                unit={metric === "disk" ? "GB" : "%"}
+                height={220}
+                lines={
+                  metric === "disk"
+                    ? [
+                        {
+                          value: SPLUNK_MIN_FREE_MB / 1024,
+                          label: "Splunk stops searches (5 GB default)",
+                          tone: "bad",
+                        },
+                      ]
+                    : [{ value: 90, label: "90%", tone: "warn" }]
+                }
+                axis={["-24 h", "-12 h", "now"]}
+                ariaLabel={`${metric} over 24 hours`}
+              />
+            )}
+          </Section>
+          <TopConsumers d={data} metric={metric} />
+        </div>
         <Section className="side-col" title="What OpsX checked">
           <KeyValues
             rows={[
@@ -514,7 +601,7 @@ export function ServerWhy() {
           ))}
           <Link
             className="btn btn-sm"
-            to={`/changes?title=${encodeURIComponent(`Change on ${data.name}`)}`}
+            to={`/changes/new?title=${encodeURIComponent(`Change on ${data.name}`)}`}
           >
             Request a change
           </Link>

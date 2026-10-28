@@ -82,7 +82,7 @@ export function Investigation({
                 ? "Investigate again"
                 : "Investigate"}
           </button>
-          <Link className="btn btn-sm" to={`/changes?${change}`}>
+          <Link className="btn btn-sm" to={`/changes/new?${change}`}>
             Request a change
           </Link>
         </span>
