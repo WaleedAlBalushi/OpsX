@@ -47,7 +47,7 @@ const KINDS = [
   { key: "http", label: "Other HTTP service", port: 443 },
 ];
 
-function Doctor({
+export function Doctor({
   checks,
   onTrust,
 }: {
@@ -208,8 +208,12 @@ function NewConnection({
           />
         </label>
         <label className="field">
-          Password / token{" "}
-          <span className="hint">stored encrypted, never shown again</span>
+          {f.kind === "slack" ? "Webhook URL" : "Password / token"}{" "}
+          <span className="hint">
+            {f.kind === "slack"
+              ? "https://hooks.slack.com/… — host hooks.slack.com, port 443; stored encrypted"
+              : "stored encrypted, never shown again"}
+          </span>
           <input
             type="password"
             value={f.secret}
@@ -287,6 +291,20 @@ export function Connections() {
       list.reload();
     } catch (err) {
       setError(err);
+    }
+  };
+  const [sent, setSent] = useState<string | null>(null);
+  const notifyTest = async (id: string) => {
+    setBusy(id);
+    setError(null);
+    setSent(null);
+    try {
+      await api.post(`/connections/${id}/notify-test`);
+      setSent(id);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(null);
     }
   };
   const discover = async (id: string) => {
@@ -418,6 +436,17 @@ export function Connections() {
                   {busy === k.id ? "Working…" : "Run discovery"}
                 </button>
               )}
+              {role !== "viewer" &&
+                role !== "engineer" &&
+                k.kind === "slack" && (
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy === k.id}
+                    onClick={() => notifyTest(k.id)}
+                  >
+                    {sent === k.id ? "Sent ✓" : "Send test message"}
+                  </button>
+                )}
               {(k.last_test_result || k.last_discovery) && (
                 <button
                   className="btn btn-sm"

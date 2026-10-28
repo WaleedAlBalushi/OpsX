@@ -90,6 +90,7 @@ check "customer shows its day zone" '"timezone":"Asia/Bahrain"' "$(call "$JAR" G
 check "no issues without checks is not called all clear" '"watching":{"checks":0,"health":0}' "$(call "$JAR" GET /issues)"
 check "telemetry page answers" 'HTTP200' "$(call "$JAR" GET /telemetry)"
 check "infrastructure lists Splunk servers" '"name":"Fake Splunk"' "$(call "$JAR" GET /infrastructure)"
+check "test message only for Slack webhooks" 'HTTP400' "$(call "$JAR" POST "/connections/$SID/notify-test")"
 check "daily report on the customer's day" '"from":"2026-10-27T21:00:00.000Z"' "$(call "$JAR" GET "/reports/daily?customerId=$CID&day=2026-10-28")"
 check "daily report refuses a bad day" 'HTTP400' "$(call "$JAR" GET "/reports/daily?customerId=$CID&day=yesterday")"
 DBDUMP=$(dc exec -T db psql -U opsx -d opsx -Atc "select ciphertext from secrets" 2>/dev/null)
@@ -107,6 +108,23 @@ check "engineer cannot manage users" 'HTTP403' "$(call "$JAR2" GET /users)"
 check "engineer cannot create customers" 'HTTP403' "$(call "$JAR2" POST /customers '{"name":"X","code":"x"}')"
 check "engineer cannot approve expectations" 'HTTP403' "$(call "$JAR2" POST "/baseline/$BID/approve")"
 check "engineer can read customers" 'Cedar' "$(call "$JAR2" GET /customers)"
+CR=$(call "$JAR2" POST /changes '{"title":"Raise Cedar allowance to 25 MiB","reason":"Contract amendment 3"}')
+check "engineer can request a change" '"id"' "$CR"
+CRID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CR")
+check "engineer cannot approve a change" 'HTTP403' "$(call "$JAR2" POST "/changes/$CRID/approve" '{}')"
+check "reject needs a reason" 'HTTP400' "$(call "$JAR" POST "/changes/$CRID/reject" '{}')"
+check "lead approves someone else's request" '"ok":true' "$(call "$JAR" POST "/changes/$CRID/approve" '{}')"
+check "done needs a note" 'HTTP400' "$(call "$JAR2" POST "/changes/$CRID/done" '{}')"
+check "requester records it as done" '"ok":true' "$(call "$JAR2" POST "/changes/$CRID/done" '{"note":"Updated customers.json on Server 02"}')"
+OWN=$(call "$JAR" POST /changes '{"title":"Own request","reason":"test"}')
+check "nobody approves their own request" 'HTTP403' "$(call "$JAR" POST "/changes/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$OWN")/approve" '{}')"
+check "change trail is listed" '"status":"done"' "$(call "$JAR" GET /changes)"
+LR=$(call "$JAR2" POST /lab/runs '{"scenario":"one_source_silent"}')
+check "lab run starts" '"id"' "$LR"
+check "unknown scenario refused" 'HTTP400' "$(call "$JAR2" POST /lab/runs '{"scenario":"rm -rf"}')"
+check "lab run is judged, not assumed" '"state":"waiting"' "$(call "$JAR2" GET /lab)"
+check "lab run finishes once" '"ok":true' "$(call "$JAR2" POST "/lab/runs/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$LR")/finish")"
+check "playbooks listed" '"source_silent"' "$(call "$JAR2" GET /playbooks)"
 check "audit log records actions" 'connection.tested' "$(call "$JAR" GET /audit)"
 check "audit log is append-only" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c 'delete from audit_log' 2>&1 || true)"
 

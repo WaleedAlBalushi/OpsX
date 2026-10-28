@@ -20,5 +20,5 @@ Built only from data OpsX already collects through the two Splunk connections. N
 Unit 90 · smoke 53/53 (new: telemetry, infrastructure, report day boundary for Asia/Bahrain, bad day refused).
 Not yet run against the AWS lab or viewed in a browser.
 
-## Still empty
-Playbooks, Change Approval, Lab & Scenarios — next.
+## Next
+Playbooks, Change Approval, Lab & Scenarios — see 2026-10-28-playbooks-changes-lab.md.

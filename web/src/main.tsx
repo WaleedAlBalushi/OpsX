@@ -15,6 +15,9 @@ import { Issues } from "./pages/Issues";
 import { Telemetry } from "./pages/Telemetry";
 import { Infrastructure } from "./pages/Infrastructure";
 import { Reports } from "./pages/Reports";
+import { Playbooks } from "./pages/Playbooks";
+import { Changes } from "./pages/Changes";
+import { Lab } from "./pages/Lab";
 import { CustomerDetail, Customers } from "./pages/Customers";
 import { Packages } from "./pages/Packages";
 import { Connections } from "./pages/Connections";
@@ -84,6 +87,9 @@ function Routed() {
         <Route path="/telemetry" element={<Telemetry />} />
         <Route path="/infrastructure" element={<Infrastructure />} />
         <Route path="/reports" element={<Reports />} />
+        <Route path="/playbooks" element={<Playbooks />} />
+        <Route path="/changes" element={<Changes />} />
+        <Route path="/lab" element={<Lab />} />
         <Route path="/connections" element={<Connections />} />
         <Route path="/account" element={<Account />} />
         {admin && <Route path="/admin/users" element={<Users />} />}

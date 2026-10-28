@@ -27,7 +27,6 @@ interface Item {
   label: string;
   to: string;
   icon: ReactNode;
-  pending?: boolean;
   roles?: string[];
 }
 
@@ -71,13 +70,11 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         label: "Playbooks",
         to: "/playbooks",
         icon: <BookOpen size={16} />,
-        pending: true,
       },
       {
         label: "Change Approval",
         to: "/changes",
         icon: <CheckSquare size={16} />,
-        pending: true,
       },
       {
         label: "Reports",
@@ -94,7 +91,6 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         label: "Lab & Scenarios",
         to: "/lab",
         icon: <FlaskConical size={16} />,
-        pending: true,
       },
     ],
   },
@@ -168,7 +164,6 @@ export function Shell({ children }: { children: ReactNode }) {
                   <NavLink key={i.to} to={i.to} end={i.to === "/"}>
                     {i.icon}
                     <span>{i.label}</span>
-                    {i.pending && <span className="soon">needs data</span>}
                   </NavLink>
                 ))}
               </div>

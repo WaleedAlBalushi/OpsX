@@ -18,6 +18,8 @@ import {
 } from "./checks";
 import { ConnectionTarget, loadSplunkTarget, saveFact } from "./discovery";
 import { explainUsage } from "./investigate";
+import { runPlaybook } from "./playbooks";
+import { notifyIssue } from "../notify";
 
 // Runs every approved, evaluated baseline item against fresh evidence, stores the result and keeps issues current.
 
@@ -145,6 +147,8 @@ async function evaluateSilenceItem(
 }
 
 // Opens an issue on the first non-healthy result, keeps it current, and closes it when healthy again.
+// A new issue (or one that gets worse) is investigated by its playbook and notified. Issues that share one cause
+// (same customer, condition and explanation) reuse the first one's investigation and are notified once.
 async function trackIssue(
   key: string,
   ref: {
@@ -157,18 +161,26 @@ async function trackIssue(
   now: Date,
 ): Promise<void> {
   if (result.condition === "healthy") {
-    await query(
-      "UPDATE issues SET closed_at = $2 WHERE key = $1 AND closed_at IS NULL",
+    const closed = await query<{ id: string; notified_at: Date | null }>(
+      "UPDATE issues SET closed_at = $2 WHERE key = $1 AND closed_at IS NULL RETURNING id, notified_at",
       [key, now],
     );
+    for (const c of closed)
+      if (c.notified_at) await notifyIssue(c.id, "resolved");
     return;
   }
-  await query(
-    `INSERT INTO issues (key, customer_id, baseline_item_id, connection_id, title, condition, evidence, explanation, detail, opened_at, last_seen_at)
+  const row = await one<{
+    id: string;
+    inserted: boolean;
+    previous: string | null;
+  }>(
+    `WITH prev AS (SELECT condition::text AS condition FROM issues WHERE key = $1 AND closed_at IS NULL)
+     INSERT INTO issues (key, customer_id, baseline_item_id, connection_id, title, condition, evidence, explanation, detail, opened_at, last_seen_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $9, $9)
      ON CONFLICT (key) WHERE closed_at IS NULL DO UPDATE
        SET condition = EXCLUDED.condition, evidence = EXCLUDED.evidence, explanation = EXCLUDED.explanation,
-           detail = EXCLUDED.detail, title = EXCLUDED.title, last_seen_at = EXCLUDED.last_seen_at`,
+           detail = EXCLUDED.detail, title = EXCLUDED.title, last_seen_at = EXCLUDED.last_seen_at
+     RETURNING id, (xmax = 0) AS inserted, (SELECT condition FROM prev) AS previous`,
     [
       key,
       ref.customerId,
@@ -182,6 +194,33 @@ async function trackIssue(
       JSON.stringify(result.detail),
     ],
   );
+  if (!row) return;
+  const worse =
+    !row.inserted && row.previous !== "broken" && result.condition === "broken";
+  if (!row.inserted && !worse) return;
+  const sibling = row.inserted
+    ? await one<{ investigation: unknown }>(
+        `SELECT investigation FROM issues
+         WHERE closed_at IS NULL AND id <> $1 AND customer_id IS NOT DISTINCT FROM $2
+           AND condition = $3 AND explanation = $4 AND investigation IS NOT NULL LIMIT 1`,
+        [row.id, ref.customerId, result.condition, result.explanation],
+      )
+    : null;
+  if (sibling) {
+    await query("UPDATE issues SET investigation = $2 WHERE id = $1", [
+      row.id,
+      JSON.stringify(sibling.investigation),
+    ]);
+    return;
+  }
+  try {
+    await runPlaybook(row.id);
+    await notifyIssue(row.id, "opened");
+  } catch (e) {
+    console.error(
+      `investigation of issue ${row.id} failed: ${(e as Error).message}`,
+    );
+  }
 }
 
 export async function runChecks(now = new Date()): Promise<number> {

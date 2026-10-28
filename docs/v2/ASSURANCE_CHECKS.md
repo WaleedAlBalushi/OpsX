@@ -56,6 +56,10 @@ Every check result keeps one **issue** current (`issues` table, `GET /api/issues
   Splunk is one line, not 48;
 - an empty list is only called "all clear" when checks ran in the last 15 minutes.
 
+## Playbooks and notifications
+New or worsening issues are investigated automatically by a read-only playbook and, for live customers and shared
+servers, sent to Slack once per cause. See `docs/v2/progress/2026-10-28-playbooks-changes-lab.md`.
+
 ## Not yet
 Situations for shared components, recovery verification, forwarders (lab sends without forwarders), HEC input
 health (not in Splunk's health report), retention evaluation, infrastructure (CPU/RAM/disk via AWS).

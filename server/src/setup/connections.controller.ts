@@ -16,6 +16,7 @@ import { AuthedRequest, Roles } from "../auth/guard";
 import { open, seal } from "../security/secretbox";
 import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
 import { peerCertificate, runDoctor, summarize } from "./doctor";
+import { postSlack, slackUrl } from "../notify";
 
 const KINDS = ["splunk", "aws", "slack", "email", "http"] as const;
 const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k.host, k.port, k.use_tls, k.username,
@@ -92,6 +93,43 @@ export class ConnectionsController {
         );
       throw error;
     }
+  }
+
+  // Slack only: send one test message to check the webhook. The URL itself is never returned or logged.
+  @Post(":id/notify-test")
+  @Roles("admin", "soc_lead")
+  async notifyTest(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const conn = await one<{
+      name: string;
+      kind: string;
+      ciphertext: string | null;
+    }>(
+      `SELECT k.name, k.kind, s.ciphertext FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1`,
+      [uuid(id)],
+    );
+    if (!conn) throw new NotFoundException();
+    const url =
+      conn.kind === "slack" && conn.ciphertext
+        ? slackUrl(open(conn.ciphertext))
+        : null;
+    if (!url)
+      throw new BadRequestException(
+        "Only a Slack connection whose secret is a https://hooks.slack.com/... webhook URL can send a test message.",
+      );
+    const r = await postSlack(
+      url,
+      `OpsX test message from ${req.auth.user.email} — notifications for ${conn.name} work.`,
+    );
+    await audit(
+      req.auth.user,
+      "connection.notify_test",
+      { type: "connection", id },
+      { ok: r.ok },
+      clientIp(req),
+    );
+    if (!r.ok)
+      throw new BadRequestException(`Slack refused the message (${r.detail}).`);
+    return { ok: true };
   }
 
   @Delete(":id")

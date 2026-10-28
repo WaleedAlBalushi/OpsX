@@ -4,6 +4,7 @@ import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { ago } from "./Baseline";
 import { WhyDetails } from "./Why";
+import { Investigation, type InvestigationData } from "./Investigation";
 
 // Issues. Primary question: "What is not Healthy right now, and why?"
 // Owner API: GET /api/issues
@@ -15,6 +16,7 @@ interface Issue {
   evidence: string;
   explanation: string;
   detail: Parameters<typeof WhyDetails>[0]["detail"];
+  investigation: InvestigationData | null;
   opened_at: string;
   last_seen_at: string;
   closed_at: string | null;
@@ -56,7 +58,15 @@ function Who({ i }: { i: Issue }) {
   );
 }
 
-function Rows({ list, closed }: { list: Issue[]; closed?: boolean }) {
+function Rows({
+  list,
+  closed,
+  onChange = () => {},
+}: {
+  list: Issue[];
+  closed?: boolean;
+  onChange?: () => void;
+}) {
   return (
     <div className="flush-table">
       <table>
@@ -100,6 +110,7 @@ function Rows({ list, closed }: { list: Issue[]; closed?: boolean }) {
                 <td className="small">
                   {i.explanation}
                   {!closed && <WhyDetails detail={i.detail} />}
+                  {!closed && <Investigation issue={i} onDone={onChange} />}
                   {!closed && i.check_stale && (
                     <div className="muted">
                       Last checked {ago(i.last_seen_at)} — checks are not
@@ -123,7 +134,7 @@ function Rows({ list, closed }: { list: Issue[]; closed?: boolean }) {
 }
 
 export function Issues() {
-  const { data, error } = useLoad(() => api.get<Data>("/issues"));
+  const { data, error, reload } = useLoad(() => api.get<Data>("/issues"));
   return (
     <>
       <PageHead title="Issues" sub="What is not Healthy right now, and why." />
@@ -159,7 +170,7 @@ export function Issues() {
       {data && data.open.length > 0 && (
         <section className="card stack">
           <h2>Open ({data.open.length})</h2>
-          <Rows list={data.open} />
+          <Rows list={data.open} onChange={reload} />
         </section>
       )}
       {data && data.closed.length > 0 && (

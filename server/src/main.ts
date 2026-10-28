@@ -15,6 +15,7 @@ import { ConnectionsController } from "./setup/connections.controller";
 import { seal } from "./security/secretbox";
 import { AssuranceController } from "./assurance/assurance.controller";
 import { ViewsController } from "./assurance/views.controller";
+import { WorkController } from "./assurance/work.controller";
 
 @Module({
   controllers: [
@@ -27,6 +28,7 @@ import { ViewsController } from "./assurance/views.controller";
     PlatformController,
     AssuranceController,
     ViewsController,
+    WorkController,
   ],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })
