@@ -9,6 +9,7 @@ import {
   licenceUsageSpl,
   monitorSpl,
   parseHealth,
+  parseHostMetrics,
   parseIndexActivity,
   parseIndexConfigs,
   parseLatest,
@@ -172,5 +173,52 @@ describe("sources and health", () => {
       ],
     });
     expect(parseHealth({ entry: [{}] })).toBeNull();
+  });
+});
+
+describe("server resources", () => {
+  // Synthetic rows in the shape of the stats searches above (not yet recorded from the lab).
+  it("combines CPU, memory and disk per host; missing values stay null", () => {
+    const m = parseHostMetrics(
+      [
+        {
+          host: "splunk01",
+          t: "1793170740",
+          cpu_sys: "3.5",
+          cpu_user: "20.1",
+          mem_mb: "15884",
+          mem_used_mb: "9120.5",
+          load: "0.42",
+        },
+      ],
+      [
+        {
+          host: "splunk01",
+          mount: "/",
+          capacity_mb: "19800",
+          available_mb: "7900",
+          t: "1793170740",
+        },
+        { host: "server02", mount: "/", capacity_mb: "19800" },
+      ],
+    );
+    expect(m[0]).toMatchObject({
+      host: "splunk01",
+      cpuPercent: 23.6,
+      memUsedMb: 9120.5,
+      memTotalMb: 15884,
+      load1m: 0.42,
+    });
+    expect(m[0].partitions[0]).toMatchObject({
+      mount: "/",
+      capacityMb: 19800,
+      availableMb: 7900,
+    });
+    expect(m[1]).toMatchObject({
+      host: "server02",
+      cpuPercent: null,
+      memUsedMb: null,
+    });
+    expect(m[1].partitions[0].availableMb).toBeNull();
   });
 });

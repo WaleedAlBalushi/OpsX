@@ -55,6 +55,9 @@ of every tested Splunk connection. Without `list_health` the result is Unknown w
 The response shape is walked generically (features → leaf features with `health` and `reasons`); it is **not yet
 recorded from the lab**.
 
+With the health report OpsX also reads **server resources** from `_introspection` (`component=Hostwide` for CPU and
+memory, `component=Partitions` for disk), last 30 min. The role must be able to search `_introspection`.
+
 Checks also read `index=_internal source=*license_usage.log* type=Usage` (sum of `b` for the index, and the newest
 entry for freshness) from the customer's local midnight to now on the customer's
 own Splunk. This is the measurement of daily ingestion. Index names are validated (`[A-Za-z0-9_-]`) before they

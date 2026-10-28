@@ -12,6 +12,9 @@ import {
 } from "./pages/AuthPages";
 import { Home } from "./pages/Home";
 import { Issues } from "./pages/Issues";
+import { Telemetry } from "./pages/Telemetry";
+import { Infrastructure } from "./pages/Infrastructure";
+import { Reports } from "./pages/Reports";
 import { CustomerDetail, Customers } from "./pages/Customers";
 import { Packages } from "./pages/Packages";
 import { Connections } from "./pages/Connections";
@@ -78,6 +81,9 @@ function Routed() {
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<CustomerDetail />} />
         <Route path="/packages" element={<Packages />} />
+        <Route path="/telemetry" element={<Telemetry />} />
+        <Route path="/infrastructure" element={<Infrastructure />} />
+        <Route path="/reports" element={<Reports />} />
         <Route path="/connections" element={<Connections />} />
         <Route path="/account" element={<Account />} />
         {admin && <Route path="/admin/users" element={<Users />} />}

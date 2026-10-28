@@ -158,3 +158,9 @@ tr.group th { background: var(--canvas); font-size: 12px; color: var(--muted-fg)
 .hours .h { flex: 1; background: var(--info); border-radius: 2px 2px 0 0; }
 .hours .h.over { background: var(--warn); }
 .hours .pace { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--fg); opacity: 0.6; }
+
+/* Reports print as a clean document: no navigation, no controls. */
+@media print {
+  .sidebar, .topbar, .no-print, .page-head .btn { display: none !important; }
+  body, .card { background: #fff; color: #000; border: 0; }
+}

@@ -88,6 +88,10 @@ check "customer day zone can be set" '"ok":true' "$(call "$JAR" PATCH "/customer
 check "unknown day zone refused" 'HTTP400' "$(call "$JAR" PATCH "/customers/$CID" '{"timezone":"Mars/Base"}')"
 check "customer shows its day zone" '"timezone":"Asia/Bahrain"' "$(call "$JAR" GET "/customers/$CID")"
 check "no issues without checks is not called all clear" '"watching":{"checks":0,"health":0}' "$(call "$JAR" GET /issues)"
+check "telemetry page answers" 'HTTP200' "$(call "$JAR" GET /telemetry)"
+check "infrastructure lists Splunk servers" '"name":"Fake Splunk"' "$(call "$JAR" GET /infrastructure)"
+check "daily report on the customer's day" '"from":"2026-10-27T21:00:00.000Z"' "$(call "$JAR" GET "/reports/daily?customerId=$CID&day=2026-10-28")"
+check "daily report refuses a bad day" 'HTTP400' "$(call "$JAR" GET "/reports/daily?customerId=$CID&day=yesterday")"
 DBDUMP=$(dc exec -T db psql -U opsx -d opsx -Atc "select ciphertext from secrets" 2>/dev/null)
 if [[ "$DBDUMP" == *Sup3r-S3cret-Value* ]]; then check "secret encrypted in database" 'encrypted' 'plaintext'; else check "secret encrypted in database" 'v1:' "$DBDUMP"; fi
 

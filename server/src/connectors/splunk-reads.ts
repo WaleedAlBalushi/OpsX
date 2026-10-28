@@ -486,3 +486,90 @@ export async function readUsageBreakdown(
     },
   };
 }
+
+// --- Server resources from Splunk's own platform instrumentation (_introspection) ---------------
+// Hostwide (CPU, memory) and Partitions (disk) are written by splunkd about every 10 min on each Splunk server.
+// Field names follow resource_usage.log; missing fields stay null ("not reported"), never 0.
+
+export const HOSTWIDE_SPL =
+  "search index=_introspection component=Hostwide" +
+  " | stats latest(_time) as t latest(data.cpu_system_pct) as cpu_sys latest(data.cpu_user_pct) as cpu_user" +
+  " latest(data.mem) as mem_mb latest(data.mem_used) as mem_used_mb latest(data.normalized_load_avg_1min) as load by host";
+
+export const PARTITIONS_SPL =
+  "search index=_introspection component=Partitions" +
+  ' | rename "data.mount_point" as mount "data.capacity" as capacity_mb "data.available" as available_mb' +
+  " | stats latest(_time) as t latest(capacity_mb) as capacity_mb latest(available_mb) as available_mb by host mount";
+
+export interface HostMetrics {
+  host: string;
+  time: Date | null;
+  cpuPercent: number | null;
+  memUsedMb: number | null;
+  memTotalMb: number | null;
+  load1m: number | null;
+  partitions: Array<{
+    mount: string;
+    capacityMb: number | null;
+    availableMb: number | null;
+    time: Date | null;
+  }>;
+}
+
+export function parseHostMetrics(
+  hostwide: Array<Record<string, unknown>>,
+  partitions: Array<Record<string, unknown>>,
+): HostMetrics[] {
+  const hosts = new Map<string, HostMetrics>();
+  const get = (host: string) => {
+    if (!hosts.has(host))
+      hosts.set(host, {
+        host,
+        time: null,
+        cpuPercent: null,
+        memUsedMb: null,
+        memTotalMb: null,
+        load1m: null,
+        partitions: [],
+      });
+    return hosts.get(host)!;
+  };
+  for (const r of hostwide) {
+    const host = str(r.host);
+    if (!host || !isSourceValue(host)) continue;
+    const h = get(host);
+    const sys = num(r.cpu_sys);
+    const user = num(r.cpu_user);
+    h.time = epoch(r.t) ?? date(r.t);
+    h.cpuPercent =
+      sys === null && user === null
+        ? null
+        : Math.round(((sys ?? 0) + (user ?? 0)) * 10) / 10;
+    h.memUsedMb = num(r.mem_used_mb);
+    h.memTotalMb = num(r.mem_mb);
+    h.load1m = num(r.load);
+  }
+  for (const r of partitions) {
+    const host = str(r.host);
+    const mount = str(r.mount);
+    if (!host || !isSourceValue(host) || !mount || !isSourceValue(mount))
+      continue;
+    get(host).partitions.push({
+      mount,
+      capacityMb: num(r.capacity_mb),
+      availableMb: num(r.available_mb),
+      time: epoch(r.t) ?? date(r.t),
+    });
+  }
+  return [...hosts.values()];
+}
+
+export async function readHostMetrics(
+  t: SplunkTarget,
+): Promise<Result<HostMetrics[]>> {
+  const hw = rowsOf(await search(t, HOSTWIDE_SPL, "-30m"));
+  if (!hw.ok) return hw;
+  const parts = rowsOf(await search(t, PARTITIONS_SPL, "-30m"));
+  if (!parts.ok) return parts;
+  return { ok: true, value: parseHostMetrics(hw.value, parts.value) };
+}

@@ -106,7 +106,7 @@ function Source({ item }: { item: Item }) {
 }
 
 // Today's usage against the approved allowance, with the 80% line. Measured, never projected.
-function Meter({ percent }: { percent: number }) {
+export function Meter({ percent }: { percent: number }) {
   return (
     <span
       className="meter"

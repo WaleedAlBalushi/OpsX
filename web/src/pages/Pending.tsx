@@ -3,10 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   CheckSquare,
-  FileText,
   FlaskConical,
-  Radio,
-  Server,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Empty, PageHead } from "../ui";
@@ -14,16 +11,6 @@ import { Empty, PageHead } from "../ui";
 // Areas that need evidence. They stay honest and empty until a connector delivers data.
 const AREAS: Record<string, { title: string; icon: ReactNode; text: string }> =
   {
-    telemetry: {
-      title: "Telemetry",
-      icon: <Radio size={22} />,
-      text: "Log sources, ingestion & licence and SIEM health appear once a SIEM connector is installed and connected.",
-    },
-    infrastructure: {
-      title: "Infrastructure",
-      icon: <Server size={22} />,
-      text: "Servers, cloud and the dependency map appear once the AWS connector reads your servers.",
-    },
     playbooks: {
       title: "Playbooks",
       icon: <BookOpen size={22} />,
@@ -33,11 +20,6 @@ const AREAS: Record<string, { title: string; icon: ReactNode; text: string }> =
       title: "Change Approval",
       icon: <CheckSquare size={22} />,
       text: "Change requests need assets and evidence to point at. Available after the first connection.",
-    },
-    reports: {
-      title: "Reports",
-      icon: <FileText size={22} />,
-      text: "Reports are built from evidence. Nothing to report yet — and OpsX will not invent numbers.",
     },
     lab: {
       title: "Lab & Scenarios",

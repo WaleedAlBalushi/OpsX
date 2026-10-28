@@ -3,6 +3,7 @@ import { Result } from "../connectors/http";
 import {
   Latest,
   readHealth,
+  readHostMetrics,
   readLatest,
   readLicenceUsage,
   readUsageBreakdown,
@@ -283,6 +284,18 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
         ...result.detail,
       },
       "GET /services/server/health/splunkd/details",
+      null,
+    );
+    // Server resources (CPU, memory, disk) as Splunk itself records them; shown on Infrastructure.
+    const m = await readHostMetrics(conn.target);
+    await saveFact(
+      id,
+      "host_metrics",
+      "introspection",
+      m.ok
+        ? { hosts: m.value }
+        : { hosts: [], error: `${m.kind.replace("_", " ")}: ${m.detail}` },
+      "index=_introspection component=Hostwide / Partitions (last 30 min)",
       null,
     );
     await trackIssue(
