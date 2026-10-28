@@ -395,3 +395,94 @@ export async function readHealth(
         detail: "Unexpected answer from server/health/splunkd/details.",
       };
 }
+
+// --- Why is usage high? Licence usage today vs the same time yesterday, and by hour ------------
+// Run only when the allowance check is Degraded or Broken. Splunk may leave `h` empty when it
+// squashes host/source values in the licence log.
+
+export interface UsageRow {
+  day: "today" | "yesterday";
+  sourcetype: string;
+  host: string;
+  bytes: number;
+}
+
+export function usageBreakdownSpl(
+  index: string,
+  start: number,
+  now: number,
+): string {
+  return (
+    `search index=_internal source=*license_usage.log* type=Usage idx="${index}"` +
+    ` | where _time>=${start} OR _time<${now - 86400}` +
+    ` | eval day=if(_time>=${start}, "today", "yesterday")` +
+    " | stats sum(b) as bytes by day st h"
+  );
+}
+
+export function usageByHourSpl(index: string): string {
+  return (
+    `search index=_internal source=*license_usage.log* type=Usage idx="${index}"` +
+    " | bin _time span=1h | stats sum(b) as bytes by _time"
+  );
+}
+
+export function parseUsageRows(
+  rows: Array<Record<string, unknown>>,
+): UsageRow[] {
+  return rows.flatMap((r) =>
+    r.day === "today" || r.day === "yesterday"
+      ? [
+          {
+            day: r.day,
+            sourcetype: str(r.st) ?? "",
+            host: str(r.h) ?? "",
+            bytes: num(r.bytes) ?? 0,
+          },
+        ]
+      : [],
+  );
+}
+
+export function parseUsageHours(
+  rows: Array<Record<string, unknown>>,
+): Array<{ start: Date; bytes: number }> {
+  return rows.flatMap((r) => {
+    const start = epoch(r._time) ?? date(r._time);
+    return start ? [{ start, bytes: num(r.bytes) ?? 0 }] : [];
+  });
+}
+
+export async function readUsageBreakdown(
+  t: SplunkTarget,
+  index: string,
+  dayStart: Date,
+  now: Date,
+): Promise<
+  Result<{ rows: UsageRow[]; hours: Array<{ start: Date; bytes: number }> }>
+> {
+  if (!isIndexName(index))
+    return { ok: false, kind: "bad_response", detail: "Invalid index name." };
+  const start = Math.floor(dayStart.getTime() / 1000);
+  const end = Math.ceil(now.getTime() / 1000);
+  const split = rowsOf(
+    await search(
+      t,
+      usageBreakdownSpl(index, start, end),
+      String(start - 86400),
+      String(end),
+    ),
+  );
+  if (!split.ok) return split;
+  const hours = rowsOf(
+    await search(t, usageByHourSpl(index), String(start), String(end)),
+  );
+  if (!hours.ok) return hours;
+  return {
+    ok: true,
+    value: {
+      rows: parseUsageRows(split.value),
+      hours: parseUsageHours(hours.value),
+    },
+  };
+}

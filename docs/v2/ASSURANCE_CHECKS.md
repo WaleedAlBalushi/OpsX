@@ -39,6 +39,15 @@ Logic: `server/src/assurance/checks.ts` (pure functions, table tests in `checks.
   result older than 15 minutes counts as Unknown (checks not running).
 - A connection failure is Unknown for every check on it, never Broken.
 
+## Why? (investigation)
+When the allowance is **Degraded or Broken**, the same check investigates (`assurance/investigate.ts`, pure, tested):
+two read-only searches of the customer Splunk's licence log give today's usage **by sourcetype and host**, the
+**same window yesterday** (local midnight → check time, minus 24 h) and **MiB per hour** today. The result names the
+largest source and the biggest increase, e.g. *"Same time yesterday: 8 MiB, today 20 MiB (+150%). Largest:
+sourcetype osquery:results (60%) … Biggest increase: osquery:results 3 → 12 MiB."* The one-line summary is added
+to the explanation; the tables and the hourly chart (with the even-pace line for the allowance) are under **Why?**
+on the Issues page and the Baseline tab. If the investigation itself fails, the check result stays and says so.
+
 ## Issues
 Every check result keeps one **issue** current (`issues` table, `GET /api/issues`, page *Issues*):
 - opened on the first Broken, Degraded or Unknown result; updated while it stays that way; closed on Healthy;

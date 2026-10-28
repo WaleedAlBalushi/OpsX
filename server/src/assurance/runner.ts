@@ -5,6 +5,7 @@ import {
   readHealth,
   readLatest,
   readLicenceUsage,
+  readUsageBreakdown,
 } from "../connectors/splunk-reads";
 import { BASELINE_KINDS, BaselineKind, splitSource } from "./baseline";
 import {
@@ -15,6 +16,7 @@ import {
   evaluateSilence,
 } from "./checks";
 import { ConnectionTarget, loadSplunkTarget, saveFact } from "./discovery";
+import { explainUsage } from "./investigate";
 
 // Runs every approved, evaluated baseline item against fresh evidence, stores the result and keeps issues current.
 
@@ -79,12 +81,27 @@ async function evaluateAllowanceItem(
     );
   const { start } = dayStart(now, item.time_zone);
   const r = await readLicenceUsage(conn.target, item.subject, start, now);
-  return evaluateAllowance({
+  const result = evaluateAllowance({
     approvedMib: item.value,
     timeZone: item.time_zone,
     usage: r.ok ? r.value : { error: failure(r, conn) },
     now,
   });
+  if (result.condition !== "degraded" && result.condition !== "broken")
+    return result;
+  // Over the line: find out why — which sources, compared with the same time yesterday, and when.
+  const b = await readUsageBreakdown(conn.target, item.subject, start, now);
+  if (!b.ok)
+    return {
+      ...result,
+      detail: { ...result.detail, whyError: failure(b, conn) },
+    };
+  const why = explainUsage(b.value.rows, b.value.hours);
+  return {
+    ...result,
+    explanation: `${result.explanation} ${why.summary}`,
+    detail: { ...result.detail, why },
+  };
 }
 
 async function evaluateSilenceItem(
@@ -146,11 +163,11 @@ async function trackIssue(
     return;
   }
   await query(
-    `INSERT INTO issues (key, customer_id, baseline_item_id, connection_id, title, condition, evidence, explanation, opened_at, last_seen_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+    `INSERT INTO issues (key, customer_id, baseline_item_id, connection_id, title, condition, evidence, explanation, detail, opened_at, last_seen_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $9, $9)
      ON CONFLICT (key) WHERE closed_at IS NULL DO UPDATE
        SET condition = EXCLUDED.condition, evidence = EXCLUDED.evidence, explanation = EXCLUDED.explanation,
-           title = EXCLUDED.title, last_seen_at = EXCLUDED.last_seen_at`,
+           detail = EXCLUDED.detail, title = EXCLUDED.title, last_seen_at = EXCLUDED.last_seen_at`,
     [
       key,
       ref.customerId,
@@ -161,6 +178,7 @@ async function trackIssue(
       result.evidence,
       result.explanation,
       now,
+      JSON.stringify(result.detail),
     ],
   );
 }

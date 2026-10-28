@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ListChecks } from "lucide-react";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, useLoad } from "../ui";
+import { WhyDetails, type UsageWhy } from "./Why";
 
 // Customer › Baseline. Primary question: "What do we expect for this customer, and is it met?"
 // Owner API: GET /api/customers/:id/baseline
@@ -39,7 +40,14 @@ interface Result {
   expected: string;
   actual: string | null;
   explanation: string;
-  detail: { usedMib?: number; approvedMib?: number; percent?: number };
+  detail: {
+    usedMib?: number;
+    approvedMib?: number;
+    percent?: number;
+    timeZone?: string;
+    why?: UsageWhy;
+    whyError?: string;
+  };
   source_time: string | null;
   evaluated_at: string;
   evaluation_stale: boolean;
@@ -150,6 +158,7 @@ function ResultLine({ kind, result }: { kind: Kind; result?: Result }) {
         <Meter percent={result.detail.percent} />
       )}
       <span className="small muted">{result.explanation}</span>
+      <WhyDetails detail={result.detail} />
     </span>
   );
 }

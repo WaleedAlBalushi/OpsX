@@ -152,3 +152,9 @@ tr.group th { background: var(--canvas); font-size: 12px; color: var(--muted-fg)
 .meter .fill.warn { background: var(--warn); }
 .meter .fill.bad { background: var(--bad); }
 .meter .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--fg); opacity: 0.6; }
+
+/* Measured MiB per hour with an even-pace reference line. */
+.hours { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 90px; max-width: 560px; border-bottom: 1px solid var(--border-strong); }
+.hours .h { flex: 1; background: var(--info); border-radius: 2px 2px 0 0; }
+.hours .h.over { background: var(--warn); }
+.hours .pace { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--fg); opacity: 0.6; }

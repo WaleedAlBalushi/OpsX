@@ -3,6 +3,7 @@ import { AlertTriangle, CircleCheck } from "lucide-react";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { ago } from "./Baseline";
+import { WhyDetails } from "./Why";
 
 // Issues. Primary question: "What is not Healthy right now, and why?"
 // Owner API: GET /api/issues
@@ -13,6 +14,7 @@ interface Issue {
   condition: string;
   evidence: string;
   explanation: string;
+  detail: Parameters<typeof WhyDetails>[0]["detail"];
   opened_at: string;
   last_seen_at: string;
   closed_at: string | null;
@@ -97,6 +99,7 @@ function Rows({ list, closed }: { list: Issue[]; closed?: boolean }) {
                 </td>
                 <td className="small">
                   {i.explanation}
+                  {!closed && <WhyDetails detail={i.detail} />}
                   {!closed && i.check_stale && (
                     <div className="muted">
                       Last checked {ago(i.last_seen_at)} — checks are not

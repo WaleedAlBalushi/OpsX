@@ -86,7 +86,7 @@ export class AssuranceController {
   // Primary question of the Issues page: what is not Healthy right now, and why?
   @Get("issues")
   async issues() {
-    const cols = `i.id, i.title, i.condition, i.evidence, i.explanation, i.opened_at, i.last_seen_at, i.closed_at,
+    const cols = `i.id, i.title, i.condition, i.evidence, i.explanation, i.detail, i.opened_at, i.last_seen_at, i.closed_at,
       i.customer_id, c.name AS customer_name, c.status AS customer_status, k.name AS connection_name,
       i.last_seen_at < NOW() - make_interval(mins => ${RESULT_STALE_MINUTES}) AS check_stale`;
     const from = `FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id`;
