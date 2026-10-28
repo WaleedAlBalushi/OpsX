@@ -37,6 +37,19 @@ does not trust.** For a self-signed certificate an admin pins it once:
 After that, only that exact certificate is accepted. A renewed certificate shows as **"Certificate changed"** (fail)
 until an admin uses **Forget certificate** and trusts the new one. Both actions are audited.
 
+## Discovery (read-only)
+*Run discovery* on a verified Splunk connection (also automatic every 6 h) stores what it finds as facts:
+
+| Fact | How | Notes |
+|---|---|---|
+| Index activity and rhythm | `| tstats count where index=* by index _time span=1m` over 24 h, then the largest gap per index | Only indexes the role can search |
+| Index settings | `GET /services/data/indexes` | Retention (`frozenTimePeriodInSecs`), size, oldest/newest event. If the role cannot read it, the step warns and retention can be entered manually |
+| Central monitor records | `search index=* source=opsx_license_usage | dedup customer_index` over 24 h | The lab's API-based ingestion monitor (Server 02) — **not** a Splunk License Manager. Fields used: `customer`, `customer_index`, `plan_mib`, `used_mib`, `usage_percent`, `collection_status`, `assurance_status`, `day_utc`. Units MiB, day = UTC |
+
+Checks also read `index=_internal source=*license_usage.log* type=Usage idx=<index>` (sum of `b`) on the customer's
+own Splunk as a second measurement of daily ingestion. Index names are validated (`[A-Za-z0-9_-]`) before they
+are placed, quoted, in any search.
+
 ## Limits and failure handling
 Connect timeout 5 s, read timeout 30 s, 2 retries with backoff (only when unreachable or timed out), answers capped at
 5 MB. Failures are typed (`auth_failed`, `permission_denied`, `timeout`, `unreachable`, `untrusted_certificate`, `unavailable` (HTTP 503 — Splunk refused, its message is shown),
@@ -46,4 +59,6 @@ Connect timeout 5 s, read timeout 30 s, 2 retries with backoff (only when unreac
 - Request/response handling, typed errors, timeouts and pinning: tested (`server/src/connectors/*.test.ts`,
   self-signed HTTPS check). Fixtures in `server/test/fixtures/splunk/` are hand-written in Splunk's documented JSON shape
   and must be replaced by recorded lab answers.
-- Against the AWS lab Splunk 10.6 servers: **not yet verified** — first run pending.
+- Against the AWS lab Splunk 10.6 servers: Connection Doctor verified on both servers (2026-10-27).
+  Discovery searches: verified end to end against fake Splunk servers using the recorded Server 02 record;
+  first run against the lab pending.

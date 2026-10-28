@@ -2,6 +2,7 @@ import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
 import { config } from "./config";
 import { one, query } from "./db";
 import { Public, Roles } from "./auth/guard";
+import { Condition, overall } from "./assurance/checks";
 
 const WORKER_STALE_SECONDS = 90;
 
@@ -47,16 +48,39 @@ export class PlatformController {
       (SELECT count(*) FROM connections)::int AS connections,
       (SELECT count(*) FROM connections WHERE status = 'ok')::int AS connections_ok,
       (SELECT count(*) FROM connections WHERE last_test_at IS NOT NULL)::int AS connections_tested,
-      (SELECT count(*) FROM users)::int AS users`);
+      (SELECT count(*) FROM users)::int AS users,
+      (SELECT count(*) FROM discovery_runs)::int AS discovery_runs,
+      (SELECT count(*) FROM baseline_items WHERE status = 'proposed')::int AS baseline_proposed,
+      (SELECT count(*) FROM baseline_items WHERE status = 'approved')::int AS baseline_approved`);
+    // Latest result per approved item; a result older than 15 min means checks stopped, so it counts as Unknown.
+    const latest = await query<{ condition: Condition }>(
+      `SELECT CASE WHEN r.evaluated_at < NOW() - interval '15 minutes' THEN 'unknown' ELSE r.condition::text END AS condition
+       FROM baseline_items b
+       LEFT JOIN LATERAL (SELECT condition, evaluated_at FROM assurance_results
+                          WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+       WHERE b.status = 'approved' AND r.condition IS NOT NULL`,
+    );
+    const conditions = latest.map((r) => r.condition);
+    const tally = Object.fromEntries(
+      (["healthy", "degraded", "broken", "unknown"] as const).map((k) => [
+        k,
+        conditions.filter((c) => c === k).length,
+      ]),
+    );
     return {
       counts: c,
-      // No assurance checks run yet, so every result is Unknown — never Healthy.
+      // Without results there is no evidence, so the answer is Unknown — never Healthy.
       assurance: {
-        evaluated: 0,
-        condition: "Unknown",
-        reason: c?.connections_ok
-          ? "Connections are verified, but no assurance checks run yet — discovery and approved baselines come next."
-          : "No verified connection yet, so OpsX cannot collect evidence.",
+        evaluated: conditions.length,
+        condition: overall(conditions),
+        tally,
+        reason: conditions.length
+          ? `${conditions.length} approved expectation(s) checked against live evidence.`
+          : c?.baseline_approved
+            ? "Expectations are approved; the first checks run within 5 minutes."
+            : c?.connections_ok
+              ? "Connections are verified, but nothing is approved yet. Run discovery and approve the proposed baseline."
+              : "No verified connection yet, so OpsX cannot collect evidence.",
       },
     };
   }

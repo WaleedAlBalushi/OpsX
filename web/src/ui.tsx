@@ -64,6 +64,7 @@ const TONE: Record<string, string> = {
   partial: "b-warn",
   warn: "b-warn",
   degraded: "b-warn",
+  changed: "b-warn",
   onboarding: "b-info",
   failed: "b-bad",
   fail: "b-bad",

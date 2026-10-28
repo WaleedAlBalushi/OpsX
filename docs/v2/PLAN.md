@@ -16,6 +16,10 @@ the product starts empty and is connected to real systems (AWS lab first).
 | 6 | Proof | Reports, topology, server investigation, verified recovery | Lab |
 | 7 | Operate | `opsxctl upgrade/rollback`, `secrets rotate`, release images | — |
 
+**Status (2026-10-28):** 1–2 done · 3 done (Splunk connector, Connection Doctor verified on the AWS lab) ·
+4 started (discovery, proposed baseline with approval and change detection, first two checks — see
+`docs/v2/ASSURANCE_CHECKS.md`).
+
 ## Definition of done (every phase)
 - Tests pass; builds pass; manual route check done.
 - Empty / error / stale / not-connected states exist for new pages.

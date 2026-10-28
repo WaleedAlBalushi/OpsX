@@ -19,7 +19,9 @@ import { peerCertificate, runDoctor, summarize } from "./doctor";
 
 const KINDS = ["splunk", "aws", "slack", "email", "http"] as const;
 const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k.host, k.port, k.use_tls, k.username,
-  (k.secret_id IS NOT NULL) AS has_secret, k.tls_fingerprint, k.status, k.last_test_at, k.last_test_result, k.created_at`;
+  (k.secret_id IS NOT NULL) AS has_secret, k.tls_fingerprint, k.status, k.last_test_at, k.last_test_result, k.created_at,
+  (SELECT row_to_json(d) FROM (SELECT status, started_at, finished_at, steps FROM discovery_runs
+     WHERE connection_id = k.id ORDER BY started_at DESC LIMIT 1) d) AS last_discovery`;
 
 @Controller("connections")
 export class ConnectionsController {

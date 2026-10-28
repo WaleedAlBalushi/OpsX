@@ -26,6 +26,12 @@ interface Connection {
   status: string;
   last_test_at: string | null;
   last_test_result: Check[] | null;
+  last_discovery: {
+    status: string;
+    started_at: string;
+    finished_at: string | null;
+    steps: Check[];
+  } | null;
 }
 
 const KINDS = [
@@ -278,6 +284,19 @@ export function Connections() {
       setError(err);
     }
   };
+  const discover = async (id: string) => {
+    setBusy(id);
+    setError(null);
+    try {
+      await api.post(`/connections/${id}/discover`);
+      setOpen(id);
+      list.reload();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(null);
+    }
+  };
   const remove = async (k: Connection) => {
     if (!confirm(`Delete connection "${k.name}" and its stored secret?`))
       return;
@@ -361,6 +380,8 @@ export function Connections() {
                 · {k.customer_name ?? "shared"}{" "}
                 · secret {k.has_secret ? "stored" : "none"} · tested{" "}
                 {when(k.last_test_at)}
+                {k.last_discovery &&
+                  ` · discovered ${when(k.last_discovery.finished_at ?? k.last_discovery.started_at)}`}
               </p>
             </div>
             <div className="row" style={{ gap: 8, alignItems: "center" }}>
@@ -374,7 +395,21 @@ export function Connections() {
                   {busy === k.id ? "Testing…" : "Run Connection Doctor"}
                 </button>
               )}
-              {k.last_test_result && (
+              {canTest && k.kind === "splunk" && (
+                <button
+                  className="btn btn-sm"
+                  disabled={busy === k.id || k.status === "not_tested" || k.status === "failed"}
+                  title={
+                    k.status === "ok" || k.status === "partial"
+                      ? "Find indexes, rhythm, settings and monitor records, and propose a baseline"
+                      : "Pass the Connection Doctor first"
+                  }
+                  onClick={() => discover(k.id)}
+                >
+                  {busy === k.id ? "Working…" : "Run discovery"}
+                </button>
+              )}
+              {(k.last_test_result || k.last_discovery) && (
                 <button
                   className="btn btn-sm"
                   onClick={() => setOpen(open === k.id ? null : k.id)}
@@ -402,6 +437,18 @@ export function Connections() {
               checks={k.last_test_result}
               onTrust={isAdmin ? (fp) => trust(k, fp) : undefined}
             />
+          )}
+          {open === k.id && k.last_discovery && (
+            <div className="stack" style={{ gap: 8 }}>
+              <h3 className="small">
+                Discovery · <Badge value={k.last_discovery.status} />{" "}
+                <span className="muted">{when(k.last_discovery.finished_at)}</span>
+              </h3>
+              <Doctor checks={k.last_discovery.steps} />
+              <p className="muted small">
+                Proposals appear on each customer's <strong>Baseline</strong> tab for approval.
+              </p>
+            </div>
           )}
         </section>
       ))}

@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Plug, Users } from "lucide-react";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { Baseline } from "./Baseline";
 
 interface Customer {
   id: string;
@@ -217,6 +218,8 @@ export function CustomerDetail() {
   );
   const [pick, setPick] = useState("");
   const [error, setError] = useState<unknown>(null);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "baseline" ? "baseline" : "overview";
   const act = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -264,6 +267,22 @@ export function CustomerDetail() {
         }
       />
       <ErrorNote error={error} />
+      <div className="tabs" role="tablist" aria-label="Customer sections">
+        {(["overview", "baseline"] as const).map((t) => (
+          <button
+            key={t}
+            role="tab"
+            className="tab"
+            aria-selected={tab === t}
+            onClick={() => setParams(t === "overview" ? {} : { tab: t })}
+          >
+            {t === "overview" ? "Overview" : "Baseline"}
+          </button>
+        ))}
+      </div>
+      {tab === "baseline" ? (
+        <Baseline customerId={id} canEdit={canEdit} />
+      ) : (
       <div className="row">
         <section className="card stack grow">
           <h2>Service packages</h2>
@@ -359,6 +378,7 @@ export function CustomerDetail() {
           )}
         </section>
       </div>
+      )}
     </>
   );
 }

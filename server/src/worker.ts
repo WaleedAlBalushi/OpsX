@@ -1,8 +1,20 @@
 import { hostname } from "os";
 import { config } from "./config";
 import { pool, query } from "./db";
+import { runDiscovery } from "./assurance/discovery";
+import { runChecks } from "./assurance/runner";
 
 const workerId = `${hostname()}-${process.pid}`;
+
+// Jobs run every worker cycle; slower jobs say how often they are due.
+const lastRun = new Map<string, number>();
+function due(name: string, everyMs: number): boolean {
+  const now = Date.now();
+  if (now - (lastRun.get(name) ?? 0) < everyMs) return false;
+  lastRun.set(name, now);
+  return true;
+}
+const MINUTE = 60_000;
 
 // Each job runs on its own: one failing job never stops the others or the loop.
 const jobs: Array<{ name: string; run: () => Promise<void> }> = [
@@ -23,6 +35,35 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     name: "expire-sessions",
     run: async () => {
       await query("DELETE FROM sessions WHERE expires_at < NOW()");
+    },
+  },
+  {
+    name: "assurance-checks",
+    run: async () => {
+      if (due("assurance-checks", 5 * MINUTE)) await runChecks();
+    },
+  },
+  {
+    name: "discovery",
+    run: async () => {
+      if (!due("discovery", 360 * MINUTE)) return;
+      const conns = await query<{ id: string; name: string }>(
+        "SELECT id, name FROM connections WHERE kind = 'splunk' AND status IN ('ok', 'partial')",
+      );
+      for (const c of conns) {
+        try {
+          await runDiscovery(c.id);
+        } catch (error) {
+          console.error(`discovery on ${c.name} failed: ${(error as Error).message}`);
+        }
+      }
+    },
+  },
+  {
+    name: "results-retention",
+    run: async () => {
+      if (due("results-retention", 1440 * MINUTE))
+        await query("DELETE FROM assurance_results WHERE evaluated_at < NOW() - interval '30 days'");
     },
   },
 ];

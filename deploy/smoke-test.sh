@@ -49,7 +49,7 @@ check "data blocked until MFA" 'HTTP403' "$(call "$JAR" GET /overview)"
 SECRET=$(call "$JAR" POST /auth/mfa/enroll/start | sed -E 's/.*"secret":"([A-Z2-7]+)".*/\1/')
 check "wrong MFA code refused" 'HTTP400' "$(call "$JAR" POST /auth/mfa/enroll/confirm '{"code":"000000"}')"
 check "MFA enrolment completes sign-in" '"stage":"full"' "$(call "$JAR" POST /auth/mfa/enroll/confirm "{\"code\":\"$(totp "$SECRET")\"}")"
-check "empty overview is Unknown, not Healthy" '"condition":"Unknown"' "$(call "$JAR" GET /overview)"
+check "empty overview is Unknown, not Healthy" '"condition":"unknown"' "$(call "$JAR" GET /overview)"
 
 echo "Setup model"
 CUST=$(call "$JAR" POST /customers '{"name":"Cedar Logistics","code":"cedar"}')
@@ -72,6 +72,16 @@ check "certificate trust refused without TLS" 'HTTP400' "$(call "$JAR" POST "/co
 SPL=$(call "$JAR" POST /connections '{"name":"Fake Splunk","kind":"splunk","host":"db","port":5432,"useTls":false,"secret":"not-a-real-token"}')
 SID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$SPL")
 check "splunk doctor: login runs and fails on a non-Splunk port" '"name":"Login","state":"fail"' "$(call "$JAR" POST "/connections/$SID/test")"
+check "discovery refused for a non-Splunk connection" 'HTTP400' "$(call "$JAR" POST "/connections/$KID/discover")"
+check "baseline starts empty" '"items":[]' "$(call "$JAR" GET "/customers/$CID/baseline")"
+check "manual expectation needs its source" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"ingestion_allowance","subject":"cedar_idx","value":20}')"
+check "manual expectation refuses a non-index subject" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"ingestion_allowance","subject":"x\" | delete","value":20,"note":"contract"}')"
+MAN=$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"ingestion_allowance","subject":"cedar_idx","value":20,"note":"Contract 2026, section 4"}')
+check "manual expectation saved as approved" '"id"' "$MAN"
+BID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$MAN")
+check "baseline lists it with its source" '"provenance":"manual"' "$(call "$JAR" GET "/customers/$CID/baseline")"
+check "an approved item cannot be approved again" 'HTTP409' "$(call "$JAR" POST "/baseline/$BID/approve")"
+check "overview counts approved expectations" '"baseline_approved":1' "$(call "$JAR" GET /overview)"
 DBDUMP=$(dc exec -T db psql -U opsx -d opsx -Atc "select ciphertext from secrets" 2>/dev/null)
 if [[ "$DBDUMP" == *Sup3r-S3cret-Value* ]]; then check "secret encrypted in database" 'encrypted' 'plaintext'; else check "secret encrypted in database" 'v1:' "$DBDUMP"; fi
 
@@ -85,6 +95,7 @@ ESECRET=$(call "$JAR2" POST /auth/mfa/enroll/start | sed -E 's/.*"secret":"([A-Z
 call "$JAR2" POST /auth/mfa/enroll/confirm "{\"code\":\"$(totp "$ESECRET")\"}" >/dev/null
 check "engineer cannot manage users" 'HTTP403' "$(call "$JAR2" GET /users)"
 check "engineer cannot create customers" 'HTTP403' "$(call "$JAR2" POST /customers '{"name":"X","code":"x"}')"
+check "engineer cannot approve expectations" 'HTTP403' "$(call "$JAR2" POST "/baseline/$BID/approve")"
 check "engineer can read customers" 'Cedar' "$(call "$JAR2" GET /customers)"
 check "audit log records actions" 'connection.tested' "$(call "$JAR" GET /audit)"
 check "audit log is append-only" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c 'delete from audit_log' 2>&1 || true)"

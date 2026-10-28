@@ -80,10 +80,12 @@ export function ago(date: Date, now = new Date()): string {
   return `${Math.round(s / 86400)} days ago`;
 }
 
-function search(
+// Runs a blocking (oneshot) search. Times are Splunk time modifiers or epoch seconds.
+export function search(
   t: SplunkTarget,
   spl: string,
   earliest: string,
+  latest = "now",
   limits?: Limits,
 ): Promise<Result<unknown>> {
   return requestJson(t, "/services/search/jobs", {
@@ -94,7 +96,7 @@ function search(
       exec_mode: "oneshot",
       output_mode: "json",
       earliest_time: earliest,
-      latest_time: "now",
+      latest_time: latest,
       count: "0",
     },
   });

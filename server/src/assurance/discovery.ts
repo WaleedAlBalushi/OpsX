@@ -1,0 +1,395 @@
+import { one, query, tx } from "../db";
+import { SplunkTarget } from "../connectors/splunk";
+import {
+  readIndexActivity,
+  readIndexConfigs,
+  readMonitorRecords,
+  INDEX_ACTIVITY_SPL,
+  monitorSpl,
+} from "../connectors/splunk-reads";
+import { open } from "../security/secretbox";
+import type { Check } from "../setup/doctor";
+import {
+  BASELINE_KINDS,
+  BaselineKind,
+  decide,
+  silenceThresholdMinutes,
+} from "./baseline";
+
+// Discovery: read what a Splunk connection reports, keep it as facts, and turn facts into proposals.
+// Proposals are candidates only — nothing becomes expected until a person approves it.
+
+export interface ConnectionTarget {
+  id: string;
+  name: string;
+  customerId: string | null;
+  target: SplunkTarget;
+}
+
+export async function loadSplunkTarget(
+  connectionId: string,
+): Promise<ConnectionTarget | null> {
+  const row = await one<{
+    id: string;
+    name: string;
+    customer_id: string | null;
+    host: string;
+    port: number;
+    use_tls: boolean;
+    username: string | null;
+    tls_fingerprint: string | null;
+    ciphertext: string | null;
+  }>(
+    `SELECT k.id, k.name, k.customer_id, k.host, k.port, k.use_tls, k.username, k.tls_fingerprint, s.ciphertext
+     FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1 AND k.kind = 'splunk'`,
+    [connectionId],
+  );
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    customerId: row.customer_id,
+    target: {
+      host: row.host,
+      port: row.port,
+      useTls: row.use_tls,
+      tlsFingerprint: row.tls_fingerprint,
+      username: row.username,
+      token: row.ciphertext ? open(row.ciphertext) : null,
+    },
+  };
+}
+
+async function saveFact(
+  connectionId: string,
+  kind: string,
+  subject: string,
+  value: Record<string, unknown>,
+  source: string,
+  sourceTime: Date | null,
+): Promise<void> {
+  await query(
+    `INSERT INTO discovered_facts (connection_id, kind, subject, value, source, source_time)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (connection_id, kind, subject) DO UPDATE
+       SET value = EXCLUDED.value, source = EXCLUDED.source, source_time = EXCLUDED.source_time, observed_at = NOW()`,
+    [connectionId, kind, subject, JSON.stringify(value), source, sourceTime],
+  );
+}
+
+const failedStep = (
+  name: string,
+  r: { kind: string; detail: string },
+): Check => ({
+  name,
+  state: "fail",
+  detail: `${r.kind.replace("_", " ")}: ${r.detail}`,
+});
+
+export async function runDiscovery(connectionId: string): Promise<{
+  id: string;
+  status: "ok" | "partial" | "failed";
+  steps: Check[];
+}> {
+  const conn = await loadSplunkTarget(connectionId);
+  if (!conn) throw new Error("Not a Splunk connection.");
+  const run = await one<{ id: string }>(
+    "INSERT INTO discovery_runs (connection_id) VALUES ($1) RETURNING id",
+    [conn.id],
+  );
+  const steps: Check[] = [];
+
+  const activity = await readIndexActivity(conn.target);
+  if (!activity.ok) steps.push(failedStep("Indexes and rhythm", activity));
+  else {
+    for (const a of activity.value)
+      await saveFact(
+        conn.id,
+        "index_activity",
+        a.index,
+        {
+          events24h: a.events24h,
+          activeMinutes: a.activeMinutes,
+          maxGapSeconds: a.maxGapSeconds,
+          lastBucket: a.lastBucket?.toISOString() ?? null,
+        },
+        INDEX_ACTIVITY_SPL,
+        a.lastBucket,
+      );
+    steps.push({
+      name: "Indexes and rhythm",
+      state: activity.value.length ? "ok" : "warn",
+      detail: activity.value.length
+        ? `${activity.value.length} index(es) with events in 24 h: ${activity.value.map((a) => a.index).join(", ")}.`
+        : "No events in the last 24 h in the indexes this account can see.",
+    });
+  }
+
+  const configs = await readIndexConfigs(conn.target);
+  if (!configs.ok)
+    steps.push({
+      ...failedStep("Index settings", configs),
+      state: "warn",
+      fix: "Retention cannot be discovered with this role. It can still be entered manually with its source.",
+    });
+  else {
+    for (const c of configs.value)
+      await saveFact(
+        conn.id,
+        "index_config",
+        c.index,
+        {
+          retentionDays: c.retentionDays,
+          maxSizeMb: c.maxSizeMb,
+          currentSizeMb: c.currentSizeMb,
+          oldestEvent: c.oldestEvent?.toISOString() ?? null,
+          newestEvent: c.newestEvent?.toISOString() ?? null,
+        },
+        "GET /services/data/indexes",
+        null,
+      );
+    steps.push({
+      name: "Index settings",
+      state: "ok",
+      detail: `${configs.value.length} index setting(s) read (retention, size, oldest and newest event).`,
+    });
+  }
+
+  const monitor = await readMonitorRecords(conn.target);
+  if (!monitor.ok) steps.push(failedStep("Central monitor records", monitor));
+  else {
+    for (const m of monitor.value)
+      await saveFact(
+        conn.id,
+        "monitor_record",
+        m.customerIndex,
+        {
+          customer: m.customer,
+          planMib: m.planMib,
+          usedMib: m.usedMib,
+          usagePercent: m.usagePercent,
+          collectionStatus: m.collectionStatus,
+          monitorStatus: m.monitorStatus,
+          dayUtc: m.dayUtc,
+        },
+        monitorSpl(),
+        m.time,
+      );
+    steps.push({
+      name: "Central monitor records",
+      state: monitor.value.length ? "ok" : "skip",
+      detail: monitor.value.length
+        ? `${monitor.value.length} monitored customer index(es): ${monitor.value.map((m) => `${m.customerIndex} (${m.customer ?? "?"})`).join(", ")}.`
+        : "None on this Splunk.",
+    });
+  }
+
+  const proposals = await proposeAll();
+  steps.push({
+    name: "Proposals",
+    state: proposals.unmatched.length ? "warn" : "ok",
+    detail:
+      `${proposals.created} new, ${proposals.updated} updated, ${proposals.withdrawn} withdrawn.` +
+      (proposals.unmatched.length
+        ? ` Not matched to a customer: ${proposals.unmatched.join(", ")}.`
+        : ""),
+    ...(proposals.unmatched.length > 0 && {
+      fix: "Add the customer in OpsX and connect its own Splunk, or give the OpsX customer the same name as in the monitor.",
+    }),
+  });
+
+  const reads = steps.slice(0, 3);
+  const status = reads.every((s) => s.state === "fail")
+    ? "failed"
+    : steps.some((s) => s.state === "fail" || s.state === "warn")
+      ? "partial"
+      : "ok";
+  await query(
+    "UPDATE discovery_runs SET finished_at = NOW(), status = $2, steps = $3 WHERE id = $1",
+    [run!.id, status, JSON.stringify(steps)],
+  );
+  return { id: run!.id, status, steps };
+}
+
+interface Candidate {
+  customerId: string;
+  kind: BaselineKind;
+  subject: string;
+  value: number;
+  factId: string;
+  note: string;
+}
+
+// Which OpsX customer a monitored index belongs to: the customer whose own Splunk has that index,
+// otherwise the customer with the same name. Ambiguous matches are left unmatched.
+async function matchCustomer(
+  customerIndex: string,
+  monitorName: string | null,
+): Promise<string | null> {
+  const byIndex = await query<{ id: string }>(
+    `SELECT DISTINCT k.customer_id AS id FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+     WHERE k.customer_id IS NOT NULL AND f.kind IN ('index_activity', 'index_config') AND f.subject = $1`,
+    [customerIndex],
+  );
+  if (byIndex.length === 1) return byIndex[0].id;
+  if (byIndex.length > 1 || !monitorName) return null;
+  const byName = await query<{ id: string }>(
+    "SELECT id FROM customers WHERE lower(name) = lower($1)",
+    [monitorName],
+  );
+  return byName.length === 1 ? byName[0].id : null;
+}
+
+async function candidates(): Promise<{
+  list: Candidate[];
+  unmatched: string[];
+}> {
+  const facts = await query<{
+    id: string;
+    connection_id: string;
+    connection_name: string;
+    customer_id: string | null;
+    kind: string;
+    subject: string;
+    value: Record<string, unknown>;
+  }>(
+    `SELECT f.id, f.connection_id, k.name AS connection_name, k.customer_id, f.kind, f.subject, f.value
+     FROM discovered_facts f JOIN connections k ON k.id = f.connection_id`,
+  );
+  const list: Candidate[] = [];
+  const unmatched: string[] = [];
+  const active = new Set(
+    facts
+      .filter(
+        (f) => f.kind === "index_activity" && Number(f.value.events24h) > 0,
+      )
+      .map((f) => `${f.connection_id}/${f.subject}`),
+  );
+  for (const f of facts) {
+    if (
+      f.kind === "index_activity" &&
+      f.customer_id &&
+      Number(f.value.events24h) > 0
+    ) {
+      const gap =
+        f.value.maxGapSeconds === null ? null : Number(f.value.maxGapSeconds);
+      list.push({
+        customerId: f.customer_id,
+        kind: "telemetry_index",
+        subject: f.subject,
+        value: silenceThresholdMinutes(gap),
+        factId: f.id,
+        note:
+          `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events, ` +
+          `largest gap ${gap === null ? "unknown" : `${Math.ceil(gap / 60)} min`}. Proposed: 3× the largest gap, at least 15 min.`,
+      });
+    }
+    if (
+      f.kind === "index_config" &&
+      f.customer_id &&
+      typeof f.value.retentionDays === "number" &&
+      active.has(`${f.connection_id}/${f.subject}`)
+    )
+      list.push({
+        customerId: f.customer_id,
+        kind: "index_retention",
+        subject: f.subject,
+        value: f.value.retentionDays,
+        factId: f.id,
+        note:
+          `Configured on ${f.connection_name} (frozenTimePeriodInSecs). Configuration only — ` +
+          "not proof of what the customer was promised, or that old data still exists.",
+      });
+    if (f.kind === "monitor_record" && typeof f.value.planMib === "number") {
+      const monitorName =
+        typeof f.value.customer === "string" ? f.value.customer : null;
+      const customerId = await matchCustomer(f.subject, monitorName);
+      if (!customerId) {
+        unmatched.push(`${f.subject} (${monitorName ?? "?"})`);
+        continue;
+      }
+      list.push({
+        customerId,
+        kind: "ingestion_allowance",
+        subject: f.subject,
+        value: f.value.planMib,
+        factId: f.id,
+        note:
+          `Configured in the central monitor read through ${f.connection_name} (plan_mib for "${monitorName ?? "?"}"). ` +
+          "Configuration only — approve if it matches the contract.",
+      });
+    }
+  }
+  return { list, unmatched };
+}
+
+async function applyCandidate(
+  c: Candidate,
+): Promise<"created" | "updated" | "withdrawn" | null> {
+  return tx(async (db) => {
+    const { rows } = await db.query<{
+      id: string;
+      status: string;
+      value: number;
+      version: number;
+    }>(
+      `SELECT id, status, expected_value::float8 AS value, version FROM baseline_items
+       WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status IN ('approved', 'proposed', 'ignored')
+       ORDER BY decided_at DESC NULLS LAST FOR UPDATE`,
+      [c.customerId, c.kind, c.subject],
+    );
+    const approved = rows.find((r) => r.status === "approved");
+    const proposed = rows.find((r) => r.status === "proposed");
+    const lastIgnored = rows.find((r) => r.status === "ignored");
+    const d = decide(c.kind, c.value, { approved, proposed, lastIgnored });
+    if (d.action === "none") return null;
+    if (d.action === "withdraw") {
+      await db.query("DELETE FROM baseline_items WHERE id = $1", [d.id]);
+      return "withdrawn";
+    }
+    if (d.action === "update") {
+      await db.query(
+        `UPDATE baseline_items SET expected_value = $2, provenance_note = $3, fact_id = $4, updated_at = NOW() WHERE id = $1`,
+        [d.id, c.value, c.note, c.factId],
+      );
+      return "updated";
+    }
+    const kind = BASELINE_KINDS[c.kind];
+    await db.query(
+      `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note, fact_id, version)
+       VALUES ($1, $2, $3, $4, $5, $6, 'learned', $7, $8, $9)`,
+      [
+        c.customerId,
+        kind.area,
+        c.kind,
+        c.subject,
+        c.value,
+        kind.unit,
+        c.note,
+        c.factId,
+        d.version,
+      ],
+    );
+    return "created";
+  });
+}
+
+export async function proposeAll(): Promise<{
+  created: number;
+  updated: number;
+  withdrawn: number;
+  unmatched: string[];
+}> {
+  const { list, unmatched } = await candidates();
+  const out = { created: 0, updated: 0, withdrawn: 0, unmatched };
+  for (const c of list) {
+    try {
+      const r = await applyCandidate(c);
+      if (r) out[r]++;
+    } catch (e) {
+      // Another run proposed the same item at the same moment; the next run settles it.
+      if ((e as { code?: string }).code !== "23505") throw e;
+    }
+  }
+  return out;
+}

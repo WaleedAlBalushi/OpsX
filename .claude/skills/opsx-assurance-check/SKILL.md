@@ -28,4 +28,4 @@ Table-driven unit tests covering: healthy, degraded, broken, no data, stale, int
 ## Done when
 - [ ] Pure function + table tests
 - [ ] Explanation text reviewed for plain English
-- [ ] Rule documented in `docs/architecture/ASSURANCE_CHECK_CATALOG.md`
+- [ ] Rule documented in `docs/v2/ASSURANCE_CHECKS.md`

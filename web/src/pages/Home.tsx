@@ -1,12 +1,17 @@
 import { Link } from "react-router-dom";
-import { CircleHelp } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, CircleX } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Kpi, Loading, PageHead, useLoad } from "../ui";
 
 interface Overview {
   counts: Record<string, number>;
-  assurance: { evaluated: number; condition: string; reason: string };
+  assurance: {
+    evaluated: number;
+    condition: "healthy" | "degraded" | "broken" | "unknown";
+    tally?: Record<string, number>;
+    reason: string;
+  };
 }
 
 export function Home() {
@@ -23,31 +28,39 @@ export function Home() {
       to: "/customers",
     },
     {
-      done: c.expectations > 0,
-      title: "Define a service package",
-      note: "What you promise: the expectations OpsX will check.",
-      to: "/packages",
-    },
-    {
-      done: c.assignments > 0,
-      title: "Assign the package to a customer",
-      note: "Links the promise to the customer.",
-      to: "/customers",
-    },
-    {
       done: c.connections > 0,
       title: "Add a connection",
       note: "Where the evidence comes from (SIEM, cloud, notifications).",
       to: "/connections",
     },
     {
-      done: c.connections_tested > 0,
+      done: c.connections_ok > 0,
       title: "Run the Connection Doctor",
       note: "Check network, certificate, login and permissions before going live.",
       to: "/connections",
     },
+    {
+      done: c.discovery_runs > 0,
+      title: "Run discovery",
+      note: "OpsX finds indexes, traffic rhythm, settings and monitor records.",
+      to: "/connections",
+    },
+    {
+      done: c.baseline_approved > 0,
+      title: "Approve the proposed baseline",
+      note: "Confirm what is expected for each customer. Checks start after approval.",
+      to: "/customers",
+    },
   ];
   const doneCount = steps.filter((s) => s.done).length;
+  const a = data.assurance;
+  const tone = {
+    healthy: { cls: "alert-ok", Icon: CircleCheck, label: "Healthy" },
+    degraded: { cls: "alert-warn", Icon: CircleAlert, label: "Degraded" },
+    broken: { cls: "alert-bad", Icon: CircleX, label: "Broken" },
+    unknown: { cls: "alert-warn", Icon: CircleHelp, label: "Unknown" },
+  }[a.condition] ?? { cls: "alert-warn", Icon: CircleHelp, label: "Unknown" };
+  const t = a.tally ?? {};
 
   return (
     <>
@@ -56,19 +69,22 @@ export function Home() {
         sub="Are we delivering what we promised — and what proves it?"
       />
       <div
-        className="alert alert-warn"
+        className={`alert ${tone.cls}`}
         role="status"
         style={{ display: "flex", gap: 10, alignItems: "flex-start" }}
       >
-        <CircleHelp
+        <tone.Icon
           size={18}
           style={{ flex: "none", marginTop: 2 }}
           aria-hidden="true"
         />
         <div>
-          <strong>Assurance status: Unknown.</strong>{" "}
+          <strong>Assurance status: {tone.label}.</strong>{" "}
           <span className="muted">
-            {data.assurance.reason} OpsX never shows green without evidence.
+            {a.reason}{" "}
+            {a.evaluated > 0
+              ? `${t.healthy ?? 0} healthy · ${t.degraded ?? 0} degraded · ${t.broken ?? 0} broken · ${t.unknown ?? 0} unknown.`
+              : "OpsX never shows green without evidence."}
           </span>
         </div>
       </div>
@@ -80,10 +96,10 @@ export function Home() {
           to="/customers"
         />
         <Kpi
-          label="Service packages"
-          value={c.packages}
-          note={`${c.expectations} expectations`}
-          to="/packages"
+          label="Waiting for approval"
+          value={c.baseline_proposed}
+          note={`${c.baseline_approved} approved expectations`}
+          to="/customers"
         />
         <Kpi
           label="Connections"
@@ -94,7 +110,7 @@ export function Home() {
         <Kpi
           label="Checks running"
           value={data.assurance.evaluated}
-          note="start after a baseline is approved"
+          note={a.evaluated ? "every 5 min, against live evidence" : "start after a baseline is approved"}
         />
       </div>
       <section className="card stack">
