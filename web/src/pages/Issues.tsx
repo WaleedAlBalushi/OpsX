@@ -5,6 +5,7 @@ import { api, when } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Section, Segmented, StateBadge, Topbar } from "../kit";
 import { ago } from "./Baseline";
+import { ISSUE_TABS } from "./Situations";
 import type { InvestigationData } from "./Investigation";
 import { WhyDetails } from "./Why";
 
@@ -111,7 +112,7 @@ export function Issues() {
   );
   return (
     <>
-      <Topbar crumbs={["Issues", "Action queue"]} />
+      <Topbar crumbs={["Issues", "Action queue"]} tabs={ISSUE_TABS} />
       <PageHead
         title="Action Queue"
         sub="Only what needs you. Everything else is quiet."

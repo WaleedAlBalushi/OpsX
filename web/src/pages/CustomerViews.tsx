@@ -1,0 +1,623 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../api";
+import { ErrorNote, Loading, useLoad } from "../ui";
+import { KeyValues, Section, StateBadge, Steps, toneOf } from "../kit";
+import { ago } from "./Baseline";
+
+// Customer · Assurance profile and Topology. Owner APIs: GET /api/customers/:id/profile, /topology.
+
+const EVIDENCE: Record<string, string> = {
+  fresh: "Fresh",
+  stale: "Stale",
+  empty: "Empty result",
+  integration_failed: "Integration failed",
+  not_configured: "Not configured",
+  never_observed: "Never observed",
+};
+
+interface Profile {
+  customer: { id: string; name: string; status: string; timezone: string };
+  areas: Record<
+    "service" | "telemetry" | "infrastructure",
+    { total: number; healthy: number; condition: string | null }
+  >;
+  steps: Array<{
+    name: string;
+    state: "ok" | "warn" | "fail" | "skip";
+    detail: string;
+  }>;
+  items: Array<{
+    id: string;
+    area: string;
+    kind: string;
+    label: string;
+    subject: string;
+    value: number;
+    unit: string;
+    connection_name: string | null;
+    state: string;
+    evidence: string | null;
+    actual: string | null;
+    explanation: string | null;
+    evaluated_at: string | null;
+  }>;
+  connections: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    status: string;
+    health: string | null;
+  }>;
+  openIssues: number;
+}
+
+const AREAS: Array<{
+  key: "service" | "telemetry" | "infrastructure";
+  title: string;
+  to: string;
+}> = [
+  { key: "service", title: "Service & Package", to: "/telemetry/licence" },
+  { key: "telemetry", title: "Security & Telemetry", to: "/telemetry" },
+  { key: "infrastructure", title: "Infrastructure", to: "/infrastructure" },
+];
+const ORDER = ["broken", "degraded", "unknown", "healthy", "none"];
+
+export function AssuranceProfile({ customerId }: { customerId: string }) {
+  const { data, error } = useLoad(
+    () => api.get<Profile>(`/customers/${customerId}/profile`),
+    [customerId],
+  );
+  const [all, setAll] = useState(false);
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  const items = [...data.items].sort(
+    (a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state),
+  );
+  const shown = all ? items : items.filter((i) => i.state !== "healthy");
+  return (
+    <>
+      <div className="grid-kpi">
+        {AREAS.map((a) => {
+          const v = data.areas[a.key];
+          return (
+            <div key={a.key} className="card kpi2">
+              <span
+                className="row"
+                style={{ justifyContent: "space-between", gap: 8 }}
+              >
+                <span className="label">{a.title}</span>
+                <StateBadge value={v.condition ?? "none"} />
+              </span>
+              <span
+                className={`value tone-${v.condition ? toneOf(v.condition) : "muted"}`}
+                style={{ fontSize: 24 }}
+              >
+                {v.total ? `${v.healthy} of ${v.total}` : "—"}
+              </span>
+              <span
+                className="row small"
+                style={{ justifyContent: "space-between" }}
+              >
+                <span className="muted">
+                  {v.total
+                    ? a.key === "infrastructure"
+                      ? "servers healthy"
+                      : "checks healthy"
+                    : "nothing checked yet"}
+                </span>
+                {v.condition && v.condition !== "healthy" && (
+                  <Link className="why-link" to={a.to}>
+                    Why? →
+                  </Link>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="split">
+        <Section
+          className="main-col"
+          title="Assurance profile"
+          sub="How this customer's promise is checked, step by step"
+        >
+          <Steps steps={data.steps} />
+        </Section>
+        <Section
+          className="side-col"
+          title="Connections"
+          sub="Where the evidence comes from"
+        >
+          {data.connections.length === 0 && (
+            <p className="muted small">None — add one on Connections.</p>
+          )}
+          {data.connections.map((k) => (
+            <Link
+              key={k.id}
+              to={
+                k.kind === "splunk" ? `/infrastructure/${k.id}` : "/connections"
+              }
+              className="qrow"
+              style={{ textDecoration: "none", padding: "9px 12px" }}
+            >
+              <span className="what">
+                <span style={{ fontWeight: 500 }}>{k.name}</span>
+                <small className="muted">
+                  {k.kind} · Doctor{" "}
+                  {k.status === "ok" ? "passed" : k.status.replace("_", " ")}
+                </small>
+              </span>
+              {k.kind === "splunk" && (
+                <StateBadge value={k.health ?? "unknown"} />
+              )}
+            </Link>
+          ))}
+        </Section>
+      </div>
+      <Section
+        title="Expectations"
+        sub="Condition and evidence are two separate answers: a check can be Healthy only with fresh evidence."
+        actions={
+          <label className="check small">
+            <input
+              type="checkbox"
+              checked={all}
+              onChange={(e) => setAll(e.target.checked)}
+            />{" "}
+            Show healthy ({items.filter((i) => i.state === "healthy").length})
+          </label>
+        }
+      >
+        {shown.length === 0 ? (
+          <p className="muted small">
+            {items.length
+              ? "Every expectation is Healthy with fresh evidence."
+              : "No approved expectations yet — see the Baseline tab."}
+          </p>
+        ) : (
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Expectation</th>
+                  <th>Condition</th>
+                  <th>Evidence</th>
+                  <th>Latest</th>
+                  <th>Source</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((i) => (
+                  <tr key={i.id}>
+                    <td>
+                      {i.label}
+                      <div className="mono">{i.subject}</div>
+                    </td>
+                    <td>
+                      <StateBadge
+                        value={i.state}
+                        label={i.state === "none" ? "Not checked" : undefined}
+                      />
+                    </td>
+                    <td className="small">
+                      {i.evidence ? (EVIDENCE[i.evidence] ?? i.evidence) : "—"}
+                      <div className="muted">
+                        {i.evaluated_at
+                          ? `checked ${ago(i.evaluated_at)}`
+                          : i.state === "none"
+                            ? "change detection only"
+                            : "waiting"}
+                      </div>
+                    </td>
+                    <td className="small">
+                      {i.actual ?? `expected ${i.value} ${i.unit}`}
+                    </td>
+                    <td className="small">
+                      {i.connection_name ?? "entered manually"}
+                    </td>
+                    <td>
+                      {["broken", "degraded", "unknown"].includes(i.state) && (
+                        <Link className="why-link" to="/issues">
+                          Why? →
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+    </>
+  );
+}
+
+// --- Topology: "How does this customer's data travel, and where does it stop?" -------------------
+
+interface Check {
+  condition: string;
+  actual: string | null;
+}
+interface Topology {
+  customer: { id: string; name: string };
+  connections: Array<{
+    id: string;
+    name: string;
+    host: string;
+    status: string;
+    health: string | null;
+    health_explanation: string | null;
+  }>;
+  indexes: Array<{
+    connection_id: string;
+    subject: string;
+    events: number;
+    last: string | null;
+    check: Check | null;
+    allowance: Check | null;
+  }>;
+  hosts: Array<{
+    connection_id: string;
+    index: string;
+    name: string;
+    events: number;
+    last: string | null;
+    check: Check | null;
+  }>;
+  sourcetypes: Array<{
+    connection_id: string;
+    index: string;
+    name: string;
+    events: number;
+    check: Check | null;
+  }>;
+  monitors: Array<{ name: string; subject: string }>;
+}
+
+const FILL: Record<string, string> = {
+  healthy: "var(--ok)",
+  degraded: "var(--warn)",
+  broken: "var(--bad)",
+};
+
+export function CustomerTopology({ customerId }: { customerId: string }) {
+  const { data, error } = useLoad(
+    () => api.get<Topology>(`/customers/${customerId}/topology`),
+    [customerId],
+  );
+  const [sel, setSel] = useState<string | null>(null);
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  if (!data.connections.length)
+    return (
+      <p className="muted small">
+        No Splunk connection for this customer yet, so OpsX cannot draw how the
+        data travels.
+      </p>
+    );
+
+  const HW = 200,
+    HH = 36,
+    GAP = 10,
+    IW = 200,
+    IH = 56,
+    SW = 210,
+    SH = 64;
+  const X = { host: 20, index: 300, splunk: 580, opsx: 580 };
+  const hostY = (i: number) => 120 + i * (HH + GAP);
+  const height = Math.max(hostY(data.hosts.length) + 20, 400);
+  const mid = (n: number, h: number) =>
+    120 + Math.max(0, (height - 140 - n * (h + 30)) / 2);
+  const indexY = (i: number) => mid(data.indexes.length, IH) + i * (IH + 30);
+  const splunkY = (i: number) =>
+    mid(data.connections.length, SH) + i * (SH + 30);
+  const curve = (x1: number, y1: number, x2: number, y2: number) => {
+    const m = (x1 + x2) / 2;
+    return `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`;
+  };
+  const dot = (c: Check | null) =>
+    FILL[c?.condition ?? ""] ?? "var(--muted-fg)";
+  const pick = (id: string) => setSel(sel === id ? null : id);
+  const keys = (id: string) => ({
+    role: "button",
+    tabIndex: 0,
+    onClick: () => pick(id),
+    onKeyDown: (e: React.KeyboardEvent) =>
+      (e.key === "Enter" || e.key === " ") && pick(id),
+    style: { cursor: "pointer" },
+  });
+
+  // Side panel for the selected box: what it is, what OpsX knows, and the evidence.
+  let panel: {
+    title: string;
+    kind: string;
+    state: string;
+    rows: Array<[string, string]>;
+    extra?: string[];
+  } | null = null;
+  if (sel?.startsWith("h:")) {
+    const h = data.hosts.find((x) => `h:${x.index}/${x.name}` === sel)!;
+    panel = {
+      title: h.name,
+      kind: "Host (sender)",
+      state: h.check?.condition ?? "none",
+      rows: [
+        ["Sends to", h.index],
+        ["Events · 24 h", Math.round(h.events).toLocaleString("en-US")],
+        ["Last minute seen", h.last ? ago(h.last) : "—"],
+        [
+          "Check",
+          h.check
+            ? (h.check.actual ?? h.check.condition)
+            : "not approved — no check",
+        ],
+      ],
+    };
+  } else if (sel?.startsWith("i:")) {
+    const x = data.indexes.find((i) => `i:${i.subject}` === sel)!;
+    panel = {
+      title: x.subject,
+      kind: "Index (customer data)",
+      state: x.check?.condition ?? "none",
+      rows: [
+        ["Events · 24 h", Math.round(x.events).toLocaleString("en-US")],
+        [
+          "Data keeps arriving",
+          x.check ? (x.check.actual ?? x.check.condition) : "not approved",
+        ],
+        [
+          "Daily allowance",
+          x.allowance
+            ? (x.allowance.actual ?? x.allowance.condition)
+            : "not approved",
+        ],
+        [
+          "Licence monitored by",
+          data.monitors
+            .filter((m) => m.subject === x.subject)
+            .map((m) => m.name)
+            .join(", ") || "—",
+        ],
+      ],
+      extra: data.sourcetypes
+        .filter((s) => s.index === x.subject)
+        .map((s) => `${s.name} · ${s.check?.condition ?? "no check"}`),
+    };
+  } else if (sel?.startsWith("k:")) {
+    const k = data.connections.find((c) => `k:${c.id}` === sel)!;
+    panel = {
+      title: k.name,
+      kind: "Splunk server (SIEM)",
+      state: k.health ?? "unknown",
+      rows: [
+        ["Host", k.host],
+        ["Connection Doctor", k.status === "ok" ? "passed" : k.status],
+        ["Health report", k.health_explanation ?? "not read yet"],
+      ],
+    };
+  } else if (sel === "opsx") {
+    panel = {
+      title: "OpsX",
+      kind: "Observer · read-only",
+      state: "none",
+      rows: [
+        ["Reads", "Splunk REST 8089 (searches, health, settings)"],
+        ["In the data path?", "No — if OpsX stops, data still flows"],
+        ["Changes anything?", "No"],
+      ],
+    };
+  }
+
+  return (
+    <div className="split">
+      <Section
+        className="main-col"
+        title={`${data.customer.name} · Topology`}
+        sub="How the data travels from the senders to the SIEM. Click any box."
+        style={{ overflowX: "auto" }}
+      >
+        <svg
+          className="diagram"
+          viewBox={`0 0 820 ${height}`}
+          style={{ minWidth: 760 }}
+          role="img"
+          aria-label={`${data.customer.name} topology: ${data.hosts.length} hosts send into ${data.indexes.length} index(es) on ${data.connections.length} Splunk server(s); OpsX reads only.`}
+        >
+          <text x={X.host} y={100} className="col">
+            Senders · {data.hosts.length} hosts
+          </text>
+          <text x={X.index} y={100} className="col">
+            Index
+          </text>
+          <text x={X.splunk} y={100} className="col">
+            SIEM
+          </text>
+          {/* OpsX observer, outside the data path */}
+          <g
+            className={`node${sel === "opsx" ? " on" : ""}`}
+            transform={`translate(${X.opsx},10)`}
+            {...keys("opsx")}
+            aria-label="OpsX observer"
+          >
+            <rect
+              width={SW}
+              height={50}
+              rx={10}
+              style={{ strokeDasharray: "4 3" }}
+            />
+            <text x={14} y={22} fontSize={13} fontWeight={600}>
+              OpsX · observer
+            </text>
+            <text x={14} y={39} className="sub">
+              reads only · not in the data path
+            </text>
+          </g>
+          {data.connections.map((k, i) => (
+            <path
+              key={`o${k.id}`}
+              d={`M${X.opsx + SW / 2},60 L${X.splunk + SW / 2},${splunkY(i)}`}
+              className="edge read"
+            />
+          ))}
+          {data.hosts.map((h, i) => {
+            const ix = data.indexes.findIndex((x) => x.subject === h.index);
+            return ix < 0 ? null : (
+              <path
+                key={`e${h.index}${h.name}`}
+                d={curve(
+                  X.host + HW,
+                  hostY(i) + HH / 2,
+                  X.index,
+                  indexY(ix) + IH / 2,
+                )}
+                className="edge"
+                style={{
+                  stroke:
+                    h.check?.condition === "broken" ? "var(--bad)" : undefined,
+                  strokeDasharray:
+                    h.check?.condition === "broken" ? "4 4" : undefined,
+                }}
+              />
+            );
+          })}
+          {data.indexes.map((x, i) => {
+            const k = data.connections.findIndex(
+              (c) => c.id === x.connection_id,
+            );
+            return k < 0 ? null : (
+              <path
+                key={`s${x.subject}`}
+                d={curve(
+                  X.index + IW,
+                  indexY(i) + IH / 2,
+                  X.splunk,
+                  splunkY(k) + SH / 2,
+                )}
+                className="edge"
+              />
+            );
+          })}
+          {data.hosts.map((h, i) => (
+            <g
+              key={`${h.index}/${h.name}`}
+              className={`node${sel === `h:${h.index}/${h.name}` ? " on" : ""}`}
+              transform={`translate(${X.host},${hostY(i)})`}
+              {...keys(`h:${h.index}/${h.name}`)}
+              aria-label={`Host ${h.name}, ${h.check?.condition ?? "no check"}`}
+            >
+              <rect width={HW} height={HH} rx={8} />
+              <circle cx={14} cy={HH / 2} r={5} fill={dot(h.check)} />
+              <text x={26} y={HH / 2 + 4} fontSize={12}>
+                {h.name.length > 24 ? `${h.name.slice(0, 23)}…` : h.name}
+              </text>
+            </g>
+          ))}
+          {data.indexes.map((x, i) => (
+            <g
+              key={x.subject}
+              className={`node${sel === `i:${x.subject}` ? " on" : ""}`}
+              transform={`translate(${X.index},${indexY(i)})`}
+              {...keys(`i:${x.subject}`)}
+              aria-label={`Index ${x.subject}`}
+            >
+              <rect width={IW} height={IH} rx={10} />
+              <circle cx={14} cy={IH / 2} r={5} fill={dot(x.check)} />
+              <text x={26} y={24} fontSize={13} fontWeight={600}>
+                {x.subject}
+              </text>
+              <text x={26} y={42} className="sub">
+                {data.sourcetypes.filter((s) => s.index === x.subject).length}{" "}
+                log types · {Math.round(x.events).toLocaleString("en-US")} / 24
+                h
+              </text>
+            </g>
+          ))}
+          {data.connections.map((k, i) => (
+            <g
+              key={k.id}
+              className={`node${sel === `k:${k.id}` ? " on" : ""}`}
+              transform={`translate(${X.splunk},${splunkY(i)})`}
+              {...keys(`k:${k.id}`)}
+              aria-label={`Splunk ${k.name}, ${k.health ?? "unknown"}`}
+            >
+              <rect width={SW} height={SH} rx={10} />
+              <circle
+                cx={14}
+                cy={SH / 2}
+                r={5}
+                fill={FILL[k.health ?? ""] ?? "var(--muted-fg)"}
+              />
+              <text x={26} y={26} fontSize={13} fontWeight={600}>
+                {k.name}
+              </text>
+              <text x={26} y={44} className="sub">
+                Splunk · health {k.health ?? "unknown"}
+              </text>
+            </g>
+          ))}
+        </svg>
+        <div className="legend">
+          <span>── data flow found by discovery</span>
+          <span style={{ color: "var(--bad)" }}>
+            - - - source silent (Broken)
+          </span>
+          <span>- - - OpsX reads</span>
+          <span>
+            dot: green healthy · amber degraded · red broken · grey not checked
+          </span>
+        </div>
+      </Section>
+      <Section
+        className="side-col"
+        title={panel?.title ?? "Select a box"}
+        sub={panel?.kind ?? "Senders, index, SIEM or OpsX"}
+        actions={
+          panel && (
+            <StateBadge
+              value={panel.state}
+              label={panel.state === "none" ? "Not checked" : undefined}
+            />
+          )
+        }
+      >
+        {panel ? (
+          <>
+            <KeyValues rows={panel.rows} />
+            {panel.extra && panel.extra.length > 0 && (
+              <details>
+                <summary className="small">
+                  Log types ({panel.extra.length})
+                </summary>
+                <ul
+                  className="small"
+                  style={{ margin: "6px 0 0", paddingLeft: 18 }}
+                >
+                  {panel.extra.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {["broken", "degraded", "unknown"].includes(panel.state) && (
+              <Link
+                className="why-link"
+                to="/issues"
+                style={{ width: "fit-content" }}
+              >
+                Why? →
+              </Link>
+            )}
+          </>
+        ) : (
+          <p className="muted small">
+            Every box and line comes from discovery on this customer's own
+            Splunk. Nothing is drawn that OpsX has not seen.
+          </p>
+        )}
+      </Section>
+    </div>
+  );
+}

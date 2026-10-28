@@ -100,6 +100,17 @@ check "control tower counts real results" '"sloResults":1' "$(call "$JAR" GET "/
 check "control tower 30-day series" '"percent":0' "$(call "$JAR" GET "/control-tower?days=30")"
 IID=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id FROM issues WHERE key LIKE 'item:%' LIMIT 1")
 check "why page has the evidence history" '"silent_minutes":40' "$(call "$JAR" GET "/issues/$IID")"
+check "situations group the open issue" '"members":[{' "$(call "$JAR" GET /situations)"
+check "acknowledge a situation" '"ok":true' "$(call "$JAR" POST "/situations/$IID/acknowledge")"
+check "add a note" '"ok":true' "$(call "$JAR" POST "/situations/$IID/notes" '{"text":"Checking the replay host"}')"
+check "assign needs an active engineer" 'HTTP400' "$(call "$JAR" POST "/situations/$IID/assign" '{"userId":"00000000-0000-4000-8000-000000000000"}')"
+check "cause only after recovery" 'HTTP409' "$(call "$JAR" POST "/issues/$IID/cause" '{"cause":"Other"}')"
+check "maintenance needs a scope" 'HTTP400' "$(call "$JAR" POST /maintenance '{"hours":1,"reason":"x"}')"
+MW=$(call "$JAR" POST /maintenance "{\"customerId\":\"$CID\",\"hours\":1,\"reason\":\"CHG-031 patching\"}")
+check "maintenance window starts" '"id"' "$MW"
+check "situations show the active window" '"reason":"CHG-031 patching"' "$(call "$JAR" GET /situations)"
+check "customer assurance profile" '"steps":[' "$(call "$JAR" GET "/customers/$CID/profile")"
+check "customer topology answers" '"connections":[]' "$(call "$JAR" GET "/customers/$CID/topology")"
 check "dependency map lists the Splunk server" '"name":"Fake Splunk"' "$(call "$JAR" GET /map)"
 check "server why answers even when Splunk is unreachable" '"historyError":' "$(call "$JAR" GET "/infrastructure/$SID")"
 check "licence history says why it cannot read" '"error":"No connection of this customer has this index."' "$(call "$JAR" GET "/telemetry/licence?customerId=$CID")"

@@ -11,10 +11,8 @@ import {
   Home,
   LogOut,
   Moon,
-  Network,
   Plug,
   Radio,
-  ScrollText,
   Search,
   Server,
   Sun,
@@ -88,22 +86,16 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         icon: <FlaskConical size={16} />,
       },
       {
-        label: "Users & roles",
+        label: "Admin",
         to: "/admin/users",
-        icon: <Network size={16} />,
+        icon: <Gauge size={16} />,
         roles: ["admin"],
       },
       {
-        label: "Audit log",
+        label: "Admin",
         to: "/admin/audit",
-        icon: <ScrollText size={16} />,
-        roles: ["admin", "soc_lead"],
-      },
-      {
-        label: "Platform health",
-        to: "/admin/platform",
         icon: <Gauge size={16} />,
-        roles: ["admin", "soc_lead"],
+        roles: ["soc_lead"],
       },
     ],
   },
@@ -201,7 +193,17 @@ export function Shell({ children }: { children: ReactNode }) {
                 {items.map((i) => {
                   const n = i.counter ? counters[i.counter] : 0;
                   return (
-                    <NavLink key={i.to} to={i.to} end={i.to === "/"}>
+                    <NavLink
+                      key={i.to}
+                      to={i.to}
+                      end={i.to === "/"}
+                      className={({ isActive }) =>
+                        isActive ||
+                        (i.label === "Admin" && pathname.startsWith("/admin"))
+                          ? "active"
+                          : undefined
+                      }
+                    >
                       {i.icon}
                       <span>{i.label}</span>
                       {n > 0 && (

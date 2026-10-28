@@ -102,6 +102,14 @@ export async function notifyIssue(
     [issueId],
   );
   if (!i || (i.customer_id && i.customer_status !== "live")) return;
+  // Planned work: evidence and issues are still recorded, but nobody is paged.
+  const muted = await one(
+    `SELECT 1 FROM maintenance_windows m, issues x
+     WHERE x.id = $1 AND m.starts_at <= NOW() AND m.ends_at > NOW()
+       AND (m.customer_id = x.customer_id OR m.connection_id = x.connection_id) LIMIT 1`,
+    [issueId],
+  );
+  if (muted) return;
   const hooks = await webhooks();
   if (!hooks.length) return;
   const text = formatIssue(event, {

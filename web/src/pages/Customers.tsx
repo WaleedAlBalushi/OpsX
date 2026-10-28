@@ -5,6 +5,8 @@ import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Baseline } from "./Baseline";
+import { AssuranceProfile, CustomerTopology } from "./CustomerViews";
+import { Segmented, Topbar } from "../kit";
 
 interface Customer {
   id: string;
@@ -224,7 +226,15 @@ export function CustomerDetail() {
   const [pick, setPick] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "baseline" ? "baseline" : "overview";
+  const TABS = [
+    ["profile", "Assurance profile"],
+    ["topology", "Topology"],
+    ["baseline", "Baseline"],
+    ["setup", "Packages & connections"],
+  ] as const;
+  type Tab = (typeof TABS)[number][0];
+  const tab: Tab = (TABS.find(([k]) => k === params.get("tab"))?.[0] ??
+    "profile") as Tab;
   const act = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -243,6 +253,7 @@ export function CustomerDetail() {
 
   return (
     <>
+      <Topbar crumbs={["Customers", c.name]} />
       <PageHead
         title={c.name}
         sub={`Code ${c.code} · added ${when(c.created_at)}`}
@@ -301,22 +312,16 @@ export function CustomerDetail() {
         }
       />
       <ErrorNote error={error} />
-      <div className="tabs" role="tablist" aria-label="Customer sections">
-        {(["overview", "baseline"] as const).map((t) => (
-          <button
-            key={t}
-            role="tab"
-            className="tab"
-            aria-selected={tab === t}
-            onClick={() => setParams(t === "overview" ? {} : { tab: t })}
-          >
-            {t === "overview" ? "Overview" : "Baseline"}
-          </button>
-        ))}
-      </div>
-      {tab === "baseline" ? (
-        <Baseline customerId={id} canEdit={canEdit} />
-      ) : (
+      <Segmented
+        label="Customer sections"
+        value={tab}
+        onChange={(t) => setParams(t === "profile" ? {} : { tab: t })}
+        options={TABS.map(([key, label]) => ({ key, label }))}
+      />
+      {tab === "profile" && <AssuranceProfile customerId={id} />}
+      {tab === "topology" && <CustomerTopology customerId={id} />}
+      {tab === "baseline" && <Baseline customerId={id} canEdit={canEdit} />}
+      {tab === "setup" && (
         <div className="row">
           <section className="card stack grow">
             <h2>Service packages</h2>

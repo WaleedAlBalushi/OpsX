@@ -17,6 +17,7 @@ import { AssuranceController } from "./assurance/assurance.controller";
 import { ViewsController } from "./assurance/views.controller";
 import { WorkController } from "./assurance/work.controller";
 import { ChartsController } from "./assurance/charts.controller";
+import { SituationsController } from "./assurance/situations.controller";
 
 @Module({
   controllers: [
@@ -31,6 +32,7 @@ import { ChartsController } from "./assurance/charts.controller";
     ViewsController,
     WorkController,
     ChartsController,
+    SituationsController,
   ],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })

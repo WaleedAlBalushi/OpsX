@@ -13,6 +13,7 @@ import {
 import { Home } from "./pages/Home";
 import { Issues } from "./pages/Issues";
 import { IssueWhy } from "./pages/IssueWhy";
+import { Situations } from "./pages/Situations";
 import {
   TelemetryLicence,
   TelemetrySiem,
@@ -90,6 +91,7 @@ function Routed() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/issues" element={<Issues />} />
+        <Route path="/issues/situations" element={<Situations />} />
         <Route path="/issues/:id" element={<IssueWhy />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<CustomerDetail />} />

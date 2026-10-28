@@ -2,6 +2,20 @@ import { useMemo, useState, type FormEvent } from "react";
 import { api, ROLE_LABEL, when, type Role } from "../api";
 import { useAuth } from "../auth";
 import { Badge, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { Topbar } from "../kit";
+
+// Admin area: Users & roles (admin) · Audit log · Platform health (admin, SOC lead).
+function AdminBar({ here }: { here: string }) {
+  const role = useAuth().me?.user.role;
+  const tabs = [
+    ...(role === "admin"
+      ? [{ label: "Users & roles", to: "/admin/users" }]
+      : []),
+    { label: "Audit log", to: "/admin/audit" },
+    { label: "Platform health", to: "/admin/platform" },
+  ];
+  return <Topbar crumbs={["Admin", here]} tabs={tabs} />;
+}
 import { ChangePasswordForm } from "./AuthPages";
 
 interface User {
@@ -52,6 +66,7 @@ export function Users() {
 
   return (
     <>
+      <AdminBar here="Users & roles" />
       <PageHead
         title="Users & roles"
         sub="Who can see and do what. Every change is written to the audit log."
@@ -241,6 +256,7 @@ export function Audit() {
   );
   return (
     <>
+      <AdminBar here="Audit log" />
       <PageHead
         title="Audit log"
         sub="Who did what, when. Append-only — entries cannot be changed or deleted."
@@ -311,6 +327,7 @@ export function Platform() {
   );
   return (
     <>
+      <AdminBar here="Platform health" />
       <PageHead
         title="Platform health"
         sub="Is OpsX itself working? If OpsX is blind, it says so."

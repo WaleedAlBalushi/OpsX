@@ -493,4 +493,145 @@ export class ChartsController {
       monitors,
     };
   }
+
+  // Customers · Assurance profile: "Is this customer getting what they were promised, area by area?"
+  @Get("customers/:id/profile")
+  async profile(@Param("id") id: string) {
+    const c = await one<{ id: string; name: string; status: string; timezone: string; owner_team: string | null }>(
+      "SELECT id, name, status, timezone, owner_team FROM customers WHERE id = $1",
+      [uuid(id)],
+    );
+    if (!c) throw new NotFoundException();
+    const items = await query<{ id: string; area: string; kind: string; subject: string; value: number; unit: string; connection_name: string | null; condition: string | null; evidence: string | null; actual: string | null; explanation: string | null; evaluated_at: string | null; stale: boolean | null }>(
+      `SELECT b.id, b.area::text AS area, b.kind, b.subject, b.expected_value::float8 AS value, b.unit, k.name AS connection_name,
+         r.condition::text AS condition, r.evidence::text AS evidence, r.actual, r.explanation, r.evaluated_at,
+         r.evaluated_at < NOW() - make_interval(mins => $2) AS stale
+       FROM baseline_items b
+       LEFT JOIN discovered_facts f ON f.id = b.fact_id LEFT JOIN connections k ON k.id = f.connection_id
+       LEFT JOIN LATERAL (SELECT condition, evidence, actual, explanation, evaluated_at FROM assurance_results
+                          WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+       WHERE b.customer_id = $1 AND b.status = 'approved' ORDER BY b.area, b.kind, b.subject`,
+      [c.id, STALE_MINUTES],
+    );
+    const conns = await query<{ id: string; name: string; kind: string; status: string; health: string | null; health_explanation: string | null; last_discovery: string | null }>(
+      `SELECT k.id, k.name, k.kind::text AS kind, k.status::text AS status,
+         CASE WHEN f.observed_at < NOW() - make_interval(mins => $2) THEN 'unknown' ELSE f.value->>'condition' END AS health,
+         f.value->>'explanation' AS health_explanation,
+         (SELECT max(finished_at) FROM discovery_runs d WHERE d.connection_id = k.id) AS last_discovery
+       FROM connections k LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'health_report'
+       WHERE k.customer_id = $1 ORDER BY k.name`,
+      [c.id, STALE_MINUTES],
+    );
+    const packages = await query<{ name: string; version: number }>(
+      `SELECT p.name, p.version FROM customer_packages cp JOIN service_packages p ON p.id = cp.package_id WHERE cp.customer_id = $1`,
+      [c.id],
+    );
+    const counts = await one<{ proposed: number; open_issues: number; broken_issues: number }>(
+      `SELECT (SELECT count(*) FROM baseline_items WHERE customer_id = $1 AND status = 'proposed')::int AS proposed,
+         (SELECT count(*) FROM issues WHERE customer_id = $1 AND closed_at IS NULL)::int AS open_issues,
+         (SELECT count(*) FROM issues WHERE customer_id = $1 AND closed_at IS NULL AND condition = 'broken')::int AS broken_issues`,
+      [c.id],
+    );
+    const state = (i: (typeof items)[number]) =>
+      !BASELINE_KINDS[i.kind as keyof typeof BASELINE_KINDS]?.evaluated
+        ? "none"
+        : !i.condition || i.stale
+          ? "unknown"
+          : i.condition;
+    const area = (a: string) => {
+      const list = items.filter((i) => i.area === a && state(i) !== "none");
+      const cs = list.map((i) => state(i) as Condition);
+      return {
+        total: list.length,
+        healthy: cs.filter((x) => x === "healthy").length,
+        condition: cs.length ? overall(cs) : null,
+      };
+    };
+    const infra = conns.filter((k) => k.kind === "splunk").map((k) => (k.health ?? "unknown") as Condition);
+    const fresh = items.filter((i) => i.condition && !i.stale).length;
+    const evaluated = items.filter((i) => state(i) !== "none").length;
+    return {
+      customer: c,
+      packages,
+      areas: {
+        service: area("service"),
+        telemetry: area("telemetry"),
+        infrastructure: {
+          total: infra.length,
+          healthy: infra.filter((x) => x === "healthy").length,
+          condition: infra.length ? overall(infra) : null,
+        },
+      },
+      // How this customer's promise is checked, step by step — each step says whether it is in place.
+      steps: [
+        { name: "Package assigned", state: packages.length ? "ok" : "warn", detail: packages.length ? packages.map((p) => `${p.name} v${p.version}`).join(", ") : "No package — expectations come only from the baseline." },
+        { name: "Connections verified", state: !conns.length ? "fail" : conns.every((k) => k.status === "ok") ? "ok" : "warn", detail: conns.length ? `${conns.filter((k) => k.status === "ok").length} of ${conns.length} pass the Connection Doctor` : "No connection — nothing can be checked." },
+        { name: "Discovery", state: conns.some((k) => k.last_discovery) ? "ok" : "warn", detail: conns.some((k) => k.last_discovery) ? "Indexes, hosts, log types and settings found" : "Not run yet" },
+        { name: "Baseline approved", state: items.length ? (counts?.proposed ? "warn" : "ok") : "fail", detail: `${items.length} approved${counts?.proposed ? ` · ${counts.proposed} waiting for review` : ""}` },
+        { name: "Checks running", state: !evaluated ? "skip" : fresh === evaluated ? "ok" : "warn", detail: evaluated ? `${fresh} of ${evaluated} checked in the last 15 min` : "Nothing to check yet" },
+        { name: "Issues", state: counts?.broken_issues ? "fail" : counts?.open_issues ? "warn" : "ok", detail: counts?.open_issues ? `${counts.open_issues} open · ${counts.broken_issues} broken` : "None open" },
+      ],
+      items: items.map((i) => ({
+        ...i,
+        label: BASELINE_KINDS[i.kind as keyof typeof BASELINE_KINDS]?.label ?? i.kind,
+        state: state(i),
+      })),
+      connections: conns,
+      openIssues: counts?.open_issues ?? 0,
+    };
+  }
+
+  // Customers · Topology: how this customer's data travels, from discovery only.
+  @Get("customers/:id/topology")
+  async topology(@Param("id") id: string) {
+    const c = await one<{ id: string; name: string }>("SELECT id, name FROM customers WHERE id = $1", [uuid(id)]);
+    if (!c) throw new NotFoundException();
+    const conns = await query<{ id: string; name: string; host: string; status: string; health: string | null; health_explanation: string | null }>(
+      `SELECT k.id, k.name, k.host, k.status::text AS status,
+         CASE WHEN f.observed_at < NOW() - make_interval(mins => $2) THEN 'unknown' ELSE f.value->>'condition' END AS health,
+         f.value->>'explanation' AS health_explanation
+       FROM connections k LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'health_report'
+       WHERE k.customer_id = $1 AND k.kind = 'splunk' ORDER BY k.name`,
+      [c.id, STALE_MINUTES],
+    );
+    const ids = conns.map((k) => k.id);
+    const facts = ids.length
+      ? await query<{ connection_id: string; kind: string; subject: string; events: number; last: string | null }>(
+          `SELECT connection_id, kind, subject, (value->>'events24h')::float8 AS events, value->>'lastBucket' AS last
+           FROM discovered_facts WHERE connection_id = ANY($1)
+             AND kind IN ('index_activity', 'host_activity', 'sourcetype_activity') AND (value->>'events24h')::float8 > 0`,
+          [ids],
+        )
+      : [];
+    const latest = await query<{ kind: string; subject: string; condition: string; actual: string | null }>(
+      `SELECT b.kind, b.subject,
+         CASE WHEN r.evaluated_at IS NULL OR r.evaluated_at < NOW() - make_interval(mins => $2) THEN 'unknown' ELSE r.condition::text END AS condition,
+         r.actual
+       FROM baseline_items b LEFT JOIN LATERAL (SELECT condition, actual, evaluated_at FROM assurance_results
+         WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+       WHERE b.customer_id = $1 AND b.status = 'approved'`,
+      [c.id, STALE_MINUTES],
+    );
+    const check = (kind: string, subject: string) => latest.find((l) => l.kind === kind && l.subject === subject) ?? null;
+    const indexes = facts.filter((f) => f.kind === "index_activity");
+    const monitors = indexes.length
+      ? await query<{ name: string; subject: string }>(
+          `SELECT k.name, f.subject FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+           WHERE f.kind = 'monitor_record' AND f.subject = ANY($1)`,
+          [indexes.map((x) => x.subject)],
+        )
+      : [];
+    return {
+      customer: c,
+      connections: conns,
+      indexes: indexes.map((x) => ({ ...x, check: check("telemetry_index", x.subject), allowance: check("ingestion_allowance", x.subject) })),
+      hosts: facts
+        .filter((f) => f.kind === "host_activity")
+        .map((f) => ({ ...f, index: f.subject.split("/")[0], name: f.subject.slice(f.subject.indexOf("/") + 1), check: check("telemetry_host", f.subject) })),
+      sourcetypes: facts
+        .filter((f) => f.kind === "sourcetype_activity")
+        .map((f) => ({ ...f, index: f.subject.split("/")[0], name: f.subject.slice(f.subject.indexOf("/") + 1), check: check("telemetry_sourcetype", f.subject) })),
+      monitors,
+    };
+  }
 }
