@@ -16,6 +16,7 @@ import { seal } from "./security/secretbox";
 import { AssuranceController } from "./assurance/assurance.controller";
 import { ViewsController } from "./assurance/views.controller";
 import { WorkController } from "./assurance/work.controller";
+import { ChartsController } from "./assurance/charts.controller";
 
 @Module({
   controllers: [
@@ -29,6 +30,7 @@ import { WorkController } from "./assurance/work.controller";
     AssuranceController,
     ViewsController,
     WorkController,
+    ChartsController,
   ],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })

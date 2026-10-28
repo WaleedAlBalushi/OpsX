@@ -573,3 +573,88 @@ export async function readHostMetrics(
   if (!parts.ok) return parts;
   return { ok: true, value: parseHostMetrics(hw.value, parts.value) };
 }
+
+// --- History for charts (read on demand by the UI, cached briefly by the API) --------------------
+
+// MiB per hour counted against the licence for one index. Hours without entries are absent (shown as gaps).
+export async function readLicenceHourly(
+  t: SplunkTarget,
+  index: string,
+  from: Date,
+  to: Date,
+): Promise<Result<Array<{ start: Date; mib: number }>>> {
+  if (!isIndexName(index))
+    return { ok: false, kind: "bad_response", detail: "Invalid index name." };
+  const r = rowsOf(
+    await search(
+      t,
+      `search index=_internal source=*license_usage.log* type=Usage idx="${index}" | bin _time span=1h | stats sum(b) as bytes by _time`,
+      String(Math.floor(from.getTime() / 1000)),
+      String(Math.ceil(to.getTime() / 1000)),
+    ),
+  );
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: parseUsageHours(r.value).map((h) => ({ start: h.start, mib: h.bytes / 1024 / 1024 })),
+  };
+}
+
+export const RESOURCE_HISTORY_SPL =
+  "search index=_introspection component=Hostwide" +
+  " | bin _time span=10m" +
+  " | stats avg(data.cpu_system_pct) as cpu_sys avg(data.cpu_user_pct) as cpu_user avg(data.mem_used) as mem_used_mb max(data.mem) as mem_mb by _time host";
+
+export const DISK_HISTORY_SPL =
+  "search index=_introspection component=Partitions" +
+  ' | rename "data.mount_point" as mount "data.capacity" as capacity_mb "data.available" as available_mb' +
+  " | bin _time span=10m | stats min(available_mb) as available_mb max(capacity_mb) as capacity_mb by _time host mount";
+
+export interface ResourcePoint {
+  time: Date;
+  host: string;
+  cpuPercent: number | null;
+  memPercent: number | null;
+}
+export interface DiskPoint {
+  time: Date;
+  host: string;
+  mount: string;
+  availableMb: number | null;
+  capacityMb: number | null;
+}
+
+export async function readResourceHistory(
+  t: SplunkTarget,
+  hours = 24,
+): Promise<Result<{ resources: ResourcePoint[]; disks: DiskPoint[] }>> {
+  const hw = rowsOf(await search(t, RESOURCE_HISTORY_SPL, `-${hours}h`));
+  if (!hw.ok) return hw;
+  const dk = rowsOf(await search(t, DISK_HISTORY_SPL, `-${hours}h`));
+  if (!dk.ok) return dk;
+  const resources = hw.value.flatMap((r) => {
+    const time = epoch(r._time) ?? date(r._time);
+    const host = str(r.host);
+    if (!time || !host || !isSourceValue(host)) return [];
+    const sys = num(r.cpu_sys);
+    const user = num(r.cpu_user);
+    const used = num(r.mem_used_mb);
+    const total = num(r.mem_mb);
+    return [
+      {
+        time,
+        host,
+        cpuPercent: sys === null && user === null ? null : Math.round(((sys ?? 0) + (user ?? 0)) * 10) / 10,
+        memPercent: used !== null && total ? Math.round((used / total) * 1000) / 10 : null,
+      },
+    ];
+  });
+  const disks = dk.value.flatMap((r) => {
+    const time = epoch(r._time) ?? date(r._time);
+    const host = str(r.host);
+    const mount = str(r.mount);
+    if (!time || !host || !mount || !isSourceValue(host) || !isSourceValue(mount)) return [];
+    return [{ time, host, mount, availableMb: num(r.available_mb), capacityMb: num(r.capacity_mb) }];
+  });
+  return { ok: true, value: { resources, disks } };
+}

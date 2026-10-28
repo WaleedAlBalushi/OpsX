@@ -1,17 +1,37 @@
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { Server } from "lucide-react";
 import { api } from "../api";
-import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import {
+  Bars,
+  KeyValues,
+  KpiCard,
+  Progress,
+  Section,
+  Segmented,
+  StateBadge,
+  Topbar,
+  timeLabel,
+} from "../kit";
 import { ago } from "./Baseline";
 
-// Infrastructure. Primary question: "Are the servers behind the service healthy?"
-// Owner API: GET /api/infrastructure. Today: the Splunk servers OpsX is connected to.
+// Infrastructure area: Servers · Server why? · Dependency map.
+
+const TABS = [
+  { label: "Servers", to: "/infrastructure" },
+  { label: "Dependency map", to: "/infrastructure/map" },
+];
+
+// Splunk's default minFreeSpace (server.conf): below it, searches stop. Default — not read from the server.
+const SPLUNK_MIN_FREE_MB = 5000;
+const gb = (mb: number | null | undefined) =>
+  mb == null ? "—" : `${(mb / 1024).toFixed(1)} GB`;
 
 interface Partition {
   mount: string;
   capacityMb: number | null;
   availableMb: number | null;
-  time: string | null;
 }
 interface Host {
   host: string;
@@ -28,113 +48,36 @@ interface Conn {
   host: string;
   port: number;
   status: string;
-  customer_id: string | null;
   customer_name: string | null;
-  health: {
-    condition: string;
-    actual: string | null;
-    explanation: string;
-  } | null;
+  health: { condition: string; explanation: string } | null;
   health_at: string | null;
   resources: { hosts: Host[]; error?: string } | null;
   resources_at: string | null;
 }
 
-// Splunk's default minFreeSpace (server.conf): below this, searches stop. Default, not read from the server.
-const SPLUNK_MIN_FREE_MB = 5000;
-const gb = (mb: number | null) =>
-  mb === null ? "—" : `${(mb / 1024).toFixed(1)} GB`;
+const memPct = (h?: Host) =>
+  h?.memUsedMb != null && h.memTotalMb
+    ? (h.memUsedMb / h.memTotalMb) * 100
+    : null;
+const rootDisk = (h?: Host) =>
+  h?.partitions.find((p) => p.mount === "/") ?? h?.partitions[0];
+const lowDisk = (p?: Partition) =>
+  p?.availableMb != null && p.availableMb < SPLUNK_MIN_FREE_MB * 1.2;
 
-function Bar({ percent, warn }: { percent: number; warn?: boolean }) {
-  return (
-    <span className="meter" role="img" aria-label={`${Math.round(percent)}%`}>
-      <span
-        className={`fill ${warn ? "bad" : percent >= 80 ? "warn" : "ok"}`}
-        style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
-      />
-    </span>
-  );
-}
-
-function Resources({ h }: { h: Host }) {
-  const mem =
-    h.memUsedMb !== null && h.memTotalMb
-      ? (h.memUsedMb / h.memTotalMb) * 100
-      : null;
-  return (
-    <div className="flush-table">
-      <table>
-        <thead>
-          <tr>
-            <th>{h.host}</th>
-            <th>Now</th>
-            <th style={{ width: "40%" }} />
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>CPU</td>
-            <td>
-              {h.cpuPercent === null ? "not reported" : `${h.cpuPercent}%`}
-            </td>
-            <td>{h.cpuPercent !== null && <Bar percent={h.cpuPercent} />}</td>
-          </tr>
-          <tr>
-            <td>Memory</td>
-            <td>
-              {mem === null
-                ? "not reported"
-                : `${gb(h.memUsedMb)} of ${gb(h.memTotalMb)}`}
-            </td>
-            <td>{mem !== null && <Bar percent={mem} />}</td>
-          </tr>
-          <tr>
-            <td>Load (1 min, per CPU)</td>
-            <td>{h.load1m ?? "not reported"}</td>
-            <td />
-          </tr>
-          {h.partitions.map((p) => {
-            const used =
-              p.capacityMb && p.availableMb !== null
-                ? ((p.capacityMb - p.availableMb) / p.capacityMb) * 100
-                : null;
-            const low =
-              p.availableMb !== null &&
-              p.availableMb < SPLUNK_MIN_FREE_MB * 1.2;
-            return (
-              <tr key={p.mount}>
-                <td>
-                  Disk <span className="mono">{p.mount}</span>
-                </td>
-                <td>
-                  {gb(p.availableMb)} free of {gb(p.capacityMb)}
-                  {low && (
-                    <div className="small" style={{ color: "var(--bad)" }}>
-                      Near Splunk's 5 GB minimum — searches stop below it
-                    </div>
-                  )}
-                </td>
-                <td>{used !== null && <Bar percent={used} warn={low} />}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <p className="small muted" style={{ padding: "8px 20px 0" }}>
-        Measured by Splunk itself (_introspection, about every 10 min) ·{" "}
-        {ago(h.time)}
-      </p>
-    </div>
-  );
-}
+// --- Servers: "Are the servers that carry customer data healthy?" -------------------------------
 
 export function Infrastructure() {
   const { data, error } = useLoad(() => api.get<Conn[]>("/infrastructure"));
+  const [sel, setSel] = useState<string | null>(null);
+  const picked = data?.find((k) => k.id === sel) ?? data?.[0];
+  const hosts = (k: Conn) => k.resources?.hosts ?? [];
+  const cond = (k: Conn) => k.health?.condition ?? "unknown";
   return (
     <>
+      <Topbar crumbs={["Infrastructure", "Servers"]} tabs={TABS} />
       <PageHead
-        title="Infrastructure"
-        sub="Are the servers behind the service healthy?"
+        title="Servers"
+        sub="Are the servers that carry customer data healthy? Click a server."
       />
       <ErrorNote error={error} />
       {!data && !error && <Loading />}
@@ -152,55 +95,728 @@ export function Infrastructure() {
           memory and disk measurements.
         </Empty>
       )}
-      {data?.map((k) => (
-        <section key={k.id} className="card stack">
-          <div className="page-head">
-            <div>
-              <h2>{k.name}</h2>
-              <p className="muted small">
-                Splunk ·{" "}
-                <span className="mono">
-                  {k.host}:{k.port}
-                </span>{" "}
-                · {k.customer_name ?? "shared"}
-              </p>
-            </div>
-            <Badge value={k.health?.condition ?? "unknown"} />
-          </div>
-          <p className="small">
-            <strong>Splunk health report:</strong>{" "}
-            {k.health ? (
-              <>
-                {k.health.explanation}{" "}
-                <span className="muted">· read {ago(k.health_at)}</span>
-              </>
-            ) : (
-              <span className="muted">
-                not read yet (every 5 min after the Connection Doctor passes).
-              </span>
-            )}
-          </p>
-          {k.resources?.error && (
-            <div className="alert alert-warn small">
-              Could not read CPU, memory and disk ({k.resources.error}). The
-              OpsX role needs the <span className="mono">_introspection</span>{" "}
-              index.
-            </div>
-          )}
-          {!k.resources && (
-            <p className="muted small">CPU, memory and disk: not read yet.</p>
-          )}
-          {k.resources?.hosts.map((h) => (
-            <Resources key={h.host} h={h} />
-          ))}
-        </section>
-      ))}
       {data && data.length > 0 && (
-        <p className="muted small">
-          Shows the Splunk servers OpsX is connected to. Other servers (without
-          Splunk) need a cloud connector, which is not built yet.
-        </p>
+        <>
+          <div className="grid-kpi">
+            <KpiCard
+              label="Servers"
+              value={data.length}
+              note="Splunk servers OpsX reads"
+            />
+            <KpiCard
+              label="Healthy"
+              value={data.filter((k) => cond(k) === "healthy").length}
+              tone="ok"
+              note="health report all green"
+            />
+            <KpiCard
+              label="Low disk"
+              value={
+                data.filter((k) =>
+                  hosts(k).some((h) => h.partitions.some(lowDisk)),
+                ).length
+              }
+              tone={
+                data.some((k) =>
+                  hosts(k).some((h) => h.partitions.some(lowDisk)),
+                )
+                  ? "bad"
+                  : "fg"
+              }
+              note="near Splunk's 5 GB search minimum"
+            />
+            <KpiCard
+              label="Not reporting"
+              value={data.filter((k) => !hosts(k).length).length}
+              tone="muted"
+              note="no CPU / memory / disk readings"
+            />
+          </div>
+          <div className="split">
+            <Section className="main-col">
+              <div className="flush-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Server</th>
+                      <th>Serves</th>
+                      <th>CPU</th>
+                      <th>Memory</th>
+                      <th>Disk free</th>
+                      <th>Access</th>
+                      <th>State</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.map((k) => {
+                      const h = hosts(k)[0];
+                      const m = memPct(h);
+                      const d = rootDisk(h);
+                      return (
+                        <tr
+                          key={k.id}
+                          className={`select-row${picked?.id === k.id ? " on" : ""}`}
+                          onClick={() => setSel(k.id)}
+                        >
+                          <td>
+                            <button
+                              type="button"
+                              className="linkbtn"
+                              onClick={() => setSel(k.id)}
+                            >
+                              {k.name}
+                            </button>
+                            <div className="muted small mono">
+                              {h?.host ?? k.host}
+                            </div>
+                          </td>
+                          <td className="small">
+                            {k.customer_name ?? "shared"}
+                          </td>
+                          <td className="small">
+                            {h?.cpuPercent != null ? `${h.cpuPercent}%` : "—"}
+                          </td>
+                          <td className="small">
+                            {m !== null ? `${Math.round(m)}%` : "—"}
+                          </td>
+                          <td
+                            className={`small ${lowDisk(d) ? "tone-bad" : ""}`}
+                          >
+                            {gb(d?.availableMb)}
+                          </td>
+                          <td>
+                            <StateBadge
+                              value={k.status}
+                              label={
+                                k.status === "ok"
+                                  ? "Verified"
+                                  : k.status.replace("_", " ")
+                              }
+                            />
+                          </td>
+                          <td>
+                            <StateBadge value={cond(k)} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+            {picked && (
+              <Section
+                className="side-col"
+                title={picked.name}
+                sub={`Splunk · ${picked.customer_name ?? "shared"} · ${picked.host}:${picked.port}`}
+                actions={<StateBadge value={cond(picked)} />}
+              >
+                <p className="small">
+                  {picked.health?.explanation ?? "Health report not read yet."}
+                </p>
+                {hosts(picked).map((h) => (
+                  <KeyValues
+                    key={h.host}
+                    rows={[
+                      ["Host", <span className="mono">{h.host}</span>],
+                      [
+                        "CPU",
+                        h.cpuPercent != null
+                          ? `${h.cpuPercent}%`
+                          : "not reported",
+                      ],
+                      [
+                        "Memory",
+                        memPct(h) !== null
+                          ? `${gb(h.memUsedMb)} of ${gb(h.memTotalMb)}`
+                          : "not reported",
+                      ],
+                      ["Load (1 min, per CPU)", h.load1m ?? "not reported"],
+                      ...h.partitions.map(
+                        (p) =>
+                          [
+                            `Disk ${p.mount}`,
+                            `${gb(p.availableMb)} free of ${gb(p.capacityMb)}`,
+                          ] as [string, string],
+                      ),
+                      ["Measured", ago(h.time)],
+                    ]}
+                  />
+                ))}
+                {picked.resources?.error && (
+                  <div className="alert alert-warn small">
+                    {picked.resources.error}
+                  </div>
+                )}
+                <div className="row" style={{ gap: 8 }}>
+                  <Link
+                    className="btn btn-sm btn-primary"
+                    to={`/infrastructure/${picked.id}`}
+                  >
+                    Why? CPU · RAM · disk →
+                  </Link>
+                  <Link className="btn btn-sm" to="/infrastructure/map">
+                    See on the map
+                  </Link>
+                  <Link
+                    className="btn btn-sm"
+                    to={`/changes?title=${encodeURIComponent(`Change on ${picked.name}`)}`}
+                  >
+                    Request a change
+                  </Link>
+                </div>
+              </Section>
+            )}
+          </div>
+          <p className="muted small">
+            Measured by Splunk itself (_introspection, about every 10 min) and
+            Splunk's health report, read every 5 min. Servers without Splunk
+            need a cloud connector, which is not built yet.
+          </p>
+        </>
       )}
+    </>
+  );
+}
+
+// --- Server why?: "Why is this server under pressure?" ------------------------------------------
+
+interface ServerData {
+  id: string;
+  name: string;
+  host: string;
+  health: {
+    value: {
+      condition: string;
+      explanation: string;
+      notGreen?: Array<{ name: string; health: string; reasons: string[] }>;
+    };
+    observed_at: string;
+  } | null;
+  metrics: { value: { hosts: Host[] }; observed_at: string } | null;
+  history: {
+    resources: Array<{
+      time: string;
+      host: string;
+      cpuPercent: number | null;
+      memPercent: number | null;
+    }>;
+    disks: Array<{
+      time: string;
+      host: string;
+      mount: string;
+      availableMb: number | null;
+      capacityMb: number | null;
+    }>;
+  } | null;
+  historyError: string | null;
+  conclusion: string | null;
+  issues: Array<{
+    id: string;
+    title: string;
+    condition: string;
+    closed_at: string | null;
+  }>;
+}
+
+type Metric = "cpu" | "memory" | "disk";
+
+// 24 h in 10-minute slots; slots without a reading stay null (drawn hatched).
+function slots<T extends { time: string }>(
+  rows: T[],
+  value: (r: T) => number | null,
+) {
+  const step = 600_000;
+  const end = Math.floor(Date.now() / step) * step;
+  const out = [];
+  for (let t = end - 143 * step; t <= end; t += step) {
+    const r = rows.find(
+      (x) => Math.abs(new Date(x.time).getTime() - t) < step / 2,
+    );
+    out.push({ t, value: r ? value(r) : null });
+  }
+  return out;
+}
+
+export function ServerWhy() {
+  const { id = "" } = useParams();
+  const { data, error } = useLoad(
+    () => api.get<ServerData>(`/infrastructure/${id}`),
+    [id],
+  );
+  const [metric, setMetric] = useState<Metric>("disk");
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  const now = data.metrics?.value.hosts[0];
+  const host = now?.host ?? data.history?.resources[0]?.host;
+  const res = (data.history?.resources ?? []).filter((r) => r.host === host);
+  const mount = rootDisk(now)?.mount ?? "/";
+  const disks = (data.history?.disks ?? []).filter(
+    (d) => d.host === host && d.mount === mount,
+  );
+  const series =
+    metric === "cpu"
+      ? slots(res, (r) => r.cpuPercent)
+      : metric === "memory"
+        ? slots(res, (r) => r.memPercent)
+        : slots(disks, (d) =>
+            d.availableMb == null
+              ? null
+              : Math.round((d.availableMb / 1024) * 10) / 10,
+          );
+  const nowText =
+    metric === "cpu"
+      ? now?.cpuPercent != null
+        ? `${now.cpuPercent}%`
+        : "—"
+      : metric === "memory"
+        ? memPct(now) !== null
+          ? `${Math.round(memPct(now)!)}%`
+          : "—"
+        : gb(rootDisk(now)?.availableMb);
+  const notGreen = data.health?.value.notGreen ?? [];
+  return (
+    <>
+      <Topbar crumbs={["Infrastructure", "Server why?"]} tabs={TABS} />
+      <div className="page-head">
+        <div>
+          <h1>
+            {data.health?.value.condition === "healthy"
+              ? `${data.name}: healthy — what proves it`
+              : `Why is ${data.name} under pressure?`}
+          </h1>
+          <p className="muted" style={{ marginTop: 4 }}>
+            Splunk server <span className="mono">{host ?? data.host}</span> ·
+            CPU, memory and disk as Splunk records them, plus Splunk's own
+            health report
+          </p>
+        </div>
+        <Segmented
+          label="Metric"
+          value={metric}
+          onChange={setMetric}
+          options={[
+            { key: "cpu", label: "CPU" },
+            { key: "memory", label: "Memory" },
+            { key: "disk", label: "Disk" },
+          ]}
+        />
+      </div>
+      {data.conclusion && (
+        <Section>
+          <span
+            className="muted small"
+            style={{ fontWeight: 600, letterSpacing: "0.04em" }}
+          >
+            WHAT OPSX FOUND
+          </span>
+          <p>{data.conclusion}</p>
+        </Section>
+      )}
+      <div className="split">
+        <Section
+          className="main-col"
+          title={`${metric === "disk" ? `Disk free on ${mount}` : metric === "cpu" ? "CPU used" : "Memory used"} · now ${nowText}`}
+          sub="Last 24 h in 10-minute steps · hatched = no reading"
+          actions={
+            <StateBadge value={data.health?.value.condition ?? "unknown"} />
+          }
+        >
+          {data.historyError ? (
+            <div className="alert alert-warn small">
+              Could not read the 24 h history: {data.historyError}
+            </div>
+          ) : (
+            <Bars
+              points={series.map((s) => ({
+                label: timeLabel(new Date(s.t).toISOString()),
+                value: s.value,
+                tone:
+                  s.value === null
+                    ? undefined
+                    : metric === "disk"
+                      ? s.value * 1024 < SPLUNK_MIN_FREE_MB * 1.2
+                        ? "bad"
+                        : "info"
+                      : s.value >= 90
+                        ? "bad"
+                        : s.value >= 80
+                          ? "warn"
+                          : "info",
+              }))}
+              max={metric === "disk" ? undefined : 100}
+              unit={metric === "disk" ? "GB" : "%"}
+              height={220}
+              lines={
+                metric === "disk"
+                  ? [
+                      {
+                        value: SPLUNK_MIN_FREE_MB / 1024,
+                        label: "Splunk stops searches (5 GB default)",
+                        tone: "bad",
+                      },
+                    ]
+                  : [{ value: 90, label: "90%", tone: "warn" }]
+              }
+              axis={["-24 h", "-12 h", "now"]}
+              ariaLabel={`${metric} over 24 hours`}
+            />
+          )}
+        </Section>
+        <Section className="side-col" title="What OpsX checked">
+          <KeyValues
+            rows={[
+              [
+                "Splunk health report",
+                <StateBadge
+                  value={data.health?.value.condition ?? "unknown"}
+                />,
+              ],
+              [
+                "Red / yellow features",
+                notGreen.length
+                  ? notGreen.map((f) => f.name).join(", ")
+                  : "none",
+              ],
+              ["Disk free", `${gb(rootDisk(now)?.availableMb)} on ${mount}`],
+              [
+                "CPU now",
+                now?.cpuPercent != null ? `${now.cpuPercent}%` : "not reported",
+              ],
+              [
+                "Memory now",
+                memPct(now) !== null
+                  ? `${Math.round(memPct(now)!)}%`
+                  : "not reported",
+              ],
+              ["Read", data.health ? ago(data.health.observed_at) : "—"],
+            ]}
+          />
+          {notGreen.map((f) => (
+            <p key={f.name} className="small">
+              <StateBadge
+                value={f.health === "red" ? "broken" : "degraded"}
+                label={f.health}
+              />{" "}
+              {f.name}
+              {f.reasons[0] && <span className="muted"> — {f.reasons[0]}</span>}
+            </p>
+          ))}
+          {data.issues.map((i) => (
+            <Link
+              key={i.id}
+              className="why-link"
+              to={`/issues/${i.id}`}
+              style={{ width: "fit-content" }}
+            >
+              {i.closed_at ? "Resolved" : "Open"} issue: {i.title} →
+            </Link>
+          ))}
+          <Link
+            className="btn btn-sm"
+            to={`/changes?title=${encodeURIComponent(`Change on ${data.name}`)}`}
+          >
+            Request a change
+          </Link>
+        </Section>
+      </div>
+      <p className="muted small">
+        Sources: Splunk _introspection (Hostwide, Partitions) and
+        server/health/splunkd. The 5 GB line is Splunk's default minFreeSpace,
+        not read from this server.
+      </p>
+    </>
+  );
+}
+
+// --- Dependency map: "Who depends on what — and how do we know?" ---------------------------------
+
+interface MapData {
+  customers: Array<{
+    id: string;
+    name: string;
+    status: string;
+    condition: string | null;
+  }>;
+  connections: Array<{
+    id: string;
+    name: string;
+    customer_id: string | null;
+    status: string;
+    health: string | null;
+  }>;
+  indexes: Array<{
+    connection_id: string;
+    subject: string;
+    events: number;
+    customer_id: string | null;
+    condition: string | null;
+  }>;
+  monitors: Array<{ connection_id: string; subject: string }>;
+}
+
+const STROKE: Record<string, string> = {
+  healthy: "var(--ok)",
+  degraded: "var(--warn)",
+  broken: "var(--bad)",
+};
+
+export function DependencyMap() {
+  const { data, error } = useLoad(() => api.get<MapData>("/map"));
+  const [sel, setSel] = useState<string | null>(null);
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  // Four columns, left to right in the direction data travels: customer → index → Splunk → OpsX.
+  const colX = [20, 250, 480, 720];
+  const W = 190;
+  const H = 52;
+  const gapY = 18;
+  const y = (i: number) => 50 + i * (H + gapY);
+  const idx = data.indexes;
+  const rows = Math.max(
+    data.customers.length,
+    idx.length,
+    data.connections.length,
+    1,
+  );
+  const height = y(rows) + 20;
+  const pos = new Map<string, { x: number; y: number }>();
+  data.customers.forEach((c, i) =>
+    pos.set(`c:${c.id}`, { x: colX[0], y: y(i) }),
+  );
+  idx.forEach((x, i) =>
+    pos.set(`i:${x.connection_id}:${x.subject}`, { x: colX[1], y: y(i) }),
+  );
+  data.connections.forEach((k, i) =>
+    pos.set(`k:${k.id}`, { x: colX[2], y: y(i) }),
+  );
+  pos.set("opsx", {
+    x: colX[3],
+    y: y(Math.floor((data.connections.length - 1) / 2)),
+  });
+
+  type Edge = {
+    from: string;
+    to: string;
+    kind: "data" | "read" | "monitor";
+    label: string;
+  };
+  const edges: Edge[] = [
+    ...idx
+      .filter((x) => x.customer_id)
+      .map((x) => ({
+        from: `c:${x.customer_id}`,
+        to: `i:${x.connection_id}:${x.subject}`,
+        kind: "data" as const,
+        label: "sends to",
+      })),
+    ...idx.map((x) => ({
+      from: `i:${x.connection_id}:${x.subject}`,
+      to: `k:${x.connection_id}`,
+      kind: "data" as const,
+      label: "stored in",
+    })),
+    ...data.connections.map((k) => ({
+      from: `k:${k.id}`,
+      to: "opsx",
+      kind: "read" as const,
+      label: "read by OpsX (REST 8089)",
+    })),
+    ...data.monitors.flatMap((m) =>
+      idx
+        .filter((x) => x.subject === m.subject)
+        .map((x) => ({
+          from: `k:${m.connection_id}`,
+          to: `i:${x.connection_id}:${x.subject}`,
+          kind: "monitor" as const,
+          label: "monitors licence of",
+        })),
+    ),
+  ];
+  const path = (e: Edge) => {
+    const a = pos.get(e.from);
+    const b = pos.get(e.to);
+    if (!a || !b) return "";
+    const back = b.x < a.x;
+    const x1 = back ? a.x : a.x + W;
+    const x2 = back ? b.x + W : b.x;
+    const y1 = a.y + H / 2;
+    const y2 = b.y + H / 2;
+    const mid = (x1 + x2) / 2;
+    return `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+  };
+  const Node = ({
+    id,
+    title,
+    sub,
+    condition,
+  }: {
+    id: string;
+    title: string;
+    sub: string;
+    condition: string | null;
+  }) => {
+    const p = pos.get(id)!;
+    return (
+      <g
+        className={`node${sel === id ? " on" : ""}`}
+        transform={`translate(${p.x},${p.y})`}
+        onClick={() => setSel(sel === id ? null : id)}
+        style={{ cursor: "pointer" }}
+        role="button"
+        tabIndex={0}
+        aria-label={`${title}, ${condition ?? "not checked"}`}
+        onKeyDown={(e) =>
+          (e.key === "Enter" || e.key === " ") && setSel(sel === id ? null : id)
+        }
+      >
+        <rect width={W} height={H} rx={10} />
+        <circle
+          cx={14}
+          cy={H / 2}
+          r={5}
+          fill={STROKE[condition ?? ""] ?? "var(--muted-fg)"}
+        />
+        <text x={26} y={22} fontSize={13} fontWeight={600}>
+          {title.length > 22 ? `${title.slice(0, 21)}…` : title}
+        </text>
+        <text x={26} y={39} className="sub">
+          {sub}
+        </text>
+      </g>
+    );
+  };
+  const related = sel
+    ? edges.filter((e) => e.from === sel || e.to === sel)
+    : [];
+  const nameOf = (key: string) =>
+    key === "opsx"
+      ? "OpsX"
+      : key.startsWith("c:")
+        ? data.customers.find((c) => `c:${c.id}` === key)?.name
+        : key.startsWith("k:")
+          ? data.connections.find((k) => `k:${k.id}` === key)?.name
+          : key.split(":").slice(2).join(":");
+  return (
+    <>
+      <Topbar crumbs={["Infrastructure", "Dependency map"]} tabs={TABS} />
+      <PageHead
+        title="Dependency Map"
+        sub="Who depends on what — and how we know. Click a box to see its links."
+      />
+      <div className="split">
+        <Section className="main-col" style={{ overflowX: "auto" }}>
+          <svg
+            className="diagram"
+            viewBox={`0 0 ${colX[3] + W + 20} ${height}`}
+            style={{ minWidth: 760 }}
+            role="img"
+            aria-label="Dependency map: customers send data to indexes, stored on Splunk servers, read by OpsX"
+          >
+            {["Customer", "Index (data)", "Splunk server", "OpsX"].map(
+              (t, i) => (
+                <text key={t} x={colX[i]} y={24} className="col">
+                  {t}
+                </text>
+              ),
+            )}
+            {edges.map((e, i) => (
+              <path
+                key={i}
+                d={path(e)}
+                className={`edge${e.kind === "read" ? " read" : ""}`}
+                style={{
+                  stroke:
+                    e.kind === "monitor"
+                      ? "var(--shadow)"
+                      : sel && (e.from === sel || e.to === sel)
+                        ? "var(--primary)"
+                        : undefined,
+                  strokeWidth:
+                    sel && (e.from === sel || e.to === sel) ? 2 : 1.2,
+                  strokeDasharray: e.kind === "monitor" ? "2 4" : undefined,
+                }}
+              >
+                <title>{`${nameOf(e.from)} ${e.label} ${nameOf(e.to)}`}</title>
+              </path>
+            ))}
+            {data.customers.map((c) => (
+              <Node
+                key={c.id}
+                id={`c:${c.id}`}
+                title={c.name}
+                sub={`${c.status} · ${c.condition ?? "not checked"}`}
+                condition={c.condition}
+              />
+            ))}
+            {idx.map((x) => (
+              <Node
+                key={`${x.connection_id}:${x.subject}`}
+                id={`i:${x.connection_id}:${x.subject}`}
+                title={x.subject}
+                sub={`${Math.round(x.events).toLocaleString("en-US")} events / 24 h`}
+                condition={x.condition}
+              />
+            ))}
+            {data.connections.map((k) => (
+              <Node
+                key={k.id}
+                id={`k:${k.id}`}
+                title={k.name}
+                sub={`health ${k.health ?? "unknown"}`}
+                condition={k.health}
+              />
+            ))}
+            {data.connections.length > 0 && (
+              <Node id="opsx" title="OpsX" sub="reads only" condition={null} />
+            )}
+          </svg>
+          <div className="legend">
+            <span>── data flow (from discovery)</span>
+            <span>- - - read by OpsX over Splunk REST</span>
+            <span style={{ color: "var(--shadow)" }}>
+              ··· central monitor reports licence use
+            </span>
+            <span>
+              dot = latest check: green healthy · amber degraded · red broken ·
+              grey unknown / not checked
+            </span>
+          </div>
+        </Section>
+        <Section
+          className="side-col"
+          title={sel ? nameOf(sel) : "Links"}
+          sub={sel ? "How this connects, and the evidence" : "Click a box"}
+        >
+          {sel ? (
+            related.length ? (
+              related.map((e, i) => (
+                <p key={i} className="small">
+                  <strong>{nameOf(e.from)}</strong> {e.label}{" "}
+                  <strong>{nameOf(e.to)}</strong>
+                  <span className="muted">
+                    {" "}
+                    ·{" "}
+                    {e.kind === "read"
+                      ? "Connection Doctor and checks every 5 min"
+                      : e.kind === "monitor"
+                        ? "monitor records found by discovery"
+                        : "index activity found by discovery (24 h)"}
+                  </span>
+                </p>
+              ))
+            ) : (
+              <p className="muted small">No links recorded.</p>
+            )
+          ) : (
+            <p className="muted small">
+              Links come only from discovery and connections — nothing is drawn
+              that OpsX has not seen. Hosts behind each index are on Telemetry ›
+              Sources.
+            </p>
+          )}
+        </Section>
+      </div>
     </>
   );
 }

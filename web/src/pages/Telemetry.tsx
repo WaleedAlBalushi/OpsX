@@ -1,12 +1,29 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Radio } from "lucide-react";
 import { api } from "../api";
-import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
-import { ago, Meter } from "./Baseline";
-import { WhyDetails } from "./Why";
+import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import {
+  Bars,
+  Distribution,
+  KpiCard,
+  Progress,
+  Section,
+  Segmented,
+  StateBadge,
+  Topbar,
+  dayLabel,
+} from "../kit";
+import { ago } from "./Baseline";
+import type { UsageWhy } from "./Why";
 
-// Telemetry. Primary question: "Is every customer's data arriving, and within its allowance?"
-// Owner API: GET /api/telemetry
+// Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
+
+export const TELEMETRY_TABS = [
+  { label: "Sources", to: "/telemetry" },
+  { label: "Ingestion & licence", to: "/telemetry/licence" },
+  { label: "SIEM health", to: "/telemetry/siem" },
+];
 
 interface Row {
   id: string;
@@ -17,12 +34,10 @@ interface Row {
   kind: string;
   subject: string;
   value: number;
-  unit: string;
   condition: string | null;
-  evidence: string | null;
   actual: string | null;
   explanation: string | null;
-  detail: Parameters<typeof WhyDetails>[0]["detail"] & { percent?: number };
+  detail: { silentMinutes?: number } | null;
   evaluated_at: string | null;
   stale: boolean | null;
 }
@@ -30,160 +45,545 @@ interface Row {
 const KIND: Record<string, string> = {
   telemetry_index: "Index",
   telemetry_host: "Host",
-  telemetry_sourcetype: "Sourcetype",
+  telemetry_sourcetype: "Log type",
 };
 const ORDER = ["broken", "degraded", "unknown", "healthy"];
-
-// A missing or stale result is Unknown — never Healthy.
 const state = (r: Row) => (!r.condition || r.stale ? "unknown" : r.condition);
-const name = (r: Row) =>
+const nameOf = (r: Row) =>
   r.kind === "telemetry_index"
     ? r.subject
     : r.subject.slice(r.subject.indexOf("/") + 1);
 
-function Sources({ rows }: { rows: Row[] }) {
-  return (
-    <div className="flush-table">
-      <table>
-        <thead>
-          <tr>
-            <th>State</th>
-            <th>Source</th>
-            <th>Latest</th>
-            <th>Allowed silence</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <td>
-                <Badge value={state(r)} />
-              </td>
-              <td>
-                <span className="muted small">{KIND[r.kind]}</span>{" "}
-                <span className="mono">{name(r)}</span>
-                {state(r) !== "healthy" && r.explanation && (
-                  <div className="small muted">{r.explanation}</div>
-                )}
-              </td>
-              <td className="small">
-                {r.actual ?? "—"}
-                <div className="muted">checked {ago(r.evaluated_at)}</div>
-              </td>
-              <td className="small">{r.value} min</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+// --- Sources: "Is every expected source sending?" ----------------------------------------------
 
-function Customer({ rows }: { rows: Row[] }) {
-  const c = rows[0];
-  const allowance = rows.filter((r) => r.kind === "ingestion_allowance");
-  const sources = rows
-    .filter((r) => r.kind !== "ingestion_allowance")
-    .sort((a, b) => ORDER.indexOf(state(a)) - ORDER.indexOf(state(b)));
-  const problems = sources.filter((r) => state(r) !== "healthy");
-  const tally = ORDER.map(
-    (s) => [s, sources.filter((r) => state(r) === s).length] as const,
-  ).filter(([, n]) => n > 0);
-  return (
-    <section className="card stack">
-      <div className="page-head">
-        <div>
-          <h2>
-            <Link to={`/customers/${c.customer_id}?tab=baseline`}>
-              {c.customer_name}
-            </Link>
-          </h2>
-          <p className="muted small">
-            {sources.length} source check(s):{" "}
-            {tally.map(([s, n]) => `${n} ${s}`).join(" · ")}
-            {c.customer_status !== "live" &&
-              ` · ${c.customer_status} — no alerts`}
-          </p>
-        </div>
-      </div>
-
-      {allowance.map((r) => (
-        <div key={r.id} className="stack" style={{ gap: 4 }}>
-          <span className="row small" style={{ gap: 8, alignItems: "center" }}>
-            <strong>Daily ingestion · {r.subject}</strong>
-            <Badge value={state(r)} />
-            <span>{r.actual ?? "—"}</span>
-            <span className="muted">
-              of {r.value} MiB/day ({c.timezone}) · checked{" "}
-              {ago(r.evaluated_at)}
-            </span>
-          </span>
-          {typeof r.detail?.percent === "number" && (
-            <Meter percent={r.detail.percent} />
-          )}
-          {r.explanation && (
-            <span className="small muted">{r.explanation}</span>
-          )}
-          <WhyDetails detail={r.detail} />
-        </div>
-      ))}
-
-      {problems.length > 0 && (
-        <>
-          <h3 className="small">Needs attention ({problems.length})</h3>
-          <Sources rows={problems} />
-        </>
-      )}
-      {sources.length > 0 && (
-        <details>
-          <summary className="small">
-            {problems.length
-              ? "All sources"
-              : `All ${sources.length} sources are healthy`}{" "}
-            — show list
-          </summary>
-          <div style={{ marginTop: 8 }}>
-            <Sources rows={sources} />
-          </div>
-        </details>
-      )}
-    </section>
-  );
-}
-
-export function Telemetry() {
+export function TelemetrySources() {
   const { data, error } = useLoad(() => api.get<Row[]>("/telemetry"));
-  const byCustomer = new Map<string, Row[]>();
-  for (const r of data ?? [])
-    byCustomer.set(r.customer_id, [
-      ...(byCustomer.get(r.customer_id) ?? []),
-      r,
-    ]);
+  const [showHealthy, setShowHealthy] = useState(false);
+  const sources = (data ?? [])
+    .filter((r) => r.kind !== "ingestion_allowance")
+    .sort(
+      (a, b) =>
+        ORDER.indexOf(state(a)) - ORDER.indexOf(state(b)) ||
+        a.subject.localeCompare(b.subject),
+    );
+  const n = (s: string) => sources.filter((r) => state(r) === s).length;
+  const shown = showHealthy
+    ? sources
+    : sources.filter((r) => state(r) !== "healthy");
+  const tz = sources[0]?.timezone;
   return (
     <>
+      <Topbar crumbs={["Telemetry", "Sources"]} tabs={TELEMETRY_TABS} />
       <PageHead
-        title="Telemetry"
-        sub="Is every customer's data arriving, and within its allowance?"
+        title="Host Reporting"
+        sub={`Every expected source, per host and log type${tz ? ` · ${tz}` : ""}. Stopped logs ≠ host down.`}
       />
       <ErrorNote error={error} />
       {!data && !error && <Loading />}
-      {data && data.length === 0 && (
+      {data && sources.length === 0 && (
         <Empty
           icon={<Radio size={22} />}
-          title="No telemetry expectations approved"
+          title="No expected sources yet"
           action={
             <Link className="btn" to="/customers">
-              Go to customers
+              Approve a baseline
             </Link>
           }
         >
-          Run discovery on a customer's Splunk and approve its indexes, hosts
-          and sourcetypes on the Baseline tab.
+          Run discovery on a customer's Splunk and approve its hosts and log
+          types on the Baseline tab.
         </Empty>
       )}
-      {[...byCustomer.values()].map((rows) => (
-        <Customer key={rows[0].customer_id} rows={rows} />
-      ))}
+      {sources.length > 0 && (
+        <>
+          <Section
+            title={`${sources.length} expected sources`}
+            actions={<span className="muted small">checked every 5 min</span>}
+          >
+            <Distribution
+              parts={[
+                { label: "Healthy", n: n("healthy"), tone: "ok" },
+                { label: "Degraded", n: n("degraded"), tone: "warn" },
+                { label: "Broken", n: n("broken"), tone: "bad" },
+                { label: "Unknown", n: n("unknown"), tone: "muted" },
+              ]}
+            />
+          </Section>
+          <Section
+            title={showHealthy ? "All sources" : "Needs attention"}
+            actions={
+              <label className="check small">
+                <input
+                  type="checkbox"
+                  checked={showHealthy}
+                  onChange={(e) => setShowHealthy(e.target.checked)}
+                />{" "}
+                Show healthy ({n("healthy")})
+              </label>
+            }
+          >
+            {shown.length === 0 ? (
+              <p className="muted small">
+                Every source is sending within its threshold.
+              </p>
+            ) : (
+              <div className="flush-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Source</th>
+                      <th>Customer</th>
+                      <th>Condition</th>
+                      <th>Last event</th>
+                      <th>Threshold</th>
+                      <th>Silence vs allowed</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((r) => {
+                      const silent = r.detail?.silentMinutes;
+                      return (
+                        <tr key={r.id}>
+                          <td>
+                            <span className="mono">{nameOf(r)}</span>
+                            <div className="muted small">
+                              {KIND[r.kind]}
+                              {r.kind !== "telemetry_index" &&
+                                ` · ${r.subject.split("/")[0]}`}
+                            </div>
+                          </td>
+                          <td className="small">{r.customer_name}</td>
+                          <td>
+                            <StateBadge value={state(r)} />
+                          </td>
+                          <td className="small">
+                            {r.actual ?? "—"}
+                            <div className="muted">
+                              checked {ago(r.evaluated_at)}
+                            </div>
+                          </td>
+                          <td className="small">{r.value} min</td>
+                          <td style={{ minWidth: 120 }}>
+                            {typeof silent === "number" ? (
+                              <Progress
+                                percent={(silent / r.value) * 100}
+                                tone={
+                                  silent > r.value
+                                    ? "bad"
+                                    : silent > r.value * 0.7
+                                      ? "warn"
+                                      : "ok"
+                                }
+                              />
+                            ) : (
+                              <span className="muted small">not measured</span>
+                            )}
+                          </td>
+                          <td>
+                            {state(r) !== "healthy" && (
+                              <Link className="why-link" to="/issues">
+                                Why? →
+                              </Link>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Section>
+        </>
+      )}
+    </>
+  );
+}
+
+// --- Ingestion & licence: "Is each customer inside the volume their package allows?" --------------
+
+interface Licence {
+  customer: { id: string; name: string; timezone: string };
+  allowances: Array<{
+    itemId: string;
+    index: string;
+    approvedMib: number;
+    timeZone: string;
+    connection: string | null;
+    error: string | null;
+    days: Array<{ day: string; mib: number | null }>;
+    latest: {
+      condition: string;
+      actual: string | null;
+      explanation: string;
+      detail: { percent?: number; usedMib?: number; why?: UsageWhy };
+      evaluated_at: string;
+    } | null;
+  }>;
+}
+
+export function TelemetryLicence() {
+  const customers = useLoad(() =>
+    api.get<Array<{ id: string; name: string }>>("/customers"),
+  );
+  const [pick, setPick] = useState("");
+  const customerId = pick || customers.data?.[0]?.id || "";
+  const lic = useLoad(
+    () =>
+      customerId
+        ? api.get<Licence>(`/telemetry/licence?customerId=${customerId}`)
+        : Promise.resolve(null),
+    [customerId],
+  );
+  return (
+    <>
+      <Topbar
+        crumbs={["Telemetry", "Ingestion & licence"]}
+        tabs={TELEMETRY_TABS}
+      />
+      <PageHead
+        title="Ingestion & licence"
+        sub="Is each customer inside the volume their package allows — and is the number trustworthy?"
+      />
+      <ErrorNote error={customers.error ?? lic.error} />
+      {customers.data && customers.data.length > 1 && (
+        <Segmented
+          label="Customer"
+          value={customerId}
+          onChange={setPick}
+          options={customers.data.map((c) => ({ key: c.id, label: c.name }))}
+        />
+      )}
+      {(lic.loading || customers.loading) && <Loading />}
+      {lic.data && lic.data.allowances.length === 0 && (
+        <Empty
+          icon={<Radio size={22} />}
+          title="No daily allowance approved for this customer"
+        >
+          Run discovery on the central monitor and approve the proposed
+          allowance on the customer's Baseline tab.
+        </Empty>
+      )}
+      {lic.data?.allowances.map((a) => {
+        const today = a.days[a.days.length - 1];
+        const measured = a.days.filter((d) => d.mib !== null);
+        const over = measured.filter((d) => d.mib! >= a.approvedMib).length;
+        const why = a.latest?.detail?.why;
+        const used = a.latest?.detail?.usedMib ?? today?.mib ?? null;
+        const percent =
+          a.latest?.detail?.percent ??
+          (used !== null ? (used / a.approvedMib) * 100 : null);
+        return (
+          <div key={a.itemId} className="stack">
+            <div className="grid-kpi">
+              <KpiCard
+                label="Used today"
+                value={
+                  used === null
+                    ? "—"
+                    : `${Math.round(used * 100) / 100} / ${a.approvedMib} MiB`
+                }
+                tone={
+                  percent === null
+                    ? "muted"
+                    : percent >= 100
+                      ? "bad"
+                      : percent >= 80
+                        ? "warn"
+                        : "ok"
+                }
+                note={`${percent === null ? "not measured" : `${Math.floor(percent * 100) / 100}%`} · resets 00:00 ${a.timeZone}`}
+              />
+              <KpiCard
+                label="Days over allowance"
+                value={`${over} / ${measured.length}`}
+                tone={over ? "bad" : "fg"}
+                note="in the last 30 days with data"
+              />
+              <KpiCard
+                label="Latest check"
+                value={<StateBadge value={a.latest?.condition ?? "unknown"} />}
+                note={
+                  a.latest
+                    ? `checked ${ago(a.latest.evaluated_at)}`
+                    : "not checked yet"
+                }
+              />
+              <KpiCard
+                label="Days without data"
+                value={a.days.filter((d) => d.mib === null).length}
+                tone="muted"
+                note="hatched in the chart — not zero"
+              />
+            </div>
+            <div className="split">
+              <Section
+                className="main-col"
+                title={`${lic.data!.customer.name} · daily ingestion, last 30 days`}
+                sub={`MiB per customer day (${a.timeZone}) · index ${a.index} · allowance ${a.approvedMib} MiB`}
+                actions={
+                  <StateBadge value={a.latest?.condition ?? "unknown"} />
+                }
+              >
+                {a.error ? (
+                  <div className="alert alert-warn small">
+                    Could not read the licence log: {a.error}
+                  </div>
+                ) : (
+                  <Bars
+                    points={a.days.map((d) => ({
+                      label: d.day,
+                      value: d.mib,
+                      tone:
+                        d.mib === null
+                          ? undefined
+                          : d.mib >= a.approvedMib
+                            ? "bad"
+                            : d.mib >= a.approvedMib * 0.8
+                              ? "warn"
+                              : "info",
+                    }))}
+                    unit="MiB"
+                    height={220}
+                    lines={[
+                      { value: a.approvedMib, label: "allowance", tone: "bad" },
+                      {
+                        value: a.approvedMib * 0.8,
+                        label: "80%",
+                        tone: "warn",
+                      },
+                    ]}
+                    axis={[
+                      dayLabel(a.days[0]?.day ?? ""),
+                      dayLabel(
+                        a.days[Math.floor(a.days.length / 2)]?.day ?? "",
+                      ),
+                      `today ${dayLabel(today?.day ?? "")}`,
+                    ]}
+                    ariaLabel="MiB per day"
+                  />
+                )}
+              </Section>
+              <Section className="side-col" title="Top contributors today">
+                {why ? (
+                  <>
+                    {why.sourcetypes.map((t) => (
+                      <div key={t.name} className="stack" style={{ gap: 4 }}>
+                        <span
+                          className="row small"
+                          style={{ justifyContent: "space-between", gap: 8 }}
+                        >
+                          <span className="mono">{t.name}</span>
+                          <span>
+                            {t.todayMib} MiB · {t.sharePercent}%
+                          </span>
+                        </span>
+                        <Progress percent={t.sharePercent} />
+                      </div>
+                    ))}
+                    <p
+                      className="small"
+                      style={{
+                        borderTop: "1px solid var(--border)",
+                        paddingTop: 10,
+                      }}
+                    >
+                      {why.summary}
+                    </p>
+                  </>
+                ) : (
+                  <p className="muted small">
+                    OpsX breaks usage down by source when the allowance reaches
+                    80%. Today is below that.
+                  </p>
+                )}
+                <Link className="btn btn-sm" to="/issues">
+                  Open the ingestion issue →
+                </Link>
+              </Section>
+            </div>
+          </div>
+        );
+      })}
+      <p className="muted small">
+        Source: Splunk license_usage.log on the customer's Splunk, index →
+        customer from discovery. Days follow the customer's time zone.
+      </p>
+    </>
+  );
+}
+
+// --- SIEM health: "Can our SIEMs receive, index and search — apart from any one customer?" -------
+
+interface Siem {
+  id: string;
+  name: string;
+  host: string;
+  status: string;
+  customer_name: string | null;
+  health: {
+    condition: string;
+    explanation: string;
+    notGreen?: Array<{ name: string; health: string; reasons: string[] }>;
+    features?: number;
+  } | null;
+  health_at: string | null;
+  resources: {
+    hosts: Array<{
+      host: string;
+      cpuPercent: number | null;
+      memUsedMb: number | null;
+      memTotalMb: number | null;
+      partitions: Array<{
+        mount: string;
+        availableMb: number | null;
+        capacityMb: number | null;
+      }>;
+    }>;
+    error?: string;
+  } | null;
+}
+
+export function TelemetrySiem() {
+  const { data, error } = useLoad(() => api.get<Siem[]>("/infrastructure"));
+  const cond = (s: Siem) => s.health?.condition ?? "unknown";
+  return (
+    <>
+      <Topbar crumbs={["Telemetry", "SIEM health"]} tabs={TELEMETRY_TABS} />
+      <PageHead
+        title="SIEM health"
+        sub="Are our SIEMs able to receive, index and search — separately from any one customer?"
+      />
+      <ErrorNote error={error} />
+      {!data && !error && <Loading />}
+      {data && (
+        <>
+          <div className="grid-kpi">
+            <KpiCard
+              label="SIEMs"
+              value={data.length}
+              note="Splunk servers OpsX reads"
+            />
+            <KpiCard
+              label="Healthy"
+              value={data.filter((s) => cond(s) === "healthy").length}
+              tone="ok"
+              note="all features green"
+            />
+            <KpiCard
+              label="Not healthy"
+              value={
+                data.filter((s) => ["broken", "degraded"].includes(cond(s)))
+                  .length
+              }
+              tone={
+                data.some((s) => ["broken", "degraded"].includes(cond(s)))
+                  ? "bad"
+                  : "fg"
+              }
+              note="red or yellow in Splunk's report"
+            />
+            <KpiCard
+              label="Unknown"
+              value={data.filter((s) => cond(s) === "unknown").length}
+              tone="muted"
+              note="report not readable — customers show Unknown, not Broken"
+            />
+          </div>
+          <div className="grid2">
+            {data.map((s) => {
+              const h = s.resources?.hosts[0];
+              const mem =
+                h?.memUsedMb != null && h.memTotalMb
+                  ? (h.memUsedMb / h.memTotalMb) * 100
+                  : null;
+              const disk =
+                h?.partitions.find((p) => p.mount === "/") ?? h?.partitions[0];
+              const diskUsed =
+                disk?.capacityMb && disk.availableMb !== null
+                  ? ((disk.capacityMb - disk.availableMb) / disk.capacityMb) *
+                    100
+                  : null;
+              return (
+                <Section
+                  key={s.id}
+                  title={s.name}
+                  sub={`${s.customer_name ?? "shared"} · ${s.host}`}
+                  actions={<StateBadge value={cond(s)} />}
+                >
+                  {[
+                    [
+                      "CPU",
+                      h?.cpuPercent ?? null,
+                      h?.cpuPercent != null
+                        ? `${h.cpuPercent}%`
+                        : "not reported",
+                    ],
+                    [
+                      "Memory",
+                      mem,
+                      mem !== null ? `${Math.round(mem)}%` : "not reported",
+                    ],
+                    [
+                      `Disk ${disk?.mount ?? ""}`,
+                      diskUsed,
+                      disk?.availableMb != null
+                        ? `${(disk.availableMb / 1024).toFixed(1)} GB free`
+                        : "not reported",
+                    ],
+                  ].map(([k, v, text]) => (
+                    <div key={k as string} className="stack" style={{ gap: 4 }}>
+                      <span
+                        className="row small"
+                        style={{ justifyContent: "space-between" }}
+                      >
+                        <span className="muted">{k}</span>
+                        <span>{text}</span>
+                      </span>
+                      {typeof v === "number" && (
+                        <Progress
+                          percent={v}
+                          tone={v >= 90 ? "bad" : v >= 80 ? "warn" : "ok"}
+                        />
+                      )}
+                    </div>
+                  ))}
+                  <p className="small">
+                    {s.health?.explanation ?? "Health report not read yet."}
+                  </p>
+                  {s.health?.notGreen?.map((f) => (
+                    <div key={f.name} className="row small" style={{ gap: 8 }}>
+                      <StateBadge
+                        value={f.health === "red" ? "broken" : "degraded"}
+                        label={f.health}
+                      />
+                      <span>
+                        {f.name}
+                        {f.reasons[0] && (
+                          <span className="muted"> — {f.reasons[0]}</span>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                  <span className="muted small">read {ago(s.health_at)}</span>
+                  <Link
+                    className="why-link"
+                    to={`/infrastructure/${s.id}`}
+                    style={{ width: "fit-content" }}
+                  >
+                    Why? CPU · RAM · disk →
+                  </Link>
+                </Section>
+              );
+            })}
+          </div>
+          <p className="muted small">
+            Shared SIEM problems stay at SIEM level. If OpsX cannot reach a
+            SIEM, its customers show Unknown — not Broken.
+          </p>
+        </>
+      )}
     </>
   );
 }

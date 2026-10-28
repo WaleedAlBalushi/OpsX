@@ -91,6 +91,19 @@ check "no issues without checks is not called all clear" '"watching":{"checks":0
 check "telemetry page answers" 'HTTP200' "$(call "$JAR" GET /telemetry)"
 check "infrastructure lists Splunk servers" '"name":"Fake Splunk"' "$(call "$JAR" GET /infrastructure)"
 check "test message only for Slack webhooks" 'HTTP400' "$(call "$JAR" POST "/connections/$SID/notify-test")"
+check "control tower answers, Unknown without evidence" '"slo":null' "$(call "$JAR" GET "/control-tower?days=7")"
+dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO assurance_results (baseline_item_id, customer_id, condition, evidence, expected, explanation, detail)
+  SELECT id, customer_id, 'broken', 'fresh', 'x', 'No new events from host PCERF-L for 40 min.', '{\"silentMinutes\":40}' FROM baseline_items WHERE kind = 'telemetry_host' AND status = 'approved';
+  INSERT INTO issues (key, customer_id, baseline_item_id, title, condition, evidence, explanation)
+  SELECT 'item:' || id, customer_id, id, 'Host keeps sending', 'broken', 'fresh', 'No new events from host PCERF-L for 40 min.' FROM baseline_items WHERE kind = 'telemetry_host' AND status = 'approved';" >/dev/null
+check "control tower counts real results" '"sloResults":1' "$(call "$JAR" GET "/control-tower?days=1")"
+check "control tower 30-day series" '"percent":0' "$(call "$JAR" GET "/control-tower?days=30")"
+IID=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id FROM issues WHERE key LIKE 'item:%' LIMIT 1")
+check "why page has the evidence history" '"silent_minutes":40' "$(call "$JAR" GET "/issues/$IID")"
+check "dependency map lists the Splunk server" '"name":"Fake Splunk"' "$(call "$JAR" GET /map)"
+check "server why answers even when Splunk is unreachable" '"historyError":' "$(call "$JAR" GET "/infrastructure/$SID")"
+check "licence history says why it cannot read" '"error":"No connection of this customer has this index."' "$(call "$JAR" GET "/telemetry/licence?customerId=$CID")"
+check "unknown issue is 404" 'HTTP404' "$(call "$JAR" GET /issues/00000000-0000-4000-8000-000000000000)"
 check "daily report on the customer's day" '"from":"2026-10-27T21:00:00.000Z"' "$(call "$JAR" GET "/reports/daily?customerId=$CID&day=2026-10-28")"
 check "daily report refuses a bad day" 'HTTP400' "$(call "$JAR" GET "/reports/daily?customerId=$CID&day=yesterday")"
 DBDUMP=$(dc exec -T db psql -U opsx -d opsx -Atc "select ciphertext from secrets" 2>/dev/null)
@@ -122,7 +135,7 @@ check "change trail is listed" '"status":"done"' "$(call "$JAR" GET /changes)"
 LR=$(call "$JAR2" POST /lab/runs '{"scenario":"one_source_silent"}')
 check "lab run starts" '"id"' "$LR"
 check "unknown scenario refused" 'HTTP400' "$(call "$JAR2" POST /lab/runs '{"scenario":"rm -rf"}')"
-check "lab run is judged, not assumed" '"state":"waiting"' "$(call "$JAR2" GET /lab)"
+check "an issue open before the run cannot prove detection" '"state":"already_open"' "$(call "$JAR2" GET /lab)"
 check "lab run finishes once" '"ok":true' "$(call "$JAR2" POST "/lab/runs/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$LR")/finish")"
 check "playbooks listed" '"source_silent"' "$(call "$JAR2" GET /playbooks)"
 check "audit log records actions" 'connection.tested' "$(call "$JAR" GET /audit)"

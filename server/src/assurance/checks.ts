@@ -152,7 +152,8 @@ export function evaluateSilence(input: {
       actual: "no events in 24 h",
       explanation: `The search worked, but there are no events from ${what} in the last 24 h.`,
       sourceTime: null,
-      detail: {},
+      // At least 24 h of silence (the search window); charted as 1440 min.
+      detail: { silentMinutes: 1440, noEventsIn24h: true },
     };
   const silent = Math.max(0, minutes(now.getTime() - lastEvent.getTime()));
   const ok = silent <= maxSilenceMinutes;

@@ -1,148 +1,357 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CircleAlert, CircleCheck, CircleHelp, CircleX } from "lucide-react";
 import { api } from "../api";
-import { useAuth } from "../auth";
-import { ErrorNote, Kpi, Loading, PageHead, useLoad } from "../ui";
+import { ErrorNote, Loading, useLoad } from "../ui";
+import {
+  Bars,
+  KpiCard,
+  Progress,
+  Section,
+  Segmented,
+  StateBadge,
+  Topbar,
+  dayLabel,
+  timeLabel,
+} from "../kit";
+import { ago } from "./Baseline";
 
-interface Overview {
-  counts: Record<string, number>;
-  assurance: {
+// Home · Control Tower. Primary question: "Are we delivering what we promised — and what proves it?"
+// Owner API: GET /api/control-tower?days=1|7|30
+
+interface Row {
+  id: string;
+  name: string;
+  status: string;
+  telemetry: string | null;
+  service: string | null;
+  infrastructure: string | null;
+  slo: number | null;
+  sloResults: number;
+  openIssues: number;
+}
+interface Data {
+  days: number;
+  kpis: {
+    onPromise: number;
+    checkedCustomers: number;
+    slo: number | null;
+    sloResults: number;
+    openIssues: number;
+    brokenIssues: number;
+    visibilityGaps: number;
     evaluated: number;
-    condition: "healthy" | "degraded" | "broken" | "unknown";
-    tally?: Record<string, number>;
-    reason: string;
   };
+  customers: Row[];
+  estate: Array<{
+    id: string;
+    name: string;
+    customer_name: string | null;
+    status: string;
+    condition: string | null;
+  }>;
+  series: Array<{ bucket: string; percent: number | null; results: number }>;
+  lastCheck: string | null;
+}
+
+const TARGET = 99;
+
+// Fill every bucket of the window, so hours/days without results show as gaps.
+function buckets(d: Data) {
+  const step = d.days === 1 ? 3_600_000 : 86_400_000;
+  const now = Date.now();
+  const start = Math.floor((now - d.days * 86_400_000) / step) * step + step;
+  const out = [];
+  for (let t = start; t <= now; t += step) {
+    const hit = d.series.find((s) => {
+      const b = new Date(s.bucket).getTime();
+      return b >= t - step / 2 && b < t + step / 2;
+    });
+    const iso = new Date(t).toISOString();
+    out.push({
+      label: d.days === 1 ? timeLabel(iso) : dayLabel(iso),
+      value: hit?.percent ?? null,
+      tone:
+        hit?.percent == null
+          ? undefined
+          : hit.percent >= TARGET
+            ? ("ok" as const)
+            : ("bad" as const),
+    });
+  }
+  return out;
 }
 
 export function Home() {
-  const { me } = useAuth();
-  const { data, error } = useLoad(() => api.get<Overview>("/overview"));
-  if (error) return <ErrorNote error={error} />;
-  if (!data) return <Loading />;
-  const c = data.counts;
-  const steps = [
-    {
-      done: c.customers > 0,
-      title: "Add your first customer",
-      note: "Who you deliver the service to.",
-      to: "/customers",
-    },
-    {
-      done: c.connections > 0,
-      title: "Add a connection",
-      note: "Where the evidence comes from (SIEM, cloud, notifications).",
-      to: "/connections",
-    },
-    {
-      done: c.connections_ok > 0,
-      title: "Run the Connection Doctor",
-      note: "Check network, certificate, login and permissions before going live.",
-      to: "/connections",
-    },
-    {
-      done: c.discovery_runs > 0,
-      title: "Run discovery",
-      note: "OpsX finds indexes, traffic rhythm, settings and monitor records.",
-      to: "/connections",
-    },
-    {
-      done: c.baseline_approved > 0,
-      title: "Approve the proposed baseline",
-      note: "Confirm what is expected for each customer. Checks start after approval.",
-      to: "/customers",
-    },
-  ];
-  const doneCount = steps.filter((s) => s.done).length;
-  const a = data.assurance;
-  const tone = {
-    healthy: { cls: "alert-ok", Icon: CircleCheck, label: "Healthy" },
-    degraded: { cls: "alert-warn", Icon: CircleAlert, label: "Degraded" },
-    broken: { cls: "alert-bad", Icon: CircleX, label: "Broken" },
-    unknown: { cls: "alert-warn", Icon: CircleHelp, label: "Unknown" },
-  }[a.condition] ?? { cls: "alert-warn", Icon: CircleHelp, label: "Unknown" };
-  const t = a.tally ?? {};
-
+  const [days, setDays] = useState<"1" | "7" | "30">("30");
+  const { data, error } = useLoad(
+    () => api.get<Data>(`/control-tower?days=${days}`),
+    [days],
+  );
+  const fresh = data?.lastCheck
+    ? Date.now() - new Date(data.lastCheck).getTime() < 15 * 60_000
+    : false;
+  const span = days === "1" ? "24 h" : `${days} d`;
+  const points = data ? buckets(data) : [];
   return (
     <>
-      <PageHead
-        title={`Welcome, ${me?.user.name.split(" ")[0]}`}
-        sub="Are we delivering what we promised — and what proves it?"
-      />
-      <div
-        className={`alert ${tone.cls}`}
-        role="status"
-        style={{ display: "flex", gap: 10, alignItems: "flex-start" }}
-      >
-        <tone.Icon
-          size={18}
-          style={{ flex: "none", marginTop: 2 }}
-          aria-hidden="true"
-        />
+      <Topbar crumbs={["Workspace", "Control Tower"]} />
+      <div className="page-head">
         <div>
-          <strong>Assurance status: {tone.label}.</strong>{" "}
-          <span className="muted">
-            {a.reason}{" "}
-            {a.evaluated > 0
-              ? `${t.healthy ?? 0} healthy · ${t.degraded ?? 0} degraded · ${t.broken ?? 0} broken · ${t.unknown ?? 0} unknown.`
-              : "OpsX never shows green without evidence."}
+          <h1>Control Tower</h1>
+          <p className="muted" style={{ marginTop: 4 }}>
+            Are we delivering what we promised — and what proves it?
+          </p>
+        </div>
+        <div className="row" style={{ gap: 8, alignItems: "center" }}>
+          <span className="fresh" title="Newest check result">
+            <span className={`dot ${fresh ? "bg-ok" : "bg-warn"}`} />
+            {data?.lastCheck
+              ? `Evidence ${fresh ? "fresh" : "stale"} · ${ago(data.lastCheck)}`
+              : "No evidence yet"}
           </span>
+          <Segmented
+            label="Time window"
+            value={days}
+            onChange={setDays}
+            options={[
+              { key: "1", label: "24 h" },
+              { key: "7", label: "7 d" },
+              { key: "30", label: "30 d" },
+            ]}
+          />
+          <Link className="btn btn-primary" to="/reports">
+            Export report
+          </Link>
         </div>
       </div>
-      <div className="grid4">
-        <Kpi
-          label="Customers"
-          value={c.customers}
-          note={`${c.live_customers} live`}
-          to="/customers"
-        />
-        <Kpi
-          label="Waiting for approval"
-          value={c.baseline_proposed}
-          note={`${c.baseline_approved} approved expectations`}
-          to="/customers"
-        />
-        <Kpi
-          label="Connections"
-          value={c.connections}
-          note={`${c.connections_ok} fully verified`}
-          to="/connections"
-        />
-        <Kpi
-          label="Open issues"
-          value={c.open_issues}
-          note={
-            a.evaluated
-              ? `${a.evaluated} checks running every 5 min`
-              : "checks start after a baseline is approved"
-          }
-          to="/issues"
-        />
-      </div>
-      <section className="card stack">
-        <div className="page-head">
-          <div>
-            <h2>Get OpsX ready</h2>
-            <p className="muted small">
-              {doneCount} of {steps.length} done
-            </p>
+      <ErrorNote error={error} />
+      {!data && !error && <Loading />}
+      {data && data.kpis.evaluated === 0 && (
+        <Section
+          title="Get OpsX ready"
+          sub="Nothing is checked yet, so nothing below is proven."
+        >
+          <ol
+            className="small"
+            style={{ margin: 0, paddingLeft: 18, lineHeight: 1.9 }}
+          >
+            <li>
+              <Link to="/customers">Add a customer</Link>
+            </li>
+            <li>
+              <Link to="/connections">
+                Add a connection and run the Connection Doctor
+              </Link>
+            </li>
+            <li>
+              <Link to="/connections">Run discovery</Link>
+            </li>
+            <li>
+              <Link to="/customers">Approve the proposed baseline</Link> —
+              checks start within 5 minutes
+            </li>
+          </ol>
+        </Section>
+      )}
+      {data && (
+        <>
+          <div className="grid-kpi">
+            <KpiCard
+              label="Customers on promise"
+              value={
+                data.kpis.checkedCustomers
+                  ? `${data.kpis.onPromise} / ${data.kpis.checkedCustomers}`
+                  : "—"
+              }
+              note={
+                data.kpis.checkedCustomers
+                  ? data.kpis.onPromise === data.kpis.checkedCustomers
+                    ? "every checked area is Healthy"
+                    : "some have an area that is not Healthy"
+                  : "no customer has approved checks yet"
+              }
+              to="/customers"
+            />
+            <KpiCard
+              label={`Telemetry SLO · ${span}`}
+              value={data.kpis.slo === null ? "—" : `${data.kpis.slo}%`}
+              tone={
+                data.kpis.slo === null
+                  ? "muted"
+                  : data.kpis.slo >= TARGET
+                    ? "ok"
+                    : "bad"
+              }
+              note={`of ${data.kpis.sloResults.toLocaleString("en-US")} source checks Healthy · target ${TARGET}%`}
+              to="/telemetry"
+            />
+            <KpiCard
+              label="Open issues"
+              value={data.kpis.openIssues}
+              tone={
+                data.kpis.brokenIssues
+                  ? "bad"
+                  : data.kpis.openIssues
+                    ? "warn"
+                    : "fg"
+              }
+              note={`${data.kpis.brokenIssues} broken · each investigated by OpsX`}
+              to="/issues"
+            />
+            <KpiCard
+              label="Visibility gaps"
+              value={data.kpis.visibilityGaps}
+              tone={data.kpis.visibilityGaps ? "warn" : "fg"}
+              note={`of ${data.kpis.evaluated} checks can't be verified now — not proven broken`}
+              to="/issues"
+            />
           </div>
-        </div>
-        <div className="steps">
-          {steps.map((s, i) => (
-            <Link
-              key={s.title}
-              to={s.to}
-              className={`step${s.done ? " done" : ""}`}
+
+          <div className="split">
+            <Section
+              className="main-col"
+              title="Customers"
+              sub="Three areas, never merged into one colour"
             >
-              <span className="num">{s.done ? "✓" : i + 1}</span>
-              <span style={{ display: "flex", flexDirection: "column" }}>
-                <strong style={{ fontSize: 14 }}>{s.title}</strong>
-                <span className="muted small">{s.note}</span>
-              </span>
-            </Link>
-          ))}
-        </div>
-      </section>
+              {data.customers.length === 0 ? (
+                <p className="muted small">
+                  No customers yet. <Link to="/customers">Add one</Link>.
+                </p>
+              ) : (
+                <div className="flush-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Customer</th>
+                        <th>Telemetry</th>
+                        <th>Infrastructure</th>
+                        <th>Service</th>
+                        <th>SLO · {span}</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.customers.map((r) => (
+                        <tr key={r.id}>
+                          <td>
+                            <Link
+                              to={`/customers/${r.id}`}
+                              style={{
+                                fontWeight: 600,
+                                textDecoration: "none",
+                              }}
+                            >
+                              {r.name}
+                            </Link>
+                            {r.status !== "live" && (
+                              <div className="muted small">
+                                {r.status} · no alerts
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <StateBadge value={r.telemetry ?? "none"} />
+                          </td>
+                          <td>
+                            <StateBadge value={r.infrastructure ?? "none"} />
+                          </td>
+                          <td>
+                            <StateBadge value={r.service ?? "none"} />
+                          </td>
+                          <td style={{ minWidth: 150 }}>
+                            {r.slo === null ? (
+                              <span className="muted small">no results</span>
+                            ) : (
+                              <span
+                                className="row"
+                                style={{
+                                  gap: 8,
+                                  alignItems: "center",
+                                  flexWrap: "nowrap",
+                                }}
+                              >
+                                <Progress
+                                  percent={r.slo}
+                                  tone={r.slo >= TARGET ? "ok" : "bad"}
+                                />
+                                <span className="mono" style={{ fontSize: 12 }}>
+                                  {r.slo}%
+                                </span>
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            {r.openIssues > 0 && (
+                              <Link className="why-link" to="/issues">
+                                Why? →
+                              </Link>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Section>
+            <Section
+              className="side-col"
+              title="Estate"
+              sub="SIEM servers OpsX reads"
+              actions={
+                <Link className="small muted" to="/infrastructure/map">
+                  Map →
+                </Link>
+              }
+            >
+              {data.estate.length === 0 && (
+                <p className="muted small">No Splunk connection yet.</p>
+              )}
+              {data.estate.map((e) => (
+                <Link
+                  key={e.id}
+                  to={`/infrastructure/${e.id}`}
+                  className="qrow"
+                  style={{ textDecoration: "none", padding: "9px 12px" }}
+                >
+                  <span className="what">
+                    <span style={{ fontWeight: 500 }}>{e.name}</span>
+                    <small className="muted">
+                      {e.customer_name ?? "shared"} · Splunk
+                    </small>
+                  </span>
+                  <StateBadge value={e.condition ?? "unknown"} />
+                </Link>
+              ))}
+            </Section>
+          </div>
+
+          <Section
+            title={`Telemetry SLO · last ${span}`}
+            sub={`% of source checks Healthy per ${days === "1" ? "hour" : "day"} · all customers · hatched = no checks ran (never counted as good)`}
+            actions={<span className="muted small">Target {TARGET}%</span>}
+          >
+            <Bars
+              points={points}
+              max={100}
+              unit="%"
+              height={150}
+              lines={[
+                { value: TARGET, label: `target ${TARGET}%`, tone: "muted" },
+              ]}
+              axis={[
+                points[0]?.label ?? "",
+                points[Math.floor(points.length / 2)]?.label ?? "",
+                "now",
+              ]}
+              ariaLabel="Telemetry SLO per period"
+            />
+          </Section>
+          <p className="muted small">
+            From OpsX check results (every 5 min, kept 30 days).
+          </p>
+        </>
+      )}
     </>
   );
 }

@@ -12,8 +12,17 @@ import {
 } from "./pages/AuthPages";
 import { Home } from "./pages/Home";
 import { Issues } from "./pages/Issues";
-import { Telemetry } from "./pages/Telemetry";
-import { Infrastructure } from "./pages/Infrastructure";
+import { IssueWhy } from "./pages/IssueWhy";
+import {
+  TelemetryLicence,
+  TelemetrySiem,
+  TelemetrySources,
+} from "./pages/Telemetry";
+import {
+  DependencyMap,
+  Infrastructure,
+  ServerWhy,
+} from "./pages/Infrastructure";
 import { Reports } from "./pages/Reports";
 import { Playbooks } from "./pages/Playbooks";
 import { Changes } from "./pages/Changes";
@@ -81,11 +90,16 @@ function Routed() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/issues" element={<Issues />} />
+        <Route path="/issues/:id" element={<IssueWhy />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<CustomerDetail />} />
         <Route path="/packages" element={<Packages />} />
-        <Route path="/telemetry" element={<Telemetry />} />
+        <Route path="/telemetry" element={<TelemetrySources />} />
+        <Route path="/telemetry/licence" element={<TelemetryLicence />} />
+        <Route path="/telemetry/siem" element={<TelemetrySiem />} />
         <Route path="/infrastructure" element={<Infrastructure />} />
+        <Route path="/infrastructure/map" element={<DependencyMap />} />
+        <Route path="/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/playbooks" element={<Playbooks />} />
         <Route path="/changes" element={<Changes />} />
