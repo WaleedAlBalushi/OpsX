@@ -47,6 +47,7 @@ interface Data {
   lastEvent: string | null;
   firstFailed: string | null;
   impact: Array<{ who: string; effect: string; note: string }>;
+  map: CauseMapData;
   changes: Array<{
     id: string;
     title: string;
@@ -54,6 +55,94 @@ interface Data {
     requested_at: string;
   }>;
 }
+type MapNode = {
+  label: string;
+  detail: string;
+  tone: "bad" | "warn" | "ok" | "muted";
+  source?: string;
+};
+interface CauseMapData {
+  cause: MapNode[];
+  server: (MapNode & { id: string }) | null;
+  carries: MapNode[];
+  harmed: Array<MapNode & { id: string; effect: string }>;
+}
+
+// Cause → where → what it carries → who is harmed. Left to right is the direction harm travels.
+function CauseMap({ m }: { m: CauseMapData }) {
+  const col = (
+    title: string,
+    nodes: Array<MapNode & { effect?: string; to?: string }>,
+    empty: string,
+  ) => (
+    <div className="cm-col">
+      <span className="cm-head">{title}</span>
+      {nodes.length === 0 && <span className="muted small">{empty}</span>}
+      {nodes.map((n, k) => {
+        const body = (
+          <>
+            <span className="row" style={{ gap: 6, alignItems: "center" }}>
+              <span className={`dot bg-${n.tone}`} aria-hidden="true" />
+              <strong className="small">{n.label}</strong>
+              {n.effect && (
+                <span className={`chip tone-${n.tone}`}>{n.effect}</span>
+              )}
+            </span>
+            <span className="small muted cm-detail">{n.detail}</span>
+            {n.source && <span className="mono cm-src">{n.source}</span>}
+          </>
+        );
+        return n.to ? (
+          <Link key={k} to={n.to} className={`cm-node edge-${n.tone}`}>
+            {body}
+          </Link>
+        ) : (
+          <div key={k} className={`cm-node edge-${n.tone}`}>
+            {body}
+          </div>
+        );
+      })}
+    </div>
+  );
+  const logs = m.server
+    ? `/infrastructure/logs?server=${m.server.id}&range=1d`
+    : undefined;
+  return (
+    <Section
+      title="Cause and impact"
+      sub="Left to right: what OpsX found → the Splunk server → what it carries → who is harmed. Only links OpsX has evidence for."
+    >
+      <div className="causemap">
+        {col(
+          "Cause (evidence)",
+          m.cause.map((n) =>
+            n.label.startsWith("splunkd.log") ? { ...n, to: logs } : n,
+          ),
+          "Nothing found yet",
+        )}
+        {col(
+          "Where",
+          m.server
+            ? [{ ...m.server, to: `/infrastructure/${m.server.id}` }]
+            : [],
+          "No Splunk server linked",
+        )}
+        {col("Carries", m.carries, "No index seen by discovery")}
+        {col(
+          "Who is harmed",
+          m.harmed.map((h) => ({ ...h, to: `/customers/${h.id}` })),
+          "No customer uses this server",
+        )}
+      </div>
+      <span className="muted small">
+        confirmed = a failing check of that customer proves it · affected now =
+        it has its own open issue · possible = only shares the server, nothing
+        proves harm
+      </span>
+    </Section>
+  );
+}
+
 interface Volume {
   points: Array<{ start: string; count: number }> | null;
   band?: { low: number; high: number };
@@ -342,6 +431,7 @@ export function IssueWhy() {
           </div>
         )}
       </section>
+      {data.map && <CauseMap m={data.map} />}
       <div className="split">
         <div className="main-col stack">
           <Observed d={data} />

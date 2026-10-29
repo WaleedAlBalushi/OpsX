@@ -125,6 +125,11 @@ const PAGES: PageLink[] = [
     to: "/infrastructure/map",
     group: "Infrastructure",
   },
+  {
+    label: "Splunk logs (splunkd.log errors)",
+    to: "/infrastructure/logs",
+    group: "Infrastructure",
+  },
   { label: "New change request", to: "/changes/new", group: "Change Approval" },
   {
     label: "Integrations",

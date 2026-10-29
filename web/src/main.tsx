@@ -25,6 +25,7 @@ import {
   ServerWhy,
 } from "./pages/Infrastructure";
 import { Reports } from "./pages/Reports";
+import { SplunkLogs } from "./pages/SplunkLogs";
 import { Playbooks } from "./pages/Playbooks";
 import { ChangeNew, Changes } from "./pages/Changes";
 import { Lab } from "./pages/Lab";
@@ -104,6 +105,7 @@ function Routed() {
         <Route path="/telemetry/siem" element={<TelemetrySiem />} />
         <Route path="/infrastructure" element={<Infrastructure />} />
         <Route path="/infrastructure/map" element={<DependencyMap />} />
+        <Route path="/infrastructure/logs" element={<SplunkLogs />} />
         <Route path="/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/playbooks" element={<Playbooks />} />

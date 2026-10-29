@@ -6,6 +6,8 @@ import { splitSource } from "./baseline";
 import { dayStart } from "./checks";
 import { loadSplunkTarget } from "./discovery";
 import { explainUsage } from "./investigate";
+import { readPatterns } from "../connectors/splunkd-log";
+import { classify, explain, worthALook } from "./splunkd-patterns";
 
 // Playbooks: read-only investigations OpsX runs by itself when an issue opens (and again on request).
 // Each one narrows down where the problem is and ends with a plain conclusion. Nothing is changed anywhere.
@@ -36,6 +38,11 @@ export const PLAYBOOKS = {
         guide: "Check that the SIEM itself is healthy.",
         tool: "SIEM REST read",
         target: "Splunk health report",
+      },
+      {
+        guide: "Read what Splunk itself logged around the start.",
+        tool: "Splunk's own log",
+        target: "splunkd.log via _internal, ±30 min",
       },
     ],
   },
@@ -82,6 +89,11 @@ export const PLAYBOOKS = {
         guide: "Check CPU and memory on the SIEM server.",
         tool: "_introspection",
         target: "Hostwide",
+      },
+      {
+        guide: "Read what Splunk itself logged around the start.",
+        tool: "Splunk's own log",
+        target: "splunkd.log via _internal, ±30 min",
       },
     ],
   },
@@ -134,6 +146,7 @@ export const STEP_LIBRARY = [
   { name: "Licence usage log", locked: false },
   { name: "_introspection", locked: false },
   { name: "Connection Doctor", locked: false },
+  { name: "Splunk's own log", locked: false },
   { name: "Compare values", locked: false },
   { name: "Dependency map", locked: false },
   { name: "AWS SSM read-only", locked: true },
@@ -150,6 +163,112 @@ export interface Investigation {
   // Suggested next checks for the engineer — what OpsX cannot see from Splunk.
   next: string[];
   ranAt: string;
+  // Splunk's own log around the start (splunkd.log via _internal), when it could be read.
+  log?: LogEvidence;
+}
+
+export interface LogEvidence {
+  connectionId: string;
+  connection: string;
+  from: string;
+  to: string;
+  errorLines: number;
+  top: Array<{
+    id: string;
+    level: string;
+    component: string;
+    area: string;
+    harm: string;
+    pattern: string;
+    count: number;
+  }>;
+}
+
+// Parts of Splunk that can explain data not arriving; used first for a silent source.
+const DATA_PATH = [
+  "Receiving from forwarders",
+  "HTTP Event Collector",
+  "Indexing and buckets",
+  "Disk space",
+  "Timestamps",
+  "Event breaking",
+  "File monitoring",
+  "Scripted and modular inputs",
+  "Forwarding data out",
+];
+
+// Reads splunkd.log errors from 30 min before the issue opened to 30 min after: "how did it happen?"
+async function logAroundStart(
+  connectionId: string,
+  openedAt: Date,
+  dataPath: boolean,
+): Promise<{ step: Check; log: LogEvidence | null }> {
+  const conn = await loadSplunkTarget(connectionId);
+  const from = new Date(openedAt.getTime() - 30 * 60_000);
+  const to = new Date(Math.min(Date.now(), openedAt.getTime() + 30 * 60_000));
+  const query = `${conn?.name ?? "?"} · index=_internal sourcetype=splunkd FATAL/CRIT/ERROR/WARN · ${from.toISOString().slice(11, 16)}–${to.toISOString().slice(11, 16)} UTC`;
+  if (!conn)
+    return {
+      step: {
+        name: "Splunk's own log",
+        state: "skip",
+        detail: "No connection to read it from.",
+        query,
+      },
+      log: null,
+    };
+  const r = await readPatterns(
+    conn.target,
+    String(Math.floor(from.getTime() / 1000)),
+    String(Math.ceil(to.getTime() / 1000)),
+  );
+  if (!r.ok)
+    return {
+      step: {
+        name: "Splunk's own log",
+        state: "skip",
+        detail: `Could not read splunkd.log: ${r.detail}`,
+        query,
+      },
+      log: null,
+    };
+  const errors = r.value
+    .map((p) => ({ ...p, ...explain(p.component), class: classify(p, 1) }))
+    .filter((p) => p.level !== "WARN" && worthALook(p.level, p.class));
+  const ranked = dataPath
+    ? [
+        ...errors.filter((p) => DATA_PATH.includes(p.area)),
+        ...errors.filter((p) => !DATA_PATH.includes(p.area)),
+      ]
+    : errors;
+  const top = ranked.slice(0, 3);
+  const lines = errors.reduce((n, p) => n + p.count, 0);
+  return {
+    step: {
+      name: "Splunk's own log",
+      query,
+      state: top.length ? "warn" : "ok",
+      detail: top.length
+        ? `${lines} error line(s) around the start. ${top.map((p) => `${p.area} (${p.component}) ×${p.count}: ${p.pattern.slice(0, 140)}`).join(" · ")}`
+        : "No errors in splunkd.log around the start — Splunk itself logged nothing wrong.",
+    },
+    log: {
+      connectionId: conn.id,
+      connection: conn.name,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      errorLines: lines,
+      top: top.map((p) => ({
+        id: p.id,
+        level: p.level,
+        component: p.component,
+        area: p.area,
+        harm: p.harm,
+        pattern: p.pattern,
+        count: p.count,
+      })),
+    },
+  };
 }
 
 export function choosePlaybook(i: {
@@ -225,7 +344,7 @@ export function nextChecks(id: PlaybookId, conclusion: string): string[] {
         ]
       : [
           "Open Splunk's health report on the server for the full reason.",
-          "Check splunkd.log around the time it turned red or yellow.",
+          "Open Infrastructure → Splunk logs for the full splunkd.log lines around the time it turned red or yellow.",
           "Confirm the feature is green again after the fix.",
         ];
   return conclusion.startsWith("Only")
@@ -250,6 +369,7 @@ export function nextChecks(id: PlaybookId, conclusion: string): string[] {
 
 interface IssueRow {
   id: string;
+  opened_at: Date;
   condition: string;
   evidence: string;
   connection_id: string | null;
@@ -598,7 +718,7 @@ export async function runPlaybook(
   persist = true,
 ): Promise<Investigation | null> {
   const i = await one<IssueRow>(
-    `SELECT i.id, i.condition, i.evidence, i.connection_id, i.customer_id, b.kind, b.subject,
+    `SELECT i.id, i.opened_at, i.condition, i.evidence, i.connection_id, i.customer_id, b.kind, b.subject,
        b.expected_value::float8 AS value, c.timezone
      FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id LEFT JOIN customers c ON c.id = i.customer_id
      WHERE i.id = $1`,
@@ -627,10 +747,44 @@ export async function runPlaybook(
       conclusion: `The investigation could not run: ${(e as Error).message}`,
     };
   }
+  // Same idea for every playbook that has a Splunk to read: what did Splunk itself log when it started?
+  let log: LogEvidence | null = null;
+  if (id === "splunk_unhealthy" || id === "source_silent") {
+    const connId =
+      i.connection_id ??
+      (i.customer_id && i.subject
+        ? await ownConnectionId(
+            i.customer_id,
+            i.kind === "telemetry_index"
+              ? i.subject
+              : splitSource(i.subject).index,
+          )
+        : null);
+    if (connId) {
+      try {
+        const r = await logAroundStart(
+          connId,
+          new Date(i.opened_at),
+          id === "source_silent",
+        );
+        out.steps.push(r.step);
+        log = r.log;
+        if (log?.top.length)
+          out.conclusion += ` Splunk's own log around the start: ${log.errorLines} error line(s), mostly ${log.top[0].area} (${log.top[0].component}).`;
+      } catch (e) {
+        out.steps.push({
+          name: "Splunk's own log",
+          state: "skip",
+          detail: `Not read: ${(e as Error).message}`,
+        });
+      }
+    }
+  }
   const investigation: Investigation = {
     playbook: id,
     title: PLAYBOOKS[id].title,
     ...out,
+    ...(log ? { log } : {}),
     next: nextChecks(id, out.conclusion),
     ranAt: new Date().toISOString(),
   };

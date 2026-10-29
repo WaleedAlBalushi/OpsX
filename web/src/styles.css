@@ -1862,3 +1862,214 @@ kbd {
   align-items: center;
   gap: 6px;
 }
+
+/* Splunk logs: patterns and real lines */
+.logrow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.logmsg {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.chip.tone-bad,
+.chip.tone-warn {
+  background: color-mix(in oklab, currentColor 14%, transparent);
+}
+.drawer-back {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(0 0 0 / 35%);
+  display: flex;
+  justify-content: flex-end;
+}
+.drawer {
+  width: min(880px, 100%);
+  height: 100%;
+  overflow-y: auto;
+  background: var(--card);
+  border-left: 1px solid var(--border-strong);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.loglines {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.logline + .logline {
+  border-top: 1px solid var(--border);
+}
+.logline > button {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 150px 64px 170px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 7px 12px;
+}
+.logline > button:hover,
+.logline.on > button {
+  background: rgb(var(--line) / 5%);
+}
+.logline > button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.logline .t {
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+.logline .c {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.logline .m {
+  overflow-wrap: anywhere;
+}
+.logline .raw {
+  padding: 8px 12px 12px;
+  background: var(--canvas);
+}
+.logline pre {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .logline > button {
+    grid-template-columns: 1fr auto;
+  }
+  .logline .c,
+  .logline .m {
+    grid-column: 1 / -1;
+  }
+}
+.areabars {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+.areabar {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.areabar:hover {
+  border-color: var(--border-strong);
+}
+.areabar.on {
+  border-color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
+}
+.areabar:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Cause and impact map on an issue */
+.causemap {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr;
+  gap: 28px;
+  position: relative;
+}
+.cm-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  position: relative;
+}
+.cm-col + .cm-col::before {
+  content: "→";
+  position: absolute;
+  left: -21px;
+  top: 34px;
+  color: var(--muted-fg);
+  font-size: 16px;
+}
+.cm-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-fg);
+}
+.cm-node {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 10px;
+  text-decoration: none;
+  min-width: 0;
+}
+a.cm-node:hover {
+  border-color: var(--border-strong);
+}
+.cm-node .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  flex: none;
+}
+.cm-node.edge-bad {
+  border-left-color: var(--bad);
+}
+.cm-node.edge-warn {
+  border-left-color: var(--warn);
+}
+.cm-node.edge-ok {
+  border-left-color: var(--ok);
+}
+.cm-detail {
+  overflow-wrap: anywhere;
+}
+.cm-src {
+  font-size: 11px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .causemap {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .cm-col + .cm-col::before {
+    content: "↓";
+    left: 0;
+    top: -15px;
+  }
+}
+.cm-node > .row {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.cm-node > .row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

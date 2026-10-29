@@ -19,10 +19,12 @@ import { ago } from "./Baseline";
 
 // Infrastructure area: Servers · Server why? · Dependency map.
 
-const TABS = [
+export const INFRA_TABS = [
   { label: "Servers", to: "/infrastructure" },
+  { label: "Splunk logs", to: "/infrastructure/logs" },
   { label: "Dependency map", to: "/infrastructure/map" },
 ];
+const TABS = INFRA_TABS;
 
 // Splunk's default minFreeSpace (server.conf): below it, searches stop. Default — not read from the server.
 const SPLUNK_MIN_FREE_MB = 5000;

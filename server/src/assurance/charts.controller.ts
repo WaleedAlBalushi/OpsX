@@ -85,6 +85,163 @@ function data_note(i: Record<string, unknown>): string {
       : "server";
 }
 
+// Cause → where → what it carries → who is harmed, for one issue. Built only from evidence OpsX holds:
+// failing investigation steps and Splunk's own log (cause), the Splunk server, the indexes discovery saw on
+// it, and the customers whose approved checks use those indexes. "confirmed" = a failing check of that
+// customer proves it; "possible" = it only shares the server, nothing proves harm.
+type Node = {
+  label: string;
+  detail: string;
+  tone: "bad" | "warn" | "ok" | "muted";
+  source: string;
+};
+async function causeMap(
+  i: Record<string, unknown> & {
+    id?: unknown;
+    customer_id: string | null;
+    condition: string;
+    explanation: string;
+  },
+  connId: string | null,
+) {
+  const inv = i.investigation as {
+    steps?: Array<{
+      name: string;
+      state: string;
+      detail: string;
+      query?: string;
+    }>;
+    log?: {
+      top: Array<{
+        area: string;
+        component: string;
+        count: number;
+        pattern: string;
+      }>;
+      connection: string;
+    };
+  } | null;
+  const tone = (c: string | null | undefined): Node["tone"] =>
+    c === "broken" || c === "fail"
+      ? "bad"
+      : c === "degraded" || c === "warn"
+        ? "warn"
+        : c === "healthy" || c === "ok"
+          ? "ok"
+          : "muted";
+  const cause: Node[] = [
+    {
+      label: "What OpsX saw",
+      detail: i.explanation,
+      tone: tone(i.condition),
+      source: "OpsX check",
+    },
+    ...(inv?.steps ?? [])
+      .filter(
+        (st) =>
+          (st.state === "fail" || st.state === "warn") &&
+          st.name !== "Splunk's own log" &&
+          // The check's own explanation is already the first box.
+          !i.explanation.includes(st.detail) &&
+          !st.detail.includes(i.explanation),
+      )
+      .slice(0, 3)
+      .map((st) => ({
+        label: st.name,
+        detail: st.detail.slice(0, 220),
+        tone: tone(st.state),
+        source: st.query ?? "investigation step",
+      })),
+    ...(inv?.log?.top ?? []).slice(0, 2).map((p) => ({
+      label: `splunkd.log · ${p.area}`,
+      detail: `${p.component} ×${p.count}: ${p.pattern.slice(0, 160)}`,
+      tone: "warn" as const,
+      source: `${inv!.log!.connection} · _internal, ±30 min of the start`,
+    })),
+  ];
+  if (!connId) return { cause, server: null, carries: [], harmed: [] };
+  const server = await one<{
+    id: string;
+    name: string;
+    customer_id: string | null;
+    health: string | null;
+  }>(
+    `SELECT k.id, k.name, k.customer_id, f.value->>'condition' AS health FROM connections k
+     LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'health_report' WHERE k.id = $1`,
+    [connId],
+  );
+  // Indexes on this server and whose approved checks use them.
+  const carries = await query<{
+    index: string;
+    customer_id: string | null;
+    customer: string | null;
+  }>(
+    `SELECT DISTINCT f.subject AS index, b.customer_id, c.name AS customer
+     FROM discovered_facts f
+     LEFT JOIN baseline_items b ON b.status = 'approved' AND b.kind = 'telemetry_index' AND b.subject = f.subject
+       AND (b.customer_id = (SELECT customer_id FROM connections WHERE id = f.connection_id)
+            OR (SELECT customer_id FROM connections WHERE id = f.connection_id) IS NULL)
+     LEFT JOIN customers c ON c.id = b.customer_id
+     WHERE f.connection_id = $1 AND f.kind = 'index_activity' ORDER BY 1 LIMIT 12`,
+    [connId],
+  );
+  const owners = [
+    ...new Map(
+      carries
+        .filter((x) => x.customer_id)
+        .map((x) => [x.customer_id!, x.customer!]),
+    ),
+  ];
+  if (
+    server?.customer_id &&
+    !owners.some(([id]) => id === server.customer_id)
+  ) {
+    const c = await one<{ name: string }>(
+      "SELECT name FROM customers WHERE id = $1",
+      [server.customer_id],
+    );
+    if (c) owners.push([server.customer_id, c.name]);
+  }
+  const open = await query<{ customer_id: string; n: number; worst: string }>(
+    `SELECT customer_id, count(*)::int AS n,
+       (array_agg(condition::text ORDER BY CASE condition WHEN 'broken' THEN 0 WHEN 'degraded' THEN 1 ELSE 2 END))[1] AS worst
+     FROM issues WHERE closed_at IS NULL AND customer_id = ANY($1) GROUP BY 1`,
+    [owners.map(([id]) => id)],
+  );
+  const harmed = owners.map(([id, name]) => {
+    const o = open.find((x) => x.customer_id === id);
+    const self = id === i.customer_id;
+    return {
+      id,
+      label: name,
+      effect: self ? "confirmed" : o ? "affected now" : "possible",
+      detail: self
+        ? `this issue${o && o.n > 1 ? ` + ${o.n - 1} more open` : ""}`
+        : o
+          ? `${o.n} open issue(s) of its own`
+          : "shares this server; no failing check",
+      tone: self || o ? tone(o?.worst ?? i.condition) : "muted",
+    };
+  });
+  return {
+    cause,
+    server: server
+      ? {
+          id: server.id,
+          label: server.name,
+          detail: server.customer_id ? "customer server" : "shared server",
+          tone: tone(server.health),
+        }
+      : null,
+    carries: carries.map((x) => ({
+      label: x.index,
+      detail: x.customer ?? "no customer check uses it",
+      tone: "muted" as const,
+    })),
+    harmed,
+  };
+}
+
 @Controller()
 export class ChartsController {
   // Issues · Why?: events per 5 min for the last 3 h against the typical range of the 24 h before.
@@ -574,10 +731,12 @@ export class ChartsController {
           ]
         : []),
     ];
+    const map = await causeMap(i, conn);
     return {
       lastEvent: lastEvent?.at ?? null,
       firstFailed: firstFailed?.at ?? null,
       impact,
+      map,
       connectionId: conn,
       issue: i,
       label: i.kind
