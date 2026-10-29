@@ -1825,3 +1825,40 @@ kbd {
 .side-col .qrow .what {
   flex-basis: 160px;
 }
+
+/* Customer scope in the top bar: All customers or one */
+.scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding-left: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+.scope.on {
+  border-color: color-mix(in oklab, var(--primary) 60%, transparent);
+}
+.scope .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  flex: none;
+}
+.scope select {
+  border: 0;
+  background: transparent;
+  height: 32px;
+  max-width: 240px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.scope .btn {
+  margin-right: 3px;
+}
+.scope-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

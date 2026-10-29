@@ -4,6 +4,7 @@ import { Boxes } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useScope } from "../scope";
 import { Progress, Section, Topbar } from "../kit";
 
 // Service & Packages · Packages. Primary question: "What did we promise, to whom, and what delivers it?"
@@ -133,7 +134,10 @@ export function Packages() {
   const canEdit = role === "admin" || role === "soc_lead";
   const { data, error, reload } = useLoad(() => api.get<Pkg[]>("/packages"));
   const [pick, setPick] = useState("");
-  const [customer, setCustomer] = useState("");
+  const { scope } = useScope();
+  const [pickedCustomer, setCustomer] = useState("");
+  // The customer chosen in the top bar is shown first; clicking a copy overrides it here.
+  const customer = pickedCustomer || scope || "";
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [createError, setCreateError] = useState<unknown>(null);

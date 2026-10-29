@@ -23,6 +23,7 @@ import { useAuth, useTheme } from "./auth";
 import { Palette, type PageLink } from "./Palette";
 import { PortfolioProvider, typing, usePortfolio } from "./portfolio";
 import { toneOf } from "./kit";
+import { ScopePicker, ScopeProvider } from "./scope";
 
 // App shell from the design canvas: sidebar (search, groups, live counters, theme, user card)
 // and a top bar that each page fills with its breadcrumb and area tabs (see Topbar in kit.tsx).
@@ -245,7 +246,9 @@ function useCounters(): Record<Counter, number> {
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <PortfolioProvider>
-      <Frame>{children}</Frame>
+      <ScopeProvider>
+        <Frame>{children}</Frame>
+      </ScopeProvider>
     </PortfolioProvider>
   );
 }
@@ -397,6 +400,7 @@ function Frame({ children }: { children: ReactNode }) {
               {TITLES[pathname.split("/")[1] ?? ""] ?? "OpsX"}
             </span>
           </span>
+          <ScopePicker />
         </header>
         <main className="page">{children}</main>
       </div>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { FileText, Printer } from "lucide-react";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useInScope } from "../scope";
 import { Topbar } from "../kit";
 
 // Reports. Primary question: "What did we deliver to this customer on this day, and what proves it?"
@@ -512,11 +513,13 @@ export function Reports() {
         number: number;
         title: string;
         stage: string;
+        customer_id: string | null;
       }>;
     }>("/changes"),
   );
   const [pick, setPick] = useState<Pick | null>(null);
-  const list = customers.data ?? [];
+  const inScope = useInScope();
+  const list = (customers.data ?? []).filter((c) => inScope(c.id, true));
   const items: Array<{ key: string; title: string; sub: string; pick: Pick }> =
     [
       ...list.map((c) => ({
@@ -537,20 +540,27 @@ export function Reports() {
         sub: "internal · today",
         pick: { kind: "hosts" },
       },
-      ...(changes.data?.requests ?? []).slice(0, 5).map((r) => ({
-        key: `e:${r.id}`,
-        title: `Evidence pack · CHG-${String(r.number).padStart(3, "0")}`,
-        sub: `audit · ${r.title}`,
-        pick: { kind: "evidence" as const, id: r.id, label: r.title },
-      })),
+      ...(changes.data?.requests ?? [])
+        .filter((r) => inScope(r.customer_id))
+        .slice(0, 5)
+        .map((r) => ({
+          key: `e:${r.id}`,
+          title: `Evidence pack · CHG-${String(r.number).padStart(3, "0")}`,
+          sub: `audit · ${r.title}`,
+          pick: { kind: "evidence" as const, id: r.id, label: r.title },
+        })),
     ];
-  const current = pick ?? items[0]?.pick ?? null;
   const keyOf = (p: Pick) =>
     p.kind === "hosts"
       ? "hosts"
       : p.kind === "evidence"
         ? `e:${p.id}`
         : `${p.kind === "service" ? "s" : "d"}:${p.customer.id}`;
+  // A picked report of another customer is dropped when the scope changes.
+  const current =
+    (pick && items.some((i) => i.key === keyOf(pick)) ? pick : null) ??
+    items[0]?.pick ??
+    null;
   return (
     <>
       <Topbar crumbs={["Act", "Reports"]} />

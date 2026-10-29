@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { api, ROLE_LABEL, when } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useInScope } from "../scope";
 import { KpiCard, Section, StateBadge, Topbar } from "../kit";
 import { ago } from "./Baseline";
 
@@ -24,6 +25,7 @@ interface Report {
 }
 interface Request {
   id: string;
+  customer_id: string | null;
   number: number;
   title: string;
   reason: string;
@@ -168,7 +170,13 @@ export function Changes() {
   const me = useAuth().me?.user;
   const lead = me?.role === "admin" || me?.role === "soc_lead";
   const canRequest = lead || me?.role === "engineer";
-  const { data, error, reload } = useLoad(() => api.get<Data>("/changes"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<Data>("/changes"));
+  const { error, reload } = all;
+  const data = all.data && {
+    ...all.data,
+    requests: all.data.requests.filter((r) => inScope(r.customer_id)),
+  };
   const [params] = useSearchParams();
   // ?id= opens one change (used by search and links from other pages).
   const [sel, setSel] = useState<string | null>(params.get("id"));

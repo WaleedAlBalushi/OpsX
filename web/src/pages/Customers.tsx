@@ -21,6 +21,7 @@ import {
   Topbar,
   toneOf,
 } from "../kit";
+import { useScope } from "../scope";
 import {
   typing,
   usePortfolio,
@@ -437,6 +438,9 @@ export function CustomerDetail() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { rows: all, reload: reloadPortfolio } = usePortfolio();
+  // Opening a customer makes it the customer shown on every page (top bar → "Show all" undoes it).
+  const { setScope } = useScope();
+  useEffect(() => setScope(id), [id, setScope]);
   const order = all ?? [];
   const at = order.findIndex((x) => x.id === id);
   const prev = at > 0 ? order[at - 1] : order[order.length - 1];

@@ -523,7 +523,9 @@ export class ServiceController {
                 : "no approved expectations yet",
       };
     });
-    const selected = customerId ?? copies[0]?.id ?? null;
+    // Only a customer that has a copy of this package can be selected.
+    const selected =
+      copies.find((c) => c.id === customerId)?.id ?? copies[0]?.id ?? null;
     let components: Array<{
       component: string;
       requirement: string;

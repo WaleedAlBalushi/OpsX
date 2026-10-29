@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Radio } from "lucide-react";
 import { api } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useInScope, useScope } from "../scope";
+import { usePortfolio } from "../portfolio";
 import {
   toneOf,
   Bars,
@@ -10,7 +12,6 @@ import {
   KpiCard,
   Progress,
   Section,
-  Segmented,
   StateBadge,
   Topbar,
   dayLabel,
@@ -104,7 +105,10 @@ const nameOf = (r: Row) =>
 // --- Sources: "Is every expected source sending?" ----------------------------------------------
 
 export function TelemetrySources() {
-  const { data, error } = useLoad(() => api.get<Row[]>("/telemetry"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<Row[]>("/telemetry"));
+  const error = all.error;
+  const data = all.data?.filter((r) => inScope(r.customer_id, true));
   const [showHealthy, setShowHealthy] = useState(false);
   const sources = (data ?? [])
     .filter((r) => r.kind !== "ingestion_allowance")
@@ -280,12 +284,131 @@ interface Licence {
   }>;
 }
 
-export function TelemetryLicence() {
-  const customers = useLoad(() =>
-    api.get<Array<{ id: string; name: string }>>("/customers"),
+// All customers: today's use of every allowance on one screen, closest to the limit first.
+function LicenceSummary() {
+  const { rows, error } = usePortfolio();
+  const { setScope } = useScope();
+  if (error) return <ErrorNote error={error} />;
+  if (!rows) return <Loading />;
+  const list = [...rows].sort(
+    (a, b) =>
+      (b.licence?.percent ?? -1) - (a.licence?.percent ?? -1) ||
+      a.name.localeCompare(b.name),
   );
-  const [pick, setPick] = useState("");
-  const customerId = pick || customers.data?.[0]?.id || "";
+  const measured = rows.filter((r) => r.licence?.percent != null);
+  const over = measured.filter((r) => r.licence!.condition === "broken");
+  const near = measured.filter((r) => r.licence!.condition === "degraded");
+  return (
+    <>
+      <div className="grid-kpi">
+        <KpiCard
+          label="Over the allowance today"
+          value={over.length}
+          tone={over.length ? "bad" : "fg"}
+          note={`of ${measured.length} customers measured now`}
+        />
+        <KpiCard
+          label="Close to the limit"
+          value={near.length}
+          tone={near.length ? "warn" : "fg"}
+          note="80% or more of today's allowance"
+        />
+        <KpiCard
+          label="No allowance approved"
+          value={rows.filter((r) => !r.licence).length}
+          tone={rows.some((r) => !r.licence) ? "warn" : "fg"}
+          note="usage cannot be judged without one"
+        />
+      </div>
+      <Section
+        title="Every customer today"
+        sub="Measured by OpsX from each customer's own Splunk licence usage log · day resets at the customer's midnight"
+      >
+        <div className="flush-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Index</th>
+                <th>Used today</th>
+                <th style={{ minWidth: 180 }}>Of allowance</th>
+                <th>Condition</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r) => {
+                const l = r.licence;
+                return (
+                  <tr key={r.id}>
+                    <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+                      {r.name}
+                    </td>
+                    <td className="mono">{l?.index ?? "—"}</td>
+                    <td className="mono">
+                      {!l
+                        ? "—"
+                        : l.usedMib === null
+                          ? "not known now"
+                          : `${Math.round(l.usedMib * 100) / 100} / ${l.approvedMib} MiB`}
+                    </td>
+                    <td>
+                      {l?.percent != null ? (
+                        <span
+                          className="row"
+                          style={{ gap: 8, flexWrap: "nowrap" }}
+                        >
+                          <Progress
+                            percent={l.percent}
+                            tone={toneOf(l.condition)}
+                          />
+                          <span className="mono" style={{ fontSize: 12 }}>
+                            {l.percent}%
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="muted small">
+                          {l ? "result older than 15 min" : "—"}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {l ? (
+                        <StateBadge value={l.condition} />
+                      ) : (
+                        <Link
+                          className="small tone-warn"
+                          to={`/customers/${r.id}?tab=baseline`}
+                        >
+                          Add the contracted allowance →
+                        </Link>
+                      )}
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      {l && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => setScope(r.id)}
+                        >
+                          30 days →
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+    </>
+  );
+}
+
+export function TelemetryLicence() {
+  const { scope } = useScope();
+  const customerId = scope ?? "";
   const lic = useLoad(
     () =>
       customerId
@@ -303,23 +426,18 @@ export function TelemetryLicence() {
         title="Ingestion & licence"
         sub="Is each customer inside the volume their package allows — and is the number trustworthy?"
       />
-      <ErrorNote error={customers.error ?? lic.error} />
-      {customers.data && customers.data.length > 1 && (
-        <Segmented
-          label="Customer"
-          value={customerId}
-          onChange={setPick}
-          options={customers.data.map((c) => ({ key: c.id, label: c.name }))}
-        />
-      )}
-      {(lic.loading || customers.loading) && <Loading />}
+      {!scope && <LicenceSummary />}
+      <ErrorNote error={lic.error} />
+      {scope && lic.loading && <Loading />}
       {lic.data && lic.data.allowances.length === 0 && (
         <Empty
           icon={<Radio size={22} />}
           title="No daily allowance approved for this customer"
         >
-          Run discovery on the central monitor and approve the proposed
-          allowance on the customer's Baseline tab.
+          Enter the contracted daily allowance on the customer's{" "}
+          <Link to={`/customers/${customerId}?tab=baseline`}>Baseline tab</Link>
+          , with where the number comes from. OpsX then measures usage from the
+          customer's own Splunk.
         </Empty>
       )}
       {lic.data?.allowances.map((a) => {
@@ -479,6 +597,7 @@ interface Siem {
   name: string;
   host: string;
   status: string;
+  customer_id: string | null;
   customer_name: string | null;
   last_test_at: string | null;
   health: {
@@ -547,7 +666,10 @@ function Meter2({
 }
 
 export function TelemetrySiem() {
-  const { data, error } = useLoad(() => api.get<Siem[]>("/infrastructure"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<Siem[]>("/infrastructure"));
+  const error = all.error;
+  const data = all.data?.filter((s) => inScope(s.customer_id));
   const cond = (s: Siem) =>
     fresh(s.health_at) ? (s.health?.condition ?? "unknown") : "unknown";
   const reachable = (s: Siem) =>

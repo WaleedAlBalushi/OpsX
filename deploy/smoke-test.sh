@@ -98,6 +98,9 @@ dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO assurance_results (baselin
   SELECT 'item:' || id, customer_id, id, 'Host keeps sending', 'broken', 'fresh', 'No new events from host PCERF-L for 40 min.' FROM baseline_items WHERE kind = 'telemetry_host' AND status = 'approved';" >/dev/null
 check "control tower counts real results" '"sloResults":1' "$(call "$JAR" GET "/control-tower?days=1")"
 check "control tower 30-day series" '"percent":0' "$(call "$JAR" GET "/control-tower?days=30")"
+check "control tower for one customer" '"sloResults":1' "$(call "$JAR" GET "/control-tower?days=1&customerId=$CID")"
+check "control tower for an unknown customer is 404" 'HTTP404' "$(call "$JAR" GET "/control-tower?customerId=00000000-0000-4000-8000-000000000000")"
+check "control tower refuses a bad customer id" 'HTTP400' "$(call "$JAR" GET "/control-tower?customerId=x")"
 IID=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id FROM issues WHERE key LIKE 'item:%' LIMIT 1")
 check "why page has the evidence history" '"silent_minutes":40' "$(call "$JAR" GET "/issues/$IID")"
 check "situations group the open issue" '"members":[{' "$(call "$JAR" GET /situations)"

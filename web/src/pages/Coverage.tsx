@@ -1,5 +1,6 @@
 import { api } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useInScope } from "../scope";
 import { KpiCard, Progress, StateBadge, Topbar } from "../kit";
 import { SERVICE_TABS } from "./Packages";
 
@@ -37,7 +38,29 @@ const EVIDENCE: Record<string, { label: string; tone: string }> = {
 };
 
 export function Coverage() {
-  const { data, error } = useLoad(() => api.get<Data>("/coverage"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<Data>("/coverage"));
+  const error = all.error;
+  const customers = all.data?.customers.filter((c) => inScope(c.id, true));
+  // Totals follow the customers shown (same rules as the server's totals).
+  const cells = (all.data?.rows ?? []).flatMap((r) =>
+    (customers ?? []).map((c) => r.cells[c.id]).filter(Boolean),
+  );
+  const data = all.data && {
+    ...all.data,
+    customers: customers ?? [],
+    totals: {
+      cells: cells.length,
+      fresh: cells.filter((c) => c.evidence === "fresh").length,
+      notConfigured: cells.filter((c) => c.evidence === "not_configured")
+        .length,
+      failed: cells.filter((c) =>
+        ["stale", "empty", "integration_failed", "never_observed"].includes(
+          c.evidence,
+        ),
+      ).length,
+    },
+  };
   const pct = (n: number) =>
     data?.totals.cells ? Math.round((n / data.totals.cells) * 100) : 0;
   return (

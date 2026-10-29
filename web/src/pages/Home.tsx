@@ -16,6 +16,7 @@ import {
 } from "../kit";
 import { ago } from "./Baseline";
 import { usePortfolio } from "../portfolio";
+import { useInScope, useScope } from "../scope";
 
 // Home · Control Tower. Primary question: "Are we delivering what we promised — and what proves it?"
 // Owner API: GET /api/control-tower?days=1|7|30
@@ -59,6 +60,7 @@ const TARGET = 99;
 
 interface OpenIssue {
   id: string;
+  customer_id: string | null;
   title: string;
   condition: string;
   customer_name: string | null;
@@ -95,8 +97,9 @@ function LicenceCell({ id }: { id: string }) {
 // The top three things to act on: worst open issues first, then missing setup steps.
 function NeedsYou({ checking }: { checking: boolean }) {
   const issues = useLoad(() => api.get<{ open: OpenIssue[] }>("/issues"));
-  const { rows } = usePortfolio();
-  const open = issues.data?.open ?? [];
+  const inScope = useInScope();
+  const rows = usePortfolio().rows?.filter((r) => inScope(r.id, true));
+  const open = (issues.data?.open ?? []).filter((i) => inScope(i.customer_id));
   const items: Array<{
     key: string;
     tone: string;
@@ -194,9 +197,13 @@ function buckets(d: Data) {
 
 export function Home() {
   const [days, setDays] = useState<"1" | "7" | "30">("30");
+  const { scope, customer } = useScope();
   const { data, error } = useLoad(
-    () => api.get<Data>(`/control-tower?days=${days}`),
-    [days],
+    () =>
+      api.get<Data>(
+        `/control-tower?days=${days}${scope ? `&customerId=${scope}` : ""}`,
+      ),
+    [days, scope],
   );
   const fresh = data?.lastCheck
     ? Date.now() - new Date(data.lastCheck).getTime() < 15 * 60_000
@@ -208,9 +215,11 @@ export function Home() {
       <Topbar crumbs={["Workspace", "Control Tower"]} />
       <div className="page-head">
         <div>
-          <h1>Control Tower</h1>
+          <h1>Control Tower{customer ? ` · ${customer.name}` : ""}</h1>
           <p className="muted" style={{ marginTop: 4 }}>
-            Are we delivering what we promised — and what proves it?
+            {customer
+              ? `Are we delivering what we promised ${customer.name} — and what proves it? Shared servers included.`
+              : "Are we delivering what we promised — and what proves it? All customers."}
           </p>
         </div>
         <div className="row" style={{ gap: 8, alignItems: "center" }}>
@@ -439,7 +448,7 @@ export function Home() {
 
           <Section
             title={`Telemetry SLO · last ${span}`}
-            sub={`% of source checks Healthy per ${days === "1" ? "hour" : "day"} · all customers · hatched = no checks ran (never counted as good)`}
+            sub={`% of source checks Healthy per ${days === "1" ? "hour" : "day"} · ${customer ? customer.name : "all customers"} · hatched = no checks ran (never counted as good)`}
             actions={<span className="muted small">Target {TARGET}%</span>}
           >
             <Bars

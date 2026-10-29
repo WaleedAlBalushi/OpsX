@@ -151,16 +151,28 @@ export class ChartsController {
   }
 
   // Home · Control Tower: "Are we delivering what we promised — and what proves it?"
+  // customerId narrows everything to one customer; shared servers and their issues stay in,
+  // because a shared server's problem affects that customer too.
   @Get("control-tower")
-  async controlTower(@Query("days") daysRaw?: string) {
+  async controlTower(
+    @Query("days") daysRaw?: string,
+    @Query("customerId") customerRaw?: string,
+  ) {
     const days = [1, 7, 30].includes(Number(daysRaw)) ? Number(daysRaw) : 30;
+    const only = customerRaw ? uuid(customerRaw) : null;
     const customers = await query<{
       id: string;
       name: string;
       status: string;
       timezone: string;
-    }>("SELECT id, name, status, timezone FROM customers ORDER BY lower(name)");
-    const latest = await latestResults();
+    }>(
+      "SELECT id, name, status, timezone FROM customers WHERE $1::uuid IS NULL OR id = $1 ORDER BY lower(name)",
+      [only],
+    );
+    if (only && !customers.length) throw new NotFoundException();
+    const latest = (await latestResults()).filter(
+      (l) => !only || l.customer_id === only,
+    );
     const health = await query<{
       id: string;
       name: string;
@@ -176,8 +188,9 @@ export class ChartsController {
          f.value->>'explanation' AS explanation, f.observed_at
        FROM connections k LEFT JOIN customers c ON c.id = k.customer_id
        LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'health_report'
-       WHERE k.kind = 'splunk' ORDER BY lower(k.name)`,
-      [STALE_MINUTES],
+       WHERE k.kind = 'splunk' AND ($2::uuid IS NULL OR k.customer_id = $2 OR k.customer_id IS NULL)
+       ORDER BY lower(k.name)`,
+      [STALE_MINUTES, only],
     );
     const slo = await query<{
       customer_id: string;
@@ -187,8 +200,9 @@ export class ChartsController {
       `SELECT r.customer_id, count(*) FILTER (WHERE r.condition = 'healthy')::int AS healthy, count(*)::int AS total
        FROM assurance_results r JOIN baseline_items b ON b.id = r.baseline_item_id
        WHERE r.evaluated_at > NOW() - make_interval(days => $1) AND b.kind = ANY($2)
+         AND ($3::uuid IS NULL OR r.customer_id = $3)
        GROUP BY r.customer_id`,
-      [days, TELEMETRY],
+      [days, TELEMETRY, only],
     );
     // Per bucket (hour for 24 h, day otherwise): share of telemetry results that were Healthy. No results → null.
     const series = await query<{
@@ -200,15 +214,18 @@ export class ChartsController {
          count(*) FILTER (WHERE r.condition = 'healthy')::int AS healthy, count(*)::int AS total
        FROM assurance_results r JOIN baseline_items b ON b.id = r.baseline_item_id
        WHERE r.evaluated_at > NOW() - make_interval(days => $1) AND b.kind = ANY($2)
+         AND ($4::uuid IS NULL OR r.customer_id = $4)
        GROUP BY 1 ORDER BY 1`,
-      [days, TELEMETRY, days === 1 ? "hour" : "day"],
+      [days, TELEMETRY, days === 1 ? "hour" : "day", only],
     );
     const issues = await query<{
       customer_id: string | null;
       condition: string;
       n: number;
     }>(
-      "SELECT customer_id, condition::text, count(*)::int AS n FROM issues WHERE closed_at IS NULL GROUP BY 1, 2",
+      `SELECT customer_id, condition::text, count(*)::int AS n FROM issues
+       WHERE closed_at IS NULL AND ($1::uuid IS NULL OR customer_id = $1 OR customer_id IS NULL) GROUP BY 1, 2`,
+      [only],
     );
 
     const area = (customerId: string, kinds: string[]) => {
@@ -273,7 +290,8 @@ export class ChartsController {
       lastCheck:
         (
           await one<{ at: string | null }>(
-            "SELECT max(evaluated_at) AS at FROM assurance_results",
+            "SELECT max(evaluated_at) AS at FROM assurance_results WHERE $1::uuid IS NULL OR customer_id = $1",
+            [only],
           )
         )?.at ?? null,
     };

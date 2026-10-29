@@ -4,6 +4,7 @@ import { Check, Circle, Lock, Minus, X } from "lucide-react";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useInScope } from "../scope";
 import { Section, StateBadge, Topbar, toneOf } from "../kit";
 
 // Playbooks. Primary question: "When something breaks, what does OpsX check — and what did it find?"
@@ -39,6 +40,7 @@ interface Data {
     id: string;
     title: string;
     playbook: string;
+    customer_id: string | null;
     customer_name: string | null;
     closed_at: string | null;
   }>;
@@ -47,6 +49,7 @@ interface Data {
     title: string;
     condition: string;
     closed_at: string | null;
+    customer_id: string | null;
     customer_name: string | null;
     connection_name: string | null;
     playbook: string;
@@ -72,7 +75,14 @@ const FLOW = [
 export function Playbooks() {
   const role = useAuth().me?.user.role;
   const canRun = role === "admin" || role === "soc_lead" || role === "engineer";
-  const { data, error } = useLoad(() => api.get<Data>("/playbooks"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<Data>("/playbooks"));
+  const error = all.error;
+  const data = all.data && {
+    ...all.data,
+    cases: all.data.cases.filter((c) => inScope(c.customer_id)),
+    recent: all.data.recent.filter((r) => inScope(r.customer_id)),
+  };
   const [sel, setSel] = useState<string | null>(null);
   const [run, setRun] = useState<{
     id: string;

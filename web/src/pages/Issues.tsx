@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { CircleCheck, AlertTriangle } from "lucide-react";
 import { api, when } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useInScope } from "../scope";
 import { Progress, Section, Segmented, StateBadge, Topbar } from "../kit";
 import { ago } from "./Baseline";
 import type { InvestigationData } from "./Investigation";
@@ -43,6 +44,7 @@ interface Recent {
     playbook: string;
     conclusion: string;
     ran_at: string;
+    customer_id: string | null;
   }>;
   playbooks: Record<string, { title: string }>;
 }
@@ -121,8 +123,22 @@ function Row({ g }: { g: Issue[] }) {
 }
 
 export function Issues() {
-  const { data, error } = useLoad(() => api.get<Data>("/issues"));
-  const runs = useLoad(() => api.get<Recent>("/playbooks"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<Data>("/issues"));
+  const error = all.error;
+  const data = all.data && {
+    ...all.data,
+    open: all.data.open.filter((i) => inScope(i.customer_id)),
+    closed: all.data.closed.filter((i) => inScope(i.customer_id)),
+  };
+  const allRuns = useLoad(() => api.get<Recent>("/playbooks"));
+  const runs = {
+    ...allRuns,
+    data: allRuns.data && {
+      ...allRuns.data,
+      recent: allRuns.data.recent.filter((r) => inScope(r.customer_id)),
+    },
+  };
   const [filter, setFilter] = useState<Filter>("action");
   const watching = data ? data.watching.checks + data.watching.health : 0;
   const groups = data ? group(data.open) : [];

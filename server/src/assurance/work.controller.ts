@@ -37,7 +37,7 @@ export class WorkController {
        FROM issues WHERE investigation IS NOT NULL GROUP BY 1`,
     );
     const recent = await query(
-      `SELECT i.id, i.title, i.condition, i.closed_at, c.name AS customer_name, k.name AS connection_name,
+      `SELECT i.id, i.title, i.condition, i.closed_at, i.customer_id, c.name AS customer_name, k.name AS connection_name,
          i.investigation->>'playbook' AS playbook, i.investigation->>'conclusion' AS conclusion,
          i.investigation->>'ranAt' AS ran_at
        FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id
@@ -48,11 +48,12 @@ export class WorkController {
       id: string;
       title: string;
       playbook: string;
+      customer_id: string | null;
       customer_name: string | null;
       closed_at: string | null;
     }>(
       `SELECT DISTINCT ON (i.investigation->>'playbook') i.id, i.title, i.investigation->>'playbook' AS playbook,
-         c.name AS customer_name, i.closed_at
+         i.customer_id, c.name AS customer_name, i.closed_at
        FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
        WHERE i.investigation IS NOT NULL AND (i.closed_at IS NULL OR i.closed_at > NOW() - interval '7 days')
        ORDER BY i.investigation->>'playbook', (i.closed_at IS NULL) DESC, i.opened_at DESC`,

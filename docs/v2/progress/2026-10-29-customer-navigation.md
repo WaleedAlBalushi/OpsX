@@ -28,3 +28,28 @@ Feedback from 29 Oct: make it easy to go through the customers, and show the sum
 - Unit tests 106 passed; server and web builds clean.
 - `deploy/smoke-test.sh`: 99 / 99 (6 new checks: portfolio, next step, search by customer and `CR-n`, `%` as text, sign-in required).
 - Local preview database: portfolio and search answers checked by hand; screenshots of Home, Customers (light, dark, 390 px phone), the customer page, previous/next with `]`, and search open with and without a query. No console errors.
+
+## Customer picker on every page (F2)
+
+The top bar of every page has a customer picker. **All customers · summary** is the default and shows everyone. Picking one customer filters every page to that customer, so engineers can go through customers one at a time. **Show all** goes back.
+
+**How it behaves**
+
+- **Shared servers:** shared servers (no customer, e.g. a central Splunk) and their issues stay visible with one customer chosen, labelled "shared", because their problems affect that customer too.
+- **Customer page:** opening a customer's page sets the picker to that customer. Changing the picker there moves to the other customer's page.
+- **Memory:** the choice is remembered per browser only (`localStorage`). If the remembered customer no longer exists, the picker falls back to All.
+
+**What each page shows when one customer is picked**
+
+| Page | One customer |
+|---|---|
+| Home | `GET /api/control-tower?customerId=`: KPIs, table, servers (own + shared) and SLO chart for that customer |
+| Issues, Situations, Playbooks, Changes | Own + shared issues and changes |
+| Telemetry sources | Own sources |
+| Ingestion & licence | **All customers:** a new summary of every customer's licence today (over, close to the limit, no allowance approved, with a link to add the contracted value). **One customer:** its 30 days |
+| SIEM health, Servers, Dependency map | Own + shared servers |
+| Coverage | That customer's column; totals recomputed for it |
+| Reports | That customer's reports and change evidence |
+| Packages | That customer's copy shown first (only if it has the package) |
+
+**Verified:** 102 / 102 smoke checks (3 new for `control-tower?customerId`); 106 unit tests; screenshots of 13 pages in both modes; no console errors.

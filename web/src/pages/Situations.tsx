@@ -4,6 +4,7 @@ import { CircleCheck } from "lucide-react";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useInScope } from "../scope";
 import { KeyValues, Section, StateBadge, Topbar } from "../kit";
 import { ago } from "./Baseline";
 
@@ -36,6 +37,7 @@ interface Resolved {
   id: string;
   title: string;
   condition: string;
+  customer_id: string | null;
   customer_name: string | null;
   connection_name: string | null;
   opened_at: string;
@@ -269,7 +271,14 @@ export function Situations() {
   const role = useAuth().me?.user.role;
   const canAct = role === "admin" || role === "soc_lead" || role === "engineer";
   const lead = role === "admin" || role === "soc_lead";
-  const { data, error, reload } = useLoad(() => api.get<Data>("/situations"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<Data>("/situations"));
+  const { error, reload } = all;
+  const data = all.data && {
+    ...all.data,
+    situations: all.data.situations.filter((s) => inScope(s.customer_id)),
+    resolved: all.data.resolved.filter((s) => inScope(s.customer_id)),
+  };
   const [sel, setSel] = useState<string | null>(null);
   const [planning, setPlanning] = useState(false);
   const [actError, setActError] = useState<unknown>(null);

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { Server } from "lucide-react";
 import { api } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { useInScope } from "../scope";
 import {
   Bars,
   KeyValues,
@@ -48,6 +49,7 @@ interface Conn {
   host: string;
   port: number;
   status: string;
+  customer_id: string | null;
   customer_name: string | null;
   health: { condition: string; explanation: string } | null;
   health_at: string | null;
@@ -67,7 +69,10 @@ const lowDisk = (p?: Partition) =>
 // --- Servers: "Are the servers that carry customer data healthy?" -------------------------------
 
 export function Infrastructure() {
-  const { data, error } = useLoad(() => api.get<Conn[]>("/infrastructure"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<Conn[]>("/infrastructure"));
+  const error = all.error;
+  const data = all.data?.filter((k) => inScope(k.customer_id));
   const [sel, setSel] = useState<string | null>(null);
   const picked = data?.find((k) => k.id === sel) ?? data?.[0];
   const hosts = (k: Conn) => k.resources?.hosts ?? [];
@@ -649,7 +654,16 @@ const STROKE: Record<string, string> = {
 };
 
 export function DependencyMap() {
-  const { data, error } = useLoad(() => api.get<MapData>("/map"));
+  const inScope = useInScope();
+  const all = useLoad(() => api.get<MapData>("/map"));
+  const error = all.error;
+  // One customer: their boxes, the indexes they send to, and the servers carrying them (own or shared).
+  const data = all.data && {
+    ...all.data,
+    customers: all.data.customers.filter((c) => inScope(c.id, true)),
+    indexes: all.data.indexes.filter((x) => inScope(x.customer_id, true)),
+    connections: all.data.connections.filter((k) => inScope(k.customer_id)),
+  };
   const [sel, setSel] = useState<string | null>(null);
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
