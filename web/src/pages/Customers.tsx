@@ -1,17 +1,33 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Link,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { Plug, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plug, Users } from "lucide-react";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Baseline } from "./Baseline";
 import { AssuranceProfile, CustomerTopology } from "./CustomerViews";
-import { Topbar } from "../kit";
+import {
+  DayStrip,
+  Distribution,
+  Progress,
+  Section,
+  Segmented,
+  StateBadge,
+  Topbar,
+  toneOf,
+} from "../kit";
+import {
+  typing,
+  usePortfolio,
+  worstFirst,
+  type PortfolioRow,
+} from "../portfolio";
+import { ago } from "./Baseline";
 
 interface Customer {
   id: string;
@@ -103,17 +119,68 @@ function NewCustomer({ onDone }: { onDone: () => void }) {
   );
 }
 
+type Filter = "all" | "attention" | "ok" | "setup";
+const needsAttention = (r: PortfolioRow) =>
+  ["broken", "degraded", "unknown"].includes(r.overall ?? "") ||
+  r.issues.open > 0;
+const settingUp = (r: PortfolioRow) => !!r.next || !r.overall;
+const FILTERS: Record<Filter, (r: PortfolioRow) => boolean> = {
+  all: () => true,
+  attention: needsAttention,
+  ok: (r) => r.overall === "healthy" && r.issues.open === 0,
+  setup: settingUp,
+};
+const AREA_LABEL = {
+  telemetry: "Telemetry",
+  service: "Service",
+  infrastructure: "Infra",
+} as const;
+
+const mib = (v: number) =>
+  v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+
+// Customers · portfolio. Primary question: "Which customer needs me, and where do I go next?"
+// Owner API: GET /api/portfolio (shared with the sidebar and search).
 export function Customers() {
   const canEdit = useCanEdit();
   const [adding, setAdding] = useState(false);
-  const { data, error, reload } = useLoad(() =>
-    api.get<Customer[]>("/customers"),
-  );
+  const { rows, error, reload } = usePortfolio();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [text, setText] = useState("");
+  const [sort, setSort] = useState<"worst" | "name" | "licence">("worst");
+  const term = text.trim().toLowerCase();
+  const list = (rows ?? [])
+    .filter(FILTERS[filter])
+    .filter(
+      (r) =>
+        !term ||
+        [r.name, r.code, r.ownerTeam ?? "", ...r.packages].some((x) =>
+          x.toLowerCase().includes(term),
+        ),
+    )
+    .sort(
+      sort === "name"
+        ? (a, b) => a.name.localeCompare(b.name)
+        : sort === "licence"
+          ? (a, b) =>
+              (b.licence?.percent ?? -1) - (a.licence?.percent ?? -1) ||
+              a.name.localeCompare(b.name)
+          : worstFirst,
+    );
+  const count = (f: Filter) => (rows ?? []).filter(FILTERS[f]).length;
+  const by = (c: string | null) =>
+    (rows ?? []).filter((r) => r.overall === c).length;
+  const overLicence = (rows ?? []).filter(
+    (r) => r.licence?.condition === "broken",
+  ).length;
+  const openIssues = (rows ?? []).reduce((n, r) => n + r.issues.open, 0);
+
   return (
     <>
+      <Topbar crumbs={["Workspace", "Customers"]} />
       <PageHead
         title="Customers"
-        sub="Everyone you deliver a managed service to."
+        sub="Every customer you deliver a managed service to — worst first. Press / to jump to one."
         actions={
           canEdit && (
             <button
@@ -134,8 +201,8 @@ export function Customers() {
         />
       )}
       <ErrorNote error={error} />
-      {!data && !error && <Loading />}
-      {data && data.length === 0 && (
+      {!rows && !error && <Loading />}
+      {rows && rows.length === 0 && (
         <Empty
           icon={<Users size={22} />}
           title="No customers yet"
@@ -155,44 +222,181 @@ export function Customers() {
           Until then OpsX has nothing to check.
         </Empty>
       )}
-      {data && data.length > 0 && (
-        <section className="card flush">
-          <table>
-            <thead>
-              <tr>
-                <th>Customer</th>
-                <th>Code</th>
-                <th>Status</th>
-                <th>Packages</th>
-                <th>Connections</th>
-                <th>Assurance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <Link to={`/customers/${c.id}`} style={{ fontWeight: 600 }}>
-                      {c.name}
-                    </Link>
-                  </td>
-                  <td className="mono">{c.code}</td>
-                  <td>
-                    <Badge value={c.status} />
-                  </td>
-                  <td>{c.packages}</td>
-                  <td>{c.connections}</td>
-                  <td>
-                    <Badge value="unknown" />{" "}
-                    <span className="muted small">no evidence yet</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+      {rows && rows.length > 0 && (
+        <>
+          <Section
+            title={`${rows.length} customer${rows.length > 1 ? "s" : ""}`}
+            sub="Overall = worst of Telemetry, Service and Infrastructure; stale evidence counts as Unknown"
+          >
+            <Distribution
+              parts={[
+                { label: "Broken", n: by("broken"), tone: "bad" },
+                { label: "Degraded", n: by("degraded"), tone: "warn" },
+                { label: "Unknown", n: by("unknown"), tone: "muted" },
+                { label: "Healthy", n: by("healthy"), tone: "ok" },
+              ]}
+            />
+            <div className="row small" style={{ gap: 18 }}>
+              <span>
+                <strong>{openIssues}</strong>{" "}
+                <span className="muted">open issues</span>
+              </span>
+              <span>
+                <strong className={overLicence ? "tone-bad" : undefined}>
+                  {overLicence}
+                </strong>{" "}
+                <span className="muted">over their licence today</span>
+              </span>
+              <span>
+                <strong>{count("setup")}</strong>{" "}
+                <span className="muted">
+                  still setting up
+                  {by(null) ? ` (${by(null)} not checked yet)` : ""}
+                </span>
+              </span>
+            </div>
+          </Section>
+          <div className="toolbar">
+            <Segmented
+              label="Show"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { key: "all", label: "All", count: count("all") },
+                {
+                  key: "attention",
+                  label: "Needs attention",
+                  count: count("attention"),
+                },
+                { key: "ok", label: "On promise", count: count("ok") },
+                { key: "setup", label: "Setting up", count: count("setup") },
+              ]}
+            />
+            <input
+              type="search"
+              placeholder="Filter by name, code, package, team…"
+              aria-label="Filter customers"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              style={{ flex: "1 1 220px", maxWidth: 320 }}
+            />
+            <select
+              aria-label="Sort customers"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as typeof sort)}
+            >
+              <option value="worst">Worst first</option>
+              <option value="name">Name</option>
+              <option value="licence">Licence use today</option>
+            </select>
+          </div>
+          {list.length === 0 && (
+            <p className="muted small">No customer matches this view.</p>
+          )}
+          <div className="custgrid">
+            {list.map((r) => (
+              <CustomerCard key={r.id} r={r} />
+            ))}
+          </div>
+        </>
       )}
     </>
+  );
+}
+
+function CustomerCard({ r }: { r: PortfolioRow }) {
+  const tone = r.overall ? toneOf(r.overall) : "muted";
+  const lic = r.licence;
+  return (
+    <article className={`card custcard edge-${tone}`}>
+      <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+        <Link to={`/customers/${r.id}`} className="nm">
+          {r.name}
+        </Link>
+        <StateBadge
+          value={r.overall ?? "none"}
+          label={r.overall ? undefined : "Not checked"}
+        />
+      </div>
+      <span className="muted small">
+        {r.packages.length ? r.packages.join(", ") : "No package"} · {r.status}{" "}
+        · {r.timezone}
+      </span>
+      <div className="areas">
+        {(Object.keys(AREA_LABEL) as Array<keyof typeof AREA_LABEL>).map(
+          (k) => (
+            <span key={k} className="area">
+              <span
+                className={`dot bg-${r.areas[k] ? toneOf(r.areas[k]) : "muted"}`}
+              />
+              {AREA_LABEL[k]}{" "}
+              <strong
+                className={r.areas[k] ? `tone-${toneOf(r.areas[k])}` : "muted"}
+              >
+                {r.areas[k]
+                  ? r.areas[k]!.charAt(0).toUpperCase() + r.areas[k]!.slice(1)
+                  : "—"}
+              </strong>
+            </span>
+          ),
+        )}
+      </div>
+      <div className="stack" style={{ gap: 4 }}>
+        <span
+          className="row small"
+          style={{ justifyContent: "space-between", gap: 8 }}
+        >
+          <span className="muted">
+            Licence today{lic ? ` · ${lic.index}` : ""}
+          </span>
+          {!lic ? (
+            <span className="muted">no allowance approved</span>
+          ) : lic.usedMib === null || lic.percent === null ? (
+            <span className="muted">not known now</span>
+          ) : (
+            <span className={`mono tone-${toneOf(lic.condition)}`}>
+              {mib(lic.usedMib)} / {mib(lic.approvedMib)} MiB · {lic.percent}%
+            </span>
+          )}
+        </span>
+        {lic && lic.percent !== null && (
+          <Progress percent={lic.percent} tone={toneOf(lic.condition)} />
+        )}
+      </div>
+      <div className="small">
+        {r.issues.worst ? (
+          <Link
+            to={`/issues/${r.issues.worst.id}`}
+            className={`tone-${toneOf(r.issues.worst.condition)}`}
+          >
+            {r.issues.worst.title}
+            {r.issues.open > 1 ? ` · +${r.issues.open - 1} more` : ""}
+          </Link>
+        ) : (
+          <span className="muted">No open issues</span>
+        )}
+      </div>
+      <DayStrip days={r.days} label={`${r.name}, results last 14 days`} />
+      <div
+        className="row small"
+        style={{ justifyContent: "space-between", gap: 8, marginTop: "auto" }}
+      >
+        {r.next ? (
+          <Link to={r.next.to} className="tone-warn">
+            Next: {r.next.text} →
+          </Link>
+        ) : (
+          <span className="muted">
+            {r.lastEvidence
+              ? `evidence ${ago(r.lastEvidence)}`
+              : "no evidence yet"}
+          </span>
+        )}
+        <Link className="why-link" to={`/customers/${r.id}`}>
+          Open →
+        </Link>
+      </div>
+    </article>
   );
 }
 
@@ -232,9 +436,24 @@ export function CustomerDetail() {
   const [error, setError] = useState<unknown>(null);
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const all = useLoad(() =>
-    api.get<Array<{ id: string; name: string }>>("/customers"),
-  );
+  const { rows: all, reload: reloadPortfolio } = usePortfolio();
+  const order = all ?? [];
+  const at = order.findIndex((x) => x.id === id);
+  const prev = at > 0 ? order[at - 1] : order[order.length - 1];
+  const next = at >= 0 ? order[(at + 1) % order.length] : order[0];
+  const keep = (to: string) =>
+    `/customers/${to}${params.get("tab") ? `?tab=${params.get("tab")}` : ""}`;
+  // "[" and "]" go to the previous / next customer and keep the open tab.
+  useEffect(() => {
+    if (order.length < 2) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "[" && prev) navigate(keep(prev.id));
+      if (e.key === "]" && next) navigate(keep(next.id));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const issues = useLoad(
     () => api.get<{ open: Array<{ customer_id: string | null }> }>("/issues"),
     [id],
@@ -255,6 +474,7 @@ export function CustomerDetail() {
     try {
       await fn();
       customer.reload();
+      reloadPortfolio();
     } catch (err) {
       setError(err);
     }
@@ -284,21 +504,45 @@ export function CustomerDetail() {
         sub={`${c.packages.length ? c.packages.map((p) => `${p.name} v${p.version}`).join(" · ") : "No package"} · ${c.owner_team ? `owner: ${c.owner_team}` : "no owner team"} · ${c.status}`}
         actions={
           <>
-            <select
-              aria-label="Switch customer"
-              value={id}
-              onChange={(e) =>
-                navigate(
-                  `/customers/${e.target.value}${tab === "profile" ? "" : `?tab=${tab}`}`,
-                )
-              }
-            >
-              {(all.data ?? [{ id, name: c.name }]).map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
+            {order.length > 1 && (
+              <div
+                className="custnav"
+                role="group"
+                aria-label="Go through customers"
+              >
+                <Link
+                  className="btn btn-sm"
+                  to={keep(prev.id)}
+                  title={`Previous: ${prev.name} ( [ )`}
+                  aria-label={`Previous customer: ${prev.name}`}
+                >
+                  <ChevronLeft size={15} />
+                </Link>
+                <select
+                  aria-label="Switch customer"
+                  value={id}
+                  onChange={(e) => navigate(keep(e.target.value))}
+                >
+                  {order.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                      {x.issues.open ? ` · ${x.issues.open} open` : ""}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted small mono">
+                  {at + 1}/{order.length}
+                </span>
+                <Link
+                  className="btn btn-sm"
+                  to={keep(next.id)}
+                  title={`Next: ${next.name} ( ] )`}
+                  aria-label={`Next customer: ${next.name}`}
+                >
+                  <ChevronRight size={15} />
+                </Link>
+              </div>
+            )}
             {openIssues > 0 && (
               <Link className="btn btn-primary" to="/issues/situations">
                 {openIssues} open situation{openIssues > 1 ? "s" : ""}

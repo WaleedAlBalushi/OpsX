@@ -41,6 +41,7 @@ interface Profile {
     actual: string | null;
     explanation: string | null;
     evaluated_at: string | null;
+    issue_id: string | null;
   }>;
   connections: Array<{
     id: string;
@@ -204,7 +205,10 @@ export function AssuranceProfile({ customerId }: { customerId: string }) {
                       : "—"}
                 </span>
                 {v.condition && v.condition !== "healthy" && (
-                  <Link className="why-link" to={a.to}>
+                  <Link
+                    className="why-link"
+                    to={w?.issue_id ? `/issues/${w.issue_id}` : a.to}
+                  >
                     Why? →
                   </Link>
                 )}
@@ -295,7 +299,10 @@ export function AssuranceProfile({ customerId }: { customerId: string }) {
                     </td>
                     <td>
                       {["broken", "degraded", "unknown"].includes(i.state) && (
-                        <Link className="why-link" to="/issues">
+                        <Link
+                          className="why-link"
+                          to={i.issue_id ? `/issues/${i.issue_id}` : "/issues"}
+                        >
                           Why? →
                         </Link>
                       )}

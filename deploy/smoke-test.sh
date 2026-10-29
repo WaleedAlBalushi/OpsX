@@ -157,6 +157,12 @@ check "unknown scenario refused" 'HTTP400' "$(call "$JAR2" POST /lab/runs '{"sce
 check "an issue open before the run cannot prove detection" '"state":"already_open"' "$(call "$JAR2" GET /lab)"
 check "lab run finishes once" '"ok":true' "$(call "$JAR2" POST "/lab/runs/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$LR")/finish")"
 check "playbooks listed" '"source_silent"' "$(call "$JAR2" GET /playbooks)"
+check "portfolio lists every customer with areas" '"areas"' "$(call "$JAR2" GET /portfolio)"
+check "portfolio names the next setup step" '"next"' "$(call "$JAR2" GET /portfolio)"
+check "search finds a customer" '"type":"customer"' "$(call "$JAR2" GET '/search?q=ced')"
+check "search finds a change by number" '"type":"change"' "$(call "$JAR2" GET '/search?q=CR-1')"
+check "search treats % as text" '"hits":[]' "$(call "$JAR2" GET '/search?q=%25%25')"
+check "search needs sign-in" 'HTTP401' "$(curl -s -o /dev/null -w 'HTTP%{http_code}' "$BASE/search?q=a")"
 check "audit log records actions" 'connection.tested' "$(call "$JAR" GET /audit)"
 check "audit log is append-only" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c 'delete from audit_log' 2>&1 || true)"
 

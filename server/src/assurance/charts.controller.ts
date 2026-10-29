@@ -279,6 +279,176 @@ export class ChartsController {
     };
   }
 
+  // Customers · portfolio: one card per customer so engineers can go through them quickly —
+  // the three areas, today's licence use, open issues, 14 days of results and what setup step is missing.
+  @Get("portfolio")
+  async portfolio() {
+    const customers = await query<{
+      id: string;
+      name: string;
+      code: string;
+      status: string;
+      timezone: string;
+      owner_team: string | null;
+      packages: string[];
+      connections: number;
+      proposed: number;
+      approved: number;
+      last_evidence: string | null;
+    }>(
+      `SELECT c.id, c.name, c.code, c.status::text AS status, c.timezone, c.owner_team,
+         COALESCE((SELECT array_agg(p.name || ' v' || p.version ORDER BY p.name) FROM customer_packages cp
+                   JOIN service_packages p ON p.id = cp.package_id WHERE cp.customer_id = c.id), '{}') AS packages,
+         (SELECT count(*) FROM connections k WHERE k.customer_id = c.id)::int AS connections,
+         (SELECT count(*) FROM baseline_items b WHERE b.customer_id = c.id AND b.status = 'proposed')::int AS proposed,
+         (SELECT count(*) FROM baseline_items b WHERE b.customer_id = c.id AND b.status = 'approved')::int AS approved,
+         (SELECT max(evaluated_at) FROM assurance_results r WHERE r.customer_id = c.id) AS last_evidence
+       FROM customers c ORDER BY lower(c.name)`,
+    );
+    const latest = await latestResults();
+    const health = await query<{ customer_id: string; condition: string }>(
+      `SELECT k.customer_id,
+         CASE WHEN f.observed_at IS NULL OR f.observed_at < NOW() - make_interval(mins => $1) THEN 'unknown'
+              ELSE f.value->>'condition' END AS condition
+       FROM connections k LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'health_report'
+       WHERE k.kind = 'splunk' AND k.customer_id IS NOT NULL`,
+      [STALE_MINUTES],
+    );
+    const licence = await query<{
+      customer_id: string;
+      subject: string;
+      approved: number;
+      condition: string | null;
+      used: number | null;
+      percent: number | null;
+      evaluated_at: string | null;
+      stale: boolean | null;
+    }>(
+      `SELECT b.customer_id, b.subject, b.expected_value::float8 AS approved, r.condition::text AS condition,
+         (r.detail->>'usedMib')::float8 AS used, (r.detail->>'percent')::float8 AS percent, r.evaluated_at,
+         r.evaluated_at < NOW() - make_interval(mins => $1) AS stale
+       FROM baseline_items b
+       LEFT JOIN LATERAL (SELECT condition, detail, evaluated_at FROM assurance_results
+                          WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+       WHERE b.status = 'approved' AND b.kind = 'ingestion_allowance'`,
+      [STALE_MINUTES],
+    );
+    const issues = await query<{
+      customer_id: string;
+      id: string;
+      title: string;
+      condition: string;
+      open: number;
+      broken: number;
+    }>(
+      `SELECT DISTINCT ON (customer_id) customer_id, id, title, condition::text AS condition,
+         count(*) OVER (PARTITION BY customer_id)::int AS open,
+         count(*) FILTER (WHERE condition = 'broken') OVER (PARTITION BY customer_id)::int AS broken
+       FROM issues WHERE closed_at IS NULL AND customer_id IS NOT NULL
+       ORDER BY customer_id, CASE condition WHEN 'broken' THEN 0 WHEN 'degraded' THEN 1 ELSE 2 END, opened_at`,
+    );
+    // 14 customer-local days: share of Healthy results per day (null = no checks ran that day).
+    const days = await query<{
+      customer_id: string;
+      day: string;
+      healthy: number;
+      total: number;
+    }>(
+      `SELECT r.customer_id, to_char(date_trunc('day', r.evaluated_at AT TIME ZONE c.timezone), 'YYYY-MM-DD') AS day,
+         count(*) FILTER (WHERE r.condition = 'healthy')::int AS healthy, count(*)::int AS total
+       FROM assurance_results r JOIN customers c ON c.id = r.customer_id
+       WHERE r.evaluated_at > NOW() - interval '15 days' GROUP BY 1, 2`,
+    );
+
+    return customers.map((c) => {
+      const mine = latest.filter((l) => l.customer_id === c.id);
+      const area = (kinds: string[]) => {
+        const cs = mine
+          .filter((l) => kinds.includes(l.kind))
+          .map((l) => l.condition);
+        return cs.length ? overall(cs) : null;
+      };
+      const infra = health
+        .filter((h) => h.customer_id === c.id)
+        .map((h) => (h.condition ?? "unknown") as Condition);
+      const areas = {
+        telemetry: area(TELEMETRY),
+        service: area(SERVICE),
+        infrastructure: infra.length ? overall(infra) : null,
+      };
+      const known = Object.values(areas).filter(
+        (x): x is Condition => x !== null,
+      );
+      // The allowance closest to (or furthest over) its limit; a stale result is not today's answer.
+      const lic = licence
+        .filter((l) => l.customer_id === c.id)
+        .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1))[0];
+      const issue = issues.find((i) => i.customer_id === c.id);
+      const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: c.timezone });
+      const strip = Array.from({ length: 14 }, (_, n) => {
+        const day = fmt.format(new Date(Date.now() - (13 - n) * 86_400_000));
+        const r = days.find((d) => d.customer_id === c.id && d.day === day);
+        return {
+          day,
+          value:
+            r && r.total ? Math.round((r.healthy / r.total) * 1000) / 10 : null,
+        };
+      });
+      const next = !c.connections
+        ? { text: "Connect their Splunk", to: "/connections" }
+        : !c.packages.length
+          ? {
+              text: "Assign a service package",
+              to: `/customers/${c.id}?tab=setup`,
+            }
+          : c.proposed
+            ? {
+                text: `Review ${c.proposed} proposed check${c.proposed > 1 ? "s" : ""}`,
+                to: `/customers/${c.id}?tab=baseline`,
+              }
+            : !c.approved
+              ? { text: "Run discovery", to: "/connections/manage" }
+              : null;
+      return {
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        status: c.status,
+        timezone: c.timezone,
+        ownerTeam: c.owner_team,
+        packages: c.packages,
+        connections: c.connections,
+        overall: known.length ? overall(known) : null,
+        areas,
+        checks: {
+          total: mine.length,
+          healthy: mine.filter((l) => l.condition === "healthy").length,
+          unknown: mine.filter((l) => l.condition === "unknown").length,
+        },
+        licence: lic
+          ? {
+              index: lic.subject,
+              approvedMib: lic.approved,
+              usedMib: lic.stale ? null : lic.used,
+              percent: lic.stale ? null : lic.percent,
+              condition: lic.stale ? "unknown" : (lic.condition ?? "unknown"),
+              evaluatedAt: lic.evaluated_at,
+            }
+          : null,
+        issues: {
+          open: issue?.open ?? 0,
+          broken: issue?.broken ?? 0,
+          worst: issue
+            ? { id: issue.id, title: issue.title, condition: issue.condition }
+            : null,
+        },
+        days: strip,
+        lastEvidence: c.last_evidence,
+        next,
+      };
+    });
+  }
+
   // Issues · Why?: one issue with its evidence history, investigation and timeline.
   @Get("issues/:id")
   async issue(@Param("id") id: string) {
@@ -678,10 +848,12 @@ export class ChartsController {
       explanation: string | null;
       evaluated_at: string | null;
       stale: boolean | null;
+      issue_id: string | null;
     }>(
       `SELECT b.id, b.area::text AS area, b.kind, b.subject, b.expected_value::float8 AS value, b.unit, k.name AS connection_name,
          r.condition::text AS condition, r.evidence::text AS evidence, r.actual, r.explanation, r.evaluated_at,
-         r.evaluated_at < NOW() - make_interval(mins => $2) AS stale
+         r.evaluated_at < NOW() - make_interval(mins => $2) AS stale,
+         (SELECT i.id FROM issues i WHERE i.baseline_item_id = b.id AND i.closed_at IS NULL LIMIT 1) AS issue_id
        FROM baseline_items b
        LEFT JOIN discovered_facts f ON f.id = b.fact_id LEFT JOIN connections k ON k.id = f.connection_id
        LEFT JOIN LATERAL (SELECT condition, evidence, actual, explanation, evaluated_at FROM assurance_results

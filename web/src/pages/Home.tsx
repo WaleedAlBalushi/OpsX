@@ -12,8 +12,10 @@ import {
   Topbar,
   dayLabel,
   timeLabel,
+  toneOf,
 } from "../kit";
 import { ago } from "./Baseline";
+import { usePortfolio } from "../portfolio";
 
 // Home · Control Tower. Primary question: "Are we delivering what we promised — and what proves it?"
 // Owner API: GET /api/control-tower?days=1|7|30
@@ -54,6 +56,115 @@ interface Data {
 }
 
 const TARGET = 99;
+
+interface OpenIssue {
+  id: string;
+  title: string;
+  condition: string;
+  customer_name: string | null;
+  opened_at: string;
+}
+
+// Today's use of the allowance closest to its limit (from the customer portfolio).
+function LicenceCell({ id }: { id: string }) {
+  const lic = usePortfolio().rows?.find((r) => r.id === id)?.licence;
+  if (!lic)
+    return (
+      <span className="muted" title="No daily allowance approved">
+        —
+      </span>
+    );
+  if (lic.percent === null)
+    return (
+      <span className="muted" title="Today's use is not known now">
+        ?
+      </span>
+    );
+  return (
+    <Link
+      to="/telemetry/licence"
+      className={`mono tone-${toneOf(lic.condition)}`}
+      style={{ fontSize: 12, textDecoration: "none" }}
+      title={`${lic.index}: ${lic.usedMib?.toFixed(2)} of ${lic.approvedMib} MiB`}
+    >
+      {lic.percent}%
+    </Link>
+  );
+}
+
+// The top three things to act on: worst open issues first, then missing setup steps.
+function NeedsYou({ checking }: { checking: boolean }) {
+  const issues = useLoad(() => api.get<{ open: OpenIssue[] }>("/issues"));
+  const { rows } = usePortfolio();
+  const open = issues.data?.open ?? [];
+  const items: Array<{
+    key: string;
+    tone: string;
+    title: string;
+    sub: string;
+    to: string;
+    cta: string;
+  }> = [
+    ...open.map((i) => ({
+      key: i.id,
+      tone: toneOf(i.condition),
+      title: i.title,
+      sub: `${i.customer_name ?? "shared"} · open ${ago(i.opened_at)}`,
+      to: `/issues/${i.id}`,
+      cta: "Why? →",
+    })),
+    ...(rows ?? [])
+      .filter((r) => r.next)
+      .map((r) => ({
+        key: `setup:${r.id}`,
+        tone: "info",
+        title: r.next!.text,
+        sub: `${r.name} · setup not finished`,
+        to: r.next!.to,
+        cta: "Do it →",
+      })),
+  ].slice(0, 3);
+  const more = open.length + (rows ?? []).filter((r) => r.next).length - 3;
+  return (
+    <Section
+      title="Needs you now"
+      sub="Worst first · investigated by OpsX"
+      actions={
+        open.length > 0 && (
+          <Link className="small muted" to="/issues">
+            All {open.length} →
+          </Link>
+        )
+      }
+    >
+      <ErrorNote error={issues.error} />
+      {!issues.data && !issues.error && <Loading />}
+      {issues.data && items.length === 0 && (
+        <p className="small muted">
+          {checking
+            ? "Nothing needs you: no open issue and every customer is set up."
+            : "Nothing is checked yet, so this list cannot be trusted."}
+        </p>
+      )}
+      {items.map((it) => (
+        <Link
+          key={it.key}
+          to={it.to}
+          className="qrow"
+          style={{ textDecoration: "none", padding: "9px 12px" }}
+        >
+          <span className={`dot bg-${it.tone}`} aria-hidden="true" />
+          <span className="what">
+            <span style={{ fontWeight: 500 }}>{it.title}</span>
+            <small className="muted">{it.sub}</small>
+          </span>
+          <span className="why-link">{it.cta}</span>
+        </Link>
+      ))}
+      {more > 0 && <span className="muted small">+{more} more waiting</span>}
+    </Section>
+  );
+}
 
 // Fill every bucket of the window, so hours/days without results show as gaps.
 function buckets(d: Data) {
@@ -226,14 +337,16 @@ export function Home() {
                         <th>Telemetry</th>
                         <th>Infrastructure</th>
                         <th>Service</th>
+                        <th title="Use of the daily allowance today">
+                          Licence
+                        </th>
                         <th>SLO · {span}</th>
-                        <th />
                       </tr>
                     </thead>
                     <tbody>
                       {data.customers.map((r) => (
                         <tr key={r.id}>
-                          <td>
+                          <td style={{ whiteSpace: "nowrap" }}>
                             <Link
                               to={`/customers/${r.id}`}
                               style={{
@@ -258,6 +371,9 @@ export function Home() {
                           <td>
                             <StateBadge value={r.service ?? "none"} />
                           </td>
+                          <td className="small">
+                            <LicenceCell id={r.id} />
+                          </td>
                           <td style={{ minWidth: 150 }}>
                             {r.slo === null ? (
                               <span className="muted small">no results</span>
@@ -280,13 +396,6 @@ export function Home() {
                               </span>
                             )}
                           </td>
-                          <td style={{ textAlign: "right" }}>
-                            {r.openIssues > 0 && (
-                              <Link className="why-link" to="/issues">
-                                Why? →
-                              </Link>
-                            )}
-                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -294,36 +403,38 @@ export function Home() {
                 </div>
               )}
             </Section>
-            <Section
-              className="side-col"
-              title="Estate"
-              sub="SIEM servers OpsX reads"
-              actions={
-                <Link className="small muted" to="/infrastructure/map">
-                  Map →
-                </Link>
-              }
-            >
-              {data.estate.length === 0 && (
-                <p className="muted small">No Splunk connection yet.</p>
-              )}
-              {data.estate.map((e) => (
-                <Link
-                  key={e.id}
-                  to={`/infrastructure/${e.id}`}
-                  className="qrow"
-                  style={{ textDecoration: "none", padding: "9px 12px" }}
-                >
-                  <span className="what">
-                    <span style={{ fontWeight: 500 }}>{e.name}</span>
-                    <small className="muted">
-                      {e.customer_name ?? "shared"} · Splunk
-                    </small>
-                  </span>
-                  <StateBadge value={e.condition ?? "unknown"} />
-                </Link>
-              ))}
-            </Section>
+            <div className="side-col stack">
+              <NeedsYou checking={data.kpis.evaluated > 0} />
+              <Section
+                title="Estate"
+                sub="SIEM servers OpsX reads"
+                actions={
+                  <Link className="small muted" to="/infrastructure/map">
+                    Map →
+                  </Link>
+                }
+              >
+                {data.estate.length === 0 && (
+                  <p className="muted small">No Splunk connection yet.</p>
+                )}
+                {data.estate.map((e) => (
+                  <Link
+                    key={e.id}
+                    to={`/infrastructure/${e.id}`}
+                    className="qrow"
+                    style={{ textDecoration: "none", padding: "9px 12px" }}
+                  >
+                    <span className="what">
+                      <span style={{ fontWeight: 500 }}>{e.name}</span>
+                      <small className="muted">
+                        {e.customer_name ?? "shared"} · Splunk
+                      </small>
+                    </span>
+                    <StateBadge value={e.condition ?? "unknown"} />
+                  </Link>
+                ))}
+              </Section>
+            </div>
           </div>
 
           <Section

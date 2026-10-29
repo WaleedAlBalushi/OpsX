@@ -20,6 +20,9 @@ import {
 } from "lucide-react";
 import { api, ROLE_LABEL } from "./api";
 import { useAuth, useTheme } from "./auth";
+import { Palette, type PageLink } from "./Palette";
+import { PortfolioProvider, typing, usePortfolio } from "./portfolio";
+import { toneOf } from "./kit";
 
 // App shell from the design canvas: sidebar (search, groups, live counters, theme, user card)
 // and a top bar that each page fills with its breadcrumb and area tabs (see Topbar in kit.tsx).
@@ -101,6 +104,101 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
   },
 ];
 
+// Everything the search box can open, besides customers and records: sidebar pages plus area tabs.
+const PAGES: PageLink[] = [
+  ...GROUPS.flatMap((g) =>
+    g.items
+      .filter((i) => !i.roles)
+      .map((i) => ({ label: i.label, to: i.to, group: g.head })),
+  ),
+  { label: "Situations", to: "/issues/situations", group: "Issues" },
+  {
+    label: "Ingestion & licence",
+    to: "/telemetry/licence",
+    group: "Telemetry",
+  },
+  { label: "SIEM health", to: "/telemetry/siem", group: "Telemetry" },
+  { label: "Coverage", to: "/packages/coverage", group: "Service & Packages" },
+  {
+    label: "Dependency map",
+    to: "/infrastructure/map",
+    group: "Infrastructure",
+  },
+  { label: "New change request", to: "/changes/new", group: "Change Approval" },
+  {
+    label: "Integrations",
+    to: "/connections/integrations",
+    group: "Connections",
+  },
+  {
+    label: "Notifications",
+    to: "/connections/notifications",
+    group: "Connections",
+  },
+  {
+    label: "Manage connections",
+    to: "/connections/manage",
+    group: "Connections",
+  },
+  { label: "Audit log", to: "/admin/audit", group: "Admin" },
+  { label: "Platform health", to: "/admin/platform", group: "Admin" },
+  { label: "My account", to: "/account", group: "Account" },
+];
+
+// Customers listed under "Customers" in the sidebar: all of them while the list is short,
+// otherwise the ones needing attention first. One click from anywhere.
+const SIDE_MAX = 8;
+function CustomerLinks() {
+  const { rows } = usePortfolio();
+  const { pathname } = useLocation();
+  if (!rows?.length) return null;
+  const shown =
+    rows.length <= SIDE_MAX
+      ? rows
+      : [...rows]
+          .sort(
+            (a, b) =>
+              Number(!a.overall || a.overall === "healthy") -
+                Number(!b.overall || b.overall === "healthy") ||
+              b.issues.open - a.issues.open ||
+              a.name.localeCompare(b.name),
+          )
+          .slice(0, SIDE_MAX - 1);
+  return (
+    <div className="nav-sub" aria-label="Customers">
+      {shown.map((c) => (
+        <NavLink
+          key={c.id}
+          to={`/customers/${c.id}`}
+          className={() =>
+            pathname.startsWith(`/customers/${c.id}`) ? "active" : undefined
+          }
+          title={`${c.name} · ${c.overall ?? "not checked yet"}`}
+        >
+          <span
+            className={`dot bg-${c.overall ? toneOf(c.overall) : "muted"}`}
+            aria-label={c.overall ?? "not checked"}
+          />
+          <span className="nm">{c.name}</span>
+          {c.issues.open > 0 && (
+            <span
+              className={`nb ${c.issues.broken ? "nb-bad" : "nb-warn"}`}
+              aria-label={`${c.issues.open} open issues`}
+            >
+              {c.issues.open}
+            </span>
+          )}
+        </NavLink>
+      ))}
+      {rows.length > shown.length && (
+        <NavLink to="/customers" end className="more">
+          All {rows.length} customers →
+        </NavLink>
+      )}
+    </div>
+  );
+}
+
 // Breadcrumb for pages that do not set their own (see Topbar in kit.tsx).
 const TITLES: Record<string, string> = {
   customers: "Customers",
@@ -145,11 +243,33 @@ function useCounters(): Record<Counter, number> {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
+  return (
+    <PortfolioProvider>
+      <Frame>{children}</Frame>
+    </PortfolioProvider>
+  );
+}
+
+function Frame({ children }: { children: ReactNode }) {
   const { me, logout } = useAuth();
   const [theme, toggle] = useTheme();
-  const [filter, setFilter] = useState("");
+  const [searching, setSearching] = useState(false);
   const counters = useCounters();
   const { pathname } = useLocation();
+  // Ctrl+K / Cmd+K anywhere, or "/" outside a text field, opens search.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearching((s) => !s);
+      } else if (e.key === "/" && !typing(e) && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setSearching(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   if (!me) return null;
   const initials = me.user.name
     .split(/\s+/)
@@ -157,7 +277,6 @@ export function Shell({ children }: { children: ReactNode }) {
     .slice(0, 2)
     .join("")
     .toUpperCase();
-  const q = filter.trim().toLowerCase();
 
   return (
     <div className="app">
@@ -169,22 +288,20 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="muted small">SOC Engineering</div>
           </div>
         </div>
-        <label className="side-search">
+        <button
+          type="button"
+          className="side-search"
+          onClick={() => setSearching(true)}
+          aria-keyshortcuts="Control+K"
+        >
           <Search size={14} aria-hidden="true" />
-          <input
-            type="search"
-            placeholder="Search pages…"
-            aria-label="Search pages"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-        </label>
+          <span>Search customers, hosts…</span>
+          <kbd>Ctrl K</kbd>
+        </button>
         <div className="nav">
           {GROUPS.map((g) => {
             const items = g.items.filter(
-              (i) =>
-                (!i.roles || i.roles.includes(me.user.role)) &&
-                (!q || i.label.toLowerCase().includes(q)),
+              (i) => !i.roles || i.roles.includes(me.user.role),
             );
             if (!items.length) return null;
             return (
@@ -193,28 +310,30 @@ export function Shell({ children }: { children: ReactNode }) {
                 {items.map((i) => {
                   const n = i.counter ? counters[i.counter] : 0;
                   return (
-                    <NavLink
-                      key={i.to}
-                      to={i.to}
-                      end={i.to === "/"}
-                      className={({ isActive }) =>
-                        isActive ||
-                        (i.label === "Admin" && pathname.startsWith("/admin"))
-                          ? "active"
-                          : undefined
-                      }
-                    >
-                      {i.icon}
-                      <span>{i.label}</span>
-                      {n > 0 && (
-                        <span
-                          className={`nb ${i.counter === "issues" ? "nb-bad" : "nb-warn"}`}
-                          aria-label={`${n} waiting`}
-                        >
-                          {n}
-                        </span>
-                      )}
-                    </NavLink>
+                    <div key={i.to} className="nav-item">
+                      <NavLink
+                        to={i.to}
+                        end={i.to === "/"}
+                        className={({ isActive }) =>
+                          isActive ||
+                          (i.label === "Admin" && pathname.startsWith("/admin"))
+                            ? "active"
+                            : undefined
+                        }
+                      >
+                        {i.icon}
+                        <span>{i.label}</span>
+                        {n > 0 && (
+                          <span
+                            className={`nb ${i.counter === "issues" ? "nb-bad" : "nb-warn"}`}
+                            aria-label={`${n} waiting`}
+                          >
+                            {n}
+                          </span>
+                        )}
+                      </NavLink>
+                      {i.to === "/customers" && <CustomerLinks />}
+                    </div>
                   );
                 })}
               </div>
@@ -281,6 +400,17 @@ export function Shell({ children }: { children: ReactNode }) {
         </header>
         <main className="page">{children}</main>
       </div>
+      {searching && (
+        <Palette
+          pages={PAGES.filter(
+            (p) =>
+              !p.to.startsWith("/admin") ||
+              me.user.role === "admin" ||
+              (me.user.role === "soc_lead" && p.to !== "/admin/users"),
+          )}
+          onClose={() => setSearching(false)}
+        />
+      )}
     </div>
   );
 }

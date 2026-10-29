@@ -1593,3 +1593,235 @@ a.kpi2:hover {
   flex: 1;
   border-top: 1px solid var(--border);
 }
+
+/* Global search (Ctrl+K) */
+button.side-search {
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  width: calc(100% - 24px);
+}
+button.side-search span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.side-search:hover {
+  border-color: var(--border-strong);
+  color: var(--fg-2);
+}
+kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 0 5px;
+  color: var(--muted-fg);
+  white-space: nowrap;
+}
+.palette-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(0 0 0 / 45%);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh 16px 16px;
+}
+.palette {
+  width: min(640px, 100%);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 35%);
+  overflow: hidden;
+}
+.palette-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-fg);
+}
+.palette-input input {
+  flex: 1;
+  min-width: 0;
+  height: 50px;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  outline: none;
+  color: var(--fg);
+}
+.palette-list {
+  overflow-y: auto;
+  padding: 6px;
+}
+.palette-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-fg);
+  padding: 10px 10px 4px;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.palette-item.on {
+  background: var(--muted);
+}
+.palette-item .ico {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgb(var(--line) / 6%);
+  flex: none;
+}
+.palette-item .what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.palette-item .what > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-item .t {
+  font-weight: 500;
+}
+.palette-note {
+  padding: 14px 10px;
+}
+.palette-foot {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* Customers in the sidebar, under "Customers" */
+.nav-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 1px 0 4px 18px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.nav .nav-sub a {
+  height: 28px;
+  font-size: 13px;
+  gap: 8px;
+  padding: 0 8px;
+}
+.nav-sub .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  flex: none;
+}
+.nav-sub .nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav .nav-sub a.more {
+  color: var(--muted-fg);
+  font-size: 12px;
+}
+
+/* Customers portfolio */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.custgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+.custcard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-left-width: 3px;
+}
+.custcard .nm {
+  font-family: var(--font-head);
+  font-size: 18px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.custcard .nm:hover {
+  text-decoration: underline;
+}
+.custcard .areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.custcard .area {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px 8px;
+  color: var(--muted-fg);
+}
+.custcard .area .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+}
+.custcard .progress {
+  max-width: none;
+}
+.custnav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.custcard.edge-bad {
+  border-left-color: var(--bad);
+}
+.custcard.edge-warn {
+  border-left-color: var(--warn);
+}
+.custcard.edge-muted {
+  border-left-color: rgb(var(--line) / 32%);
+}
+.custcard.edge-ok {
+  border-left-color: var(--ok);
+}
+.qrow > .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  flex: none;
+}
+.side-col .qrow .what {
+  flex-basis: 160px;
+}

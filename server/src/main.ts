@@ -21,6 +21,7 @@ import { SituationsController } from "./assurance/situations.controller";
 import { ServiceController } from "./assurance/service.controller";
 import { ChangesController } from "./assurance/changes.controller";
 import { ReportsController } from "./assurance/reports.controller";
+import { SearchController } from "./assurance/search.controller";
 
 @Module({
   controllers: [
@@ -39,6 +40,7 @@ import { ReportsController } from "./assurance/reports.controller";
     ServiceController,
     ChangesController,
     ReportsController,
+    SearchController,
   ],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })

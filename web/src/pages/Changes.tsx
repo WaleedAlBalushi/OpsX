@@ -169,7 +169,9 @@ export function Changes() {
   const lead = me?.role === "admin" || me?.role === "soc_lead";
   const canRequest = lead || me?.role === "engineer";
   const { data, error, reload } = useLoad(() => api.get<Data>("/changes"));
-  const [sel, setSel] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  // ?id= opens one change (used by search and links from other pages).
+  const [sel, setSel] = useState<string | null>(params.get("id"));
   const [note, setNote] = useState("");
   const [actError, setActError] = useState<unknown>(null);
   const act = async (path: string, body?: Record<string, unknown>) => {
