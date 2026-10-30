@@ -77,6 +77,7 @@ deploy/smoke-test.sh                       # end-to-end on a throwaway stack
 - `AGENTS.md` — shared rules for all AI tools
 - `docs/v2/PLAN.md` — build plan and phases
 - `docs/v2/REUSE.md` — what we keep from v1
+- `docs/v2/ROADMAP.md` — **vision, goals and live status; update it with every milestone, idea or decision**
 - `docs/v2/UI_GUIDE.md` — **v2 UI guide: how pages are built (read before any web change)**
 - `docs/ui/DESIGN_SYSTEM.md` — original UX principles (v1 code references are historical)
 - `docs/security/SECURITY_STATUS.md` — security gates

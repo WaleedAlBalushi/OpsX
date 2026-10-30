@@ -1,0 +1,156 @@
+# OpsX · Vision, goals and status
+
+The living plan for OpsX v2. **Update it with every milestone, new idea or decision** (same commit as the
+work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
+[UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
+
+_Last updated: 2026-10-30_
+
+## 1. Why OpsX exists
+
+Written from the seat of a senior SOC engineer at Beyon Cyber who did this work by hand:
+
+- **Every morning, 1–2 hours:** log into each customer's Splunk one by one. Is data arriving? Licence OK? Disk OK? Errors?
+- **Silent failures:** a firewall's logs stop on Tuesday and nobody notices until Friday. For three days the
+  detections were blind for that customer, while we believed we were delivering.
+- **Customer questions:** "did you receive my firewall logs on the 12th?" costs an hour to answer.
+- **Incidents:** "data stopped" means hours checking forwarder, network, Splunk queues, splunkd.log, licence
+  and timestamps one by one.
+- **Reports:** monthly reports are screenshots and copy-paste.
+- **Changes:** approvals are lost in email, with no proof the change did not break anything.
+
+## 2. The promise
+
+> **For every customer and every managed service: are we delivering what we promised, and what evidence
+> proves it?**
+>
+> Every 5 minutes OpsX proves each customer still has the visibility they pay for. When they don't, it says
+> why, who is affected, and proves it.
+
+What OpsX is **not**: a SIEM, a ticketing tool, or an auto-fix engine. It is self-hosted and organisation-neutral.
+
+## 3. Rules we never break
+
+1. **Real data only.**
+   - **Missing:** a missing value is a gap; it is never 0 and never Healthy.
+   - **Not integrated yet:** shown as "not configured", with the next step.
+2. **Read-only.** OpsX never changes a customer system. Anything that would (server commands, restarts) needs
+   a security design and the user's approval first.
+3. **Condition and evidence are separate.**
+   - **Condition:** Healthy / Degraded / Broken / Unknown.
+   - **Evidence:** fresh, stale, failed, not configured.
+   - **Freshness:** a result older than 15 min is Unknown.
+4. **Explain, don't just colour.** Every result says what happened, what it can harm and what to do next.
+5. **Summary first, details on demand.** No noisy pages; noise is folded away, never deleted.
+6. **Verified, not assumed.**
+   - **Issues:** an issue closes only after 3 healthy checks in a row.
+   - **Milestones:** each is checked on a real Splunk before it is pushed.
+   - **Pushes:** only on the user's OK.
+
+## 4. Goals
+
+Targets are proposed; they become measured numbers once the Impact page (I-6) exists.
+
+| # | Goal | Target | Measured by |
+|---|---|---|---|
+| G1 | Catch a silent source fast | Within its learned silence threshold + one 5-min check | Issue opened vs last event |
+| G2 | Explain it without a human search | Investigation ready ≤ 1 min after the issue opens | Investigation `ranAt` vs `opened_at` |
+| G3 | Shorten the morning round | ≤ 5 min for all customers | Morning brief (I-3) |
+| G4 | Answer a customer's evidence question | ≤ 1 min, with an exportable proof | Evidence lookup (I-5) |
+| G5 | Monthly report | 0 manual steps | Reports |
+| G6 | No false "fixed" | 0 issues closed without 3 healthy checks | Verified recovery |
+| G7 | Every live customer fully set up | 100% with a package, a connection and approved checks | Portfolio "next step" |
+| G8 | Predict instead of react | Licence, disk, certificate and retention warnings before the limit | Predictions (I-4) |
+
+## 5. Status
+
+### Done
+
+| Date | Milestone | Commit |
+|---|---|---|
+| 2026-10-26 → 28 | Foundation (login, MFA, roles, audit, encrypted secrets), setup (customers, packages, connections, Connection Doctor), Splunk read-only connector, discovery, approved baseline, checks every 5 min, issues with verified recovery, playbooks, change approval, lab scenarios, Slack notifications | — |
+| 2026-10-28 | Every OpsX Platform canvas page built on real data; verified on a real Splunk | `5194fb9` |
+| 2026-10-29 | Customer navigation: Ctrl+K search, sidebar customers, portfolio cards, previous/next, Home "Needs you now" | `aa772c0` |
+| 2026-10-29 | Customer picker on every page with an "All customers" summary; licence for all customers on one screen | `c96b2ab` |
+| 2026-10-29 | Splunk logs page (splunkd.log patterns, noise folded, real lines), investigations read Splunk's own log, cause → harm map | `e04a9e1` |
+| 2026-10-30 | UI guide (build pages without screenshots) | `9854779` |
+
+### Next: trophy roadmap (recommended order)
+
+| # | Capability | What it replaces | Status |
+|---|---|---|---|
+| I-1 | **Blind-spot detection**: volume drop against the normal for that hour of the week, indexing delay, timestamp and parsing errors, forwarder stopped connecting | Finding silent failures days late | Proposed, waiting for the go |
+| I-2 | **Data path trace**: for a silent source, walk forwarder → network → Splunk input → queues → indexing → licence and say where it stopped | Hours of manual checks per incident | Proposed |
+| I-3 | **Morning brief**: per customer, what broke overnight, what recovered, what is at risk today; on screen and in Slack | The 1–2 hour morning round | Proposed |
+| I-4 | **Predictions**: licence limit time at the current pace, disk full in N days, certificate expiry, retention shorter than the contract | Incidents that could have been planned | Proposed |
+| I-5 | **Evidence lookup**: "did we receive host X / log type Y between these times?", with a chart and an exportable proof | An hour per customer question | Proposed |
+| I-6 | **Impact page**: measured detection and explanation times, verified recoveries, coverage per customer (the goals above, from real data) | "Trust me, it works" | Proposed |
+
+### Agreed backlog (from the 29 Oct feedback)
+
+| # | Item | Status |
+|---|---|---|
+| F1 | Summary first on the remaining pages (Telemetry, Infrastructure, Packages, Playbooks, Reports) | Partly done (Home, Customers, Splunk logs) |
+| F2 | Customer picker with an "All customers" summary | **Done** (`c96b2ab`) |
+| F3 | Live refresh with "updated … ago" on every page | To do |
+| F4 | One meaning per word (Unknown / Not set / Not checked) and short hints | To do |
+| F5 | Setup wizard for a new customer | To do |
+| P1 | OpsX owns licence ingestion (no central licence server needed) | **Done**; prompt to add the contracted allowance shipped in `c96b2ab` |
+| P2 | Licence and ingestion as its own high-priority view | **Done** (all-customer summary); Home card to do |
+| P3 | Packages drive setup: package → expectations created automatically, approve only differences | To do |
+| P4 | Change approval in detail: customer → service or device, approver email, Approve / Reject from the email | Waiting for decisions (HTTPS, SMTP) |
+| P5 | Summary first, details on demand | Rule in place; see F1 |
+
+### Waiting for a decision
+
+| Decision | Options | Recommendation |
+|---|---|---|
+| Server commands (what Splunk cannot show) | Skip, or AWS SSM read-only with a fixed command list, per-server opt-in, audited | SSM read-only design for approval; run `/gstack-cso` first |
+| HTTPS and a reachable address | Keep the SSH tunnel, or HTTPS on a private address | Needed before email approval and teammates |
+| Email sending (SMTP) for approvals | Provider and account | Decide with HTTPS |
+| "No daily allowance approved" for customers | Prompt only, or block the customer as not set up | Prompt (shipped) |
+
+### Later
+
+- **Features per type of user (last, by decision):** shift handover, response-time targets per package, a lead's team view, a manager's monthly report by email, a notification bell and Teams/email channels, SSO, engineers seeing only their customers.
+- **Customer read-only view or report link:** needs a security design.
+- **Arabic (right-to-left) interface:** if needed.
+
+### Out of scope
+
+- **Detection-rule health** (skipped or failing correlation searches): belongs to the detection department; maybe later as its own project.
+- Fixing customer systems from OpsX; becoming a SIEM or a ticketing tool.
+
+## 6. Idea log
+
+New ideas go here first (date, idea, source), then move into a table above when agreed.
+
+| Date | Idea | Source |
+|---|---|---|
+| 2026-10-29 | Global search across customers, hosts, issues, changes | Built (`aa772c0`) |
+| 2026-10-29 | Splunk's own licence warnings (5 warnings in 30 days blocks search) as a check | Proposal → I-4 |
+| 2026-10-29 | Learned normal range per source and hour of the week | Proposal → I-1 |
+| 2026-10-30 | Senior SOC engineer roadmap (I-1 … I-6) | Proposal, waiting for the go |
+
+## 7. Decision log
+
+| Date | Decision |
+|---|---|
+| 2026-10-28 | The OpsX Platform canvas is the spec; build its ideas natively, not copy-paste. |
+| 2026-10-28 | No fake data; not-integrated parts are shown as ready for integration. |
+| 2026-10-29 | No central licence server: OpsX measures licence from each customer's Splunk. |
+| 2026-10-29 | Customer picker must offer "All customers" as a summary. |
+| 2026-10-29 | Detection-rule health is out of scope (detection department). |
+| 2026-10-29 | User-type features come last. |
+| 2026-10-29 | Server commands not built without a security design and approval. |
+| 2026-10-30 | No screenshots during UI work; follow UI_GUIDE.md and check pages from code. |
+| 2026-10-30 | gstack installed in safe mode; its skills are used only at the moments listed in `~/.claude/CLAUDE.md`. |
+
+## 8. Lab
+
+- **Splunk 01:** Aster Finance's Splunk.
+- **Splunk 02:** a shared central Splunk (now just one more monitored Splunk).
+- **Where:** both on AWS; OpsX runs on the AWS server and is reached through an SSH tunnel.
+- **Who owns what:** the user owns the BOTSv3 data simulator, the topology and the lab; this project builds OpsX only.
+
+Update on the server: `cd ~/OpsX && git pull && sg docker -c "cli/opsxctl start"`.
