@@ -1,0 +1,160 @@
+# OpsX v2 · UI guide
+
+How the web app (`web/src`) is designed and built. Use this before adding or changing any page, so the
+result matches without screenshots. When a pattern changes, update this file in the same change.
+
+## 1. Principles
+
+1. **Summary first, details on demand.** Every page opens with a level (one state), at most 4 KPI cards, one
+   chart or diagram, and "what needs you now". Long lists are cut (top 10, "Show all") or folded in `<details>`.
+2. **One page = one primary question**, written as a comment at the top of the page component, with its owner API:
+   `// Telemetry · Sources. Primary question: "Is every expected source sending?" Owner API: GET /api/telemetry`.
+3. **Real data only.**
+   - **Missing is not zero:** a missing value is `null` and is drawn as a gap, hatched or "—".
+   - **Old is not current:** a result older than 15 min is *Unknown*, never Healthy.
+   - **Never integrated:** something not integrated yet is shown as "not configured", with the next step.
+4. **Condition and evidence are separate answers.**
+   - **Condition:** Healthy / Degraded / Broken / Unknown.
+   - **Evidence:** fresh / stale / empty / integration failed / not configured / never observed.
+   - **Precedence:** Broken > Degraded > Unknown > Healthy.
+5. **Read-only.** OpsX never changes a customer system. Anything that would is locked behind a security design.
+6. **Plain words for SOC engineers.**
+   - Say what happened, what it can harm and what to do next.
+   - Name the source of every number (a `source` line under charts, a `query` under investigation steps).
+   - Label a guess as such ("Hypothesis (not proven)").
+7. **Noise is folded, never deleted.** Say what was folded and why, and let people open it.
+
+## 2. Look
+
+- **Tokens** (`styles.css` `:root`, light theme under `[data-theme="light"]`):
+  - surfaces: `--bg`, `--canvas`, `--card`, `--muted`;
+  - text: `--fg`, `--fg-2`, `--muted-fg`, `--dim`;
+  - borders: `--border`, `--border-strong`;
+  - brand: `--primary` (Beyon teal `#00B0B9`);
+  - states: `--ok`, `--warn`, `--bad`, `--info`;
+  - `--radius` 12px.
+
+  Never use raw colours in components.
+- **Fonts:** Kanit for headings (`h1` 26px, `h2` 17px), Titillium Web for text (15px, `.small` 13px), Geist Mono (`.mono`) for numbers, ids, queries and log lines.
+- **Tone classes:** `tone-ok|warn|bad|info|muted|fg` for text colour, `bg-*` for fills, `edge-*` for a coloured left border on cards and nodes. Map a condition with `toneOf(condition)` from `kit.tsx`. Unknown and not-checked use `muted`.
+- **Colour is never the only signal.** Pair a dot or colour with a label (`StateBadge`, `pill`, a text chip).
+- **Both themes and phone width (390px) must work.** Use grids with `auto-fill`/`minmax` and `flex-wrap`, wide tables inside `.flush-table` (scrolls sideways), and `overflow-wrap: anywhere` for long log text.
+
+## 3. Page recipe
+
+```tsx
+<Topbar crumbs={["Area", "Page"]} tabs={AREA_TABS} actions={…optional} />
+<PageHead title="Page" sub="One line: the question this page answers" actions={<primary button>} />
+<ErrorNote error={error} />            // error state
+{loading && <Loading />}               // loading state
+{empty && <Empty icon title action>why it is empty and the next step</Empty>}
+<div className="grid-kpi">…≤4 KpiCard…</div>
+<Section title sub>one chart or diagram</Section>
+<Section title="Needs you / Worth a look">top items, then "Show all"</Section>
+<details> or a folded Section for the rest
+<p className="muted small">Source / evidence note</p>
+```
+
+- **Layout helpers:**
+  - `.split` with `.main-col` (wide) and `.side-col` (narrow);
+  - `.stack` (vertical gap) and `.row` (horizontal, wraps);
+  - `.toolbar` (filters row);
+  - `.custgrid` / `.areabars` for card grids.
+- **Every page needs these states:** loading, error, empty (with the next step), stale (say "not current"), and partial (say what is missing).
+- **Detail views:**
+  - a drawer (`.drawer-back` + `.drawer`, Esc and outside click close it) for raw evidence such as log lines;
+  - a separate route for a full investigation (`/issues/:id`);
+  - a `?tab=` tab for a customer.
+
+## 4. Building blocks
+
+**`kit.tsx`**
+
+| Component | Use |
+|---|---|
+| `Topbar({crumbs, tabs?, actions?})` | Breadcrumb and area tabs, rendered into the shell top bar. Tabs: `{label, to, end?, active?}` (set `active` when matched by `?tab=`) |
+| `Section({title, sub, actions, className, style})` | The card for every block |
+| `KpiCard({label, value, note, tone, to})` | Summary number; `to` makes it a link |
+| `Segmented({options:[{key,label,count?}], value, onChange, label})` | Small switch for filters, time windows and modes |
+| `StateBadge({value, label?})` | Condition pill (`none` → "Not set") |
+| `Progress({percent, tone})` | Bar against a limit |
+| `Bars({points:[{label,value,tone?}], unit, height, lines?, band?, axis, ariaLabel, maxBars?})` | The only bar chart. `null` = hatched gap; long series are grouped keeping the worst value |
+| `Distribution({parts:[{label,n,tone}]})` | One stacked bar plus legend (state shares) |
+| `DayStrip({days:[{day,value}], label})` | 14 or 30 small daily bars |
+| `Steps`, `KeyValues` | Step lists with icons; key/value list |
+| `toneOf`, `timeLabel`, `dayLabel` | Helpers |
+
+**`ui.tsx`:** `PageHead`, `Empty`, `ErrorNote`, `Loading`, `Badge`, and `useLoad(fn, deps)`, which gives `{data, error, loading, reload}`.
+
+**Shared app state**
+
+| Piece | Use |
+|---|---|
+| `portfolio.tsx` → `usePortfolio()` | Every customer's standing (`GET /api/portfolio`, refreshed every minute), `worstFirst`, `rankOf`, and `typing(e)` so page keys never fire inside a text field |
+| `scope.tsx` → `useScope()`, `useInScope()` | Customer picker in the top bar. `null` = all customers. **Every list page filters with `inScope(row.customer_id)`**; shared rows (no customer) stay visible unless `inScope(id, true)`. A per-customer API takes `customerId` from `useScope().scope` |
+| `Palette.tsx` | Ctrl+K / `/` search. Add new pages to `PAGES` in `Shell.tsx` |
+| `Shell.tsx` | Sidebar groups, live counters, customer links, top bar with the scope picker |
+
+**Common CSS classes**
+
+| Class | Use |
+|---|---|
+| `.qrow` | Clickable row: dot, `.what` (title + small sub), action |
+| `.why-link` | Small outlined "Why? →" button |
+| `.chip` | Neutral tag |
+| `.pill` | State tag |
+| `.alert` / `alert-bad|warn|ok` | Notice box |
+| `.btn` (`btn-primary`, `btn-sm`, `btn-dashed`) | Buttons |
+| `.flush-table` | Table that bleeds to the card edge |
+| `.logrow`, `.loglines`, `.logline` | Log patterns and raw lines |
+| `.causemap`, `.cm-col`, `.cm-node` | Cause → harm diagram |
+
+Reuse these before adding CSS. New classes go at the end of `styles.css`, built only from tokens.
+
+## 5. Charts and diagrams
+
+- **Bars only** (`Bars`, `DayStrip`, `Distribution`, `Progress`); no new chart library.
+- **Every chart has:**
+  - a title stating unit and bucket ("Errors per hour");
+  - a `sub` with source, window and the gap rule;
+  - an `ariaLabel`.
+- **Values:** zero is drawn only when it was measured; unknown is `null`. Target and limit lines use `lines`.
+- **Diagrams:**
+  - read left to right in the direction things flow (data, or harm);
+  - draw only links OpsX has evidence for;
+  - label the link type in a legend line (e.g. *confirmed / affected now / possible*);
+  - make each node a link to its page.
+
+## 6. Wording
+
+- **States:** Healthy, Degraded, Broken, Unknown, Not checked, Not set.
+- **Unknown = OpsX cannot tell now.** It is never "OK" and never "down".
+- **Name the next step** in empty and setup states ("Next: Assign a service package →").
+- **Times:** "3 min ago" for freshness, the customer's time zone for customer days, UTC in queries.
+- **Units:** MiB (licence) with two decimals under 10, percentages as measured (never rounded up past a threshold).
+
+## 7. Adding a page or feature (checklist)
+
+1. **Owner:** pick the owner area and one API contract. Write the primary question and owner API as the component comment.
+2. **Server:** add a read-only controller in `server/src/assurance/…`, register it in `main.ts`, and validate every input (`uuid()`, enums, safe character sets). Splunk searches go in `connectors/` with validated values only (no user text inside SPL), bounded output and a `source` string.
+3. **Route:** add the route in `web/src/main.tsx`, the tab in the area's `*_TABS`, and the page in `PAGES` in `Shell.tsx` (search).
+4. **Customer filter:** filter with `useInScope()`; pass `customerId` for per-customer data.
+5. **Recipe and states:** follow section 3 and every state in it.
+6. **Tests:** unit tests for pure logic (`*.test.ts`), smoke checks in `deploy/smoke-test.sh` (happy path, refused input, sign-in required).
+7. **Checks:** `npx prettier --write`, `npx tsc --noEmit -p .`, `npm run build` (server and web), `npx vitest run`, `bash deploy/smoke-test.sh`.
+8. **Real-data check:** run the new searches on a temporary real Splunk (see memory note "OpsX local verification") and the worker for one cycle with 0 failures.
+9. **Notes:** write a progress note in `docs/v2/progress/`, and update this guide if a pattern changed.
+
+## 8. Checking a page without screenshots
+
+Screenshots cost too many tokens. Check pages from code instead:
+
+- **Headless page check** (Playwright, local preview stack on :5290). Per route, report:
+  - console and page errors;
+  - `document.documentElement.scrollWidth > clientWidth` (horizontal overflow);
+  - any `.card` whose `scrollWidth > clientWidth`;
+  - page height (a very tall page means a list was not cut);
+  - the count of main blocks;
+  - at 1440px and 390px, light and dark.
+- **API answers** are checked with `curl`/`call.sh` against the real database or a real Splunk.
+- **A screenshot only when the user asks for one,** or when the check above shows a problem that text cannot explain.

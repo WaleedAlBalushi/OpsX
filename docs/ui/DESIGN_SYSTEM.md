@@ -1,6 +1,7 @@
 # OpsX Design System & UX Engineering Rules
 
 **Status:** Mandatory design specification for future UI work.  
+**v2:** the current web app is built by [`docs/v2/UI_GUIDE.md`](../v2/UI_GUIDE.md); the principles below still apply, the v1 file and component names do not.  
 **Created:** 2026-10-14 based on the implementation in `frontend/src/Workspace.tsx`, `frontend/src/workspace.css`, and feature workspaces.  
 **Audience:** Frontend contributors, AI coding assistants, SOC Engineering reviewers and product owners.
 

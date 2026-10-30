@@ -14,7 +14,7 @@ This is the starting point for anyone continuing OpsX. The repo is authoritative
 |---|---|---|
 | New developer or AI coding assistant | `../README.md`, `../AGENTS.md`, `project/CURRENT_STATE.md` | `architecture/ARCHITECTURE.md`, `ui/DESIGN_SYSTEM.md` |
 | SOC engineer / stakeholder | `project/FEATURE_MATRIX.md`, `testing/DEMO_AND_EVALUATION.md` | `lab/BOTSV3_SIMULATION.md` |
-| Frontend developer | **`ui/DESIGN_SYSTEM.md`** | `ui/UI.md`, `ui/FRONTEND_IMPLEMENTATION.md` |
+| Frontend developer | **`v2/UI_GUIDE.md`**, `ui/DESIGN_SYSTEM.md` | `ui/UI.md`, `ui/FRONTEND_IMPLEMENTATION.md` |
 | Backend developer | `backend/BACKEND_IMPLEMENTATION.md` | `api/API.md`, `architecture/ASSURANCE_CHECK_CATALOG.md` |
 | Operator | `deployment/DEPLOYMENT.md` | `operations/RUNBOOK.md` |
 | Connector author | `integrations/README.md` | `integrations/SPLUNK_CONNECTOR.md`, `security/SECURITY_STATUS.md` |
@@ -69,7 +69,7 @@ This is the starting point for anyone continuing OpsX. The repo is authoritative
 4. A Splunk HEC acknowledgement is not independently verified indexing.
 5. Keep integration availability separate from customer and component availability.
 6. Do not claim production deployment, SSO/RBAC, persistence of Change Approval, or universal vendor support.
-7. Before designing new frontend UI, **read `ui/DESIGN_SYSTEM.md`**, then update it if a reusable pattern is accepted.
+7. Before designing new frontend UI, **read `v2/UI_GUIDE.md`** (v2 build rules) and `ui/DESIGN_SYSTEM.md`, then update it if a reusable pattern is accepted.
 8. Changes to API, schema, workflow, chart semantics, or permissions require matching doc updates and tests.
 
 ## Update protocol

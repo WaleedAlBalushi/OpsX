@@ -1,7 +1,7 @@
 # OpsX — Contributor and Coding-Agent Instructions (v2)
 
 Applies to every human and AI contributor. Read before editing anything:
-`README.md`, `docs/v2/PLAN.md`, `docs/v2/REUSE.md`, `docs/ui/DESIGN_SYSTEM.md`,
+`README.md`, `docs/v2/PLAN.md`, `docs/v2/REUSE.md`, `docs/v2/UI_GUIDE.md` (web work), `docs/ui/DESIGN_SYSTEM.md`,
 the code you are changing, and relevant ADRs in `docs/decisions/`.
 
 > v1 (prototype) is preserved in git history. v2 is a clean rebuild on branch
