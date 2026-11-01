@@ -5,6 +5,7 @@ import { api } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope, useScope } from "../scope";
 import { usePortfolio } from "../portfolio";
+import { AllowanceEditor } from "./AllowanceEditor";
 import {
   toneOf,
   Bars,
@@ -285,9 +286,12 @@ interface Licence {
 }
 
 // All customers: today's use of every allowance on one screen, closest to the limit first.
+type Editing = { customerId: string; index?: string; used?: number | null };
+
 function LicenceSummary() {
-  const { rows, error } = usePortfolio();
+  const { rows, error, reload } = usePortfolio();
   const { setScope } = useScope();
+  const [editing, setEditing] = useState<Editing | null>(null);
   if (error) return <ErrorNote error={error} />;
   if (!rows) return <Loading />;
   const list = [...rows].sort(
@@ -376,23 +380,46 @@ function LicenceSummary() {
                       {l ? (
                         <StateBadge value={l.condition} />
                       ) : (
-                        <Link
-                          className="small tone-warn"
-                          to={`/customers/${r.id}?tab=baseline`}
-                        >
-                          Add the contracted allowance →
-                        </Link>
-                      )}
-                    </td>
-                    <td style={{ textAlign: "right" }}>
-                      {l && (
                         <button
                           type="button"
-                          className="btn btn-sm"
-                          onClick={() => setScope(r.id)}
+                          className="linkbtn small tone-warn"
+                          onClick={() => setEditing({ customerId: r.id })}
                         >
-                          30 days →
+                          Add the contracted allowance →
                         </button>
+                      )}
+                    </td>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      {l && (
+                        <span
+                          className="row"
+                          style={{
+                            gap: 6,
+                            justifyContent: "flex-end",
+                            flexWrap: "nowrap",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() =>
+                              setEditing({
+                                customerId: r.id,
+                                index: l.index,
+                                used: l.usedMib,
+                              })
+                            }
+                          >
+                            Edit limit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => setScope(r.id)}
+                          >
+                            30 days →
+                          </button>
+                        </span>
                       )}
                     </td>
                   </tr>
@@ -402,12 +429,23 @@ function LicenceSummary() {
           </table>
         </div>
       </Section>
+      {editing && (
+        <AllowanceEditor
+          customerId={editing.customerId}
+          index={editing.index}
+          usedTodayMib={editing.used}
+          onClose={() => setEditing(null)}
+          onSaved={reload}
+        />
+      )}
     </>
   );
 }
 
 export function TelemetryLicence() {
   const { scope } = useScope();
+  const portfolio = usePortfolio();
+  const [editing, setEditing] = useState<Editing | null>(null);
   const customerId = scope ?? "";
   const lic = useLoad(
     () =>
@@ -434,10 +472,16 @@ export function TelemetryLicence() {
           icon={<Radio size={22} />}
           title="No daily allowance approved for this customer"
         >
-          Enter the contracted daily allowance on the customer's{" "}
-          <Link to={`/customers/${customerId}?tab=baseline`}>Baseline tab</Link>
-          , with where the number comes from. OpsX then measures usage from the
-          customer's own Splunk.
+          Enter the contracted daily allowance, with where the number comes
+          from. OpsX then measures usage from the customer's own Splunk.
+          <div style={{ marginTop: 12 }}>
+            <button
+              className="btn btn-primary"
+              onClick={() => setEditing({ customerId })}
+            >
+              Add allowance
+            </button>
+          </div>
         </Empty>
       )}
       {lic.data?.allowances.map((a) => {
@@ -498,7 +542,24 @@ export function TelemetryLicence() {
                 title={`${lic.data!.customer.name} · daily ingestion, last 30 days`}
                 sub={`MiB per customer day (${a.timeZone}) · index ${a.index} · allowance ${a.approvedMib} MiB`}
                 actions={
-                  <StateBadge value={a.latest?.condition ?? "unknown"} />
+                  <span
+                    className="row"
+                    style={{ gap: 8, alignItems: "center" }}
+                  >
+                    <StateBadge value={a.latest?.condition ?? "unknown"} />
+                    <button
+                      className="btn btn-sm"
+                      onClick={() =>
+                        setEditing({
+                          customerId,
+                          index: a.index,
+                          used: a.latest?.detail?.usedMib ?? today?.mib ?? null,
+                        })
+                      }
+                    >
+                      Edit limit
+                    </button>
+                  </span>
                 }
               >
                 {a.error ? (
@@ -586,6 +647,18 @@ export function TelemetryLicence() {
         Source: Splunk license_usage.log on the customer's Splunk, index →
         customer from discovery. Days follow the customer's time zone.
       </p>
+      {editing && (
+        <AllowanceEditor
+          customerId={editing.customerId}
+          index={editing.index}
+          usedTodayMib={editing.used}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            lic.reload();
+            portfolio.reload();
+          }}
+        />
+      )}
     </>
   );
 }

@@ -663,7 +663,7 @@ export class ChartsController {
       [id],
     );
     const events = await query(
-      `SELECT at, actor_label, action FROM audit_log WHERE target_type = 'issue' AND target_id = $1 ORDER BY at`,
+      `SELECT at, actor_label, action, detail FROM audit_log WHERE target_type = 'issue' AND target_id = $1 ORDER BY at`,
       [id],
     );
     const health = i.connection_id

@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-10-30_
+_Last updated: 2026-11-01_
 
 ## 1. Why OpsX exists
 
@@ -74,6 +74,7 @@ Targets are proposed; they become measured numbers once the Impact page (I-6) ex
 | 2026-10-29 | Customer picker on every page with an "All customers" summary; licence for all customers on one screen | `c96b2ab` |
 | 2026-10-29 | Splunk logs page (splunkd.log patterns, noise folded, real lines), investigations read Splunk's own log, cause → harm map | `e04a9e1` |
 | 2026-10-30 | UI guide (build pages without screenshots) | `9854779` |
+| 2026-11-01 | Edit a customer's licence limit in the platform (Telemetry → Ingestion & licence): versioned with a required reason and full history; engineers request a change; an open "over allowance" issue follows the new limit and closes only after verified recovery | [note](progress/2026-11-01-licence-limit-edit.md) |
 
 ### Next: trophy roadmap (recommended order)
 
@@ -95,7 +96,7 @@ Targets are proposed; they become measured numbers once the Impact page (I-6) ex
 | F3 | Live refresh with "updated … ago" on every page | To do |
 | F4 | One meaning per word (Unknown / Not set / Not checked) and short hints | To do |
 | F5 | Setup wizard for a new customer | To do |
-| P1 | OpsX owns licence ingestion (no central licence server needed) | **Done**; prompt to add the contracted allowance shipped in `c96b2ab` |
+| P1 | OpsX owns licence ingestion (no central licence server needed) | **Done**; add and edit the contracted limit in the platform (2026-11-01) |
 | P2 | Licence and ingestion as its own high-priority view | **Done** (all-customer summary); Home card to do |
 | P3 | Packages drive setup: package → expectations created automatically, approve only differences | To do |
 | P4 | Change approval in detail: customer → service or device, approver email, Approve / Reject from the email | Waiting for decisions (HTTPS, SMTP) |
@@ -131,6 +132,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 | 2026-10-29 | Splunk's own licence warnings (5 warnings in 30 days blocks search) as a check | Proposal → I-4 |
 | 2026-10-29 | Learned normal range per source and hour of the week | Proposal → I-1 |
 | 2026-10-30 | Senior SOC engineer roadmap (I-1 … I-6) | Proposal, waiting for the go |
+| 2026-11-01 | Connect all evidence into one correlated **Situation**: probable root cause, causal chain, affected customers (confirmed / potentially affected), projected impact, ruled-out causes, correlated changes; one Slack message per situation | User idea; integrated plan M1–M6 under discussion |
 
 ## 7. Decision log
 
@@ -145,6 +147,10 @@ New ideas go here first (date, idea, source), then move into a table above when 
 | 2026-10-29 | Server commands not built without a security design and approval. |
 | 2026-10-30 | No screenshots during UI work; follow UI_GUIDE.md and check pages from code. |
 | 2026-10-30 | gstack installed in safe mode; its skills are used only at the moments listed in `~/.claude/CLAUDE.md`. |
+| 2026-11-01 | Discuss and agree each roadmap item before building it. |
+| 2026-11-01 | Professional names in the platform (Situation, probable root cause, causal chain, affected customers, projected impact, ruled-out causes, forecasts, shift brief, log delivery verification, Assurance KPIs); avoid "Incident" (means a security incident in a SOC). |
+| 2026-11-01 | BOTSv3 replay sends events with today's time, so wrong-timestamp checks apply to it normally. |
+| 2026-11-01 | Changing an expected value never closes an open issue: the issue moves to the new version and needs 3 healthy checks. |
 
 ## 8. Lab
 

@@ -82,6 +82,19 @@ BID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$MAN")
 check "baseline lists it with its source" '"provenance":"manual"' "$(call "$JAR" GET "/customers/$CID/baseline")"
 check "an approved item cannot be approved again" 'HTTP409' "$(call "$JAR" POST "/baseline/$BID/approve")"
 check "overview counts approved expectations" '"baseline_approved":1' "$(call "$JAR" GET /overview)"
+check "allowance limit edited as a new version" '"id"' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"ingestion_allowance","subject":"cedar_idx","value":25,"note":"Contract amendment 1"}')"
+ALW=$(call "$JAR" GET "/customers/$CID/allowances")
+check "allowance shows the new limit" '"value":25,"status":"approved","version":2' "$ALW"
+check "allowance keeps the old limit in history" '"value":20,"status":"superseded","version":1' "$ALW"
+check "allowance history names who and why" '"note":"Contract 2026, section 4"' "$ALW"
+AID=$(sed -E 's/.*"current":\[\{"id":"([^"]+)".*/\1/' <<<"$ALW")
+dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO issues (key, customer_id, baseline_item_id, title, condition, evidence, explanation) VALUES ('item:$AID', '$CID', '$AID', 'smoke allowance issue', 'broken', 'fresh', 'over the allowance')" >/dev/null
+call "$JAR" POST "/customers/$CID/baseline" '{"kind":"ingestion_allowance","subject":"cedar_idx","value":30,"note":"Contract amendment 2"}' >/dev/null
+NEWID=$(call "$JAR" GET "/customers/$CID/allowances" | sed -E 's/.*"current":\[\{"id":"([^"]+)".*/\1/')
+ISS=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id || ' ' || baseline_item_id || ' ' || (closed_at IS NULL) FROM issues WHERE title = 'smoke allowance issue'")
+check "open issue follows the new limit, still open" "$NEWID true" "$ISS"
+check "issue timeline records the limit change" 'issue.expectation_changed' "$(call "$JAR" GET "/issues/${ISS%% *}")"
+dc exec -T db psql -q -U opsx -d opsx -c "DELETE FROM issues WHERE title = 'smoke allowance issue'" >/dev/null
 check "manual source expectation needs index/value" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx","value":30,"note":"runbook"}')"
 check "manual host expectation accepted" '"id"' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx/PCERF-L","value":30,"note":"runbook"}')"
 check "customer day zone can be set" '"ok":true' "$(call "$JAR" PATCH "/customers/$CID" '{"timezone":"Asia/Bahrain"}')"
@@ -143,6 +156,8 @@ check "engineer cannot manage users" 'HTTP403' "$(call "$JAR2" GET /users)"
 check "engineer cannot create customers" 'HTTP403' "$(call "$JAR2" POST /customers '{"name":"X","code":"x"}')"
 check "engineer cannot approve expectations" 'HTTP403' "$(call "$JAR2" POST "/baseline/$BID/approve")"
 check "engineer can read customers" 'Cedar' "$(call "$JAR2" GET /customers)"
+check "engineer can read allowances" '"current"' "$(call "$JAR2" GET "/customers/$CID/allowances")"
+check "engineer cannot change an allowance" 'HTTP403' "$(call "$JAR2" POST "/customers/$CID/baseline" '{"kind":"ingestion_allowance","subject":"cedar_idx","value":99,"note":"x"}')"
 CR=$(call "$JAR2" POST /changes '{"title":"Raise Cedar allowance to 25 MiB","reason":"Contract amendment 3"}')
 check "engineer can request a change" '"id"' "$CR"
 CRID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CR")

@@ -54,6 +54,12 @@ interface Data {
     status: string;
     requested_at: string;
   }>;
+  events: Array<{
+    at: string;
+    actor_label: string;
+    action: string;
+    detail: { from?: number | null; to?: number; kind?: string } | null;
+  }>;
 }
 type MapNode = {
   label: string;
@@ -360,6 +366,16 @@ export function IssueWhy() {
           [string, string]
         >)
       : []),
+    // The expectation was changed while this issue was open (e.g. a new licence limit).
+    ...data.events
+      .filter((e) => e.action === "issue.expectation_changed")
+      .map(
+        (e) =>
+          [
+            `Expected value changed ${e.detail?.from ?? "?"} → ${e.detail?.to ?? "?"}${i.unit ? ` ${i.unit}` : ""} · ${e.actor_label}`,
+            clock(e.at, tz),
+          ] as [string, string],
+      ),
     [
       "Verified recovery",
       i.closed_at

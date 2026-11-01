@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
+import type { PoolClient } from "pg";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { isIndexName, isSourceValue } from "../connectors/splunk-reads";
 import { oneOf, req as reqText, uuid } from "../validate";
@@ -19,6 +20,22 @@ import { runDiscovery } from "./discovery";
 
 // A latest result older than this means checks are not running, so it no longer counts as current.
 const RESULT_STALE_MINUTES = 15;
+
+// An open issue follows its expectation to the new version, so it closes only after verified recovery
+// against the new value — never just because the old version was replaced.
+async function carryOpenIssue(
+  db: PoolClient,
+  oldItemId: string | undefined,
+  newItemId: string,
+): Promise<string | null> {
+  if (!oldItemId) return null;
+  const r = await db.query<{ id: string }>(
+    `UPDATE issues SET baseline_item_id = $2::uuid, key = 'item:' || $3::text
+     WHERE key = 'item:' || $1::text AND closed_at IS NULL RETURNING id`,
+    [oldItemId, newItemId, newItemId],
+  );
+  return r.rows[0]?.id ?? null;
+}
 
 @Controller()
 export class AssuranceController {
@@ -145,17 +162,24 @@ export class AssuranceController {
         throw new ConflictException(
           "Only a proposed item can be approved or ignored.",
         );
-      if (to === "approved")
-        await db.query(
-          `UPDATE baseline_items SET status = 'superseded', updated_at = NOW()
-           WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status = 'approved'`,
-          [row.customer_id, row.kind, row.subject],
-        );
+      let previous: { id: string; value: number } | undefined;
+      let carried: string | null = null;
+      if (to === "approved") {
+        previous = (
+          await db.query<{ id: string; value: number }>(
+            `UPDATE baseline_items SET status = 'superseded', updated_at = NOW()
+             WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status = 'approved'
+             RETURNING id, expected_value::float8 AS value`,
+            [row.customer_id, row.kind, row.subject],
+          )
+        ).rows[0];
+        carried = await carryOpenIssue(db, previous?.id, id);
+      }
       await db.query(
         "UPDATE baseline_items SET status = $2, decided_by = $3, decided_at = NOW(), updated_at = NOW() WHERE id = $1",
         [id, to, req.auth.user.id],
       );
-      return row;
+      return { ...row, previous, carried };
     });
     await audit(
       req.auth.user,
@@ -169,7 +193,61 @@ export class AssuranceController {
       },
       clientIp(req),
     );
+    if (item.carried)
+      await audit(
+        req.auth.user,
+        "issue.expectation_changed",
+        { type: "issue", id: item.carried },
+        {
+          kind: item.kind,
+          from: item.previous?.value ?? null,
+          to: Number(item.expected_value),
+          note: "approved proposal",
+        },
+        clientIp(req),
+      );
     return { ok: true };
+  }
+
+  // Licence allowances of one customer: the current limit per index, every earlier version (who, when,
+  // why) and the customer's indexes that have no allowance yet. Editing goes through POST customers/:id/baseline.
+  @Get("customers/:id/allowances")
+  async allowances(@Param("id") id: string) {
+    const customer = await one<{ id: string; name: string; timezone: string }>(
+      "SELECT id, name, timezone FROM customers WHERE id = $1",
+      [uuid(id)],
+    );
+    if (!customer) throw new NotFoundException();
+    const versions = await query<{
+      id: string;
+      index: string;
+      value: number;
+      status: string;
+      version: number;
+      provenance: string;
+      note: string | null;
+      decided_at: string | null;
+      decided_by: string | null;
+    }>(
+      `SELECT b.id, b.subject AS index, b.expected_value::float8 AS value, b.status::text AS status, b.version,
+         b.provenance::text AS provenance, b.provenance_note AS note, b.decided_at, u.name AS decided_by
+       FROM baseline_items b LEFT JOIN users u ON u.id = b.decided_by
+       WHERE b.customer_id = $1 AND b.kind = 'ingestion_allowance' AND b.status IN ('approved', 'superseded', 'proposed')
+       ORDER BY b.subject, b.version DESC, b.created_at DESC`,
+      [customer.id],
+    );
+    const indexes = await query<{ index: string }>(
+      `SELECT DISTINCT f.subject AS index FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+       WHERE k.customer_id = $1 AND f.kind IN ('index_activity', 'index_config') ORDER BY 1`,
+      [customer.id],
+    );
+    return {
+      customer,
+      current: versions.filter((v) => v.status === "approved"),
+      proposed: versions.filter((v) => v.status === "proposed"),
+      history: versions.filter((v) => v.status === "superseded"),
+      indexes: indexes.map((x) => x.index),
+    };
   }
 
   // For values that cannot be discovered: entered by a person, with where the value comes from.
@@ -215,12 +293,16 @@ export class AssuranceController {
           [id, kind, subject],
         )
       ).rows[0];
-      await db.query(
-        `UPDATE baseline_items SET status = 'superseded', updated_at = NOW()
-         WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status IN ('approved', 'proposed')`,
-        [id, kind, subject],
-      );
-      return (
+      const previous = (
+        await db.query<{ id: string; value: number; old_status: string }>(
+          `UPDATE baseline_items b SET status = 'superseded', updated_at = NOW()
+           FROM (SELECT id, status AS old_status FROM baseline_items
+                 WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status IN ('approved', 'proposed')) o
+           WHERE b.id = o.id RETURNING b.id, b.expected_value::float8 AS value, o.old_status::text AS old_status`,
+          [id, kind, subject],
+        )
+      ).rows.find((r) => r.old_status === "approved");
+      const created = (
         await db.query<{ id: string }>(
           `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note,
              status, version, decided_by, decided_at)
@@ -238,6 +320,8 @@ export class AssuranceController {
           ],
         )
       ).rows[0];
+      const carried = await carryOpenIssue(db, previous?.id, created.id);
+      return { id: created.id, previous, carried };
     });
     await audit(
       req.auth.user,
@@ -246,6 +330,14 @@ export class AssuranceController {
       { kind, subject, value, note },
       clientIp(req),
     );
-    return row;
+    if (row.carried)
+      await audit(
+        req.auth.user,
+        "issue.expectation_changed",
+        { type: "issue", id: row.carried },
+        { kind, from: row.previous?.value ?? null, to: value, note },
+        clientIp(req),
+      );
+    return { id: row.id };
   }
 }
