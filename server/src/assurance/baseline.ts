@@ -6,6 +6,9 @@ export type BaselineKind =
   | "telemetry_index"
   | "telemetry_host"
   | "telemetry_sourcetype"
+  | "telemetry_volume"
+  | "telemetry_quality"
+  | "telemetry_forwarder"
   | "index_retention";
 
 export const BASELINE_KINDS: Record<
@@ -18,8 +21,9 @@ export const BASELINE_KINDS: Record<
     evaluated: boolean;
     // A later discovery that finds a different value proposes a change.
     tracksChanges: boolean;
-    // Subject format: an index name, or "index/value" for a host or sourcetype in that index.
-    subject: "index" | "source";
+    // Subject format: an index name, "index/value" for a host or sourcetype in that index,
+    // or a forwarder's host name.
+    subject: "index" | "source" | "forwarder";
   }
 > = {
   ingestion_allowance: {
@@ -55,6 +59,31 @@ export const BASELINE_KINDS: Record<
     tracksChanges: false,
     subject: "source",
   },
+  // Blind spots: data that still arrives, but too little, too late, with the wrong time or badly parsed.
+  telemetry_volume: {
+    area: "telemetry",
+    label: "Volume within normal",
+    unit: "% of normal (minimum)",
+    evaluated: true,
+    tracksChanges: false,
+    subject: "index",
+  },
+  telemetry_quality: {
+    area: "telemetry",
+    label: "On time and well-formed",
+    unit: "min indexing delay allowed",
+    evaluated: true,
+    tracksChanges: false,
+    subject: "index",
+  },
+  telemetry_forwarder: {
+    area: "telemetry",
+    label: "Forwarder connected",
+    unit: "min without connection allowed",
+    evaluated: true,
+    tracksChanges: false,
+    subject: "forwarder",
+  },
   index_retention: {
     area: "service",
     label: "Configured retention",
@@ -69,6 +98,19 @@ export const BASELINE_KINDS: Record<
 export function splitSource(subject: string): { index: string; value: string } {
   const at = subject.indexOf("/");
   return { index: subject.slice(0, at), value: subject.slice(at + 1) };
+}
+
+// The index a check is about (null for a forwarder check, which is about a whole Splunk server).
+export function indexOfItem(kind: string, subject: string): string | null {
+  const k = BASELINE_KINDS[kind as BaselineKind];
+  if (!k || k.subject === "forwarder") return null;
+  return k.subject === "source" ? splitSource(subject).index : subject;
+}
+
+// Indexing delay allowed: 3× the 95th percentile seen in 24 h, between 5 and 60 min.
+export function delayThresholdMinutes(p95Seconds: number | null): number {
+  if (p95Seconds === null) return 15;
+  return Math.min(60, Math.max(5, Math.ceil((p95Seconds * 3) / 60)));
 }
 
 export function isBaselineKind(v: unknown): v is BaselineKind {

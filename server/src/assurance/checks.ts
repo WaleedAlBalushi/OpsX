@@ -239,3 +239,258 @@ export function overall(conditions: Condition[]): Condition {
     if (conditions.includes(c)) return c;
   return conditions.length ? "healthy" : "unknown";
 }
+
+// --- Blind spots: data that still arrives, but too little, too late or with the wrong time ----------
+
+export const VOLUME = {
+  // Previous days needed at the same hour before a drop can be judged.
+  minDays: 3,
+  // Below this normal (events per hour) a drop is not meaningful; the silence check still watches.
+  minNormal: 30,
+};
+
+const hourLabel = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(d);
+
+// Last full hour against the median of the same hour on up to 7 previous days that had any data.
+// Degraded below `minPercent` of normal, Broken below half of that.
+export function evaluateVolume(input: {
+  what: string;
+  minPercent: number;
+  timeZone: string;
+  hours: Array<{ start: Date; count: number }> | { error: string };
+  now: Date;
+}): CheckResult {
+  const { what, minPercent, timeZone, hours, now } = input;
+  const expected = `last hour ≥ ${minPercent}% of the normal for that hour (${what})`;
+  if ("error" in hours)
+    return {
+      condition: "unknown",
+      evidence: "integration_failed",
+      expected,
+      actual: null,
+      explanation: `Could not search the customer's Splunk (${hours.error}), so the volume is not known.`,
+      sourceTime: null,
+      detail: {},
+    };
+  const H = 3_600_000;
+  const last = Math.floor(now.getTime() / H) * H - H;
+  const at = (t: number) =>
+    hours.find((h) => h.start.getTime() === t)?.count ?? 0;
+  const dayHad = (t: number) =>
+    hours.some((h) => Math.abs(h.start.getTime() - t) < 12 * H && h.count > 0);
+  const previous = [1, 2, 3, 4, 5, 6, 7]
+    .map((k) => last - k * 24 * H)
+    .filter(dayHad)
+    .map(at)
+    .sort((a, b) => a - b);
+  const count = at(last);
+  const from = new Date(last);
+  const label = `${hourLabel(from, timeZone)}–${hourLabel(new Date(last + H), timeZone)}`;
+  if (previous.length < VOLUME.minDays)
+    return {
+      condition: "unknown",
+      evidence: "never_observed",
+      expected,
+      actual: `${count} events`,
+      explanation: `Still learning the normal volume of ${what}: ${previous.length} of ${VOLUME.minDays} previous days with data at this hour.`,
+      sourceTime: from,
+      detail: { count, days: previous.length },
+    };
+  const mid = previous.length >> 1;
+  const normal =
+    previous.length % 2
+      ? previous[mid]
+      : (previous[mid - 1] + previous[mid]) / 2;
+  const base = {
+    count,
+    normal,
+    days: previous.length,
+    hourStart: from.toISOString(),
+  };
+  if (normal < VOLUME.minNormal)
+    return {
+      condition: "healthy",
+      evidence: "fresh",
+      expected,
+      actual: `${count} events (normal ${Math.round(normal)})`,
+      explanation: `${label}: ${count} events. Normal traffic at this hour is too low (${Math.round(normal)}) for a drop to mean anything; the "keeps arriving" check still watches ${what}.`,
+      sourceTime: from,
+      detail: { ...base, percent: null },
+    };
+  const percent = Math.floor((count / normal) * 100);
+  const condition: Condition =
+    percent < minPercent / 2
+      ? "broken"
+      : percent < minPercent
+        ? "degraded"
+        : "healthy";
+  return {
+    condition,
+    evidence: "fresh",
+    expected,
+    actual: `${count} events · ${percent}% of normal`,
+    explanation:
+      `${label}: ${count.toLocaleString("en-US")} events from ${what}, ${percent}% of the normal ${Math.round(normal).toLocaleString("en-US")} for this hour ` +
+      `(median of ${previous.length} previous days)` +
+      (condition === "healthy"
+        ? "."
+        : ` — below the ${minPercent}% allowed. Data still arrives, but much less than usual: part of the feed may be missing.`),
+    sourceTime: from,
+    detail: { ...base, percent },
+  };
+}
+
+// Data quality of an index: how late data is indexed (95th percentile), events stamped far in the future or
+// more than a day old, and Splunk's own parsing warnings (timestamps, event breaking) for its log types.
+export function evaluateQuality(input: {
+  what: string;
+  maxMinutes: number;
+  windowMinutes: number;
+  // Parsing warnings in the same window for the index's log types; null = could not be read.
+  parsing: { timestamp: number; breaking: number; types: string[] } | null;
+  delay:
+    | {
+        count: number;
+        p50Seconds: number | null;
+        p95Seconds: number | null;
+        future: number;
+        old: number;
+        lastIndexed: Date | null;
+      }
+    | { error: string };
+}): CheckResult {
+  const { what, maxMinutes, windowMinutes, delay, parsing } = input;
+  const expected = `indexed within ${maxMinutes} min of the event time, correct timestamps, events parsed cleanly (${what})`;
+  if ("error" in delay)
+    return {
+      condition: "unknown",
+      evidence: "integration_failed",
+      expected,
+      actual: null,
+      explanation: `Could not search the customer's Splunk (${delay.error}), so the indexing delay is not known.`,
+      sourceTime: null,
+      detail: {},
+    };
+  if (!delay.count)
+    return {
+      condition: "unknown",
+      evidence: "empty",
+      expected,
+      actual: "nothing indexed",
+      explanation: `Nothing from ${what} was indexed in the last ${windowMinutes} min, so the delay cannot be measured. The "keeps arriving" check covers a stop.`,
+      sourceTime: null,
+      detail: { count: 0 },
+    };
+  const p95 = Math.max(0, Math.round((delay.p95Seconds ?? 0) / 60));
+  const p50 = Math.max(0, Math.round((delay.p50Seconds ?? 0) / 60));
+  const futureShare = delay.future / delay.count;
+  const oldShare = delay.old / delay.count;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const problems: string[] = [];
+  if (p95 > maxMinutes)
+    problems.push(
+      `95% of events arrive within ${p95} min (allowed ${maxMinutes})`,
+    );
+  if (futureShare >= 0.05)
+    problems.push(
+      `${pct(futureShare)} of events are stamped more than 5 min in the future — a clock or time-zone setting is wrong`,
+    );
+  if (oldShare >= 0.05)
+    problems.push(
+      `${pct(oldShare)} of events are more than a day old when indexed — a backlog, a replay or a wrong time zone`,
+    );
+  // Parsing warnings matter when they are not a handful: at least 10 and 1% of the events indexed.
+  const parseWarnings = parsing ? parsing.timestamp + parsing.breaking : 0;
+  if (parsing && parseWarnings >= 10 && parseWarnings >= delay.count * 0.01)
+    problems.push(
+      `Splunk logged ${parseWarnings} parsing warning(s) for ${parsing.types.join(", ")} ` +
+        `(${parsing.timestamp} unreadable timestamp, ${parsing.breaking} event breaking) — fields and times may be wrong`,
+    );
+  // Broken only when data is extremely late; mis-timed or badly parsed data is there, so Degraded.
+  const condition: Condition =
+    p95 > 4 * maxMinutes ? "broken" : problems.length ? "degraded" : "healthy";
+  return {
+    condition,
+    evidence: "fresh",
+    expected,
+    actual: `p95 ${p95} min${delay.future ? ` · ${delay.future} future` : ""}${delay.old ? ` · ${delay.old} > 1 day old` : ""}`,
+    explanation:
+      condition === "healthy"
+        ? `${what} is indexed on time: typical delay ${p50} min, 95% within ${p95} min (allowed ${maxMinutes}), timestamps look right` +
+          `${parsing ? (parseWarnings ? `, ${parseWarnings} minor parsing warning(s)` : ", no parsing warnings") : ""} (${delay.count.toLocaleString("en-US")} events, last ${windowMinutes} min).`
+        : `${what}: ${problems.join("; ")}. Detections and searches by time can miss these events.`,
+    sourceTime: delay.lastIndexed,
+    detail: {
+      count: delay.count,
+      p50Minutes: p50,
+      p95Minutes: p95,
+      future: delay.future,
+      old: delay.old,
+      parsing: parsing
+        ? { timestamp: parsing.timestamp, breaking: parsing.breaking }
+        : null,
+    },
+  };
+}
+
+// A forwarder that held a connection to the customer's Splunk must keep doing so.
+export function evaluateForwarder(input: {
+  name: string;
+  maxMinutes: number;
+  seen: Date | null;
+  readAt: Date | null;
+  error?: string;
+  now: Date;
+}): CheckResult {
+  const { name, maxMinutes, seen, readAt, now } = input;
+  const expected = `forwarder ${name} connected within the last ${maxMinutes} min`;
+  if (input.error)
+    return {
+      condition: "unknown",
+      evidence: "integration_failed",
+      expected,
+      actual: null,
+      explanation: `Could not read Splunk's connection metrics (${input.error}), so it is not known whether ${name} is connected.`,
+      sourceTime: null,
+      detail: {},
+    };
+  if (!readAt || now.getTime() - readAt.getTime() > 15 * 60_000)
+    return {
+      condition: "unknown",
+      evidence: "stale",
+      expected,
+      actual: null,
+      explanation: `Splunk's connection metrics were last read ${readAt ? `${minutes(now.getTime() - readAt.getTime())} min ago` : "never"}, so ${name}'s connection is not known now.`,
+      sourceTime: null,
+      detail: {},
+    };
+  if (!seen)
+    return {
+      condition: "broken",
+      evidence: "empty",
+      expected,
+      actual: "not connected in 24 h",
+      explanation: `Forwarder ${name} has not connected to Splunk in the last 24 h. Everything it collects is missing.`,
+      sourceTime: null,
+      detail: { minutesSince: 1440 },
+    };
+  const since = Math.max(0, minutes(now.getTime() - seen.getTime()));
+  const ok = since <= maxMinutes;
+  return {
+    condition: ok ? "healthy" : "broken",
+    evidence: "fresh",
+    expected,
+    actual: `last connected ${since} min ago`,
+    explanation: ok
+      ? `Forwarder ${name} is connected (last seen ${since} min ago).`
+      : `Forwarder ${name} stopped connecting ${since} min ago (allowed ${maxMinutes}). Everything it collects is missing until it reconnects.`,
+    sourceTime: seen,
+    detail: { minutesSince: since },
+  };
+}

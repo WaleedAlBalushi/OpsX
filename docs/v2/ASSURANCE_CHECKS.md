@@ -23,6 +23,9 @@ Logic: `server/src/assurance/checks.ts` (pure functions, table tests in `checks.
 | `telemetry_index` | Telemetry | New events in the index at least every *N* min | `| tstats max(_time) … by host sourcetype` on the customer's own Splunk, last 24 h — **one search per index per run**, shared by all silence checks | **Healthy** ≤ N min · **Broken** > N min or no events in 24 h (evidence *empty*). **Unknown** if the search fails |
 | `telemetry_host` | Telemetry | New events from this host at least every *N* min | Same search, filtered to the host | Same rules |
 | `telemetry_sourcetype` | Telemetry | New events of this sourcetype at least every *N* min | Same search, filtered to the sourcetype | Same rules |
+| `telemetry_volume` | Telemetry | Last full hour ≥ *N* % (default 50) of the normal for that hour | `| tstats count where index=… by _time span=1h`, 8 days, whole hours only — **one search per index per hour** (cached across runs). Normal = median of the same hour on up to 7 previous days that had data | **Healthy** ≥ N % · **Degraded** < N % · **Broken** < N/2 %. **Unknown** (*never observed*) until 3 previous days have data; a normal below 30 events/h is not judged (Healthy, says so) |
+| `telemetry_quality` | Telemetry | Indexed within *N* min of the event time, timestamps correct, events parsed cleanly | Events indexed in the last 60 min (`_index_earliest=-60m`, `_time` −7 d…+1 d, newest 5000): 95th percentile of `_indextime − _time`, events > 5 min in the future, > 1 day old; Splunk's parsing warnings (DateParserVerbose, LineBreakingProcessor, AggregatorMiningProcessor) for the index's log types, one search per Splunk per run | **Degraded** when p95 > N, ≥ 5 % future or > 1 day old, or ≥ 10 parsing warnings and ≥ 1 % of the events · **Broken** only when p95 > 4 × N (mis-timed or badly parsed data is there, so it is not called an outage). **Unknown** (*empty*) when nothing was indexed in 60 min |
+| `telemetry_forwarder` | Telemetry | The forwarder holds a connection at least every *N* min (default 15) | `metrics.log group=tcpin_connections`, read by the 5-min Splunk health job | **Healthy** ≤ N min · **Broken** > N min or not seen in 24 h. **Unknown** when the metrics are older than 15 min or cannot be read |
 | `index_retention` | Service | Configured retention ≥ approved days | `frozenTimePeriodInSecs` from index settings | Not evaluated on a schedule yet — change detection only. Configuration is not proof of the promise or that old data exists |
 | Splunk health report | Per connection | Every feature green | `GET /services/server/health/splunkd/details` (needs `list_health`), every 5 min, for every tested Splunk connection — customer-owned or shared | **Broken** if any feature is red · **Degraded** if any is yellow · **Healthy** if all green. **Unknown** if the report cannot be read or is empty. Covers what Splunk itself watches: disk space, skipped/delayed searches, buckets, ingestion latency, forwarding. Splunk's own thresholds decide — nothing is learned, so no approval |
 
@@ -33,6 +36,12 @@ Logic: `server/src/assurance/checks.ts` (pure functions, table tests in `checks.
 - **Allowance** (`ingestion_allowance`): the central monitor's configured `plan_mib`. The customer is matched by the
   index found on that customer's own Splunk, otherwise by exact customer name; ambiguous matches stay unmatched.
   The monitor's own daily usage (UTC day) is no longer used for the check: the customer's day is local.
+
+- **Volume within normal** (`telemetry_volume`): proposed only when an index has data on at least 3 of the last
+  7 days and about 100 events per hour or more. Threshold 50 % of normal (Broken below 25 %).
+- **Data quality** (`telemetry_quality`): allowed delay = 3 × the 95th percentile measured over a 24 h sample,
+  between 5 and 60 min.
+- **Forwarder connected** (`telemetry_forwarder`): every forwarder seen in 24 h on a customer's own Splunk, 15 min.
 
 ### Evidence rules
 - Overall status: Broken > Degraded > Unknown > Healthy. A Broken item is never hidden by Unknown ones. A latest

@@ -36,7 +36,8 @@ export const KNOWN_NOISE: Array<{
   },
   {
     component: /^ExecProcessor$/,
-    pattern: /DeprecationWarning|FutureWarning/,
+    pattern:
+      /DeprecationWarning|FutureWarning|SyntaxWarning|versionSearch = re\.search/,
     why: "A bundled script prints a Python deprecation notice; the script still runs.",
   },
 ];

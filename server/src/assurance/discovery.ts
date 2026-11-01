@@ -5,17 +5,27 @@ import {
   readIndexConfigs,
   readMonitorRecords,
   readSourceActivity,
+  readPipelineStats,
+  FORWARDERS_SPL,
   INDEX_ACTIVITY_SPL,
   monitorSpl,
   sourceActivitySpl,
   SourceField,
 } from "../connectors/splunk-reads";
+import {
+  delaySpl,
+  hourlySpl,
+  readDelay,
+  readHourly,
+} from "../connectors/blindspots";
 import { open } from "../security/secretbox";
 import type { Check } from "../setup/doctor";
 import {
   BASELINE_KINDS,
   BaselineKind,
   decide,
+  delayThresholdMinutes,
+  indexOfItem,
   silenceThresholdMinutes,
 } from "./baseline";
 
@@ -160,6 +170,73 @@ export async function runDiscovery(connectionId: string): Promise<{
       state: "ok",
       detail: `${sources.join(" and ")} with events in 24 h, with their rhythm.`,
     });
+
+  // Blind spots: how much each index normally sends per hour (7 days), how late it is indexed (24 h sample),
+  // and which forwarders connect. Only for a customer's own Splunk: these become that customer's checks.
+  if (conn.customerId && activity.ok && activity.value.length) {
+    const learned: string[] = [];
+    for (const a of activity.value) {
+      const h = await readHourly(conn.target, a.index);
+      if (h.ok) {
+        // 24-hour periods (0 = the last 24 h … 6) that had any data; at most 7.
+        const days = new Set(
+          h.value
+            .filter((x) => x.count > 0)
+            .map((x) =>
+              Math.floor((Date.now() - x.start.getTime()) / 86_400_000),
+            )
+            .filter((d) => d >= 0 && d < 7),
+        );
+        const total = h.value.reduce((n, x) => n + x.count, 0);
+        await saveFact(
+          conn.id,
+          "index_history",
+          a.index,
+          {
+            daysWithData: days.size,
+            avgPerHour: Math.round(total / Math.max(1, h.value.length)),
+          },
+          hourlySpl(a.index),
+          null,
+        );
+      }
+      const d = await readDelay(conn.target, a.index, 1440);
+      if (d.ok && d.value.count)
+        await saveFact(
+          conn.id,
+          "index_delay",
+          a.index,
+          {
+            p95Seconds: d.value.p95Seconds,
+            p50Seconds: d.value.p50Seconds,
+            sample: d.value.count,
+          },
+          delaySpl(a.index, 1440),
+          d.value.lastIndexed,
+        );
+      if (h.ok || d.ok) learned.push(a.index);
+    }
+    const fw = await readPipelineStats(conn.target);
+    if (fw.ok)
+      for (const f of fw.value.forwarders)
+        await saveFact(
+          conn.id,
+          "forwarder",
+          f.name,
+          { last: f.last.toISOString() },
+          FORWARDERS_SPL,
+          f.last,
+        );
+    steps.push({
+      name: "Normal volume, delay and forwarders",
+      state: learned.length ? "ok" : "warn",
+      detail:
+        `${learned.length} index(es) measured (hourly volume over 7 days, indexing delay over 24 h)` +
+        (fw.ok
+          ? `; ${fw.value.forwarders.length} forwarder(s) connected in 24 h.`
+          : `; forwarders not read (${fw.detail}).`),
+    });
+  }
 
   const configs = await readIndexConfigs(conn.target);
   if (!configs.ok)
@@ -342,6 +419,46 @@ async function candidates(): Promise<{
           `largest gap ${gap === null ? "unknown (seen in one minute only)" : `${Math.ceil(gap / 60)} min`}. Proposed: 3× the largest gap, 15 min to 24 h.`,
       });
     }
+    // Volume within normal: needs 3 days of history at a volume where a drop means something.
+    if (
+      f.kind === "index_history" &&
+      f.customer_id &&
+      Number(f.value.daysWithData) >= 3 &&
+      Number(f.value.avgPerHour) >= 100
+    )
+      list.push({
+        customerId: f.customer_id,
+        kind: "telemetry_volume",
+        subject: f.subject,
+        value: 50,
+        factId: f.id,
+        note:
+          `Measured on ${f.connection_name}: data on ${f.value.daysWithData} of the last 7 days, about ${Number(f.value.avgPerHour).toLocaleString("en-US")} events per hour. ` +
+          "Proposed: Degraded below 50% of the normal for that hour, Broken below 25%.",
+      });
+    if (f.kind === "index_delay" && f.customer_id) {
+      const p95 =
+        f.value.p95Seconds === null ? null : Number(f.value.p95Seconds);
+      list.push({
+        customerId: f.customer_id,
+        kind: "telemetry_quality",
+        subject: f.subject,
+        value: delayThresholdMinutes(p95),
+        factId: f.id,
+        note:
+          `Measured on ${f.connection_name} from ${Number(f.value.sample).toLocaleString("en-US")} recent events: 95% indexed within ${p95 === null ? "?" : Math.ceil(p95 / 60)} min. ` +
+          "Proposed: 3× that delay (5–60 min), plus timestamp and parsing checks.",
+      });
+    }
+    if (f.kind === "forwarder" && f.customer_id)
+      list.push({
+        customerId: f.customer_id,
+        kind: "telemetry_forwarder",
+        subject: f.subject,
+        value: 15,
+        factId: f.id,
+        note: `Connected to ${f.connection_name} in the last 24 h. Proposed: it must keep a connection, at most 15 min without one.`,
+      });
     if (
       f.kind === "index_config" &&
       f.customer_id &&
@@ -450,4 +567,28 @@ export async function proposeAll(): Promise<{
     }
   }
   return out;
+}
+
+// The customer's Splunk connection that serves a check: the one that reports its index, or for a forwarder
+// check the one the forwarder connects to (any of the customer's Splunk connections as a fallback).
+export async function itemConnectionId(
+  customerId: string,
+  kind: string,
+  subject: string,
+): Promise<string | null> {
+  const index = indexOfItem(kind, subject);
+  const row = index
+    ? await one<{ id: string }>(
+        `SELECT f.connection_id AS id FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+         WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND k.customer_id = $2
+         ORDER BY f.observed_at DESC LIMIT 1`,
+        [index, customerId],
+      )
+    : await one<{ id: string }>(
+        `SELECT k.id FROM connections k
+         LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'forwarder' AND f.subject = $1
+         WHERE k.customer_id = $2 AND k.kind = 'splunk' ORDER BY (f.id IS NULL), k.name LIMIT 1`,
+        [subject, customerId],
+      );
+  return row?.id ?? null;
 }

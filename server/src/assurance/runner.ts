@@ -11,13 +11,27 @@ import {
 } from "../connectors/splunk-reads";
 import { BASELINE_KINDS, BaselineKind, splitSource } from "./baseline";
 import {
+  Parsing,
+  readDelay,
+  readHourly,
+  readParsing,
+} from "../connectors/blindspots";
+import {
   CheckResult,
   dayStart,
   evaluateAllowance,
+  evaluateForwarder,
   evaluateHealth,
+  evaluateQuality,
   evaluateSilence,
+  evaluateVolume,
 } from "./checks";
-import { ConnectionTarget, loadSplunkTarget, saveFact } from "./discovery";
+import {
+  ConnectionTarget,
+  itemConnectionId,
+  loadSplunkTarget,
+  saveFact,
+} from "./discovery";
 import { explainUsage } from "./investigate";
 import { runPlaybook } from "./playbooks";
 import { notifyIssue } from "../notify";
@@ -40,7 +54,15 @@ interface Item {
 interface RunCache {
   targets: Map<string, Promise<ConnectionTarget | null>>;
   latest: Map<string, Promise<Result<Latest[]>>>;
+  parsing: Map<string, Promise<Result<Parsing>>>;
 }
+
+// 8 days of hourly volume change only once an hour: kept across runs, per connection, index and hour.
+const hourlyCache = new Map<
+  string,
+  Promise<Result<Array<{ start: Date; count: number }>>>
+>();
+const QUALITY_WINDOW_MINUTES = 60;
 
 const failure = (r: { kind: string }, conn: { name: string }) =>
   `${r.kind.replace("_", " ")} on ${conn.name}`;
@@ -150,6 +172,117 @@ async function evaluateSilenceItem(
   });
 }
 
+async function connectionOf(
+  item: Item,
+  cache: RunCache,
+): Promise<ConnectionTarget | null> {
+  const id = await itemConnectionId(item.customer_id, item.kind, item.subject);
+  if (!id) return null;
+  if (!cache.targets.has(id)) cache.targets.set(id, loadSplunkTarget(id));
+  return cache.targets.get(id)!;
+}
+
+async function evaluateVolumeItem(
+  item: Item,
+  now: Date,
+  cache: RunCache,
+): Promise<CheckResult> {
+  const conn = await connectionOf(item, cache);
+  if (!conn)
+    return notConfigured(
+      item.kind,
+      "No connection of this customer has this index. Run discovery.",
+    );
+  const key = `${conn.id}/${item.subject}/${Math.floor(now.getTime() / 3_600_000)}`;
+  if (!hourlyCache.has(key)) {
+    hourlyCache.set(key, readHourly(conn.target, item.subject));
+    if (hourlyCache.size > 500)
+      hourlyCache.delete(hourlyCache.keys().next().value!);
+  }
+  const r = await hourlyCache.get(key)!;
+  if (!r.ok) hourlyCache.delete(key);
+  return evaluateVolume({
+    what: item.subject,
+    minPercent: item.value,
+    timeZone: item.time_zone,
+    hours: r.ok ? r.value : { error: failure(r, conn) },
+    now,
+  });
+}
+
+async function evaluateQualityItem(
+  item: Item,
+  cache: RunCache,
+): Promise<CheckResult> {
+  const conn = await connectionOf(item, cache);
+  if (!conn)
+    return notConfigured(
+      item.kind,
+      "No connection of this customer has this index. Run discovery.",
+    );
+  const delay = await readDelay(
+    conn.target,
+    item.subject,
+    QUALITY_WINDOW_MINUTES,
+  );
+  if (!cache.parsing.has(conn.id))
+    cache.parsing.set(conn.id, readParsing(conn.target));
+  const p = await cache.parsing.get(conn.id)!;
+  // The index's log types, as discovery saw them.
+  const types = (
+    await query<{ subject: string }>(
+      "SELECT subject FROM discovered_facts WHERE connection_id = $1 AND kind = 'sourcetype_activity' AND subject LIKE $2",
+      [conn.id, `${item.subject.replace(/[\\%_]/g, (m) => `\\${m}`)}/%`],
+    )
+  ).map((r) => splitSource(r.subject).value);
+  const mine = types.filter((t) => p.ok && p.value.has(t));
+  return evaluateQuality({
+    what: item.subject,
+    maxMinutes: item.value,
+    windowMinutes: QUALITY_WINDOW_MINUTES,
+    parsing: p.ok
+      ? {
+          timestamp: mine.reduce((n, t) => n + p.value.get(t)!.timestamp, 0),
+          breaking: mine.reduce((n, t) => n + p.value.get(t)!.breaking, 0),
+          types: mine,
+        }
+      : null,
+    delay: delay.ok ? delay.value : { error: failure(delay, conn) },
+  });
+}
+
+// A forwarder's last connection, from the metrics the Splunk health job reads every 5 min.
+async function evaluateForwarderItem(
+  item: Item,
+  now: Date,
+  cache: RunCache,
+): Promise<CheckResult> {
+  const conn = await connectionOf(item, cache);
+  if (!conn)
+    return notConfigured(item.kind, "No Splunk connection for this customer.");
+  const f = await one<{
+    value: {
+      forwarders?: Array<{ name: string; last: string }>;
+      pipelineError?: string;
+    };
+    observed_at: Date;
+  }>(
+    "SELECT value, observed_at FROM discovered_facts WHERE connection_id = $1 AND kind = 'host_metrics'",
+    [conn.id],
+  );
+  const seen = f?.value.forwarders?.find(
+    (x) => x.name.toLowerCase() === item.subject.toLowerCase(),
+  );
+  return evaluateForwarder({
+    name: item.subject,
+    maxMinutes: item.value,
+    seen: seen ? new Date(seen.last) : null,
+    readAt: f?.observed_at ?? null,
+    error: f?.value.pipelineError,
+    now,
+  });
+}
+
 // Opens an issue on the first non-healthy result, keeps it current, and closes it when healthy again.
 // A new issue (or one that gets worse) is investigated by its playbook and notified. Issues that share one cause
 // (same customer, condition and explanation) reuse the first one's investigation and are notified once.
@@ -245,14 +378,24 @@ export async function runChecks(now = new Date()): Promise<number> {
      ORDER BY b.customer_id, b.subject`,
     [evaluated],
   );
-  const cache: RunCache = { targets: new Map(), latest: new Map() };
+  const cache: RunCache = {
+    targets: new Map(),
+    latest: new Map(),
+    parsing: new Map(),
+  };
   for (const item of items) {
     let result: CheckResult;
     try {
       result =
         item.kind === "ingestion_allowance"
           ? await evaluateAllowanceItem(item, now, cache)
-          : await evaluateSilenceItem(item, now, cache);
+          : item.kind === "telemetry_volume"
+            ? await evaluateVolumeItem(item, now, cache)
+            : item.kind === "telemetry_quality"
+              ? await evaluateQualityItem(item, cache)
+              : item.kind === "telemetry_forwarder"
+                ? await evaluateForwarderItem(item, now, cache)
+                : await evaluateSilenceItem(item, now, cache);
     } catch (e) {
       // One item failing never stops the others; its result says why it is not known.
       result = {

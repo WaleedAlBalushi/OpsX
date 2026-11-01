@@ -265,17 +265,22 @@ export class AssuranceController {
     );
     const subject = reqText(body, "subject", 281);
     const source = splitSource(subject);
+    const shape = BASELINE_KINDS[kind].subject;
     const valid =
-      BASELINE_KINDS[kind].subject === "index"
+      shape === "index"
         ? isIndexName(subject)
-        : subject.includes("/") &&
-          isIndexName(source.index) &&
-          isSourceValue(source.value);
+        : shape === "forwarder"
+          ? isSourceValue(subject) && !subject.includes("/")
+          : subject.includes("/") &&
+            isIndexName(source.index) &&
+            isSourceValue(source.value);
     if (!valid)
       throw new BadRequestException(
-        BASELINE_KINDS[kind].subject === "index"
+        shape === "index"
           ? "subject must be an index name (letters, digits, _ and -)."
-          : "subject must be index/value, e.g. opsx_aster/PCERF-L.",
+          : shape === "forwarder"
+            ? "subject must be the forwarder's host name."
+            : "subject must be index/value, e.g. opsx_aster/PCERF-L.",
       );
     const value = Number(body?.value);
     if (!Number.isFinite(value) || value <= 0 || value > 1e9)

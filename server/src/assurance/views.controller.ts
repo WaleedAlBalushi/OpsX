@@ -18,6 +18,9 @@ const TELEMETRY_KINDS = [
   "telemetry_index",
   "telemetry_host",
   "telemetry_sourcetype",
+  "telemetry_volume",
+  "telemetry_quality",
+  "telemetry_forwarder",
 ];
 
 @Controller()
@@ -31,7 +34,8 @@ export class ViewsController {
          r.condition, r.evidence, r.actual, r.explanation, r.detail, r.evaluated_at,
          r.evaluated_at < NOW() - make_interval(mins => $2) AS stale,
          EXISTS (SELECT 1 FROM maintenance_windows m WHERE m.customer_id = b.customer_id
-                 AND m.starts_at <= NOW() AND m.ends_at > NOW()) AS maintenance
+                 AND m.starts_at <= NOW() AND m.ends_at > NOW()) AS maintenance,
+         (SELECT i.id FROM issues i WHERE i.baseline_item_id = b.id AND i.closed_at IS NULL LIMIT 1) AS issue_id
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id
        LEFT JOIN LATERAL (SELECT condition, evidence, actual, explanation, detail, evaluated_at FROM assurance_results
                           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true

@@ -13,16 +13,23 @@ import {
   readVolume,
 } from "../connectors/splunk-reads";
 import { uuid } from "../validate";
-import { BASELINE_KINDS, splitSource } from "./baseline";
+import { BASELINE_KINDS, indexOfItem, splitSource } from "./baseline";
 import { Condition, dayStart, overall } from "./checks";
-import { loadSplunkTarget } from "./discovery";
+import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludeHealth } from "./playbooks";
 
 // Data for charts and diagrams. Everything comes from stored results or a live read-only Splunk search;
 // a missing value stays null (drawn as a gap), never 0.
 
 const STALE_MINUTES = 15;
-const TELEMETRY = ["telemetry_index", "telemetry_host", "telemetry_sourcetype"];
+const TELEMETRY = [
+  "telemetry_index",
+  "telemetry_host",
+  "telemetry_sourcetype",
+  "telemetry_volume",
+  "telemetry_quality",
+  "telemetry_forwarder",
+];
 const SERVICE = ["ingestion_allowance", "index_retention"];
 
 // Live Splunk reads for charts are cached briefly so a page refresh does not search again.
@@ -258,9 +265,14 @@ export class ChartsController {
     if (!i) throw new NotFoundException();
     if (!i.kind?.startsWith("telemetry_") || !i.customer_id || !i.subject)
       return { points: null };
-    const src = i.kind === "telemetry_index" ? null : splitSource(i.subject);
-    const index = src?.index ?? i.subject;
-    const connId = await ownConnectionId(i.customer_id, index);
+    const index = indexOfItem(i.kind, i.subject);
+    if (!index) return { points: null };
+    const src =
+      BASELINE_KINDS[i.kind as keyof typeof BASELINE_KINDS]?.subject ===
+      "source"
+        ? splitSource(i.subject)
+        : null;
+    const connId = await itemConnectionId(i.customer_id, i.kind, i.subject);
     const conn = connId ? await loadSplunkTarget(connId) : null;
     if (!conn)
       return {
@@ -692,12 +704,10 @@ export class ChartsController {
     const conn = i.connection_id
       ? i.connection_id
       : i.customer_id && i.subject
-        ? await ownConnectionId(
+        ? await itemConnectionId(
             i.customer_id,
-            (i.kind as string | null)?.startsWith("telemetry_") &&
-              i.kind !== "telemetry_index"
-              ? splitSource(i.subject as string).index
-              : (i.subject as string),
+            String(i.kind ?? ""),
+            i.subject as string,
           )
         : null;
     const sharing = conn

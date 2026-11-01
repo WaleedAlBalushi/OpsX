@@ -56,6 +56,36 @@ export const SCENARIOS: Record<string, Scenario> = {
     mustNot: ["broken"],
     withinMinutes: 15,
   },
+  volume_drop: {
+    title: "A source sends much less than usual",
+    how: "Keep the replay running but cut one host or log type to a fraction (for example send only every 4th event, or pause one of several senders). Run it across a full hour.",
+    proves:
+      "OpsX reports the volume below normal for that hour and the investigation names the host or log type that dropped.",
+    expects: {
+      kinds: ["telemetry_volume"],
+      conditions: ["degraded", "broken"],
+    },
+    withinMinutes: 75,
+  },
+  wrong_time: {
+    title: "Events arrive with the wrong time",
+    how: "Send events for the customer index stamped hours in the past or in the future (for example a replay with the wrong time zone, or HEC events with a shifted time field).",
+    proves:
+      "OpsX reports the data quality problem and the investigation names the source with the wrong clock — not an outage.",
+    expects: {
+      kinds: ["telemetry_quality"],
+      conditions: ["degraded", "broken"],
+    },
+    withinMinutes: 20,
+  },
+  forwarder_lost: {
+    title: "A forwarder stops connecting",
+    how: "Stop the Universal Forwarder service on one lab host (or block its port 9997). Start it again afterwards.",
+    proves:
+      "OpsX reports that forwarder lost and says whether only it or all forwarders stopped.",
+    expects: { kinds: ["telemetry_forwarder"], conditions: ["broken"] },
+    withinMinutes: 25,
+  },
   splunk_disk_low: {
     title: "Splunk runs low on disk",
     how: "Lab only: on the Splunk server create a temporary file until about 5–6 GB is free, then delete it.",
@@ -167,6 +197,66 @@ export function reactions(
           state: pend(ran("cannot_read")),
         },
         { text: "Restore → recovery verified", state: pend(recovered) },
+      ];
+    case "volume_drop":
+      return [
+        {
+          text: "Volume reported below normal for that hour",
+          state: pend(detected),
+        },
+        {
+          text: 'Playbook "Data Pipeline Analysis" names the source that dropped',
+          state: pend(
+            hit
+              ? hit.playbook === "data_pipeline" &&
+                  !!hit.conclusion?.includes("mostly")
+              : ran("data_pipeline"),
+          ),
+        },
+        {
+          text: "Restore → recovery verified at the next full hours",
+          state: pend(recovered),
+        },
+      ];
+    case "wrong_time":
+      return [
+        { text: "Data quality turns Degraded", state: pend(detected) },
+        {
+          text: "The investigation names the source with the wrong clock",
+          state: pend(
+            hit
+              ? !!hit.conclusion?.match(/future|day old|in the past/)
+              : ran("data_pipeline"),
+          ),
+        },
+        {
+          text: 'Any "stopped" alarm is explained as mis-timed, not silent',
+          state: pend(
+            hit
+              ? telemetry
+                  .filter(
+                    (i) =>
+                      i.condition === "broken" &&
+                      i.playbook === "source_silent",
+                  )
+                  .every((i) => !!i.conclusion?.includes("is not silent"))
+              : null,
+          ),
+        },
+        { text: "Fix the time → recovery verified", state: pend(recovered) },
+      ];
+    case "forwarder_lost":
+      return [
+        { text: "The forwarder is reported lost", state: pend(detected) },
+        {
+          text: "The investigation says whether only it or all forwarders stopped",
+          state: pend(
+            hit
+              ? !!hit.conclusion?.match(/Only|No forwarder/)
+              : ran("data_pipeline"),
+          ),
+        },
+        { text: "Start it again → recovery verified", state: pend(recovered) },
       ];
     case "splunk_disk_low":
       return [

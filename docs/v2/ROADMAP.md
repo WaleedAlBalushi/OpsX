@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-01_
+_Last updated: 2026-11-01 (M1)_
 
 ## 1. Why OpsX exists
 
@@ -76,16 +76,20 @@ Targets are proposed; they become measured numbers once the Impact page (I-6) ex
 | 2026-10-30 | UI guide (build pages without screenshots) | `9854779` |
 | 2026-11-01 | Edit a customer's licence limit in the platform (Telemetry → Ingestion & licence): versioned with a required reason and full history; engineers request a change; an open "over allowance" issue follows the new limit and closes only after verified recovery | [note](progress/2026-11-01-licence-limit-edit.md) |
 
-### Next: trophy roadmap (recommended order)
+### Plan: evidence → correlation → situation → act and prove (agreed 2026-11-01)
 
-| # | Capability | What it replaces | Status |
-|---|---|---|---|
-| I-1 | **Blind-spot detection**: volume drop against the normal for that hour of the week, indexing delay, timestamp and parsing errors, forwarder stopped connecting | Finding silent failures days late | Proposed, waiting for the go |
-| I-2 | **Data path trace**: for a silent source, walk forwarder → network → Splunk input → queues → indexing → licence and say where it stopped | Hours of manual checks per incident | Proposed |
-| I-3 | **Morning brief**: per customer, what broke overnight, what recovered, what is at risk today; on screen and in Slack | The 1–2 hour morning round | Proposed |
-| I-4 | **Predictions**: licence limit time at the current pace, disk full in N days, certificate expiry, retention shorter than the contract | Incidents that could have been planned | Proposed |
-| I-5 | **Evidence lookup**: "did we receive host X / log type Y between these times?", with a chart and an exportable proof | An hour per customer question | Proposed |
-| I-6 | **Impact page**: measured detection and explanation times, verified recoveries, coverage per customer (the goals above, from real data) | "Trust me, it works" | Proposed |
+| # | Milestone | Contains | Proven by | Status |
+|---|---|---|---|---|
+| M1 | **Evidence** | Visibility gaps (I-1): volume within normal, data quality (on time, correct timestamps, clean parsing), forwarder connected; data pipeline analysis (I-2) for silent sources and the new checks; lab scenarios for each | Real Splunk + lab scenarios | **Built 2026-11-01** — [note](progress/2026-11-01-m1-evidence.md) |
+| M2 | **Situations: correlation and root cause analysis** | Dependency map; observations linked by same path / depends on / time window (30 min) / correlated change; probable root cause with causal chain; affected customers (confirmed / potentially affected); projected impact; ruled-out causes; one Slack message per situation | A multi-alarm scenario becomes one situation with the right probable cause | Next |
+| M3 | **Forecasts + shift brief** (I-3, I-4) | Licence limit at the current pace, disk full in N days, certificate expiry, retention shorter than the contract; shift brief per customer on screen and in Slack | Brief generated from real data | Planned |
+| M4 | **Log delivery verification + Assurance KPIs** (I-5, I-6) | "Did we receive X between T1 and T2" with exportable proof; MTTD, MTTI, MTTR, verified recoveries, coverage — the goals above measured | Real numbers, no estimates | Planned |
+| M5 | **Packages drive setup and thresholds** (P3) | A package sets the expectations and their thresholds (e.g. allowed delay per tier) | A new customer set up in one flow | Planned |
+| M6 | **Decisions** | HTTPS → email approve/reject (P4) → read-only SSM design (after `/gstack-cso`) | Your decisions first | Waiting |
+| — | Polish (F1, F3, F4) | With each milestone | — | Ongoing |
+| — | User-type features | Last | — | Later |
+
+Each milestone: discuss → build → verify on a real Splunk with lab scenarios → push on the user's OK → update this file.
 
 ### Agreed backlog (from the 29 Oct feedback)
 

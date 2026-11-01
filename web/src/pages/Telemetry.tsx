@@ -44,13 +44,19 @@ interface Row {
   evaluated_at: string | null;
   stale: boolean | null;
   maintenance?: boolean;
+  issue_id?: string | null;
 }
 
 const KIND: Record<string, string> = {
   telemetry_index: "Index",
   telemetry_host: "Host",
   telemetry_sourcetype: "Log type",
+  telemetry_volume: "Volume within normal",
+  telemetry_quality: "On time and well-formed",
+  telemetry_forwarder: "Forwarder connected",
 };
+// Checks about data that stops completely; the others are visibility gaps (too little, late, mis-timed, lost forwarder).
+const SILENCE = ["telemetry_index", "telemetry_host", "telemetry_sourcetype"];
 const ORDER = ["broken", "degraded", "unknown", "healthy"];
 const state = (r: Row) => (!r.condition || r.stale ? "unknown" : r.condition);
 // What the row shows: maintenance and never-seen are told apart from plain Unknown.
@@ -111,8 +117,15 @@ export function TelemetrySources() {
   const error = all.error;
   const data = all.data?.filter((r) => inScope(r.customer_id, true));
   const [showHealthy, setShowHealthy] = useState(false);
+  const gaps = (data ?? [])
+    .filter((r) => r.kind.startsWith("telemetry_") && !SILENCE.includes(r.kind))
+    .sort(
+      (a, b) =>
+        ORDER.indexOf(state(a)) - ORDER.indexOf(state(b)) ||
+        a.subject.localeCompare(b.subject),
+    );
   const sources = (data ?? [])
-    .filter((r) => r.kind !== "ingestion_allowance")
+    .filter((r) => SILENCE.includes(r.kind))
     .sort(
       (a, b) =>
         ORDER.indexOf(state(a)) - ORDER.indexOf(state(b)) ||
@@ -244,7 +257,14 @@ export function TelemetrySources() {
                           </td>
                           <td>
                             {state(r) !== "healthy" && (
-                              <Link className="why-link" to="/issues">
+                              <Link
+                                className="why-link"
+                                to={
+                                  r.issue_id
+                                    ? `/issues/${r.issue_id}`
+                                    : "/issues"
+                                }
+                              >
                                 Why? →
                               </Link>
                             )}
@@ -252,6 +272,65 @@ export function TelemetrySources() {
                         </tr>
                       );
                     })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Section>
+          <Section
+            title="Visibility gaps"
+            sub="Data that still arrives, but too little, too late, with the wrong time, badly parsed — or a forwarder that stopped connecting"
+          >
+            {gaps.length === 0 ? (
+              <p className="muted small">
+                No volume, data-quality or forwarder checks approved yet.
+                Discovery proposes them once an index has a few days of history;
+                approve them on the customer's Baseline tab.
+              </p>
+            ) : (
+              <div className="flush-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Check</th>
+                      <th>Customer</th>
+                      <th>Condition</th>
+                      <th>Measured</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {gaps.map((r) => (
+                      <tr key={r.id}>
+                        <td>
+                          <span className="mono">{r.subject}</span>
+                          <div className="muted small">{KIND[r.kind]}</div>
+                        </td>
+                        <td className="small">{r.customer_name}</td>
+                        <td>
+                          <StateBadge {...shownState(r)} />
+                        </td>
+                        <td className="small" style={{ maxWidth: 520 }}>
+                          {r.actual ?? "—"}
+                          <div className="muted">
+                            {r.explanation ?? "not checked yet"} · checked{" "}
+                            {ago(r.evaluated_at)}
+                          </div>
+                        </td>
+                        <td>
+                          {state(r) !== "healthy" && (
+                            <Link
+                              className="why-link"
+                              to={
+                                r.issue_id ? `/issues/${r.issue_id}` : "/issues"
+                              }
+                            >
+                              Why? →
+                            </Link>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

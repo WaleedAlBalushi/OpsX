@@ -4,7 +4,8 @@ import { open } from "../security/secretbox";
 import { Check, runDoctor } from "../setup/doctor";
 import { splitSource } from "./baseline";
 import { dayStart } from "./checks";
-import { loadSplunkTarget } from "./discovery";
+import { itemConnectionId, loadSplunkTarget } from "./discovery";
+import { concludePipeline, dataPipeline, pipelineSteps } from "./pipeline";
 import { explainUsage } from "./investigate";
 import { readPatterns } from "../connectors/splunkd-log";
 import { classify, explain, worthALook } from "./splunkd-patterns";
@@ -94,6 +95,31 @@ export const PLAYBOOKS = {
         guide: "Read what Splunk itself logged around the start.",
         tool: "Splunk's own log",
         target: "splunkd.log via _internal, ±30 min",
+      },
+    ],
+  },
+  data_pipeline: {
+    code: "DATA_PIPELINE",
+    title: "Data Pipeline Analysis",
+    when: "Volume, data quality or a forwarder check is not Healthy",
+    description:
+      "Find which source dropped, which source is late or has a wrong clock, or why a forwarder stopped — and where on the path into Splunk it breaks.",
+    steps: [
+      {
+        guide: "Compare each host and log type with the same hour yesterday.",
+        tool: "SIEM search",
+        target: "tstats by host, sourcetype",
+      },
+      {
+        guide: "Find the source that is late or stamped with the wrong time.",
+        tool: "SIEM search",
+        target: "_indextime vs _time by host, sourcetype",
+      },
+      {
+        guide:
+          "Check Splunk's parsing warnings, blocked queues and forwarder connections.",
+        tool: "Splunk's own log",
+        target: "splunkd.log, metrics.log",
       },
     ],
   },
@@ -279,6 +305,12 @@ export function choosePlaybook(i: {
   if (i.evidence === "integration_failed") return "cannot_read";
   if (i.health) return "splunk_unhealthy";
   if (i.kind === "ingestion_allowance") return "ingestion_over";
+  if (
+    i.kind === "telemetry_volume" ||
+    i.kind === "telemetry_quality" ||
+    i.kind === "telemetry_forwarder"
+  )
+    return "data_pipeline";
   if (i.kind?.startsWith("telemetry_")) return "source_silent";
   return null;
 }
@@ -329,6 +361,31 @@ export function nextChecks(id: PlaybookId, conclusion: string): string[] {
       "Check the security group / firewall for port 8089 from the OpsX server.",
       "Check that the OpsX token and role still exist on the Splunk server.",
     ];
+  if (id === "data_pipeline")
+    return conclusion.includes("clock") || conclusion.includes("time-zone")
+      ? [
+          "Check the sender's clock and time zone (NTP, TZ in props.conf for that sourcetype).",
+          "For a replay or backlog, confirm it is expected and how long it lasts.",
+          "Confirm new events arrive with the right time.",
+        ]
+      : conclusion.includes("parse")
+        ? [
+            "Review the sourcetype's TIME_FORMAT, TIME_PREFIX and LINE_BREAKER settings.",
+            "Open Infrastructure → Splunk logs for the full parsing warnings.",
+            "Confirm the warnings stop after the fix.",
+          ]
+        : conclusion.includes("orwarder") ||
+            conclusion.includes("receiving port")
+          ? [
+              "Is the forwarder service running on that host?",
+              "Can the host reach Splunk's receiving port (usually 9997)?",
+              "Did its outputs or certificate change recently?",
+            ]
+          : [
+              "Is the sender that dropped running and sending everything?",
+              "Was an input, filter or route changed recently?",
+              "Confirm the volume returns to normal at the next full hour.",
+            ];
   if (id === "ingestion_over")
     return [
       "Is the largest source sending duplicates or a new kind of data?",
@@ -411,12 +468,7 @@ async function cannotRead(
   const connectionId =
     i.connection_id ??
     (i.customer_id && i.subject
-      ? await ownConnectionId(
-          i.customer_id,
-          i.kind?.startsWith("telemetry_") && i.kind !== "telemetry_index"
-            ? splitSource(i.subject).index
-            : i.subject,
-        )
+      ? await itemConnectionId(i.customer_id, i.kind ?? "", i.subject)
       : null);
   if (!connectionId)
     return {
@@ -551,16 +603,25 @@ async function sourceSilent(
         : "Health report not read yet.",
     },
   ];
+  // Walk the pipeline: still indexed with a wrong time? received? forwarder? queues? First break wins.
+  const pipe = await pipelineSteps(
+    conn,
+    index,
+    wholeIndex ? null : { field, value },
+    source,
+  );
   return {
-    steps,
-    conclusion: concludeSilent({
-      source,
-      index,
-      wholeIndex,
-      freshOthers,
-      totalOthers: others.length,
-      splunk,
-    }),
+    steps: [steps[0], ...pipe.steps, ...steps.slice(1)],
+    conclusion:
+      concludePipeline(pipe.findings) ??
+      concludeSilent({
+        source,
+        index,
+        wholeIndex,
+        freshOthers,
+        totalOthers: others.length,
+        splunk,
+      }),
   };
 }
 
@@ -713,6 +774,28 @@ async function splunkUnhealthy(
   };
 }
 
+async function dataPipelineFor(
+  i: IssueRow,
+): Promise<Pick<Investigation, "steps" | "conclusion">> {
+  const connId =
+    i.customer_id && i.subject
+      ? await itemConnectionId(i.customer_id, i.kind ?? "", i.subject)
+      : null;
+  const conn = connId ? await loadSplunkTarget(connId) : null;
+  if (!conn)
+    return {
+      steps: [
+        {
+          name: "Find the connection",
+          state: "fail",
+          detail: "No Splunk connection of this customer serves this check.",
+        },
+      ],
+      conclusion: "Run discovery on the customer's Splunk.",
+    };
+  return dataPipeline(i.kind ?? "", i.subject ?? "", conn);
+}
+
 export async function runPlaybook(
   issueId: string,
   persist = true,
@@ -740,7 +823,9 @@ export async function runPlaybook(
           ? await sourceSilent(i)
           : id === "ingestion_over"
             ? await ingestionOver(i)
-            : await splunkUnhealthy(i);
+            : id === "data_pipeline"
+              ? await dataPipelineFor(i)
+              : await splunkUnhealthy(i);
   } catch (e) {
     out = {
       steps: [],
@@ -749,23 +834,22 @@ export async function runPlaybook(
   }
   // Same idea for every playbook that has a Splunk to read: what did Splunk itself log when it started?
   let log: LogEvidence | null = null;
-  if (id === "splunk_unhealthy" || id === "source_silent") {
+  if (
+    id === "splunk_unhealthy" ||
+    id === "source_silent" ||
+    id === "data_pipeline"
+  ) {
     const connId =
       i.connection_id ??
       (i.customer_id && i.subject
-        ? await ownConnectionId(
-            i.customer_id,
-            i.kind === "telemetry_index"
-              ? i.subject
-              : splitSource(i.subject).index,
-          )
+        ? await itemConnectionId(i.customer_id, i.kind ?? "", i.subject)
         : null);
     if (connId) {
       try {
         const r = await logAroundStart(
           connId,
           new Date(i.opened_at),
-          id === "source_silent",
+          id !== "splunk_unhealthy",
         );
         out.steps.push(r.step);
         log = r.log;
