@@ -339,15 +339,16 @@ interface ServerData {
 
 type Metric = "cpu" | "memory" | "disk";
 
-// 24 h in 10-minute slots; slots without a reading stay null (drawn hatched).
+// The window in 10-minute slots (hourly for 7 days); slots without a reading stay null (drawn hatched).
 function slots<T extends { time: string }>(
   rows: T[],
   value: (r: T) => number | null,
+  hours = 24,
 ) {
-  const step = 600_000;
+  const step = hours > 48 ? 3_600_000 : 600_000;
   const end = Math.floor(Date.now() / step) * step;
   const out = [];
-  for (let t = end - 143 * step; t <= end; t += step) {
+  for (let t = end - hours * 3_600_000 + step; t <= end; t += step) {
     const r = rows.find(
       (x) => Math.abs(new Date(x.time).getTime() - t) < step / 2,
     );
@@ -432,9 +433,10 @@ function TopConsumers({ d, metric }: { d: ServerData; metric: Metric }) {
 
 export function ServerWhy() {
   const { id = "" } = useParams();
+  const [hours, setHours] = useState<"6" | "24" | "168">("24");
   const { data, error } = useLoad(
-    () => api.get<ServerData>(`/infrastructure/${id}`),
-    [id],
+    () => api.get<ServerData>(`/infrastructure/${id}?hours=${hours}`),
+    [id, hours],
   );
   const [metric, setMetric] = useState<Metric>("disk");
   if (error) return <ErrorNote error={error} />;
@@ -448,14 +450,18 @@ export function ServerWhy() {
   );
   const series =
     metric === "cpu"
-      ? slots(res, (r) => r.cpuPercent)
+      ? slots(res, (r) => r.cpuPercent, Number(hours))
       : metric === "memory"
-        ? slots(res, (r) => r.memPercent)
-        : slots(disks, (d) =>
-            d.availableMb == null
-              ? null
-              : Math.round((d.availableMb / 1024) * 10) / 10,
+        ? slots(res, (r) => r.memPercent, Number(hours))
+        : slots(
+            disks,
+            (d) =>
+              d.availableMb == null
+                ? null
+                : Math.round((d.availableMb / 1024) * 10) / 10,
+            Number(hours),
           );
+  const span = hours === "168" ? "7 d" : `${hours} h`;
   const nowText =
     metric === "cpu"
       ? now?.cpuPercent != null
@@ -509,19 +515,34 @@ export function ServerWhy() {
         <div className="main-col stack">
           <Section
             title={`${metric === "disk" ? `Disk free on ${mount}` : metric === "cpu" ? "CPU used" : "Memory used"} · now ${nowText}`}
-            sub="Last 24 h in 10-minute steps · hatched = no reading"
+            sub={`Last ${span} in ${hours === "168" ? "1-hour" : "10-minute"} steps · hatched = no reading`}
             actions={
-              <StateBadge value={data.health?.value.condition ?? "unknown"} />
+              <span className="row" style={{ gap: 8, alignItems: "center" }}>
+                <Segmented
+                  label="Time shown"
+                  value={hours}
+                  onChange={setHours}
+                  options={[
+                    { key: "6", label: "6 h" },
+                    { key: "24", label: "24 h" },
+                    { key: "168", label: "7 d" },
+                  ]}
+                />
+                <StateBadge value={data.health?.value.condition ?? "unknown"} />
+              </span>
             }
           >
             {data.historyError ? (
               <div className="alert alert-warn small">
-                Could not read the 24 h history: {data.historyError}
+                Could not read the history: {data.historyError}
               </div>
             ) : (
               <Bars
                 points={series.map((s) => ({
-                  label: timeLabel(new Date(s.t).toISOString()),
+                  label:
+                    hours === "168"
+                      ? `${new Date(s.t).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${timeLabel(new Date(s.t).toISOString())}`
+                      : timeLabel(new Date(s.t).toISOString()),
                   value: s.value,
                   tone:
                     s.value === null
@@ -550,8 +571,12 @@ export function ServerWhy() {
                       ]
                     : [{ value: 90, label: "90%", tone: "warn" }]
                 }
-                axis={["-24 h", "-12 h", "now"]}
-                ariaLabel={`${metric} over 24 hours`}
+                axis={[
+                  `-${span}`,
+                  hours === "168" ? "-3.5 d" : `-${Number(hours) / 2} h`,
+                  "now",
+                ]}
+                ariaLabel={`${metric} over the last ${span}`}
               />
             )}
           </Section>

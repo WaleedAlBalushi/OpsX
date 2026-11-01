@@ -4,7 +4,15 @@ import { Check, Circle, Minus, X } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, useLoad } from "../ui";
-import { Bars, Section, StateBadge, Topbar, timeLabel, toneOf } from "../kit";
+import {
+  Bars,
+  Section,
+  StateBadge,
+  Topbar,
+  timeLabel,
+  toneOf,
+  Segmented,
+} from "../kit";
 import type { InvestigationData } from "./Investigation";
 import { WhyDetails } from "./Why";
 
@@ -187,28 +195,59 @@ const clock = (iso: string | null, tz?: string) =>
       }).format(new Date(iso))
     : "—";
 
+type HistoryHours = "6" | "24" | "168";
+const HISTORY_WINDOWS = [
+  { key: "6" as const, label: "6 h" },
+  { key: "24" as const, label: "24 h" },
+  { key: "168" as const, label: "7 d" },
+];
+
 function Observed({ d }: { d: Data }) {
   const i = d.issue;
   const tz = i.timezone ?? undefined;
   const isSource = !!i.kind?.startsWith("telemetry_");
+  // Time windows: check history 6 h / 24 h / 7 d, live volume 3 h / 6 h / 24 h.
+  const [hh, setHh] = useState<HistoryHours>("24");
+  const [vh, setVh] = useState<"3" | "6" | "24">("3");
+  const other = useLoad(
+    () =>
+      hh === "24"
+        ? Promise.resolve(null)
+        : api.get<Data>(`/issues/${i.id}?hours=${hh}`),
+    [i.id, hh],
+  );
+  const history = hh === "24" ? d.history : (other.data?.history ?? d.history);
+  const at = (iso: string) =>
+    hh === "168"
+      ? `${new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${timeLabel(iso, tz)}`
+      : timeLabel(iso, tz);
+  const historySwitch = (
+    <Segmented
+      label="History shown"
+      value={hh}
+      onChange={setHh}
+      options={HISTORY_WINDOWS}
+    />
+  );
   const vol = useLoad(
     () =>
       isSource
-        ? api.get<Volume>(`/issues/${i.id}/volume`)
+        ? api.get<Volume>(`/issues/${i.id}/volume?hours=${vh}`)
         : Promise.resolve({ points: null } as Volume),
-    [i.id],
+    [i.id, vh],
   );
   if (i.kind === "ingestion_allowance" && i.expected_value) {
-    const pts = d.history.filter((h) => h.used_mib !== null);
+    const pts = history.filter((h) => h.used_mib !== null);
     return (
       <Section
         title="Expected vs observed"
-        sub={`MiB used today at each check · allowance ${i.expected_value} MiB/day (${tz ?? "UTC"})`}
+        sub={`MiB used that customer day at each check · allowance ${i.expected_value} MiB/day (${tz ?? "UTC"})`}
+        actions={historySwitch}
       >
         {pts.length ? (
           <Bars
-            points={d.history.map((h) => ({
-              label: timeLabel(h.evaluated_at, tz),
+            points={history.map((h) => ({
+              label: at(h.evaluated_at),
               value:
                 h.used_mib === null ? null : Math.round(h.used_mib * 100) / 100,
               tone:
@@ -227,11 +266,11 @@ function Observed({ d }: { d: Data }) {
               { value: i.expected_value, label: "allowance", tone: "bad" },
               { value: i.expected_value * 0.8, label: "80%", tone: "warn" },
             ]}
-            axis={[timeLabel(d.history[0].evaluated_at, tz), "now"]}
+            axis={[at(history[0].evaluated_at), "now"]}
             ariaLabel="Daily usage at each check"
           />
         ) : (
-          <p className="muted small">No measured usage yet today.</p>
+          <p className="muted small">No measured usage in this window.</p>
         )}
         <WhyDetails detail={i.detail} />
       </Section>
@@ -242,7 +281,19 @@ function Observed({ d }: { d: Data }) {
     return (
       <Section
         title="Expected vs observed"
-        sub={`Events per 5 min · last 3 h · band = typical range of the 24 h before (10th–90th percentile)`}
+        sub={`Events per 5 min · last ${vh} h · band = typical range of the 24 h before (10th–90th percentile)`}
+        actions={
+          <Segmented
+            label="Volume shown"
+            value={vh}
+            onChange={setVh}
+            options={[
+              { key: "3", label: "3 h" },
+              { key: "6", label: "6 h" },
+              { key: "24", label: "24 h" },
+            ]}
+          />
+        }
       >
         <Bars
           points={vol.data.points.map((p) => ({
@@ -256,7 +307,7 @@ function Observed({ d }: { d: Data }) {
           }}
           unit="events"
           height={190}
-          axis={["-3 h", "-90 min", "now"]}
+          axis={[`-${vh} h`, `-${Number(vh) / 2} h`, "now"]}
           ariaLabel="Events per 5 minutes against the typical range"
         />
         <span
@@ -273,6 +324,7 @@ function Observed({ d }: { d: Data }) {
       <Section
         title="Expected vs observed"
         sub={`Minutes since the newest event at each check · allowed ${i.expected_value} min`}
+        actions={historySwitch}
       >
         {vol.loading ? (
           <Loading />
@@ -284,8 +336,8 @@ function Observed({ d }: { d: Data }) {
               </p>
             )}
             <Bars
-              points={d.history.map((h) => ({
-                label: timeLabel(h.evaluated_at, tz),
+              points={history.map((h) => ({
+                label: at(h.evaluated_at),
                 value: h.silent_minutes,
                 tone:
                   h.silent_minutes === null

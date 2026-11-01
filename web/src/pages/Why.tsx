@@ -1,4 +1,5 @@
-// "Why?" for a Degraded/Broken allowance: what makes up today's usage, compared with the same time yesterday,
+import { Bars } from "../kit";
+// What makes up today's usage for an allowance (licence page every day, and the issue page), compared with the same time yesterday,
 // and when it arrived. All values are measured from Splunk's licence usage log — nothing is projected.
 
 interface Contributor {
@@ -60,17 +61,33 @@ function Hours({
   );
   const first = new Date(hours[0].start).getTime();
   const last = new Date(hours[hours.length - 1].start).getTime();
-  const slots: Array<{ t: number; mib: number | null }> = [];
-  for (let t = first; t <= last; t += HOUR)
-    slots.push({ t, mib: byStart.get(t) ?? null });
   const pace = approvedMib / 24;
-  const max = Math.max(pace, ...hours.map((h) => h.mib));
   const label = (t: number) =>
     new Intl.DateTimeFormat("en-GB", {
       timeZone,
       hour: "2-digit",
       minute: "2-digit",
     }).format(t);
+  const points = [];
+  for (let t = first; t <= last; t += HOUR) {
+    const mib = byStart.get(t) ?? null;
+    points.push({
+      label: `${label(t)}–${label(t + HOUR)}`,
+      value: mib === null ? null : Math.round(mib * 1000) / 1000,
+      tone:
+        mib === null
+          ? undefined
+          : mib > pace
+            ? ("warn" as const)
+            : ("info" as const),
+      tip:
+        mib === null
+          ? undefined
+          : mib > pace
+            ? `above the even pace (${Math.round(pace * 100) / 100} MiB/h)`
+            : "within the even pace",
+    });
+  }
   return (
     <figure className="stack" style={{ gap: 6, margin: 0 }}>
       <figcaption className="small muted">
@@ -78,33 +95,14 @@ function Hours({
         {approvedMib} MiB/day ({Math.round(pace * 100) / 100} MiB/h). Orange:
         above that pace. Gap: no licence-log entry in that hour.
       </figcaption>
-      <div
-        className="hours"
-        role="img"
-        aria-label={slots
-          .map((s) => `${label(s.t)} ${s.mib ?? "no entry"}`)
-          .join(", ")}
-      >
-        <span className="pace" style={{ bottom: `${(pace / max) * 100}%` }} />
-        {slots.map((s) => (
-          <span
-            key={s.t}
-            className={`h${s.mib !== null && s.mib > pace ? " over" : ""}`}
-            style={{
-              height:
-                s.mib === null ? 0 : `${Math.max(2, (s.mib / max) * 100)}%`,
-            }}
-            title={`${label(s.t)} · ${s.mib === null ? "no entry" : `${s.mib} MiB`}`}
-          />
-        ))}
-      </div>
-      <div
-        className="row small muted"
-        style={{ justifyContent: "space-between" }}
-      >
-        <span>{label(first)}</span>
-        <span>{label(last)}</span>
-      </div>
+      <Bars
+        points={points}
+        unit="MiB"
+        height={120}
+        lines={[{ value: pace, label: "even pace", tone: "muted" }]}
+        axis={[label(first), label(last + HOUR)]}
+        ariaLabel="MiB per hour today"
+      />
     </figure>
   );
 }

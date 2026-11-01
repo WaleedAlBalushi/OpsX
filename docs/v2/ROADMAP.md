@@ -74,6 +74,7 @@ Targets are proposed; they become measured numbers once the Impact page (I-6) ex
 | 2026-10-29 | Customer picker on every page with an "All customers" summary; licence for all customers on one screen | `c96b2ab` |
 | 2026-10-29 | Splunk logs page (splunkd.log patterns, noise folded, real lines), investigations read Splunk's own log, cause → harm map | `e04a9e1` |
 | 2026-10-30 | UI guide (build pages without screenshots) | `9854779` |
+| 2026-11-01 | Charts explain themselves: instant hover card on every chart, time windows (issue, server, licence), click a licence day for its hours; "What makes up today's usage" shown every day; "Approve all" visibility checks | [note](progress/2026-11-01-charts-and-approvals.md) |
 | 2026-11-01 | Edit a customer's licence limit in the platform (Telemetry → Ingestion & licence): versioned with a required reason and full history; engineers request a change; an open "over allowance" issue follows the new limit and closes only after verified recovery | [note](progress/2026-11-01-licence-limit-edit.md) |
 
 ### Plan: evidence → correlation → situation → act and prove (agreed 2026-11-01)
@@ -136,6 +137,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 | 2026-10-29 | Splunk's own licence warnings (5 warnings in 30 days blocks search) as a check | Proposal → I-4 |
 | 2026-10-29 | Learned normal range per source and hour of the week | Proposal → I-1 |
 | 2026-10-30 | Senior SOC engineer roadmap (I-1 … I-6) | Proposal, waiting for the go |
+| 2026-11-01 | Keep the licence limit in sync with Splunk (licence pool quota): read and compare first, then "Apply to Splunk" through Change Approval with a separate write account | User idea; **parked** — the lab runs a Trial licence where pools cannot be edited; needs an Enterprise or Developer licence |
 | 2026-11-01 | Connect all evidence into one correlated **Situation**: probable root cause, causal chain, affected customers (confirmed / potentially affected), projected impact, ruled-out causes, correlated changes; one Slack message per situation | User idea; integrated plan M1–M6 under discussion |
 
 ## 7. Decision log

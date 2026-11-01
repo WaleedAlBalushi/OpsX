@@ -214,6 +214,64 @@ export interface BarPoint {
   label: string;
   value: number | null;
   tone?: Tone;
+  // Extra line(s) for the hover card, e.g. "above the even pace" or "3 checks".
+  tip?: string;
+}
+
+const fmtValue = (v: number) =>
+  v > 0 && v < 0.01
+    ? "< 0.01"
+    : Math.abs(v) >= 100
+      ? Math.round(v).toLocaleString("en-US")
+      : String(Math.round(v * 100) / 100);
+
+// Instant hover card for a chart: follows the pointer over bars and the arrow keys when focused.
+function useHover(count: number) {
+  const [active, setActive] = useState<number | null>(null);
+  const props = {
+    tabIndex: 0,
+    onMouseLeave: () => setActive(null),
+    onBlur: () => setActive(null),
+    onFocus: () => setActive((a) => a ?? count - 1),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "ArrowLeft")
+        setActive((a) => Math.max(0, (a ?? count) - 1));
+      else if (e.key === "ArrowRight")
+        setActive((a) => Math.min(count - 1, (a ?? -1) + 1));
+      else if (e.key === "Escape") setActive(null);
+      else return;
+      e.preventDefault();
+    },
+  };
+  return { active, setActive, props };
+}
+
+function HoverCard({
+  index,
+  count,
+  bottom,
+  lines,
+}: {
+  index: number;
+  count: number;
+  bottom: string;
+  lines: Array<string | undefined>;
+}) {
+  const at = (index + 0.5) / count;
+  const align = at < 0.18 ? "left" : at > 0.82 ? "right" : "center";
+  return (
+    <span
+      className={`hovercard ${align}`}
+      style={{ left: `${at * 100}%`, bottom }}
+      role="status"
+    >
+      {lines.filter(Boolean).map((l, i) => (
+        <span key={i} className={i === 0 ? "h" : undefined}>
+          {l}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 // Long series are grouped into at most `maxBars` bars (the worst / highest value of each group is kept, so a
@@ -247,6 +305,7 @@ function group(points: BarPoint[], maxBars: number): BarPoint[] {
       label: `${g[0].label}–${g[g.length - 1].label}`,
       value: top ? top.value : null,
       tone,
+      tip: `highest of ${g.length} points${top?.tip ? ` · ${top.tip}` : ""}`,
     });
   }
   return out;
@@ -262,6 +321,8 @@ export function Bars({
   axis,
   ariaLabel,
   maxBars = 96,
+  onPick,
+  picked,
 }: {
   points: BarPoint[];
   lines?: Array<{ value: number; label: string; tone: Tone }>;
@@ -273,8 +334,13 @@ export function Bars({
   axis?: string[];
   ariaLabel: string;
   maxBars?: number;
+  // Click (or Enter) on a bar; only when every point has its own bar (not grouped).
+  onPick?: (index: number) => void;
+  picked?: number | null;
 }) {
   const points = group(raw, maxBars);
+  const pickable = !!onPick && points.length === raw.length;
+  const hover = useHover(points.length);
   const top =
     max ??
     Math.max(
@@ -290,7 +356,14 @@ export function Bars({
         className="bars"
         style={{ height }}
         role="img"
-        aria-label={`${ariaLabel}. ${points.map((p) => `${p.label}: ${p.value === null ? "no data" : `${p.value} ${unit}`}`).join(", ")}`}
+        aria-label={`${ariaLabel}. ${points.map((p) => `${p.label}: ${p.value === null ? "no data" : `${p.value} ${unit}`}`).join(", ")}. Use the arrow keys for each value.`}
+        {...hover.props}
+        onKeyDown={(e) => {
+          if (pickable && e.key === "Enter" && hover.active !== null) {
+            onPick!(hover.active);
+            e.preventDefault();
+          } else hover.props.onKeyDown(e);
+        }}
       >
         <span className="ymax">
           {Math.round(top * 10) / 10} {unit}
@@ -317,16 +390,29 @@ export function Bars({
         {points.map((p, i) => (
           <span
             key={i}
-            className={
-              p.value === null ? "bar gap" : `bar bg-${p.tone ?? "info"}`
-            }
+            className={`${p.value === null ? "bar gap" : `bar bg-${p.tone ?? "info"}`}${hover.active === i ? " on" : ""}${pickable && picked === i ? " picked" : ""}${pickable ? " pick" : ""}`}
             style={{
               height:
                 p.value === null ? "8%" : p.value === 0 ? "1px" : pct(p.value),
             }}
-            title={`${p.label} · ${p.value === null ? "no data" : `${p.value} ${unit}`}`}
+            onMouseEnter={() => hover.setActive(i)}
+            onClick={pickable ? () => onPick!(i) : undefined}
           />
         ))}
+        {hover.active !== null && points[hover.active] && (
+          <HoverCard
+            index={hover.active}
+            count={points.length}
+            bottom={`calc(${points[hover.active].value === null ? "8%" : pct(points[hover.active].value ?? 0)} + 8px)`}
+            lines={[
+              points[hover.active].label,
+              points[hover.active].value === null
+                ? "no data — a gap, not zero"
+                : `${fmtValue(points[hover.active].value!)} ${unit}`,
+              points[hover.active].tip,
+            ]}
+          />
+        )}
       </div>
       {axis && (
         <figcaption className="axis">
@@ -446,30 +532,50 @@ export function DayStrip({
   days: Array<{ day: string; value: number | null }>;
   label: string;
 }) {
+  const hover = useHover(days.length);
+  const d = hover.active === null ? null : days[hover.active];
   return (
     <div
       className="strip"
       role="img"
-      aria-label={`${label}: ${days.map((d) => `${d.day} ${d.value === null ? "no checks" : `${d.value}%`}`).join(", ")}`}
+      aria-label={`${label}: ${days.map((x) => `${x.day} ${x.value === null ? "no checks" : `${x.value}%`}`).join(", ")}`}
+      {...hover.props}
     >
-      {days.map((d) => (
+      {days.map((x, i) => (
         <span
-          key={d.day}
-          className={
-            d.value === null
+          key={x.day}
+          className={`${
+            x.value === null
               ? "gap"
-              : d.value >= 99
+              : x.value >= 99
                 ? "bg-ok"
-                : d.value >= 90
+                : x.value >= 90
                   ? "bg-warn"
                   : "bg-bad"
-          }
+          }${hover.active === i ? " on" : ""}`}
           style={{
-            height: d.value === null ? "100%" : `${Math.max(35, d.value)}%`,
+            height: x.value === null ? "100%" : `${Math.max(35, x.value)}%`,
           }}
-          title={`${d.day} · ${d.value === null ? "no checks" : `${d.value}% Healthy`}`}
+          onMouseEnter={() => hover.setActive(i)}
         />
       ))}
+      {d && (
+        <HoverCard
+          index={hover.active!}
+          count={days.length}
+          bottom="calc(100% + 6px)"
+          lines={[
+            new Date(`${d.day}T12:00:00Z`).toLocaleDateString("en-GB", {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+            }),
+            d.value === null
+              ? "no checks ran — not counted as good"
+              : `${d.value}% of checks Healthy`,
+          ]}
+        />
+      )}
     </div>
   );
 }

@@ -600,15 +600,16 @@ export async function readLicenceHourly(
   };
 }
 
-export const RESOURCE_HISTORY_SPL =
+// 10-minute points; hourly for windows over 2 days so 7 days stay a readable size.
+export const resourceHistorySpl = (span: string) =>
   "search index=_introspection component=Hostwide" +
-  " | bin _time span=10m" +
+  ` | bin _time span=${span}` +
   " | stats avg(data.cpu_system_pct) as cpu_sys avg(data.cpu_user_pct) as cpu_user avg(data.mem_used) as mem_used_mb max(data.mem) as mem_mb by _time host";
 
-export const DISK_HISTORY_SPL =
+export const diskHistorySpl = (span: string) =>
   "search index=_introspection component=Partitions" +
   ' | rename "data.mount_point" as mount "data.capacity" as capacity_mb "data.available" as available_mb' +
-  " | bin _time span=10m | stats min(available_mb) as available_mb max(capacity_mb) as capacity_mb by _time host mount";
+  ` | bin _time span=${span}` + " | stats min(available_mb) as available_mb max(capacity_mb) as capacity_mb by _time host mount";
 
 export interface ResourcePoint {
   time: Date;
@@ -628,9 +629,10 @@ export async function readResourceHistory(
   t: SplunkTarget,
   hours = 24,
 ): Promise<Result<{ resources: ResourcePoint[]; disks: DiskPoint[] }>> {
-  const hw = rowsOf(await search(t, RESOURCE_HISTORY_SPL, `-${hours}h`));
+  const span = hours > 48 ? "1h" : "10m";
+  const hw = rowsOf(await search(t, resourceHistorySpl(span), `-${hours}h`));
   if (!hw.ok) return hw;
-  const dk = rowsOf(await search(t, DISK_HISTORY_SPL, `-${hours}h`));
+  const dk = rowsOf(await search(t, diskHistorySpl(span), `-${hours}h`));
   if (!dk.ok) return dk;
   const resources = hw.value.flatMap((r) => {
     const time = epoch(r._time) ?? date(r._time);

@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Radio } from "lucide-react";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope, useScope } from "../scope";
 import { usePortfolio } from "../portfolio";
 import { AllowanceEditor } from "./AllowanceEditor";
+import { AllowanceView, type Allowance } from "./LicenceView";
 import {
   toneOf,
   Bars,
@@ -55,6 +57,89 @@ const KIND: Record<string, string> = {
   telemetry_quality: "On time and well-formed",
   telemetry_forwarder: "Forwarder connected",
 };
+interface Waiting {
+  id: string;
+  customer_id: string;
+  customer_name: string;
+  kind: string;
+  subject: string;
+  value: number;
+  unit: string;
+  note: string | null;
+}
+
+// Visibility checks proposed by discovery and waiting for a person: review and approve them in one go.
+function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
+  const role = useAuth().me?.user.role;
+  const lead = role === "admin" || role === "soc_lead";
+  const { scope } = useScope();
+  const w = useLoad(
+    () =>
+      api.get<Waiting[]>(
+        `/baseline/visibility${scope ? `?customerId=${scope}` : ""}`,
+      ),
+    [scope],
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const list = w.data ?? [];
+  if (!list.length) return null;
+  const approve = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post("/baseline/visibility/approve", {
+        customerId: scope ?? undefined,
+      });
+      w.reload();
+      onApproved();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const customers = [...new Set(list.map((x) => x.customer_name))];
+  return (
+    <div className="alert alert-warn small stack" style={{ gap: 8 }}>
+      <span className="row" style={{ gap: 10, alignItems: "center" }}>
+        <strong>
+          {list.length} visibility check{list.length > 1 ? "s" : ""} waiting for
+          approval
+        </strong>
+        <span className="muted">· {customers.join(", ")}</span>
+        {lead ? (
+          <button
+            className="btn btn-sm btn-primary"
+            style={{ marginLeft: "auto" }}
+            disabled={busy}
+            onClick={approve}
+          >
+            {busy ? "Approving…" : `Approve all ${list.length}`}
+          </button>
+        ) : (
+          <span className="muted" style={{ marginLeft: "auto" }}>
+            A SOC lead or admin approves them
+          </span>
+        )}
+      </span>
+      <details>
+        <summary>Review what will be approved</summary>
+        <div className="stack" style={{ gap: 4, marginTop: 6 }}>
+          {list.map((x) => (
+            <span key={x.id}>
+              <strong>{x.customer_name}</strong> · {KIND[x.kind]} ·{" "}
+              <span className="mono">{x.subject}</span> · {x.value} {x.unit}
+              {x.note ? <span className="muted"> — {x.note}</span> : null}
+            </span>
+          ))}
+        </div>
+      </details>
+      <ErrorNote error={err} />
+    </div>
+  );
+}
+
 // Checks about data that stops completely; the others are visibility gaps (too little, late, mis-timed, lost forwarder).
 const SILENCE = ["telemetry_index", "telemetry_host", "telemetry_sourcetype"];
 const ORDER = ["broken", "degraded", "unknown", "healthy"];
@@ -277,66 +362,69 @@ export function TelemetrySources() {
               </div>
             )}
           </Section>
-          <Section
-            title="Visibility gaps"
-            sub="Data that still arrives, but too little, too late, with the wrong time, badly parsed — or a forwarder that stopped connecting"
-          >
-            {gaps.length === 0 ? (
-              <p className="muted small">
-                No volume, data-quality or forwarder checks approved yet.
-                Discovery proposes them once an index has a few days of history;
-                approve them on the customer's Baseline tab.
-              </p>
-            ) : (
-              <div className="flush-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Check</th>
-                      <th>Customer</th>
-                      <th>Condition</th>
-                      <th>Measured</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {gaps.map((r) => (
-                      <tr key={r.id}>
-                        <td>
-                          <span className="mono">{r.subject}</span>
-                          <div className="muted small">{KIND[r.kind]}</div>
-                        </td>
-                        <td className="small">{r.customer_name}</td>
-                        <td>
-                          <StateBadge {...shownState(r)} />
-                        </td>
-                        <td className="small" style={{ maxWidth: 520 }}>
-                          {r.actual ?? "—"}
-                          <div className="muted">
-                            {r.explanation ?? "not checked yet"} · checked{" "}
-                            {ago(r.evaluated_at)}
-                          </div>
-                        </td>
-                        <td>
-                          {state(r) !== "healthy" && (
-                            <Link
-                              className="why-link"
-                              to={
-                                r.issue_id ? `/issues/${r.issue_id}` : "/issues"
-                              }
-                            >
-                              Why? →
-                            </Link>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
         </>
+      )}
+      {data && (
+        <Section
+          title="Visibility gaps"
+          sub="Data that still arrives, but too little, too late, with the wrong time, badly parsed — or a forwarder that stopped connecting"
+        >
+          <WaitingVisibility onApproved={all.reload} />
+          {gaps.length === 0 ? (
+            <p className="muted small">
+              No volume, data-quality or forwarder checks approved yet.
+              Discovery proposes them (volume once an index has 3 days of
+              history); approve them here or on the customer's Baseline tab.
+            </p>
+          ) : (
+            <div className="flush-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Check</th>
+                    <th>Customer</th>
+                    <th>Condition</th>
+                    <th>Measured</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {gaps.map((r) => (
+                    <tr key={r.id}>
+                      <td>
+                        <span className="mono">{r.subject}</span>
+                        <div className="muted small">{KIND[r.kind]}</div>
+                      </td>
+                      <td className="small">{r.customer_name}</td>
+                      <td>
+                        <StateBadge {...shownState(r)} />
+                      </td>
+                      <td className="small" style={{ maxWidth: 520 }}>
+                        {r.actual ?? "—"}
+                        <div className="muted">
+                          {r.explanation ?? "not checked yet"} · checked{" "}
+                          {ago(r.evaluated_at)}
+                        </div>
+                      </td>
+                      <td>
+                        {state(r) !== "healthy" && (
+                          <Link
+                            className="why-link"
+                            to={
+                              r.issue_id ? `/issues/${r.issue_id}` : "/issues"
+                            }
+                          >
+                            Why? →
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
       )}
     </>
   );
@@ -346,22 +434,7 @@ export function TelemetrySources() {
 
 interface Licence {
   customer: { id: string; name: string; timezone: string };
-  allowances: Array<{
-    itemId: string;
-    index: string;
-    approvedMib: number;
-    timeZone: string;
-    connection: string | null;
-    error: string | null;
-    days: Array<{ day: string; mib: number | null }>;
-    latest: {
-      condition: string;
-      actual: string | null;
-      explanation: string;
-      detail: { percent?: number; usedMib?: number; why?: UsageWhy };
-      evaluated_at: string;
-    } | null;
-  }>;
+  allowances: Allowance[];
 }
 
 // All customers: today's use of every allowance on one screen, closest to the limit first.
@@ -563,165 +636,14 @@ export function TelemetryLicence() {
           </div>
         </Empty>
       )}
-      {lic.data?.allowances.map((a) => {
-        const today = a.days[a.days.length - 1];
-        const measured = a.days.filter((d) => d.mib !== null);
-        const over = measured.filter((d) => d.mib! >= a.approvedMib).length;
-        const why = a.latest?.detail?.why;
-        const used = a.latest?.detail?.usedMib ?? today?.mib ?? null;
-        const percent =
-          a.latest?.detail?.percent ??
-          (used !== null ? (used / a.approvedMib) * 100 : null);
-        return (
-          <div key={a.itemId} className="stack">
-            <div className="grid-kpi">
-              <KpiCard
-                label="Used today"
-                value={
-                  used === null
-                    ? "—"
-                    : `${Math.round(used * 100) / 100} / ${a.approvedMib} MiB`
-                }
-                tone={
-                  percent === null
-                    ? "muted"
-                    : percent >= 100
-                      ? "bad"
-                      : percent >= 80
-                        ? "warn"
-                        : "ok"
-                }
-                note={`${percent === null ? "not measured" : `${Math.floor(percent * 100) / 100}%`} · resets 00:00 ${a.timeZone}`}
-              />
-              <KpiCard
-                label="Days over allowance"
-                value={`${over} / ${measured.length}`}
-                tone={over ? "bad" : "fg"}
-                note="in the last 30 days with data"
-              />
-              <KpiCard
-                label="Latest check"
-                value={<StateBadge value={a.latest?.condition ?? "unknown"} />}
-                note={
-                  a.latest
-                    ? `checked ${ago(a.latest.evaluated_at)}`
-                    : "not checked yet"
-                }
-              />
-              <KpiCard
-                label="Days without data"
-                value={a.days.filter((d) => d.mib === null).length}
-                tone="muted"
-                note="hatched in the chart — not zero"
-              />
-            </div>
-            <div className="split">
-              <Section
-                className="main-col"
-                title={`${lic.data!.customer.name} · daily ingestion, last 30 days`}
-                sub={`MiB per customer day (${a.timeZone}) · index ${a.index} · allowance ${a.approvedMib} MiB`}
-                actions={
-                  <span
-                    className="row"
-                    style={{ gap: 8, alignItems: "center" }}
-                  >
-                    <StateBadge value={a.latest?.condition ?? "unknown"} />
-                    <button
-                      className="btn btn-sm"
-                      onClick={() =>
-                        setEditing({
-                          customerId,
-                          index: a.index,
-                          used: a.latest?.detail?.usedMib ?? today?.mib ?? null,
-                        })
-                      }
-                    >
-                      Edit limit
-                    </button>
-                  </span>
-                }
-              >
-                {a.error ? (
-                  <div className="alert alert-warn small">
-                    Could not read the licence log: {a.error}
-                  </div>
-                ) : (
-                  <Bars
-                    points={a.days.map((d) => ({
-                      label: d.day,
-                      value: d.mib,
-                      tone:
-                        d.mib === null
-                          ? undefined
-                          : d.mib >= a.approvedMib
-                            ? "bad"
-                            : d.mib >= a.approvedMib * 0.8
-                              ? "warn"
-                              : "info",
-                    }))}
-                    unit="MiB"
-                    height={220}
-                    lines={[
-                      { value: a.approvedMib, label: "allowance", tone: "bad" },
-                      {
-                        value: a.approvedMib * 0.8,
-                        label: "80%",
-                        tone: "warn",
-                      },
-                    ]}
-                    axis={[
-                      dayLabel(a.days[0]?.day ?? ""),
-                      dayLabel(
-                        a.days[Math.floor(a.days.length / 2)]?.day ?? "",
-                      ),
-                      `today ${dayLabel(today?.day ?? "")}`,
-                    ]}
-                    ariaLabel="MiB per day"
-                  />
-                )}
-              </Section>
-              <Section className="side-col" title="Top contributors today">
-                {why ? (
-                  <>
-                    {why.sourcetypes.map((t) => (
-                      <div key={t.name} className="stack" style={{ gap: 4 }}>
-                        <span
-                          className="row small"
-                          style={{ justifyContent: "space-between", gap: 8 }}
-                        >
-                          <span className="mono">{t.name}</span>
-                          <span>
-                            {t.todayMib} MiB · {t.sharePercent}%
-                          </span>
-                        </span>
-                        <Progress percent={t.sharePercent} />
-                      </div>
-                    ))}
-                    <p
-                      className="small"
-                      style={{
-                        borderTop: "1px solid var(--border)",
-                        paddingTop: 10,
-                      }}
-                    >
-                      {why.summary}
-                    </p>
-                  </>
-                ) : (
-                  <p className="muted small">
-                    {percent !== null && percent >= 80
-                      ? "No breakdown stored yet — open the ingestion issue and re-run the investigation."
-                      : "OpsX breaks usage down by source when the allowance reaches 80%. Today is below that."}
-                  </p>
-                )}
-                <Link className="btn btn-sm" to="/issues">
-                  Open the ingestion issue →
-                </Link>
-              </Section>
-            </div>
-          </div>
-        );
-      })}
+      {lic.data?.allowances.map((a) => (
+        <AllowanceView
+          key={a.itemId}
+          a={a}
+          customerName={lic.data!.customer.name}
+          onEdit={(used) => setEditing({ customerId, index: a.index, used })}
+        />
+      ))}
       <p className="muted small">
         Source: Splunk license_usage.log on the customer's Splunk, index →
         customer from discovery. Days follow the customer's time zone.

@@ -78,7 +78,7 @@ result matches without screenshots. When a pattern changes, update this file in 
 | `Segmented({options:[{key,label,count?}], value, onChange, label})` | Small switch for filters, time windows and modes |
 | `StateBadge({value, label?})` | Condition pill (`none` → "Not set") |
 | `Progress({percent, tone})` | Bar against a limit |
-| `Bars({points:[{label,value,tone?}], unit, height, lines?, band?, axis, ariaLabel, maxBars?})` | The only bar chart. `null` = hatched gap; long series are grouped keeping the worst value |
+| `Bars({points:[{label,value,tone?,tip?}], unit, height, lines?, band?, axis, ariaLabel, maxBars?, onPick?, picked?})` | The only bar chart. `null` = hatched gap; long series are grouped keeping the worst value. Instant **hover card** (label, value + unit, `tip`) by mouse or arrow keys; `onPick` makes bars clickable (e.g. a day → its hours) |
 | `Distribution({parts:[{label,n,tone}]})` | One stacked bar plus legend (state shares) |
 | `DayStrip({days:[{day,value}], label})` | 14 or 30 small daily bars |
 | `Steps`, `KeyValues` | Step lists with icons; key/value list |
@@ -114,6 +114,12 @@ Reuse these before adding CSS. New classes go at the end of `styles.css`, built 
 ## 5. Charts and diagrams
 
 - **Bars only** (`Bars`, `DayStrip`, `Distribution`, `Progress`); no new chart library.
+- **Every bar explains itself on hover:** give each point a full label (date and/or time, e.g. "Sun, 1 Nov" or
+  "14:00–15:00") and a `tip` when the colour means something ("above the even pace", "45% of the allowance").
+- **Time window switch** (`Segmented` in the section's `actions`) wherever more history helps: 6 h / 24 h / 7 d for
+  checks and servers, 3 h / 6 h / 24 h for live volume, 7 d / 30 d for daily totals. The API takes `hours` or
+  `days` from a fixed list; anything else falls back to the default.
+- **A period with no record is a gap, never 0** (e.g. a day without licence-log entries). Tiny values read "< 0.01".
 - **Every chart has:**
   - a title stating unit and bucket ("Errors per hour");
   - a `sub` with source, window and the gap rule;

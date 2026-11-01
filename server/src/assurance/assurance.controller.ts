@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   ConflictException,
+  Query,
   Controller,
   Get,
   NotFoundException,
@@ -36,6 +37,12 @@ async function carryOpenIssue(
   );
   return r.rows[0]?.id ?? null;
 }
+
+const VISIBILITY_KINDS = [
+  "telemetry_volume",
+  "telemetry_quality",
+  "telemetry_forwarder",
+];
 
 @Controller()
 export class AssuranceController {
@@ -124,6 +131,49 @@ export class AssuranceController {
       [RESULT_STALE_MINUTES],
     );
     return { open, closed, watching };
+  }
+
+  // Visibility checks (volume, data quality, forwarders) waiting for approval — all customers or one.
+  @Get("baseline/visibility")
+  visibilityProposals(@Query("customerId") customerId?: string) {
+    return query(
+      `SELECT b.id, b.customer_id, c.name AS customer_name, b.kind, b.subject, b.expected_value::float8 AS value,
+         b.unit, b.provenance_note AS note
+       FROM baseline_items b JOIN customers c ON c.id = b.customer_id
+       WHERE b.status = 'proposed' AND b.kind = ANY($1) AND ($2::uuid IS NULL OR b.customer_id = $2)
+       ORDER BY lower(c.name), b.kind, b.subject`,
+      [VISIBILITY_KINDS, customerId ? uuid(customerId) : null],
+    );
+  }
+
+  // Approves every waiting visibility check in one go; each one is approved, versioned and audited
+  // exactly like a single approval.
+  @Post("baseline/visibility/approve")
+  @Roles("admin", "soc_lead")
+  async approveVisibility(
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const customerId =
+      typeof body?.customerId === "string" && body.customerId
+        ? uuid(body.customerId)
+        : null;
+    const rows = await query<{ id: string }>(
+      `SELECT id FROM baseline_items WHERE status = 'proposed' AND kind = ANY($1)
+         AND ($2::uuid IS NULL OR customer_id = $2) ORDER BY created_at`,
+      [VISIBILITY_KINDS, customerId],
+    );
+    let approved = 0;
+    for (const r of rows) {
+      try {
+        await this.decideProposal(r.id, "approved", req);
+        approved++;
+      } catch (e) {
+        // Decided by someone else meanwhile: skip it, approve the rest.
+        if (!(e instanceof ConflictException)) throw e;
+      }
+    }
+    return { approved };
   }
 
   @Post("baseline/:id/approve")

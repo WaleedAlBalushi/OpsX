@@ -2073,3 +2073,67 @@ a.cm-node:hover {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Chart hover card (kit.tsx): instant, follows the pointer or the arrow keys */
+.bars,
+.strip {
+  position: relative;
+}
+.bars:focus-visible,
+.strip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+.bars .bar.on,
+.strip span.on {
+  filter: brightness(1.18);
+  box-shadow: 0 0 0 1px var(--fg-2);
+}
+.hovercard {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 25%);
+  transform: translateX(-50%);
+}
+.hovercard.left {
+  transform: translateX(-12px);
+}
+.hovercard.right {
+  transform: translateX(calc(-100% + 12px));
+}
+.hovercard .h {
+  font-weight: 600;
+}
+.bars .bar.pick {
+  cursor: pointer;
+}
+.bars .bar.picked {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+/* Phone width: long bar series and list rows must fit without sideways scrolling */
+@media (max-width: 720px) {
+  .bars {
+    gap: 1px;
+  }
+  .bars .bar {
+    min-width: 1px;
+  }
+  .toprow {
+    grid-template-columns: minmax(0, 1fr) minmax(60px, 1fr) auto;
+  }
+  .toprow > :last-child {
+    grid-column: 1 / -1;
+  }
+}

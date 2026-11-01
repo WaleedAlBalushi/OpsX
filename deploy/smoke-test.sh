@@ -157,6 +157,10 @@ check "engineer cannot create customers" 'HTTP403' "$(call "$JAR2" POST /custome
 check "engineer cannot approve expectations" 'HTTP403' "$(call "$JAR2" POST "/baseline/$BID/approve")"
 check "engineer can read customers" 'Cedar' "$(call "$JAR2" GET /customers)"
 check "engineer can read allowances" '"current"' "$(call "$JAR2" GET "/customers/$CID/allowances")"
+check "visibility checks waiting are listed" '[' "$(call "$JAR2" GET /baseline/visibility)"
+check "engineer cannot approve all visibility checks" 'HTTP403' "$(call "$JAR2" POST /baseline/visibility/approve '{}')"
+check "lead approves all visibility checks (none waiting)" '"approved":0' "$(call "$JAR" POST /baseline/visibility/approve "{\"customerId\":\"$CID\"}")"
+check "approve-all refuses a bad customer id" 'HTTP400' "$(call "$JAR" POST /baseline/visibility/approve '{"customerId":"x"}')"
 check "engineer cannot change an allowance" 'HTTP403' "$(call "$JAR2" POST "/customers/$CID/baseline" '{"kind":"ingestion_allowance","subject":"cedar_idx","value":99,"note":"x"}')"
 CR=$(call "$JAR2" POST /changes '{"title":"Raise Cedar allowance to 25 MiB","reason":"Contract amendment 3"}')
 check "engineer can request a change" '"id"' "$CR"

@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { one, query } from "../db";
 import {
+  readUsageBreakdown,
   readLicenceHourly,
   readResourceHistory,
   readTopProcesses,
@@ -17,6 +18,7 @@ import { BASELINE_KINDS, indexOfItem, splitSource } from "./baseline";
 import { Condition, dayStart, overall } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludeHealth } from "./playbooks";
+import { explainUsage } from "./investigate";
 
 // Data for charts and diagrams. Everything comes from stored results or a live read-only Splunk search;
 // a missing value stays null (drawn as a gap), never 0.
@@ -253,7 +255,9 @@ async function causeMap(
 export class ChartsController {
   // Issues · Why?: events per 5 min for the last 3 h against the typical range of the 24 h before.
   @Get("issues/:id/volume")
-  async volume(@Param("id") id: string) {
+  async volume(@Param("id") id: string, @Query("hours") hoursRaw?: string) {
+    // The window shown, plus the 24 h before it for the typical range.
+    const hours = [3, 6, 24].includes(Number(hoursRaw)) ? Number(hoursRaw) : 3;
     const i = await one<{
       customer_id: string | null;
       kind: string | null;
@@ -280,12 +284,12 @@ export class ChartsController {
         error: "No connection of this customer has this index.",
       };
     const field = i.kind === "telemetry_host" ? "host" : "sourcetype";
-    const r = await cached(`vol:${id}`, 2 * 60_000, () =>
+    const r = await cached(`vol:${id}:${hours}`, 2 * 60_000, () =>
       readVolume(
         conn.target,
         index,
         src ? { field, value: src.value } : null,
-        27,
+        hours + 24,
       ),
     );
     if (!r.ok)
@@ -307,13 +311,17 @@ export class ChartsController {
         out.push({ start: new Date(t).toISOString(), count: at.get(t) ?? 0 });
       return out;
     };
-    const before = series(end - 27 * 3_600_000, end - 3 * 3_600_000)
+    const before = series(
+      end - (hours + 24) * 3_600_000,
+      end - hours * 3_600_000,
+    )
       .map((p) => p.count)
       .sort((a, b) => a - b);
     const pct = (q: number) =>
       before[Math.min(before.length - 1, Math.floor(q * before.length))] ?? 0;
     return {
-      points: series(end - 3 * 3_600_000, end),
+      hours,
+      points: series(end - hours * 3_600_000, end),
       band: { low: pct(0.1), high: pct(0.9) },
       source: `${conn.name} · | tstats count where index="${index}"${src ? ` ${field}="${src.value}"` : ""} by _time span=5m`,
     };
@@ -638,7 +646,10 @@ export class ChartsController {
 
   // Issues · Why?: one issue with its evidence history, investigation and timeline.
   @Get("issues/:id")
-  async issue(@Param("id") id: string) {
+  async issue(@Param("id") id: string, @Query("hours") hoursRaw?: string) {
+    const hours = [6, 24, 168].includes(Number(hoursRaw))
+      ? Number(hoursRaw)
+      : 24;
     const i = await one<
       Record<string, unknown> & {
         baseline_item_id: string | null;
@@ -660,9 +671,9 @@ export class ChartsController {
       ? await query(
           `SELECT evaluated_at, condition, actual, (detail->>'silentMinutes')::float8 AS silent_minutes,
              (detail->>'usedMib')::float8 AS used_mib
-           FROM assurance_results WHERE baseline_item_id = $1 AND evaluated_at > NOW() - interval '24 hours'
+           FROM assurance_results WHERE baseline_item_id = $1 AND evaluated_at > NOW() - make_interval(hours => $2)
            ORDER BY evaluated_at`,
-          [i.baseline_item_id],
+          [i.baseline_item_id, hours],
         )
       : [];
     const sameCause = await one<{ n: number }>(
@@ -754,6 +765,7 @@ export class ChartsController {
           i.kind)
         : "Splunk health report",
       history,
+      hours,
       sameCause: sameCause?.n ?? 0,
       changes,
       events,
@@ -818,14 +830,40 @@ export class ChartsController {
         if (!daysList.some((x) => x.day === d))
           daysList.push({
             day: d,
-            mib: hourly?.ok
-              ? Math.round((byDay.get(d) ?? 0) * 100) / 100
-              : null,
+            // A day without any licence-log entry is a gap (nothing indexed, or Splunk not running) — never 0.
+            mib:
+              hourly?.ok && byDay.has(d)
+                ? Math.round(byDay.get(d)! * 10000) / 10000
+                : null,
           });
       }
+      // What makes up today's usage — read live for every customer, healthy or not (cached 5 min).
+      const breakdown = conn
+        ? await cached(
+            `why:${conn.id}:${item.subject}:${today.day}`,
+            5 * 60_000,
+            () =>
+              readUsageBreakdown(conn.target, item.subject, today.start, now),
+          )
+        : null;
       out.push({
         itemId: item.id,
         index: item.subject,
+        // Hourly MiB for the 30 days (customer-local day of each hour), for "click a day → its hours".
+        hours: hourly?.ok
+          ? hourly.value.map((h) => ({
+              start: h.start.toISOString(),
+              day: dayStart(h.start, c.timezone).day,
+              mib: Math.round(h.mib * 1000) / 1000,
+            }))
+          : [],
+        why: breakdown?.ok
+          ? explainUsage(breakdown.value.rows, breakdown.value.hours)
+          : null,
+        whyError:
+          breakdown && !breakdown.ok
+            ? `${breakdown.kind.replace("_", " ")}: ${breakdown.detail}`
+            : null,
         approvedMib: item.value,
         timeZone: c.timezone,
         connection: conn?.name ?? null,
@@ -843,7 +881,10 @@ export class ChartsController {
 
   // Infrastructure · Server why?: 24 h of CPU, memory and disk, Splunk's health report and a conclusion.
   @Get("infrastructure/:id")
-  async server(@Param("id") id: string) {
+  async server(@Param("id") id: string, @Query("hours") hoursRaw?: string) {
+    const hours = [6, 24, 168].includes(Number(hoursRaw))
+      ? Number(hoursRaw)
+      : 24;
     const conn = await loadSplunkTarget(uuid(id));
     if (!conn) throw new NotFoundException();
     const facts = await query<{
@@ -856,8 +897,8 @@ export class ChartsController {
     );
     const health = facts.find((f) => f.kind === "health_report") ?? null;
     const metrics = facts.find((f) => f.kind === "host_metrics") ?? null;
-    const history = await cached(`res:${conn.id}`, 5 * 60_000, () =>
-      readResourceHistory(conn.target, 24),
+    const history = await cached(`res:${conn.id}:${hours}`, 5 * 60_000, () =>
+      readResourceHistory(conn.target, hours),
     );
     const processes = await cached(`proc:${conn.id}`, 2 * 60_000, () =>
       readTopProcesses(conn.target),
@@ -915,6 +956,7 @@ export class ChartsController {
     return {
       id: conn.id,
       name: conn.name,
+      hours,
       host: conn.target.host,
       customerId: conn.customerId,
       health,
