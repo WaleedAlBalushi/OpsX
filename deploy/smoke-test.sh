@@ -96,7 +96,27 @@ check "open issue follows the new limit, still open" "$NEWID true" "$ISS"
 check "issue timeline records the limit change" 'issue.expectation_changed' "$(call "$JAR" GET "/issues/${ISS%% *}")"
 dc exec -T db psql -q -U opsx -d opsx -c "DELETE FROM issues WHERE title = 'smoke allowance issue'" >/dev/null
 check "manual source expectation needs index/value" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx","value":30,"note":"runbook"}')"
-check "manual host expectation accepted" '"id"' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx/PCERF-L","value":30,"note":"runbook"}')"
+HOSTITEM=$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx/PCERF-L","value":30,"note":"runbook"}')
+check "manual host expectation accepted" '"id"' "$HOSTITEM"
+HID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$HOSTITEM")
+LVL=$(call "$JAR" POST "/baseline/$HID/level" '{"level":"critical","reason":"Firewall: customer contract tier 1"}')
+check "reporting level set with a reason" '"ok":true' "$LVL"
+HID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$LVL")
+check "level needs a reason" 'HTTP400' "$(call "$JAR" POST "/baseline/$HID/level" '{"level":"high","reason":"x"}')"
+check "unknown level refused" 'HTTP400' "$(call "$JAR" POST "/baseline/$HID/level" '{"level":"urgent","reason":"because of reasons"}')"
+check "same level refused" 'HTTP400' "$(call "$JAR" POST "/baseline/$HID/level" '{"level":"critical","reason":"because of reasons"}')"
+check "level only for reporting checks" 'HTTP400' "$(call "$JAR" POST "/baseline/$NEWID/level" '{"level":"high","reason":"because of reasons"}')"
+HIST=$(call "$JAR" GET "/baseline/$HID/history")
+check "level history keeps who and why" '"note":"Level Critical: Firewall: customer contract tier 1"' "$HIST"
+check "level history keeps the earlier version" '"status":"superseded"' "$HIST"
+check "critical means 10 min" '"value":10,"sensitivity":"critical"' "$HIST"
+call "$JAR" POST "/baseline/$HID/level" '{"level":"standard","reason":"Back to standard for the next checks"}' >/dev/null
+STITEM=$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_sourcetype","subject":"cedar_idx/test_fw","value":30,"note":"runbook"}')
+STID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$STITEM")
+NW=$(call "$JAR" POST "/baseline/$STID/level" '{"level":"not_watched","reason":"Customer: test firewall only, email 2 Nov"}')
+check "not watched at the customer's request" '"ok":true' "$NW"
+STID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$NW")
+check "not watched stays listed" '"sensitivity":"not_watched"' "$(call "$JAR" GET /telemetry)"
 check "customer day zone can be set" '"ok":true' "$(call "$JAR" PATCH "/customers/$CID" '{"timezone":"Asia/Bahrain"}')"
 check "unknown day zone refused" 'HTTP400' "$(call "$JAR" PATCH "/customers/$CID" '{"timezone":"Mars/Base"}')"
 check "customer shows its day zone" '"timezone":"Asia/Bahrain"' "$(call "$JAR" GET "/customers/$CID")"
@@ -175,6 +195,7 @@ check "engineer cannot create customers" 'HTTP403' "$(call "$JAR2" POST /custome
 check "engineer cannot approve expectations" 'HTTP403' "$(call "$JAR2" POST "/baseline/$BID/approve")"
 check "engineer can read customers" 'Cedar' "$(call "$JAR2" GET /customers)"
 check "engineer can read allowances" '"current"' "$(call "$JAR2" GET "/customers/$CID/allowances")"
+check "engineer can change a reporting level" '"ok":true' "$(call "$JAR2" POST "/baseline/$STID/level" '{"level":"low","reason":"Customer uses it again, low priority"}')"
 check "visibility checks waiting are listed" '[' "$(call "$JAR2" GET /baseline/visibility)"
 check "engineer cannot approve all visibility checks" 'HTTP403' "$(call "$JAR2" POST /baseline/visibility/approve '{}')"
 check "lead approves all visibility checks (none waiting)" '"approved":0' "$(call "$JAR" POST /baseline/visibility/approve "{\"customerId\":\"$CID\"}")"

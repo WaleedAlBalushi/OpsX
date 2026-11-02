@@ -1,17 +1,86 @@
 import { describe, expect, it } from "vitest";
-import { decide, silenceThresholdMinutes, splitSource } from "./baseline";
+import {
+  decide,
+  fitSensitivity,
+  lateThresholdMinutes,
+  sensitivityForTypes,
+  splitSource,
+} from "./baseline";
+import { reportingProposal } from "./discovery";
 
-describe("silence threshold", () => {
+describe("reporting levels", () => {
   it.each([
-    [null, 1440],
-    [60, 15],
-    [300, 15],
-    [600, 30],
-    [3600, 180],
-    [36000, 1440],
-  ])("largest gap %s s → %s min", (gap, minutes) =>
-    expect(silenceThresholdMinutes(gap)).toBe(minutes),
+    [["pan:traffic"], "critical"],
+    [["cisco:asa", "syslog"], "critical"],
+    [["crowdstrike:events:sensor"], "critical"],
+    [["stream:dns"], "critical"],
+    [["WinEventLog:Security"], "high"],
+    [["aws:config"], "low"],
+    [["my_app_log"], "standard"],
+    [[], "standard"],
+  ])("log types %j → %s", (types, level) =>
+    expect(sensitivityForTypes(types as string[]).level).toBe(level),
   );
+  it("lowers a level whose limit the normal pauses would break", () => {
+    expect(fitSensitivity("critical", 60)).toEqual({
+      level: "critical",
+      lowered: false,
+    });
+    expect(fitSensitivity("critical", 600)).toEqual({
+      level: "high",
+      lowered: true,
+    });
+    expect(fitSensitivity("critical", 3 * 3600)).toEqual({
+      level: "low",
+      lowered: true,
+    });
+    expect(fitSensitivity("high", null)).toEqual({
+      level: "high",
+      lowered: false,
+    });
+  });
+  it("Late after twice the usual gap (at least 5 min), only before the level's limit", () => {
+    expect(lateThresholdMinutes(30, 10)).toBe(5);
+    expect(lateThresholdMinutes(600, 120)).toBe(20);
+    expect(lateThresholdMinutes(600, 10)).toBeNull();
+    expect(lateThresholdMinutes(null, 10)).toBeNull();
+  });
+  it("explains the proposal in plain words", () => {
+    expect(
+      reportingProposal({
+        types: ["pan:traffic"],
+        maxGapSeconds: 120,
+        typicalGapSeconds: 60,
+      }),
+    ).toEqual({
+      sensitivity: "critical",
+      value: 10,
+      lateMinutes: 5,
+      note: "Level Critical: Not reporting after 10 min of silence. Suggested for firewall (pan:traffic). Usually sends every 1 min → Late (needs a check) after 5 min.",
+    });
+    expect(
+      reportingProposal({
+        types: ["pan:traffic"],
+        maxGapSeconds: 2400,
+        typicalGapSeconds: 600,
+      }).note,
+    ).toBe(
+      "Level Standard: Not reporting after 120 min of silence. Suggested Critical for firewall (pan:traffic), lowered because its normal pauses reach 40 min. Usually sends every 10 min → Late (needs a check) after 20 min.",
+    );
+  });
+  it("an approved check from before levels gets one levelled proposal", () => {
+    expect(
+      decide("telemetry_host", 10, { approved: { value: 180, version: 1 } }),
+    ).toEqual({ action: "none" });
+    expect(
+      decide(
+        "telemetry_host",
+        10,
+        { approved: { value: 180, version: 1 } },
+        true,
+      ),
+    ).toEqual({ action: "create", version: 2, isChange: true });
+  });
 });
 
 describe("source subject", () => {

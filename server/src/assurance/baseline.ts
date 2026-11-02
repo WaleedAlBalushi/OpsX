@@ -117,11 +117,96 @@ export function isBaselineKind(v: unknown): v is BaselineKind {
   return typeof v === "string" && v in BASELINE_KINDS;
 }
 
-// Silence allowed before data counts as stopped: 3× the largest gap seen in 24 h, between 15 min and 24 h.
-// No gap means data was seen in a single minute, so only "something every day" can be proposed.
-export function silenceThresholdMinutes(maxGapSeconds: number | null): number {
-  if (maxGapSeconds === null) return 1440;
-  return Math.min(1440, Math.max(15, Math.ceil(maxGapSeconds / 60) * 3));
+// --- Reporting levels (how long a source may be silent) ---------------------------------------
+// Three timing layers: the source's own rhythm says when it is Late (needs a check); its level, set by how
+// sensitive the device is, says when it is Not reporting. The level is suggested from the log type and lowered when
+// the source's normal pauses would not fit it; engineers change it (reason required).
+
+export const SILENCE_KINDS = [
+  "telemetry_index",
+  "telemetry_host",
+  "telemetry_sourcetype",
+] as const;
+export const isSilenceKind = (kind: string) =>
+  (SILENCE_KINDS as readonly string[]).includes(kind);
+
+export const SENSITIVITY = {
+  critical: { label: "Critical", maxMinutes: 10 },
+  high: { label: "High", maxMinutes: 30 },
+  standard: { label: "Standard", maxMinutes: 120 },
+  low: { label: "Low", maxMinutes: 1440 },
+  // Kept on screen as "Not watched (customer request)", never hidden and never counted as covered.
+  not_watched: { label: "Not watched", maxMinutes: null },
+} as const;
+export type Sensitivity = keyof typeof SENSITIVITY;
+const WATCHED: Sensitivity[] = ["critical", "high", "standard", "low"];
+export const isSensitivity = (v: unknown): v is Sensitivity =>
+  typeof v === "string" && v in SENSITIVITY;
+
+// Log type → level. The most sensitive match wins; anything else is Standard.
+const BY_TYPE: Array<[RegExp, Sensitivity, string]> = [
+  [
+    /^(pan:|cisco:(asa|ftd|firepower)|fortigate|fgt_|checkpoint|cp_log|juniper|sophos:(utm|xg)|pfsense|netscreen|paloalto|palo_alto|watchguard|sonicwall)/i,
+    "critical",
+    "firewall",
+  ],
+  [
+    /crowdstrike|sentinelone|carbonblack|^cb:|defender|symantec:ep|trendmicro|mcafee:epo|sysmon/i,
+    "critical",
+    "endpoint security",
+  ],
+  [
+    /bluecoat|zscaler|squid|websense|forcepoint|proxy/i,
+    "critical",
+    "web proxy",
+  ],
+  [/suricata|snort|zeek|^bro[:_]|^stream:/i, "critical", "network detection"],
+  [
+    /wineventlog|linux_secure|^syslog$|auditd|osquery|o365|ms:aad|azure:aad|okta|duo|vpn|cisco:esa|exchange/i,
+    "high",
+    "servers, identity, VPN or email",
+  ],
+  [/aws:config|inventory|:daily|batch|^csv$/i, "low", "batch or daily export"],
+];
+
+export function sensitivityForTypes(types: string[]): {
+  level: Sensitivity;
+  why: string;
+} {
+  let best: { level: Sensitivity; why: string } | null = null;
+  for (const t of types)
+    for (const [re, level, what] of BY_TYPE)
+      if (
+        re.test(t) &&
+        (!best || WATCHED.indexOf(level) < WATCHED.indexOf(best.level))
+      )
+        best = { level, why: `${what} (${t})` };
+  return best ?? { level: "standard", why: "other logs" };
+}
+
+// A level only fits when the source's normal pauses (largest gap in 24 h, with margin) stay under its limit;
+// otherwise every normal pause would raise a false alarm, so the next level down is used.
+export function fitSensitivity(
+  start: Sensitivity,
+  maxGapSeconds: number | null,
+): { level: Sensitivity; lowered: boolean } {
+  if (start === "not_watched" || maxGapSeconds === null)
+    return { level: start, lowered: false };
+  for (const level of WATCHED.slice(WATCHED.indexOf(start)))
+    if (SENSITIVITY[level].maxMinutes! * 60 >= maxGapSeconds * 1.5)
+      return { level, lowered: level !== start };
+  return { level: "low", lowered: start !== "low" };
+}
+
+// Late, needs check: twice the source's typical gap (95th percentile), at least 5 min. None when it would not come
+// before the level's limit.
+export function lateThresholdMinutes(
+  typicalGapSeconds: number | null,
+  maxMinutes: number | null,
+): number | null {
+  if (typicalGapSeconds === null || maxMinutes === null) return null;
+  const late = Math.max(5, Math.ceil((typicalGapSeconds * 2) / 60));
+  return late < maxMinutes ? late : null;
 }
 
 export type Decision =
@@ -139,11 +224,13 @@ export function decide(
     proposed?: { id: string; value: number };
     lastIgnored?: { value: number };
   },
+  // The approved item predates reporting levels: propose a levelled version once, then people own it again.
+  upgrade = false,
 ): Decision {
   const { approved, proposed, lastIgnored } = current;
-  if (approved && !BASELINE_KINDS[kind].tracksChanges)
+  if (approved && !BASELINE_KINDS[kind].tracksChanges && !upgrade)
     return { action: "none" };
-  if (approved && approved.value === value)
+  if (approved && !upgrade && approved.value === value)
     return proposed
       ? { action: "withdraw", id: proposed.id }
       : { action: "none" };

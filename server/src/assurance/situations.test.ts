@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   analyse,
   eventFor,
+  isLateOnly,
   linkBetween,
   Member,
   nodeOf,
@@ -412,5 +413,10 @@ describe("situations · Slack", () => {
     expect(eventFor({ ...told, condition: "broken" })).toBe("worse");
     expect(eventFor({ ...told, level: "server" })).toBe("worse");
     expect(eventFor({ ...told, level: "signal" })).toBeNull();
+    // Late sources are on screen only; Slack hears when they stop reporting.
+    expect(eventFor({ ...s, lateOnly: true })).toBeNull();
+    const late = issue({ condition: "degraded" });
+    expect(isLateOnly([late])).toBe(true);
+    expect(isLateOnly([late, issue({})])).toBe(false);
   });
 });

@@ -9,7 +9,13 @@ import {
   readLicenceUsage,
   readUsageBreakdown,
 } from "../connectors/splunk-reads";
-import { BASELINE_KINDS, BaselineKind, splitSource } from "./baseline";
+import {
+  BASELINE_KINDS,
+  BaselineKind,
+  isSilenceKind,
+  Sensitivity,
+  splitSource,
+} from "./baseline";
 import {
   Parsing,
   readDelay,
@@ -47,6 +53,8 @@ interface Item {
   subject: string;
   value: number;
   time_zone: string;
+  sensitivity: Sensitivity | null;
+  late_minutes: number | null;
 }
 
 // Per run: each connection is loaded once, and each index is searched once for all its silence checks.
@@ -156,6 +164,7 @@ async function evaluateSilenceItem(
     return evaluateSilence({
       what,
       maxSilenceMinutes: item.value,
+      lateMinutes: item.late_minutes,
       lastEvent: null,
       error: failure(r, conn),
       now,
@@ -166,6 +175,7 @@ async function evaluateSilenceItem(
   return evaluateSilence({
     what,
     maxSilenceMinutes: item.value,
+    lateMinutes: item.late_minutes,
     lastEvent: times.length ? new Date(Math.max(...times)) : null,
     now,
   });
@@ -360,17 +370,43 @@ async function trackIssue(
   }
 }
 
-export async function runChecks(now = new Date()): Promise<number> {
+// Silence checks run every minute (worker job "silence-checks"): Critical and High sources every run, the others
+// every 5 min. Everything else runs every 5 min ("assurance-checks"). A silence result is stored when its condition
+// changes or every 5 min (in between, the latest stored result is updated), so a 1-minute check keeps pages current
+// without multiplying the stored history.
+const FAST_LEVELS: Array<Sensitivity | null> = ["critical", "high"];
+const lastEvaluated = new Map<string, number>();
+const lastStored = new Map<
+  string,
+  { id: string; condition: string; at: number }
+>();
+const FIVE_MIN = 5 * 60_000;
+
+export async function runChecks(
+  now = new Date(),
+  scope: "silence" | "other" = "other",
+): Promise<number> {
   const evaluated = (Object.keys(BASELINE_KINDS) as BaselineKind[]).filter(
-    (k) => BASELINE_KINDS[k].evaluated,
+    (k) =>
+      BASELINE_KINDS[k].evaluated && (scope === "silence") === isSilenceKind(k),
   );
-  const items = await query<Item>(
-    `SELECT b.id, b.customer_id, b.kind, b.subject, b.expected_value::float8 AS value, c.timezone AS time_zone
+  const all = await query<Item>(
+    `SELECT b.id, b.customer_id, b.kind, b.subject, b.expected_value::float8 AS value, c.timezone AS time_zone,
+       b.sensitivity, b.late_minutes::float8 AS late_minutes
      FROM baseline_items b JOIN customers c ON c.id = b.customer_id
      WHERE b.status = 'approved' AND c.status <> 'paused' AND b.kind = ANY($1)
+       AND b.sensitivity IS DISTINCT FROM 'not_watched'
      ORDER BY b.customer_id, b.subject`,
     [evaluated],
   );
+  const items =
+    scope === "silence"
+      ? all.filter(
+          (i) =>
+            FAST_LEVELS.includes(i.sensitivity) ||
+            now.getTime() - (lastEvaluated.get(i.id) ?? 0) >= FIVE_MIN - 15_000,
+        )
+      : all;
   const cache: RunCache = {
     targets: new Map(),
     latest: new Map(),
@@ -401,22 +437,48 @@ export async function runChecks(now = new Date()): Promise<number> {
         detail: {},
       };
     }
-    await query(
-      `INSERT INTO assurance_results (baseline_item_id, customer_id, condition, evidence, expected, actual, explanation, detail, source_time, evaluated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [
-        item.id,
-        item.customer_id,
-        result.condition,
-        result.evidence,
-        result.expected,
-        result.actual,
-        result.explanation,
-        JSON.stringify(result.detail),
-        result.sourceTime,
-        now,
-      ],
-    );
+    lastEvaluated.set(item.id, now.getTime());
+    const stored = lastStored.get(item.id);
+    const values = [
+      result.evidence,
+      result.actual,
+      result.explanation,
+      JSON.stringify(result.detail),
+      result.sourceTime,
+      now,
+    ];
+    if (
+      scope === "silence" &&
+      stored &&
+      stored.condition === result.condition &&
+      now.getTime() - stored.at < FIVE_MIN - 15_000
+    )
+      // Same condition within 5 min: the latest stored result is brought up to date instead of adding a row.
+      await query(
+        `UPDATE assurance_results SET evidence = $2, actual = $3, explanation = $4, detail = $5, source_time = $6,
+           evaluated_at = $7 WHERE id = $1`,
+        [stored.id, ...values],
+      );
+    else {
+      const row = await one<{ id: string }>(
+        `INSERT INTO assurance_results (baseline_item_id, customer_id, condition, expected, evidence, actual, explanation,
+           detail, source_time, evaluated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        [
+          item.id,
+          item.customer_id,
+          result.condition,
+          result.expected,
+          ...values,
+        ],
+      );
+      if (row)
+        lastStored.set(item.id, {
+          id: row.id,
+          condition: result.condition,
+          at: now.getTime(),
+        });
+    }
     await trackIssue(
       `item:${item.id}`,
       {
@@ -429,11 +491,12 @@ export async function runChecks(now = new Date()): Promise<number> {
       now,
     );
   }
-  // Issues of items that are no longer approved, or of paused customers, are not watched any more.
+  // Issues of items that are no longer approved, set to Not watched, or of paused customers are not watched any more.
   await query(
     `UPDATE issues i SET closed_at = $1
      FROM baseline_items b JOIN customers c ON c.id = b.customer_id
-     WHERE i.baseline_item_id = b.id AND i.closed_at IS NULL AND (b.status <> 'approved' OR c.status = 'paused')`,
+     WHERE i.baseline_item_id = b.id AND i.closed_at IS NULL
+       AND (b.status <> 'approved' OR c.status = 'paused' OR b.sensitivity = 'not_watched')`,
     [now],
   );
   return items.length;

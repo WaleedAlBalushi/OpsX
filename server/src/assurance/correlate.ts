@@ -8,6 +8,7 @@ import {
   Analysis,
   analyse,
   eventFor,
+  isLateOnly,
   Node,
   nodeOf,
   PathItem,
@@ -24,6 +25,21 @@ import {
 export const SITUATION_LOCK = 42_070_002;
 
 const CHANGE_HOURS = 2;
+
+// How a situation with no open issue ended. Verified when every issue still watched at the end recovered with
+// RECOVERY_CHECKS healthy results; issues that stopped being watched earlier (Not watched, check no longer approved)
+// do not spoil the others' verified recovery. "removed": its issues went with a deleted connection.
+export const CLOSED_BY = `WITH r AS (
+    SELECT count(*)::int AS n, max(closed_at) AS last,
+      max(closed_at) FILTER (WHERE healthy_streak >= $3) AS last_ok
+    FROM issues WHERE situation_id = $1),
+  m AS (
+    SELECT r.last, CASE
+      WHEN r.n = 0 THEN 'removed'
+      WHEN r.last_ok IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM issues WHERE situation_id = $1 AND healthy_streak < $3 AND closed_at >= r.last_ok) THEN 'verified'
+      ELSE 'not_watched' END AS closed_by
+    FROM r)`;
 
 // Open issues, plus those Slack already heard about one by one (before situations existed): a situation made only
 // of these is not announced again when OpsX is upgraded.
@@ -253,11 +269,9 @@ export async function correlate(now = new Date()): Promise<number> {
         // can also close because a check stopped being approved or the customer was paused ("no longer watched"),
         // or disappear with a deleted connection ("removed"). Only a verified recovery is called resolved.
         const r = await c.query<{ closed_by: string }>(
-          `WITH m AS (SELECT count(*)::int AS n, count(*) FILTER (WHERE healthy_streak >= $3)::int AS ok,
-                        max(closed_at) AS last FROM issues WHERE situation_id = $1)
+          `${CLOSED_BY}
            UPDATE situations SET updated_at = $2, closed_at = COALESCE((SELECT last FROM m), $2),
-             analysis = analysis || jsonb_build_object('closedBy',
-               (SELECT CASE WHEN n = 0 THEN 'removed' WHEN ok = n THEN 'verified' ELSE 'not_watched' END FROM m))
+             analysis = analysis || jsonb_build_object('closedBy', (SELECT closed_by FROM m))
            WHERE id = $1 RETURNING analysis->>'closedBy' AS closed_by`,
           [s.id, now, RECOVERY_CHECKS],
         );
@@ -291,6 +305,7 @@ export async function correlate(now = new Date()): Promise<number> {
         notifiedCondition: s.notified_condition,
         level: a.level,
         condition,
+        lateOnly: isLateOnly(members),
       });
       if (event) outbox.push({ id: s.id, event, level: a.level, condition });
     }

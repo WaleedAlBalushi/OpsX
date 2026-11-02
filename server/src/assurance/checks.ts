@@ -127,6 +127,8 @@ export function evaluateSilence(input: {
   // What is watched, in words, e.g. "opsx_aster" or "host PCERF-L in opsx_aster".
   what: string;
   maxSilenceMinutes: number;
+  // From the source's own rhythm: later than this it is Late (Degraded, needs a check), still under its level.
+  lateMinutes?: number | null;
   lastEvent: Date | null;
   error?: string;
   now: Date;
@@ -157,6 +159,17 @@ export function evaluateSilence(input: {
     };
   const silent = Math.max(0, minutes(now.getTime() - lastEvent.getTime()));
   const ok = silent <= maxSilenceMinutes;
+  const late = input.lateMinutes ?? null;
+  if (ok && late !== null && silent > late)
+    return {
+      condition: "degraded",
+      evidence: "fresh",
+      expected,
+      actual: `last event ${silent} min ago`,
+      explanation: `Late, needs a check: no new events from ${what} for ${silent} min — later than its usual rhythm (${late} min). Not reporting after ${maxSilenceMinutes} min.`,
+      sourceTime: lastEvent,
+      detail: { silentMinutes: silent, late: true, lateMinutes: late },
+    };
   return {
     condition: ok ? "healthy" : "broken",
     evidence: "fresh",

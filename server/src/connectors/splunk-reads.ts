@@ -49,6 +49,8 @@ export interface IndexActivity {
   lastBucket: Date | null;
   activeMinutes: number;
   maxGapSeconds: number | null;
+  // The source's usual rhythm: 95th percentile of the gaps between minutes with events.
+  typicalGapSeconds: number | null;
 }
 
 export const INDEX_ACTIVITY_SPL =
@@ -56,7 +58,7 @@ export const INDEX_ACTIVITY_SPL =
   " | sort 0 index _time" +
   " | streamstats current=f last(_time) as prev by index" +
   " | eval gap=_time-prev" +
-  " | stats sum(count) as events max(_time) as last_bucket max(gap) as max_gap_s dc(_time) as active_minutes by index";
+  " | stats sum(count) as events max(_time) as last_bucket max(gap) as max_gap_s perc95(gap) as p95_gap_s dc(_time) as active_minutes by index";
 
 export function parseIndexActivity(
   rows: Array<Record<string, unknown>>,
@@ -69,6 +71,7 @@ export function parseIndexActivity(
       lastBucket: epoch(r.last_bucket),
       activeMinutes: num(r.active_minutes) ?? 0,
       maxGapSeconds: num(r.max_gap_s),
+      typicalGapSeconds: num(r.p95_gap_s),
     }));
 }
 
@@ -89,6 +92,7 @@ export interface SourceActivity {
   events24h: number;
   lastBucket: Date | null;
   maxGapSeconds: number | null;
+  typicalGapSeconds: number | null;
 }
 
 export function sourceActivitySpl(field: SourceField): string {
@@ -97,7 +101,7 @@ export function sourceActivitySpl(field: SourceField): string {
     ` | sort 0 index ${field} _time` +
     ` | streamstats current=f last(_time) as prev by index ${field}` +
     " | eval gap=_time-prev" +
-    ` | stats sum(count) as events max(_time) as last_bucket max(gap) as max_gap_s by index ${field}`
+    ` | stats sum(count) as events max(_time) as last_bucket max(gap) as max_gap_s perc95(gap) as p95_gap_s by index ${field}`
   );
 }
 
@@ -125,6 +129,7 @@ export function parseSourceActivity(
         events24h: num(r.events) ?? 0,
         lastBucket: epoch(r.last_bucket),
         maxGapSeconds: num(r.max_gap_s),
+        typicalGapSeconds: num(r.p95_gap_s),
       },
     ];
   });
@@ -136,6 +141,28 @@ export async function readSourceActivity(
 ): Promise<Result<SourceActivity[]>> {
   const r = rowsOf(await search(t, sourceActivitySpl(field), "-24h"));
   return r.ok ? { ok: true, value: parseSourceActivity(r.value, field) } : r;
+}
+
+// Which log types each host sends (24 h): a host's reporting level follows its most sensitive log type.
+export const HOST_TYPES_SPL =
+  "| tstats count where index=* by index host sourcetype | sort 0 - count | head 5000";
+
+export async function readHostTypes(
+  t: SplunkTarget,
+): Promise<Result<Array<{ index: string; host: string; sourcetype: string }>>> {
+  const r = rowsOf(await search(t, HOST_TYPES_SPL, "-24h"));
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.flatMap((row) =>
+      typeof row.index === "string" &&
+      isIndexName(row.index) &&
+      isSourceValue(row.host) &&
+      isSourceValue(row.sourcetype)
+        ? [{ index: row.index, host: row.host, sourcetype: row.sourcetype }]
+        : [],
+    ),
+  };
 }
 
 // --- Index settings (configured retention and size) -----------------------------------------
@@ -596,7 +623,10 @@ export async function readLicenceHourly(
   if (!r.ok) return r;
   return {
     ok: true,
-    value: parseUsageHours(r.value).map((h) => ({ start: h.start, mib: h.bytes / 1024 / 1024 })),
+    value: parseUsageHours(r.value).map((h) => ({
+      start: h.start,
+      mib: h.bytes / 1024 / 1024,
+    })),
   };
 }
 
@@ -609,7 +639,8 @@ export const resourceHistorySpl = (span: string) =>
 export const diskHistorySpl = (span: string) =>
   "search index=_introspection component=Partitions" +
   ' | rename "data.mount_point" as mount "data.capacity" as capacity_mb "data.available" as available_mb' +
-  ` | bin _time span=${span}` + " | stats min(available_mb) as available_mb max(capacity_mb) as capacity_mb by _time host mount";
+  ` | bin _time span=${span}` +
+  " | stats min(available_mb) as available_mb max(capacity_mb) as capacity_mb by _time host mount";
 
 export interface ResourcePoint {
   time: Date;
@@ -646,8 +677,14 @@ export async function readResourceHistory(
       {
         time,
         host,
-        cpuPercent: sys === null && user === null ? null : Math.round(((sys ?? 0) + (user ?? 0)) * 10) / 10,
-        memPercent: used !== null && total ? Math.round((used / total) * 1000) / 10 : null,
+        cpuPercent:
+          sys === null && user === null
+            ? null
+            : Math.round(((sys ?? 0) + (user ?? 0)) * 10) / 10,
+        memPercent:
+          used !== null && total
+            ? Math.round((used / total) * 1000) / 10
+            : null,
       },
     ];
   });
@@ -655,8 +692,23 @@ export async function readResourceHistory(
     const time = epoch(r._time) ?? date(r._time);
     const host = str(r.host);
     const mount = str(r.mount);
-    if (!time || !host || !mount || !isSourceValue(host) || !isSourceValue(mount)) return [];
-    return [{ time, host, mount, availableMb: num(r.available_mb), capacityMb: num(r.capacity_mb) }];
+    if (
+      !time ||
+      !host ||
+      !mount ||
+      !isSourceValue(host) ||
+      !isSourceValue(mount)
+    )
+      return [];
+    return [
+      {
+        time,
+        host,
+        mount,
+        availableMb: num(r.available_mb),
+        capacityMb: num(r.capacity_mb),
+      },
+    ];
   });
   return { ok: true, value: { resources, disks } };
 }
@@ -669,10 +721,23 @@ export async function readVolume(
   filter: { field: SourceField; value: string } | null,
   hours = 27,
 ): Promise<Result<Array<{ start: Date; count: number }>>> {
-  if (!isIndexName(index) || (filter && (!isSourceValue(filter.value) || /["\\]/.test(filter.value))))
-    return { ok: false, kind: "bad_response", detail: "Invalid index or source name." };
+  if (
+    !isIndexName(index) ||
+    (filter && (!isSourceValue(filter.value) || /["\\]/.test(filter.value)))
+  )
+    return {
+      ok: false,
+      kind: "bad_response",
+      detail: "Invalid index or source name.",
+    };
   const where = filter ? ` ${filter.field}="${filter.value}"` : "";
-  const r = rowsOf(await search(t, `| tstats count where index="${index}"${where} by _time span=5m`, `-${hours}h`));
+  const r = rowsOf(
+    await search(
+      t,
+      `| tstats count where index="${index}"${where} by _time span=5m`,
+      `-${hours}h`,
+    ),
+  );
   if (!r.ok) return r;
   return {
     ok: true,
@@ -698,7 +763,9 @@ export interface PipelineStats {
   forwarders: Array<{ name: string; last: Date }>;
 }
 
-export async function readPipelineStats(t: SplunkTarget): Promise<Result<PipelineStats>> {
+export async function readPipelineStats(
+  t: SplunkTarget,
+): Promise<Result<PipelineStats>> {
   const q = rowsOf(await search(t, QUEUE_SPL, "-15m"));
   if (!q.ok) return q;
   const f = rowsOf(await search(t, FORWARDERS_SPL, "-24h"));
@@ -725,7 +792,11 @@ export const TOP_PROCESSES_SPL =
 
 export async function readTopProcesses(
   t: SplunkTarget,
-): Promise<Result<Array<{ process: string; cpuPercent: number | null; memMb: number | null }>>> {
+): Promise<
+  Result<
+    Array<{ process: string; cpuPercent: number | null; memMb: number | null }>
+  >
+> {
   const r = rowsOf(await search(t, TOP_PROCESSES_SPL, "-10m"));
   if (!r.ok) return r;
   return {
@@ -733,7 +804,17 @@ export async function readTopProcesses(
     value: r.value.flatMap((row) => {
       const p = str(row.process);
       return p && isSourceValue(p)
-        ? [{ process: p, cpuPercent: num(row.cpu) === null ? null : Math.round(num(row.cpu)! * 10) / 10, memMb: num(row.mem_mb) === null ? null : Math.round(num(row.mem_mb)!) }]
+        ? [
+            {
+              process: p,
+              cpuPercent:
+                num(row.cpu) === null
+                  ? null
+                  : Math.round(num(row.cpu)! * 10) / 10,
+              memMb:
+                num(row.mem_mb) === null ? null : Math.round(num(row.mem_mb)!),
+            },
+          ]
         : [];
     }),
   };

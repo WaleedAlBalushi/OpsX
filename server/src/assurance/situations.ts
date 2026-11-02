@@ -502,13 +502,27 @@ export type SituationEvent = "opened" | "worse";
 
 // Tell Slack once when a situation opens, again only when it gets worse (Broken, or a cause higher up), and when
 // it is resolved (correlate.ts, at closing).
+// Every member is a reporting (silence) check that is only Late, not yet Not reporting.
+export const isLateOnly = (members: Node[]) =>
+  members.length > 0 &&
+  members.every(
+    (m) =>
+      m.condition === "degraded" &&
+      !!m.kind &&
+      SOURCE_KINDS.includes(m.kind) &&
+      m.level === "source",
+  );
+
 export function eventFor(s: {
   notifiedAt: Date | null;
   notifiedLevel: string | null;
   notifiedCondition: string | null;
   level: Level;
   condition: string;
+  // Only sources that are Late (needs a check): shown on screen, Slack hears only when they stop reporting.
+  lateOnly?: boolean;
 }): SituationEvent | null {
+  if (s.lateOnly) return null;
   if (!s.notifiedAt) return "opened";
   const higher =
     s.notifiedLevel !== null &&

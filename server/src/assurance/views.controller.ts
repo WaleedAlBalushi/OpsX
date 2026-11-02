@@ -30,7 +30,8 @@ export class ViewsController {
   telemetry() {
     return query(
       `SELECT b.id, b.customer_id, c.name AS customer_name, c.status AS customer_status, c.timezone,
-         b.kind, b.subject, b.expected_value::float8 AS value, b.unit,
+         b.kind, b.subject, b.expected_value::float8 AS value, b.unit, b.sensitivity,
+         b.late_minutes::float8 AS late_minutes, b.provenance::text AS provenance, b.provenance_note AS note,
          r.condition, r.evidence, r.actual, r.explanation, r.detail, r.evaluated_at,
          r.evaluated_at < NOW() - make_interval(mins => $2) AS stale,
          EXISTS (SELECT 1 FROM maintenance_windows m WHERE m.customer_id = b.customer_id

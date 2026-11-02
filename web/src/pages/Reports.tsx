@@ -241,8 +241,10 @@ interface HostReport {
     name: string;
     total: number;
     reporting: number;
+    late: string[];
     silent: string[];
     unknown: number;
+    notWatched: string[];
   }>;
   rows: Array<Record<string, unknown>>;
 }
@@ -419,13 +421,24 @@ function HostDoc() {
           <h3>{c.name}</h3>
           <span>
             • {c.reporting} of {c.total} hosts reporting
+            {c.late.length ? ` · ${c.late.length} late` : ""}
             {c.unknown ? ` · ${c.unknown} not verified (no fresh check)` : ""}
           </span>
           {c.silent.map((h) => (
             <span key={h} className="tone-bad">
-              • silent: {h}
+              • not reporting: {h}
             </span>
           ))}
+          {c.late.map((h) => (
+            <span key={h} className="tone-warn">
+              • late, needs a check: {h}
+            </span>
+          ))}
+          {c.notWatched.length > 0 && (
+            <span className="muted">
+              • not watched (customer request): {c.notWatched.join(", ")}
+            </span>
+          )}
         </div>
       ))}
     </Doc>

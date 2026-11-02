@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-02 (M2)_
+_Last updated: 2026-11-03 (M2.1)_
 
 ## 1. Why OpsX exists
 
@@ -85,6 +85,7 @@ Targets are proposed; they become measured numbers once the Impact page (I-6) ex
 |---|---|---|---|---|
 | M1 | **Evidence** | Visibility gaps (I-1): volume within normal, data quality (on time, correct timestamps, clean parsing), forwarder connected; data pipeline analysis (I-2) for silent sources and the new checks; lab scenarios for each | Real Splunk + lab scenarios | **Built 2026-11-01** — [note](progress/2026-11-01-m1-evidence.md) |
 | M2 | **Situations: correlation and root cause analysis** | Dependency map; observations linked by same path / depends on / time window (30 min) / correlated change; probable root cause with causal chain; affected customers (confirmed / potentially affected); projected impact; ruled-out causes; one Slack message per situation | A multi-alarm scenario becomes one situation with the right probable cause | **Built 2026-11-02** — [note](progress/2026-11-02-m2-situations.md) |
+| M2.1 | **Source reporting levels** (found in the lab: a stopped simulator showed every host Healthy because learned limits were hours long) | Three timing layers: the source's own rhythm (typical gap → **Late, needs check**), a level by device sensitivity (Critical 10 min · High 30 min · Standard 2 h · Low 24 h → **Not reporting**), suggested from the log type and lowered when the source's normal pauses do not fit; engineers change any level directly (reason required, versioned, audited), including **Not watched (testing only)**; silence checked every 1 min for Critical/High; Late on screen only, Slack for Not reporting; host report shows last seen and limit | A stopped feed is Late within minutes and Not reporting by its level's limit; a level change keeps history | **Built 2026-11-03** — [note](progress/2026-11-03-reporting-levels.md) |
 | M3 | **Forecasts + shift brief** (I-3, I-4) | Licence limit at the current pace, disk full in N days, certificate expiry, retention shorter than the contract; shift brief per customer on screen and in Slack | Brief generated from real data | Planned |
 | M4 | **Log delivery verification + Assurance KPIs** (I-5, I-6) | "Did we receive X between T1 and T2" with exportable proof; MTTD, MTTI, MTTR, verified recoveries, coverage — the goals above measured | Real numbers, no estimates | Planned |
 | M5 | **Packages drive setup and thresholds** (P3) | A package sets the expectations and their thresholds (e.g. allowed delay per tier) | A new customer set up in one flow | Planned |
@@ -159,6 +160,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 | 2026-11-01 | Professional names in the platform (Situation, probable root cause, causal chain, affected customers, projected impact, ruled-out causes, forecasts, shift brief, log delivery verification, Assurance KPIs); avoid "Incident" (means a security incident in a SOC). |
 | 2026-11-01 | BOTSv3 replay sends events with today's time, so wrong-timestamp checks apply to it normally. |
 | 2026-11-01 | Changing an expected value never closes an open issue: the issue moves to the new version and needs 3 healthy checks. |
+| 2026-11-02 | Source reporting levels agreed: levels 10 min / 30 min / 2 h / 24 h, suggested from the log type, any engineer may change a level (reason required); Late on screen only, Slack for Not reporting; night/weekend quiet hours later. |
 | 2026-11-02 | A Splunk server problem explains silent sources only when it is on the data path (forwarding, inputs, indexing, queues, disk, ingestion) or Red; a yellow IOWait does not (found in the live check). |
 | 2026-11-02 | M2 idea agreed: many alarms become one situation with one probable root cause. Built as a real platform service on real customers and connections only — no test customer or temporary shared Splunk to demonstrate it. "Potentially affected" customers appear when a real shared path exists. Proven with the existing lab scenarios on the real lab Splunk. |
 

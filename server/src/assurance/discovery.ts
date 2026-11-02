@@ -5,6 +5,7 @@ import {
   readIndexConfigs,
   readMonitorRecords,
   readSourceActivity,
+  readHostTypes,
   readPipelineStats,
   FORWARDERS_SPL,
   INDEX_ACTIVITY_SPL,
@@ -25,8 +26,13 @@ import {
   BaselineKind,
   decide,
   delayThresholdMinutes,
+  fitSensitivity,
   indexOfItem,
-  silenceThresholdMinutes,
+  isSilenceKind,
+  lateThresholdMinutes,
+  SENSITIVITY,
+  Sensitivity,
+  sensitivityForTypes,
 } from "./baseline";
 
 // Discovery: read what a Splunk connection reports, keep it as facts, and turn facts into proposals.
@@ -124,6 +130,7 @@ export async function runDiscovery(connectionId: string): Promise<{
           events24h: a.events24h,
           activeMinutes: a.activeMinutes,
           maxGapSeconds: a.maxGapSeconds,
+          typicalGapSeconds: a.typicalGapSeconds,
           lastBucket: a.lastBucket?.toISOString() ?? null,
         },
         INDEX_ACTIVITY_SPL,
@@ -139,6 +146,17 @@ export async function runDiscovery(connectionId: string): Promise<{
   }
 
   const sources: string[] = [];
+  // Log types per host, for the host's reporting level. Missing types only mean the level is not suggested from them.
+  const hostTypes = new Map<string, string[]>();
+  const ht = await readHostTypes(conn.target);
+  if (ht.ok)
+    for (const r of ht.value) {
+      const key = `${r.index}/${r.host}`;
+      const list = hostTypes.get(key) ?? [];
+      if (list.length < 10 && !list.includes(r.sourcetype))
+        list.push(r.sourcetype);
+      hostTypes.set(key, list);
+    }
   for (const field of ["host", "sourcetype"] as SourceField[]) {
     const r = await readSourceActivity(conn.target, field);
     if (!r.ok) {
@@ -155,7 +173,11 @@ export async function runDiscovery(connectionId: string): Promise<{
         {
           events24h: a.events24h,
           maxGapSeconds: a.maxGapSeconds,
+          typicalGapSeconds: a.typicalGapSeconds,
           lastBucket: a.lastBucket?.toISOString() ?? null,
+          ...(field === "host"
+            ? { types: hostTypes.get(`${a.index}/${a.value}`) ?? [] }
+            : {}),
         },
         sourceActivitySpl(field),
         a.lastBucket,
@@ -334,6 +356,46 @@ interface Candidate {
   value: number;
   factId: string;
   note: string;
+  // Silence checks only: the reporting level and when the source counts as Late.
+  sensitivity?: Sensitivity;
+  lateMinutes?: number | null;
+}
+
+const num = (v: unknown): number | null =>
+  v === null || v === undefined || v === "" || !Number.isFinite(Number(v))
+    ? null
+    : Number(v);
+const gapText = (s: number | null) =>
+  s === null
+    ? "unknown"
+    : s < 60
+      ? `${Math.round(s)} s`
+      : `${Math.ceil(s / 60)} min`;
+
+// The reporting level a silence check is proposed with, and the words that explain it.
+export function reportingProposal(input: {
+  types: string[];
+  maxGapSeconds: number | null;
+  typicalGapSeconds: number | null;
+}): {
+  sensitivity: Sensitivity;
+  value: number;
+  lateMinutes: number | null;
+  note: string;
+} {
+  const suggested = sensitivityForTypes(input.types);
+  const fit = fitSensitivity(suggested.level, input.maxGapSeconds);
+  const max = SENSITIVITY[fit.level].maxMinutes!;
+  const late = lateThresholdMinutes(input.typicalGapSeconds, max);
+  const note =
+    `Level ${SENSITIVITY[fit.level].label}: Not reporting after ${max} min of silence. ` +
+    (fit.lowered
+      ? `Suggested ${SENSITIVITY[suggested.level].label} for ${suggested.why}, lowered because its normal pauses reach ${gapText(input.maxGapSeconds)}. `
+      : `Suggested for ${suggested.why}. `) +
+    (late
+      ? `Usually sends every ${gapText(input.typicalGapSeconds)} → Late (needs a check) after ${late} min.`
+      : "No earlier Late warning: its usual rhythm is too slow for one.");
+  return { sensitivity: fit.level, value: max, lateMinutes: late, note };
 }
 
 // Which OpsX customer a monitored index belongs to: the customer whose own Splunk has that index,
@@ -387,17 +449,28 @@ async function candidates(): Promise<{
       f.customer_id &&
       Number(f.value.events24h) > 0
     ) {
-      const gap =
-        f.value.maxGapSeconds === null ? null : Number(f.value.maxGapSeconds);
+      const types = facts
+        .filter(
+          (x) =>
+            x.kind === "sourcetype_activity" &&
+            x.connection_id === f.connection_id &&
+            x.subject.startsWith(`${f.subject}/`),
+        )
+        .map((x) => x.subject.slice(f.subject.length + 1));
+      const p = reportingProposal({
+        types,
+        maxGapSeconds: num(f.value.maxGapSeconds),
+        typicalGapSeconds: num(f.value.typicalGapSeconds),
+      });
       list.push({
         customerId: f.customer_id,
         kind: "telemetry_index",
         subject: f.subject,
-        value: silenceThresholdMinutes(gap),
+        value: p.value,
+        sensitivity: p.sensitivity,
+        lateMinutes: p.lateMinutes,
         factId: f.id,
-        note:
-          `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events, ` +
-          `largest gap ${gap === null ? "unknown (seen in one minute only)" : `${Math.ceil(gap / 60)} min`}. Proposed: 3× the largest gap, 15 min to 24 h.`,
+        note: `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events. ${p.note}`,
       });
     }
     if (
@@ -405,18 +478,27 @@ async function candidates(): Promise<{
       f.customer_id &&
       Number(f.value.events24h) > 0
     ) {
-      const gap =
-        f.value.maxGapSeconds === null ? null : Number(f.value.maxGapSeconds);
       const field = f.kind === "host_activity" ? "host" : "sourcetype";
+      const value = f.subject.slice(f.subject.indexOf("/") + 1);
+      const p = reportingProposal({
+        types:
+          field === "sourcetype"
+            ? [value]
+            : Array.isArray(f.value.types)
+              ? (f.value.types as string[])
+              : [],
+        maxGapSeconds: num(f.value.maxGapSeconds),
+        typicalGapSeconds: num(f.value.typicalGapSeconds),
+      });
       list.push({
         customerId: f.customer_id,
         kind: field === "host" ? "telemetry_host" : "telemetry_sourcetype",
         subject: f.subject,
-        value: silenceThresholdMinutes(gap),
+        value: p.value,
+        sensitivity: p.sensitivity,
+        lateMinutes: p.lateMinutes,
         factId: f.id,
-        note:
-          `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events from this ${field}, ` +
-          `largest gap ${gap === null ? "unknown (seen in one minute only)" : `${Math.ceil(gap / 60)} min`}. Proposed: 3× the largest gap, 15 min to 24 h.`,
+        note: `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events from this ${field}. ${p.note}`,
       });
     }
     // Volume within normal: needs 3 days of history at a volume where a drop means something.
@@ -507,8 +589,10 @@ async function applyCandidate(
       status: string;
       value: number;
       version: number;
+      sensitivity: string | null;
+      late: number | null;
     }>(
-      `SELECT id, status, expected_value::float8 AS value, version FROM baseline_items
+      `SELECT id, status, expected_value::float8 AS value, version, sensitivity, late_minutes::float8 AS late FROM baseline_items
        WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status IN ('approved', 'proposed', 'ignored')
        ORDER BY decided_at DESC NULLS LAST FOR UPDATE`,
       [c.customerId, c.kind, c.subject],
@@ -516,7 +600,24 @@ async function applyCandidate(
     const approved = rows.find((r) => r.status === "approved");
     const proposed = rows.find((r) => r.status === "proposed");
     const lastIgnored = rows.find((r) => r.status === "ignored");
-    const d = decide(c.kind, c.value, { approved, proposed, lastIgnored });
+    // Silence checks approved before reporting levels existed get one levelled proposal.
+    const upgrade =
+      isSilenceKind(c.kind) && !!approved && approved.sensitivity === null;
+    let d = decide(
+      c.kind,
+      c.value,
+      { approved, proposed, lastIgnored },
+      upgrade,
+    );
+    // A waiting proposal also follows a new level or Late threshold, not only a new limit.
+    if (
+      d.action === "none" &&
+      proposed &&
+      c.sensitivity !== undefined &&
+      (proposed.sensitivity !== c.sensitivity ||
+        proposed.late !== (c.lateMinutes ?? null))
+    )
+      d = { action: "update", id: proposed.id };
     if (d.action === "none") return null;
     if (d.action === "withdraw") {
       await db.query("DELETE FROM baseline_items WHERE id = $1", [d.id]);
@@ -524,15 +625,24 @@ async function applyCandidate(
     }
     if (d.action === "update") {
       await db.query(
-        `UPDATE baseline_items SET expected_value = $2, provenance_note = $3, fact_id = $4, updated_at = NOW() WHERE id = $1`,
-        [d.id, c.value, c.note, c.factId],
+        `UPDATE baseline_items SET expected_value = $2, provenance_note = $3, fact_id = $4, sensitivity = $5,
+           late_minutes = $6, updated_at = NOW() WHERE id = $1`,
+        [
+          d.id,
+          c.value,
+          c.note,
+          c.factId,
+          c.sensitivity ?? null,
+          c.lateMinutes ?? null,
+        ],
       );
       return "updated";
     }
     const kind = BASELINE_KINDS[c.kind];
     await db.query(
-      `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note, fact_id, version)
-       VALUES ($1, $2, $3, $4, $5, $6, 'learned', $7, $8, $9)`,
+      `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note, fact_id,
+         version, sensitivity, late_minutes)
+       VALUES ($1, $2, $3, $4, $5, $6, 'learned', $7, $8, $9, $10, $11)`,
       [
         c.customerId,
         kind.area,
@@ -543,6 +653,8 @@ async function applyCandidate(
         c.note,
         c.factId,
         d.version,
+        c.sensitivity ?? null,
+        c.lateMinutes ?? null,
       ],
     );
     return "created";

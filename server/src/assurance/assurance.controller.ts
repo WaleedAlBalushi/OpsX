@@ -16,7 +16,15 @@ import type { PoolClient } from "pg";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { isIndexName, isSourceValue } from "../connectors/splunk-reads";
 import { oneOf, req as reqText, uuid } from "../validate";
-import { BASELINE_KINDS, BaselineKind, splitSource } from "./baseline";
+import {
+  BASELINE_KINDS,
+  BaselineKind,
+  isSilenceKind,
+  isSensitivity,
+  SENSITIVITY,
+  SILENCE_KINDS,
+  splitSource,
+} from "./baseline";
 import { runDiscovery } from "./discovery";
 
 // A latest result older than this means checks are not running, so it no longer counts as current.
@@ -38,7 +46,9 @@ async function carryOpenIssue(
   return r.rows[0]?.id ?? null;
 }
 
+// Telemetry checks discovery proposes: reporting (silence, with a level) and visibility gaps.
 const VISIBILITY_KINDS = [
+  ...SILENCE_KINDS,
   "telemetry_volume",
   "telemetry_quality",
   "telemetry_forwarder",
@@ -78,7 +88,7 @@ export class AssuranceController {
     if (!customer) throw new NotFoundException();
     const items = await query(
       `SELECT b.id, b.area, b.kind, b.subject, b.expected_value::float8 AS expected_value, b.unit, b.provenance,
-         b.provenance_note, b.status, b.version, b.decided_at, u.name AS decided_by, b.created_at, b.updated_at,
+         b.provenance_note, b.status, b.version, b.sensitivity, b.late_minutes::float8 AS late_minutes, b.decided_at, u.name AS decided_by, b.created_at, b.updated_at,
          f.observed_at AS observed_at, f.source_time AS source_time, f.source AS source, k.name AS connection_name,
          (SELECT a.expected_value::float8 FROM baseline_items a
            WHERE a.customer_id = b.customer_id AND a.kind = b.kind AND a.subject = b.subject AND a.status = 'approved') AS approved_value
@@ -133,12 +143,12 @@ export class AssuranceController {
     return { open, closed, watching };
   }
 
-  // Visibility checks (volume, data quality, forwarders) waiting for approval — all customers or one.
+  // Telemetry checks (reporting levels, volume, data quality, forwarders) waiting for approval — all customers or one.
   @Get("baseline/visibility")
   visibilityProposals(@Query("customerId") customerId?: string) {
     return query(
       `SELECT b.id, b.customer_id, c.name AS customer_name, b.kind, b.subject, b.expected_value::float8 AS value,
-         b.unit, b.provenance_note AS note
+         b.unit, b.provenance_note AS note, b.sensitivity
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id
        WHERE b.status = 'proposed' AND b.kind = ANY($1) AND ($2::uuid IS NULL OR b.customer_id = $2)
        ORDER BY lower(c.name), b.kind, b.subject`,
@@ -174,6 +184,146 @@ export class AssuranceController {
       }
     }
     return { approved };
+  }
+
+  // A source's reporting level, changed by an engineer: a new approved version with the reason, the old one kept
+  // as history, an open issue carried to the new version. "not_watched" keeps it on screen but stops the check.
+  @Post("baseline/:id/level")
+  @Roles("admin", "soc_lead", "engineer")
+  async setLevel(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const level = body?.level;
+    if (!isSensitivity(level))
+      throw new BadRequestException(
+        `level must be one of: ${Object.keys(SENSITIVITY).join(", ")}.`,
+      );
+    const reason = reqText(body, "reason", 500);
+    if (reason.trim().length < 5)
+      throw new BadRequestException(
+        "Say why the level changes (at least 5 characters).",
+      );
+    const row = await tx(async (db) => {
+      const cur = (
+        await db.query<{
+          id: string;
+          customer_id: string;
+          area: string;
+          kind: string;
+          subject: string;
+          value: number;
+          unit: string;
+          sensitivity: string | null;
+          late: number | null;
+          fact_id: string | null;
+        }>(
+          `SELECT id, customer_id, area, kind, subject, expected_value::float8 AS value, unit, sensitivity,
+             late_minutes::float8 AS late, fact_id
+           FROM baseline_items WHERE id = $1 AND status = 'approved' FOR UPDATE`,
+          [uuid(id)],
+        )
+      ).rows[0];
+      if (!cur) throw new NotFoundException("No approved check with this id.");
+      if (!isSilenceKind(cur.kind))
+        throw new BadRequestException(
+          "Levels apply to reporting checks (index, host, sourcetype).",
+        );
+      if (cur.sensitivity === level)
+        throw new BadRequestException(
+          `It is already ${SENSITIVITY[level].label}.`,
+        );
+      const max = SENSITIVITY[level].maxMinutes;
+      // Not watched keeps the last limit as a record; the check itself stops.
+      const value = max ?? cur.value;
+      const late =
+        cur.late !== null && max !== null && cur.late < max ? cur.late : null;
+      const version = (
+        await db.query<{ v: number }>(
+          "SELECT max(version) AS v FROM baseline_items WHERE customer_id = $1 AND kind = $2 AND subject = $3",
+          [cur.customer_id, cur.kind, cur.subject],
+        )
+      ).rows[0].v;
+      await db.query(
+        `UPDATE baseline_items SET status = 'superseded', updated_at = NOW()
+         WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status IN ('approved', 'proposed')`,
+        [cur.customer_id, cur.kind, cur.subject],
+      );
+      const created = (
+        await db.query<{ id: string }>(
+          `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note,
+             fact_id, status, version, decided_by, decided_at, sensitivity, late_minutes)
+           VALUES ($1, $2, $3, $4, $5, $6, 'manual', $7, $8, 'approved', $9, $10, NOW(), $11, $12) RETURNING id`,
+          [
+            cur.customer_id,
+            cur.area,
+            cur.kind,
+            cur.subject,
+            value,
+            cur.unit,
+            `Level ${SENSITIVITY[level].label}: ${reason.trim()}`,
+            cur.fact_id,
+            version + 1,
+            req.auth.user.id,
+            level,
+            late,
+          ],
+        )
+      ).rows[0];
+      const carried = await carryOpenIssue(db, cur.id, created.id);
+      return {
+        id: created.id,
+        from: cur.sensitivity,
+        kind: cur.kind,
+        subject: cur.subject,
+        carried,
+      };
+    });
+    await audit(
+      req.auth.user,
+      "baseline.level",
+      { type: "baseline_item", id: row.id },
+      {
+        kind: row.kind,
+        subject: row.subject,
+        from: row.from,
+        to: level,
+        reason,
+      },
+      clientIp(req),
+    );
+    if (row.carried)
+      await audit(
+        req.auth.user,
+        "issue.expectation_changed",
+        { type: "issue", id: row.carried },
+        { kind: row.kind, from: row.from, to: level, note: reason },
+        clientIp(req),
+      );
+    return { ok: true, id: row.id };
+  }
+
+  // Every version of one check (who, when, why, value, level), newest first.
+  @Get("baseline/:id/history")
+  async history(@Param("id") id: string) {
+    const item = await one<{
+      customer_id: string;
+      kind: string;
+      subject: string;
+    }>("SELECT customer_id, kind, subject FROM baseline_items WHERE id = $1", [
+      uuid(id),
+    ]);
+    if (!item) throw new NotFoundException();
+    return query(
+      `SELECT b.id, b.version, b.status::text AS status, b.expected_value::float8 AS value, b.sensitivity,
+         b.late_minutes::float8 AS late_minutes, b.provenance::text AS provenance, b.provenance_note AS note,
+         b.decided_at, u.name AS decided_by
+       FROM baseline_items b LEFT JOIN users u ON u.id = b.decided_by
+       WHERE b.customer_id = $1 AND b.kind = $2 AND b.subject = $3 AND b.status IN ('approved', 'superseded')
+       ORDER BY b.version DESC, b.created_at DESC LIMIT 50`,
+      [item.customer_id, item.kind, item.subject],
+    );
   }
 
   @Post("baseline/:id/approve")

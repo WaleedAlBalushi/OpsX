@@ -1,4 +1,12 @@
 import { Fragment, useState, type FormEvent } from "react";
+import { LevelEditor, levelLabel } from "./LevelEditor";
+import { useAuth } from "../auth";
+
+const SILENCE_KINDS = [
+  "telemetry_index",
+  "telemetry_host",
+  "telemetry_sourcetype",
+];
 import { Link } from "react-router-dom";
 import { ListChecks } from "lucide-react";
 import { api, when } from "../api";
@@ -32,6 +40,8 @@ interface Item {
   source_time: string | null;
   connection_name: string | null;
   approved_value: number | null;
+  sensitivity: string | null;
+  late_minutes: number | null;
 }
 interface Result {
   baseline_item_id: string;
@@ -264,6 +274,11 @@ export function Baseline({
   );
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Item | null>(null);
+  const role = useAuth().me?.user.role;
+  // Any engineer may change a reporting level (reason required, versioned, audited).
+  const canLevel =
+    role === "admin" || role === "soc_lead" || role === "engineer";
   const [manual, setManual] = useState(false);
   if (data.error) return <ErrorNote error={data.error} />;
   if (!data.data) return <Loading />;
@@ -408,6 +423,22 @@ export function Baseline({
         </section>
       )}
 
+      {editing && (
+        <LevelEditor
+          item={{
+            id: editing.id,
+            name: editing.subject,
+            customer: "this customer",
+            sensitivity: editing.sensitivity,
+            value: editing.expected_value,
+          }}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            data.reload();
+          }}
+        />
+      )}
       {approved.length > 0 && (
         <section className="card stack">
           <h2>Approved expectations ({approved.length})</h2>
@@ -434,8 +465,38 @@ export function Baseline({
                         <div className="mono">{i.subject}</div>
                       </td>
                       <td>
-                        <strong>{fmt(i.expected_value)}</strong>{" "}
-                        <span className="muted small">{i.unit}</span>
+                        {SILENCE_KINDS.includes(i.kind) ? (
+                          <span
+                            className="row"
+                            style={{ gap: 6, alignItems: "center" }}
+                          >
+                            <strong>
+                              {i.sensitivity === "not_watched"
+                                ? "Not watched"
+                                : `${fmt(i.expected_value)} min`}
+                            </strong>
+                            <span className="muted small">
+                              {levelLabel(i.sensitivity)}
+                              {i.late_minutes
+                                ? ` · Late after ${i.late_minutes} min`
+                                : ""}
+                            </span>
+                            {canLevel && (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => setEditing(i)}
+                              >
+                                Edit level
+                              </button>
+                            )}
+                          </span>
+                        ) : (
+                          <>
+                            <strong>{fmt(i.expected_value)}</strong>{" "}
+                            <span className="muted small">{i.unit}</span>
+                          </>
+                        )}
                         <details>
                           <summary className="muted small">
                             v{i.version} ·{" "}

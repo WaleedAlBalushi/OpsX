@@ -8,6 +8,7 @@ import { useInScope, useScope } from "../scope";
 import { usePortfolio } from "../portfolio";
 import { AllowanceEditor } from "./AllowanceEditor";
 import { AllowanceView, type Allowance } from "./LicenceView";
+import { LevelEditor, levelLabel } from "./LevelEditor";
 import {
   toneOf,
   Bars,
@@ -42,11 +43,14 @@ interface Row {
   condition: string | null;
   actual: string | null;
   explanation: string | null;
-  detail: { silentMinutes?: number } | null;
+  detail: { silentMinutes?: number; late?: boolean } | null;
   evaluated_at: string | null;
   stale: boolean | null;
   maintenance?: boolean;
   issue_id?: string | null;
+  sensitivity?: string | null;
+  late_minutes?: number | null;
+  note?: string | null;
 }
 
 const KIND: Record<string, string> = {
@@ -66,9 +70,10 @@ interface Waiting {
   value: number;
   unit: string;
   note: string | null;
+  sensitivity: string | null;
 }
 
-// Visibility checks proposed by discovery and waiting for a person: review and approve them in one go.
+// Telemetry checks proposed by discovery (reporting levels and visibility gaps) and waiting for a person: review and approve them in one go.
 function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
   const role = useAuth().me?.user.role;
   const lead = role === "admin" || role === "soc_lead";
@@ -104,7 +109,7 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
     <div className="alert alert-warn small stack" style={{ gap: 8 }}>
       <span className="row" style={{ gap: 10, alignItems: "center" }}>
         <strong>
-          {list.length} visibility check{list.length > 1 ? "s" : ""} waiting for
+          {list.length} telemetry check{list.length > 1 ? "s" : ""} waiting for
           approval
         </strong>
         <span className="muted">· {customers.join(", ")}</span>
@@ -129,7 +134,10 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
           {list.map((x) => (
             <span key={x.id}>
               <strong>{x.customer_name}</strong> · {KIND[x.kind]} ·{" "}
-              <span className="mono">{x.subject}</span> · {x.value} {x.unit}
+              <span className="mono">{x.subject}</span> ·{" "}
+              {x.sensitivity
+                ? `Level ${levelLabel(x.sensitivity)}, ${x.value} min`
+                : `${x.value} ${x.unit}`}
               {x.note ? <span className="muted"> — {x.note}</span> : null}
             </span>
           ))}
@@ -142,15 +150,31 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
 
 // Checks about data that stops completely; the others are visibility gaps (too little, late, mis-timed, lost forwarder).
 const SILENCE = ["telemetry_index", "telemetry_host", "telemetry_sourcetype"];
-const ORDER = ["broken", "degraded", "unknown", "healthy"];
-const state = (r: Row) => (!r.condition || r.stale ? "unknown" : r.condition);
-// What the row shows: maintenance and never-seen are told apart from plain Unknown.
+const ORDER = ["broken", "degraded", "unknown", "healthy", "not_watched"];
+const state = (r: Row) =>
+  r.sensitivity === "not_watched"
+    ? "not_watched"
+    : !r.condition || r.stale
+      ? "unknown"
+      : r.condition;
+// Reporting words for silence checks: Reporting · Late, needs a check · Not reporting.
+const REPORTING: Record<string, string> = {
+  healthy: "Reporting",
+  degraded: "Late",
+  broken: "Not reporting",
+};
+// What the row shows: maintenance, never-seen and not-watched are told apart from plain Unknown.
 const shownState = (r: Row): { value: string; label?: string } =>
-  r.maintenance
-    ? { value: "unknown", label: "Maintenance" }
-    : !r.condition
-      ? { value: "unknown", label: "Never seen" }
-      : { value: state(r) };
+  r.sensitivity === "not_watched"
+    ? { value: "unknown", label: "Not watched" }
+    : r.maintenance
+      ? { value: "unknown", label: "Maintenance" }
+      : !r.condition
+        ? { value: "unknown", label: "Never seen" }
+        : {
+            value: state(r),
+            label: SILENCE.includes(r.kind) ? REPORTING[state(r)] : undefined,
+          };
 
 function exportCsv(rows: Row[]) {
   const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -202,6 +226,7 @@ export function TelemetrySources() {
   const error = all.error;
   const data = all.data?.filter((r) => inScope(r.customer_id, true));
   const [showHealthy, setShowHealthy] = useState(false);
+  const [editing, setEditing] = useState<Row | null>(null);
   const gaps = (data ?? [])
     .filter((r) => r.kind.startsWith("telemetry_") && !SILENCE.includes(r.kind))
     .sort(
@@ -219,7 +244,10 @@ export function TelemetrySources() {
   const n = (s: string) => sources.filter((r) => state(r) === s).length;
   const shown = showHealthy
     ? sources
-    : sources.filter((r) => state(r) !== "healthy");
+    : sources.filter(
+        (r) => state(r) !== "healthy" && state(r) !== "not_watched",
+      );
+  const watched = sources.filter((r) => state(r) !== "not_watched");
   const tz = sources[0]?.timezone;
   return (
     <>
@@ -240,6 +268,7 @@ export function TelemetrySources() {
       />
       <ErrorNote error={error} />
       {!data && !error && <Loading />}
+      {data && <WaitingVisibility onApproved={all.reload} />}
       {data && sources.length === 0 && (
         <Empty
           icon={<Radio size={22} />}
@@ -257,17 +286,28 @@ export function TelemetrySources() {
       {sources.length > 0 && (
         <>
           <Section
-            title={`${sources.length} expected sources`}
-            actions={<span className="muted small">checked every 5 min</span>}
+            title={`${watched.length} expected sources`}
+            sub="Late = later than its usual rhythm (needs a check) · Not reporting = silent past its level's limit"
+            actions={
+              <span className="muted small">
+                Critical and High every minute, others every 5 min
+              </span>
+            }
           >
             <Distribution
               parts={[
-                { label: "Healthy", n: n("healthy"), tone: "ok" },
-                { label: "Degraded", n: n("degraded"), tone: "warn" },
-                { label: "Broken", n: n("broken"), tone: "bad" },
+                { label: "Reporting", n: n("healthy"), tone: "ok" },
+                { label: "Late", n: n("degraded"), tone: "warn" },
+                { label: "Not reporting", n: n("broken"), tone: "bad" },
                 { label: "Unknown", n: n("unknown"), tone: "muted" },
               ]}
             />
+            {n("not_watched") > 0 && (
+              <p className="muted small">
+                {n("not_watched")} source(s) not watched at the customer's
+                request — listed under “Show all”, never counted as covered.
+              </p>
+            )}
           </Section>
           <Section
             title={showHealthy ? "All sources" : "Needs attention"}
@@ -278,7 +318,7 @@ export function TelemetrySources() {
                   checked={showHealthy}
                   onChange={(e) => setShowHealthy(e.target.checked)}
                 />{" "}
-                Show healthy ({n("healthy")})
+                Show all ({sources.length})
               </label>
             }
           >
@@ -293,9 +333,10 @@ export function TelemetrySources() {
                     <tr>
                       <th>Source</th>
                       <th>Customer</th>
+                      <th>Level</th>
                       <th>Condition</th>
                       <th>Last event</th>
-                      <th>Threshold</th>
+                      <th>Late · not reporting</th>
                       <th>Silence vs allowed</th>
                       <th />
                     </tr>
@@ -315,6 +356,16 @@ export function TelemetrySources() {
                           </td>
                           <td className="small">{r.customer_name}</td>
                           <td>
+                            <button
+                              type="button"
+                              className="chip"
+                              title="Edit level"
+                              onClick={() => setEditing(r)}
+                            >
+                              {levelLabel(r.sensitivity ?? null)} ✎
+                            </button>
+                          </td>
+                          <td>
                             <StateBadge {...shownState(r)} />
                           </td>
                           <td className="small">
@@ -323,7 +374,11 @@ export function TelemetrySources() {
                               checked {ago(r.evaluated_at)}
                             </div>
                           </td>
-                          <td className="small">{r.value} min</td>
+                          <td className="small">
+                            {r.sensitivity === "not_watched"
+                              ? "—"
+                              : `${r.late_minutes ? `${r.late_minutes} · ` : ""}${r.value} min`}
+                          </td>
                           <td style={{ minWidth: 120 }}>
                             {typeof silent === "number" ? (
                               <Progress
@@ -364,12 +419,27 @@ export function TelemetrySources() {
           </Section>
         </>
       )}
+      {editing && (
+        <LevelEditor
+          item={{
+            id: editing.id,
+            name: nameOf(editing),
+            customer: editing.customer_name,
+            sensitivity: editing.sensitivity ?? null,
+            value: editing.value,
+          }}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            all.reload();
+          }}
+        />
+      )}
       {data && (
         <Section
           title="Visibility gaps"
           sub="Data that still arrives, but too little, too late, with the wrong time, badly parsed — or a forwarder that stopped connecting"
         >
-          <WaitingVisibility onApproved={all.reload} />
           {gaps.length === 0 ? (
             <p className="muted small">
               No volume, data-quality or forwarder checks approved yet.

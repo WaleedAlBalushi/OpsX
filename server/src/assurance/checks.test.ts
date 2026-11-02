@@ -190,3 +190,34 @@ describe("overall", () => {
     expect(overall(conditions as Parameters<typeof overall>[0])).toBe(expected),
   );
 });
+
+describe("reporting · late before not reporting", () => {
+  const now = new Date("2026-11-03T10:00:00Z");
+  const ago = (m: number) => new Date(now.getTime() - m * 60_000);
+  const run = (silent: number) =>
+    evaluateSilence({
+      what: "host fw01 in opsx_aster",
+      maxSilenceMinutes: 10,
+      lateMinutes: 5,
+      lastEvent: ago(silent),
+      now,
+    });
+  it("Healthy within its rhythm, Late after it, Not reporting after the level", () => {
+    expect(run(4).condition).toBe("healthy");
+    const late = run(7);
+    expect(late.condition).toBe("degraded");
+    expect(late.explanation).toBe(
+      "Late, needs a check: no new events from host fw01 in opsx_aster for 7 min — later than its usual rhythm (5 min). Not reporting after 10 min.",
+    );
+    expect(run(11).condition).toBe("broken");
+  });
+  it("without a learned rhythm there is no Late step", () =>
+    expect(
+      evaluateSilence({
+        what: "x",
+        maxSilenceMinutes: 10,
+        lastEvent: ago(7),
+        now,
+      }).condition,
+    ).toBe("healthy"));
+});

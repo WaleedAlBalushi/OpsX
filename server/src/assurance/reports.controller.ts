@@ -190,37 +190,56 @@ export class ReportsController {
     };
   }
 
-  // Daily host report, all customers: which hosts reported today and which are silent right now.
+  // Daily host report, all customers: which hosts report, which are Late (needs a check), which stopped, and which
+  // a customer asked us not to watch — each with its level, limit and last event.
   @Get("hosts")
   async hosts() {
     const rows = await query<{
       customer: string;
       subject: string;
+      sensitivity: string | null;
+      limit_minutes: number;
+      late_minutes: number | null;
       condition: string | null;
       actual: string | null;
       evaluated_at: string | null;
       stale: boolean;
     }>(
-      `SELECT c.name AS customer, b.subject, r.condition::text AS condition, r.actual, r.evaluated_at,
+      `SELECT c.name AS customer, b.subject, b.sensitivity, b.expected_value::float8 AS limit_minutes,
+         b.late_minutes::float8 AS late_minutes, r.condition::text AS condition, r.actual, r.evaluated_at,
          COALESCE(r.evaluated_at < NOW() - interval '15 minutes', true) AS stale
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id
        LEFT JOIN LATERAL (SELECT condition, actual, evaluated_at FROM assurance_results WHERE baseline_item_id = b.id
                           ORDER BY evaluated_at DESC LIMIT 1) r ON true
        WHERE b.status = 'approved' AND b.kind = 'telemetry_host' ORDER BY c.name, b.subject`,
     );
+    const host = (r: { subject: string }) => r.subject.split("/")[1];
     const customers = [...new Set(rows.map((r) => r.customer))].map((name) => {
-      const list = rows.filter((r) => r.customer === name);
+      const all = rows.filter((r) => r.customer === name);
+      const notWatched = all.filter((r) => r.sensitivity === "not_watched");
+      const list = all.filter((r) => r.sensitivity !== "not_watched");
+      const current = (r: (typeof list)[number]) => !r.stale;
       return {
         name,
         total: list.length,
-        reporting: list.filter((r) => r.condition === "healthy" && !r.stale)
+        reporting: list.filter((r) => r.condition === "healthy" && current(r))
           .length,
+        late: list
+          .filter((r) => r.condition === "degraded" && current(r))
+          .map(
+            (r) =>
+              `${host(r)} (${r.actual ?? "late"}, limit ${r.limit_minutes} min)`,
+          ),
         silent: list
-          .filter((r) => r.condition === "broken" && !r.stale)
-          .map((r) => `${r.subject.split("/")[1]} (${r.actual ?? "silent"})`),
+          .filter((r) => r.condition === "broken" && current(r))
+          .map(
+            (r) =>
+              `${host(r)} (${r.actual ?? "silent"}, limit ${r.limit_minutes} min)`,
+          ),
         unknown: list.filter(
           (r) => !r.condition || r.stale || r.condition === "unknown",
         ).length,
+        notWatched: notWatched.map(host),
       };
     });
     return {

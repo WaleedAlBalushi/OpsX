@@ -44,6 +44,7 @@ describe("splunk discovery parsers", () => {
         lastBucket: new Date(1793170740 * 1000),
         activeMinutes: 1440,
         maxGapSeconds: 60,
+        typicalGapSeconds: null,
       },
     ]);
   });
@@ -121,6 +122,7 @@ describe("sources and health", () => {
         events24h: 120,
         lastBucket: new Date(1793170740 * 1000),
         maxGapSeconds: 300,
+        typicalGapSeconds: null,
       },
     ]);
   });

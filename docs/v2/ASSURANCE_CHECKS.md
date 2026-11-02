@@ -20,14 +20,28 @@ Logic: `server/src/assurance/checks.ts` (pure functions, table tests in `checks.
 | Kind | Area | Expected | Evidence | Result |
 |---|---|---|---|---|
 | `ingestion_allowance` | Service | ≤ approved MiB per **customer day** (midnight in the customer's time zone, e.g. Asia/Bahrain) | Customer Splunk's own `license_usage.log` (`type=Usage`, sum of `b` for the index) from local midnight to now | **Healthy** < 80 % · **Degraded** ≥ 80 % · **Broken** ≥ 100 % (exact value; shown percentage is rounded down). **Unknown** when the log has no entry yet today, is more than 15 min behind, or cannot be read |
-| `telemetry_index` | Telemetry | New events in the index at least every *N* min | `| tstats max(_time) … by host sourcetype` on the customer's own Splunk, last 24 h — **one search per index per run**, shared by all silence checks | **Healthy** ≤ N min · **Broken** > N min or no events in 24 h (evidence *empty*). **Unknown** if the search fails |
-| `telemetry_host` | Telemetry | New events from this host at least every *N* min | Same search, filtered to the host | Same rules |
-| `telemetry_sourcetype` | Telemetry | New events of this sourcetype at least every *N* min | Same search, filtered to the sourcetype | Same rules |
+| `telemetry_index` | Telemetry | New events in the index; silent no longer than its **reporting level** allows | `| tstats max(_time) … by host sourcetype` on the customer's own Splunk, last 24 h — **one search per index per run**, shared by all silence checks. Critical and High levels are checked **every minute**, the others every 5 min | **Healthy** (Reporting) ≤ its usual rhythm · **Degraded** (**Late, needs a check**) later than its usual rhythm (Late threshold) · **Broken** (**Not reporting**) past its level's limit, or no events in 24 h (evidence *empty*). **Unknown** if the search fails. A source set to **Not watched** is not checked and stays listed |
+| `telemetry_host` | Telemetry | Same, for one host | Same search, filtered to the host | Same rules |
+| `telemetry_sourcetype` | Telemetry | Same, for one log type | Same search, filtered to the sourcetype | Same rules |
 | `telemetry_volume` | Telemetry | Last full hour ≥ *N* % (default 50) of the normal for that hour | `| tstats count where index=… by _time span=1h`, 8 days, whole hours only — **one search per index per hour** (cached across runs). Normal = median of the same hour on up to 7 previous days that had data | **Healthy** ≥ N % · **Degraded** < N % · **Broken** < N/2 %. **Unknown** (*never observed*) until 3 previous days have data; a normal below 30 events/h is not judged (Healthy, says so) |
 | `telemetry_quality` | Telemetry | Indexed within *N* min of the event time, timestamps correct, events parsed cleanly | Events indexed in the last 60 min (`_index_earliest=-60m`, `_time` −7 d…+1 d, newest 5000): 95th percentile of `_indextime − _time`, events > 5 min in the future, > 1 day old; Splunk's parsing warnings (DateParserVerbose, LineBreakingProcessor, AggregatorMiningProcessor) for the index's log types, one search per Splunk per run | **Degraded** when p95 > N, ≥ 5 % future or > 1 day old, or ≥ 10 parsing warnings and ≥ 1 % of the events · **Broken** only when p95 > 4 × N (mis-timed or badly parsed data is there, so it is not called an outage). **Unknown** (*empty*) when nothing was indexed in 60 min |
 | `telemetry_forwarder` | Telemetry | The forwarder holds a connection at least every *N* min (default 15) | `metrics.log group=tcpin_connections`, read by the 5-min Splunk health job | **Healthy** ≤ N min · **Broken** > N min or not seen in 24 h. **Unknown** when the metrics are older than 15 min or cannot be read |
 | `index_retention` | Service | Configured retention ≥ approved days | `frozenTimePeriodInSecs` from index settings | Not evaluated on a schedule yet — change detection only. Configuration is not proof of the promise or that old data exists |
 | Splunk health report | Per connection | Every feature green | `GET /services/server/health/splunkd/details` (needs `list_health`), every 5 min, for every tested Splunk connection — customer-owned or shared | **Broken** if any feature is red · **Degraded** if any is yellow · **Healthy** if all green. **Unknown** if the report cannot be read or is empty. Covers what Splunk itself watches: disk space, skipped/delayed searches, buckets, ingestion latency, forwarding. Splunk's own thresholds decide — nothing is learned, so no approval |
+
+### Reporting levels (silence checks)
+
+Three timing layers decide when a source counts as Late or Not reporting:
+
+| Layer | Rule |
+|---|---|
+| 1 · Its own rhythm | Discovery learns the typical gap between minutes with events (95th percentile, 24 h). **Late** = 2 × that gap, at least 5 min, only when it comes before the level's limit |
+| 2 · Level by sensitivity | **Critical 10 min** (firewall, EDR, proxy, network detection) · **High 30 min** (Windows/Linux security logs, identity, VPN, email) · **Standard 2 h** (other logs) · **Low 24 h** (batch, daily exports). Suggested from the log type (a host takes its most sensitive log type); lowered when the source's normal pauses (largest gap × 1.5) would not fit, and the proposal says so |
+| 3 · People | Any engineer changes a level (`POST /api/baseline/:id/level`, reason required): a new version with who, when and why; an open issue moves to the new version. **Not watched** (testing only, customer request) stops the check, stays listed and is never counted as covered |
+
+Late is on screen only (Issues, Situations, host report); Slack hears when a source is **Not reporting**. Checks
+approved before levels existed get one levelled proposal at the next discovery ("Approve all" on Telemetry).
+Night/weekend quiet hours: later.
 
 ### Learned values
 - **Silence allowed** (`telemetry_index`, `telemetry_host`, `telemetry_sourcetype`): 3 × the largest gap between

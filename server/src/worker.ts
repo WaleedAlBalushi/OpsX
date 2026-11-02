@@ -41,7 +41,16 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
   {
     name: "assurance-checks",
     run: async () => {
-      if (due("assurance-checks", 5 * MINUTE)) await runChecks();
+      if (due("assurance-checks", 5 * MINUTE))
+        await runChecks(new Date(), "other");
+    },
+  },
+  {
+    // Reporting (silence) checks: Critical and High sources every minute, the others every 5 min.
+    name: "silence-checks",
+    run: async () => {
+      if (due("silence-checks", MINUTE - 5_000))
+        await runChecks(new Date(), "silence");
     },
   },
   {
