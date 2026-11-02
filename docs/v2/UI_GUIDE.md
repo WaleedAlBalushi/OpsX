@@ -38,6 +38,7 @@ result matches without screenshots. When a pattern changes, update this file in 
 - **Fonts:** Kanit for headings (`h1` 26px, `h2` 17px), Titillium Web for text (15px, `.small` 13px), Geist Mono (`.mono`) for numbers, ids, queries and log lines.
 - **Tone classes:** `tone-ok|warn|bad|info|muted|fg` for text colour, `bg-*` for fills, `edge-*` for a coloured left border on cards and nodes. Map a condition with `toneOf(condition)` from `kit.tsx`. Unknown and not-checked use `muted`.
 - **Colour is never the only signal.** Pair a dot or colour with a label (`StateBadge`, `pill`, a text chip).
+- **Pages use the full width** of the screen (no max-width on `.page`); KPI and step grids use `auto-fit` so a row stretches to fill it; customer cards (`.custgrid`) keep their size and add columns instead.
 - **Both themes and phone width (390px) must work.** Use grids with `auto-fill`/`minmax` and `flex-wrap`, wide tables inside `.flush-table` (scrolls sideways), and `overflow-wrap: anywhere` for long log text.
 
 ## 3. Page recipe
