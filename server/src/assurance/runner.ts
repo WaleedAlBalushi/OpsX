@@ -34,7 +34,6 @@ import {
 } from "./discovery";
 import { explainUsage } from "./investigate";
 import { runPlaybook } from "./playbooks";
-import { notifyIssue } from "../notify";
 
 // Consecutive Healthy checks (5 min apart) before a recovery counts as verified.
 export const RECOVERY_CHECKS = 3;
@@ -284,8 +283,9 @@ async function evaluateForwarderItem(
 }
 
 // Opens an issue on the first non-healthy result, keeps it current, and closes it when healthy again.
-// A new issue (or one that gets worse) is investigated by its playbook and notified. Issues that share one cause
-// (same customer, condition and explanation) reuse the first one's investigation and are notified once.
+// A new issue (or one that gets worse) is investigated by its playbook. Issues that share one cause (same
+// customer, condition and explanation) reuse the first one's investigation. Slack hears about situations, not
+// single issues: correlate.ts groups them after the checks and notifies once per situation.
 async function trackIssue(
   key: string,
   ref: {
@@ -299,18 +299,12 @@ async function trackIssue(
 ): Promise<void> {
   if (result.condition === "healthy") {
     // Recovering until RECOVERY_CHECKS Healthy results in a row; only then is the recovery verified and closed.
-    const closed = await query<{ id: string; notified_at: Date | null }>(
+    await query(
       `UPDATE issues SET healthy_streak = healthy_streak + 1, last_seen_at = $2::timestamptz,
          closed_at = CASE WHEN healthy_streak + 1 >= $3::int THEN $2::timestamptz ELSE NULL END
-       WHERE key = $1 AND closed_at IS NULL RETURNING id, notified_at, closed_at`,
+       WHERE key = $1 AND closed_at IS NULL`,
       [key, now, RECOVERY_CHECKS],
     );
-    for (const c of closed as Array<{
-      id: string;
-      notified_at: Date | null;
-      closed_at: Date | null;
-    }>)
-      if (c.closed_at && c.notified_at) await notifyIssue(c.id, "resolved");
     return;
   }
   const row = await one<{
@@ -359,7 +353,6 @@ async function trackIssue(
   }
   try {
     await runPlaybook(row.id);
-    await notifyIssue(row.id, "opened");
   } catch (e) {
     console.error(
       `investigation of issue ${row.id} failed: ${(e as Error).message}`,

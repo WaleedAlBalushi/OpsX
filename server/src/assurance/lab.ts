@@ -107,6 +107,9 @@ export interface RunIssue {
   closed_at?: Date | null;
   playbook?: string | null;
   conclusion?: string | null;
+  situation_id?: string | null;
+  is_root?: boolean | null;
+  root_level?: string | null;
 }
 
 export type Reaction = { text: string; state: "ok" | "fail" | "pending" };
@@ -129,6 +132,13 @@ export function reactions(
     hit ? hit.playbook === pb : detected === false ? false : null;
   const recovered = hit ? (hit.closed_at ? true : null) : null;
   const telemetry = during.filter((i) => i.kind?.startsWith("telemetry_"));
+  // Situations (M2): the alarms of one failure end up in one situation, with the right probable root cause.
+  // Pending until the worker has placed every alarm of the run.
+  const oneSituation = (list: RunIssue[]) =>
+    !list.length || list.some((i) => !i.situation_id)
+      ? null
+      : new Set(list.map((i) => i.situation_id)).size === 1;
+  const isRoot = hit ? (hit.situation_id ? !!hit.is_root : null) : null;
   switch (id) {
     case "one_source_silent":
       return [
@@ -154,6 +164,14 @@ export function reactions(
     case "whole_feed_silent":
       return [
         { text: "The index is reported silent", state: pend(detected) },
+        {
+          text: "All the silent sources form one situation, not one alarm each",
+          state: pend(
+            hit
+              ? oneSituation(telemetry.filter((i) => i.condition === "broken"))
+              : null,
+          ),
+        },
         {
           text: "The investigation points at the data path, not one host",
           state: pend(
@@ -191,6 +209,16 @@ export function reactions(
         {
           text: "Never reported as an outage (no Broken)",
           state: pend(j.violations.length ? false : hit ? true : null),
+        },
+        {
+          text: "One situation: OpsX cannot read this Splunk (not one alarm per check)",
+          state: pend(
+            hit
+              ? oneSituation(
+                  during.filter((i) => i.evidence === "integration_failed"),
+                )
+              : null,
+          ),
         },
         {
           text: 'Playbook "OpsX Cannot Read the Evidence" runs the Doctor',
@@ -249,6 +277,10 @@ export function reactions(
       return [
         { text: "The forwarder is reported lost", state: pend(detected) },
         {
+          text: "The forwarder is the situation's probable root cause; silent sources are its effects",
+          state: pend(isRoot),
+        },
+        {
           text: "The investigation says whether only it or all forwarders stopped",
           state: pend(
             hit
@@ -263,6 +295,10 @@ export function reactions(
         {
           text: "Splunk's health report turns yellow or red",
           state: pend(detected),
+        },
+        {
+          text: "The Splunk server is the situation's probable root cause",
+          state: pend(isRoot),
         },
         {
           text: "The investigation names disk as the likely cause",

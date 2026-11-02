@@ -1,8 +1,9 @@
 import * as https from "https";
 import { one, query } from "./db";
 import { open } from "./security/secretbox";
+import type { Analysis } from "./assurance/situations";
 
-// Issue notifications to Slack incoming webhooks (connection kind "slack", secret = the webhook URL).
+// Situation notifications to Slack incoming webhooks (connection kind "slack", secret = the webhook URL).
 // Only for live customers and shared (SOC-owned) servers — onboarding and shadow customers are never alerted.
 
 // The webhook URL is a secret: only https://hooks.slack.com/... is accepted, and it is never logged.
@@ -51,23 +52,42 @@ const ICON: Record<string, string> = {
   unknown: ":white_circle:",
 };
 
-export function formatIssue(
-  event: "opened" | "resolved",
-  i: {
+// One message per situation: the probable root cause, what follows from it, what it harms, what was ruled out.
+export function formatSituation(
+  event: "opened" | "worse" | "resolved",
+  s: {
     title: string;
     condition: string;
-    explanation: string;
     who: string;
-    conclusion?: string | null;
+    members: number;
+    analysis: Partial<Analysis>;
   },
 ): string {
   if (event === "resolved")
-    return `:large_green_circle: Resolved — ${i.who} · ${i.title}`;
-  const state = i.condition.charAt(0).toUpperCase() + i.condition.slice(1);
+    return `:large_green_circle: Resolved — ${s.who} · ${s.title}${s.members > 1 ? ` (all ${s.members} alarms recovered, verified)` : ""}`;
+  const state = s.condition.charAt(0).toUpperCase() + s.condition.slice(1);
+  const a = s.analysis;
+  const effects = (a.chain ?? []).slice(1);
   return [
-    `${ICON[i.condition] ?? ""} ${state} — ${i.who} · ${i.title}`,
-    `Why: ${i.explanation}`,
-    ...(i.conclusion ? [`OpsX investigated: ${i.conclusion}`] : []),
+    `${ICON[s.condition] ?? ""} ${event === "worse" ? "Worse: " : ""}${state} — ${s.who} · ${s.title}`,
+    ...(a.summary ? [a.summary] : []),
+    ...(effects.length
+      ? [
+          `Effects: ${effects
+            .slice(0, 4)
+            .map((e) => e.title)
+            .join(
+              " · ",
+            )}${effects.length > 4 ? ` · +${effects.length - 4} more` : ""}`,
+        ]
+      : []),
+    ...(a.impact ?? []).slice(0, 2).map((x) => `Impact: ${x}`),
+    ...(a.ruledOut?.length
+      ? [`Ruled out: ${a.ruledOut.map((r) => r.name).join(" · ")}`]
+      : []),
+    ...(a.changes?.length
+      ? [`Change at the time: ${a.changes.map((c) => c.title).join(" · ")}`]
+      : []),
   ].join("\n");
 }
 
@@ -81,43 +101,50 @@ async function webhooks(): Promise<Array<{ name: string; url: URL }>> {
   });
 }
 
-export async function notifyIssue(
-  issueId: string,
-  event: "opened" | "resolved",
-): Promise<void> {
-  const i = await one<{
+// Returns true when at least one webhook took the message. Onboarding and shadow customers are never alerted;
+// maintenance on the customer or its server mutes it (evidence and situations are still recorded).
+export async function notifySituation(
+  situationId: string,
+  event: "opened" | "worse" | "resolved",
+): Promise<boolean> {
+  const s = await one<{
     title: string;
     condition: string;
-    explanation: string;
-    investigation: { conclusion?: string } | null;
+    analysis: Partial<Analysis>;
     customer_id: string | null;
     customer_name: string | null;
     customer_status: string | null;
+    connection_id: string | null;
     connection_name: string | null;
+    members: number;
   }>(
-    `SELECT i.title, i.condition, i.explanation, i.investigation, i.customer_id, c.name AS customer_name,
-       c.status AS customer_status, k.name AS connection_name
-     FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id
-     WHERE i.id = $1`,
-    [issueId],
+    `SELECT s.title, s.condition::text AS condition, s.analysis, s.customer_id, c.name AS customer_name,
+       c.status AS customer_status, s.connection_id, k.name AS connection_name,
+       (SELECT count(*)::int FROM issues i WHERE i.situation_id = s.id) AS members
+     FROM situations s LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN connections k ON k.id = s.connection_id
+     WHERE s.id = $1`,
+    [situationId],
   );
-  if (!i || (i.customer_id && i.customer_status !== "live")) return;
-  // Planned work: evidence and issues are still recorded, but nobody is paged.
+  if (!s || (s.customer_id && s.customer_status !== "live")) return false;
   const muted = await one(
-    `SELECT 1 FROM maintenance_windows m, issues x
-     WHERE x.id = $1 AND m.starts_at <= NOW() AND m.ends_at > NOW()
-       AND (m.customer_id = x.customer_id OR m.connection_id = x.connection_id) LIMIT 1`,
-    [issueId],
+    `SELECT 1 FROM maintenance_windows m
+     WHERE m.starts_at <= NOW() AND m.ends_at > NOW()
+       AND (m.customer_id = $1 OR m.connection_id = $2) LIMIT 1`,
+    [s.customer_id, s.connection_id],
   );
-  if (muted) return;
+  if (muted) return false;
   const hooks = await webhooks();
-  if (!hooks.length) return;
-  const text = formatIssue(event, {
-    title: i.title,
-    condition: i.condition,
-    explanation: i.explanation,
-    who: i.customer_name ?? `Shared · ${i.connection_name ?? "server"}`,
-    conclusion: i.investigation?.conclusion,
+  if (!hooks.length) return false;
+  const text = formatSituation(event, {
+    title: s.title,
+    condition: s.condition,
+    who:
+      s.customer_name ??
+      (s.analysis.level === "opsx"
+        ? "OpsX side"
+        : `Shared · ${s.connection_name ?? "server"}`),
+    members: s.members,
+    analysis: s.analysis,
   });
   let sent = false;
   for (const h of hooks) {
@@ -125,8 +152,5 @@ export async function notifyIssue(
     if (r.ok) sent = true;
     else console.error(`slack notification via ${h.name} failed: ${r.detail}`);
   }
-  if (sent && event === "opened")
-    await query("UPDATE issues SET notified_at = NOW() WHERE id = $1", [
-      issueId,
-    ]);
+  return sent;
 }

@@ -3,6 +3,7 @@ import { config } from "./config";
 import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
 import { runChecks, runHealthChecks } from "./assurance/runner";
+import { correlate } from "./assurance/correlate";
 
 const workerId = `${hostname()}-${process.pid}`;
 
@@ -47,6 +48,13 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     name: "splunk-health",
     run: async () => {
       if (due("splunk-health", 5 * MINUTE)) await runHealthChecks();
+    },
+  },
+  {
+    // After the checks: group open issues into situations and notify once per situation. Database only.
+    name: "situations",
+    run: async () => {
+      await correlate();
     },
   },
   {
@@ -98,7 +106,9 @@ async function cycle(): Promise<void> {
       [workerId, started, Date.now() - started.getTime(), failed],
     );
     if (due("cycles-retention", 1440 * MINUTE))
-      await query("DELETE FROM worker_cycles WHERE started_at < NOW() - interval '7 days'");
+      await query(
+        "DELETE FROM worker_cycles WHERE started_at < NOW() - interval '7 days'",
+      );
   } catch (error) {
     console.error(`recording the cycle failed: ${(error as Error).message}`);
   }

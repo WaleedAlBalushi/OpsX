@@ -116,7 +116,25 @@ check "control tower for an unknown customer is 404" 'HTTP404' "$(call "$JAR" GE
 check "control tower refuses a bad customer id" 'HTTP400' "$(call "$JAR" GET "/control-tower?customerId=x")"
 IID=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id FROM issues WHERE key LIKE 'item:%' LIMIT 1")
 check "why page has the evidence history" '"silent_minutes":40' "$(call "$JAR" GET "/issues/$IID")"
+# The worker groups open issues into situations every cycle (30 s): wait for it to place this one.
+SIT=""
+for _ in $(seq 1 30); do
+  SIT=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT situation_id FROM issues WHERE id = '$IID'")
+  [ -n "$SIT" ] && break
+  sleep 3
+done
+check "the worker places the issue in a situation" '-' "$SIT"
 check "situations group the open issue" '"members":[{' "$(call "$JAR" GET /situations)"
+check "situation page names the probable root cause" "\"rootIssueId\":\"$IID\"" "$(call "$JAR" GET "/situations/$SIT")"
+check "an issue links its situation" "\"situation\":{\"id\":\"$SIT\"" "$(call "$JAR" GET "/issues/$IID")"
+check "unknown situation is 404" 'HTTP404' "$(call "$JAR" GET /situations/00000000-0000-4000-8000-000000000000)"
+check "bad situation id refused" 'HTTP400' "$(call "$JAR" GET /situations/x)"
+check "split needs issues" 'HTTP400' "$(call "$JAR" POST "/situations/$SIT/split" '{"issueIds":[]}')"
+check "split leaves at least one issue" 'HTTP400' "$(call "$JAR" POST "/situations/$SIT/split" "{\"issueIds\":[\"$IID\"]}")"
+check "merge with itself refused" 'HTTP400' "$(call "$JAR" POST "/situations/$SIT/merge" "{\"otherId\":\"$SIT\"}")"
+check "merge with an unknown situation refused" 'HTTP409' "$(call "$JAR" POST "/situations/$SIT/merge" '{"otherId":"00000000-0000-4000-8000-000000000000"}')"
+check "split needs sign-in" 'HTTP401' "$(call "$JAR2" POST "/situations/$SIT/split" "{\"issueIds\":[\"$IID\"]}")"
+check "situation cause only after recovery" 'HTTP409' "$(call "$JAR" POST "/situations/$SIT/cause" '{"cause":"Other"}')"
 check "acknowledge a situation" '"ok":true' "$(call "$JAR" POST "/situations/$IID/acknowledge")"
 check "add a note" '"ok":true' "$(call "$JAR" POST "/situations/$IID/notes" '{"text":"Checking the replay host"}')"
 check "assign needs an active engineer" 'HTTP400' "$(call "$JAR" POST "/situations/$IID/assign" '{"userId":"00000000-0000-4000-8000-000000000000"}')"

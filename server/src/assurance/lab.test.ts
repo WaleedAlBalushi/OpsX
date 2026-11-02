@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { judgeRun, SCENARIOS } from "./lab";
+import { judgeRun, reactions, SCENARIOS } from "./lab";
 import { concludeHealth, concludeSilent, choosePlaybook } from "./playbooks";
 
 const T = new Date("2026-10-28T10:00:00Z");
@@ -186,5 +186,34 @@ describe("lab reaction checklist", () => {
       noisy,
     );
     expect(r[1].state).toBe("fail");
+  });
+});
+
+describe("lab proof · situations", () => {
+  const run = { started_at: T, finished_at: null };
+  const judge = (id: string, list: ReturnType<typeof issue>[]) =>
+    reactions(id, judgeRun(SCENARIOS[id], run, list, at(30)), list);
+  it("forwarder lost: proven only when the forwarder is the situation's root", () => {
+    const fw = issue({
+      id: "f",
+      kind: "telemetry_forwarder",
+      title: "Forwarder · uf-01",
+    });
+    const line = (list: ReturnType<typeof issue>[]) =>
+      judge("forwarder_lost", list).find((r) =>
+        r.text.includes("probable root cause"),
+      )!.state;
+    expect(line([{ ...fw, situation_id: null }])).toBe("pending");
+    expect(line([{ ...fw, situation_id: "S", is_root: true }])).toBe("ok");
+    expect(line([{ ...fw, situation_id: "S", is_root: false }])).toBe("fail");
+  });
+  it("whole feed: every silent source in one situation", () => {
+    const idx = issue({ id: "x", kind: "telemetry_index", situation_id: "S" });
+    const line = (list: ReturnType<typeof issue>[]) =>
+      judge("whole_feed_silent", list).find((r) =>
+        r.text.includes("one situation"),
+      )!.state;
+    expect(line([idx, issue({ id: "y", situation_id: "S" })])).toBe("ok");
+    expect(line([idx, issue({ id: "y", situation_id: "T" })])).toBe("fail");
   });
 });

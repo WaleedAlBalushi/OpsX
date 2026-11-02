@@ -676,10 +676,20 @@ export class ChartsController {
           [i.baseline_item_id, hours],
         )
       : [];
-    const sameCause = await one<{ n: number }>(
-      `SELECT count(*)::int AS n FROM issues WHERE closed_at IS NULL AND id <> $1
-         AND customer_id IS NOT DISTINCT FROM $2 AND condition = $3 AND explanation = $4`,
-      [id, i.customer_id, i.condition, i.explanation],
+    // The situation this issue belongs to: its probable root cause and how many alarms it groups.
+    const situation = await one<{
+      id: string;
+      title: string;
+      condition: string;
+      root_issue_id: string | null;
+      summary: string | null;
+      members: number;
+      closed_at: string | null;
+    }>(
+      `SELECT s.id, s.title, s.condition::text AS condition, s.root_issue_id, s.analysis->>'summary' AS summary,
+         s.closed_at, (SELECT count(*)::int FROM issues x WHERE x.situation_id = s.id) AS members
+       FROM issues i JOIN situations s ON s.id = i.situation_id WHERE i.id = $1`,
+      [id],
     );
     const changes = await query(
       "SELECT id, title, status, requested_at FROM change_requests WHERE issue_id = $1 ORDER BY requested_at",
@@ -766,7 +776,8 @@ export class ChartsController {
         : "Splunk health report",
       history,
       hours,
-      sameCause: sameCause?.n ?? 0,
+      situation,
+      sameCause: situation ? situation.members - 1 : 0,
       changes,
       events,
       health,

@@ -152,8 +152,10 @@ export class WorkController {
       const issues = await query<RunIssue>(
         `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, b.kind,
            (i.baseline_item_id IS NULL AND i.connection_id IS NOT NULL) AS health, i.opened_at, i.closed_at,
-           i.investigation->>'playbook' AS playbook, i.investigation->>'conclusion' AS conclusion
+           i.investigation->>'playbook' AS playbook, i.investigation->>'conclusion' AS conclusion,
+           i.situation_id, s.root_issue_id = i.id AS is_root, s.root_level
          FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id
+         LEFT JOIN situations s ON s.id = i.situation_id
          WHERE (i.closed_at IS NULL OR i.closed_at >= $1) AND i.opened_at <= COALESCE($2, NOW())
            AND ($3::uuid IS NULL OR i.customer_id = $3 OR i.customer_id IS NULL)`,
         [r.started_at, r.finished_at, r.customer_id],

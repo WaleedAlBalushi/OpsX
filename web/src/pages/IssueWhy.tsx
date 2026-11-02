@@ -52,6 +52,15 @@ interface Data {
     used_mib: number | null;
   }>;
   sameCause: number;
+  situation: {
+    id: string;
+    title: string;
+    condition: string;
+    root_issue_id: string | null;
+    summary: string | null;
+    members: number;
+    closed_at: string | null;
+  } | null;
   lastEvent: string | null;
   firstFailed: string | null;
   impact: Array<{ who: string; effect: string; note: string }>;
@@ -470,12 +479,33 @@ export function IssueWhy() {
             {inv.conclusion}
           </p>
         )}
+        {data.situation && data.situation.members > 1 && (
+          <div className="alert small">
+            <strong>
+              Part of situation{" "}
+              <Link to={`/issues/situations/${data.situation.id}`}>
+                {data.situation.title}
+              </Link>
+              .
+            </strong>{" "}
+            {data.situation.root_issue_id === i.id
+              ? `This alarm is its probable root cause; ${data.situation.members - 1} related alarm(s) follow from it.`
+              : (data.situation.summary ?? "")}
+          </div>
+        )}
         <ErrorNote error={actError} />
         {canAct && (
           <div className="row" style={{ gap: 8 }}>
-            <Link className="btn btn-primary" to="/issues/situations">
+            <Link
+              className="btn btn-primary"
+              to={
+                data.situation
+                  ? `/issues/situations/${data.situation.id}`
+                  : "/issues/situations"
+              }
+            >
               Open situation
-              {data.sameCause ? ` (${data.sameCause + 1} checks)` : ""}
+              {data.sameCause ? ` (${data.sameCause + 1} alarms)` : ""}
             </Link>
             {!i.acknowledged_at && !i.closed_at && (
               <button
@@ -568,7 +598,7 @@ export function IssueWhy() {
             ))}
             {data.sameCause > 0 && (
               <span className="small muted">
-                {data.sameCause} more check(s) share this cause.
+                {data.sameCause} more alarm(s) in the same situation.
               </span>
             )}
           </Section>

@@ -5,48 +5,75 @@ import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
-import { KeyValues, Section, StateBadge, Topbar } from "../kit";
+import { KpiCard, Section, StateBadge, Topbar } from "../kit";
 import { ago } from "./Baseline";
 
 // Issues · Situations. Primary question: "Which problems share one cause, and who is handling them?"
-// Owner API: GET /api/situations. Acknowledged ≠ recovered: only fresh Healthy evidence closes an issue.
+// Owner API: GET /api/situations (grouped by the worker; one situation = one probable root cause).
+// Details on /issues/situations/:id (SituationDetail.tsx). Acknowledged ≠ recovered.
 
 export const ISSUE_TABS = [
   { label: "Action queue", to: "/issues" },
   { label: "Situations", to: "/issues/situations" },
 ];
 
-interface Situation {
-  id: string;
+export interface ChainLink {
+  issueId: string;
+  title: string;
+  level: string;
+  levelLabel: string;
   condition: string;
+  openedAt: string;
   explanation: string;
-  customer_id: string | null;
-  customer_name: string | null;
-  connection_name: string | null;
-  opened_at: string;
-  acknowledged_at: string | null;
-  acknowledged_by_name: string | null;
-  assigned_to: string | null;
-  assigned_to_name: string | null;
-  hypothesis: string | null;
-  playbook: string | null;
-  members: Array<{ id: string; title: string; opened_at: string }>;
-  notes: Array<{ text: string; created_at: string; author: string | null }>;
+  link: string | null;
 }
-interface Resolved {
+export interface Analysis {
+  level?: string;
+  summary?: string;
+  chain?: ChainLink[];
+  potential?: {
+    total: number;
+    why: string;
+    top: Array<{ itemId: string; what: string; note: string }>;
+  };
+  impact?: string[];
+  ruledOut?: Array<{ name: string; detail: string }>;
+  changes?: Array<{ title: string; when: string; note: string }>;
+  // How it closed: every alarm recovered (3 healthy checks), checks no longer watched, or removed with a connection.
+  closedBy?: "verified" | "not_watched" | "removed";
+}
+export interface Situation {
   id: string;
   title: string;
   condition: string;
   customer_id: string | null;
   customer_name: string | null;
+  connection_id: string | null;
   connection_name: string | null;
   opened_at: string;
-  closed_at: string;
+  closed_at: string | null;
+  root_issue_id: string | null;
+  root_level: string | null;
+  analysis: Analysis;
+  acknowledged_at: string | null;
+  acknowledged_by_name: string | null;
+  assigned_to: string | null;
+  assigned_to_name: string | null;
   cause: string | null;
+  members: Array<{
+    id: string;
+    title: string;
+    condition: string;
+    opened_at: string;
+    closed_at: string | null;
+    pinned: boolean;
+  }>;
+  open: number;
+  notes: Array<{ text: string; created_at: string; author: string | null }>;
 }
 interface Data {
   situations: Situation[];
-  resolved: Resolved[];
+  resolved: Situation[];
   windows: Array<{
     id: string;
     reason: string;
@@ -56,14 +83,29 @@ interface Data {
     connection_name: string | null;
     created_by_name: string | null;
   }>;
+  waiting: number;
   causes: string[];
 }
 
-const ref = (id: string) => `S-${id.slice(0, 4).toUpperCase()}`;
-const who = (s: {
+export const ref = (id: string) => `S-${id.slice(0, 4).toUpperCase()}`;
+export const who = (s: {
   customer_name: string | null;
   connection_name: string | null;
-}) => s.customer_name ?? `Shared · ${s.connection_name ?? "server"}`;
+  analysis?: Analysis;
+}) =>
+  s.customer_name ??
+  (s.analysis?.level === "opsx"
+    ? "OpsX side"
+    : `Shared · ${s.connection_name ?? "server"}`);
+export const LEVEL_LABEL: Record<string, string> = {
+  opsx: "OpsX itself",
+  access: "OpsX access",
+  server: "Splunk server",
+  forwarder: "Forwarder",
+  source: "Source",
+  signal: "Volume or quality",
+  allowance: "Licence allowance",
+};
 
 function Maintenance({ onDone }: { onDone: () => void }) {
   const customers = useLoad(() =>
@@ -140,133 +182,6 @@ function Maintenance({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Workflow({
-  s,
-  canAct,
-  onDone,
-}: {
-  s: Situation;
-  canAct: boolean;
-  onDone: () => void;
-}) {
-  const people = useLoad(() =>
-    api.get<Array<{ id: string; name: string; role: string }>>("/people"),
-  );
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<unknown>(null);
-  const act = async (path: string, body?: Record<string, unknown>) => {
-    setError(null);
-    try {
-      await api.post(path, body);
-      onDone();
-    } catch (err) {
-      setError(err);
-    }
-  };
-  return (
-    <Section
-      className="side-col"
-      title={`${ref(s.id)} · ${s.members.length} grouped check${s.members.length > 1 ? "s" : ""}`}
-      sub={`${who(s)} · opened ${ago(s.opened_at)}`}
-      actions={<StateBadge value={s.condition} />}
-    >
-      <div className="stack" style={{ gap: 4 }}>
-        <span className="muted small" style={{ fontWeight: 600 }}>
-          HYPOTHESIS{s.playbook ? ` · playbook "${s.playbook}"` : ""} — not
-          proven until recovery
-        </span>
-        <span className="small">{s.hypothesis ?? "Not investigated yet."}</span>
-      </div>
-      <details open={s.members.length <= 6}>
-        <summary className="small">Grouped checks ({s.members.length})</summary>
-        <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-          {s.members.map((m) => (
-            <li key={m.id}>
-              <Link to={`/issues/${m.id}`}>{m.title}</Link>
-            </li>
-          ))}
-        </ul>
-      </details>
-      <h3 className="small">Workflow</h3>
-      <KeyValues
-        rows={[
-          [
-            "Acknowledged",
-            s.acknowledged_at
-              ? `${s.acknowledged_by_name ?? "—"} · ${ago(s.acknowledged_at)}`
-              : "not yet",
-          ],
-          ["Owner", s.assigned_to_name ?? "nobody"],
-        ]}
-      />
-      <ErrorNote error={error} />
-      {canAct && (
-        <>
-          <div className="row" style={{ gap: 8, alignItems: "center" }}>
-            {!s.acknowledged_at && (
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => act(`/situations/${s.id}/acknowledge`)}
-              >
-                Acknowledge
-              </button>
-            )}
-            <select
-              aria-label="Assign to"
-              value={s.assigned_to ?? ""}
-              onChange={(e) =>
-                act(`/situations/${s.id}/assign`, {
-                  userId: e.target.value || undefined,
-                })
-              }
-              style={{ height: 30 }}
-            >
-              <option value="">Assign to…</option>
-              {people.data?.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <form
-            className="row"
-            style={{ gap: 8 }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (note.trim())
-                act(`/situations/${s.id}/notes`, { text: note }).then(() =>
-                  setNote(""),
-                );
-            }}
-          >
-            <input
-              aria-label="Note"
-              placeholder="Add a note…"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              style={{ flex: 1, minWidth: 0, height: 30 }}
-            />
-            <button className="btn btn-sm">Note</button>
-          </form>
-        </>
-      )}
-      {s.notes.map((n, i) => (
-        <p key={i} className="small">
-          <span className="muted">
-            {n.author ?? "—"} · {ago(n.created_at)}:
-          </span>{" "}
-          {n.text}
-        </p>
-      ))}
-      <p className="muted small">
-        Acknowledged ≠ recovered. OpsX closes the situation only on fresh
-        Healthy evidence.
-      </p>
-    </Section>
-  );
-}
-
 export function Situations() {
   const role = useAuth().me?.user.role;
   const canAct = role === "admin" || role === "soc_lead" || role === "engineer";
@@ -279,26 +194,25 @@ export function Situations() {
     situations: all.data.situations.filter((s) => inScope(s.customer_id)),
     resolved: all.data.resolved.filter((s) => inScope(s.customer_id)),
   };
-  const [sel, setSel] = useState<string | null>(null);
   const [planning, setPlanning] = useState(false);
   const [actError, setActError] = useState<unknown>(null);
-  const picked =
-    data?.situations.find((s) => s.id === sel) ?? data?.situations[0];
   const setCause = async (id: string, cause: string) => {
     setActError(null);
     try {
-      await api.post(`/issues/${id}/cause`, { cause });
+      await api.post(`/situations/${id}/cause`, { cause });
       reload();
     } catch (err) {
       setActError(err);
     }
   };
+  const open = data?.situations ?? [];
+  const alarms = open.reduce((n, s) => n + s.open, 0);
   return (
     <>
       <Topbar crumbs={["Issues", "Situations"]} tabs={ISSUE_TABS} />
       <PageHead
         title="Situations"
-        sub="Related findings grouped by one cause — every individual check kept"
+        sub="Many alarms, one probable root cause — every alarm kept and linked"
         actions={
           lead && (
             <button className="btn" onClick={() => setPlanning(!planning)}>
@@ -345,83 +259,106 @@ export function Situations() {
         </div>
       ))}
       {!data && !error && <Loading />}
-      {data && data.situations.length === 0 && (
+      {data && (
+        <div className="grid-kpi">
+          <KpiCard
+            label="Open situations"
+            value={open.length}
+            tone={open.length ? "warn" : "ok"}
+            note="one per probable root cause"
+          />
+          <KpiCard
+            label="Alarms grouped"
+            value={alarms}
+            note={
+              open.length
+                ? `${alarms - open.length} fewer things to chase`
+                : "nothing open"
+            }
+          />
+          <KpiCard
+            label="Broken"
+            value={open.filter((s) => s.condition === "broken").length}
+            tone={open.some((s) => s.condition === "broken") ? "bad" : "fg"}
+            note="a promise is not met now"
+          />
+          <KpiCard
+            label="Not acknowledged"
+            value={open.filter((s) => !s.acknowledged_at).length}
+            tone={open.some((s) => !s.acknowledged_at) ? "warn" : "fg"}
+            note="nobody has taken it yet"
+          />
+        </div>
+      )}
+      {data && data.waiting > 0 && (
+        <p className="muted small">
+          {data.waiting} new alarm(s) not grouped yet — the worker groups them
+          within a minute. They are on the Action queue meanwhile.
+        </p>
+      )}
+      {data && open.length === 0 && (
         <Empty icon={<CircleCheck size={22} />} title="No open situations">
-          Nothing is open right now. Resolved issues from the last 7 days are
-          below.
+          Nothing is open right now. Resolved situations from the last 7 days
+          are below.
         </Empty>
       )}
-      {data && data.situations.length > 0 && (
-        <div className="split">
-          <Section className="main-col">
-            <div className="flush-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Situation</th>
-                    <th>Condition</th>
-                    <th>Findings</th>
-                    <th>Owner</th>
-                    <th>Opened</th>
-                    <th />
+      {open.length > 0 && (
+        <Section
+          title="Open situations"
+          sub="Worst first. Each row is one probable root cause and the alarms that follow from it."
+        >
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Situation</th>
+                  <th>Probable root cause</th>
+                  <th>Condition</th>
+                  <th>Alarms</th>
+                  <th>Owner</th>
+                  <th>Opened</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {open.map((s) => (
+                  <tr key={s.id}>
+                    <td className="mono">{ref(s.id)}</td>
+                    <td>
+                      <Link to={`/issues/situations/${s.id}`}>{s.title}</Link>
+                      <div className="muted small">
+                        {who(s)}
+                        {s.acknowledged_at && " · acknowledged"}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="chip">
+                        {LEVEL_LABEL[s.root_level ?? ""] ?? "—"}
+                      </span>
+                    </td>
+                    <td>
+                      <StateBadge value={s.condition} />
+                    </td>
+                    <td>{s.open}</td>
+                    <td className="small">
+                      {s.assigned_to_name ?? <span className="muted">—</span>}
+                    </td>
+                    <td className="small">{ago(s.opened_at)}</td>
+                    <td>
+                      <Link
+                        className="why-link"
+                        to={`/issues/situations/${s.id}`}
+                      >
+                        Why? →
+                      </Link>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {data.situations.map((s) => (
-                    <tr
-                      key={s.id}
-                      className={`select-row${picked?.id === s.id ? " on" : ""}`}
-                      onClick={() => setSel(s.id)}
-                    >
-                      <td className="mono">{ref(s.id)}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="linkbtn"
-                          onClick={() => setSel(s.id)}
-                        >
-                          {s.members.length > 1
-                            ? `${s.members.length} checks · one cause`
-                            : s.members[0].title}
-                        </button>
-                        <div className="muted small">
-                          {who(s)}
-                          {s.acknowledged_at && " · acknowledged"}
-                        </div>
-                      </td>
-                      <td>
-                        <StateBadge value={s.condition} />
-                      </td>
-                      <td>{s.members.length}</td>
-                      <td className="small">
-                        {s.assigned_to_name ?? <span className="muted">—</span>}
-                      </td>
-                      <td className="small">{ago(s.opened_at)}</td>
-                      <td>
-                        <Link
-                          className="why-link"
-                          to={`/issues/${s.members[0].id}`}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          Why? →
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Section>
-          {picked && (
-            <Workflow
-              key={picked.id}
-              s={picked}
-              canAct={canAct}
-              onDone={reload}
-            />
-          )}
-        </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
       )}
       {data && data.resolved.length > 0 && (
         <Section
@@ -432,7 +369,7 @@ export function Situations() {
             <table>
               <thead>
                 <tr>
-                  <th>Issue</th>
+                  <th>Situation</th>
                   <th>Who</th>
                   <th>Was</th>
                   <th>Resolved</th>
@@ -443,13 +380,22 @@ export function Situations() {
                 {data.resolved.map((r) => (
                   <tr key={r.id}>
                     <td>
-                      <Link to={`/issues/${r.id}`}>{r.title}</Link>
+                      <Link to={`/issues/situations/${r.id}`}>{r.title}</Link>
+                      <div className="muted small">
+                        {r.members.length} alarm(s)
+                      </div>
                     </td>
                     <td className="small">{who(r)}</td>
                     <td>
                       <StateBadge value={r.condition} />
                     </td>
-                    <td className="small">{ago(r.closed_at)}</td>
+                    <td className="small">
+                      {ago(r.closed_at)}
+                      {r.analysis.closedBy &&
+                        r.analysis.closedBy !== "verified" && (
+                          <div className="muted">not a verified recovery</div>
+                        )}
+                    </td>
                     <td>
                       {canAct ? (
                         <select

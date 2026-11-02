@@ -10,12 +10,15 @@ import {
   Req,
 } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
-import { one, query } from "../db";
+import { one, query, tx } from "../db";
+import { correlate, SITUATION_LOCK } from "./correlate";
+import { worstOf } from "./situations";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { req as reqText, text, uuid } from "../validate";
 
-// Situations: open issues that share one cause (same customer, condition and explanation) handled as one.
-// Workflow: acknowledge, assign, notes, and a confirmed cause after recovery. Acknowledged ≠ recovered.
+// Situations: open issues that share one probable root cause (grouped by the worker, correlate.ts), handled as one.
+// Workflow: acknowledge, assign, notes, split / merge (a person's correction), and a confirmed cause after
+// recovery. Acknowledged ≠ recovered.
 // Maintenance windows mute notifications for a customer or server; evidence and issues are still recorded.
 
 export const CAUSES = [
@@ -29,127 +32,320 @@ export const CAUSES = [
   "Other",
 ] as const;
 
-interface Member {
+// A situation id, or an issue id (meaning that issue's situation): the issues handled together.
+// Open issues only while any are open; a closed situation answers with all of its issues (for notes and cause).
+async function groupOf(
+  id: string,
+): Promise<{ situationId: string | null; ids: string[] }> {
+  const key = uuid(id);
+  const s = await one<{ id: string }>(
+    "SELECT id FROM situations WHERE id = $1",
+    [key],
+  );
+  const i = s
+    ? null
+    : await one<{ situation_id: string | null; closed_at: Date | null }>(
+        "SELECT situation_id, closed_at FROM issues WHERE id = $1",
+        [key],
+      );
+  if (!s && !i) throw new NotFoundException();
+  const sid = s?.id ?? (i!.closed_at ? null : i!.situation_id);
+  if (!sid) return { situationId: null, ids: [key] };
+  const rows = await query<{ id: string; closed_at: Date | null }>(
+    "SELECT id, closed_at FROM issues WHERE situation_id = $1 ORDER BY opened_at",
+    [sid],
+  );
+  const open = rows.filter((r) => !r.closed_at);
+  return {
+    situationId: sid,
+    ids: (open.length ? open : rows).map((r) => r.id),
+  };
+}
+
+const SITUATION_COLS = `s.id, s.title, s.condition::text AS condition, s.customer_id, c.name AS customer_name,
+  s.connection_id, k.name AS connection_name, s.opened_at, s.closed_at, s.root_issue_id, s.root_level, s.analysis`;
+const SITUATION_FROM = `FROM situations s LEFT JOIN customers c ON c.id = s.customer_id
+  LEFT JOIN connections k ON k.id = s.connection_id`;
+
+interface Row {
   id: string;
   title: string;
   condition: string;
-  explanation: string;
   customer_id: string | null;
   customer_name: string | null;
+  connection_id: string | null;
   connection_name: string | null;
   opened_at: string;
   closed_at: string | null;
-  acknowledged_at: string | null;
-  acknowledged_by_name: string | null;
-  assigned_to: string | null;
-  assigned_to_name: string | null;
-  cause: string | null;
-  investigation: { conclusion?: string; title?: string } | null;
+  root_issue_id: string | null;
+  root_level: string | null;
+  analysis: Record<string, unknown>;
 }
 
-const MEMBER_COLS = `i.id, i.title, i.condition::text AS condition, i.explanation, i.customer_id, c.name AS customer_name,
-  k.name AS connection_name, i.opened_at, i.closed_at, i.acknowledged_at, au.name AS acknowledged_by_name,
-  i.assigned_to, su.name AS assigned_to_name, i.cause, i.investigation`;
-const MEMBER_FROM = `FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id
-  LEFT JOIN users au ON au.id = i.acknowledged_by LEFT JOIN users su ON su.id = i.assigned_to`;
+// Members with the workflow state people set on them (acknowledged, owner, confirmed cause).
+async function withMembers(rows: Row[]) {
+  const ids = rows.map((r) => r.id);
+  const members = ids.length
+    ? await query<{
+        id: string;
+        situation_id: string;
+        title: string;
+        condition: string;
+        opened_at: string;
+        closed_at: string | null;
+        acknowledged_at: string | null;
+        acknowledged_by_name: string | null;
+        assigned_to: string | null;
+        assigned_to_name: string | null;
+        cause: string | null;
+        situation_pinned: boolean;
+      }>(
+        `SELECT i.id, i.situation_id, i.title, i.condition::text AS condition, i.opened_at, i.closed_at,
+           i.acknowledged_at, au.name AS acknowledged_by_name, i.assigned_to, su.name AS assigned_to_name,
+           i.cause, i.situation_pinned
+         FROM issues i LEFT JOIN users au ON au.id = i.acknowledged_by LEFT JOIN users su ON su.id = i.assigned_to
+         WHERE i.situation_id = ANY($1) ORDER BY i.opened_at`,
+        [ids],
+      )
+    : [];
+  const notes = members.length
+    ? await query<{
+        issue_id: string;
+        text: string;
+        created_at: string;
+        author: string | null;
+      }>(
+        `SELECT n.issue_id, n.text, n.created_at, u.name AS author FROM issue_notes n LEFT JOIN users u ON u.id = n.author_id
+         WHERE n.issue_id = ANY($1) ORDER BY n.created_at`,
+        [members.map((m) => m.id)],
+      )
+    : [];
+  return rows.map((r) => {
+    const all = members.filter((m) => m.situation_id === r.id);
+    const open = all.filter((m) => !m.closed_at);
+    const live = r.closed_at ? all : open;
+    const acked = live.find((m) => m.acknowledged_at);
+    const owner = live.find((m) => m.assigned_to);
+    return {
+      ...r,
+      acknowledged_at: acked?.acknowledged_at ?? null,
+      acknowledged_by_name: acked?.acknowledged_by_name ?? null,
+      assigned_to: owner?.assigned_to ?? null,
+      assigned_to_name: owner?.assigned_to_name ?? null,
+      cause: all.find((m) => m.cause)?.cause ?? null,
+      members: all.map((m) => ({
+        id: m.id,
+        title: m.title,
+        condition: m.condition,
+        opened_at: m.opened_at,
+        closed_at: m.closed_at,
+        pinned: m.situation_pinned,
+      })),
+      open: open.length,
+      notes: notes.filter((n) => all.some((m) => m.id === n.issue_id)),
+    };
+  });
+}
 
-// The open issues that share a cause with this one (itself included).
-async function groupOf(issueId: string): Promise<string[]> {
-  const i = await one<{
-    customer_id: string | null;
-    condition: string;
-    explanation: string;
-    closed_at: string | null;
-  }>(
-    "SELECT customer_id, condition, explanation, closed_at FROM issues WHERE id = $1",
-    [uuid(issueId)],
-  );
-  if (!i) throw new NotFoundException();
-  if (i.closed_at) return [issueId];
-  const rows = await query<{ id: string }>(
-    `SELECT id FROM issues WHERE closed_at IS NULL AND customer_id IS NOT DISTINCT FROM $1
-       AND condition = $2 AND explanation = $3`,
-    [i.customer_id, i.condition, i.explanation],
-  );
-  return rows.map((r) => r.id);
+function issueIds(body: Record<string, unknown>): string[] {
+  const raw = body?.issueIds;
+  if (!Array.isArray(raw) || !raw.length || raw.length > 200)
+    throw new BadRequestException("issueIds must list 1 to 200 issues.");
+  return [...new Set(raw.map((v) => uuid(String(v))))];
 }
 
 @Controller()
 export class SituationsController {
   @Get("situations")
   async situations() {
-    const open = await query<Member>(
-      `SELECT ${MEMBER_COLS} ${MEMBER_FROM} WHERE i.closed_at IS NULL ORDER BY i.opened_at`,
+    const open = await query<Row>(
+      `SELECT ${SITUATION_COLS} ${SITUATION_FROM} WHERE s.closed_at IS NULL
+       ORDER BY CASE s.condition WHEN 'broken' THEN 0 WHEN 'degraded' THEN 1 ELSE 2 END, s.opened_at`,
     );
-    const groups = new Map<string, Member[]>();
-    for (const m of open) {
-      const key = `${m.customer_id}|${m.condition}|${m.explanation}`;
-      groups.set(key, [...(groups.get(key) ?? []), m]);
-    }
-    const ids = open.map((m) => m.id);
-    const notes = ids.length
-      ? await query<{
-          issue_id: string;
-          text: string;
-          created_at: string;
-          author: string | null;
-        }>(
-          `SELECT n.issue_id, n.text, n.created_at, u.name AS author FROM issue_notes n LEFT JOIN users u ON u.id = n.author_id
-           WHERE n.issue_id = ANY($1) ORDER BY n.created_at`,
-          [ids],
-        )
-      : [];
-    const resolved = await query<Member>(
-      `SELECT ${MEMBER_COLS} ${MEMBER_FROM} WHERE i.closed_at > NOW() - interval '7 days'
-       ORDER BY (i.cause IS NULL) DESC, i.closed_at DESC LIMIT 100`,
+    const resolved = await query<Row>(
+      `SELECT ${SITUATION_COLS} ${SITUATION_FROM}
+       WHERE s.closed_at > NOW() - interval '7 days' AND s.merged_into IS NULL
+       ORDER BY s.closed_at DESC LIMIT 100`,
     );
     const windows = await query(
       `SELECT m.id, m.reason, m.starts_at, m.ends_at, c.name AS customer_name, k.name AS connection_name, u.name AS created_by_name
        FROM maintenance_windows m LEFT JOIN customers c ON c.id = m.customer_id LEFT JOIN connections k ON k.id = m.connection_id
        LEFT JOIN users u ON u.id = m.created_by WHERE m.ends_at > NOW() ORDER BY m.starts_at`,
     );
+    // Open issues the worker has not placed yet (it runs every cycle): shown, never hidden.
+    const waiting = await one<{ n: number }>(
+      "SELECT count(*)::int AS n FROM issues WHERE closed_at IS NULL AND situation_id IS NULL",
+    );
     return {
-      situations: [...groups.values()]
-        .map((members) => {
-          const ids = new Set(members.map((m) => m.id));
-          return {
-            id: members[0].id,
-            condition: members[0].condition,
-            explanation: members[0].explanation,
-            customer_id: members[0].customer_id,
-            customer_name: members[0].customer_name,
-            connection_name: members[0].connection_name,
-            opened_at: members[0].opened_at,
-            acknowledged_at:
-              members.find((m) => m.acknowledged_at)?.acknowledged_at ?? null,
-            acknowledged_by_name:
-              members.find((m) => m.acknowledged_at)?.acknowledged_by_name ??
-              null,
-            assigned_to: members[0].assigned_to,
-            assigned_to_name: members[0].assigned_to_name,
-            hypothesis:
-              members.find((m) => m.investigation?.conclusion)?.investigation
-                ?.conclusion ?? null,
-            playbook:
-              members.find((m) => m.investigation?.title)?.investigation
-                ?.title ?? null,
-            members: members.map((m) => ({
-              id: m.id,
-              title: m.title,
-              opened_at: m.opened_at,
-            })),
-            notes: notes.filter((n) => ids.has(n.issue_id)),
-          };
-        })
-        .sort(
-          (a, b) =>
-            ["broken", "degraded", "unknown"].indexOf(a.condition) -
-            ["broken", "degraded", "unknown"].indexOf(b.condition),
-        ),
-      resolved,
+      situations: await withMembers(open),
+      resolved: await withMembers(resolved),
       windows,
+      waiting: waiting?.n ?? 0,
       causes: CAUSES,
     };
+  }
+
+  // One situation: the causal chain, affected sources, impact, ruled-out causes, changes, members and workflow.
+  @Get("situations/:id")
+  async situation(@Param("id") id: string) {
+    const row = await one<Row & { merged_into: string | null }>(
+      `SELECT ${SITUATION_COLS}, s.merged_into ${SITUATION_FROM} WHERE s.id = $1`,
+      [uuid(id)],
+    );
+    if (!row) throw new NotFoundException();
+    const [s] = await withMembers([row]);
+    // Other open situations of the same customer, for Merge.
+    const others = await query<{ id: string; title: string }>(
+      `SELECT id, title FROM situations WHERE closed_at IS NULL AND id <> $1
+         AND customer_id IS NOT DISTINCT FROM $2 ORDER BY opened_at`,
+      [row.id, row.customer_id],
+    );
+    return { ...s, merged_into: row.merged_into, others, causes: CAUSES };
+  }
+
+  // A person's correction: these issues are a different problem. They move to a new situation and stay there.
+  @Post("situations/:id/split")
+  @Roles("admin", "soc_lead", "engineer")
+  async split(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const sid = uuid(id);
+    const ids = issueIds(body);
+    const created = await tx(async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock($1)", [SITUATION_LOCK]);
+      const open = (
+        await c.query<{
+          id: string;
+          title: string;
+          condition: string;
+          opened_at: Date;
+        }>(
+          `SELECT i.id, i.title, i.condition::text AS condition, i.opened_at FROM issues i
+           JOIN situations s ON s.id = i.situation_id
+           WHERE i.situation_id = $1 AND i.closed_at IS NULL AND s.closed_at IS NULL ORDER BY i.opened_at`,
+          [sid],
+        )
+      ).rows;
+      if (!open.length)
+        throw new ConflictException("Situation not found or already closed.");
+      const moving = open.filter((i) => ids.includes(i.id));
+      if (moving.length !== ids.length)
+        throw new BadRequestException(
+          "Every issue must be open in this situation.",
+        );
+      if (moving.length === open.length)
+        throw new BadRequestException(
+          "Leave at least one issue in this situation.",
+        );
+      const r = await c.query<{ id: string }>(
+        "INSERT INTO situations (title, condition, opened_at) VALUES ($1, $2, $3) RETURNING id",
+        [
+          moving[0].title,
+          worstOf(moving.map((m) => m.condition)),
+          moving[0].opened_at,
+        ],
+      );
+      await c.query(
+        "UPDATE issues SET situation_id = $2, situation_pinned = true WHERE id = ANY($1)",
+        [ids, r.rows[0].id],
+      );
+      // Both sides are now a person's decision: the worker never joins them again.
+      await c.query(
+        "UPDATE issues SET situation_pinned = true WHERE situation_id = $1 AND closed_at IS NULL",
+        [sid],
+      );
+      return r.rows[0].id;
+    });
+    await audit(
+      req.auth.user,
+      "situation.split",
+      { type: "situation", id: sid },
+      { into: created, issues: ids.length },
+      clientIp(req),
+    );
+    await correlate();
+    return { ok: true, id: created };
+  }
+
+  // A person's correction: this other situation is the same problem. Only within one customer.
+  @Post("situations/:id/merge")
+  @Roles("admin", "soc_lead", "engineer")
+  async merge(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const into = uuid(id);
+    const from = uuid(reqText(body, "otherId", 36));
+    if (from === into)
+      throw new BadRequestException("Choose another situation.");
+    await tx(async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock($1)", [SITUATION_LOCK]);
+      const both = (
+        await c.query<{ id: string; customer_id: string | null }>(
+          "SELECT id, customer_id FROM situations WHERE id = ANY($1) AND closed_at IS NULL",
+          [[into, from]],
+        )
+      ).rows;
+      if (both.length !== 2)
+        throw new ConflictException("Both situations must exist and be open.");
+      if (both[0].customer_id !== both[1].customer_id)
+        throw new ConflictException(
+          "Situations of different customers are never merged.",
+        );
+      await c.query(
+        `UPDATE issues SET situation_id = $2, situation_pinned = (closed_at IS NULL) OR situation_pinned
+         WHERE situation_id = ANY($1)`,
+        [[from, into], into],
+      );
+      await c.query(
+        "UPDATE situations SET closed_at = NOW(), merged_into = $2, updated_at = NOW() WHERE id = $1",
+        [from, into],
+      );
+    });
+    await audit(
+      req.auth.user,
+      "situation.merged",
+      { type: "situation", id: into },
+      { from },
+      clientIp(req),
+    );
+    await correlate();
+    return { ok: true };
+  }
+
+  // After verified recovery: the confirmed cause, recorded on every issue of the situation.
+  @Post("situations/:id/cause")
+  @Roles("admin", "soc_lead", "engineer")
+  async situationCause(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const cause = reqText(body, "cause", 200);
+    if (!(CAUSES as readonly string[]).includes(cause))
+      throw new BadRequestException(
+        `cause must be one of: ${CAUSES.join(", ")}.`,
+      );
+    const r = await query<{ id: string }>(
+      `UPDATE issues i SET cause = $2 FROM situations s
+       WHERE s.id = $1 AND s.closed_at IS NOT NULL AND s.merged_into IS NULL AND i.situation_id = s.id RETURNING i.id`,
+      [uuid(id), cause],
+    );
+    if (!r.length)
+      throw new ConflictException(
+        "A cause is recorded only after verified recovery (resolved situation).",
+      );
+    await audit(
+      req.auth.user,
+      "situation.cause",
+      { type: "situation", id },
+      { cause, issues: r.length },
+      clientIp(req),
+    );
+    return { ok: true };
   }
 
   // People who can own an issue (engineers and above), for the Assign list.
@@ -163,7 +359,7 @@ export class SituationsController {
   @Post("situations/:id/acknowledge")
   @Roles("admin", "soc_lead", "engineer")
   async acknowledge(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const ids = await groupOf(id);
+    const { ids } = await groupOf(id);
     await query(
       "UPDATE issues SET acknowledged_by = $2, acknowledged_at = NOW() WHERE id = ANY($1) AND acknowledged_at IS NULL",
       [ids, req.auth.user.id],
@@ -196,7 +392,7 @@ export class SituationsController {
           "Choose an active engineer, SOC lead or admin.",
         );
     }
-    const ids = await groupOf(id);
+    const { ids } = await groupOf(id);
     await query("UPDATE issues SET assigned_to = $2 WHERE id = ANY($1)", [
       ids,
       to,
@@ -219,11 +415,11 @@ export class SituationsController {
     @Req() req: AuthedRequest,
   ) {
     const t = reqText(body, "text", 2000);
-    const issue = await one("SELECT id FROM issues WHERE id = $1", [uuid(id)]);
-    if (!issue) throw new NotFoundException();
+    // A note on a situation is kept on its first issue; the situation shows the notes of all its issues.
+    const { ids } = await groupOf(id);
     await query(
       "INSERT INTO issue_notes (issue_id, author_id, text) VALUES ($1, $2, $3)",
-      [id, req.auth.user.id, t],
+      [ids[0], req.auth.user.id, t],
     );
     await audit(
       req.auth.user,

@@ -64,7 +64,7 @@ result matches without screenshots. When a pattern changes, update this file in 
 - **Every page needs these states:** loading, error, empty (with the next step), stale (say "not current"), and partial (say what is missing).
 - **Detail views:**
   - a drawer (`.drawer-back` + `.drawer`, Esc and outside click close it) for raw evidence such as log lines;
-  - a separate route for a full investigation (`/issues/:id`);
+  - a separate route for a full investigation (`/issues/:id`) or a situation (`/issues/situations/:id`);
   - a `?tab=` tab for a customer.
 
 ## 4. Building blocks
@@ -108,7 +108,7 @@ result matches without screenshots. When a pattern changes, update this file in 
 | `.btn` (`btn-primary`, `btn-sm`, `btn-dashed`) | Buttons |
 | `.flush-table` | Table that bleeds to the card edge |
 | `.logrow`, `.loglines`, `.logline` | Log patterns and raw lines |
-| `.causemap`, `.cm-col`, `.cm-node` | Cause → harm diagram |
+| `.causemap`, `.cm-col`, `.cm-node` | Cause → harm diagram (issue "Why?"; situation causal chain: root → effects → potentially affected) |
 
 Reuse these before adding CSS. New classes go at the end of `styles.css`, built only from tokens.
 

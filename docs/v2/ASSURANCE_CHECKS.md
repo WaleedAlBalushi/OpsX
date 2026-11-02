@@ -61,13 +61,37 @@ on the Issues page and the Baseline tab. If the investigation itself fails, the 
 Every check result keeps one **issue** current (`issues` table, `GET /api/issues`, page *Issues*):
 - opened on the first Broken, Degraded or Unknown result; updated while it stays that way; closed on Healthy;
 - closed when its item is no longer approved or the customer is paused;
-- issues with the same customer, condition and explanation are shown as one row ("48 checks"), so one unreachable
-  Splunk is one line, not 48;
+- issues that share one probable root cause are grouped into one situation (below), so one unreachable Splunk is one
+  situation, not 48 alarms;
 - an empty list is only called "all clear" when checks ran in the last 15 minutes.
 
+## Situations (correlation and probable root cause)
+Every worker cycle (after the checks) `correlate.ts` puts every open issue into a **situation**: one probable root
+cause and the alarms that follow from it. Rules in `situations.ts`, explicit and tested, no AI:
+
+| Rule | Detail |
+|---|---|
+| Linked | Started within **30 min** of each other **and** on the same path: same Splunk (never across customers), and one of: the Splunk server's health explains sources only when a failing part is on the data path (forwarding, inputs, indexing, queues, disk, ingestion — never IOWait or search alone, whatever the colour); a forwarder explains a host with the same name (*same host*) or silence/volume on the same Splunk (*same Splunk, same time*); sources in the same index, or silent together; volume with its own index; quality with quality |
+| Not linked | OpsX not able to read a Splunk is never linked to a Broken source (cannot read ≠ outage). Licence allowance stays alone |
+| Cannot read | All open "cannot read" alarms of one Splunk are one situation, whenever each opened. **Several** Splunks unreadable within 30 min = one situation "on OpsX's side", stated as a hypothesis |
+| Probable root cause | The highest link on the path: OpsX access → Splunk server → forwarder → source → volume/quality; a whole index before one of its hosts; then the earliest |
+| Potentially affected | Approved checks on the same path with no open issue, closest to their own limit first |
+| Impact | Measured only: sources blind and for how long, the server/forwarder/volume findings |
+| Ruled out | Steps of the root issue's investigation that test a cause and came back healthy (scope questions such as "is any source still sending?" are not listed) |
+| Changes | Approved/done change requests on the customer or server, and changed expectations (new version), within 2 h of the root's start |
+| Placement | Worked out again every cycle (alarms change while open). Each group keeps the situation id holding most of its alarms; a situation emptied this way is recorded as merged. **Split** and **Merge** (engineer and above, audited) pin the alarms: the worker never undoes a person's grouping. Merge only within one customer |
+| Closing | A situation closes when it has no open issue. It is **resolved** only when every issue closed by verified recovery; closed because its checks are no longer watched or its connection was removed, it says "not a verified recovery" and Slack is not told it is resolved |
+
+Situations are stored (`situations`, `issues.situation_id`) so links, Slack and history keep one id.
+API: `GET /api/situations`, `GET /api/situations/:id`, `POST /api/situations/:id/{acknowledge,assign,notes,split,merge,cause}`
+(acknowledge, assign and notes also accept an issue id = that issue's situation).
+
 ## Playbooks and notifications
-New or worsening issues are investigated automatically by a read-only playbook and, for live customers and shared
-servers, sent to Slack once per cause. See `docs/v2/progress/2026-10-28-playbooks-changes-lab.md`.
+New or worsening issues are investigated automatically by a read-only playbook. Slack hears about **situations**,
+not single issues, for live customers and shared servers: once when it opens (root cause, effects, impact, ruled
+out, change at the time), again only when it gets worse (Broken, or a root cause higher up the path), and when it
+is resolved. Maintenance windows mute it. See `docs/v2/progress/2026-10-28-playbooks-changes-lab.md` and
+`docs/v2/progress/2026-11-02-m2-situations.md`.
 
 ## Not yet
 Situations for shared components, recovery verification, forwarders (lab sends without forwarders), HEC input

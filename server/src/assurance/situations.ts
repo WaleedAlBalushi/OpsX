@@ -1,0 +1,519 @@
+// Situations: which open issues share one probable root cause, which one is the cause, and what it harms.
+// Pure — no I/O. Explicit rules only: two issues belong together when they started within 30 minutes of each
+// other AND sit on the same path (the same Splunk, forwarder, host or index). The highest broken link on the path
+// is the probable root cause; everything below it is an effect. Correlate.ts stores and notifies the result.
+
+import { indexOfItem, splitSource } from "./baseline";
+import type { Condition } from "./checks";
+
+export const WINDOW_MINUTES = 30;
+
+// Top of the path first: a problem higher up explains the problems below it.
+export const LEVELS = [
+  "opsx",
+  "access",
+  "server",
+  "forwarder",
+  "source",
+  "signal",
+  "allowance",
+] as const;
+export type Level = (typeof LEVELS)[number];
+export const LEVEL_LABEL: Record<Level, string> = {
+  opsx: "OpsX itself",
+  access: "OpsX access to Splunk",
+  server: "Splunk server",
+  forwarder: "Forwarder",
+  source: "Source",
+  signal: "Volume or quality",
+  allowance: "Licence allowance",
+};
+const rank = (l: Level) => LEVELS.indexOf(l);
+
+export interface Member {
+  id: string;
+  title: string;
+  condition: Condition;
+  evidence: string;
+  explanation: string;
+  customerId: string | null;
+  connectionId: string | null;
+  // Baseline kind and subject; both null for a Splunk health issue.
+  kind: string | null;
+  subject: string | null;
+  openedAt: Date;
+  situationId: string | null;
+  pinned: boolean;
+  // Splunk health issue only: the features that are not green (from the health report).
+  notGreen?: string[];
+}
+
+export interface Node extends Member {
+  level: Level;
+  index: string | null;
+  host: string | null;
+  forwarder: string | null;
+}
+
+const SOURCE_KINDS = [
+  "telemetry_index",
+  "telemetry_host",
+  "telemetry_sourcetype",
+];
+
+export function nodeOf(m: Member): Node {
+  const level: Level =
+    m.evidence === "integration_failed"
+      ? "access"
+      : m.kind === null
+        ? "server"
+        : m.kind === "telemetry_forwarder"
+          ? "forwarder"
+          : SOURCE_KINDS.includes(m.kind)
+            ? "source"
+            : m.kind === "telemetry_volume" || m.kind === "telemetry_quality"
+              ? "signal"
+              : "allowance";
+  return {
+    ...m,
+    level,
+    index: m.kind && m.subject ? indexOfItem(m.kind, m.subject) : null,
+    host:
+      m.kind === "telemetry_host" && m.subject
+        ? splitSource(m.subject).value
+        : null,
+    forwarder: m.kind === "telemetry_forwarder" ? m.subject : null,
+  };
+}
+
+// Parts of Splunk's health report that sit on the data path (receive → parse → queue → index → disk). Only these
+// explain a silent source. Seen live: IOWait went yellow, then red, while the hosts had simply stopped sending — a
+// busy disk slows Splunk but does not stop data, so its colour alone never makes it the cause.
+const DATA_PATH_FEATURE =
+  /forward|input|reader|event collector|ingest|index processor|indexer|bucket|disk|queue|tcp|splunk-?2-?splunk/i;
+
+export function serverOnDataPath(n: Pick<Member, "notGreen">): boolean {
+  return (n.notGreen ?? []).some((f) => DATA_PATH_FEATURE.test(f));
+}
+
+// "fw01.corp.local" and "FW01" are the same machine.
+const shortHost = (h: string) => h.toLowerCase().split(".")[0];
+
+// How two issues are linked, or null when nothing OpsX holds links them. The label says how OpsX knows.
+export function linkBetween(a: Node, b: Node): string | null {
+  const together =
+    Math.abs(a.openedAt.getTime() - b.openedAt.getTime()) <=
+    WINDOW_MINUTES * 60_000;
+  if (a.level === "access" || b.level === "access") {
+    if (a.level !== b.level) return null;
+    // Open "cannot read" alarms of one Splunk are one current problem, whenever each first opened.
+    if (a.connectionId && a.connectionId === b.connectionId)
+      return "same Splunk, OpsX cannot read it";
+    return together ? "several Splunks unreadable at the same time" : null;
+  }
+  if (!together) return null;
+  if (!a.connectionId || a.connectionId !== b.connectionId) return null;
+  const [up, down] = rank(a.level) <= rank(b.level) ? [a, b] : [b, a];
+  if (up.level === "allowance" || down.level === "allowance") return null;
+  if (up.level === "server") {
+    if (down.level === "server") return "on this Splunk server";
+    return serverOnDataPath(up) ? "on this Splunk server" : null;
+  }
+  if (up.level === "forwarder") {
+    if (down.level === "forwarder") return "forwarders lost together";
+    if (
+      down.host &&
+      up.forwarder &&
+      shortHost(down.host) === shortHost(up.forwarder)
+    )
+      return "same host";
+    return down.level === "source" || down.kind === "telemetry_volume"
+      ? "same Splunk, same time"
+      : null;
+  }
+  if (up.level === "source") {
+    if (down.level === "source")
+      return up.index && up.index === down.index
+        ? "same index"
+        : "stopped together on the same Splunk";
+    return down.kind === "telemetry_volume" && up.index === down.index
+      ? "same index"
+      : null;
+  }
+  // Both volume or quality.
+  if (up.index && up.index === down.index) return "same index";
+  return up.kind === "telemetry_quality" && down.kind === "telemetry_quality"
+    ? "same Splunk, same time"
+    : null;
+}
+
+// The highest link on the path; on the same level the broader one (a whole index before one of its hosts), then
+// the one that started first.
+export function rootOf(nodes: Node[]): Node {
+  // The connection's own health check, then a whole index, then single sources.
+  const broad = (n: Node) =>
+    n.kind === null ? 0 : n.kind === "telemetry_index" ? 1 : 2;
+  return [...nodes].sort(
+    (a, b) =>
+      rank(a.level) - rank(b.level) ||
+      broad(a) - broad(b) ||
+      a.openedAt.getTime() - b.openedAt.getTime() ||
+      a.id.localeCompare(b.id),
+  )[0];
+}
+
+// Where each open issue belongs, worked out again every cycle from the current alarms: an alarm can change while it
+// is open (a silent source becomes "cannot read" when OpsX loses access), so yesterday's grouping is not trusted.
+// Linked issues form one group (chains of links count). Ids stay stable: each group keeps the existing situation
+// that holds most of its issues (the older one on a tie); a situation whose issues all moved into another group
+// is recorded as merged into it, never as resolved. A person's split or merge (pinned issues) is never undone:
+// pinned issues stay in their situation and two situations a person kept apart are never joined.
+export interface Placement {
+  // issue id → situation id, or "new:<n>" for a situation to create
+  place: Map<string, string>;
+  merges: Array<{ from: string; into: string }>;
+}
+
+export function placeIssues(nodes: Node[]): Placement {
+  const parent = new Map(nodes.map((n) => [n.id, n.id]));
+  const find = (id: string): string => {
+    while (parent.get(id) !== id) id = parent.get(id)!;
+    return id;
+  };
+  // The pinned situation a group is tied to, if any (at most one).
+  const pinnedOf = new Map<string, string | null>(
+    nodes.map((n) => [n.id, n.pinned ? n.situationId : null]),
+  );
+  const ordered = [...nodes].sort(
+    (a, b) =>
+      a.openedAt.getTime() - b.openedAt.getTime() || a.id.localeCompare(b.id),
+  );
+  // A person's grouping first: pinned issues of one situation stay together even when no rule links them.
+  const firstPinned = new Map<string, string>();
+  for (const n of ordered)
+    if (n.pinned && n.situationId) {
+      const head = firstPinned.get(n.situationId);
+      if (head) parent.set(n.id, head);
+      else firstPinned.set(n.situationId, n.id);
+    }
+  for (let i = 0; i < ordered.length; i++)
+    for (let j = i + 1; j < ordered.length; j++) {
+      const [x, y] = [ordered[i], ordered[j]];
+      if (!linkBetween(x, y)) continue;
+      const [rx, ry] = [find(x.id), find(y.id)];
+      if (rx === ry) continue;
+      const [px, py] = [pinnedOf.get(rx) ?? null, pinnedOf.get(ry) ?? null];
+      if (px && py && px !== py) continue;
+      parent.set(ry, rx);
+      pinnedOf.set(rx, px ?? py);
+    }
+  const groups = new Map<string, Node[]>();
+  for (const n of ordered) {
+    const r = find(n.id);
+    groups.set(r, [...(groups.get(r) ?? []), n]);
+  }
+  // Give each group an id: its pinned situation, else the existing situation holding most of its issues.
+  const started = new Map<string, number>();
+  for (const n of nodes)
+    if (n.situationId)
+      started.set(
+        n.situationId,
+        Math.min(started.get(n.situationId) ?? Infinity, n.openedAt.getTime()),
+      );
+  const claims: Array<{ root: string; id: string; count: number }> = [];
+  for (const [root, g] of groups) {
+    const counts = new Map<string, number>();
+    for (const n of g)
+      if (n.situationId)
+        counts.set(n.situationId, (counts.get(n.situationId) ?? 0) + 1);
+    const pinned = pinnedOf.get(root);
+    for (const [id, count] of counts)
+      claims.push({ root, id, count: id === pinned ? Infinity : count });
+  }
+  claims.sort(
+    (a, b) =>
+      b.count - a.count ||
+      (started.get(a.id) ?? 0) - (started.get(b.id) ?? 0) ||
+      a.id.localeCompare(b.id),
+  );
+  const idOf = new Map<string, string>();
+  const used = new Set<string>();
+  for (const c of claims)
+    if (!idOf.has(c.root) && !used.has(c.id)) {
+      idOf.set(c.root, c.id);
+      used.add(c.id);
+    }
+  let created = 0;
+  const place = new Map<string, string>();
+  for (const [root, g] of groups) {
+    if (!idOf.has(root)) idOf.set(root, `new:${created++}`);
+    for (const n of g) place.set(n.id, idOf.get(root)!);
+  }
+  // A situation that lost its id and whose issues went to other groups was merged into the one holding most of them.
+  const merges: Placement["merges"] = [];
+  const before = new Set(
+    nodes.map((n) => n.situationId).filter(Boolean) as string[],
+  );
+  for (const id of before) {
+    if (used.has(id)) continue;
+    const to = new Map<string, number>();
+    for (const n of nodes)
+      if (n.situationId === id) {
+        const t = place.get(n.id)!;
+        to.set(t, (to.get(t) ?? 0) + 1);
+      }
+    const into = [...to.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (into) merges.push({ from: id, into });
+  }
+  return { place, merges };
+}
+
+// --- What the situation says --------------------------------------------------------------------
+
+export interface PathItem {
+  id: string;
+  kind: string;
+  subject: string;
+  // Allowed silence (minutes) for silence checks; other limits for the rest.
+  threshold: number;
+  condition: string | null;
+  silentMinutes: number | null;
+}
+
+export interface Analysis {
+  level: Level;
+  title: string;
+  summary: string;
+  rootIssueId: string;
+  chain: Array<{
+    issueId: string;
+    title: string;
+    level: Level;
+    levelLabel: string;
+    condition: string;
+    openedAt: string;
+    explanation: string;
+    link: string | null;
+  }>;
+  potential: {
+    total: number;
+    top: Array<{ itemId: string; what: string; note: string }>;
+    why: string;
+  };
+  impact: string[];
+  ruledOut: Array<{ name: string; detail: string }>;
+  changes: Array<{ title: string; when: string; note: string }>;
+}
+
+const WORST: Condition[] = ["broken", "degraded", "unknown", "healthy"];
+export const worstOf = (cs: string[]): Condition =>
+  WORST.find((c) => cs.includes(c)) ?? "unknown";
+
+const hhmm = (d: Date) => `${d.toISOString().slice(11, 16)} UTC`;
+const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n} ${n === 1 ? one : many}`;
+
+function titleOf(
+  level: Level,
+  root: Node,
+  members: Node[],
+  names: string[],
+): string {
+  if (level === "opsx")
+    return `OpsX cannot read ${names.length} Splunk servers`;
+  if (members.length === 1) return root.title;
+  if (level === "access")
+    return `OpsX cannot read ${names[0] ?? "the Splunk server"}`;
+  if (level === "server")
+    return `${root.title} · ${plural(members.length - 1, "related alarm")}`;
+  if (level === "forwarder")
+    return `Forwarder ${root.forwarder} lost · ${plural(members.length - 1, "related alarm")}`;
+  if (level === "source")
+    return `${plural(members.length, "source")} stopped together`;
+  return `${root.title} · ${plural(members.length - 1, "related alarm")}`;
+}
+
+// Same-path checks with no alarm yet: the ones that the root cause can reach next.
+function potentialOf(
+  level: Level,
+  root: Node,
+  members: Node[],
+  items: PathItem[],
+): Analysis["potential"] {
+  const indexes = new Set(members.map((m) => m.index).filter(Boolean));
+  const telemetry = items.filter((i) => i.kind.startsWith("telemetry_"));
+  const pick =
+    level === "server"
+      ? {
+          list: telemetry,
+          why: "Every source this Splunk server indexes depends on it.",
+        }
+      : level === "forwarder"
+        ? {
+            list: telemetry.filter(
+              (i) =>
+                (i.kind === "telemetry_host" &&
+                  shortHost(splitSource(i.subject).value) ===
+                    shortHost(root.forwarder ?? "")) ||
+                indexes.has(indexOfItem(i.kind, i.subject)),
+            ),
+            why: "Sources on the same host or in the same index as the lost forwarder's data.",
+          }
+        : level === "source" || level === "signal"
+          ? {
+              list: telemetry.filter((i) =>
+                indexes.has(indexOfItem(i.kind, i.subject)),
+              ),
+              why: "Other sources in the same index.",
+            }
+          : { list: [], why: "" };
+  // Closest to its own silence limit first; checks without a silence reading after.
+  const closeness = (i: PathItem) =>
+    i.silentMinutes !== null && i.threshold > 0
+      ? i.silentMinutes / i.threshold
+      : -1;
+  const sorted = [...pick.list].sort((a, b) => closeness(b) - closeness(a));
+  return {
+    total: sorted.length,
+    why: pick.why,
+    top: sorted.slice(0, 5).map((i) => ({
+      itemId: i.id,
+      what: i.subject,
+      note:
+        i.silentMinutes !== null
+          ? `last event ${Math.round(i.silentMinutes)} min ago · alarm at ${i.threshold} min`
+          : `latest check ${i.condition ?? "not run yet"}`,
+    })),
+  };
+}
+
+function impactOf(
+  level: Level,
+  members: Node[],
+  now: Date,
+  names: string[],
+): string[] {
+  const out: string[] = [];
+  if (level === "opsx" || level === "access") {
+    out.push(
+      `OpsX cannot read ${level === "opsx" ? names.join(", ") : (names[0] ?? "the Splunk server")}: ${plural(members.length, "check")} cannot be verified. Their state is Unknown, not assumed healthy.`,
+    );
+    return out;
+  }
+  const blind = members.filter(
+    (m) => m.level === "source" && m.condition === "broken",
+  );
+  if (blind.length) {
+    const since = new Date(Math.min(...blind.map((m) => m.openedAt.getTime())));
+    out.push(
+      `${plural(blind.length, "source")} blind for ${Math.max(0, Math.round((now.getTime() - since.getTime()) / 60_000))} min (alarm since ${hhmm(since)}). Detections that rely on them receive no data while this lasts.`,
+    );
+  }
+  for (const m of members.filter(
+    (x) =>
+      x.level === "signal" || x.level === "server" || x.level === "forwarder",
+  ))
+    out.push(`${m.title}: ${m.explanation}`);
+  return out.slice(0, 5);
+}
+
+// Investigation steps that measure the problem's scope (which sources, since when) rather than test a cause:
+// healthy or not, they rule nothing out.
+const SCOPE_STEP =
+  /still sending|still arriving|last send|last connect|which sources?|find the connection|search the customer|what makes up|even pace|read the licence|what splunk reports/i;
+
+export function analyse(input: {
+  members: Node[];
+  now: Date;
+  // Names of the Splunk connections involved.
+  connectionNames: string[];
+  items: PathItem[];
+  rootSteps: Array<{ name: string; state: string; detail: string }>;
+  changes: Analysis["changes"];
+}): Analysis {
+  const { members, now, connectionNames, items, rootSteps, changes } = input;
+  const root = rootOf(members);
+  const accessConns = new Set(
+    members.filter((m) => m.level === "access").map((m) => m.connectionId),
+  );
+  const level: Level =
+    root.level === "access" && accessConns.size > 1 ? "opsx" : root.level;
+  // Each effect is linked to the root when OpsX can say how; otherwise to the member it is linked to.
+  const chain = [
+    root,
+    ...members
+      .filter((m) => m.id !== root.id)
+      .sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime()),
+  ].map((m) => {
+    let link: string | null = null;
+    if (m.id !== root.id) {
+      link = linkBetween(root, m);
+      if (!link)
+        for (const o of members) {
+          const l = o.id !== m.id ? linkBetween(o, m) : null;
+          if (l) {
+            link = `${l} (via ${o.title})`;
+            break;
+          }
+        }
+    }
+    return {
+      issueId: m.id,
+      title: m.title,
+      level: m.level,
+      levelLabel: LEVEL_LABEL[m.level],
+      condition: m.condition,
+      openedAt: m.openedAt.toISOString(),
+      explanation: m.explanation,
+      link,
+    };
+  });
+  const effects = members.length - 1;
+  const summary =
+    level === "opsx"
+      ? `Probable root cause: on OpsX's side (its network, DNS or outbound access), not at each customer — ${connectionNames.length} Splunk servers became unreadable within ${WINDOW_MINUTES} min of each other. Hypothesis until confirmed.`
+      : level === "access"
+        ? `Probable root cause: OpsX cannot read ${connectionNames[0] ?? "the Splunk server"} (${root.explanation.replace(/\.$/, "")}). ${plural(members.length, "check")} cannot run until it can; this is not an outage at the customer.`
+        : `Probable root cause: ${root.title} (${LEVEL_LABEL[root.level].toLowerCase()}), first seen ${hhmm(root.openedAt)}.` +
+          (effects
+            ? ` ${plural(effects, "related alarm")} on the same path follow${effects === 1 ? "s" : ""} from it.`
+            : level === "source"
+              ? " No problem found higher up the path (access, Splunk server, forwarder)."
+              : "");
+  return {
+    level,
+    title: titleOf(level, root, members, connectionNames),
+    summary,
+    rootIssueId: root.id,
+    chain,
+    potential: potentialOf(level, root, members, items),
+    impact: impactOf(level, members, now, connectionNames),
+    ruledOut: rootSteps
+      .filter((s) => s.state === "ok" && !SCOPE_STEP.test(s.name))
+      .slice(0, 6)
+      .map((s) => ({ name: s.name, detail: s.detail.slice(0, 200) })),
+    changes,
+  };
+}
+
+// --- Slack -----------------------------------------------------------------------------------
+
+export type SituationEvent = "opened" | "worse";
+
+// Tell Slack once when a situation opens, again only when it gets worse (Broken, or a cause higher up), and when
+// it is resolved (correlate.ts, at closing).
+export function eventFor(s: {
+  notifiedAt: Date | null;
+  notifiedLevel: string | null;
+  notifiedCondition: string | null;
+  level: Level;
+  condition: string;
+}): SituationEvent | null {
+  if (!s.notifiedAt) return "opened";
+  const higher =
+    s.notifiedLevel !== null &&
+    LEVELS.includes(s.notifiedLevel as Level) &&
+    rank(s.level) < rank(s.notifiedLevel as Level);
+  const broke = s.condition === "broken" && s.notifiedCondition !== "broken";
+  return higher || broke ? "worse" : null;
+}

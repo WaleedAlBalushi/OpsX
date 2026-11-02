@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatIssue, slackUrl } from "./notify";
+import { formatSituation, slackUrl } from "./notify";
 
 describe("slack notifications", () => {
   it("accepts only https Slack webhook URLs", () => {
@@ -13,25 +13,55 @@ describe("slack notifications", () => {
     ])
       expect(slackUrl(bad)).toBeNull();
   });
-  it("says what, who, why and what OpsX found", () => {
+  it("one message per situation: root cause, effects, impact, ruled out, change", () => {
     expect(
-      formatIssue("opened", {
-        title: "Host keeps sending · opsx_aster/PCERF-L",
+      formatSituation("opened", {
+        title: "Forwarder uf-01 lost · 2 related alarms",
         condition: "broken",
-        explanation: "No new events for 40 min.",
         who: "Aster Finance",
-        conclusion: "Only host PCERF-L stopped.",
+        members: 3,
+        analysis: {
+          summary:
+            "Probable root cause: Forwarder connected · uf-01 (forwarder), first seen 09:41 UTC.",
+          chain: [
+            { title: "Forwarder connected · uf-01" },
+            { title: "Host keeps sending · h1" },
+            { title: "Host keeps sending · h2" },
+          ] as never,
+          impact: ["2 sources blind for 37 min (alarm since 09:51 UTC)."],
+          ruledOut: [{ name: "Splunk health", detail: "" }],
+          changes: [{ title: "CR-0042 Firewall upgrade", when: "", note: "" }],
+        },
       }),
     ).toBe(
-      ":red_circle: Broken — Aster Finance · Host keeps sending · opsx_aster/PCERF-L\nWhy: No new events for 40 min.\nOpsX investigated: Only host PCERF-L stopped.",
+      [
+        ":red_circle: Broken — Aster Finance · Forwarder uf-01 lost · 2 related alarms",
+        "Probable root cause: Forwarder connected · uf-01 (forwarder), first seen 09:41 UTC.",
+        "Effects: Host keeps sending · h1 · Host keeps sending · h2",
+        "Impact: 2 sources blind for 37 min (alarm since 09:51 UTC).",
+        "Ruled out: Splunk health",
+        "Change at the time: CR-0042 Firewall upgrade",
+      ].join("\n"),
     );
     expect(
-      formatIssue("resolved", {
+      formatSituation("worse", {
         title: "t",
         condition: "broken",
-        explanation: "",
         who: "Aster",
+        members: 1,
+        analysis: {},
       }),
-    ).toBe(":large_green_circle: Resolved — Aster · t");
+    ).toBe(":red_circle: Worse: Broken — Aster · t");
+    expect(
+      formatSituation("resolved", {
+        title: "t",
+        condition: "broken",
+        who: "Aster",
+        members: 3,
+        analysis: {},
+      }),
+    ).toBe(
+      ":large_green_circle: Resolved — Aster · t (all 3 alarms recovered, verified)",
+    );
   });
 });
