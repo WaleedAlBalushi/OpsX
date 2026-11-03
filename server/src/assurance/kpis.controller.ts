@@ -1,0 +1,155 @@
+import { BadRequestException, Controller, Get, Query } from "@nestjs/common";
+import { one, query } from "../db";
+import { uuid } from "../validate";
+import { SILENCE_KINDS } from "./baseline";
+import { computeKpis, Kpis, monthRange } from "./kpis";
+
+// Reports · Assurance KPIs. Primary question: "How fast do we detect, take and fix problems, and how much did
+// customers lose visibility?" Owner API: GET /api/kpis?customerId=&month=YYYY-MM. From OpsX's own records only;
+// a finished month is frozen as a snapshot (worker job "kpi-snapshots").
+
+const monthKey = (d: Date) => d.toISOString().slice(0, 7);
+
+export async function kpisFor(
+  customerId: string | null,
+  from: Date,
+  to: Date,
+  now = new Date(),
+): Promise<Kpis> {
+  const alarms = await query<{
+    subject: string;
+    sensitivity: string | null;
+    limit_minutes: number;
+    problem_started_at: Date | null;
+    opened_at: Date;
+    closed_at: Date | null;
+  }>(
+    `SELECT b.subject, b.sensitivity, b.expected_value::float8 AS limit_minutes, i.problem_started_at, i.opened_at, i.closed_at
+     FROM issues i JOIN baseline_items b ON b.id = i.baseline_item_id
+     WHERE b.kind = ANY($1) AND ($2::uuid IS NULL OR i.customer_id = $2)
+       AND i.opened_at < $4 AND (i.closed_at IS NULL OR i.closed_at >= $3)`,
+    [SILENCE_KINDS, customerId, from, to],
+  );
+  const situations = await query<{
+    opened_at: Date;
+    closed_at: Date | null;
+    acknowledged_at: Date | null;
+    closed_by: string | null;
+    merged_into: string | null;
+    urgent: boolean;
+  }>(
+    `SELECT s.opened_at, s.closed_at, s.analysis->>'closedBy' AS closed_by, s.merged_into,
+       (SELECT min(i.acknowledged_at) FROM issues i WHERE i.situation_id = s.id) AS acknowledged_at,
+       (s.root_level IN ('opsx', 'access', 'server') OR EXISTS (
+          SELECT 1 FROM issues i JOIN baseline_items b ON b.id = i.baseline_item_id
+          WHERE i.situation_id = s.id AND b.sensitivity IN ('critical', 'high'))) AS urgent
+     FROM situations s
+     WHERE ($1::uuid IS NULL OR s.customer_id = $1) AND s.opened_at >= $2 AND s.opened_at < $3`,
+    [customerId, from, to],
+  );
+  // Every version of a watched reporting check, from approval until it was replaced (or now).
+  const watched = await query<{ from: Date; to: Date | null }>(
+    `SELECT b.decided_at AS "from", CASE WHEN b.status = 'superseded' THEN b.updated_at END AS "to"
+     FROM baseline_items b JOIN customers c ON c.id = b.customer_id
+     WHERE b.kind = ANY($1) AND b.status IN ('approved', 'superseded') AND b.decided_at IS NOT NULL
+       AND b.sensitivity IS DISTINCT FROM 'not_watched' AND c.status <> 'paused'
+       AND ($2::uuid IS NULL OR b.customer_id = $2) AND b.decided_at < $4
+       AND (b.status = 'approved' OR b.updated_at >= $3)`,
+    [SILENCE_KINDS, customerId, from, to],
+  );
+  return computeKpis({
+    from,
+    to,
+    now,
+    alarms: alarms.map((a) => ({
+      subject: a.subject,
+      sensitivity: a.sensitivity,
+      limitMinutes: a.limit_minutes,
+      problemStartedAt: a.problem_started_at,
+      openedAt: a.opened_at,
+      closedAt: a.closed_at,
+    })),
+    situations: situations.map((s) => ({
+      openedAt: s.opened_at,
+      closedAt: s.closed_at,
+      acknowledgedAt: s.acknowledged_at,
+      closedBy: s.closed_by,
+      mergedInto: s.merged_into,
+      urgent: s.urgent,
+    })),
+    watched,
+  });
+}
+
+async function monthKpis(customerId: string | null, month: string, now: Date) {
+  const range = monthRange(month)!;
+  if (now >= range.to) {
+    const snap = await one<{ data: Kpis; created_at: string }>(
+      `SELECT data, created_at FROM kpi_snapshots WHERE month = $1 AND customer_id IS NOT DISTINCT FROM $2`,
+      [range.from, customerId],
+    );
+    if (snap) return { month, snapshotAt: snap.created_at, kpis: snap.data };
+  }
+  return {
+    month,
+    snapshotAt: null,
+    kpis: await kpisFor(customerId, range.from, range.to, now),
+  };
+}
+
+// Worker job, once a day: freeze last month's KPIs (all customers and each customer) if not done yet.
+export async function snapshotLastMonth(now = new Date()): Promise<number> {
+  const last = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
+  );
+  const range = monthRange(monthKey(last))!;
+  const customers = await query<{ id: string }>("SELECT id FROM customers");
+  let saved = 0;
+  for (const id of [null, ...customers.map((c) => c.id)]) {
+    const exists = await one(
+      "SELECT 1 FROM kpi_snapshots WHERE month = $1 AND customer_id IS NOT DISTINCT FROM $2",
+      [range.from, id],
+    );
+    if (exists) continue;
+    const data = await kpisFor(id, range.from, range.to, now);
+    await query(
+      "INSERT INTO kpi_snapshots (month, customer_id, data) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+      [range.from, id, JSON.stringify(data)],
+    );
+    saved++;
+  }
+  return saved;
+}
+
+@Controller()
+export class KpisController {
+  @Get("kpis")
+  async kpis(
+    @Query("customerId") customerId?: string,
+    @Query("month") monthRaw?: string,
+  ) {
+    const now = new Date();
+    const month = monthRaw ?? monthKey(now);
+    if (!monthRange(month) || month > monthKey(now))
+      throw new BadRequestException(
+        "month must be YYYY-MM, not in the future.",
+      );
+    const id = customerId ? uuid(customerId) : null;
+    const current = await monthKpis(id, month, now);
+    // The 6 months up to the chosen one, for the trend.
+    const [y, m] = month.split("-").map(Number);
+    const trend = [];
+    for (let k = 5; k >= 0; k--) {
+      const key = monthKey(new Date(Date.UTC(y, m - 1 - k, 1)));
+      const r = k === 0 ? current : await monthKpis(id, key, now);
+      trend.push({
+        month: key,
+        mttd: r.kpis.mttd.avg,
+        mttr: r.kpis.mttr.avg,
+        visibility: r.kpis.visibility.percent,
+        blind: r.kpis.blind.sourceMinutes,
+      });
+    }
+    return { ...current, trend };
+  }
+}

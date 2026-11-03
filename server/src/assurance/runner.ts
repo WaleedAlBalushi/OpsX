@@ -303,6 +303,8 @@ async function trackIssue(
     itemId: string | null;
     connectionId: string | null;
     title: string;
+    // Reporting checks: the source's last event, recorded when the alarm opens (time to detect).
+    problemStartedAt?: Date | null;
   },
   result: CheckResult,
   now: Date,
@@ -323,8 +325,9 @@ async function trackIssue(
     previous: string | null;
   }>(
     `WITH prev AS (SELECT condition::text AS condition FROM issues WHERE key = $1 AND closed_at IS NULL)
-     INSERT INTO issues (key, customer_id, baseline_item_id, connection_id, title, condition, evidence, explanation, detail, opened_at, last_seen_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $9, $9)
+     INSERT INTO issues (key, customer_id, baseline_item_id, connection_id, title, condition, evidence, explanation, detail, opened_at, last_seen_at,
+       problem_started_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $9, $9, $11)
      ON CONFLICT (key) WHERE closed_at IS NULL DO UPDATE
        SET condition = EXCLUDED.condition, evidence = EXCLUDED.evidence, explanation = EXCLUDED.explanation,
            detail = EXCLUDED.detail, title = EXCLUDED.title, last_seen_at = EXCLUDED.last_seen_at, healthy_streak = 0
@@ -340,6 +343,7 @@ async function trackIssue(
       result.explanation,
       now,
       JSON.stringify(result.detail),
+      ref.problemStartedAt ?? null,
     ],
   );
   if (!row) return;
@@ -486,6 +490,7 @@ export async function runChecks(
         itemId: item.id,
         connectionId: null,
         title: `${BASELINE_KINDS[item.kind].label} · ${item.subject}`,
+        problemStartedAt: isSilenceKind(item.kind) ? result.sourceTime : null,
       },
       result,
       now,

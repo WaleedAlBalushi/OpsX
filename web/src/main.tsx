@@ -15,6 +15,7 @@ import { Issues } from "./pages/Issues";
 import { IssueWhy } from "./pages/IssueWhy";
 import { Situations } from "./pages/Situations";
 import { Delivery } from "./pages/Delivery";
+import { Kpis } from "./pages/Kpis";
 import { SituationDetail } from "./pages/SituationDetail";
 import {
   TelemetryLicence,
@@ -112,6 +113,7 @@ function Routed() {
         <Route path="/infrastructure/logs" element={<SplunkLogs />} />
         <Route path="/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<Reports />} />
+        <Route path="/kpis" element={<Kpis />} />
         <Route path="/playbooks" element={<Playbooks />} />
         <Route path="/changes" element={<Changes />} />
         <Route path="/changes/new" element={<ChangeNew />} />

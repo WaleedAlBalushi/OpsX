@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-03 (M2.1)_
+_Last updated: 2026-11-03 (M4)_
 
 ## 1. Why OpsX exists
 
@@ -49,7 +49,7 @@ What OpsX is **not**: a SIEM, a ticketing tool, or an auto-fix engine. It is sel
 
 ## 4. Goals
 
-Targets are proposed; they become measured numbers once the Impact page (I-6) exists.
+Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page (M4).
 
 | # | Goal | Target | Measured by |
 |---|---|---|---|
@@ -87,7 +87,7 @@ Targets are proposed; they become measured numbers once the Impact page (I-6) ex
 | M2 | **Situations: correlation and root cause analysis** | Dependency map; observations linked by same path / depends on / time window (30 min) / correlated change; probable root cause with causal chain; affected customers (confirmed / potentially affected); projected impact; ruled-out causes; one Slack message per situation | A multi-alarm scenario becomes one situation with the right probable cause | **Built 2026-11-02** — [note](progress/2026-11-02-m2-situations.md) |
 | M2.1 | **Source reporting levels** (found in the lab: a stopped simulator showed every host Healthy because learned limits were hours long) | Three timing layers: the source's own rhythm (typical gap → **Late, needs check**), a level by device sensitivity (Critical 10 min · High 30 min · Standard 2 h · Low 24 h → **Not reporting**), suggested from the log type and lowered when the source's normal pauses do not fit; engineers change any level directly (reason required, versioned, audited), including **Not watched (testing only)**; silence checked every 1 min for Critical/High; Late on screen only, Slack for Not reporting; host report shows last seen and limit | A stopped feed is Late within minutes and Not reporting by its level's limit; a level change keeps history | **Built 2026-11-03** — [note](progress/2026-11-03-reporting-levels.md) |
 | M3 | **Forecasts + shift brief** (I-3, I-4) | Licence limit at the current pace, disk full in N days, certificate expiry, retention shorter than the contract; shift brief per customer on screen and in Slack | Brief generated from real data | **Parked 2026-11-03** — idea kept in [ideas/M3-forecasts-and-shift-brief.md](ideas/M3-forecasts-and-shift-brief.md) |
-| M4 | **Log delivery verification + Assurance KPIs** (I-5, I-6) | "Did we receive X between T1 and T2" with exportable proof; MTTD, MTTI, MTTR, verified recoveries, coverage — the goals above measured | Real numbers, no estimates | Part 1 **built 2026-11-03** — [note](progress/2026-11-03-m4-delivery-check.md); part 2 KPIs next |
+| M4 | **Log delivery verification + Assurance KPIs** (I-5, I-6) | "Did we receive X between T1 and T2" with exportable proof; MTTD, MTTI, MTTR, verified recoveries, coverage — the goals above measured | Real numbers, no estimates | **Built 2026-11-03** — [delivery check](progress/2026-11-03-m4-delivery-check.md), [Assurance KPIs](progress/2026-11-03-m4-assurance-kpis.md) |
 | M5 | **Packages drive setup and thresholds** (P3) | A package sets the expectations and their thresholds (e.g. allowed delay per tier) | A new customer set up in one flow | Planned |
 | M6 | **Decisions** | HTTPS → email approve/reject (P4) → read-only SSM design (after a security review) | Your decisions first | Waiting |
 | — | Polish (F1, F3, F4) | With each milestone | — | Ongoing |

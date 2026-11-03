@@ -4,6 +4,7 @@ import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
 import { runChecks, runHealthChecks } from "./assurance/runner";
 import { correlate } from "./assurance/correlate";
+import { snapshotLastMonth } from "./assurance/kpis.controller";
 
 const workerId = `${hostname()}-${process.pid}`;
 
@@ -82,6 +83,13 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
           );
         }
       }
+    },
+  },
+  {
+    // Freeze last month's Assurance KPIs once (checked daily).
+    name: "kpi-snapshots",
+    run: async () => {
+      if (due("kpi-snapshots", 1440 * MINUTE)) await snapshotLastMonth();
     },
   },
   {

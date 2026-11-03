@@ -78,6 +78,7 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         counter: "changes",
       },
       { label: "Reports", to: "/reports", icon: <FileText size={16} /> },
+      { label: "Assurance KPIs", to: "/kpis", icon: <Gauge size={16} /> },
     ],
   },
   {

@@ -4,6 +4,7 @@ import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
 import { Topbar } from "../kit";
+import { KpiSummary, type Kpis as KpiData } from "./Kpis";
 
 // Reports. Primary question: "What did we deliver to this customer on this day, and what proves it?"
 // Owner API: GET /api/reports/daily?customerId=&day=
@@ -335,6 +336,15 @@ function ServiceDoc({ customer }: { customer: Customer }) {
     () => api.get<ServiceReport>(`/reports/service?customerId=${customer.id}`),
     [customer.id],
   );
+  const kpis = useLoad(
+    () =>
+      data
+        ? api.get<{ kpis: KpiData }>(
+            `/kpis?customerId=${customer.id}&month=${data.period.month}`,
+          )
+        : Promise.resolve(null),
+    [customer.id, data?.period.month],
+  );
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
   const k = data.kpis;
@@ -370,6 +380,16 @@ function ServiceDoc({ customer }: { customer: Customer }) {
             {k.verifiedRecovered} / {k.issues}
           </span>
         </div>
+      </div>
+      <div className="docsec">
+        <h3>Assurance KPIs</h3>
+        {kpis.data ? (
+          <KpiSummary k={kpis.data.kpis} />
+        ) : (
+          <span className="muted">
+            {kpis.error ? "KPIs could not be loaded." : "Loading KPIs…"}
+          </span>
+        )}
       </div>
       <div className="docsec">
         <h3>What we delivered</h3>
