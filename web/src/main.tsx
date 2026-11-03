@@ -14,6 +14,7 @@ import { Home } from "./pages/Home";
 import { Issues } from "./pages/Issues";
 import { IssueWhy } from "./pages/IssueWhy";
 import { Situations } from "./pages/Situations";
+import { Delivery } from "./pages/Delivery";
 import { SituationDetail } from "./pages/SituationDetail";
 import {
   TelemetryLicence,
@@ -105,6 +106,7 @@ function Routed() {
         <Route path="/telemetry" element={<TelemetrySources />} />
         <Route path="/telemetry/licence" element={<TelemetryLicence />} />
         <Route path="/telemetry/siem" element={<TelemetrySiem />} />
+        <Route path="/telemetry/delivery" element={<Delivery />} />
         <Route path="/infrastructure" element={<Infrastructure />} />
         <Route path="/infrastructure/map" element={<DependencyMap />} />
         <Route path="/infrastructure/logs" element={<SplunkLogs />} />

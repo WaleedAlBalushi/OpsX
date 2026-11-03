@@ -66,6 +66,8 @@ result matches without screenshots. When a pattern changes, update this file in 
   - a drawer (`.drawer-back` + `.drawer`, Esc and outside click close it) for raw evidence such as log lines;
   - a separate route for a full investigation (`/issues/:id`) or a situation (`/issues/situations/:id`);
   - a `?tab=` tab for a customer.
+- **Proof pages** (Reports, Delivery check) use `Doc` from `Reports.tsx`: a kicker, title, PDF (print) and CSV. A proof
+  shows its source, the exact searches, who ran it and when, and its SHA-256 fingerprint.
 
 ## 4. Building blocks
 

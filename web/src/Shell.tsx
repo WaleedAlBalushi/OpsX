@@ -119,6 +119,11 @@ const PAGES: PageLink[] = [
     group: "Telemetry",
   },
   { label: "SIEM health", to: "/telemetry/siem", group: "Telemetry" },
+  {
+    label: "Delivery check (did we receive …?)",
+    to: "/telemetry/delivery",
+    group: "Telemetry",
+  },
   { label: "Coverage", to: "/packages/coverage", group: "Service & Packages" },
   {
     label: "Dependency map",

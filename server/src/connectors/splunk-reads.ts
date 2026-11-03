@@ -748,6 +748,102 @@ export async function readVolume(
   };
 }
 
+// --- Log delivery verification: events per bucket and indexing delay in a fixed window ----------------
+// Same safety as readVolume: index validated, host/sourcetype values with quotes or backslashes refused.
+
+const validFilter = (
+  index: string,
+  filter: { field: SourceField; value: string } | null,
+) =>
+  isIndexName(index) &&
+  (!filter || (isSourceValue(filter.value) && !/["\\]/.test(filter.value)));
+
+export function deliverySpl(
+  index: string,
+  filter: { field: SourceField; value: string } | null,
+  spanMinutes: number,
+): string {
+  const where = filter ? ` ${filter.field}="${filter.value}"` : "";
+  return `| tstats count where index="${index}"${where} by _time span=${spanMinutes}m`;
+}
+
+export function deliveryDelaySpl(
+  index: string,
+  filter: { field: SourceField; value: string } | null,
+): string {
+  const where = filter ? ` ${filter.field}="${filter.value}"` : "";
+  return (
+    `search index="${index}"${where} | head 5000 | eval d=_indextime-_time` +
+    " | stats count as sample median(d) as p50 perc95(d) as p95"
+  );
+}
+
+export async function readDelivery(
+  t: SplunkTarget,
+  index: string,
+  filter: { field: SourceField; value: string } | null,
+  from: Date,
+  to: Date,
+  spanMinutes: number,
+): Promise<Result<Array<{ start: Date; count: number }>>> {
+  if (!validFilter(index, filter))
+    return {
+      ok: false,
+      kind: "bad_response",
+      detail: "Invalid index or source name.",
+    };
+  const r = rowsOf(
+    await search(
+      t,
+      deliverySpl(index, filter, spanMinutes),
+      String(Math.floor(from.getTime() / 1000)),
+      String(Math.ceil(to.getTime() / 1000)),
+    ),
+  );
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.flatMap((row) => {
+      const start = epoch(row._time) ?? date(row._time);
+      return start ? [{ start, count: num(row.count) ?? 0 }] : [];
+    }),
+  };
+}
+
+// Indexing delay of the newest events in the window (at most 5000), in seconds.
+export async function readDeliveryDelay(
+  t: SplunkTarget,
+  index: string,
+  filter: { field: SourceField; value: string } | null,
+  from: Date,
+  to: Date,
+): Promise<Result<{ sample: number; p50: number | null; p95: number | null }>> {
+  if (!validFilter(index, filter))
+    return {
+      ok: false,
+      kind: "bad_response",
+      detail: "Invalid index or source name.",
+    };
+  const r = rowsOf(
+    await search(
+      t,
+      deliveryDelaySpl(index, filter),
+      String(Math.floor(from.getTime() / 1000)),
+      String(Math.ceil(to.getTime() / 1000)),
+    ),
+  );
+  if (!r.ok) return r;
+  const row = r.value[0] ?? {};
+  return {
+    ok: true,
+    value: {
+      sample: num(row.sample) ?? 0,
+      p50: num(row.p50),
+      p95: num(row.p95),
+    },
+  };
+}
+
 // --- Pipeline inside Splunk: indexing queue fill and connected forwarders (metrics.log in _internal) ----
 
 export const QUEUE_SPL =

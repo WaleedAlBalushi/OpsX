@@ -266,7 +266,10 @@ interface Evidence {
   }>;
 }
 
-function downloadCsv(name: string, rows: Array<Record<string, unknown>>) {
+export function downloadCsv(
+  name: string,
+  rows: Array<Record<string, unknown>>,
+) {
   if (!rows.length) return;
   const cols = Object.keys(rows[0]);
   const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -280,18 +283,21 @@ function downloadCsv(name: string, rows: Array<Record<string, unknown>>) {
   a.click();
 }
 
-function Doc({
+export function Doc({
   kicker,
   title,
   sub,
   csv,
   children,
+  footer,
 }: {
   kicker: string;
   title: string;
   sub: string;
   csv?: () => void;
   children: React.ReactNode;
+  // Where the numbers come from, when it is not OpsX's own check results.
+  footer?: string;
 }) {
   return (
     <section className="card stack report doc">
@@ -317,8 +323,8 @@ function Doc({
       <span className="small muted">{sub}</span>
       {children}
       <span className="small muted">
-        Every number comes from OpsX check results. Periods without evidence are
-        reported as "not verified", never as delivered.
+        {footer ??
+          'Every number comes from OpsX check results. Periods without evidence are reported as "not verified", never as delivered.'}
       </span>
     </section>
   );

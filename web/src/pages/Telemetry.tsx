@@ -29,6 +29,7 @@ export const TELEMETRY_TABS = [
   { label: "Sources", to: "/telemetry" },
   { label: "Ingestion & licence", to: "/telemetry/licence" },
   { label: "SIEM health", to: "/telemetry/siem" },
+  { label: "Delivery check", to: "/telemetry/delivery" },
 ];
 
 interface Row {

@@ -23,6 +23,7 @@ import { ChangesController } from "./assurance/changes.controller";
 import { ReportsController } from "./assurance/reports.controller";
 import { SearchController } from "./assurance/search.controller";
 import { LogsController } from "./assurance/logs.controller";
+import { DeliveryController } from "./assurance/delivery.controller";
 
 @Module({
   controllers: [
@@ -40,6 +41,7 @@ import { LogsController } from "./assurance/logs.controller";
     SituationsController,
     ServiceController,
     ChangesController,
+    DeliveryController,
     ReportsController,
     SearchController,
     LogsController,
