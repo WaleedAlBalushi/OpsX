@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  loweredWithoutDecision,
   decide,
   fitSensitivity,
   lateThresholdMinutes,
@@ -157,5 +158,42 @@ describe("decide (discovered value vs current baseline)", () => {
     expect(
       decide("telemetry_index", 30, { approved: { value: 15, version: 1 } }),
     ).toEqual({ action: "none" });
+  });
+});
+
+describe("loweredWithoutDecision", () => {
+  const learned = (
+    sensitivity: string,
+    note = "Level Standard for firewall",
+  ) => ({
+    sensitivity,
+    provenance: "learned",
+    note,
+  });
+  it("re-proposes a learned level below the device's level", () => {
+    expect(loweredWithoutDecision(learned("standard"), "critical")).toBe(true);
+  });
+  it("keeps a person's decision and equal or higher levels", () => {
+    expect(
+      loweredWithoutDecision(
+        learned("standard", "… Decision: exception approved, Standard — lab"),
+        "critical",
+      ),
+    ).toBe(false);
+    expect(
+      loweredWithoutDecision(
+        {
+          sensitivity: "low",
+          provenance: "manual",
+          note: "Level Low: test box",
+        },
+        "critical",
+      ),
+    ).toBe(false);
+    expect(loweredWithoutDecision(learned("critical"), "critical")).toBe(false);
+    expect(loweredWithoutDecision(learned("critical"), "standard")).toBe(false);
+    expect(loweredWithoutDecision(learned("not_watched"), "critical")).toBe(
+      false,
+    );
   });
 });

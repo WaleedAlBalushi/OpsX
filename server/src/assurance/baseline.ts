@@ -209,6 +209,23 @@ export function lateThresholdMinutes(
   return late < maxMinutes ? late : null;
 }
 
+// Before 2026-11-03 discovery lowered a level to fit the source's pauses, and Approve all approved that. Such a learned
+// level, below what the device's log type asks for and never decided by a person (no manual level, no exception
+// decision), is proposed once more at the device's level so a person decides.
+export function loweredWithoutDecision(
+  approved:
+    | { sensitivity: string | null; provenance: string; note: string | null }
+    | undefined,
+  level: Sensitivity | undefined,
+): boolean {
+  if (!approved || !level || approved.provenance !== "learned") return false;
+  if ((approved.note ?? "").includes("Decision:")) return false;
+  const was = WATCHED.indexOf(approved.sensitivity as Sensitivity);
+  return (
+    was >= 0 && WATCHED.indexOf(level) >= 0 && was > WATCHED.indexOf(level)
+  );
+}
+
 export type Decision =
   | { action: "none" }
   | { action: "create"; version: number; isChange: boolean }

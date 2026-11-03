@@ -29,6 +29,7 @@ import {
   fitSensitivity,
   indexOfItem,
   isSilenceKind,
+  loweredWithoutDecision,
   lateThresholdMinutes,
   SENSITIVITY,
   Sensitivity,
@@ -606,9 +607,11 @@ async function applyCandidate(
       sensitivity: string | null;
       late: number | null;
       exception: string | null;
+      provenance: string;
+      note: string | null;
     }>(
       `SELECT id, status, expected_value::float8 AS value, version, sensitivity, late_minutes::float8 AS late,
-         exception_level AS exception FROM baseline_items
+         exception_level AS exception, provenance::text AS provenance, provenance_note AS note FROM baseline_items
        WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status IN ('approved', 'proposed', 'ignored')
        ORDER BY decided_at DESC NULLS LAST FOR UPDATE`,
       [c.customerId, c.kind, c.subject],
@@ -616,9 +619,13 @@ async function applyCandidate(
     const approved = rows.find((r) => r.status === "approved");
     const proposed = rows.find((r) => r.status === "proposed");
     const lastIgnored = rows.find((r) => r.status === "ignored");
-    // Silence checks approved before reporting levels existed get one levelled proposal.
+    // Silence checks approved before reporting levels existed, or with a level lowered automatically, get one
+    // levelled proposal.
     const upgrade =
-      isSilenceKind(c.kind) && !!approved && approved.sensitivity === null;
+      isSilenceKind(c.kind) &&
+      !!approved &&
+      (approved.sensitivity === null ||
+        loweredWithoutDecision(approved, c.sensitivity));
     let d = decide(
       c.kind,
       c.value,

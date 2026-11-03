@@ -35,3 +35,10 @@ Files: `assurance/kpis.ts`, `kpis.controller.ts`, `discovery.ts`, `assurance.con
 
 - The first version counted the whole period until **verified** recovery as blind; the live check showed fw2's data
   was back 3 minutes before that. Only lost and late minutes now count as blind.
+
+## Follow-up: sources approved before the fix
+
+Approved reporting checks are never re-proposed, so on a server already set up nothing was waiting after the update,
+and levels lowered automatically before the fix stayed lowered. Discovery now proposes such a check once more at the
+device's level when it was learned, is below that level and no person decided it (no manual level, no exception
+decision). Approve all raises the ones whose rhythm fits; the others wait as exceptions.
