@@ -44,6 +44,8 @@ describe("splunk discovery parsers", () => {
         lastBucket: new Date(1793170740 * 1000),
         activeMinutes: 1440,
         maxGapSeconds: 60,
+        pauseSeconds: null,
+        gaps: 0,
         typicalGapSeconds: null,
       },
     ]);
@@ -112,6 +114,8 @@ describe("sources and health", () => {
         events: "120",
         last_bucket: "1793170740",
         max_gap_s: "300",
+        pause_s: "120",
+        gaps: "40",
       },
       { index: "opsx_aster", host: "bad\nhost", events: "1" },
     ];
@@ -122,6 +126,8 @@ describe("sources and health", () => {
         events24h: 120,
         lastBucket: new Date(1793170740 * 1000),
         maxGapSeconds: 300,
+        pauseSeconds: 120,
+        gaps: 40,
         typicalGapSeconds: null,
       },
     ]);

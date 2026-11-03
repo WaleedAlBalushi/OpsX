@@ -65,6 +65,8 @@ describe("reporting levels", () => {
     const p = reportingProposal({
       types: ["pan:traffic"],
       maxGapSeconds: 2400,
+      pauseSeconds: 2400,
+      gaps: 36,
       typicalGapSeconds: 60,
     });
     expect(p).toMatchObject({
@@ -73,8 +75,32 @@ describe("reporting levels", () => {
       exceptionLevel: "standard",
     });
     expect(p.note).toBe(
-      "Level Critical for firewall (pan:traffic): Not reporting after 10 min of silence. Exception needed: its normal pauses reach 40 min, longer than Critical allows, so it would raise alarms during normal pauses. Keep Critical and check the device, or approve an exception to Standard with a reason. Usually sends every 1 min → Late (needs a check) after 5 min.",
+      "Level Critical for firewall (pan:traffic): Not reporting after 10 min of silence. Exception needed: its normal pauses (seen at least 3 times in 24 h) reach 40 min, longer than Critical allows, so it would raise alarms during normal pauses. Keep Critical and check the device, or approve an exception to Standard with a reason. Usually sends every 1 min → Late (needs a check) after 5 min.",
     );
+  });
+  it("one long silence is an outage, not a normal pause: no exception", () => {
+    const p = reportingProposal({
+      types: ["cisco:asa"],
+      maxGapSeconds: 57600,
+      pauseSeconds: 120,
+      gaps: 900,
+      typicalGapSeconds: 60,
+    });
+    expect(p.exceptionLevel).toBeNull();
+    expect(p.note).toContain(
+      "Its longest silence (960 min) happened only once or twice in 24 h: an outage, not its rhythm.",
+    );
+  });
+  it("a sparse source (fewer than 3 silences) still asks a person", () => {
+    const p = reportingProposal({
+      types: ["cisco:asa"],
+      maxGapSeconds: 57600,
+      pauseSeconds: null,
+      gaps: 2,
+      typicalGapSeconds: 57600,
+    });
+    expect(p.exceptionLevel).toBe("low");
+    expect(p.note).toContain("too few events to tell a rhythm from an outage");
   });
   it("an approved check from before levels gets one levelled proposal", () => {
     expect(

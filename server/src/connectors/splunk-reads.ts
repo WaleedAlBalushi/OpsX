@@ -49,16 +49,29 @@ export interface IndexActivity {
   lastBucket: Date | null;
   activeMinutes: number;
   maxGapSeconds: number | null;
+  // Longest silence that happened at least 3 times (null with fewer than 3 silences), and the number of silences.
+  pauseSeconds: number | null;
+  gaps: number;
   // The source's usual rhythm: 95th percentile of the gaps between minutes with events.
   typicalGapSeconds: number | null;
 }
 
+// Silences between minutes with events, per group. pause_s is the third-longest silence: a pause that happened at
+// least 3 times is the source's rhythm; one or two longer silences are outages (a stopped feed), not its rhythm.
+const gapSpl = (by: string) =>
+  ` | sort 0 ${by} _time` +
+  ` | streamstats current=f last(_time) as prev by ${by}` +
+  " | eval gap=_time-prev, has_gap=if(isnull(gap), 0, 1)" +
+  ` | sort 0 ${by} -gap` +
+  ` | streamstats sum(has_gap) as gap_rank by ${by}` +
+  " | eval gap3=if(has_gap=1 AND gap_rank=3, gap, null())";
+const gapStats =
+  "max(gap) as max_gap_s max(gap3) as pause_s count(gap) as gaps perc95(gap) as p95_gap_s";
+
 export const INDEX_ACTIVITY_SPL =
   "| tstats count where index=* by index _time span=1m" +
-  " | sort 0 index _time" +
-  " | streamstats current=f last(_time) as prev by index" +
-  " | eval gap=_time-prev" +
-  " | stats sum(count) as events max(_time) as last_bucket max(gap) as max_gap_s perc95(gap) as p95_gap_s dc(_time) as active_minutes by index";
+  gapSpl("index") +
+  ` | stats sum(count) as events max(_time) as last_bucket ${gapStats} dc(_time) as active_minutes by index`;
 
 export function parseIndexActivity(
   rows: Array<Record<string, unknown>>,
@@ -71,6 +84,8 @@ export function parseIndexActivity(
       lastBucket: epoch(r.last_bucket),
       activeMinutes: num(r.active_minutes) ?? 0,
       maxGapSeconds: num(r.max_gap_s),
+      pauseSeconds: num(r.pause_s),
+      gaps: num(r.gaps) ?? 0,
       typicalGapSeconds: num(r.p95_gap_s),
     }));
 }
@@ -92,16 +107,16 @@ export interface SourceActivity {
   events24h: number;
   lastBucket: Date | null;
   maxGapSeconds: number | null;
+  pauseSeconds: number | null;
+  gaps: number;
   typicalGapSeconds: number | null;
 }
 
 export function sourceActivitySpl(field: SourceField): string {
   return (
     `| tstats count where index=* by index ${field} _time span=1m` +
-    ` | sort 0 index ${field} _time` +
-    ` | streamstats current=f last(_time) as prev by index ${field}` +
-    " | eval gap=_time-prev" +
-    ` | stats sum(count) as events max(_time) as last_bucket max(gap) as max_gap_s perc95(gap) as p95_gap_s by index ${field}`
+    gapSpl(`index ${field}`) +
+    ` | stats sum(count) as events max(_time) as last_bucket ${gapStats} by index ${field}`
   );
 }
 
@@ -129,6 +144,8 @@ export function parseSourceActivity(
         events24h: num(r.events) ?? 0,
         lastBucket: epoch(r.last_bucket),
         maxGapSeconds: num(r.max_gap_s),
+        pauseSeconds: num(r.pause_s),
+        gaps: num(r.gaps) ?? 0,
         typicalGapSeconds: num(r.p95_gap_s),
       },
     ];

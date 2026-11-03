@@ -131,6 +131,8 @@ export async function runDiscovery(connectionId: string): Promise<{
           events24h: a.events24h,
           activeMinutes: a.activeMinutes,
           maxGapSeconds: a.maxGapSeconds,
+          pauseSeconds: a.pauseSeconds,
+          gaps: a.gaps,
           typicalGapSeconds: a.typicalGapSeconds,
           lastBucket: a.lastBucket?.toISOString() ?? null,
         },
@@ -174,6 +176,8 @@ export async function runDiscovery(connectionId: string): Promise<{
         {
           events24h: a.events24h,
           maxGapSeconds: a.maxGapSeconds,
+          pauseSeconds: a.pauseSeconds,
+          gaps: a.gaps,
           typicalGapSeconds: a.typicalGapSeconds,
           lastBucket: a.lastBucket?.toISOString() ?? null,
           ...(field === "host"
@@ -377,10 +381,14 @@ const gapText = (s: number | null) =>
 // The reporting level a silence check is proposed with, and the words that explain it.
 // The device's level is never lowered automatically: poor reporting must not weaken the customer's protection. When
 // its normal pauses do not fit, the proposal keeps the level and names the level its rhythm would fit as an
-// exception that only a person can approve (with a reason).
+// exception that only a person can approve (with a reason). A normal pause is one seen at least 3 times in 24 h; one
+// or two longer silences are outages (a stopped feed) and never ask for an exception. With fewer than 3 silences
+// (a sparse source) the rhythm cannot be told from an outage, so the longest silence is used and a person decides.
 export function reportingProposal(input: {
   types: string[];
   maxGapSeconds: number | null;
+  pauseSeconds?: number | null;
+  gaps?: number | null;
   typicalGapSeconds: number | null;
 }): {
   sensitivity: Sensitivity;
@@ -390,14 +398,24 @@ export function reportingProposal(input: {
   note: string;
 } {
   const suggested = sensitivityForTypes(input.types);
-  const fit = fitSensitivity(suggested.level, input.maxGapSeconds);
+  const label = SENSITIVITY[suggested.level].label;
+  const repeated = (input.gaps ?? 0) >= 3 && input.pauseSeconds != null;
+  const pause = repeated ? input.pauseSeconds! : input.maxGapSeconds;
+  const fit = fitSensitivity(suggested.level, pause);
+  const outage =
+    repeated &&
+    !fit.lowered &&
+    fitSensitivity(suggested.level, input.maxGapSeconds).lowered;
   const max = SENSITIVITY[suggested.level].maxMinutes!;
   const late = lateThresholdMinutes(input.typicalGapSeconds, max);
   const note =
-    `Level ${SENSITIVITY[suggested.level].label} for ${suggested.why}: Not reporting after ${max} min of silence. ` +
+    `Level ${label} for ${suggested.why}: Not reporting after ${max} min of silence. ` +
     (fit.lowered
-      ? `Exception needed: its normal pauses reach ${gapText(input.maxGapSeconds)}, longer than ${SENSITIVITY[suggested.level].label} allows, so it would raise alarms during normal pauses. ` +
-        `Keep ${SENSITIVITY[suggested.level].label} and check the device, or approve an exception to ${SENSITIVITY[fit.level].label} with a reason. `
+      ? `Exception needed: its ${repeated ? "normal pauses (seen at least 3 times in 24 h)" : "longest silence (too few events to tell a rhythm from an outage)"} reach ${gapText(pause)}, longer than ${label} allows, so it would raise alarms during normal pauses. ` +
+        `Keep ${label} and check the device, or approve an exception to ${SENSITIVITY[fit.level].label} with a reason. `
+      : "") +
+    (outage
+      ? `Its longest silence (${gapText(input.maxGapSeconds)}) happened only once or twice in 24 h: an outage, not its rhythm. `
       : "") +
     (late
       ? `Usually sends every ${gapText(input.typicalGapSeconds)} → Late (needs a check) after ${late} min.`
@@ -473,6 +491,8 @@ async function candidates(): Promise<{
       const p = reportingProposal({
         types,
         maxGapSeconds: num(f.value.maxGapSeconds),
+        pauseSeconds: num(f.value.pauseSeconds),
+        gaps: num(f.value.gaps),
         typicalGapSeconds: num(f.value.typicalGapSeconds),
       });
       list.push({
@@ -502,6 +522,8 @@ async function candidates(): Promise<{
               ? (f.value.types as string[])
               : [],
         maxGapSeconds: num(f.value.maxGapSeconds),
+        pauseSeconds: num(f.value.pauseSeconds),
+        gaps: num(f.value.gaps),
         typicalGapSeconds: num(f.value.typicalGapSeconds),
       });
       list.push({

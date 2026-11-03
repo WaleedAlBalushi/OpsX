@@ -42,3 +42,16 @@ Approved reporting checks are never re-proposed, so on a server already set up n
 and levels lowered automatically before the fix stayed lowered. Discovery now proposes such a check once more at the
 device's level when it was learned, is below that level and no person decided it (no manual level, no exception
 decision). Approve all raises the ones whose rhythm fits; the others wait as exceptions.
+
+## Follow-up: one outage is not a rhythm
+
+On the lab server the simulator had been stopped for about 16 h, and 24 sources asked for an exception to Low:
+discovery took the longest silence in 24 h as the source's normal pause. A normal pause now has to repeat: the
+search also returns the third-longest silence (`pause_s`) and the number of silences (`gaps`). With at least 3
+silences the third-longest is the normal pause; one or two longer silences are outages and the proposal says so
+("Its longest silence (960 min) happened only once or twice in 24 h: an outage, not its rhythm."). A source with
+fewer than 3 silences cannot tell a rhythm from an outage: its longest silence is used and a person decides.
+
+Checked on a temporary Splunk 10 with synthetic hosts: one 16 h stop → longest 961 min, pause 1 min (no
+exception); two stops of 3 h and 2 h → pause 1 min; a batch every 40 min → pause 40 min (exception, correct);
+two events 16 h apart → 1 silence (a person decides). Unit tests 189 passed.

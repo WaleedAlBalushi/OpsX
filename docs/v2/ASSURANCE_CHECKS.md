@@ -36,7 +36,7 @@ Three timing layers decide when a source counts as Late or Not reporting:
 | Layer | Rule |
 |---|---|
 | 1 · Its own rhythm | Discovery learns the typical gap between minutes with events (95th percentile, 24 h). **Late** = 2 × that gap, at least 5 min, only when it comes before the level's limit |
-| 2 · Level by sensitivity | **Critical 10 min** (firewall, EDR, proxy, network detection) · **High 30 min** (Windows/Linux security logs, identity, VPN, email) · **Standard 2 h** (other logs) · **Low 24 h** (batch, daily exports). Suggested from the log type (a host takes its most sensitive log type); lowered when the source's normal pauses (largest gap × 1.5) would not fit, and the proposal says so |
+| 2 · Level by sensitivity | **Critical 10 min** (firewall, EDR, proxy, network detection) · **High 30 min** (Windows/Linux security logs, identity, VPN, email) · **Standard 2 h** (other logs) · **Low 24 h** (batch, daily exports). Suggested from the log type (a host takes its most sensitive log type); never lowered automatically: when the source's **normal pauses** (× 1.5) would not fit, the proposal keeps the level and asks a person for an exception. A normal pause is a silence seen **at least 3 times** in 24 h (the third-longest); one or two longer silences are outages and ask for nothing. A source with fewer than 3 silences uses its longest one |
 | 3 · People | Any engineer changes a level (`POST /api/baseline/:id/level`, reason required): a new version with who, when and why; an open issue moves to the new version. **Not watched** (testing only, customer request) stops the check, stays listed and is never counted as covered |
 
 Late is on screen only (Issues, Situations, host report); Slack hears when a source is **Not reporting**. Checks
