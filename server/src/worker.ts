@@ -4,7 +4,10 @@ import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
 import { runChecks, runHealthChecks } from "./assurance/runner";
 import { correlate } from "./assurance/correlate";
-import { snapshotLastMonth } from "./assurance/kpis.controller";
+import {
+  recheckBlindPeriods,
+  snapshotLastMonth,
+} from "./assurance/kpis.controller";
 
 const workerId = `${hostname()}-${process.pid}`;
 
@@ -83,6 +86,13 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
           );
         }
       }
+    },
+  },
+  {
+    // After a reporting alarm recovers: did the data of the blind period arrive later (delayed) or never (missing)?
+    name: "blind-recheck",
+    run: async () => {
+      if (due("blind-recheck", 5 * MINUTE)) await recheckBlindPeriods();
     },
   },
   {

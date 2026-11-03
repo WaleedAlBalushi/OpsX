@@ -1,16 +1,24 @@
 // Assurance KPIs for one period (a month), from OpsX's own records only. Pure — no I/O, tested.
 // MTTD: a reporting alarm's problem start (the source's last event) → the alarm opened.
 // MTTA: a situation opened → a person acknowledged it. MTTR: a situation opened → verified recovery.
-// Blind time: source-minutes with no data (problem start → recovery, clipped to the period).
-// Visibility: 1 − blind ÷ watched source-minutes. Targets as agreed on 2026-11-03.
+// Blind time: minutes a monitored source had no data (problem start → recovery, clipped to the period), counted once
+// per source: a host is the unit; an index or log-type alarm counts only where no host check covers that index, and
+// overlapping alarms of one source are merged. Split into missing (no data even now), delayed (it arrived later) and
+// not checked yet (OpsX re-checks Splunk after recovery). Visibility: 1 − blind ÷ watched source-minutes, same units.
+// Targets as agreed on 2026-11-03.
 
 export interface KpiAlarm {
+  kind: string;
   subject: string;
   sensitivity: string | null;
   limitMinutes: number;
   problemStartedAt: Date | null;
   openedAt: Date;
   closedAt: Date | null;
+  // After recovery OpsX searches Splunk again for the blind period, minute by minute (null = not re-checked yet):
+  // minutes still without data, and minutes whose data Splunk indexed late. On-time minutes were not blind.
+  missingMinutes: number | null;
+  lateMinutes?: number | null;
 }
 export interface KpiSituation {
   openedAt: Date;
@@ -22,6 +30,8 @@ export interface KpiSituation {
   urgent: boolean;
 }
 export interface KpiWatched {
+  kind: string;
+  subject: string;
   // When this version of a reporting check was watched (approved → superseded or now).
   from: Date;
   to: Date | null;
@@ -51,6 +61,42 @@ export function stats(values: number[]): {
   };
 }
 
+// The monitored source an alarm or check belongs to, or null when a host check already covers its index.
+export function unitOf(
+  kind: string,
+  subject: string,
+  hostIndexes: Set<string>,
+): string | null {
+  const at = subject.indexOf("/");
+  const index = at === -1 ? subject : subject.slice(0, at);
+  if (kind === "telemetry_host")
+    return `host:${subject.slice(at + 1).toLowerCase()}`;
+  return hostIndexes.has(index) ? null : `index:${index}`;
+}
+
+// Total length of the union of intervals (ms), clipped to [from, to].
+function unionMinutes(
+  spans: Array<[number, number]>,
+  from: number,
+  to: number,
+) {
+  const s = spans
+    .map(([a, b]) => [Math.max(a, from), Math.min(b, to)] as [number, number])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0]);
+  let total = 0;
+  let cur: [number, number] | null = null;
+  for (const sp of s) {
+    if (cur && sp[0] <= cur[1]) cur[1] = Math.max(cur[1], sp[1]);
+    else {
+      if (cur) total += cur[1] - cur[0];
+      cur = [...sp];
+    }
+  }
+  if (cur) total += cur[1] - cur[0];
+  return total / 60_000;
+}
+
 const overlap = (a: Date, b: Date, from: Date, to: Date) =>
   Math.max(
     0,
@@ -65,8 +111,17 @@ export function computeKpis(input: {
   situations: KpiSituation[];
   watched: KpiWatched[];
 }) {
-  const { from, to, now, alarms, situations, watched } = input;
+  const { from, to, now, situations, watched } = input;
   const end = new Date(Math.min(to.getTime(), now.getTime()));
+  const hostIndexes = new Set(
+    watched
+      .filter((w) => w.kind === "telemetry_host")
+      .map((w) => w.subject.slice(0, w.subject.indexOf("/"))),
+  );
+  // Only alarms of counted units: one problem is one source, not host + log type + index.
+  const alarms = input.alarms
+    .map((a) => ({ ...a, unit: unitOf(a.kind, a.subject, hostIndexes) }))
+    .filter((a) => a.unit !== null);
   // MTTD: alarms opened in the period with a known problem start.
   const detected = alarms.filter(
     (a) => a.problemStartedAt && a.openedAt >= from && a.openedAt < to,
@@ -99,17 +154,60 @@ export function computeKpis(input: {
   const recovered = opened.filter(
     (s) => s.closedAt && s.closedBy === "verified",
   );
-  // Blind time: each alarm's problem start (or opening) → recovery, clipped to the period.
-  const blindBy = new Map<string, number>();
-  for (const a of alarms) {
-    const start = a.problemStartedAt ?? a.openedAt;
-    const stop = a.closedAt ?? end;
-    const m = overlap(start, stop, from, end);
-    if (m > 0) blindBy.set(a.subject, (blindBy.get(a.subject) ?? 0) + m);
+  // Blind time per unit: merged intervals, then split into missing / delayed / not checked yet.
+  const units = new Map<string, typeof alarms>();
+  for (const a of alarms)
+    units.set(a.unit!, [...(units.get(a.unit!) ?? []), a]);
+  const blindBy: Array<{
+    unit: string;
+    minutes: number;
+    missing: number;
+    unchecked: number;
+  }> = [];
+  for (const [unit, list] of units) {
+    const span = (a: (typeof list)[number]): [number, number] => [
+      (a.problemStartedAt ?? a.openedAt).getTime(),
+      (a.closedAt ?? end).getTime(),
+    ];
+    const union = unionMinutes(list.map(span), from.getTime(), end.getTime());
+    if (union <= 0) continue;
+    let missing = 0;
+    let late = 0;
+    let unchecked = 0;
+    for (const a of list) {
+      const [x, y] = span(a);
+      const inside = unionMinutes([[x, y]], from.getTime(), end.getTime());
+      if (a.missingMinutes === null) {
+        unchecked += inside;
+        continue;
+      }
+      // The part of this alarm's re-checked minutes that falls in the period, in proportion.
+      const share = y > x ? inside / ((y - x) / 60_000) : 0;
+      missing += a.missingMinutes * share;
+      late += (a.lateMinutes ?? 0) * share;
+    }
+    // Re-checked alarms count only their lost and late minutes; not re-checked ones count their whole span.
+    const total = Math.min(union, missing + late + unchecked);
+    if (total <= 0) continue;
+    missing = Math.min(total, missing);
+    unchecked = Math.min(total - missing, unchecked);
+    blindBy.push({ unit, minutes: total, missing, unchecked });
   }
-  const blind = [...blindBy.values()].reduce((n, v) => n + v, 0);
-  const watchedMinutes = watched.reduce(
-    (n, w) => n + overlap(w.from, w.to ?? end, from, end),
+  const blind = blindBy.reduce((n, b) => n + b.minutes, 0);
+  const missing = blindBy.reduce((n, b) => n + b.missing, 0);
+  const unchecked = blindBy.reduce((n, b) => n + b.unchecked, 0);
+  // Watched source-minutes in the same units, merged across versions of a check.
+  const watchedBy = new Map<string, Array<[number, number]>>();
+  for (const w of watched) {
+    const unit = unitOf(w.kind, w.subject, hostIndexes);
+    if (!unit) continue;
+    watchedBy.set(unit, [
+      ...(watchedBy.get(unit) ?? []),
+      [w.from.getTime(), (w.to ?? end).getTime()],
+    ]);
+  }
+  const watchedMinutes = [...watchedBy.values()].reduce(
+    (n, spans) => n + unionMinutes(spans, from.getTime(), end.getTime()),
     0,
   );
   return {
@@ -127,10 +225,21 @@ export function computeKpis(input: {
     mttr: stats(recovered.map((s) => minutes(s.openedAt, s.closedAt!))),
     blind: {
       sourceMinutes: Math.round(blind),
-      worst: [...blindBy.entries()]
-        .sort((a, b) => b[1] - a[1])
+      // Data that never arrived (lost), arrived later (delayed: detections were blind at the time), not re-checked yet.
+      missingMinutes: Math.round(missing),
+      delayedMinutes: Math.round(Math.max(0, blind - missing - unchecked)),
+      uncheckedMinutes: Math.round(unchecked),
+      sources: blindBy.length,
+      worst: blindBy
+        .sort((a, b) => b.minutes - a.minutes)
         .slice(0, 5)
-        .map(([subject, m]) => ({ subject, minutes: Math.round(m) })),
+        .map((b) => ({
+          subject: b.unit
+            .replace(/^host:/, "host ")
+            .replace(/^index:/, "index "),
+          minutes: Math.round(b.minutes),
+          missing: Math.round(b.missing),
+        })),
     },
     visibility: {
       percent:

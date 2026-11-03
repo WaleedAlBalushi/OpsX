@@ -7,6 +7,8 @@ const to = at(31); // whole of November 2026 is in the past for these tests
 const now = new Date(Date.UTC(2026, 11, 2));
 
 const alarm = (o: Partial<Parameters<typeof computeKpis>[0]["alarms"][0]>) => ({
+  kind: "telemetry_host",
+  missingMinutes: null as number | null,
   subject: "opsx_aster/fw1",
   sensitivity: "critical",
   limitMinutes: 10,
@@ -96,14 +98,114 @@ describe("assurance KPIs", () => {
       ],
       situations: [],
       // One source watched the whole month (30 days).
-      watched: [{ from: new Date(Date.UTC(2026, 9, 1)), to: null }],
+      watched: [
+        {
+          kind: "telemetry_host",
+          subject: "opsx_aster/fw1",
+          from: new Date(Date.UTC(2026, 9, 1)),
+          to: null,
+        },
+      ],
     });
-    expect(k.blind).toEqual({
+    expect(k.blind).toMatchObject({
       sourceMinutes: 60,
-      worst: [{ subject: "opsx_aster/fw1", minutes: 60 }],
+      uncheckedMinutes: 60,
+      worst: [{ subject: "host fw1", minutes: 60 }],
     });
     expect(k.visibility.watchedSourceMinutes).toBe(30 * 1440);
     expect(k.visibility.percent).toBe(99.9);
+  });
+  it("one firewall feed raising host, log-type and index alarms is one source, blind once", () => {
+    const watched = [
+      "telemetry_host",
+      "telemetry_index",
+      "telemetry_sourcetype",
+    ].map((kind) => ({
+      kind,
+      subject:
+        kind === "telemetry_index"
+          ? "opsx_aster"
+          : kind === "telemetry_host"
+            ? "opsx_aster/fw1"
+            : "opsx_aster/pan:traffic",
+      from: new Date(Date.UTC(2026, 9, 1)),
+      to: null,
+    }));
+    const k = computeKpis({
+      from,
+      to,
+      now,
+      alarms: watched.map((w) =>
+        alarm({
+          kind: w.kind,
+          subject: w.subject,
+          closedAt: at(10, 9, 10),
+          missingMinutes: 4,
+          lateMinutes: 6,
+        }),
+      ),
+      situations: [],
+      watched,
+    });
+    // 09:00 → 09:10 once, not 30 source-minutes; 4 min never arrived, 6 min arrived later.
+    expect(k.blind).toMatchObject({
+      sourceMinutes: 10,
+      missingMinutes: 4,
+      delayedMinutes: 6,
+      uncheckedMinutes: 0,
+      sources: 1,
+    });
+    expect(k.mttd.count).toBe(1);
+    // Watched in the same units: one host for the month.
+    expect(k.visibility.watchedSourceMinutes).toBe(30 * 1440);
+  });
+  it("minutes that arrived on time after the data resumed (recovery checks) are not blind", () => {
+    const k = computeKpis({
+      from,
+      to,
+      now,
+      // Blind 09:00 → verified 09:16, but data was back at 09:13: 13 lost, 0 late, 3 on time.
+      alarms: [
+        alarm({ closedAt: at(10, 9, 16), missingMinutes: 13, lateMinutes: 0 }),
+      ],
+      situations: [],
+      watched: [],
+    });
+    expect(k.blind).toMatchObject({
+      sourceMinutes: 13,
+      missingMinutes: 13,
+      delayedMinutes: 0,
+    });
+  });
+  it("an index without host checks is its own source; overlapping alarms are merged", () => {
+    const k = computeKpis({
+      from,
+      to,
+      now,
+      alarms: [
+        alarm({
+          kind: "telemetry_index",
+          subject: "cloud",
+          problemStartedAt: at(5, 1, 0),
+          openedAt: at(5, 1, 30),
+          closedAt: at(5, 2, 0),
+        }),
+        alarm({
+          kind: "telemetry_sourcetype",
+          subject: "cloud/aws:cloudtrail",
+          problemStartedAt: at(5, 1, 30),
+          openedAt: at(5, 2, 0),
+          closedAt: at(5, 2, 30),
+        }),
+      ],
+      situations: [],
+      watched: [],
+    });
+    expect(k.blind).toMatchObject({
+      sourceMinutes: 90,
+      sources: 1,
+      worst: [{ subject: "index cloud", minutes: 90 }],
+    });
   });
   it("months are whole UTC months; anything else is refused", () => {
     expect(monthRange("2026-11")).toEqual({

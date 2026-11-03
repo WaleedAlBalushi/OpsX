@@ -56,16 +56,23 @@ describe("reporting levels", () => {
       sensitivity: "critical",
       value: 10,
       lateMinutes: 5,
-      note: "Level Critical: Not reporting after 10 min of silence. Suggested for firewall (pan:traffic). Usually sends every 1 min → Late (needs a check) after 5 min.",
+      exceptionLevel: null,
+      note: "Level Critical for firewall (pan:traffic): Not reporting after 10 min of silence. Usually sends every 1 min → Late (needs a check) after 5 min.",
     });
-    expect(
-      reportingProposal({
-        types: ["pan:traffic"],
-        maxGapSeconds: 2400,
-        typicalGapSeconds: 600,
-      }).note,
-    ).toBe(
-      "Level Standard: Not reporting after 120 min of silence. Suggested Critical for firewall (pan:traffic), lowered because its normal pauses reach 40 min. Usually sends every 10 min → Late (needs a check) after 20 min.",
+  });
+  it("never lowers a device's level: a pattern that does not fit becomes an exception for a person", () => {
+    const p = reportingProposal({
+      types: ["pan:traffic"],
+      maxGapSeconds: 2400,
+      typicalGapSeconds: 60,
+    });
+    expect(p).toMatchObject({
+      sensitivity: "critical",
+      value: 10,
+      exceptionLevel: "standard",
+    });
+    expect(p.note).toBe(
+      "Level Critical for firewall (pan:traffic): Not reporting after 10 min of silence. Exception needed: its normal pauses reach 40 min, longer than Critical allows, so it would raise alarms during normal pauses. Keep Critical and check the device, or approve an exception to Standard with a reason. Usually sends every 1 min → Late (needs a check) after 5 min.",
     );
   });
   it("an approved check from before levels gets one levelled proposal", () => {

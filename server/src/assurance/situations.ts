@@ -303,6 +303,11 @@ export interface Analysis {
   impact: string[];
   ruledOut: Array<{ name: string; detail: string }>;
   changes: Array<{ title: string; when: string; note: string }>;
+  // A probable cause is a hypothesis: the evidence for it, and what OpsX cannot see. It becomes confirmed only when
+  // an engineer records the cause after verified recovery.
+  cause: string;
+  evidence: string[];
+  unknown: string[];
 }
 
 const WORST: Condition[] = ["broken", "degraded", "unknown", "healthy"];
@@ -422,6 +427,129 @@ function impactOf(
 const SCOPE_STEP =
   /still sending|still arriving|last send|last connect|which sources?|find the connection|search the customer|what makes up|even pace|read the licence|what splunk reports/i;
 
+// The probable cause in words, what supports it, and what OpsX cannot see from Splunk.
+export function explainCause(input: {
+  level: Level;
+  root: Node;
+  members: Node[];
+  connectionNames: string[];
+  splunkHealth: string | null;
+  ruledOut: string[];
+}): { cause: string; evidence: string[]; unknown: string[] } {
+  const { level, root, members, connectionNames } = input;
+  const splunk = connectionNames[0] ?? "the Splunk server";
+  const times = members.map((m) => m.openedAt.getTime());
+  const spread = Math.round((Math.max(...times) - Math.min(...times)) / 60_000);
+  const health =
+    input.splunkHealth === "healthy"
+      ? [`${splunk} reports itself healthy (its own health report).`]
+      : input.splunkHealth
+        ? [
+            `${splunk}'s health report is ${input.splunkHealth}, but not on the data path.`,
+          ]
+        : [];
+  const ruled = input.ruledOut.length
+    ? [`Checked and fine: ${input.ruledOut.join(" · ")}.`]
+    : [];
+  const others = members.length - 1;
+  switch (level) {
+    case "opsx":
+      return {
+        cause:
+          "a problem on OpsX's side (its network, DNS or outbound access), not at each customer",
+        evidence: [
+          `${connectionNames.length} Splunk servers became unreadable within ${WINDOW_MINUTES} min of each other.`,
+        ],
+        unknown: [
+          "Whether data still arrives in those Splunk servers.",
+          "OpsX's own network path to them.",
+        ],
+      };
+    case "access":
+      return {
+        cause: `OpsX cannot read ${splunk}`,
+        evidence: [root.explanation],
+        unknown: [
+          "Whether the customer's data still arrives in Splunk — OpsX cannot see it now. This is not an outage at the customer.",
+          "Whether it is the network, the OpsX token or Splunk itself.",
+        ],
+      };
+    case "server":
+      return {
+        cause: `a problem inside ${splunk} on the data path`,
+        evidence: [
+          root.explanation,
+          ...(others
+            ? [
+                `${plural(others, "source")} stopped within ${WINDOW_MINUTES} min of it.`,
+              ]
+            : []),
+        ],
+        unknown: [
+          "Whether the sources are still sending (their data may be waiting in forwarders).",
+        ],
+      };
+    case "forwarder":
+      return {
+        cause: `forwarder ${root.forwarder} lost its connection to ${splunk}`,
+        evidence: [
+          root.explanation,
+          ...(others
+            ? [`${plural(others, "source")} stopped within ${spread} min.`]
+            : []),
+          ...health,
+        ],
+        unknown: [
+          "The forwarder's service and host (not visible from Splunk).",
+          "The network between the forwarder and Splunk.",
+        ],
+      };
+    case "source":
+      return members.length > 1
+        ? {
+            cause:
+              "a shared path before Splunk — the network, a collector or a forwarder",
+            evidence: [
+              `${plural(members.length, "source")} stopped within ${spread} min of each other.`,
+              ...health,
+              ...ruled,
+            ],
+            unknown: [
+              "The network between the sources and Splunk.",
+              "The collector or forwarder in between (no forwarder alarm, but not every path has a forwarder check).",
+              "The source devices themselves.",
+            ],
+          }
+        : {
+            cause:
+              "the source itself stopped sending — the device, its logging agent or its log settings",
+            evidence: [root.explanation, ...health, ...ruled],
+            unknown: [
+              "The device and its logging agent (not visible from Splunk).",
+            ],
+          };
+    case "signal":
+      return {
+        cause:
+          root.kind === "telemetry_volume"
+            ? `less data than normal from ${root.index}`
+            : `data from ${root.index} arrives late, with wrong timestamps or badly parsed`,
+        evidence: [root.explanation, ...health],
+        unknown: [
+          "Whether the change is expected (a quiet period, a source removed or reconfigured).",
+        ],
+      };
+    default:
+      return {
+        cause: `more data than the allowance for ${root.index}`,
+        evidence: [root.explanation],
+        unknown: [
+          "Whether the growth is expected (a new source, a noisy log type).",
+        ],
+      };
+  }
+}
+
 export function analyse(input: {
   members: Node[];
   now: Date;
@@ -430,6 +558,8 @@ export function analyse(input: {
   items: PathItem[];
   rootSteps: Array<{ name: string; state: string; detail: string }>;
   changes: Analysis["changes"];
+  // The Splunk server's own health report right now (healthy / degraded / broken), null when not read.
+  splunkHealth?: string | null;
 }): Analysis {
   const { members, now, connectionNames, items, rootSteps, changes } = input;
   const root = rootOf(members);
@@ -469,17 +599,24 @@ export function analyse(input: {
     };
   });
   const effects = members.length - 1;
+  const ruledOut = rootSteps
+    .filter((st) => st.state === "ok" && !SCOPE_STEP.test(st.name))
+    .slice(0, 6)
+    .map((st) => ({ name: st.name, detail: st.detail.slice(0, 200) }));
+  const { cause, evidence, unknown } = explainCause({
+    level,
+    root,
+    members,
+    connectionNames,
+    splunkHealth: input.splunkHealth ?? null,
+    ruledOut: ruledOut.map((r) => r.name),
+  });
   const summary =
-    level === "opsx"
-      ? `Probable root cause: on OpsX's side (its network, DNS or outbound access), not at each customer — ${connectionNames.length} Splunk servers became unreadable within ${WINDOW_MINUTES} min of each other. Hypothesis until confirmed.`
-      : level === "access"
-        ? `Probable root cause: OpsX cannot read ${connectionNames[0] ?? "the Splunk server"} (${root.explanation.replace(/\.$/, "")}). ${plural(members.length, "check")} cannot run until it can; this is not an outage at the customer.`
-        : `Probable root cause: ${root.title} (${LEVEL_LABEL[root.level].toLowerCase()}), first seen ${hhmm(root.openedAt)}.` +
-          (effects
-            ? ` ${plural(effects, "related alarm")} on the same path follow${effects === 1 ? "s" : ""} from it.`
-            : level === "source"
-              ? " No problem found higher up the path (access, Splunk server, forwarder)."
-              : "");
+    `Probable cause (not confirmed): ${cause}.` +
+    (level === "opsx" || level === "access"
+      ? ""
+      : ` First alarm: ${root.title}, ${hhmm(root.openedAt)}.`) +
+    (effects ? ` ${plural(effects, "related alarm")} on the same path.` : "");
   return {
     level,
     title: titleOf(level, root, members, connectionNames),
@@ -488,11 +625,11 @@ export function analyse(input: {
     chain,
     potential: potentialOf(level, root, members, items),
     impact: impactOf(level, members, now, connectionNames),
-    ruledOut: rootSteps
-      .filter((s) => s.state === "ok" && !SCOPE_STEP.test(s.name))
-      .slice(0, 6)
-      .map((s) => ({ name: s.name, detail: s.detail.slice(0, 200) })),
+    ruledOut,
     changes,
+    cause,
+    evidence,
+    unknown,
   };
 }
 

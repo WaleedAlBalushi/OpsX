@@ -21,6 +21,7 @@ import {
   BaselineKind,
   isSilenceKind,
   isSensitivity,
+  Sensitivity,
   SENSITIVITY,
   SILENCE_KINDS,
   splitSource,
@@ -148,7 +149,7 @@ export class AssuranceController {
   visibilityProposals(@Query("customerId") customerId?: string) {
     return query(
       `SELECT b.id, b.customer_id, c.name AS customer_name, b.kind, b.subject, b.expected_value::float8 AS value,
-         b.unit, b.provenance_note AS note, b.sensitivity
+         b.unit, b.provenance_note AS note, b.sensitivity, b.exception_level
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id
        WHERE b.status = 'proposed' AND b.kind = ANY($1) AND ($2::uuid IS NULL OR b.customer_id = $2)
        ORDER BY lower(c.name), b.kind, b.subject`,
@@ -169,7 +170,7 @@ export class AssuranceController {
         ? uuid(body.customerId)
         : null;
     const rows = await query<{ id: string }>(
-      `SELECT id FROM baseline_items WHERE status = 'proposed' AND kind = ANY($1)
+      `SELECT id FROM baseline_items WHERE status = 'proposed' AND kind = ANY($1) AND exception_level IS NULL
          AND ($2::uuid IS NULL OR customer_id = $2) ORDER BY created_at`,
       [VISIBILITY_KINDS, customerId],
     );
@@ -183,7 +184,89 @@ export class AssuranceController {
         if (!(e instanceof ConflictException)) throw e;
       }
     }
-    return { approved };
+    // Exceptions are never approved in bulk: a person decides each one.
+    const exceptions = await one<{ n: number }>(
+      `SELECT count(*)::int AS n FROM baseline_items WHERE status = 'proposed' AND kind = ANY($1)
+         AND exception_level IS NOT NULL AND ($2::uuid IS NULL OR customer_id = $2)`,
+      [VISIBILITY_KINDS, customerId],
+    );
+    return { approved, exceptionsWaiting: exceptions?.n ?? 0 };
+  }
+
+  // A reporting proposal whose normal pauses do not fit its device level: keep the level (the device must meet it),
+  // or approve the documented exception (the level its rhythm fits). A reason is required either way.
+  @Post("baseline/:id/exception")
+  @Roles("admin", "soc_lead", "engineer")
+  async decideException(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const decision = oneOf(body, "decision", ["keep", "exception"] as const);
+    const reason = reqText(body, "reason", 500).trim();
+    if (reason.length < 5)
+      throw new BadRequestException("Say why (at least 5 characters).");
+    const item = await tx(async (db) => {
+      const p = (
+        await db.query<{
+          customer_id: string;
+          kind: string;
+          subject: string;
+          sensitivity: Sensitivity;
+          exception_level: Sensitivity | null;
+          late: number | null;
+          note: string;
+        }>(
+          `SELECT customer_id, kind, subject, sensitivity, exception_level, late_minutes::float8 AS late,
+             provenance_note AS note
+           FROM baseline_items WHERE id = $1 AND status = 'proposed' FOR UPDATE`,
+          [uuid(id)],
+        )
+      ).rows[0];
+      if (!p)
+        throw new ConflictException("Only a waiting proposal can be decided.");
+      if (!p.exception_level)
+        throw new BadRequestException(
+          "This proposal does not need an exception.",
+        );
+      const level = decision === "keep" ? p.sensitivity : p.exception_level;
+      const max = SENSITIVITY[level].maxMinutes!;
+      const previous = (
+        await db.query<{ id: string }>(
+          `UPDATE baseline_items SET status = 'superseded', updated_at = NOW()
+           WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status = 'approved' RETURNING id`,
+          [p.customer_id, p.kind, p.subject],
+        )
+      ).rows[0];
+      await carryOpenIssue(db, previous?.id, id);
+      const note =
+        decision === "keep"
+          ? `${p.note} Decision: keep ${SENSITIVITY[p.sensitivity].label} — ${reason}`
+          : `${p.note} Decision: exception approved, ${SENSITIVITY[level].label} — ${reason}`;
+      await db.query(
+        `UPDATE baseline_items SET status = 'approved', sensitivity = $2, expected_value = $3, provenance_note = $4,
+           late_minutes = CASE WHEN late_minutes < $3 THEN late_minutes END, exception_level = NULL,
+           decided_by = $5, decided_at = NOW(), updated_at = NOW() WHERE id = $1`,
+        [id, level, max, note, req.auth.user.id],
+      );
+      return { ...p, level };
+    });
+    await audit(
+      req.auth.user,
+      decision === "keep"
+        ? "baseline.level_kept"
+        : "baseline.exception_approved",
+      { type: "baseline_item", id },
+      {
+        kind: item.kind,
+        subject: item.subject,
+        from: item.sensitivity,
+        to: item.level,
+        reason,
+      },
+      clientIp(req),
+    );
+    return { ok: true, level: item.level };
   }
 
   // A source's reporting level, changed by an engineer: a new approved version with the reason, the old one kept

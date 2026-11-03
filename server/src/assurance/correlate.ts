@@ -189,9 +189,19 @@ async function analysisFor(
         note: `new value approved ${r.at.toISOString().slice(11, 16)} UTC`,
       });
   }
+  const health = connectionId
+    ? ((
+        await c.query<{ condition: string | null }>(
+          `SELECT value->>'condition' AS condition FROM discovered_facts
+           WHERE connection_id = $1 AND kind = 'health_report' AND observed_at > NOW() - interval '15 minutes'`,
+          [connectionId],
+        )
+      ).rows[0]?.condition ?? null)
+    : null;
   return analyse({
     members,
     now,
+    splunkHealth: health,
     connectionNames: names,
     items,
     rootSteps: rootRow.rows[0]?.steps ?? [],

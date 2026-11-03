@@ -85,6 +85,7 @@ export function formatSituation(
     ...(a.ruledOut?.length
       ? [`Ruled out: ${a.ruledOut.map((r) => r.name).join(" · ")}`]
       : []),
+    ...(a.unknown?.length ? [`Still unknown: ${a.unknown.join(" ")}`] : []),
     ...(a.changes?.length
       ? [`Change at the time: ${a.changes.map((c) => c.title).join(" · ")}`]
       : []),

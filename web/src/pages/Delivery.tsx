@@ -40,7 +40,17 @@ interface Result {
   firstEvent: string | null;
   lastEvent: string | null;
   stepMinutes: number;
-  buckets: Array<{ start: string; count: number }>;
+  buckets: Array<{ start: string; count: number; arrived?: string | null }>;
+  // Two times: what Splunk received (indexed) in the window, and events of the window that arrived after it ended.
+  received?: number | null;
+  arrivedAfter?: number | null;
+  countsError?: string | null;
+  late?: Array<{
+    from: string;
+    to: string;
+    maxDelayMinutes: number;
+    arrivedBy: string;
+  }>;
   gaps: Array<{ from: string; to: string; minutes: number }>;
   gapMinutes: number;
   minGapMinutes: number;
@@ -64,7 +74,40 @@ interface Proof {
   number: number;
   fingerprint: string;
   intact: boolean;
+  // Ed25519 signature over `payload` (the exact bytes fingerprinted), key derived outside the database.
+  payload?: string;
+  signature?: string | null;
+  key_id?: string | null;
+  signatureValid?: boolean | null;
   result: Result;
+}
+
+// A signed proof as one file a customer or auditor can verify without OpsX (instructions inside).
+async function downloadSigned(p: Proof) {
+  const key = await api.get<{ pem: string; keyId: string }>(
+    "/delivery/public-key",
+  );
+  const bundle = {
+    proof: `DC-${String(p.number).padStart(4, "0")}`,
+    payload: p.payload,
+    sha256: p.fingerprint,
+    signature: p.signature,
+    signatureAlgorithm: "Ed25519",
+    keyId: p.key_id,
+    publicKey: key.pem,
+    howToVerify: [
+      "Save `payload` exactly (no newline at the end) as payload.json, `publicKey` as opsx-proof.pem,",
+      "and the base64-decoded `signature` as proof.sig (e.g. base64 -d > proof.sig). Then, with OpenSSL 3:",
+      "openssl pkeyutl -verify -pubin -inkey opsx-proof.pem -rawin -in payload.json -sigfile proof.sig",
+      "It prints 'Signature Verified Successfully' only if nothing in the payload was changed.",
+    ],
+  };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }),
+  );
+  a.download = `${bundle.proof}-signed.json`;
+  a.click();
 }
 
 const KIND_LABEL: Record<Kind, string> = {
@@ -135,6 +178,9 @@ function ProofView({ p }: { p: Proof }) {
   );
   const inGap = (t: number) =>
     r.gaps.some((g) => t >= Date.parse(g.from) && t < Date.parse(g.to));
+  const late = r.late ?? [];
+  const lateAt = (t: number) =>
+    late.find((l) => t >= Date.parse(l.from) && t < Date.parse(l.to));
   const kept = r.notKeptBefore ? Date.parse(r.notKeptBefore) : null;
   // At most 96 bars: each bar sums its buckets; a bar touching a gap is marked, a bar the index no longer keeps is a gap.
   const all: number[] = [];
@@ -146,15 +192,18 @@ function ProofView({ p }: { p: Proof }) {
     const unknown = kept !== null && slice.every((t) => t < kept);
     const sum = slice.reduce((n, t) => n + (counts.get(t) ?? 0), 0);
     const gap = slice.some(inGap);
+    const lateHere = slice.map(lateAt).find(Boolean);
     points.push({
       label: `${local(new Date(slice[0]).toISOString(), tz)} – ${local(new Date(slice.at(-1)! + step).toISOString(), tz)}`,
       value: unknown ? null : sum,
-      tone: unknown ? undefined : gap ? "bad" : "info",
+      tone: unknown ? undefined : gap ? "bad" : lateHere ? "warn" : "info",
       tip: unknown
         ? "no longer kept by the index"
         : gap
-          ? "inside a gap longer than its usual rhythm"
-          : undefined,
+          ? "missing: no data even now"
+          : lateHere
+            ? `arrived late: up to ${lateHere.maxDelayMinutes} min after the event`
+            : undefined,
     });
   }
   const delay = "error" in r.delay ? null : r.delay;
@@ -171,26 +220,45 @@ function ProofView({ p }: { p: Proof }) {
       </p>
       <div className="grid-kpi">
         <KpiCard
-          label="Events received"
+          label="Happened in the window"
           value={r.events.toLocaleString("en-US")}
           tone={r.events ? "ok" : "bad"}
+          note={`by event time · first ${local(r.firstEvent, tz)}, last ${local(r.lastEvent, tz)}`}
         />
         <KpiCard
-          label="First · last"
+          label="Received in the window"
           value={
-            <span className="small">
-              {local(r.firstEvent, tz)} · {local(r.lastEvent, tz)}
-            </span>
+            r.received === undefined || r.received === null
+              ? "—"
+              : r.received.toLocaleString("en-US")
           }
-          note={`to the ${r.stepMinutes}-min bucket`}
+          note={
+            r.countsError
+              ? `could not be read: ${r.countsError}`
+              : "by the time Splunk indexed them"
+          }
         />
         <KpiCard
-          label="Gaps"
+          label="Arrived late"
+          value={
+            late.length
+              ? `${late.length} period(s) · up to ${Math.max(...late.map((l) => l.maxDelayMinutes))} min`
+              : "none"
+          }
+          tone={late.length ? "warn" : "ok"}
+          note={
+            r.arrivedAfter
+              ? `${r.arrivedAfter.toLocaleString("en-US")} events arrived after the window ended`
+              : `later than ${r.minGapMinutes} min (its usual rhythm)`
+          }
+        />
+        <KpiCard
+          label="Missing (no data even now)"
           value={
             r.gaps.length ? `${r.gaps.length} · ${r.gapMinutes} min` : "none"
           }
-          tone={r.gaps.length ? "warn" : "ok"}
-          note={`counted from ${r.minGapMinutes} min (its usual rhythm)`}
+          tone={r.gaps.length ? "bad" : "ok"}
+          note={`gaps longer than ${r.minGapMinutes} min`}
         />
         <KpiCard
           label="Indexing delay"
@@ -216,12 +284,28 @@ function ProofView({ p }: { p: Proof }) {
         axis={[local(r.request.from, tz), local(r.request.to, tz)]}
       />
       <span className="muted small">
-        Red = inside a gap · hatched = older than the index keeps (not
-        verifiable, not zero)
+        Red = missing (no data even now) · amber = arrived late · hatched =
+        older than the index keeps (not verifiable, not zero)
       </span>
+      {late.length > 0 && (
+        <>
+          <h3 className="small">
+            Arrived late — the data exists, but detections were blind until it
+            arrived
+          </h3>
+          {late.slice(0, 20).map((l) => (
+            <span key={l.from} className="small">
+              • {local(l.from, tz)} → {local(l.to, tz)} · up to{" "}
+              {l.maxDelayMinutes} min late · all in by {local(l.arrivedBy, tz)}
+            </span>
+          ))}
+        </>
+      )}
       {r.gaps.length > 0 && (
         <>
-          <h3 className="small">Gaps longer than its usual rhythm</h3>
+          <h3 className="small">
+            Missing — gaps longer than its usual rhythm, still without data
+          </h3>
           {r.gaps.slice(0, 20).map((g) => (
             <span key={g.from} className="small">
               • {local(g.from, tz)} → {local(g.to, tz)} · {g.minutes} min
@@ -273,6 +357,37 @@ function ProofView({ p }: { p: Proof }) {
             : "· CHANGED since it was stored"}
         </span>
       </span>
+      <span className="small">
+        Digital signature:{" "}
+        {p.signature ? (
+          <>
+            Ed25519, key <span className="mono">{p.key_id}</span>{" "}
+            <span className={p.signatureValid ? "tone-ok" : "tone-bad"}>
+              {p.signatureValid
+                ? "· valid (signed by this OpsX; the key is not in the database)"
+                : "· NOT VALID — the proof or its fingerprint was changed"}
+            </span>
+          </>
+        ) : (
+          <span className="muted">
+            not signed (created before signing existed)
+          </span>
+        )}
+      </span>
+      {p.signature && (
+        <span className="no-print">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => downloadSigned(p)}
+          >
+            Download signed proof (.json)
+          </button>{" "}
+          <span className="muted small">
+            for a customer or auditor to verify with OpenSSL
+          </span>
+        </span>
+      )}
     </Doc>
   );
 }

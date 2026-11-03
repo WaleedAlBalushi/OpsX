@@ -305,8 +305,11 @@ describe("situations · analysis", () => {
       "same Splunk, same time",
       "same Splunk, same time",
     ]);
-    expect(a.summary).toContain(
-      "2 related alarms on the same path follow from it",
+    expect(a.summary).toBe(
+      "Probable cause (not confirmed): forwarder uf-01 lost its connection to Splunk 01. First alarm: Forwarder connected · uf-01, 09:41 UTC. 2 related alarms on the same path.",
+    );
+    expect(a.unknown).toContain(
+      "The network between the forwarder and Splunk.",
     );
     expect(a.impact[0]).toBe(
       "2 sources blind for 37 min (alarm since 09:51 UTC). Detections that rely on them receive no data while this lasts.",
@@ -368,8 +371,47 @@ describe("situations · analysis", () => {
     expect(a.level).toBe("access");
     expect(a.title).toBe("OpsX cannot read Splunk 01");
     expect(a.summary).toBe(
-      "Probable root cause: OpsX cannot read Splunk 01 (Health report: unreachable). 2 checks cannot run until it can; this is not an outage at the customer.",
+      "Probable cause (not confirmed): OpsX cannot read Splunk 01. 1 related alarm on the same path.",
     );
+    expect(a.evidence).toEqual(["Health report: unreachable."]);
+    expect(a.unknown[0]).toContain("This is not an outage at the customer.");
+  });
+  it("sources stopping together with Splunk healthy: a shared path before Splunk, with what OpsX cannot see", () => {
+    const a = analyse({
+      ...base,
+      splunkHealth: "healthy",
+      members: [
+        issue({
+          subject: "opsx_aster/fw01",
+          title: "Host keeps sending · fw01",
+        }),
+        issue({
+          subject: "opsx_aster/vpn01",
+          title: "Host keeps sending · vpn01",
+          openedAt: at(1),
+        }),
+        issue({
+          subject: "opsx_aster/edr01",
+          title: "Host keeps sending · edr01",
+          openedAt: at(2),
+        }),
+      ],
+      items: [],
+    });
+    expect(a.cause).toBe(
+      "a shared path before Splunk — the network, a collector or a forwarder",
+    );
+    expect(a.evidence).toEqual([
+      "3 sources stopped within 2 min of each other.",
+      "Splunk 01 reports itself healthy (its own health report).",
+      "Checked and fine: Splunk health.",
+    ]);
+    expect(a.unknown).toEqual([
+      "The network between the sources and Splunk.",
+      "The collector or forwarder in between (no forwarder alarm, but not every path has a forwarder check).",
+      "The source devices themselves.",
+    ]);
+    expect(a.summary.startsWith("Probable cause (not confirmed): ")).toBe(true);
   });
   it("several unreadable Splunks: one OpsX-side situation, stated as a hypothesis", () => {
     const a = analyse({
@@ -388,7 +430,9 @@ describe("situations · analysis", () => {
     });
     expect(a.level).toBe("opsx");
     expect(a.title).toBe("OpsX cannot read 2 Splunk servers");
-    expect(a.summary).toContain("Hypothesis until confirmed");
+    expect(a.summary).toContain(
+      "Probable cause (not confirmed): a problem on OpsX's side",
+    );
     expect(a.impact[0]).toContain("not assumed healthy");
   });
 });

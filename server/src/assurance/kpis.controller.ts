@@ -1,7 +1,10 @@
 import { BadRequestException, Controller, Get, Query } from "@nestjs/common";
 import { one, query } from "../db";
 import { uuid } from "../validate";
-import { SILENCE_KINDS } from "./baseline";
+import { SILENCE_KINDS, splitSource } from "./baseline";
+import { readDelivery, SourceField } from "../connectors/splunk-reads";
+import { itemConnectionId, loadSplunkTarget } from "./discovery";
+import { bucketMinutes, findGaps, latePeriods } from "./delivery";
 import { computeKpis, Kpis, monthRange } from "./kpis";
 
 // Reports · Assurance KPIs. Primary question: "How fast do we detect, take and fix problems, and how much did
@@ -17,6 +20,9 @@ export async function kpisFor(
   now = new Date(),
 ): Promise<Kpis> {
   const alarms = await query<{
+    kind: string;
+    missing: number | null;
+    late: number | null;
     subject: string;
     sensitivity: string | null;
     limit_minutes: number;
@@ -24,7 +30,8 @@ export async function kpisFor(
     opened_at: Date;
     closed_at: Date | null;
   }>(
-    `SELECT b.subject, b.sensitivity, b.expected_value::float8 AS limit_minutes, i.problem_started_at, i.opened_at, i.closed_at
+    `SELECT b.kind, b.subject, b.sensitivity, b.expected_value::float8 AS limit_minutes, i.problem_started_at, i.opened_at,
+       i.closed_at, i.blind_missing_minutes::float8 AS missing, i.blind_late_minutes::float8 AS late
      FROM issues i JOIN baseline_items b ON b.id = i.baseline_item_id
      WHERE b.kind = ANY($1) AND ($2::uuid IS NULL OR i.customer_id = $2)
        AND i.opened_at < $4 AND (i.closed_at IS NULL OR i.closed_at >= $3)`,
@@ -48,8 +55,13 @@ export async function kpisFor(
     [customerId, from, to],
   );
   // Every version of a watched reporting check, from approval until it was replaced (or now).
-  const watched = await query<{ from: Date; to: Date | null }>(
-    `SELECT b.decided_at AS "from", CASE WHEN b.status = 'superseded' THEN b.updated_at END AS "to"
+  const watched = await query<{
+    kind: string;
+    subject: string;
+    from: Date;
+    to: Date | null;
+  }>(
+    `SELECT b.kind, b.subject, b.decided_at AS "from", CASE WHEN b.status = 'superseded' THEN b.updated_at END AS "to"
      FROM baseline_items b JOIN customers c ON c.id = b.customer_id
      WHERE b.kind = ANY($1) AND b.status IN ('approved', 'superseded') AND b.decided_at IS NOT NULL
        AND b.sensitivity IS DISTINCT FROM 'not_watched' AND c.status <> 'paused'
@@ -62,6 +74,9 @@ export async function kpisFor(
     to,
     now,
     alarms: alarms.map((a) => ({
+      kind: a.kind,
+      missingMinutes: a.missing,
+      lateMinutes: a.late,
       subject: a.subject,
       sensitivity: a.sensitivity,
       limitMinutes: a.limit_minutes,
@@ -95,6 +110,92 @@ async function monthKpis(customerId: string | null, month: string, now: Date) {
     snapshotAt: null,
     kpis: await kpisFor(customerId, range.from, range.to, now),
   };
+}
+
+// Worker job, every 5 min: for reporting alarms that recovered at least 10 min ago, search Splunk again for the
+// blind period, minute by minute: still without data (gaps longer than the source's rhythm) = lost; indexed later
+// than its Late threshold = late; on time = data had resumed (not blind, e.g. the minutes of recovery checks).
+// A failed search is retried on a later run; nothing is guessed.
+export async function recheckBlindPeriods(limit = 20): Promise<number> {
+  const due = await query<{
+    id: string;
+    customer_id: string;
+    kind: string;
+    subject: string;
+    started: Date;
+    closed: Date;
+  }>(
+    `SELECT i.id, i.customer_id, b.kind, b.subject, i.problem_started_at AS started, i.closed_at AS closed
+     FROM issues i JOIN baseline_items b ON b.id = i.baseline_item_id
+     WHERE b.kind = ANY($1) AND i.problem_started_at IS NOT NULL AND i.blind_checked_at IS NULL
+       AND i.closed_at IS NOT NULL AND i.closed_at < NOW() - interval '10 minutes'
+       AND i.closed_at > NOW() - interval '35 days'
+     ORDER BY i.closed_at LIMIT $2`,
+    [SILENCE_KINDS, limit],
+  );
+  let done = 0;
+  for (const i of due) {
+    const connId = await itemConnectionId(i.customer_id, i.kind, i.subject);
+    const conn = connId ? await loadSplunkTarget(connId) : null;
+    if (!conn) continue;
+    const index =
+      i.kind === "telemetry_index" ? i.subject : splitSource(i.subject).index;
+    const filter =
+      i.kind === "telemetry_index"
+        ? null
+        : {
+            field: (i.kind === "telemetry_host"
+              ? "host"
+              : "sourcetype") as SourceField,
+            value: splitSource(i.subject).value,
+          };
+    const step = bucketMinutes(i.started.getTime(), i.closed.getTime());
+    const r = await readDelivery(
+      conn.target,
+      index,
+      filter,
+      i.started,
+      i.closed,
+      step,
+    );
+    if (!r.ok) continue;
+    const fact = await one<{ typical: number | null }>(
+      `SELECT (value->>'typicalGapSeconds')::float8 AS typical FROM discovered_facts
+       WHERE connection_id = $1 AND kind = $2 AND subject = $3`,
+      [
+        conn.id,
+        i.kind === "telemetry_index"
+          ? "index_activity"
+          : i.kind === "telemetry_host"
+            ? "host_activity"
+            : "sourcetype_activity",
+        i.subject,
+      ],
+    );
+    const g = findGaps({
+      buckets: r.value,
+      fromMs: i.started.getTime(),
+      toMs: i.closed.getTime(),
+      stepMinutes: step,
+      typicalGapSeconds: fact?.typical ?? null,
+    });
+    // Late: buckets Splunk indexed later than the source's Late threshold (detections were blind until then).
+    const late = latePeriods({
+      buckets: r.value,
+      stepMinutes: step,
+      lateMinutes: g.minGapMinutes,
+    });
+    const lateMinutes = late.reduce(
+      (n, l) => n + (Date.parse(l.to) - Date.parse(l.from)) / 60_000,
+      0,
+    );
+    await query(
+      `UPDATE issues SET blind_missing_minutes = $2, blind_late_minutes = $3, blind_checked_at = NOW() WHERE id = $1`,
+      [i.id, g.gapMinutes, lateMinutes],
+    );
+    done++;
+  }
+  return done;
 }
 
 // Worker job, once a day: freeze last month's KPIs (all customers and each customer) if not done yet.

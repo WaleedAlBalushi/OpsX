@@ -72,12 +72,73 @@ interface Waiting {
   unit: string;
   note: string | null;
   sensitivity: string | null;
+  exception_level?: string | null;
 }
 
 // Telemetry checks proposed by discovery (reporting levels and visibility gaps) and waiting for a person: review and approve them in one go.
+// A device whose normal pauses do not fit its level: a person keeps the level (the device must meet it) or approves
+// a documented exception. Never approved in bulk.
+function ExceptionRow({ x, onDone }: { x: Waiting; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const decide = async (decision: "keep" | "exception") => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post(`/baseline/${x.id}/exception`, { decision, reason });
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ok = reason.trim().length >= 5 && !busy;
+  return (
+    <div
+      className="stack"
+      style={{ gap: 6, borderTop: "1px solid var(--border)", paddingTop: 8 }}
+    >
+      <span>
+        <strong>{x.customer_name}</strong> · {KIND[x.kind]} ·{" "}
+        <span className="mono">{x.subject}</span> ·{" "}
+        <strong>{levelLabel(x.sensitivity)}</strong>, but its normal pauses fit
+        only <strong>{levelLabel(x.exception_level ?? null)}</strong>
+        {x.note ? <span className="muted"> — {x.note}</span> : null}
+      </span>
+      <span className="row" style={{ gap: 8, alignItems: "center" }}>
+        <input
+          aria-label={`Reason for ${x.subject}`}
+          placeholder="Reason (required), e.g. firewall batches logs every 40 min by design — ticket 1234"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          style={{ flex: 1, minWidth: 200, height: 30 }}
+        />
+        <button
+          className="btn btn-sm btn-primary"
+          disabled={!ok}
+          onClick={() => decide("keep")}
+        >
+          Keep {levelLabel(x.sensitivity)}
+        </button>
+        <button
+          className="btn btn-sm"
+          disabled={!ok}
+          onClick={() => decide("exception")}
+        >
+          Approve exception → {levelLabel(x.exception_level ?? null)}
+        </button>
+      </span>
+      <ErrorNote error={err} />
+    </div>
+  );
+}
+
 function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
   const role = useAuth().me?.user.role;
   const lead = role === "admin" || role === "soc_lead";
+  const canDecide = lead || role === "engineer";
   const { scope } = useScope();
   const w = useLoad(
     () =>
@@ -88,8 +149,14 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
   );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
-  const list = w.data ?? [];
-  if (!list.length) return null;
+  const all = w.data ?? [];
+  const exceptions = all.filter((x) => x.exception_level);
+  const list = all.filter((x) => !x.exception_level);
+  if (!all.length) return null;
+  const done = () => {
+    w.reload();
+    onApproved();
+  };
   const approve = async () => {
     setBusy(true);
     setErr(null);
@@ -97,53 +164,77 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
       await api.post("/baseline/visibility/approve", {
         customerId: scope ?? undefined,
       });
-      w.reload();
-      onApproved();
+      done();
     } catch (e) {
       setErr(e);
     } finally {
       setBusy(false);
     }
   };
-  const customers = [...new Set(list.map((x) => x.customer_name))];
+  const customers = [...new Set(all.map((x) => x.customer_name))];
   return (
     <div className="alert alert-warn small stack" style={{ gap: 8 }}>
-      <span className="row" style={{ gap: 10, alignItems: "center" }}>
-        <strong>
-          {list.length} telemetry check{list.length > 1 ? "s" : ""} waiting for
-          approval
-        </strong>
-        <span className="muted">· {customers.join(", ")}</span>
-        {lead ? (
-          <button
-            className="btn btn-sm btn-primary"
-            style={{ marginLeft: "auto" }}
-            disabled={busy}
-            onClick={approve}
-          >
-            {busy ? "Approving…" : `Approve all ${list.length}`}
-          </button>
-        ) : (
-          <span className="muted" style={{ marginLeft: "auto" }}>
-            A SOC lead or admin approves them
+      {list.length > 0 && (
+        <>
+          <span className="row" style={{ gap: 10, alignItems: "center" }}>
+            <strong>
+              {list.length} telemetry check{list.length > 1 ? "s" : ""} waiting
+              for approval
+            </strong>
+            <span className="muted">· {customers.join(", ")}</span>
+            {lead ? (
+              <button
+                className="btn btn-sm btn-primary"
+                style={{ marginLeft: "auto" }}
+                disabled={busy}
+                onClick={approve}
+              >
+                {busy ? "Approving…" : `Approve all ${list.length}`}
+              </button>
+            ) : (
+              <span className="muted" style={{ marginLeft: "auto" }}>
+                A SOC lead or admin approves them
+              </span>
+            )}
           </span>
-        )}
-      </span>
-      <details>
-        <summary>Review what will be approved</summary>
-        <div className="stack" style={{ gap: 4, marginTop: 6 }}>
-          {list.map((x) => (
-            <span key={x.id}>
-              <strong>{x.customer_name}</strong> · {KIND[x.kind]} ·{" "}
-              <span className="mono">{x.subject}</span> ·{" "}
-              {x.sensitivity
-                ? `Level ${levelLabel(x.sensitivity)}, ${x.value} min`
-                : `${x.value} ${x.unit}`}
-              {x.note ? <span className="muted"> — {x.note}</span> : null}
+          <details>
+            <summary>Review what will be approved</summary>
+            <div className="stack" style={{ gap: 4, marginTop: 6 }}>
+              {list.map((x) => (
+                <span key={x.id}>
+                  <strong>{x.customer_name}</strong> · {KIND[x.kind]} ·{" "}
+                  <span className="mono">{x.subject}</span> ·{" "}
+                  {x.sensitivity
+                    ? `Level ${levelLabel(x.sensitivity)}, ${x.value} min`
+                    : `${x.value} ${x.unit}`}
+                  {x.note ? <span className="muted"> — {x.note}</span> : null}
+                </span>
+              ))}
+            </div>
+          </details>
+        </>
+      )}
+      {exceptions.length > 0 && (
+        <details open>
+          <summary>
+            <strong>
+              {exceptions.length} exception{exceptions.length > 1 ? "s" : ""}{" "}
+              need a decision
+            </strong>{" "}
+            — the device's level is kept unless a person approves an exception
+            (never in “Approve all”)
+          </summary>
+          {canDecide ? (
+            exceptions.map((x) => (
+              <ExceptionRow key={x.id} x={x} onDone={done} />
+            ))
+          ) : (
+            <span className="muted">
+              An engineer, SOC lead or admin decides them.
             </span>
-          ))}
-        </div>
-      </details>
+          )}
+        </details>
+      )}
       <ErrorNote error={err} />
     </div>
   );

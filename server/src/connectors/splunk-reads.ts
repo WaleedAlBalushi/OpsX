@@ -758,13 +758,61 @@ const validFilter = (
   isIndexName(index) &&
   (!filter || (isSourceValue(filter.value) && !/["\\]/.test(filter.value)));
 
+// Events per bucket by event time, with the latest time Splunk indexed any event of that bucket.
 export function deliverySpl(
   index: string,
   filter: { field: SourceField; value: string } | null,
   spanMinutes: number,
 ): string {
   const where = filter ? ` ${filter.field}="${filter.value}"` : "";
-  return `| tstats count where index="${index}"${where} by _time span=${spanMinutes}m`;
+  return `| tstats count max(_indextime) as arrived where index="${index}"${where} by _time span=${spanMinutes}m`;
+}
+
+// Counts by indexing time (verified on Splunk 10: tstats honours _index_earliest/_index_latest):
+// received = indexed inside the window (any event time in the 7 days before to 1 day after);
+// after = happened inside the window but indexed after it ended.
+export function deliveryCountsSpl(
+  index: string,
+  filter: { field: SourceField; value: string } | null,
+  fromSec: number,
+  toSec: number,
+): { received: string; after: string } {
+  const where = filter ? ` ${filter.field}="${filter.value}"` : "";
+  return {
+    received: `| tstats count where index="${index}"${where} _index_earliest=${fromSec} _index_latest=${toSec}`,
+    after: `| tstats count where index="${index}"${where} _index_earliest=${toSec}`,
+  };
+}
+
+export async function readDeliveryCounts(
+  t: SplunkTarget,
+  index: string,
+  filter: { field: SourceField; value: string } | null,
+  from: Date,
+  to: Date,
+): Promise<Result<{ received: number; after: number }>> {
+  if (!validFilter(index, filter))
+    return {
+      ok: false,
+      kind: "bad_response",
+      detail: "Invalid index or source name.",
+    };
+  const f = Math.floor(from.getTime() / 1000);
+  const t2 = Math.ceil(to.getTime() / 1000);
+  const spl = deliveryCountsSpl(index, filter, f, t2);
+  const received = rowsOf(
+    await search(t, spl.received, String(f - 7 * 86400), String(t2 + 86400)),
+  );
+  if (!received.ok) return received;
+  const after = rowsOf(await search(t, spl.after, String(f), String(t2)));
+  if (!after.ok) return after;
+  return {
+    ok: true,
+    value: {
+      received: num(received.value[0]?.count) ?? 0,
+      after: num(after.value[0]?.count) ?? 0,
+    },
+  };
 }
 
 export function deliveryDelaySpl(
@@ -785,7 +833,9 @@ export async function readDelivery(
   from: Date,
   to: Date,
   spanMinutes: number,
-): Promise<Result<Array<{ start: Date; count: number }>>> {
+): Promise<
+  Result<Array<{ start: Date; count: number; arrived: Date | null }>>
+> {
   if (!validFilter(index, filter))
     return {
       ok: false,
@@ -805,7 +855,9 @@ export async function readDelivery(
     ok: true,
     value: r.value.flatMap((row) => {
       const start = epoch(row._time) ?? date(row._time);
-      return start ? [{ start, count: num(row.count) ?? 0 }] : [];
+      return start
+        ? [{ start, count: num(row.count) ?? 0, arrived: epoch(row.arrived) }]
+        : [];
     }),
   };
 }

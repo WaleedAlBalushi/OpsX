@@ -3,7 +3,7 @@ import { api, when } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useScope } from "../scope";
 import { usePortfolio } from "../portfolio";
-import { Bars, KpiCard, Section, Topbar } from "../kit";
+import { Bars, Distribution, KpiCard, Section, Topbar } from "../kit";
 
 // Reports · Assurance KPIs. Primary question: "How fast do we detect, take and fix problems, and how much visibility
 // did customers lose?" Owner API: GET /api/kpis?customerId=&month=YYYY-MM. OpsX's own records only; a finished
@@ -21,7 +21,11 @@ export interface Kpis {
   mttr: Stat;
   blind: {
     sourceMinutes: number;
-    worst: Array<{ subject: string; minutes: number }>;
+    missingMinutes?: number;
+    delayedMinutes?: number;
+    uncheckedMinutes?: number;
+    sources?: number;
+    worst: Array<{ subject: string; minutes: number; missing?: number }>;
   };
   visibility: { percent: number | null; watchedSourceMinutes: number };
   closings: {
@@ -111,7 +115,11 @@ export function KpiSummary({ k }: { k: Kpis }) {
                 ? "warn"
                 : "bad"
         }
-        note={`${dur(k.blind.sourceMinutes)} of source time blind`}
+        note={
+          k.blind.missingMinutes === undefined
+            ? `${dur(k.blind.sourceMinutes)} of source time blind`
+            : `${dur(k.blind.sourceMinutes)} blind · ${dur(k.blind.missingMinutes)} lost · ${dur(k.blind.delayedMinutes ?? 0)} arrived late`
+        }
       />
     </div>
   );
@@ -182,9 +190,31 @@ export function Kpis() {
                 />
               </Section>
               <Section
-                title="Most blind time"
-                sub="Sources that were without data the longest this month (problem start → verified recovery)"
+                title="Blind time"
+                sub="Counted once per monitored source (a host; an index only where no host check covers it), overlapping alarms merged"
               >
+                {k.blind.missingMinutes !== undefined &&
+                  k.blind.sourceMinutes > 0 && (
+                    <Distribution
+                      parts={[
+                        {
+                          label: "Lost (no data even now)",
+                          n: k.blind.missingMinutes,
+                          tone: "bad",
+                        },
+                        {
+                          label: "Arrived late",
+                          n: k.blind.delayedMinutes ?? 0,
+                          tone: "warn",
+                        },
+                        {
+                          label: "Not re-checked yet",
+                          n: k.blind.uncheckedMinutes ?? 0,
+                          tone: "muted",
+                        },
+                      ]}
+                    />
+                  )}
                 {k.blind.worst.length === 0 ? (
                   <p className="muted small">No source lost data this month.</p>
                 ) : (
@@ -195,7 +225,15 @@ export function Kpis() {
                       style={{ justifyContent: "space-between", gap: 8 }}
                     >
                       <span className="mono">{w.subject}</span>
-                      <span>{dur(w.minutes)}</span>
+                      <span>
+                        {dur(w.minutes)}
+                        {w.missing !== undefined && w.missing > 0 && (
+                          <span className="tone-bad">
+                            {" "}
+                            · {dur(w.missing)} lost
+                          </span>
+                        )}
+                      </span>
                     </div>
                   ))
                 )}
@@ -260,7 +298,10 @@ export function Kpis() {
             target 15 min for Critical/High sources and Splunk/access problems,
             1 h otherwise. MTTR: situation opened → verified recovery.
             Visibility: 1 − blind source-minutes ÷ watched source-minutes (Not
-            watched sources excluded).
+            watched sources excluded), each source counted once. After a
+            recovery OpsX searches Splunk again for the blind period: data that
+            came later was delayed (detections were blind at the time), data
+            that never came was lost.
           </p>
         </>
       )}

@@ -5,6 +5,7 @@ import {
   findGaps,
   fingerprint,
   keptFrom,
+  latePeriods,
   verdict,
 } from "./delivery";
 
@@ -105,18 +106,21 @@ describe("delivery · retention and proof", () => {
     expect(fingerprint({ a: 1, b: 2 })).not.toBe(fingerprint({ a: 1, b: 3 }));
     expect(fingerprint({ a: 1 })).toMatch(/^[0-9a-f]{64}$/);
   });
-  it("answers in one sentence, honest about what cannot be verified", () => {
+  it("answers with both times, honest about what is late, missing or not verifiable", () => {
     expect(
       verdict({
         what: "host fw01 (index opsx_aster)",
         events: 12345,
+        received: 9000,
+        arrivedAfter: 3345,
+        late: [{ from: "", to: "", maxDelayMinutes: 45, arrivedBy: "" }],
         gaps: [{ from: "", to: "", minutes: 35 }],
         notKeptBefore: null,
         windowText:
           "between 12 Nov 2026, 13:00 and 12 Nov 2026, 17:00 (Asia/Bahrain)",
       }),
     ).toBe(
-      "Yes: 12,345 events from host fw01 (index opsx_aster) were received between 12 Nov 2026, 13:00 and 12 Nov 2026, 17:00 (Asia/Bahrain), with 1 gap(s) longer than its usual rhythm (longest 35 min).",
+      "Yes: 12,345 events from host fw01 (index opsx_aster) happened between 12 Nov 2026, 13:00 and 12 Nov 2026, 17:00 (Asia/Bahrain), with 1 gap(s) still without data (longest 35 min). Splunk received 9,000 events from this source in the window. 1 period(s) arrived late (worst 45 min after the event); 3,345 events from the window arrived only after it ended.",
     );
     expect(
       verdict({
@@ -127,7 +131,35 @@ describe("delivery · retention and proof", () => {
         windowText: "today",
       }),
     ).toBe(
-      "No events from index x were received today. Data before 1 Nov 2026, 00:00 is no longer kept by the index, so that part cannot be verified.",
+      "No events from index x happened today. Data before 1 Nov 2026, 00:00 is no longer kept by the index, so that part cannot be verified.",
     );
+  });
+  it("late periods: buckets indexed later than the Late threshold, merged when consecutive", () => {
+    const b = (m: number, delayMin: number) => ({
+      start: new Date(min(m)),
+      count: 5,
+      // arrived = end of the 1-min bucket + delay
+      arrived: new Date(min(m + 1) + delayMin * 60_000),
+    });
+    expect(
+      latePeriods({
+        buckets: [b(0, 1), b(1, 40), b(2, 45), b(3, 2), b(10, 20)],
+        stepMinutes: 1,
+        lateMinutes: 5,
+      }),
+    ).toEqual([
+      {
+        from: "2026-11-12T10:01:00.000Z",
+        to: "2026-11-12T10:03:00.000Z",
+        maxDelayMinutes: 45,
+        arrivedBy: "2026-11-12T10:48:00.000Z",
+      },
+      {
+        from: "2026-11-12T10:10:00.000Z",
+        to: "2026-11-12T10:11:00.000Z",
+        maxDelayMinutes: 20,
+        arrivedBy: "2026-11-12T10:31:00.000Z",
+      },
+    ]);
   });
 });

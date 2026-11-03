@@ -39,6 +39,10 @@ export interface Analysis {
   impact?: string[];
   ruledOut?: Array<{ name: string; detail: string }>;
   changes?: Array<{ title: string; when: string; note: string }>;
+  // The probable cause in words, what supports it, and what OpsX cannot see. Confirmed only by an engineer.
+  cause?: string;
+  evidence?: string[];
+  unknown?: string[];
   // How it closed: every alarm recovered (3 healthy checks), checks no longer watched, or removed with a connection.
   closedBy?: "verified" | "not_watched" | "removed";
 }

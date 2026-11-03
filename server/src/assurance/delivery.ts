@@ -69,6 +69,53 @@ export function findGaps(input: {
   };
 }
 
+export interface LatePeriod {
+  from: string;
+  to: string;
+  maxDelayMinutes: number;
+  arrivedBy: string;
+}
+
+// Periods whose events Splunk indexed later than the source's Late threshold: the data exists, but detections were
+// blind until it arrived. Delay of a bucket = its latest indexing time − the end of the bucket (so it never counts
+// the bucket's own length). Consecutive late buckets form one period.
+export function latePeriods(input: {
+  buckets: Array<{ start: Date; count: number; arrived: Date | null }>;
+  stepMinutes: number;
+  lateMinutes: number;
+}): LatePeriod[] {
+  const step = input.stepMinutes * 60_000;
+  const late = input.buckets
+    .filter((b) => b.count > 0 && b.arrived)
+    .map((b) => ({
+      start: b.start.getTime(),
+      delay: (b.arrived!.getTime() - (b.start.getTime() + step)) / 60_000,
+      arrived: b.arrived!.getTime(),
+    }))
+    .filter((b) => b.delay > input.lateMinutes)
+    .sort((a, b) => a.start - b.start);
+  const out: LatePeriod[] = [];
+  for (const b of late) {
+    const last = out.at(-1);
+    if (last && Date.parse(last.to) === b.start) {
+      last.to = new Date(b.start + step).toISOString();
+      last.maxDelayMinutes = Math.max(
+        last.maxDelayMinutes,
+        Math.round(b.delay),
+      );
+      if (b.arrived > Date.parse(last.arrivedBy))
+        last.arrivedBy = new Date(b.arrived).toISOString();
+    } else
+      out.push({
+        from: new Date(b.start).toISOString(),
+        to: new Date(b.start + step).toISOString(),
+        maxDelayMinutes: Math.round(b.delay),
+        arrivedBy: new Date(b.arrived).toISOString(),
+      });
+  }
+  return out;
+}
+
 // What the index still keeps: the later of "now − retention" and its oldest event. Before that, the answer is
 // "not available", never "no events".
 export function keptFrom(input: {
@@ -104,25 +151,43 @@ export function canonical(v: unknown): string {
 export const fingerprint = (v: unknown) =>
   createHash("sha256").update(canonical(v)).digest("hex");
 
-// The answer in one sentence, as a customer would read it.
+// The answer in plain sentences, as a customer would read it: what happened in the window, what Splunk received in
+// it, what arrived late, and what is missing even now.
 export function verdict(input: {
   what: string;
   events: number;
+  received?: number | null;
+  arrivedAfter?: number | null;
+  late?: LatePeriod[];
   gaps: Gap[];
   notKeptBefore: string | null;
   windowText: string;
 }): string {
+  const n = (v: number) => v.toLocaleString("en-US");
   const parts: string[] = [];
   if (input.events === 0)
-    parts.push(
-      `No events from ${input.what} were received ${input.windowText}.`,
-    );
+    parts.push(`No events from ${input.what} happened ${input.windowText}.`);
   else
     parts.push(
-      `Yes: ${input.events.toLocaleString("en-US")} events from ${input.what} were received ${input.windowText}` +
+      `Yes: ${n(input.events)} events from ${input.what} happened ${input.windowText}` +
         (input.gaps.length
-          ? `, with ${input.gaps.length} gap(s) longer than its usual rhythm (longest ${Math.max(...input.gaps.map((g) => g.minutes))} min).`
+          ? `, with ${input.gaps.length} gap(s) still without data (longest ${Math.max(...input.gaps.map((g) => g.minutes))} min).`
           : ", with no gap longer than its usual rhythm."),
+    );
+  if (input.received !== undefined && input.received !== null)
+    parts.push(
+      `Splunk received ${n(input.received)} events from this source in the window.`,
+    );
+  if (input.late?.length)
+    parts.push(
+      `${input.late.length} period(s) arrived late (worst ${Math.max(...input.late.map((l) => l.maxDelayMinutes))} min after the event)` +
+        (input.arrivedAfter
+          ? `; ${n(input.arrivedAfter)} events from the window arrived only after it ended.`
+          : "."),
+    );
+  else if (input.arrivedAfter)
+    parts.push(
+      `${n(input.arrivedAfter)} events from the window arrived only after it ended.`,
     );
   if (input.notKeptBefore)
     parts.push(

@@ -13,9 +13,11 @@ import { audit, clientIp } from "../audit";
 import { one, query } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import {
+  deliveryCountsSpl,
   deliveryDelaySpl,
   deliverySpl,
   readDelivery,
+  readDeliveryCounts,
   readDeliveryDelay,
   SourceField,
 } from "../connectors/splunk-reads";
@@ -23,10 +25,17 @@ import { oneOf, req as reqText, uuid } from "../validate";
 import { splitSource } from "./baseline";
 import { loadSplunkTarget } from "./discovery";
 import {
+  proofPublicKey,
+  signProof,
+  verifyProof,
+} from "../security/proof-signing";
+import {
   bucketMinutes,
+  canonical,
   findGaps,
   fingerprint,
   keptFrom,
+  latePeriods,
   MAX_WINDOW_DAYS,
   verdict,
 } from "./delivery";
@@ -104,7 +113,14 @@ export class DeliveryController {
     );
   }
 
-  // A stored proof, with its fingerprint checked again: "intact" is false if the stored answer was changed.
+  // The public key that verifies OpsX's signed proofs (give it to a customer or auditor once).
+  @Get("delivery/public-key")
+  publicKey() {
+    return proofPublicKey();
+  }
+
+  // A stored proof, with its fingerprint and signature checked again: "intact" is false if the stored answer changed;
+  // "signatureValid" is false if the answer or its fingerprint was changed by someone without the signing key.
   @Get("delivery/:id")
   async proof(@Param("id") id: string) {
     const d = await one<{
@@ -114,13 +130,22 @@ export class DeliveryController {
       fingerprint: string;
       created_at: string;
       created_by: string | null;
+      signature: string | null;
+      key_id: string | null;
     }>(
-      `SELECT d.id, d.number, d.result, d.fingerprint, d.created_at, u.name AS created_by
+      `SELECT d.id, d.number, d.result, d.fingerprint, d.created_at, u.name AS created_by, d.signature, d.key_id
        FROM delivery_checks d LEFT JOIN users u ON u.id = d.created_by WHERE d.id = $1`,
       [uuid(id)],
     );
     if (!d) throw new NotFoundException();
-    return { ...d, intact: fingerprint(d.result) === d.fingerprint };
+    // The exact bytes that were fingerprinted and signed, so anyone can verify them outside OpsX.
+    const payload = canonical(d.result);
+    return {
+      ...d,
+      payload,
+      intact: fingerprint(d.result) === d.fingerprint,
+      signatureValid: d.signature ? verifyProof(payload, d.signature) : null,
+    };
   }
 
   @Post("delivery")
@@ -173,9 +198,10 @@ export class DeliveryController {
         ? null
         : { field: kind as SourceField, value: splitSource(subject).value };
     const step = bucketMinutes(from.getTime(), to.getTime());
-    const [buckets, delay] = await Promise.all([
+    const [buckets, delay, counts] = await Promise.all([
       readDelivery(conn.target, index, filter, from, to, step),
       readDeliveryDelay(conn.target, index, filter, from, to),
+      readDeliveryCounts(conn.target, index, filter, from, to),
     ]);
     if (!buckets.ok)
       throw new BadRequestException(
@@ -202,6 +228,12 @@ export class DeliveryController {
       stepMinutes: step,
       typicalGapSeconds: fact.typical,
       dataFromMs: notKept,
+    });
+    // Late: later than the source's own Late threshold (2 × its usual gap, at least 5 min).
+    const late = latePeriods({
+      buckets: buckets.value,
+      stepMinutes: step,
+      lateMinutes: g.minGapMinutes,
     });
     const withEvents = buckets.value
       .filter((b) => b.count > 0)
@@ -248,6 +280,14 @@ export class DeliveryController {
       server: conn.name,
       queries: [
         deliverySpl(index, filter, step),
+        ...Object.values(
+          deliveryCountsSpl(
+            index,
+            filter,
+            Math.floor(from.getTime() / 1000),
+            Math.ceil(to.getTime() / 1000),
+          ),
+        ),
         deliveryDelaySpl(index, filter),
       ],
       ranAt: new Date(now).toISOString(),
@@ -255,6 +295,9 @@ export class DeliveryController {
       verdict: verdict({
         what,
         events,
+        received: counts.ok ? counts.value.received : null,
+        arrivedAfter: counts.ok ? counts.value.after : null,
+        late,
         gaps: g.gaps,
         notKeptBefore: notKept ? fmt(notKept, tz) : null,
         windowText,
@@ -266,7 +309,15 @@ export class DeliveryController {
       buckets: buckets.value.map((b) => ({
         start: b.start.toISOString(),
         count: b.count,
+        arrived: b.arrived?.toISOString() ?? null,
       })),
+      // Two times: events that happened in the window, and what Splunk received (indexed) in it.
+      received: counts.ok ? counts.value.received : null,
+      arrivedAfter: counts.ok ? counts.value.after : null,
+      countsError: counts.ok
+        ? null
+        : `${counts.kind.replace("_", " ")}: ${counts.detail}`,
+      late,
       gaps: g.gaps,
       gapMinutes: g.gapMinutes,
       minGapMinutes: g.minGapMinutes,
@@ -277,9 +328,12 @@ export class DeliveryController {
       opsx: { results, issues },
     };
     const hash = fingerprint(result);
+    const payload = canonical(result);
+    const signed = signProof(payload);
     const row = await one<{ id: string; number: number }>(
-      `INSERT INTO delivery_checks (customer_id, connection_id, kind, subject, window_from, window_to, result, fingerprint, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, number`,
+      `INSERT INTO delivery_checks (customer_id, connection_id, kind, subject, window_from, window_to, result, fingerprint,
+         created_by, signature, key_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, number`,
       [
         customerId,
         fact.connection_id,
@@ -290,6 +344,8 @@ export class DeliveryController {
         JSON.stringify(result),
         hash,
         req.auth.user.id,
+        signed.signature,
+        signed.keyId,
       ],
     );
     await audit(
@@ -312,6 +368,10 @@ export class DeliveryController {
       number: row!.number,
       fingerprint: hash,
       intact: true,
+      payload,
+      signature: signed.signature,
+      key_id: signed.keyId,
+      signatureValid: true,
       result,
     };
   }

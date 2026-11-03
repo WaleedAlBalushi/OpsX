@@ -384,7 +384,7 @@ export function SituationDetail() {
         ))}
       <div className="grid-kpi">
         <KpiCard
-          label="Probable root cause"
+          label={s.cause ? "Cause (confirmed)" : "Probable cause"}
           value={LEVEL_LABEL[a.level ?? s.root_level ?? ""] ?? "—"}
           note="the highest broken link on the path"
         />
@@ -412,13 +412,58 @@ export function SituationDetail() {
         />
       </div>
       <Section
-        title="Probable root cause"
-        sub="Hypothesis by explicit rules (same path, started within 30 min). Confirmed only after recovery — record it in Workflow."
+        title={s.cause ? "Cause" : "Probable cause"}
+        sub="Explicit rules (same path, started within 30 min), never AI. A probable cause is a hypothesis until an engineer confirms the cause after recovery (Workflow)."
+        actions={
+          s.cause ? (
+            <span className="pill tone-ok">Confirmed by an engineer</span>
+          ) : (
+            <span className="pill tone-warn">Probable — not confirmed</span>
+          )
+        }
       >
-        <p>
-          {a.summary ??
-            "Not worked out yet — the worker refreshes every cycle."}
-        </p>
+        {s.cause ? (
+          <p>
+            <strong>Confirmed cause: {s.cause}.</strong>{" "}
+            <span className="muted">
+              OpsX's hypothesis was: {a.cause ?? "—"}.
+            </span>
+          </p>
+        ) : (
+          <p>
+            <strong>
+              {a.cause
+                ? `${a.cause[0].toUpperCase()}${a.cause.slice(1)}.`
+                : (a.summary ??
+                  "Not worked out yet — the worker refreshes every cycle.")}
+            </strong>
+          </p>
+        )}
+        {a.evidence?.length || a.unknown?.length ? (
+          <div className="split">
+            <div className="main-col stack" style={{ gap: 4 }}>
+              <span className="small" style={{ fontWeight: 600 }}>
+                Evidence for it
+              </span>
+              {(a.evidence ?? []).map((e) => (
+                <span key={e} className="small">
+                  • {e}
+                </span>
+              ))}
+            </div>
+            <div className="side-col stack" style={{ gap: 4 }}>
+              <span className="small" style={{ fontWeight: 600 }}>
+                Still unknown — OpsX cannot see this
+              </span>
+              {(a.unknown ?? []).map((u) => (
+                <span key={u} className="small muted">
+                  • {u}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {a.summary && <p className="muted small">{a.summary}</p>}
       </Section>
       <Chain s={s} />
       <div className="split">

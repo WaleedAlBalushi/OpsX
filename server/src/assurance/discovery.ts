@@ -359,6 +359,7 @@ interface Candidate {
   // Silence checks only: the reporting level and when the source counts as Late.
   sensitivity?: Sensitivity;
   lateMinutes?: number | null;
+  exceptionLevel?: Sensitivity | null;
 }
 
 const num = (v: unknown): number | null =>
@@ -373,6 +374,9 @@ const gapText = (s: number | null) =>
       : `${Math.ceil(s / 60)} min`;
 
 // The reporting level a silence check is proposed with, and the words that explain it.
+// The device's level is never lowered automatically: poor reporting must not weaken the customer's protection. When
+// its normal pauses do not fit, the proposal keeps the level and names the level its rhythm would fit as an
+// exception that only a person can approve (with a reason).
 export function reportingProposal(input: {
   types: string[];
   maxGapSeconds: number | null;
@@ -381,21 +385,29 @@ export function reportingProposal(input: {
   sensitivity: Sensitivity;
   value: number;
   lateMinutes: number | null;
+  exceptionLevel: Sensitivity | null;
   note: string;
 } {
   const suggested = sensitivityForTypes(input.types);
   const fit = fitSensitivity(suggested.level, input.maxGapSeconds);
-  const max = SENSITIVITY[fit.level].maxMinutes!;
+  const max = SENSITIVITY[suggested.level].maxMinutes!;
   const late = lateThresholdMinutes(input.typicalGapSeconds, max);
   const note =
-    `Level ${SENSITIVITY[fit.level].label}: Not reporting after ${max} min of silence. ` +
+    `Level ${SENSITIVITY[suggested.level].label} for ${suggested.why}: Not reporting after ${max} min of silence. ` +
     (fit.lowered
-      ? `Suggested ${SENSITIVITY[suggested.level].label} for ${suggested.why}, lowered because its normal pauses reach ${gapText(input.maxGapSeconds)}. `
-      : `Suggested for ${suggested.why}. `) +
+      ? `Exception needed: its normal pauses reach ${gapText(input.maxGapSeconds)}, longer than ${SENSITIVITY[suggested.level].label} allows, so it would raise alarms during normal pauses. ` +
+        `Keep ${SENSITIVITY[suggested.level].label} and check the device, or approve an exception to ${SENSITIVITY[fit.level].label} with a reason. `
+      : "") +
     (late
       ? `Usually sends every ${gapText(input.typicalGapSeconds)} → Late (needs a check) after ${late} min.`
       : "No earlier Late warning: its usual rhythm is too slow for one.");
-  return { sensitivity: fit.level, value: max, lateMinutes: late, note };
+  return {
+    sensitivity: suggested.level,
+    value: max,
+    lateMinutes: late,
+    exceptionLevel: fit.lowered ? fit.level : null,
+    note,
+  };
 }
 
 // Which OpsX customer a monitored index belongs to: the customer whose own Splunk has that index,
@@ -469,6 +481,7 @@ async function candidates(): Promise<{
         value: p.value,
         sensitivity: p.sensitivity,
         lateMinutes: p.lateMinutes,
+        exceptionLevel: p.exceptionLevel,
         factId: f.id,
         note: `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events. ${p.note}`,
       });
@@ -497,6 +510,7 @@ async function candidates(): Promise<{
         value: p.value,
         sensitivity: p.sensitivity,
         lateMinutes: p.lateMinutes,
+        exceptionLevel: p.exceptionLevel,
         factId: f.id,
         note: `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events from this ${field}. ${p.note}`,
       });
@@ -591,8 +605,10 @@ async function applyCandidate(
       version: number;
       sensitivity: string | null;
       late: number | null;
+      exception: string | null;
     }>(
-      `SELECT id, status, expected_value::float8 AS value, version, sensitivity, late_minutes::float8 AS late FROM baseline_items
+      `SELECT id, status, expected_value::float8 AS value, version, sensitivity, late_minutes::float8 AS late,
+         exception_level AS exception FROM baseline_items
        WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status IN ('approved', 'proposed', 'ignored')
        ORDER BY decided_at DESC NULLS LAST FOR UPDATE`,
       [c.customerId, c.kind, c.subject],
@@ -615,7 +631,8 @@ async function applyCandidate(
       proposed &&
       c.sensitivity !== undefined &&
       (proposed.sensitivity !== c.sensitivity ||
-        proposed.late !== (c.lateMinutes ?? null))
+        proposed.late !== (c.lateMinutes ?? null) ||
+        proposed.exception !== (c.exceptionLevel ?? null))
     )
       d = { action: "update", id: proposed.id };
     if (d.action === "none") return null;
@@ -626,7 +643,7 @@ async function applyCandidate(
     if (d.action === "update") {
       await db.query(
         `UPDATE baseline_items SET expected_value = $2, provenance_note = $3, fact_id = $4, sensitivity = $5,
-           late_minutes = $6, updated_at = NOW() WHERE id = $1`,
+           late_minutes = $6, exception_level = $7, updated_at = NOW() WHERE id = $1`,
         [
           d.id,
           c.value,
@@ -634,6 +651,7 @@ async function applyCandidate(
           c.factId,
           c.sensitivity ?? null,
           c.lateMinutes ?? null,
+          c.exceptionLevel ?? null,
         ],
       );
       return "updated";
@@ -641,8 +659,8 @@ async function applyCandidate(
     const kind = BASELINE_KINDS[c.kind];
     await db.query(
       `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note, fact_id,
-         version, sensitivity, late_minutes)
-       VALUES ($1, $2, $3, $4, $5, $6, 'learned', $7, $8, $9, $10, $11)`,
+         version, sensitivity, late_minutes, exception_level)
+       VALUES ($1, $2, $3, $4, $5, $6, 'learned', $7, $8, $9, $10, $11, $12)`,
       [
         c.customerId,
         kind.area,
@@ -655,6 +673,7 @@ async function applyCandidate(
         d.version,
         c.sensitivity ?? null,
         c.lateMinutes ?? null,
+        c.exceptionLevel ?? null,
       ],
     );
     return "created";
