@@ -55,6 +55,98 @@ const VISIBILITY_KINDS = [
   "telemetry_forwarder",
 ];
 
+type ExceptionChoice = "keep" | "exception";
+
+function exceptionDecision(body: Record<string, unknown>): {
+  decision: ExceptionChoice;
+  reason: string;
+} {
+  const decision = oneOf(body, "decision", ["keep", "exception"] as const);
+  const reason = reqText(body, "reason", 500).trim();
+  if (reason.length < 5)
+    throw new BadRequestException("Say why (at least 5 characters).");
+  return { decision, reason };
+}
+
+// One exception decided inside the caller's transaction: the waiting proposal becomes the approved version at the
+// kept level or the exception level, the previous approved version is superseded and its open issue carried over.
+async function decideOne(
+  db: PoolClient,
+  id: string,
+  decision: ExceptionChoice,
+  reason: string,
+  userId: string,
+) {
+  const p = (
+    await db.query<{
+      customer_id: string;
+      kind: string;
+      subject: string;
+      sensitivity: Sensitivity;
+      exception_level: Sensitivity | null;
+      note: string;
+    }>(
+      `SELECT customer_id, kind, subject, sensitivity, exception_level, provenance_note AS note
+       FROM baseline_items WHERE id = $1 AND status = 'proposed' FOR UPDATE`,
+      [id],
+    )
+  ).rows[0];
+  if (!p)
+    throw new ConflictException(
+      "Only a waiting proposal can be decided. Reload: one was already decided or changed.",
+    );
+  if (!p.exception_level)
+    throw new BadRequestException("This proposal does not need an exception.");
+  const level = decision === "keep" ? p.sensitivity : p.exception_level;
+  const max = SENSITIVITY[level].maxMinutes!;
+  const previous = (
+    await db.query<{ id: string }>(
+      `UPDATE baseline_items SET status = 'superseded', updated_at = NOW()
+       WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status = 'approved' RETURNING id`,
+      [p.customer_id, p.kind, p.subject],
+    )
+  ).rows[0];
+  await carryOpenIssue(db, previous?.id, id);
+  const note =
+    decision === "keep"
+      ? `${p.note} Decision: keep ${SENSITIVITY[p.sensitivity].label} — ${reason}`
+      : `${p.note} Decision: exception approved, ${SENSITIVITY[level].label} — ${reason}`;
+  await db.query(
+    `UPDATE baseline_items SET status = 'approved', sensitivity = $2, expected_value = $3, provenance_note = $4,
+       late_minutes = CASE WHEN late_minutes < $3 THEN late_minutes END, exception_level = NULL,
+       decided_by = $5, decided_at = NOW(), updated_at = NOW() WHERE id = $1`,
+    [id, level, max, note, userId],
+  );
+  return {
+    id,
+    kind: p.kind,
+    subject: p.subject,
+    sensitivity: p.sensitivity,
+    level,
+  };
+}
+
+async function auditException(
+  req: AuthedRequest,
+  item: Awaited<ReturnType<typeof decideOne>>,
+  decision: ExceptionChoice,
+  reason: string,
+) {
+  await audit(
+    req.auth.user,
+    decision === "keep" ? "baseline.level_kept" : "baseline.exception_approved",
+    { type: "baseline_item", id: item.id },
+    {
+      kind: item.kind,
+      subject: item.subject,
+      from: item.sensitivity,
+      to: item.level,
+      reason,
+    },
+    clientIp(req),
+  );
+}
+
 @Controller()
 export class AssuranceController {
   @Post("connections/:id/discover")
@@ -202,71 +294,39 @@ export class AssuranceController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const decision = oneOf(body, "decision", ["keep", "exception"] as const);
-    const reason = reqText(body, "reason", 500).trim();
-    if (reason.length < 5)
-      throw new BadRequestException("Say why (at least 5 characters).");
-    const item = await tx(async (db) => {
-      const p = (
-        await db.query<{
-          customer_id: string;
-          kind: string;
-          subject: string;
-          sensitivity: Sensitivity;
-          exception_level: Sensitivity | null;
-          late: number | null;
-          note: string;
-        }>(
-          `SELECT customer_id, kind, subject, sensitivity, exception_level, late_minutes::float8 AS late,
-             provenance_note AS note
-           FROM baseline_items WHERE id = $1 AND status = 'proposed' FOR UPDATE`,
-          [uuid(id)],
-        )
-      ).rows[0];
-      if (!p)
-        throw new ConflictException("Only a waiting proposal can be decided.");
-      if (!p.exception_level)
-        throw new BadRequestException(
-          "This proposal does not need an exception.",
-        );
-      const level = decision === "keep" ? p.sensitivity : p.exception_level;
-      const max = SENSITIVITY[level].maxMinutes!;
-      const previous = (
-        await db.query<{ id: string }>(
-          `UPDATE baseline_items SET status = 'superseded', updated_at = NOW()
-           WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status = 'approved' RETURNING id`,
-          [p.customer_id, p.kind, p.subject],
-        )
-      ).rows[0];
-      await carryOpenIssue(db, previous?.id, id);
-      const note =
-        decision === "keep"
-          ? `${p.note} Decision: keep ${SENSITIVITY[p.sensitivity].label} — ${reason}`
-          : `${p.note} Decision: exception approved, ${SENSITIVITY[level].label} — ${reason}`;
-      await db.query(
-        `UPDATE baseline_items SET status = 'approved', sensitivity = $2, expected_value = $3, provenance_note = $4,
-           late_minutes = CASE WHEN late_minutes < $3 THEN late_minutes END, exception_level = NULL,
-           decided_by = $5, decided_at = NOW(), updated_at = NOW() WHERE id = $1`,
-        [id, level, max, note, req.auth.user.id],
-      );
-      return { ...p, level };
-    });
-    await audit(
-      req.auth.user,
-      decision === "keep"
-        ? "baseline.level_kept"
-        : "baseline.exception_approved",
-      { type: "baseline_item", id },
-      {
-        kind: item.kind,
-        subject: item.subject,
-        from: item.sensitivity,
-        to: item.level,
-        reason,
-      },
-      clientIp(req),
+    const { decision, reason } = exceptionDecision(body);
+    const item = await tx((db) =>
+      decideOne(db, uuid(id), decision, reason, req.auth.user.id),
     );
+    await auditException(req, item, decision, reason);
     return { ok: true, level: item.level };
+  }
+
+  // Several exceptions with one decision and one reason (e.g. a lab replay): all or none, each one versioned and
+  // audited on its own, each keeping or taking its own levels.
+  @Post("baseline/exceptions")
+  @Roles("admin", "soc_lead", "engineer")
+  async decideExceptions(
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const { decision, reason } = exceptionDecision(body);
+    if (
+      !Array.isArray(body.ids) ||
+      body.ids.length === 0 ||
+      body.ids.length > 500 ||
+      !body.ids.every((x) => typeof x === "string")
+    )
+      throw new BadRequestException("Pick between 1 and 500 proposals.");
+    const ids = [...new Set((body.ids as string[]).map(uuid))];
+    const items = await tx(async (db) => {
+      const out = [];
+      for (const id of ids)
+        out.push(await decideOne(db, id, decision, reason, req.auth.user.id));
+      return out;
+    });
+    for (const item of items) await auditException(req, item, decision, reason);
+    return { ok: true, decided: items.length };
   }
 
   // A source's reporting level, changed by an engineer: a new approved version with the reason, the old one kept

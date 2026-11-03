@@ -55,3 +55,13 @@ fewer than 3 silences cannot tell a rhythm from an outage: its longest silence i
 Checked on a temporary Splunk 10 with synthetic hosts: one 16 h stop → longest 961 min, pause 1 min (no
 exception); two stops of 3 h and 2 h → pause 1 min; a batch every 40 min → pause 40 min (exception, correct);
 two events 16 h apart → 1 silence (a person decides). Unit tests 189 passed.
+
+## Follow-up: decide several exceptions at once
+
+19 lab sources still needed a decision (BOTSv3 replay hosts that really pause 15–40 min, many times a day), each
+with its own reason. Telemetry → Sources now lists the exceptions with a checkbox each ("Why" folds the learning
+note): select one, several or all, write one reason, then **Keep device level** or **Approve exception**.
+`POST /api/baseline/exceptions {ids, decision, reason}` (engineer+, 1–500 ids) decides them all or none in one
+transaction; each source still becomes its own approved version with its own level and its own audit entry.
+Smoke test: 166 passed, 0 failed (new: reason and ids required, all-or-none, two sources decided at once each with its
+own level, two audit entries).

@@ -76,17 +76,40 @@ interface Waiting {
 }
 
 // Telemetry checks proposed by discovery (reporting levels and visibility gaps) and waiting for a person: review and approve them in one go.
-// A device whose normal pauses do not fit its level: a person keeps the level (the device must meet it) or approves
-// a documented exception. Never approved in bulk.
-function ExceptionRow({ x, onDone }: { x: Waiting; onDone: () => void }) {
+// Devices whose normal pauses do not fit their level: a person keeps the level (the device must meet it) or approves
+// a documented exception. Never in "Approve all"; pick one or several, one decision and one reason (each source is
+// still versioned and audited on its own).
+function ExceptionDecisions({
+  items,
+  onDone,
+}: {
+  items: Waiting[];
+  onDone: () => void;
+}) {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [reason, setReason] = useState("");
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const chosen = items.filter((x) => picked.has(x.id));
+  const allPicked = chosen.length === items.length;
+  const toggle = (id: string) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
   const decide = async (decision: "keep" | "exception") => {
     setBusy(true);
     setErr(null);
     try {
-      await api.post(`/baseline/${x.id}/exception`, { decision, reason });
+      await api.post("/baseline/exceptions", {
+        ids: chosen.map((x) => x.id),
+        decision,
+        reason,
+      });
+      setPicked(new Set());
+      setReason("");
       onDone();
     } catch (e) {
       setErr(e);
@@ -94,23 +117,27 @@ function ExceptionRow({ x, onDone }: { x: Waiting; onDone: () => void }) {
       setBusy(false);
     }
   };
-  const ok = reason.trim().length >= 5 && !busy;
+  const ok = chosen.length > 0 && reason.trim().length >= 5 && !busy;
   return (
-    <div
-      className="stack"
-      style={{ gap: 6, borderTop: "1px solid var(--border)", paddingTop: 8 }}
-    >
-      <span>
-        <strong>{x.customer_name}</strong> · {KIND[x.kind]} ·{" "}
-        <span className="mono">{x.subject}</span> ·{" "}
-        <strong>{levelLabel(x.sensitivity)}</strong>, but its normal pauses fit
-        only <strong>{levelLabel(x.exception_level ?? null)}</strong>
-        {x.note ? <span className="muted"> — {x.note}</span> : null}
-      </span>
-      <span className="row" style={{ gap: 8, alignItems: "center" }}>
+    <div className="stack" style={{ gap: 6, marginTop: 6 }}>
+      <span
+        className="row"
+        style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}
+      >
+        <label className="row" style={{ gap: 6, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={allPicked}
+            onChange={() =>
+              setPicked(allPicked ? new Set() : new Set(items.map((x) => x.id)))
+            }
+          />
+          Select all
+        </label>
+        <span className="muted">{chosen.length} selected</span>
         <input
-          aria-label={`Reason for ${x.subject}`}
-          placeholder="Reason (required), e.g. firewall batches logs every 40 min by design — ticket 1234"
+          aria-label="Reason for the selected sources"
+          placeholder="Reason (required), e.g. BOTSv3 replay, bursty lab data — or ticket 1234"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           style={{ flex: 1, minWidth: 200, height: 30 }}
@@ -120,17 +147,51 @@ function ExceptionRow({ x, onDone }: { x: Waiting; onDone: () => void }) {
           disabled={!ok}
           onClick={() => decide("keep")}
         >
-          Keep {levelLabel(x.sensitivity)}
+          Keep device level ({chosen.length})
         </button>
         <button
           className="btn btn-sm"
           disabled={!ok}
           onClick={() => decide("exception")}
         >
-          Approve exception → {levelLabel(x.exception_level ?? null)}
+          Approve exception ({chosen.length})
         </button>
       </span>
       <ErrorNote error={err} />
+      {items.map((x) => (
+        <div
+          key={x.id}
+          className="row"
+          style={{
+            gap: 8,
+            alignItems: "flex-start",
+            borderTop: "1px solid var(--border)",
+            paddingTop: 6,
+          }}
+        >
+          <input
+            type="checkbox"
+            aria-label={`Select ${x.subject}`}
+            checked={picked.has(x.id)}
+            onChange={() => toggle(x.id)}
+            style={{ marginTop: 3 }}
+          />
+          <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+            <strong>{x.customer_name}</strong> · {KIND[x.kind]} ·{" "}
+            <span className="mono">{x.subject}</span> ·{" "}
+            <strong>
+              {levelLabel(x.sensitivity)} → exception{" "}
+              {levelLabel(x.exception_level ?? null)}
+            </strong>
+            {x.note ? (
+              <details>
+                <summary className="muted">Why</summary>
+                <span className="muted">{x.note}</span>
+              </details>
+            ) : null}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -225,9 +286,7 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
             (never in “Approve all”)
           </summary>
           {canDecide ? (
-            exceptions.map((x) => (
-              <ExceptionRow key={x.id} x={x} onDone={done} />
-            ))
+            <ExceptionDecisions items={exceptions} onDone={done} />
           ) : (
             <span className="muted">
               An engineer, SOC lead or admin decides them.
