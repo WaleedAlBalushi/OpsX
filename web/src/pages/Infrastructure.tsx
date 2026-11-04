@@ -837,7 +837,7 @@ export function DependencyMap() {
           <svg
             className="diagram"
             viewBox={`0 0 ${colX[3] + W + 20} ${height}`}
-            style={{ minWidth: 760 }}
+            style={{ minWidth: 620 }}
             role="img"
             aria-label="Dependency map: customers send data to indexes, stored on Splunk servers, read by OpsX"
           >

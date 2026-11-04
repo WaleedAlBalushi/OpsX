@@ -50,7 +50,19 @@ result matches without screenshots. When a pattern changes, update this file in 
   border on every card is noise. Numbers in tables use tabular figures.
 - **Colour is never the only signal.** Pair a dot or colour with a label (`StateBadge`, `pill`, a text chip).
 - **Pages use the full width** of the screen (no max-width on `.page`); KPI and step grids use `auto-fit` so a row stretches to fill it; customer cards (`.custgrid`) keep their size and add columns instead.
-- **Both themes and phone width (390px) must work.** Use grids with `auto-fill`/`minmax` and `flex-wrap`, wide tables inside `.flush-table` (scrolls sideways), and `overflow-wrap: anywhere` for long log text.
+- **Every screen shape must work, in both themes** (checked at 390, 768, 1024, 1440 and 1920 px):
+  - **≥ 1024 px:** the sidebar stays. **Below:** it is a slide-in menu behind the ☰ button (closes on a page change,
+    Esc or a tap outside), so a page starts at the top of the screen. The top bar becomes two rows: ☰ + customer
+    picker, then the breadcrumb and area tabs, which scroll sideways instead of wrapping.
+  - **Tables:** put them in `.flush-table` (or a `.card.flush`). Desktop: sideways scroll if needed. **Phone (≤ 720 px):**
+    each row becomes a block, the first cell on top and every other value under its column name (copied from the
+    header automatically by `useTableLabels` in `Shell.tsx` — no page markup). So the first column must say what the
+    row is, and every header must be a real name.
+  - **Touch (≤ 1023 px or a coarse pointer):** buttons, tabs, selects, inputs and chips are at least 40 px tall.
+  - **Diagrams and the coverage matrix** keep their minimum width and scroll inside their own card on a phone; no
+    other element may stick out of the screen.
+  - Grids use `auto-fill`/`minmax` and `flex-wrap`; long text uses `overflow-wrap: anywhere`; `select` and pills never
+    exceed their box.
 
 ## 3. Page recipe
 
@@ -179,12 +191,13 @@ Reuse these before adding CSS. New classes go at the end of `styles.css`, built 
 
 Screenshots cost too many tokens. Check pages from code instead:
 
-- **Headless page check** (Playwright, local preview stack on :5290). Per route, report:
+- **Headless page check** (Playwright, local preview stack on :5290), at 390, 768, 1024, 1440 and 1920 px. Per route, report:
   - console and page errors;
   - `document.documentElement.scrollWidth > clientWidth` (horizontal overflow);
   - any `.card` whose `scrollWidth > clientWidth`;
   - page height (a very tall page means a list was not cut);
   - the count of main blocks;
-  - at 1440px and 390px, light and dark.
+  - elements sticking out of the screen, and touch targets under 32 px below 1024 px;
+  - light and dark.
 - **API answers** are checked with `curl`/`call.sh` against the real database or a real Splunk.
 - **A screenshot only when the user asks for one,** or when the check above shows a problem that text cannot explain.

@@ -560,9 +560,6 @@ td {
 }
 
 @media (max-width: 720px) {
-  .sidebar {
-    width: 100%;
-  }
   .page {
     padding: 16px;
   }
@@ -2326,4 +2323,233 @@ a.cm-node:hover {
   height: 20px;
   padding: 0 7px;
   font-size: 11px;
+}
+
+/* Screen shapes (2026-11-04). Desktop ≥ 1024 px: the sidebar stays. Below: it slides in from the menu button, so the
+   page starts at the top of the screen instead of under 25 menu links. */
+.nav-toggle {
+  display: none;
+}
+.app {
+  flex-wrap: nowrap;
+}
+.main {
+  flex: 1 1 auto;
+}
+@media (max-width: 1023px) {
+  .nav-toggle {
+    display: inline-flex;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .sidebar {
+    position: fixed;
+    z-index: 50;
+    inset: 0 auto 0 0;
+    width: min(300px, 86vw);
+    overflow-y: auto;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease-out;
+    visibility: hidden;
+  }
+  .sidebar.open {
+    transform: none;
+    visibility: visible;
+    box-shadow: 0 0 40px rgb(0 0 0 / 35%);
+  }
+  .nav-back {
+    position: fixed;
+    inset: 0;
+    z-index: 49;
+    background: rgb(0 0 0 / 40%);
+  }
+  .topbar {
+    padding: 8px 16px;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  #topbar-slot {
+    min-width: 0;
+  }
+  /* Area tabs scroll sideways instead of wrapping into several rows. */
+  .topbar .seg {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  .topbar .seg > * {
+    white-space: nowrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
+/* Touch screens: targets a finger can hit (≥ 40 px). */
+@media (max-width: 1023px), (pointer: coarse) {
+  .btn-sm,
+  .seg > a,
+  .seg > button,
+  .why-link,
+  button.chip,
+  select,
+  input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 40px;
+  }
+  .seg > a,
+  .seg > button {
+    display: inline-flex;
+    align-items: center;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 20px;
+    height: 20px;
+  }
+}
+@media (max-width: 1023px) {
+  .topbar {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+  }
+  .topbar .scope {
+    margin-left: auto;
+  }
+  #topbar-slot {
+    order: 3;
+    flex: 1 1 100%;
+    gap: 8px;
+  }
+  .crumbs-default {
+    order: 1;
+  }
+  .topbar .scope {
+    order: 2;
+  }
+}
+/* Phone: a table row becomes a block; the first cell (what it is) on top, the rest as labelled values. */
+@media (max-width: 720px) {
+  .flush-table {
+    margin: 0;
+    overflow: visible;
+  }
+  .flush-table table,
+  .flush-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .flush-table thead {
+    display: none;
+  }
+  .flush-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+  .flush-table tbody tr:first-child {
+    border-top: 0;
+  }
+  .flush-table tbody td {
+    display: block;
+    border: 0;
+    padding: 0;
+    min-width: 0 !important;
+    max-width: none !important;
+    text-align: left !important;
+    overflow-wrap: anywhere;
+  }
+  .flush-table tbody td:first-child {
+    grid-column: 1 / -1;
+  }
+  .flush-table tbody td:first-child:has(> input[type="checkbox"]) {
+    grid-column: auto;
+  }
+  .flush-table
+    tbody
+    td[data-label]:not([data-label=""]):not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    color: var(--muted-fg);
+    margin-bottom: 2px;
+  }
+  .flush-table tbody td:empty {
+    display: none;
+  }
+  .flush-table tr.group th {
+    display: block;
+    grid-column: 1 / -1;
+    padding: 6px 0;
+  }
+}
+/* Tables that fill a padding-free card (Admin): scroll sideways on desktop, long values wrap, blocks on a phone. */
+.card.flush {
+  overflow-x: auto;
+}
+.card.flush td {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .card.flush > table,
+  .card.flush > table > tbody {
+    display: block;
+    width: 100%;
+  }
+  .card.flush > table > thead {
+    display: none;
+  }
+  .card.flush > table > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+  }
+  .card.flush > table > tbody > tr:first-child {
+    border-top: 0;
+  }
+  .card.flush > table > tbody > tr > td {
+    display: block;
+    border: 0;
+    padding: 0;
+  }
+  .card.flush > table > tbody > tr > td:first-child {
+    grid-column: 1 / -1;
+  }
+  .card.flush
+    > table
+    > tbody
+    > tr
+    > td[data-label]:not([data-label=""]):not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    color: var(--muted-fg);
+    margin-bottom: 2px;
+  }
+  .card.flush > table > tbody > tr > td:empty {
+    display: none;
+  }
+}
+/* Controls and tags never push a card wider than the screen. */
+select {
+  max-width: 100%;
+}
+.pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1023px), (pointer: coarse) {
+  .linkbtn {
+    min-height: 40px;
+  }
 }

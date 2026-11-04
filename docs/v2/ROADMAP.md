@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-04 (design polish, steps 1–2)_
+_Last updated: 2026-11-04 (design polish: every screen shape)_
 
 ## 1. Why OpsX exists
 
@@ -75,6 +75,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 | 2026-10-29 | Splunk logs page (splunkd.log patterns, noise folded, real lines), investigations read Splunk's own log, cause → harm map | `e04a9e1` |
 | 2026-10-30 | UI guide (build pages without screenshots) | `9854779` |
 | 2026-11-01 | Charts explain themselves: instant hover card on every chart, time windows (issue, server, licence), click a licence day for its hours; "What makes up today's usage" shown every day; "Approve all" visibility checks | [note](progress/2026-11-01-charts-and-approvals.md) |
+| 2026-11-04 | **Every screen shape:** slide-in menu below 1024 px, two-row top bar with scrolling tabs, tables as labelled blocks on a phone (every table, automatically), 40 px touch targets; all 33 pages checked at 390 / 768 / 1024 / 1440 / 1920 px in both themes with no error and nothing off screen | [note](progress/2026-11-04-screen-shapes.md) |
 | 2026-11-04 | **Design polish, steps 1–2:** every result read as verdict → numbers → limit bar → evidence (`facts.ts`, `FactStrip`, `LimitBar`, `Checked`); issue and situation pages rebuilt; Visibility gaps rows; splunkd.log and Splunk health findings off the data path folded as "Unrelated", never the cause; grouped alarms show their situation's probable cause; shorter volume and allowance sentences | [note](progress/2026-11-04-design-polish-1.md) |
 | 2026-11-03 | Review fixes: delivery check with both times, no automatic level lowering (exceptions), probable vs confirmed cause, KPIs counted once per source (lost vs late), signed proofs | [note](progress/2026-11-03-review-fixes.md) |
 | 2026-11-02 | **M2 Situations:** many alarms → one situation with a probable root cause, causal chain, potentially affected sources, measured impact, ruled-out causes, changes at the time; Split / Merge; one Slack message per situation | [note](progress/2026-11-02-m2-situations.md) |
@@ -166,6 +167,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 | 2026-11-01 | Changing an expected value never closes an open issue: the issue moves to the new version and needs 3 healthy checks. |
 | 2026-11-03 | M4 agreed: delivery check on Telemetry (source picked from a list, window up to 31 days, any engineer, audited, read-only), proof as a printable page + CSV with a SHA-256 fingerprint, honest "older than retention"; KPIs MTTD, MTTA, MTTR, blind time, visibility, verified recoveries from OpsX's own records, monthly snapshots; targets MTTD ≤ level limit + one check, MTTA 15 min Critical / 1 h others. Built in two parts. |
 | 2026-11-04 | Design polish agreed: verdict title ≤ 8 words, numbers in a fact strip (each once per page), comparisons as a limit bar, evidence only when it can explain the problem (the rest folded with the reason), one primary button; no coloured card edges; Beyon navy and teal stay. Pages read the check's stored numbers, not its sentence. Design skills added (impeccable, taste-skill app-screen rules, Emil Kowalski's polish skills) without their binaries or hooks. Screenshots allowed for this milestone only. |
+| 2026-11-04 | All screen shapes are supported: phone, tablet, laptop, desktop, wide. Below 1024 px the sidebar is a slide-in menu; on a phone every table row becomes a labelled block; touch targets are at least 40 px. |
 | 2026-11-04 | A Splunk health problem off the data path (e.g. red IOWait) is never a silent source's probable cause, in playbooks as in situations; an alarm in a situation shows the situation's probable cause. |
 | 2026-11-03 | Review fixes accepted and built: delivery check with event and indexing time; device levels never lowered automatically (exceptions need a person and a reason); situations show probable cause, evidence and what is still unknown; blind time counted once per source and split into lost and late; delivery proofs signed (Ed25519, key outside the database). |
 | 2026-11-03 | A normal pause must repeat: only a silence seen at least 3 times in 24 h counts as a source's rhythm; one or two long silences are outages and never ask for a level exception (found when a stopped simulator put 24 sources in "Exception needed"). Levels lowered automatically before the review fix are proposed once more. |

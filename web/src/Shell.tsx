@@ -10,6 +10,7 @@ import {
   Gauge,
   Home,
   LogOut,
+  Menu,
   Moon,
   Plug,
   Radio,
@@ -264,15 +265,53 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+// On a phone every table row is shown as a small block with each value under its column name (styles.css). The
+// names are copied from each table's header into its cells, so every table gets this without its own markup.
+function useTableLabels() {
+  useEffect(() => {
+    const page = document.querySelector(".page");
+    if (!page) return;
+    const label = () =>
+      page
+        .querySelectorAll<HTMLTableElement>(
+          ".flush-table table, .card.flush > table",
+        )
+        .forEach((t) => {
+          const heads = [...t.querySelectorAll("thead th")].map(
+            (th) => th.textContent?.trim() ?? "",
+          );
+          if (!heads.length) return;
+          t.querySelectorAll("tbody tr").forEach((tr) => {
+            let col = 0;
+            for (const td of tr.children) {
+              const name = heads[col] ?? "";
+              if (td.getAttribute("data-label") !== name)
+                td.setAttribute("data-label", name);
+              col += (td as HTMLTableCellElement).colSpan || 1;
+            }
+          });
+        });
+    label();
+    const obs = new MutationObserver(label);
+    obs.observe(page, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, []);
+}
+
 function Frame({ children }: { children: ReactNode }) {
   const { me, logout } = useAuth();
   const [theme, toggle] = useTheme();
   const [searching, setSearching] = useState(false);
+  // Below 1024 px the sidebar is a slide-in menu: closed by default, closed again on every page change or Esc.
+  const [navOpen, setNavOpen] = useState(false);
   const counters = useCounters();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  useEffect(() => setNavOpen(false), [pathname, search]);
+  useTableLabels();
   // Ctrl+K / Cmd+K anywhere, or "/" outside a text field, opens search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNavOpen(false);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearching((s) => !s);
@@ -294,7 +333,11 @@ function Frame({ children }: { children: ReactNode }) {
 
   return (
     <div className="app">
-      <nav className="sidebar" aria-label="Main navigation">
+      <nav
+        id="main-nav"
+        className={`sidebar${navOpen ? " open" : ""}`}
+        aria-label="Main navigation"
+      >
         <div className="brand">
           <div className="logo">Ox</div>
           <div>
@@ -403,8 +446,25 @@ function Frame({ children }: { children: ReactNode }) {
           </div>
         </div>
       </nav>
+      {navOpen && (
+        <div
+          className="nav-back"
+          aria-hidden="true"
+          onClick={() => setNavOpen(false)}
+        />
+      )}
       <div className="main">
         <header className="topbar">
+          <button
+            type="button"
+            className="btn nav-toggle"
+            aria-label="Menu"
+            aria-controls="main-nav"
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen((o) => !o)}
+          >
+            <Menu size={18} aria-hidden="true" />
+          </button>
           <div id="topbar-slot" />
           <span className="crumbs crumbs-default">
             <span className="here">

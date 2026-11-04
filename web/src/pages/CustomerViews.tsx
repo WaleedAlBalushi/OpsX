@@ -505,7 +505,7 @@ export function CustomerTopology({ customerId }: { customerId: string }) {
         <svg
           className="diagram"
           viewBox={`0 0 820 ${height}`}
-          style={{ minWidth: 760 }}
+          style={{ minWidth: 620 }}
           role="img"
           aria-label={`${data.customer.name} topology: ${data.hosts.length} hosts send into ${data.indexes.length} index(es) on ${data.connections.length} Splunk server(s); OpsX reads only.`}
         >
