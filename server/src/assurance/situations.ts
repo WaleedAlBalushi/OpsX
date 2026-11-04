@@ -16,6 +16,7 @@ export const LEVELS = [
   "forwarder",
   "source",
   "signal",
+  "search",
   "allowance",
 ] as const;
 export type Level = (typeof LEVELS)[number];
@@ -26,6 +27,7 @@ export const LEVEL_LABEL: Record<Level, string> = {
   forwarder: "Forwarder",
   source: "Source",
   signal: "Volume or quality",
+  search: "Scheduled search",
   allowance: "Licence allowance",
 };
 const rank = (l: Level) => LEVELS.indexOf(l);
@@ -48,6 +50,8 @@ export interface Member {
   notGreen?: string[];
   // Reporting check only: Late (needs a check), not yet Not reporting.
   late?: boolean;
+  // A Splunk server issue about its search scheduler (R2), not its health report.
+  scheduler?: boolean;
 }
 
 export interface Node extends Member {
@@ -77,7 +81,9 @@ export function nodeOf(m: Member): Node {
             ? "source"
             : m.kind === "telemetry_volume" || m.kind === "telemetry_quality"
               ? "signal"
-              : "allowance";
+              : m.kind === "scheduled_search"
+                ? "search"
+                : "allowance";
   return {
     ...m,
     level,
@@ -105,6 +111,11 @@ export function serverOnDataPath(n: Pick<Member, "notGreen">): boolean {
 // "fw01.corp.local" and "FW01" are the same machine.
 const shortHost = (h: string) => h.toLowerCase().split(".")[0];
 
+const OWN_SEARCH_CAUSE =
+  /is disabled|no longer exists|no longer scheduled|runs less often|Last error:|ended with an error/;
+const ownSearchCause = (n: Node) =>
+  n.level === "search" && OWN_SEARCH_CAUSE.test(n.explanation);
+
 // How two issues are linked, or null when nothing OpsX holds links them. The label says how OpsX knows.
 export function linkBetween(a: Node, b: Node): string | null {
   const together =
@@ -120,6 +131,22 @@ export function linkBetween(a: Node, b: Node): string | null {
   if (!together) return null;
   if (!a.connectionId || a.connectionId !== b.connectionId) return null;
   const [up, down] = rank(a.level) <= rank(b.level) ? [a, b] : [b, a];
+  // Scheduled searches (R2) link only to each other and to the same Splunk's scheduler: a search not running does
+  // not stop data, and missing data is not why a search is skipped.
+  // A search with its own clear cause (disabled, deleted, unscheduled, slower schedule, its own error) is not
+  // explained by anything shared; only skipped or silently stopped searches can share the scheduler as a cause.
+  if (up.level === "search" || down.level === "search") {
+    if (ownSearchCause(up) || ownSearchCause(down)) return null;
+    if (up.level === "search")
+      return "skipped or stopped together on the same Splunk";
+    return up.level === "server" && up.scheduler
+      ? "same search scheduler"
+      : null;
+  }
+  if (up.scheduler || down.scheduler)
+    return up.level === "server" && down.level === "server"
+      ? "on this Splunk server"
+      : null;
   if (up.level === "allowance" || down.level === "allowance") return null;
   if (up.level === "server") {
     if (down.level === "server") return "on this Splunk server";
@@ -337,6 +364,8 @@ function titleOf(
     return `OpsX cannot read ${names[0] ?? "the Splunk server"}`;
   if (level === "server")
     return `${root.title} · ${plural(members.length - 1, "related alarm")}`;
+  if (level === "search")
+    return `${plural(members.length, "scheduled search", "scheduled searches")} not running as approved`;
   if (level === "forwarder")
     return `Forwarder ${root.forwarder} lost · ${plural(members.length - 1, "related alarm")}`;
   if (level === "source") {
@@ -385,8 +414,9 @@ function potentialOf(
 ): Analysis["potential"] {
   const indexes = new Set(members.map((m) => m.index).filter(Boolean));
   const telemetry = items.filter((i) => i.kind.startsWith("telemetry_"));
-  const pick =
-    level === "server"
+  const pick = root.scheduler
+    ? { list: [], why: "" }
+    : level === "server"
       ? {
           list: telemetry,
           why: "Every source this Splunk server indexes depends on it.",
@@ -527,7 +557,44 @@ export function explainCause(input: {
           "Whether it is the network, the OpsX token or Splunk itself.",
         ],
       };
+    case "search": {
+      const many = members.length > 1;
+      return {
+        cause: many
+          ? `${plural(members.length, "scheduled search", "scheduled searches")} on ${splunk} stopped running as approved at the same time — a shared cause is likely (the scheduler, Splunk's load, or a shared lookup, macro or permission), not proven`
+          : `the search itself — disabled, changed or failing (${root.title})`,
+        evidence: [
+          ...(many
+            ? [
+                `${plural(members.length, "search", "searches")} went wrong within ${spread} min of each other.`,
+              ]
+            : []),
+          ...members.slice(0, 3).map((m) => m.explanation),
+          ...health,
+        ],
+        unknown: [
+          "Whether the detection logic is correct — OpsX checks execution only.",
+          "Private searches of other users (not visible to a read-only account).",
+        ],
+      };
+    }
     case "server":
+      if (root.scheduler)
+        return {
+          cause: `the search scheduler on ${splunk} is overloaded or stopped`,
+          evidence: [
+            root.explanation,
+            ...(others
+              ? [
+                  `${plural(others, "approved search", "approved searches")} went wrong within ${WINDOW_MINUTES} min of it.`,
+                ]
+              : []),
+          ],
+          unknown: [
+            "Which search used the capacity (long-running or too many searches at once).",
+            "Whether the detections were correct — OpsX checks execution only.",
+          ],
+        };
       return {
         cause: `a problem inside ${splunk} on the data path`,
         evidence: [

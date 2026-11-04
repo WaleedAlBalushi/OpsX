@@ -24,6 +24,8 @@ Logic: `server/src/assurance/checks.ts` (pure functions, table tests in `checks.
 | `telemetry_host` | Telemetry | Same, for one host | Same search, filtered to the host | Same rules |
 | `telemetry_sourcetype` | Telemetry | Same, for one log type | Same search, filtered to the sourcetype | Same rules |
 | `telemetry_logtype` | Telemetry | One **host + log type** (subject `index/host|sourcetype`) keeps arriving: a host can keep reporting while its traffic or threat logs have stopped | The same newest-event search, filtered to the host and log type, judged together with the host's other approved log types. Proposed only for hosts with 2 or more log types and only for a reliable pattern (see *Expected log types* below) | **Healthy** within its limit · **Degraded** Late (its own rhythm, screen only), or **Partial reporting**: past its limit while the host still sends some of its security data · **Broken** every approved **security** log type of the host is past its limit, even if health logs (system, heartbeat) still arrive, or the host sends nothing · **Unknown** if the search fails |
+| `scheduled_search` | Service | An approved scheduled search runs as approved — on time, not skipped, without errors. **Execution only: never proof that the detection works** | Saved-search list (REST, what the read-only account can see) and one `_internal` search per Splunk and window: `sourcetype=scheduler` joined by `sid` with `sourcetype=splunk_search_messages log_level=ERROR` — a run that fails at search time is logged by the scheduler as `success`; only its ERROR message shows it (verified on Splunk 10) | **Healthy** ran on time · **Degraded** runs less often than approved, or 2+ skipped / late / failed runs (1 for hourly or slower) with the last problem in the last 15 min or 3 runs · **Broken** disabled, unscheduled or deleted (**an alarm, never a quiet configuration change**), or no successful run for 2 × its interval · **Unknown** if Splunk cannot be read |
+| Search scheduler (per Splunk, not approved — Splunk's own) | Service | The scheduler keeps up | The same `_internal` search over 15 min, every 5 min with the Splunk health job | **Degraded** ≥ 2 skipped and ≥ 5 %, or ≥ 2 late and ≥ 20 % · **Broken** ≥ 50 % skipped (≥ 4 runs), or no runs in 15 min while searches due every ≤ 10 min exist · **Unknown** if unreadable |
 | `telemetry_volume` | Telemetry | Last full hour ≥ *N* % (default 50) of the normal for that hour | `| tstats count where index=… by _time span=1h`, 8 days, whole hours only — **one search per index per hour** (cached across runs). Normal = median of the same hour on up to 7 previous days that had data | **Healthy** ≥ N % · **Degraded** < N % · **Broken** < N/2 %. **Unknown** (*never observed*) until 3 previous days have data; a normal below 30 events/h is not judged (Healthy, says so) |
 | `telemetry_quality` | Telemetry | Indexed within *N* min of the event time, timestamps correct, events parsed cleanly | Events indexed in the last 60 min (`_index_earliest=-60m`, `_time` −7 d…+1 d, newest 5000): 95th percentile of `_indextime − _time`, events > 5 min in the future, > 1 day old; Splunk's parsing warnings (DateParserVerbose, LineBreakingProcessor, AggregatorMiningProcessor) for the index's log types, one search per Splunk per run | **Degraded** when p95 > N, ≥ 5 % future or > 1 day old, or ≥ 10 parsing warnings and ≥ 1 % of the events · **Broken** only when p95 > 4 × N (mis-timed or badly parsed data is there, so it is not called an outage). **Unknown** (*empty*) when nothing was indexed in 60 min |
 | `telemetry_forwarder` | Telemetry | The forwarder holds a connection at least every *N* min (default 15) | `metrics.log group=tcpin_connections`, read by the 5-min Splunk health job | **Healthy** ≤ N min · **Broken** > N min or not seen in 24 h. **Unknown** when the metrics are older than 15 min or cannot be read |
@@ -54,6 +56,23 @@ Night/weekend quiet hours: later.
 - **Situations:** the same log type lost on several hosts within 30 min is one situation with a *probable shared problem, where not known yet*; one host losing several log types is one situation.
 - **KPIs:** *partial security visibility* is counted apart from blind time: once per host per minute, never in a minute the host was already fully blind.
 - **Not yet:** event categories inside one log type (event IDs, subtypes); event-driven log types need configuration evidence or an approved test event to be verified.
+
+### Scheduled searches (added 2026-11-04, R2)
+
+- **Scope:** execution health only — on time, not skipped, without errors. Whether the detection logic is right stays
+  with detection engineering. Other platforms can plug in later with a connector that brings equivalent execution
+  evidence; until then they show *not configured*.
+- **Proposed** (discovery, the run read at most once a day over 25 h): enabled searches that run at least daily and ran
+  successfully in the last 25 h. A person approves. Only on a customer's own Splunk — searches on a shared Splunk are
+  listed with the reason, never assigned to a customer by guess.
+- **Late:** started more than 5 min after its scheduled time, or more than half its interval for searches that run
+  more often than every 10 min.
+- **A disabled, unscheduled or deleted approved search is Broken** (an issue, Slack by the usual rules); only a person
+  closes it — by re-enabling it or approving the change with a reason. A slower schedule is Degraded and its new value
+  waits in Change Approval.
+- **Situations:** skipped or silently stopped searches group with their Splunk's scheduler; searches with their own
+  clear cause (disabled, own error) are never grouped as one shared cause. Searches never link to data alarms.
+- **Not visible:** private searches of other users (a read-only account cannot read them).
 
 ### Learned values
 - **Silence allowed** (`telemetry_index`, `telemetry_host`, `telemetry_sourcetype`): the reporting level's limit

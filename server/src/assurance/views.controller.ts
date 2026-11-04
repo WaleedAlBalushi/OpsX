@@ -60,6 +60,37 @@ export class ViewsController {
     );
   }
 
+  // SIEM health · Scheduled searches (R2): the scheduler of every Splunk, the approved searches with their latest
+  // result, what waits for approval, and every scheduled search OpsX can read (watched or not). Execution only.
+  @Get("telemetry/scheduled-searches")
+  async scheduledSearches() {
+    const servers = await query(
+      `SELECT k.id, k.name, k.customer_id, c.name AS customer_name, f.value AS scheduler, f.observed_at
+       FROM connections k LEFT JOIN customers c ON c.id = k.customer_id
+       LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'scheduler_health'
+       WHERE k.kind = 'splunk' ORDER BY k.name`,
+    );
+    const items = await query(
+      `SELECT b.id, b.customer_id, c.name AS customer_name, b.subject, b.expected_value::float8 AS value,
+         b.late_minutes::float8 AS late_minutes, b.status::text AS status, b.provenance_note AS note,
+         r.condition, r.evidence, r.actual, r.explanation, r.detail, r.evaluated_at,
+         r.evaluated_at < NOW() - make_interval(mins => $1) AS stale,
+         (SELECT i.id FROM issues i WHERE i.baseline_item_id = b.id AND i.closed_at IS NULL LIMIT 1) AS issue_id
+       FROM baseline_items b JOIN customers c ON c.id = b.customer_id
+       LEFT JOIN LATERAL (SELECT condition, evidence, actual, explanation, detail, evaluated_at FROM assurance_results
+                          WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+       WHERE b.kind = 'scheduled_search' AND b.status IN ('approved', 'proposed')
+       ORDER BY lower(c.name), b.subject`,
+      [STALE_MINUTES],
+    );
+    const known = await query(
+      `SELECT f.connection_id, k.name AS connection_name, k.customer_id, f.subject, f.value
+       FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+       WHERE f.kind = 'saved_search' ORDER BY k.name, f.subject LIMIT 2000`,
+    );
+    return { servers, items, known };
+  }
+
   // Infrastructure: "Are the servers behind the service healthy?"
   @Get("infrastructure")
   infrastructure() {

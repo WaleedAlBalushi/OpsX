@@ -7,13 +7,20 @@ import {
   readPipelineStats,
   readLatest,
   readLicenceUsage,
+  readSavedSearches,
+  readSchedulerRuns,
   readUsageBreakdown,
+  LATE_STEPS,
+  SavedSearch,
+  SearchRuns,
+  searchSubject,
 } from "../connectors/splunk-reads";
 import {
   BASELINE_KINDS,
   BaselineKind,
   isSilenceKind,
   Sensitivity,
+  searchLateSeconds,
   splitLogtype,
   splitSource,
 } from "./baseline";
@@ -31,6 +38,8 @@ import {
   evaluateHealth,
   evaluateLogType,
   evaluateQuality,
+  evaluateScheduledSearch,
+  evaluateScheduler,
   LogTypeExpectation,
   evaluateSilence,
   evaluateVolume,
@@ -42,6 +51,7 @@ import {
   saveFact,
 } from "./discovery";
 import { explainUsage } from "./investigate";
+import { cronIntervalMinutes } from "./cron";
 import { runPlaybook } from "./playbooks";
 
 // Consecutive Healthy checks (5 min apart) before a recovery counts as verified.
@@ -68,6 +78,9 @@ interface RunCache {
   parsing: Map<string, Promise<Result<Parsing>>>;
   // Approved expected log types per customer + host ("customer|index/host").
   logTypes: Map<string, Promise<LogTypeExpectation[]>>;
+  // Scheduled searches per connection, and scheduler runs per connection + window.
+  saved: Map<string, Promise<Result<SavedSearch[]>>>;
+  runs: Map<string, Promise<Result<SearchRuns[]>>>;
 }
 
 // 8 days of hourly volume change only once an hour: kept across runs, per connection, index and hour.
@@ -248,6 +261,75 @@ async function evaluateLogTypeItem(
           .map((l) => ({ sourcetype: l.sourcetype, last: l.last }))
       : [],
     error: r.ok ? undefined : failure(r, conn),
+    now,
+  });
+}
+
+// Scheduler windows: the smallest that covers 2 × a search's interval, so one search per Splunk serves all searches
+// of similar frequency and "recent runs" stays recent for frequent searches.
+const SEARCH_WINDOWS = [60, 180, 1500, 2890];
+const windowFor = (interval: number) =>
+  SEARCH_WINDOWS.find((w) => w >= 2 * interval + 10) ?? 2890;
+// Late count at the largest measured threshold not above the search's own Late point.
+export function lateCount(r: SearchRuns, interval: number): number {
+  const limit = searchLateSeconds(interval);
+  const step =
+    [...LATE_STEPS].reverse().find((s) => s <= limit) ?? LATE_STEPS[0];
+  return r.late[step] ?? 0;
+}
+
+async function evaluateScheduledSearchItem(
+  item: Item,
+  now: Date,
+  cache: RunCache,
+): Promise<CheckResult> {
+  const conn = await connectionOf(item, cache);
+  if (!conn)
+    return notConfigured(item.kind, "No Splunk connection for this customer.");
+  const at = item.subject.indexOf("/");
+  const app = item.subject.slice(0, at);
+  const name = item.subject.slice(at + 1);
+  const win = windowFor(item.value);
+  if (!cache.saved.has(conn.id))
+    cache.saved.set(conn.id, readSavedSearches(conn.target));
+  const runKey = `${conn.id}/${win}`;
+  if (!cache.runs.has(runKey))
+    cache.runs.set(runKey, readSchedulerRuns(conn.target, win));
+  const saved = await cache.saved.get(conn.id)!;
+  const runs = await cache.runs.get(runKey)!;
+  const s = saved.ok
+    ? saved.value.find((x) => x.app === app && x.name === name)
+    : undefined;
+  const r = runs.ok
+    ? runs.value.find((x) => searchSubject(x.app, x.name) === item.subject)
+    : undefined;
+  return evaluateScheduledSearch({
+    name,
+    intervalMinutes: item.value,
+    windowMinutes: win,
+    state: saved.ok
+      ? {
+          exists: !!s,
+          disabled: !!s?.disabled,
+          scheduled: !!s?.scheduled,
+          intervalNow: cronIntervalMinutes(s?.cron),
+          updated: s?.updated ?? null,
+          owner: s?.owner ?? null,
+        }
+      : { failed: failure(saved, conn) },
+    runs: runs.ok
+      ? {
+          runs: r?.runs ?? 0,
+          skipped: r?.skipped ?? 0,
+          errored: r?.errored ?? 0,
+          late: r ? lateCount(r, item.value) : 0,
+          lastOk: r?.lastOk ?? null,
+          lastRun: r?.lastRun ?? null,
+          lastProblem: r?.lastProblem ?? null,
+          reason: r?.reason ?? null,
+          error: r?.error ?? null,
+        }
+      : { failed: failure(runs, conn) },
     now,
   });
 }
@@ -494,6 +576,8 @@ export async function runChecks(
     latest: new Map(),
     parsing: new Map(),
     logTypes: new Map(),
+    saved: new Map(),
+    runs: new Map(),
   };
   for (const item of items) {
     let result: CheckResult;
@@ -509,7 +593,9 @@ export async function runChecks(
                 ? await evaluateForwarderItem(item, now, cache)
                 : item.kind === "telemetry_logtype"
                   ? await evaluateLogTypeItem(item, now, cache)
-                  : await evaluateSilenceItem(item, now, cache);
+                  : item.kind === "scheduled_search"
+                    ? await evaluateScheduledSearchItem(item, now, cache)
+                    : await evaluateSilenceItem(item, now, cache);
     } catch (e) {
       // One item failing never stops the others; its result says why it is not known.
       result = {
@@ -656,6 +742,74 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
         title: `Splunk health · ${conn.name}`,
       },
       result,
+      now,
+    );
+    // The search scheduler as a whole (R2): Splunk's own behaviour, so nothing to approve, like the health report.
+    const [runs, saved] = await Promise.all([
+      readSchedulerRuns(conn.target, 15),
+      readSavedSearches(conn.target),
+    ]);
+    const frequent = saved.ok
+      ? saved.value.filter(
+          (x) =>
+            x.scheduled &&
+            !x.disabled &&
+            (cronIntervalMinutes(x.cron) ?? Infinity) <= 10,
+        ).length
+      : 0;
+    const sched = evaluateScheduler({
+      server: conn.name,
+      frequent,
+      runs: runs.ok
+        ? {
+            runs: runs.value.reduce((n, x) => n + x.runs, 0),
+            skipped: runs.value.reduce((n, x) => n + x.skipped, 0),
+            errored: runs.value.reduce((n, x) => n + x.errored, 0),
+            late: runs.value.reduce((n, x) => n + (x.late[300] ?? 0), 0),
+            reasons: [
+              ...new Set(
+                runs.value
+                  .filter((x) => x.skipped && x.reason)
+                  .map((x) => x.reason!),
+              ),
+            ].slice(0, 3),
+          }
+        : { error: failure(runs, conn) },
+    });
+    await saveFact(
+      id,
+      "scheduler_health",
+      "scheduler",
+      {
+        condition: sched.condition,
+        explanation: sched.explanation,
+        ...sched.detail,
+        searches: runs.ok
+          ? runs.value
+              .filter((x) => x.skipped || x.errored)
+              .slice(0, 20)
+              .map((x) => ({
+                subject: searchSubject(x.app, x.name),
+                runs: x.runs,
+                skipped: x.skipped,
+                errored: x.errored,
+                reason: x.reason,
+                error: x.error,
+              }))
+          : [],
+      },
+      "index=_internal sourcetype=scheduler + splunk_search_messages (last 15 min)",
+      null,
+    );
+    await trackIssue(
+      `scheduler:${id}`,
+      {
+        customerId: conn.customerId,
+        itemId: null,
+        connectionId: id,
+        title: `Search scheduler · ${conn.name}`,
+      },
+      sched,
       now,
     );
   }

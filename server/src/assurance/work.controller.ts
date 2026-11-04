@@ -151,7 +151,8 @@ export class WorkController {
       if (!s) continue;
       const issues = await query<RunIssue>(
         `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, b.kind, i.explanation,
-           (i.baseline_item_id IS NULL AND i.connection_id IS NOT NULL) AS health, i.opened_at, i.closed_at,
+           (i.baseline_item_id IS NULL AND i.connection_id IS NOT NULL AND i.key NOT LIKE 'scheduler:%') AS health,
+           i.key LIKE 'scheduler:%' AS scheduler, i.opened_at, i.closed_at,
            i.investigation->>'playbook' AS playbook, i.investigation->>'conclusion' AS conclusion,
            i.situation_id, s.root_issue_id = i.id AS is_root, s.root_level
          FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id

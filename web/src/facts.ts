@@ -243,6 +243,60 @@ export function readResult(r: ResultLike): Reading {
       };
     }
 
+    // A scheduled search (R2): did it run as approved? Execution only.
+    case "scheduled_search": {
+      const interval = r.value ?? null;
+      const state = String(d.searchState ?? "");
+      const lastOk = typeof d.lastOk === "string" ? Date.parse(d.lastOk) : null;
+      const since = lastOk ? Math.max(0, (Date.now() - lastOk) / 60_000) : null;
+      if (interval === null || !state) return fallback();
+      const runs = n(d.runs) ?? 0;
+      const problems = (n(d.skipped) ?? 0) + (n(d.late) ?? 0) + (n(d.errored) ?? 0);
+      const verdict =
+        unknown ??
+        (state === "disabled"
+          ? "Disabled — no longer runs"
+          : state === "deleted"
+            ? "No longer exists"
+            : state === "unscheduled"
+              ? "No longer scheduled"
+              : state === "not running"
+                ? since === null
+                  ? "No successful run in the window"
+                  : `No successful run for ${duration(since)}`
+                : state === "slower"
+                  ? "Runs less often than approved"
+                  : state === "problems"
+                    ? `${problems} of ${runs} runs with a problem`
+                    : "Ran on time");
+      return {
+        verdict,
+        facts: [
+          { label: "Runs every", value: duration(interval), note: "approved" },
+          {
+            label: "Last successful run",
+            value: since === null ? "none" : `${duration(since)} ago`,
+          },
+          {
+            label: "Recent runs",
+            value: `${runs}`,
+            note: `${n(d.skipped) ?? 0} skipped · ${n(d.late) ?? 0} late · ${n(d.errored) ?? 0} errors`,
+          },
+        ],
+        limit:
+          since === null
+            ? undefined
+            : {
+                value: Math.min(since, interval * 4),
+                limit: interval * 2,
+                direction: "max",
+                unit: "min",
+                scale: Math.max(since, interval * 2) * 1.1,
+                label: `last success ${duration(since)} ago · Broken after ${duration(interval * 2)}`,
+              },
+      };
+    }
+
     case "ingestion_allowance": {
       const used = n(d.usedMib);
       const allowed = n(d.approvedMib) ?? r.value ?? null;

@@ -1371,6 +1371,326 @@ function Meter2({
   );
 }
 
+// --- SIEM health · Scheduled searches (R2): "Did the approved searches run as approved?" -----------------
+// Execution only: on time, not skipped, without errors. It never says whether the detection logic is right.
+
+interface SearchItem {
+  id: string;
+  customer_id: string;
+  customer_name: string;
+  subject: string;
+  value: number;
+  status: string;
+  note: string | null;
+  condition: string | null;
+  evidence: string | null;
+  explanation: string | null;
+  detail: Record<string, unknown> | null;
+  evaluated_at: string | null;
+  stale: boolean | null;
+  issue_id: string | null;
+}
+interface Known {
+  connection_id: string;
+  connection_name: string;
+  customer_id: string | null;
+  subject: string;
+  value: {
+    cron: string | null;
+    intervalMinutes: number | null;
+    disabled: boolean;
+    ok25h: boolean | null;
+    errored25h: number | null;
+    lastError: string | null;
+  };
+}
+interface SchedServer {
+  id: string;
+  name: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  scheduler: {
+    condition: string;
+    explanation: string;
+    runs?: number;
+    skipped?: number;
+  } | null;
+  observed_at: string | null;
+}
+const searchName = (subject: string) => subject.slice(subject.indexOf("/") + 1);
+const searchApp = (subject: string) => subject.slice(0, subject.indexOf("/"));
+// Why a readable scheduled search is not watched — said plainly, never left out.
+function notWatchedWhy(k: Known): string {
+  if (!k.customer_id) return "shared Splunk · ownership not assigned";
+  if (k.value.disabled) return "disabled";
+  if (k.value.intervalMinutes === null)
+    return "runs weekly or less often, or schedule not understood";
+  if (k.value.intervalMinutes > 1440) return "runs less than daily";
+  if (k.value.ok25h === false)
+    return k.value.errored25h
+      ? "every run failed in 25 h"
+      : "no successful run in 25 h";
+  return "not approved";
+}
+
+function ScheduledSearches() {
+  const inScope = useInScope();
+  const role = useAuth().me?.user.role;
+  const lead = role === "admin" || role === "soc_lead";
+  const d = useLoad(() =>
+    api.get<{ servers: SchedServer[]; items: SearchItem[]; known: Known[] }>(
+      "/telemetry/scheduled-searches",
+    ),
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  if (!d.data) return <ErrorNote error={d.error} />;
+  const items = d.data.items.filter((i) => inScope(i.customer_id));
+  const approved = items.filter((i) => i.status === "approved");
+  const waiting = items.filter((i) => i.status === "proposed");
+  const servers = d.data.servers.filter((x) => inScope(x.customer_id, true));
+  const st = (i: SearchItem) =>
+    !i.condition || i.stale ? "unknown" : i.condition;
+  const bad = approved.filter((i) => ["broken", "degraded"].includes(st(i)));
+  const watchedSubjects = new Set(
+    items.map((i) => `${i.customer_id}|${i.subject}`),
+  );
+  const unwatched = d.data.known.filter(
+    (k) =>
+      inScope(k.customer_id, true) &&
+      !watchedSubjects.has(`${k.customer_id}|${k.subject}`),
+  );
+  const approveSome = async (ids: string[]) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      for (const id of ids) await api.post(`/baseline/${id}/approve`, {});
+      d.reload();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sorted = [...approved].sort(
+    (a, b) =>
+      ORDER.indexOf(st(a)) - ORDER.indexOf(st(b)) ||
+      a.subject.localeCompare(b.subject),
+  );
+  return (
+    <Section
+      title={
+        bad.length
+          ? `${bad.length} approved search${bad.length > 1 ? "es" : ""} not running as approved`
+          : approved.length
+            ? `All ${approved.length} approved searches ran as approved`
+            : "No scheduled search approved yet"
+      }
+      sub="Execution only: on time, not skipped, without errors — it does not prove the detection works."
+    >
+      {servers.length > 0 && (
+        <div className="flush-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Search scheduler</th>
+                <th>State</th>
+                <th>Last 15 min</th>
+              </tr>
+            </thead>
+            <tbody>
+              {servers.map((x) => (
+                <tr key={x.id}>
+                  <td>
+                    {x.name}
+                    <div className="muted small">
+                      {x.customer_name ?? "shared"}
+                    </div>
+                  </td>
+                  <td>
+                    <StateBadge
+                      value={
+                        x.scheduler && fresh(x.observed_at)
+                          ? x.scheduler.condition
+                          : "unknown"
+                      }
+                    />
+                  </td>
+                  <td className="small">
+                    {x.scheduler
+                      ? firstSentence(x.scheduler.explanation)
+                      : "Not read yet."}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {waiting.length > 0 && (
+        <div className="alert alert-warn small stack" style={{ gap: 6 }}>
+          <span
+            className="row"
+            style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}
+          >
+            <strong>
+              {waiting.length} scheduled search{waiting.length > 1 ? "es" : ""}{" "}
+              waiting for approval
+            </strong>
+            <span className="muted">
+              · enabled, at least daily, ran successfully in the last 25 h
+            </span>
+            {lead ? (
+              <button
+                className="btn btn-sm btn-primary"
+                style={{ marginLeft: "auto" }}
+                disabled={busy}
+                onClick={() => approveSome(waiting.map((w) => w.id))}
+              >
+                {busy ? "Approving…" : `Approve these ${waiting.length}`}
+              </button>
+            ) : (
+              <span className="muted" style={{ marginLeft: "auto" }}>
+                A SOC lead or admin approves them
+              </span>
+            )}
+          </span>
+          <details>
+            <summary>Review</summary>
+            {waiting.map((w) => (
+              <div key={w.id}>
+                <span className="mono">{searchName(w.subject)}</span>{" "}
+                <span className="muted">
+                  · {searchApp(w.subject)} · {w.customer_name} · every{" "}
+                  {duration(w.value)}
+                </span>
+              </div>
+            ))}
+          </details>
+          <ErrorNote error={err} />
+        </div>
+      )}
+      {sorted.length > 0 && (
+        <div className="flush-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Search</th>
+                <th>Condition</th>
+                <th>Measured</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((i) => {
+                const rd = readResult({
+                  kind: "scheduled_search",
+                  condition: st(i),
+                  evidence: i.evidence,
+                  detail: i.detail,
+                  value: i.value,
+                  explanation: i.explanation,
+                });
+                return (
+                  <tr key={i.id}>
+                    <td>
+                      <span className="mono">{searchName(i.subject)}</span>
+                      <div className="muted small">
+                        {searchApp(i.subject)} · {i.customer_name} · every{" "}
+                        {duration(i.value)}
+                      </div>
+                    </td>
+                    <td>
+                      <StateBadge value={st(i)} />
+                    </td>
+                    <td style={{ minWidth: 240 }}>
+                      <div style={{ fontWeight: 500 }}>
+                        {i.condition ? rd.verdict : "Not checked yet"}
+                      </div>
+                      {rd.limit && (
+                        <LimitBar
+                          {...rd.limit}
+                          compact
+                          tone={
+                            st(i) === "healthy"
+                              ? "ok"
+                              : st(i) === "unknown"
+                                ? "muted"
+                                : undefined
+                          }
+                        />
+                      )}
+                      <div className="muted small">
+                        {[
+                          rd.facts[2] &&
+                            `${rd.facts[2].value} recent runs · ${rd.facts[2].note}`,
+                          i.evaluated_at && `checked ${ago(i.evaluated_at)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      {st(i) !== "healthy" && i.issue_id && (
+                        <Link className="why-link" to={`/issues/${i.issue_id}`}>
+                          Why? →
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {unwatched.length > 0 && (
+        <details>
+          <summary className="small">
+            {unwatched.length} more scheduled search
+            {unwatched.length > 1 ? "es" : ""} OpsX can read, not watched — with
+            the reason
+          </summary>
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Search</th>
+                  <th>Splunk</th>
+                  <th>Schedule</th>
+                  <th>Not watched because</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unwatched.slice(0, 300).map((k) => (
+                  <tr key={`${k.connection_id}|${k.subject}`}>
+                    <td>
+                      <span className="mono">{searchName(k.subject)}</span>
+                      <div className="muted small">{searchApp(k.subject)}</div>
+                    </td>
+                    <td className="small">{k.connection_name}</td>
+                    <td className="small">
+                      {k.value.intervalMinutes
+                        ? `every ${duration(k.value.intervalMinutes)}`
+                        : (k.value.cron ?? "—")}
+                    </td>
+                    <td
+                      className="small"
+                      title={k.value.lastError ?? undefined}
+                    >
+                      {notWatchedWhy(k)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </Section>
+  );
+}
+
 export function TelemetrySiem() {
   const inScope = useInScope();
   const all = useLoad(() => api.get<Siem[]>("/infrastructure"));
@@ -1563,6 +1883,7 @@ export function TelemetrySiem() {
               );
             })}
           </div>
+          <ScheduledSearches />
           <Section
             title="SIEM problems · last 24 h"
             sub="Shared SIEM problems stay at SIEM level. If OpsX cannot reach a SIEM, its customers show Unknown — not Broken."

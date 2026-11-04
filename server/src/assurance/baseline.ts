@@ -10,6 +10,7 @@ export type BaselineKind =
   | "telemetry_volume"
   | "telemetry_quality"
   | "telemetry_forwarder"
+  | "scheduled_search"
   | "index_retention";
 
 export const BASELINE_KINDS: Record<
@@ -23,8 +24,8 @@ export const BASELINE_KINDS: Record<
     // A later discovery that finds a different value proposes a change.
     tracksChanges: boolean;
     // Subject format: an index name, "index/value" for a host or sourcetype in that index,
-    // or a forwarder's host name.
-    subject: "index" | "source" | "forwarder";
+    // a forwarder's host name, or "app/name" for a scheduled search.
+    subject: "index" | "source" | "forwarder" | "search";
   }
 > = {
   ingestion_allowance: {
@@ -95,6 +96,17 @@ export const BASELINE_KINDS: Record<
     tracksChanges: false,
     subject: "forwarder",
   },
+  // R2: a scheduled saved search runs on time and without errors. Execution only — never proof that the detection
+  // inside it is correct. The value is how often it must run (minutes, from its cron schedule).
+  scheduled_search: {
+    area: "service",
+    label: "Scheduled search runs",
+    unit: "min between runs",
+    evaluated: true,
+    // A changed schedule is proposed as a change; the approved interval stays until a person decides.
+    tracksChanges: true,
+    subject: "search",
+  },
   index_retention: {
     area: "service",
     label: "Configured retention",
@@ -114,7 +126,7 @@ export function splitSource(subject: string): { index: string; value: string } {
 // The index a check is about (null for a forwarder check, which is about a whole Splunk server).
 export function indexOfItem(kind: string, subject: string): string | null {
   const k = BASELINE_KINDS[kind as BaselineKind];
-  if (!k || k.subject === "forwarder") return null;
+  if (!k || k.subject === "forwarder" || k.subject === "search") return null;
   return k.subject === "source" ? splitSource(subject).index : subject;
 }
 
@@ -384,4 +396,11 @@ export function classifyPair(h: PairHistory): {
     lateMinutes: null,
     why: `events in ${pct(h.activeHours, h.hoursObserved)}% of hours, on ${h.activeDays} of ${h.daysObserved} days, with gaps of uneven length`,
   };
+}
+
+// --- Scheduled searches (R2) ------------------------------------------------------------------------
+// Late: the run started more than 5 min after its scheduled time, or more than half its interval for searches that
+// run more often than every 10 min (agreed 2026-11-04). In seconds.
+export function searchLateSeconds(intervalMinutes: number): number {
+  return intervalMinutes < 10 ? Math.max(30, intervalMinutes * 30) : 300;
 }

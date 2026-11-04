@@ -8,6 +8,10 @@ import {
   readHostTypes,
   readPairHistory,
   readPairRhythm,
+  readSavedSearches,
+  readSchedulerRuns,
+  schedulerRunsSpl,
+  searchSubject,
   readPipelineStats,
   PAIR_HISTORY_SPL,
   FORWARDERS_SPL,
@@ -43,7 +47,9 @@ import {
   PairHistory,
   roleForType,
   splitLogtype,
+  searchLateSeconds,
 } from "./baseline";
+import { cronIntervalMinutes } from "./cron";
 
 // Discovery: read what a Splunk connection reports, keep it as facts, and turn facts into proposals.
 // Proposals are candidates only — nothing becomes expected until a person approves it.
@@ -208,6 +214,7 @@ export async function runDiscovery(connectionId: string): Promise<{
     });
 
   if (conn.customerId) steps.push(await learnLogTypes(conn));
+  steps.push(await learnSearches(conn));
 
   // Blind spots: how much each index normally sends per hour (7 days), how late it is indexed (24 h sample),
   // and which forwarders connect. Only for a customer's own Splunk: these become that customer's checks.
@@ -463,6 +470,97 @@ async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
   };
 }
 
+// Scheduled searches: the list (every run, cheap REST read) and how each ran in the last 25 h (at most once a day).
+// Every Splunk is read, so the scheduler and its searches show on SIEM health; only a customer's own Splunk gets
+// per-search proposals — a shared Splunk's searches are never assigned to a customer by guess.
+async function learnSearches(conn: ConnectionTarget): Promise<Check> {
+  const name = "Scheduled searches";
+  const list = await readSavedSearches(conn.target);
+  if (!list.ok) return { ...failedStep(name, list), state: "warn" };
+  const scheduled = list.value.filter((x) => x.scheduled);
+  const last = await one<{ at: Date }>(
+    "SELECT observed_at AS at FROM discovered_facts WHERE connection_id = $1 AND kind = 'search_run' AND subject = 'all'",
+    [conn.id],
+  );
+  const fresh =
+    last && Date.now() - new Date(last.at).getTime() < LEARN_EVERY_MS;
+  const runs = fresh ? null : await readSchedulerRuns(conn.target, 25 * 60);
+  const byName = new Map(
+    runs?.ok ? runs.value.map((r) => [searchSubject(r.app, r.name), r]) : [],
+  );
+  const started = new Date();
+  for (const x of scheduled) {
+    const subject = searchSubject(x.app, x.name);
+    const r = byName.get(subject);
+    const prev = fresh
+      ? await one<{ value: Record<string, unknown> }>(
+          "SELECT value FROM discovered_facts WHERE connection_id = $1 AND kind = 'saved_search' AND subject = $2",
+          [conn.id, subject],
+        )
+      : null;
+    await saveFact(
+      conn.id,
+      "saved_search",
+      subject,
+      {
+        app: x.app,
+        name: x.name,
+        owner: x.owner,
+        sharing: x.sharing,
+        cron: x.cron,
+        intervalMinutes: cronIntervalMinutes(x.cron),
+        disabled: x.disabled,
+        updated: x.updated?.toISOString() ?? null,
+        // Runs in the last 25 h (kept from the last daily read between reads).
+        runs25h: r ? r.runs : fresh ? (prev?.value.runs25h ?? null) : 0,
+        ok25h: r ? !!r.lastOk : fresh ? (prev?.value.ok25h ?? null) : false,
+        errored25h: r
+          ? r.errored
+          : fresh
+            ? (prev?.value.errored25h ?? null)
+            : 0,
+        skipped25h: r
+          ? r.skipped
+          : fresh
+            ? (prev?.value.skipped25h ?? null)
+            : 0,
+        lastOk:
+          r?.lastOk?.toISOString() ??
+          (fresh ? (prev?.value.lastOk ?? null) : null),
+        lastError: r?.error ?? (fresh ? (prev?.value.lastError ?? null) : null),
+      },
+      "GET /servicesNS/-/-/saved/searches",
+      x.updated,
+    );
+  }
+  await query(
+    "DELETE FROM discovered_facts WHERE connection_id = $1 AND kind = 'saved_search' AND observed_at < $2",
+    [conn.id, started],
+  );
+  if (runs?.ok)
+    await saveFact(
+      conn.id,
+      "search_run",
+      "all",
+      { searches: runs.value.length },
+      schedulerRunsSpl(),
+      null,
+    );
+  const enabled = scheduled.filter((x) => !x.disabled);
+  return {
+    name,
+    state: runs && !runs.ok ? "warn" : "ok",
+    detail:
+      `${scheduled.length} scheduled search(es) this account can read, ${enabled.length} enabled.` +
+      (runs && !runs.ok
+        ? ` Runs not read (${runs.detail}).`
+        : fresh
+          ? " Runs re-read once a day."
+          : ` Runs read for the last 25 h (${runs?.ok ? runs.value.length : 0} searches ran).`) +
+      " Private searches of other users are not visible to a read-only account.",
+  };
+}
+
 interface Candidate {
   customerId: string;
   kind: BaselineKind;
@@ -703,6 +801,29 @@ async function candidates(): Promise<{
         });
       }
     }
+    // Scheduled searches: enabled, at least daily, and they really ran successfully in the last 25 h. Only on a
+    // customer's own Splunk. A disabled one is never proposed — an approved one that becomes disabled is an alarm.
+    if (
+      f.kind === "saved_search" &&
+      f.customer_id &&
+      f.value.disabled !== true &&
+      typeof f.value.intervalMinutes === "number" &&
+      f.value.intervalMinutes <= 1440 &&
+      f.value.ok25h === true
+    ) {
+      const interval = f.value.intervalMinutes;
+      list.push({
+        customerId: f.customer_id,
+        kind: "scheduled_search",
+        subject: f.subject,
+        value: interval,
+        lateMinutes: searchLateSeconds(interval) / 60,
+        factId: f.id,
+        note:
+          `Scheduled on ${f.connection_name} (cron ${String(f.value.cron)}): runs every ${interval} min and ran successfully in the last 25 h. ` +
+          "Watched for execution only (on time, not skipped, no errors) — not for detection quality.",
+      });
+    }
     // Volume within normal: needs 3 days of history at a volume where a drop means something.
     if (
       f.kind === "index_history" &&
@@ -910,6 +1031,15 @@ export async function itemConnectionId(
   kind: string,
   subject: string,
 ): Promise<string | null> {
+  // A scheduled search: the customer's Splunk where discovery saw it.
+  if (kind === "scheduled_search") {
+    const r = await one<{ id: string }>(
+      `SELECT f.connection_id AS id FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+       WHERE f.kind = 'saved_search' AND f.subject = $1 AND k.customer_id = $2 ORDER BY f.observed_at DESC LIMIT 1`,
+      [subject, customerId],
+    );
+    if (r) return r.id;
+  }
   const index = indexOfItem(kind, subject);
   const row = index
     ? await one<{ id: string }>(

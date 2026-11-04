@@ -1118,3 +1118,156 @@ export async function readTopProcesses(
     }),
   };
 }
+
+// --- Scheduled searches (R2: execution health, not detection quality) ------------------------------
+// Which saved searches are scheduled (REST, those this account can read), and how their runs went (the scheduler
+// log plus Splunk's search messages, both in _internal; joined by sid). A run that fails at search time is logged by
+// the scheduler as status=success: only its ERROR search message shows the failure (verified on Splunk 10).
+
+export interface SavedSearch {
+  app: string;
+  name: string;
+  owner: string | null;
+  sharing: string | null;
+  cron: string | null;
+  disabled: boolean;
+  scheduled: boolean;
+  updated: Date | null;
+}
+
+// App names cannot contain "/", so "app/name" splits at the first "/".
+export const searchSubject = (app: string, name: string) => `${app}/${name}`;
+
+export function parseSavedSearches(body: unknown): SavedSearch[] | null {
+  const entries = (body as { entry?: unknown })?.entry;
+  if (!Array.isArray(entries)) return null;
+  return entries.flatMap((e): SavedSearch[] => {
+    const x = e as {
+      name?: unknown;
+      updated?: unknown;
+      acl?: { app?: unknown; owner?: unknown; sharing?: unknown };
+      content?: Record<string, unknown>;
+    };
+    const app = x.acl?.app;
+    if (
+      typeof x.name !== "string" ||
+      !isSourceValue(x.name) ||
+      typeof app !== "string" ||
+      !/^[A-Za-z0-9_.-]{1,100}$/.test(app)
+    )
+      return [];
+    const c = x.content ?? {};
+    const flag = (v: unknown) =>
+      v === true || v === 1 || v === "1" || v === "true";
+    const updated = typeof x.updated === "string" ? new Date(x.updated) : null;
+    return [
+      {
+        app,
+        name: x.name,
+        owner: typeof x.acl?.owner === "string" ? x.acl.owner : null,
+        sharing: typeof x.acl?.sharing === "string" ? x.acl.sharing : null,
+        cron: typeof c.cron_schedule === "string" ? c.cron_schedule : null,
+        disabled: flag(c.disabled),
+        scheduled: flag(c.is_scheduled),
+        updated: updated && !Number.isNaN(updated.getTime()) ? updated : null,
+      },
+    ];
+  });
+}
+
+export async function readSavedSearches(
+  t: SplunkTarget,
+): Promise<Result<SavedSearch[]>> {
+  // Every saved search this account can read, enabled or not: a disabled or unscheduled approved search must be seen.
+  const r = await requestJson(
+    t,
+    "/servicesNS/-/-/saved/searches?output_mode=json&count=0&f=cron_schedule&f=disabled&f=is_scheduled",
+    { bearer: t.token ?? undefined },
+  );
+  if (!r.ok) return r;
+  const parsed = parseSavedSearches(r.value);
+  return parsed
+    ? { ok: true, value: parsed }
+    : {
+        ok: false,
+        kind: "bad_response",
+        detail: "Unexpected answer from saved/searches.",
+      };
+}
+
+// Per search over the window: runs, skipped, errored (ERROR search message), late at several thresholds (seconds
+// after its scheduled time), the last successful run without an error, the last skip reason and last error.
+export const schedulerRunsSpl = () =>
+  "search index=_internal ((sourcetype=scheduler search_type=scheduled) OR (sourcetype=splunk_search_messages log_level=ERROR sid=scheduler_*))" +
+  ' | eval err=if(sourcetype="splunk_search_messages", message, null())' +
+  " | stats values(savedsearch_name) as name values(app) as app values(status) as status values(reason) as reason" +
+  " values(err) as error max(scheduled_time) as scheduled max(eval(dispatch_time-scheduled_time)) as delay by sid" +
+  " | where isnotnull(name)" +
+  ' | eval ok=if(status="success" AND isnull(error), scheduled, null()), skipped=if(status="skipped", 1, 0),' +
+  " errored=if(isnotnull(error), 1, 0)" +
+  " | stats count as runs sum(skipped) as skipped sum(errored) as errored max(ok) as last_ok max(scheduled) as last_run" +
+  " count(eval(delay>30)) as late30 count(eval(delay>60)) as late60 count(eval(delay>120)) as late120" +
+  " count(eval(delay>150)) as late150 count(eval(delay>240)) as late240 count(eval(delay>300)) as late300" +
+  " max(eval(if(skipped=1 OR errored=1 OR delay>150, scheduled, null()))) as last_problem" +
+  " last(reason) as reason last(error) as error by app name | head 5000";
+
+export interface SearchRuns {
+  app: string;
+  name: string;
+  runs: number;
+  skipped: number;
+  errored: number;
+  lastOk: Date | null;
+  lastRun: Date | null;
+  // The latest run that was skipped, failed or started more than 150 s late.
+  lastProblem: Date | null;
+  // Runs that started later than N seconds after their scheduled time, for N in LATE_STEPS.
+  late: Record<number, number>;
+  reason: string | null;
+  error: string | null;
+}
+export const LATE_STEPS = [30, 60, 120, 150, 240, 300] as const;
+
+export function parseSchedulerRuns(
+  rows: Array<Record<string, unknown>>,
+): SearchRuns[] {
+  const one = (v: unknown) => (Array.isArray(v) ? v[0] : v);
+  return rows.flatMap((r): SearchRuns[] => {
+    const app = one(r.app);
+    const name = one(r.name);
+    if (typeof app !== "string" || typeof name !== "string") return [];
+    const text = (v: unknown) =>
+      typeof one(v) === "string" ? String(one(v)).slice(0, 300) : null;
+    return [
+      {
+        app,
+        name,
+        runs: num(r.runs) ?? 0,
+        skipped: num(r.skipped) ?? 0,
+        errored: num(r.errored) ?? 0,
+        lastOk: epoch(r.last_ok),
+        lastRun: epoch(r.last_run),
+        lastProblem: epoch(r.last_problem),
+        late: Object.fromEntries(
+          LATE_STEPS.map((s) => [s, num(r[`late${s}`]) ?? 0]),
+        ),
+        reason: text(r.reason),
+        error: text(r.error),
+      },
+    ];
+  });
+}
+
+export async function readSchedulerRuns(
+  t: SplunkTarget,
+  minutes: number,
+): Promise<Result<SearchRuns[]>> {
+  const r = rowsOf(
+    await search(
+      t,
+      schedulerRunsSpl(),
+      `-${Math.max(5, Math.round(minutes))}m`,
+    ),
+  );
+  return r.ok ? { ok: true, value: parseSchedulerRuns(r.value) } : r;
+}

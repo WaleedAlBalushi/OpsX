@@ -647,3 +647,257 @@ export function evaluateLogType(input: {
     detail,
   };
 }
+
+// --- Scheduled searches (R2: execution health only) ------------------------------------------------
+// Healthy  — ran on time without errors (said as "execution only": it does not prove the detection works).
+// Degraded — it runs less often than approved, or in its recent runs 2 or more were skipped, late or ended with an
+//            error (1 is enough for a search that runs hourly or less often).
+// Broken   — a person approved it and it is now disabled, no longer scheduled or deleted, or it has had no
+//            successful run for 2 × its interval. Losing an approved search is never accepted silently.
+// Unknown  — Splunk could not be read.
+
+export interface SearchState {
+  exists: boolean;
+  disabled: boolean;
+  scheduled: boolean;
+  intervalNow: number | null;
+  updated: Date | null;
+  owner: string | null;
+}
+export interface SearchRunStats {
+  runs: number;
+  skipped: number;
+  errored: number;
+  late: number;
+  lastOk: Date | null;
+  lastRun: Date | null;
+  // The latest skipped, failed or late run: problems count only while recent, so a fixed search recovers.
+  lastProblem?: Date | null;
+  reason: string | null;
+  error: string | null;
+}
+
+const every = (m: number) =>
+  m % 1440 === 0
+    ? `${m / 1440} day${m === 1440 ? "" : "s"}`
+    : m % 60 === 0
+      ? `${m / 60} h`
+      : `${m} min`;
+
+export function evaluateScheduledSearch(input: {
+  name: string;
+  intervalMinutes: number;
+  state: SearchState | { failed: string };
+  runs: SearchRunStats | { failed: string };
+  windowMinutes: number;
+  now: Date;
+}): CheckResult {
+  const { name, intervalMinutes: interval, now } = input;
+  const expected = `"${name}" runs every ${every(interval)} on time, without errors (execution only)`;
+  const fail =
+    "failed" in input.state
+      ? input.state.failed
+      : "failed" in input.runs
+        ? input.runs.failed
+        : null;
+  if (fail)
+    return {
+      condition: "unknown",
+      evidence: "integration_failed",
+      expected,
+      actual: null,
+      explanation: `Could not read the search scheduler (${fail}), so it is not known whether "${name}" runs.`,
+      sourceTime: null,
+      detail: {},
+    };
+  const st = input.state as SearchState;
+  const r = input.runs as SearchRunStats;
+  const changedBy = st.updated
+    ? ` Last changed ${st.updated.toISOString().slice(0, 16).replace("T", " ")} UTC${st.owner ? ` (owner ${st.owner})` : ""}.`
+    : "";
+  const base = {
+    intervalMinutes: interval,
+    intervalNow: st.intervalNow,
+    runs: r.runs,
+    skipped: r.skipped,
+    errored: r.errored,
+    late: r.late,
+    lastOk: r.lastOk?.toISOString() ?? null,
+    lastRun: r.lastRun?.toISOString() ?? null,
+    reason: r.reason,
+    error: r.error,
+    windowMinutes: input.windowMinutes,
+  };
+  const broken = (explanation: string, state: string): CheckResult => ({
+    condition: "broken",
+    evidence: "fresh",
+    expected,
+    actual: state,
+    explanation,
+    sourceTime: r.lastOk,
+    detail: { ...base, searchState: state },
+  });
+  if (!st.exists)
+    return broken(
+      `The approved search "${name}" no longer exists (or OpsX can no longer read it) — it does not run.`,
+      "deleted",
+    );
+  if (st.disabled)
+    return broken(
+      `"${name}" is disabled — it no longer runs.${changedBy}`,
+      "disabled",
+    );
+  if (!st.scheduled)
+    return broken(
+      `"${name}" is no longer scheduled — it does not run by itself.${changedBy}`,
+      "unscheduled",
+    );
+  const sinceOk = r.lastOk
+    ? Math.floor((now.getTime() - r.lastOk.getTime()) / 60_000)
+    : null;
+  if (sinceOk === null || sinceOk > 2 * interval + 1)
+    return broken(
+      `No successful run of "${name}" for ${sinceOk === null ? `${every(input.windowMinutes)} or more` : every(sinceOk)} (it runs every ${every(interval)}).` +
+        (r.error
+          ? ` Last error: ${r.error}`
+          : r.skipped
+            ? ` Runs were skipped: ${r.reason ?? "no reason given"}.`
+            : r.runs === 0
+              ? " The scheduler logged no run of it."
+              : ""),
+      "not running",
+    );
+  if (st.intervalNow !== null && st.intervalNow > interval)
+    return {
+      condition: "degraded",
+      evidence: "fresh",
+      expected,
+      actual: `runs every ${every(st.intervalNow)}`,
+      explanation: `"${name}" runs less often than approved: every ${every(st.intervalNow)}, approved every ${every(interval)}.${changedBy}`,
+      sourceTime: r.lastOk,
+      detail: { ...base, searchState: "slower" },
+    };
+  const problems = r.skipped + r.late + r.errored;
+  // Recent: within 15 min or 3 runs. Older problems are history once the search runs cleanly again.
+  const recent =
+    r.lastProblem === undefined ||
+    (r.lastProblem !== null &&
+      now.getTime() - r.lastProblem.getTime() <=
+        Math.max(15, 3 * interval) * 60_000);
+  if (problems >= (interval >= 60 ? 1 : 2) && recent)
+    return {
+      condition: "degraded",
+      evidence: "fresh",
+      expected,
+      actual: `${problems} of ${r.runs} runs with a problem`,
+      explanation:
+        `"${name}": ${[r.skipped && `${r.skipped} skipped`, r.late && `${r.late} started late`, r.errored && `${r.errored} ended with an error`].filter(Boolean).join(", ")} of ${r.runs} runs in the last ${every(input.windowMinutes)}.` +
+        (r.error
+          ? ` Last error: ${r.error}`
+          : r.reason
+            ? ` Skip reason: ${r.reason}.`
+            : ""),
+      sourceTime: r.lastOk,
+      detail: { ...base, searchState: "problems" },
+    };
+  return {
+    condition: "healthy",
+    evidence: "fresh",
+    expected,
+    actual: `last successful run ${sinceOk} min ago`,
+    explanation: `Ran on time: last successful run of "${name}" ${sinceOk} min ago (every ${every(interval)}). Execution only — not proof the detection works.`,
+    sourceTime: r.lastOk,
+    detail: { ...base, searchState: "ok" },
+  };
+}
+
+// The whole search scheduler of one Splunk, last 15 min. Splunk's own scheduler, so nothing to approve.
+export function evaluateScheduler(input: {
+  server: string;
+  runs:
+    | {
+        runs: number;
+        skipped: number;
+        late: number;
+        errored: number;
+        reasons: string[];
+      }
+    | { error: string };
+  // Enabled scheduled searches that should run at least every 10 min (from the saved-search list).
+  frequent: number;
+}): CheckResult {
+  const expected = "scheduled searches start on time and are not skipped";
+  if ("error" in input.runs)
+    return {
+      condition: "unknown",
+      evidence: "integration_failed",
+      expected,
+      actual: null,
+      explanation: `Could not read the search scheduler on ${input.server} (${input.runs.error}).`,
+      sourceTime: null,
+      detail: {},
+    };
+  const r = input.runs;
+  const detail = {
+    ...r,
+    frequent: input.frequent,
+    windowMinutes: 15,
+    scheduler: true,
+  };
+  if (r.runs === 0)
+    return input.frequent > 0
+      ? {
+          condition: "broken",
+          evidence: "empty",
+          expected,
+          actual: "no runs in 15 min",
+          explanation: `The search scheduler on ${input.server} logged no runs in 15 min, although ${input.frequent} enabled search(es) should run at least every 10 min.`,
+          sourceTime: null,
+          detail,
+        }
+      : {
+          condition: "healthy",
+          evidence: "fresh",
+          expected,
+          actual: "no searches due",
+          explanation: `No scheduled search was due on ${input.server} in the last 15 min.`,
+          sourceTime: null,
+          detail,
+        };
+  const skipPct = Math.round((r.skipped / r.runs) * 100);
+  const latePct = Math.round((r.late / r.runs) * 100);
+  const why = r.reasons.length ? ` Skip reason: ${r.reasons[0]}.` : "";
+  if (r.runs >= 4 && skipPct >= 50)
+    return {
+      condition: "broken",
+      evidence: "fresh",
+      expected,
+      actual: `${skipPct}% skipped`,
+      explanation: `The search scheduler on ${input.server} is overloaded: ${r.skipped} of ${r.runs} runs skipped in 15 min (${skipPct}%).${why}`,
+      sourceTime: null,
+      detail,
+    };
+  if ((r.skipped >= 2 && skipPct >= 5) || (r.late >= 2 && latePct >= 20))
+    return {
+      condition: "degraded",
+      evidence: "fresh",
+      expected,
+      actual: `${skipPct}% skipped · ${latePct}% late`,
+      explanation: `The search scheduler on ${input.server} is falling behind: ${r.skipped} skipped and ${r.late} late of ${r.runs} runs in 15 min.${why}`,
+      sourceTime: null,
+      detail,
+    };
+  return {
+    condition: "healthy",
+    evidence: "fresh",
+    expected,
+    actual: `${r.runs} runs, ${r.skipped} skipped`,
+    explanation:
+      `The search scheduler on ${input.server} keeps up: ${r.runs} runs in 15 min, ${r.skipped} skipped, ${r.late} late.` +
+      (r.errored
+        ? ` ${r.errored} run(s) ended with an error (see the searches).`
+        : ""),
+    sourceTime: null,
+    detail,
+  };
+}

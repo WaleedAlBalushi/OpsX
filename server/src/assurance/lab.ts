@@ -8,6 +8,7 @@ export interface Scenario {
   expects: {
     kinds?: string[]; // baseline kinds; omitted = any
     health?: boolean; // Splunk health issue
+    scheduler?: boolean; // the search scheduler issue of a Splunk (R2)
     evidence?: string[];
     conditions: string[];
   };
@@ -132,6 +133,34 @@ export const SCENARIOS: Record<string, Scenario> = {
     },
     withinMinutes: 20,
   },
+  // Scheduled searches (R2): execution only, never detection quality. Run on the lab Splunk's real searches.
+  search_skipped: {
+    title: "The search scheduler skips searches",
+    how: "Lab only: on the lab Splunk, make more searches due at once than the scheduler allows (for example lower the concurrent search limit in limits.conf, or schedule several long searches every minute). Undo it afterwards.",
+    proves:
+      "OpsX reports the scheduler falling behind, names Splunk's skip reason, and groups the skipped approved searches with it.",
+    expects: { scheduler: true, conditions: ["degraded", "broken"] },
+    withinMinutes: 20,
+  },
+  search_disabled: {
+    title: "An approved scheduled search is disabled",
+    how: "On the lab Splunk, disable one scheduled search that is approved in OpsX (Settings → Searches, reports and alerts → Disable). Enable it again afterwards.",
+    proves:
+      "Disabling an approved search is an alarm (Broken), not a quiet configuration change; recovery is verified after it is enabled again.",
+    expects: { kinds: ["scheduled_search"], conditions: ["broken"] },
+    withinMinutes: 15,
+  },
+  search_failing: {
+    title: "An approved scheduled search fails when it runs",
+    how: "On the lab Splunk, change one approved search so it errors at run time (for example make it read a lookup that does not exist). Restore it afterwards.",
+    proves:
+      "OpsX sees the failure even though Splunk's scheduler logs the run as a success, and quotes Splunk's own error.",
+    expects: {
+      kinds: ["scheduled_search"],
+      conditions: ["degraded", "broken"],
+    },
+    withinMinutes: 20,
+  },
   splunk_disk_low: {
     title: "Splunk runs low on disk",
     how: "Lab only: on the Splunk server create a temporary file until about 5–6 GB is free, then delete it.",
@@ -149,6 +178,7 @@ export interface RunIssue {
   evidence: string;
   kind: string | null;
   health: boolean;
+  scheduler?: boolean;
   explanation?: string | null;
   opened_at: Date;
   closed_at?: Date | null;
@@ -456,6 +486,67 @@ export function reactions(
         },
       ];
     }
+    case "search_skipped": {
+      const searches = during.filter((i) => i.kind === "scheduled_search");
+      return [
+        {
+          text: "The scheduler is reported Degraded / Broken",
+          state: pend(detected),
+        },
+        {
+          text: "The investigation names Splunk's own skip reason",
+          state: pend(
+            hit
+              ? !!hit.conclusion?.includes("Splunk says")
+              : ran("search_not_running"),
+          ),
+        },
+        {
+          text: "Skipped approved searches join the scheduler's situation",
+          state: pend(
+            hit
+              ? searches.length
+                ? oneSituation([hit, ...searches])
+                : true
+              : null,
+          ),
+        },
+        { text: "Undo → recovery verified", state: pend(recovered) },
+      ];
+    }
+    case "search_disabled":
+      return [
+        {
+          text: "Broken: the approved search is disabled",
+          state: pend(
+            hit ? !!hit.explanation?.includes("is disabled") : detected,
+          ),
+        },
+        {
+          text: 'Playbook "Scheduled Search Not Running" says to re-enable it or approve its removal',
+          state: pend(
+            hit
+              ? !!hit.conclusion?.includes("was disabled")
+              : ran("search_not_running"),
+          ),
+        },
+        { text: "Enable it → recovery verified", state: pend(recovered) },
+      ];
+    case "search_failing":
+      return [
+        { text: "The failing search is reported", state: pend(detected) },
+        {
+          text: "OpsX quotes Splunk's own error (the scheduler alone says success)",
+          state: pend(hit ? !!hit.explanation?.match(/error/i) : null),
+        },
+        {
+          text: "Not mistaken for a disabled or deleted search",
+          state: pend(
+            hit ? !hit.explanation?.match(/disabled|no longer exists/) : null,
+          ),
+        },
+        { text: "Restore it → recovery verified", state: pend(recovered) },
+      ];
     case "splunk_disk_low":
       return [
         {
@@ -501,6 +592,7 @@ export function judgeRun(
     e.conditions.includes(i.condition) &&
     (!e.kinds || (i.kind !== null && e.kinds.includes(i.kind))) &&
     (!e.health || i.health) &&
+    (!e.scheduler || !!i.scheduler) &&
     (!e.evidence || e.evidence.includes(i.evidence));
   const start = run.started_at.getTime();
   const end = (run.finished_at ?? now).getTime();

@@ -2,8 +2,12 @@ import { one } from "../db";
 import {
   readHostTypeSpans,
   readLatest,
+  readSavedSearches,
+  readSchedulerRuns,
   readUsageBreakdown,
+  searchSubject,
 } from "../connectors/splunk-reads";
+import { cronIntervalMinutes } from "./cron";
 import { readParsing } from "../connectors/blindspots";
 import { open } from "../security/secretbox";
 import { Check, runDoctor } from "../setup/doctor";
@@ -132,6 +136,33 @@ export const PLAYBOOKS = {
           "A missing log type: does the host still send others, is it missing on other hosts too, did a new log type appear (renamed)?",
         tool: "SIEM search",
         target: "tstats by host, sourcetype · last 24 h",
+      },
+    ],
+  },
+  search_not_running: {
+    code: "SCHEDULED_SEARCH",
+    title: "Scheduled Search Not Running",
+    when: "An approved scheduled search, or the search scheduler, is not Healthy",
+    description:
+      "Find out why a scheduled search did not run as approved — disabled, changed, skipped or failing. Execution only: it does not judge whether the detection is correct.",
+    steps: [
+      {
+        guide:
+          "Check that the search still exists, is enabled and keeps its schedule.",
+        tool: "SIEM REST read",
+        target: "saved/searches",
+      },
+      {
+        guide:
+          "Read its recent runs: skipped (and why), late, or ended with an error.",
+        tool: "Splunk's own log",
+        target: "scheduler log + search messages (_internal)",
+      },
+      {
+        guide:
+          "Check whether the whole scheduler is behind, and whether Splunk is healthy.",
+        tool: "SIEM REST read",
+        target: "scheduler over 15 min, health report",
       },
     ],
   },
@@ -313,8 +344,10 @@ export function choosePlaybook(i: {
   kind: string | null;
   evidence: string;
   health: boolean;
+  scheduler?: boolean;
 }): PlaybookId | null {
   if (i.evidence === "integration_failed") return "cannot_read";
+  if (i.kind === "scheduled_search" || i.scheduler) return "search_not_running";
   if (i.health) return "splunk_unhealthy";
   if (i.kind === "ingestion_allowance") return "ingestion_over";
   if (
@@ -452,6 +485,7 @@ export function nextChecks(id: PlaybookId, conclusion: string): string[] {
 
 interface IssueRow {
   id: string;
+  key?: string;
   opened_at: Date;
   condition: string;
   evidence: string;
@@ -831,6 +865,195 @@ async function dataPipelineFor(
   return dataPipeline(i.kind ?? "", i.subject ?? "", conn);
 }
 
+// A scheduled search (or the whole scheduler) is not running as approved. Read-only; says what OpsX saw and never
+// judges the detection logic.
+async function searchNotRunning(
+  i: IssueRow,
+): Promise<Pick<Investigation, "steps" | "conclusion">> {
+  const connId =
+    i.connection_id ??
+    (i.customer_id && i.subject
+      ? await itemConnectionId(i.customer_id, i.kind ?? "", i.subject)
+      : null);
+  const conn = connId ? await loadSplunkTarget(connId) : null;
+  if (!conn)
+    return {
+      steps: [
+        {
+          name: "Find the connection",
+          state: "fail",
+          detail: "No Splunk connection serves this check.",
+        },
+      ],
+      conclusion: "Run discovery on the customer's Splunk.",
+    };
+  const health = await fact<{ condition: string; explanation: string }>(
+    conn.id,
+    "health_report",
+  );
+  const sched = await fact<{ condition: string; explanation: string }>(
+    conn.id,
+    "scheduler_health",
+  );
+  const healthStep: Check = {
+    name: `Is ${conn.name} healthy?`,
+    query: `${conn.name} · GET /services/server/health/splunkd/details`,
+    state: !health
+      ? "skip"
+      : health.value.condition === "healthy"
+        ? "ok"
+        : "warn",
+    detail: health
+      ? `${health.value.explanation} (read ${ago(health.observed_at)})`
+      : "Health report not read yet.",
+  };
+  // The whole scheduler.
+  if (!i.subject) {
+    const runs = await readSchedulerRuns(conn.target, 15);
+    const worst = runs.ok
+      ? runs.value
+          .filter((x) => x.skipped || x.errored)
+          .sort((a, b) => b.skipped + b.errored - (a.skipped + a.errored))
+          .slice(0, 5)
+      : [];
+    const reasons = runs.ok
+      ? [
+          ...new Set(
+            runs.value
+              .filter((x) => x.skipped && x.reason)
+              .map((x) => x.reason!),
+          ),
+        ]
+      : [];
+    return {
+      steps: [
+        {
+          name: "Why were runs skipped?",
+          query: `${conn.name} · index=_internal sourcetype=scheduler status=skipped · last 15 min`,
+          state: !runs.ok ? "skip" : reasons.length ? "warn" : "ok",
+          detail: !runs.ok
+            ? `Not read: ${runs.detail}`
+            : reasons.length
+              ? `Splunk's reason: ${reasons.slice(0, 2).join(" · ")}`
+              : "No run was skipped in the last 15 min.",
+        },
+        {
+          name: "Which searches are affected?",
+          query: `${conn.name} · same search, by app and search name`,
+          state: worst.length ? "warn" : "ok",
+          detail: worst.length
+            ? worst
+                .map(
+                  (x) =>
+                    `${x.name} (${x.skipped} skipped, ${x.errored} errors of ${x.runs})`,
+                )
+                .join("; ")
+            : "No search was skipped or failed.",
+        },
+        healthStep,
+      ],
+      conclusion:
+        (sched ? `${sched.value.explanation} ` : "") +
+        (reasons.length
+          ? `Splunk says: ${reasons[0]} Too many searches are due at once, or some run too long — spread the schedules or reduce long searches.`
+          : "No skip reason recorded."),
+    };
+  }
+  // One search.
+  const at = i.subject.indexOf("/");
+  const app = i.subject.slice(0, at);
+  const name = i.subject.slice(at + 1);
+  const saved = await readSavedSearches(conn.target);
+  const s = saved.ok
+    ? saved.value.find((x) => x.app === app && x.name === name)
+    : undefined;
+  const runs = await readSchedulerRuns(conn.target, 1440);
+  const r = runs.ok
+    ? runs.value.find((x) => searchSubject(x.app, x.name) === i.subject)
+    : undefined;
+  const nowInterval = cronIntervalMinutes(s?.cron);
+  const changedRecently =
+    s?.updated && Date.now() - s.updated.getTime() < 86_400_000;
+  const steps: Check[] = [
+    {
+      name: "Is it enabled and scheduled?",
+      query: `${conn.name} · GET /servicesNS/-/-/saved/searches`,
+      state: !saved.ok
+        ? "skip"
+        : !s || s.disabled || !s.scheduled
+          ? "fail"
+          : "ok",
+      detail: !saved.ok
+        ? `Not read: ${saved.detail}`
+        : !s
+          ? "It does not exist any more, or this account can no longer read it."
+          : s.disabled
+            ? `Disabled. Owner ${s.owner ?? "?"}, app ${s.app}.`
+            : !s.scheduled
+              ? "Enabled but no longer scheduled."
+              : `Enabled and scheduled (cron ${s.cron ?? "?"}${nowInterval ? `, every ${nowInterval} min` : ""}).`,
+    },
+    {
+      name: "Was it changed recently?",
+      query: `${conn.name} · saved search "updated" time`,
+      state: !s?.updated ? "skip" : changedRecently ? "warn" : "ok",
+      detail: s?.updated
+        ? `Last changed ${s.updated.toISOString().slice(0, 16).replace("T", " ")} UTC${changedRecently ? " — within the last 24 h" : ""}.`
+        : "Change time not available.",
+    },
+    {
+      name: "How did its runs go in the last 24 h?",
+      query: `${conn.name} · index=_internal sourcetype=scheduler + splunk_search_messages log_level=ERROR, joined by sid`,
+      state: !runs.ok
+        ? "skip"
+        : !r || !r.runs
+          ? "fail"
+          : r.skipped || r.errored
+            ? "warn"
+            : "ok",
+      detail: !runs.ok
+        ? `Not read: ${runs.detail}`
+        : !r || !r.runs
+          ? "The scheduler logged no run of it in 24 h."
+          : `${r.runs} run(s): ${r.skipped} skipped, ${r.errored} ended with an error.` +
+            (r.error ? ` Last error: ${r.error}` : "") +
+            (r.reason ? ` Skip reason: ${r.reason}` : ""),
+    },
+    {
+      name: "Is the whole scheduler behind?",
+      query: `${conn.name} · scheduler, last 15 min`,
+      state: !sched
+        ? "skip"
+        : sched.value.condition === "healthy"
+          ? "ok"
+          : "warn",
+      detail: sched ? sched.value.explanation : "Not read yet.",
+    },
+    healthStep,
+  ];
+  const conclusion = !saved.ok
+    ? `OpsX cannot read the saved searches on ${conn.name} right now.`
+    : !s
+      ? `"${name}" no longer exists on ${conn.name} (or this account cannot read it). Restore it, or remove it from the approved checks with a reason.`
+      : s.disabled
+        ? `"${name}" was disabled${s.updated ? ` (last changed ${s.updated.toISOString().slice(0, 16).replace("T", " ")} UTC)` : ""}. It no longer runs: re-enable it, or approve its removal with a reason.`
+        : !s.scheduled
+          ? `"${name}" is no longer scheduled: schedule it again, or approve the change with a reason.`
+          : r?.error &&
+              (!r.lastOk ||
+                (r.lastRun && r.lastRun.getTime() > r.lastOk.getTime()))
+            ? `The latest runs of "${name}" end with an error: ${r.error} It runs but cannot complete — fix the search (lookup, macro, permission).` +
+              (changedRecently && s.updated
+                ? ` It was changed at ${s.updated.toISOString().slice(11, 16)} UTC — check that change first.`
+                : "")
+            : r?.skipped
+              ? `Runs of "${name}" were skipped: ${r.reason ?? "no reason recorded"}. ${sched && sched.value.condition !== "healthy" ? "The whole scheduler is behind — " : ""}too many searches due at once, or long-running ones.`
+              : nowInterval && i.value && nowInterval > i.value
+                ? `"${name}" now runs every ${nowInterval} min instead of every ${i.value} min. Approve the new schedule with a reason, or restore it.`
+                : `"${name}" runs again or the problem is not visible in the last 24 h. Execution only — this does not check the detection logic.`;
+  return { steps, conclusion };
+}
+
 // An expected log type is missing while the host may still report. The steps gather evidence for and against a
 // shared cause; none of them decides whether the device or Splunk is at fault.
 async function logTypeMissing(
@@ -986,7 +1209,7 @@ export async function runPlaybook(
   persist = true,
 ): Promise<Investigation | null> {
   const i = await one<IssueRow>(
-    `SELECT i.id, i.opened_at, i.condition, i.evidence, i.connection_id, i.customer_id, b.kind, b.subject,
+    `SELECT i.id, i.key, i.opened_at, i.condition, i.evidence, i.connection_id, i.customer_id, b.kind, b.subject,
        b.expected_value::float8 AS value, c.timezone
      FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id LEFT JOIN customers c ON c.id = i.customer_id
      WHERE i.id = $1`,
@@ -997,6 +1220,7 @@ export async function runPlaybook(
     kind: i.kind,
     evidence: i.evidence,
     health: !i.kind && !!i.connection_id,
+    scheduler: !!i.key?.startsWith("scheduler:"),
   });
   if (!id) return null;
   let out: Pick<Investigation, "steps" | "conclusion">;
@@ -1010,7 +1234,9 @@ export async function runPlaybook(
             ? await ingestionOver(i)
             : id === "data_pipeline"
               ? await dataPipelineFor(i)
-              : await splunkUnhealthy(i);
+              : id === "search_not_running"
+                ? await searchNotRunning(i)
+                : await splunkUnhealthy(i);
   } catch (e) {
     out = {
       steps: [],

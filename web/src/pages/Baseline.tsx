@@ -21,7 +21,7 @@ interface Kind {
   label: string;
   unit: string;
   evaluated: boolean;
-  subject: "index" | "source";
+  subject: "index" | "source" | "forwarder" | "search";
 }
 interface Item {
   id: string;
@@ -218,14 +218,26 @@ function ManualForm({
           </select>
         </label>
         <label className="field">
-          {kinds[f.kind]?.subject === "source"
-            ? "Index/host or sourcetype"
-            : "Index"}
+          {f.kind === "telemetry_logtype"
+            ? "Index/host|log type"
+            : kinds[f.kind]?.subject === "search"
+              ? "App/search name"
+              : kinds[f.kind]?.subject === "forwarder"
+                ? "Forwarder host"
+                : kinds[f.kind]?.subject === "source"
+                  ? "Index/host or sourcetype"
+                  : "Index"}
           <input
             placeholder={
-              kinds[f.kind]?.subject === "source"
-                ? "opsx_aster/PCERF-L"
-                : "opsx_aster"
+              f.kind === "telemetry_logtype"
+                ? "opsx_aster/FYODOR-L|WinEventLog:Security"
+                : kinds[f.kind]?.subject === "search"
+                  ? "search/Brute force detection"
+                  : kinds[f.kind]?.subject === "forwarder"
+                    ? "fw-collector-01"
+                    : kinds[f.kind]?.subject === "source"
+                      ? "opsx_aster/PCERF-L"
+                      : "opsx_aster"
             }
             value={f.subject}
             onChange={(e) => setF({ ...f, subject: e.target.value })}

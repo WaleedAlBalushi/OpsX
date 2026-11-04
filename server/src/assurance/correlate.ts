@@ -64,10 +64,12 @@ export async function loadNodes(
       not_green: string[] | null;
       legacy_notified: boolean;
       late: boolean | null;
+      scheduler: boolean;
     }>(
       `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, i.explanation,
          i.customer_id, i.connection_id, b.kind, b.subject, i.opened_at, i.situation_id, i.situation_pinned,
          i.notified_at IS NOT NULL AS legacy_notified, (i.detail->>'late')::boolean AS late,
+         i.key LIKE 'scheduler:%' AS scheduler,
          CASE WHEN i.baseline_item_id IS NULL THEN
            (SELECT array_agg(f->>'name') FROM jsonb_array_elements(COALESCE(i.detail->'notGreen', '[]'::jsonb)) f) END AS not_green
        FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id
@@ -101,6 +103,7 @@ export async function loadNodes(
         pinned: r.situation_pinned,
         notGreen: r.not_green ?? undefined,
         late: r.late ?? undefined,
+        scheduler: r.scheduler || undefined,
       }),
     );
   }

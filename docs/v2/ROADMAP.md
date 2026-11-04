@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-04 (R1 Advanced Telemetry Assurance built and verified on a temporary Splunk; waiting for approval to push)_
+_Last updated: 2026-11-04 (R2 Scheduled Search Health built and verified on a temporary Splunk; waiting for approval to push)_
 
 ## 1. Why OpsX exists
 
@@ -105,6 +105,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 | 2026-10-29 | Splunk logs page (splunkd.log patterns, noise folded, real lines), investigations read Splunk's own log, cause → harm map | `e04a9e1` |
 | 2026-10-30 | UI guide (build pages without screenshots) | `9854779` |
 | 2026-11-01 | Charts explain themselves: instant hover card on every chart, time windows (issue, server, licence), click a licence day for its hours; "What makes up today's usage" shown every day; "Approve all" visibility checks | [note](progress/2026-11-01-charts-and-approvals.md) |
+| 2026-11-04 | **R2 Scheduled Search Health:** approved scheduled searches checked every 5 min for execution (on time, not skipped, no errors — failures read from Splunk's search messages because the scheduler logs them as success); a disabled, unscheduled or deleted approved search is a Broken alarm; the scheduler of every Splunk checked with the health job; Scheduled searches section on SIEM health with approvals and every readable search not watched, with the reason; new playbook "Scheduled Search Not Running"; situations group skipped searches under their scheduler, never searches with their own cause; 3 lab scenarios | [note](progress/2026-11-04-r2-scheduled-searches.md) |
 | 2026-11-04 | **R1 Advanced Telemetry Assurance:** a host can keep reporting while an expected log type has stopped. Discovery learns each host + log type pattern once a day (steady, regular batch, event-driven, learning); only steady and regular ones are proposed, a person approves; each log type is security or health. Degraded = Late or Partial reporting, Broken = every security log type missing even if health logs arrive. Sources shows log types per host; one queue row per host; situations group the same log type lost on several hosts as a probable shared problem without claiming where; the Data Pipeline playbook checks other log types, other hosts, renamed log types and parsing; KPIs count partial security visibility apart from blind time; 4 lab scenarios. All 5 required cases passed on a temporary Splunk | [note](progress/2026-11-04-r1-telemetry-assurance.md) |
 | 2026-11-04 | **Design polish finished (steps 3–5):** every page that answers a question opens with a verdict card (state, answer, facts, one action): Home (situations first), Telemetry Sources / Ingestion & licence / SIEM health / Delivery check, Issues queue (each row its verdict), Situations, customer page, Infrastructure and server page, Splunk logs, Coverage, Change Approval, Onboarding, service report; SIEM health uses the data-path rule; fixed sidebar on desktop; no coloured card edges left | [note](progress/2026-11-04-design-polish-2.md) |
 | 2026-11-04 | **Every screen shape:** slide-in menu below 1024 px, two-row top bar with scrolling tabs, tables as labelled blocks on a phone (every table, automatically), 40 px touch targets; all 33 pages checked at 390 / 768 / 1024 / 1440 / 1920 px in both themes with no error and nothing off screen | [note](progress/2026-11-04-screen-shapes.md) |
@@ -141,7 +142,7 @@ under new names.
 | # | Milestone | Vision ideas | Status |
 |---|---|---|---|
 | R1 | **Advanced Telemetry Assurance:** a source still reports, but expected security log types are missing, much lower than normal, or only health/system logs arrive | 7, 8 (the parts of the pipeline OpsX can read) | **Built 2026-11-04** (`7f97be7`) — [note](progress/2026-11-04-r1-telemetry-assurance.md) |
-| R2 | **Search Scheduler Health:** skipped, failed or delayed Splunk searches — platform execution only, not detection-rule quality | new | Only after the SOC team agrees on ownership |
+| R2 | **Scheduled Search Health:** skipped, failed or delayed Splunk searches — execution only, not detection-rule quality | new | **Built 2026-11-04** (not pushed yet) — [note](progress/2026-11-04-r2-scheduled-searches.md) |
 | R3 | **Known problem matching** and better root-cause explanations (other possible causes, ownership-based escalation) | 23, 25, 27 | Proposed |
 | R4 | **Package assurance and onboarding:** required components ("5 firewalls promised, 3 seen"), coverage gaps, inventory drift; includes parked M5 | 9, 21, 26 | Proposed |
 | R5 | **Customer 360° and dependency registry** on the existing customer and topology views | 1, 2, 17 | Proposed |
@@ -229,9 +230,8 @@ under new names.
 
 ### Out of scope
 
-- **Detection-rule health** (whether correlation searches are correct): belongs to the detection department. A narrower
-  **Search Scheduler Health** (skipped, failed, delayed searches — platform execution only) is candidate R2 once the SOC
-  team agrees on ownership.
+- **Detection-rule health** (whether correlation searches are correct): belongs to the detection department. OpsX checks
+  only that scheduled searches run (R2, execution health).
 - Fixing customer systems from OpsX; becoming a SIEM or a ticketing tool.
 
 ## 6. Idea log
@@ -273,6 +273,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 | 2026-11-04 | Shift brief and handover removed from the roadmap: not enough value for the shifts, handovers and settings they would ask engineers to manage. Home stays the start screen and is improved when needed. Forecasts stay as a separate feature (R7). |
 | 2026-11-04 | Next milestone: Advanced Telemetry Assurance (R1) — a source that still reports but has lost expected security log types. |
 | 2026-11-04 | R1 design agreed: host + sourcetype only (event IDs later); the four states stay — Healthy, Degraded (Late or Partial reporting), Broken (every required security log type missing, even if health logs continue), Unknown; a host can be Reporting while its security visibility is Broken. Event-driven log types are never judged by silence (verifying them needs configuration evidence or an approved test event, later). Expectations need a reliable pattern and a person's approval; engineers can add one by hand. Several hosts losing one log type is a probable shared problem, never proof of where. Slack follows the existing rules (Not reporting, one message per situation). Partial visibility counted apart from full blindness. Learning reads 14 days at most once a day. |
+| 2026-11-04 | R2 built now as a platform capability; the SOC team is asked about ownership at production time, not before. Scope: execution health only — a search that runs is not proof the detection works. Each new platform must bring equivalent execution evidence. Agreed: only approved searches are watched (discovery proposes enabled, at least daily, ran successfully); Late = 5 min, or half the interval below 10 min; Degraded = 2+ problems recently (1 for hourly), Broken = no success for 2 × interval; disabling, unscheduling or deleting an approved search is an actionable Broken alarm, never a quiet configuration change. |
 | 2026-11-04 | Test data is only for checking that a feature works, on a temporary Splunk and a throwaway OpsX that are deleted afterwards. OpsX never runs on generated data; nothing generated is left in the lab or ~/splunk-lab, and product texts never name test hosts. |
 | 2026-11-04 | Charts and maps use the existing SVG kit first; ECharts, React Flow or MapLibre only when a real need is shown. |
 | 2026-11-04 | All screen shapes are supported: phone, tablet, laptop, desktop, wide. Below 1024 px the sidebar is a slide-in menu; on a phone every table row becomes a labelled block; touch targets are at least 40 px. |
