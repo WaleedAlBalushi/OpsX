@@ -704,8 +704,10 @@ export class ChartsController {
       cause: string | null;
       members: number;
       closed_at: string | null;
+      seen_before: unknown;
     }>(
       `SELECT s.id, s.title, s.condition::text AS condition, s.root_issue_id, s.analysis->>'summary' AS summary, s.analysis->>'cause' AS cause,
+         s.analysis->'seenBefore' AS seen_before,
          s.closed_at, (SELECT count(*)::int FROM issues x WHERE x.situation_id = s.id) AS members
        FROM issues i JOIN situations s ON s.id = i.situation_id WHERE i.id = $1`,
       [id],

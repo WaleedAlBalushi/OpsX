@@ -4,6 +4,7 @@ import { notifySituation } from "../notify";
 import { BASELINE_KINDS, BaselineKind } from "./baseline";
 import { itemConnectionId } from "./discovery";
 import { RECOVERY_CHECKS } from "./runner";
+import { KNOWN_DAYS, matchKnown, PastCase, sideOf } from "./known";
 import {
   Analysis,
   analyse,
@@ -115,6 +116,7 @@ async function analysisFor(
   c: PoolClient,
   members: Node[],
   now: Date,
+  past: PastCase[],
 ): Promise<Analysis> {
   const conns = [
     ...new Set(members.map((m) => m.connectionId).filter(Boolean)),
@@ -203,7 +205,7 @@ async function analysisFor(
         )
       ).rows[0]?.condition ?? null)
     : null;
-  return analyse({
+  const analysis = analyse({
     members,
     now,
     splunkHealth: health,
@@ -212,6 +214,71 @@ async function analysisFor(
     rootSteps: rootRow.rows[0]?.steps ?? [],
     changes,
   });
+  // Seen before (R3): past verified situations with a confirmed cause that look like this one.
+  const rootNode = rootOf(members);
+  const seenBefore = matchKnown(
+    {
+      id: members[0]?.situationId ?? null,
+      customerId,
+      connectionId,
+      level: analysis.level,
+      scheduler: !!rootNode.scheduler,
+      members: members.map((m) => ({ kind: m.kind, subject: m.subject })),
+    },
+    past,
+    now,
+  );
+  return { ...analysis, seenBefore };
+}
+
+// Resolved situations of the last 180 days that ended in verified recovery and have a confirmed cause.
+async function loadPastCases(c: PoolClient): Promise<PastCase[]> {
+  const rows = (
+    await c.query<{
+      id: string;
+      title: string;
+      customer_id: string | null;
+      connection_id: string | null;
+      root_level: string | null;
+      opened_at: Date;
+      closed_at: Date;
+      cause: string;
+      side: string | null;
+      note: string | null;
+      scheduler: boolean;
+      members: Array<{ kind: string | null; subject: string | null }>;
+    }>(
+      `SELECT s.id, s.title, s.customer_id, s.connection_id, s.root_level, s.opened_at, s.closed_at,
+         (array_agg(i.cause ORDER BY i.cause_at DESC NULLS LAST) FILTER (WHERE i.cause IS NOT NULL))[1] AS cause,
+         (array_agg(i.cause_side ORDER BY i.cause_at DESC NULLS LAST) FILTER (WHERE i.cause_side IS NOT NULL))[1] AS side,
+         (array_agg(i.cause_note ORDER BY i.cause_at DESC NULLS LAST) FILTER (WHERE i.cause_note IS NOT NULL))[1] AS note,
+         bool_or(i.key LIKE 'scheduler:%') AS scheduler,
+         json_agg(json_build_object('kind', b.kind, 'subject', b.subject)) AS members
+       FROM situations s JOIN issues i ON i.situation_id = s.id LEFT JOIN baseline_items b ON b.id = i.baseline_item_id
+       WHERE s.closed_at > NOW() - make_interval(days => $1) AND s.merged_into IS NULL
+         AND s.analysis->>'closedBy' = 'verified'
+       GROUP BY s.id HAVING bool_or(i.cause IS NOT NULL)
+       ORDER BY s.closed_at DESC LIMIT 2000`,
+      [KNOWN_DAYS],
+    )
+  ).rows;
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    customerId: r.customer_id,
+    connectionId: r.connection_id,
+    level: r.root_level,
+    scheduler: r.scheduler,
+    members: r.members,
+    openedAt: r.opened_at,
+    closedAt: r.closed_at,
+    cause: r.cause,
+    side:
+      r.side === "customer" || r.side === "ours" || r.side === "undetermined"
+        ? r.side
+        : sideOf(r.cause),
+    note: r.note,
+  }));
 }
 
 export async function correlate(now = new Date()): Promise<number> {
@@ -221,6 +288,7 @@ export async function correlate(now = new Date()): Promise<number> {
     level?: string;
     condition?: string;
   }> = [];
+  let past: PastCase[] | null = null;
   const count = await tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock($1)", [SITUATION_LOCK]);
     const { nodes, legacyNotified } = await loadNodes(c);
@@ -294,7 +362,8 @@ export async function correlate(now = new Date()): Promise<number> {
           outbox.push({ id: s.id, event: "resolved" });
         continue;
       }
-      const a = await analysisFor(c, members, now);
+      past ??= await loadPastCases(c);
+      const a = await analysisFor(c, members, now, past);
       const condition = worstOf(members.map((m) => m.condition));
       const customers = new Set(members.map((m) => m.customerId));
       const conns = new Set(members.map((m) => m.connectionId));

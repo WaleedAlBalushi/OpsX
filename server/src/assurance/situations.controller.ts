@@ -13,6 +13,7 @@ import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { correlate, SITUATION_LOCK } from "./correlate";
 import { worstOf } from "./situations";
+import { CAUSE_LIST, CauseSide, sideOf } from "./known";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { req as reqText, text, uuid } from "../validate";
 
@@ -21,16 +22,28 @@ import { req as reqText, text, uuid } from "../validate";
 // recovery. Acknowledged ≠ recovered.
 // Maintenance windows mute notifications for a customer or server; evidence and issues are still recorded.
 
-export const CAUSES = [
-  "Sender stopped (host, agent or simulator)",
-  "Forwarder / collector stopped",
-  "Configuration change",
-  "Network or transport",
-  "SIEM problem (disk, licence, queues)",
-  "Volume grew (new or noisy source)",
-  "Planned work",
-  "Other",
-] as const;
+// Confirmed causes, by whose side they are (R3, 2026-11-05). Values recorded before R3 stay as they were.
+export const CAUSES = CAUSE_LIST.map((c) => c.cause);
+
+// A confirmed cause from the request: one of the list, whose side (defaults to the cause's side), what was done.
+function causeOf(body: Record<string, unknown>): {
+  cause: string;
+  side: CauseSide;
+  note: string | null;
+} {
+  const cause = reqText(body, "cause", 200);
+  if (!CAUSES.includes(cause))
+    throw new BadRequestException(
+      `cause must be one of: ${CAUSES.join(", ")}.`,
+    );
+  const side = body?.side ?? sideOf(cause);
+  if (side !== "customer" && side !== "ours" && side !== "undetermined")
+    throw new BadRequestException(
+      "side must be customer, ours or undetermined.",
+    );
+  const note = text(body, "note", { optional: true, max: 300 })?.trim() || null;
+  return { cause, side, note };
+}
 
 // A situation id, or an issue id (meaning that issue's situation): the issues handled together.
 // Open issues only while any are open; a closed situation answers with all of its issues (for notes and cause).
@@ -98,12 +111,17 @@ async function withMembers(rows: Row[]) {
         assigned_to: string | null;
         assigned_to_name: string | null;
         cause: string | null;
+        cause_side: string | null;
+        cause_note: string | null;
+        cause_by_name: string | null;
+        cause_at: string | null;
         situation_pinned: boolean;
       }>(
         `SELECT i.id, i.situation_id, i.title, i.condition::text AS condition, i.opened_at, i.closed_at,
            i.acknowledged_at, au.name AS acknowledged_by_name, i.assigned_to, su.name AS assigned_to_name,
-           i.cause, i.situation_pinned
+           i.cause, i.cause_side, i.cause_note, cu.name AS cause_by_name, i.cause_at, i.situation_pinned
          FROM issues i LEFT JOIN users au ON au.id = i.acknowledged_by LEFT JOIN users su ON su.id = i.assigned_to
+         LEFT JOIN users cu ON cu.id = i.cause_by
          WHERE i.situation_id = ANY($1) ORDER BY i.opened_at`,
         [ids],
       )
@@ -133,6 +151,10 @@ async function withMembers(rows: Row[]) {
       assigned_to: owner?.assigned_to ?? null,
       assigned_to_name: owner?.assigned_to_name ?? null,
       cause: all.find((m) => m.cause)?.cause ?? null,
+      cause_side: all.find((m) => m.cause)?.cause_side ?? null,
+      cause_note: all.find((m) => m.cause)?.cause_note ?? null,
+      cause_by_name: all.find((m) => m.cause)?.cause_by_name ?? null,
+      cause_at: all.find((m) => m.cause)?.cause_at ?? null,
       members: all.map((m) => ({
         id: m.id,
         title: m.title,
@@ -181,7 +203,7 @@ export class SituationsController {
       resolved: await withMembers(resolved),
       windows,
       waiting: waiting?.n ?? 0,
-      causes: CAUSES,
+      causes: CAUSE_LIST,
     };
   }
 
@@ -200,7 +222,7 @@ export class SituationsController {
          AND customer_id IS NOT DISTINCT FROM $2 ORDER BY opened_at`,
       [row.id, row.customer_id],
     );
-    return { ...s, merged_into: row.merged_into, others, causes: CAUSES };
+    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST };
   }
 
   // A person's correction: these issues are a different problem. They move to a new situation and stay there.
@@ -324,15 +346,11 @@ export class SituationsController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const cause = reqText(body, "cause", 200);
-    if (!(CAUSES as readonly string[]).includes(cause))
-      throw new BadRequestException(
-        `cause must be one of: ${CAUSES.join(", ")}.`,
-      );
+    const { cause, side, note } = causeOf(body);
     const r = await query<{ id: string }>(
-      `UPDATE issues i SET cause = $2 FROM situations s
+      `UPDATE issues i SET cause = $2, cause_side = $3, cause_note = $4, cause_by = $5, cause_at = NOW() FROM situations s
        WHERE s.id = $1 AND s.closed_at IS NOT NULL AND s.merged_into IS NULL AND i.situation_id = s.id RETURNING i.id`,
-      [uuid(id), cause],
+      [uuid(id), cause, side, note, req.auth.user.id],
     );
     if (!r.length)
       throw new ConflictException(
@@ -342,7 +360,7 @@ export class SituationsController {
       req.auth.user,
       "situation.cause",
       { type: "situation", id },
-      { cause, issues: r.length },
+      { cause, side, note, issues: r.length },
       clientIp(req),
     );
     return { ok: true };
@@ -439,14 +457,11 @@ export class SituationsController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const cause = reqText(body, "cause", 200);
-    if (!(CAUSES as readonly string[]).includes(cause))
-      throw new BadRequestException(
-        `cause must be one of: ${CAUSES.join(", ")}.`,
-      );
+    const { cause, side, note } = causeOf(body);
     const r = await one<{ id: string }>(
-      "UPDATE issues SET cause = $2 WHERE id = $1 AND closed_at IS NOT NULL RETURNING id",
-      [uuid(id), cause],
+      `UPDATE issues SET cause = $2, cause_side = $3, cause_note = $4, cause_by = $5, cause_at = NOW()
+       WHERE id = $1 AND closed_at IS NOT NULL RETURNING id`,
+      [uuid(id), cause, side, note, req.auth.user.id],
     );
     if (!r)
       throw new ConflictException(
@@ -456,7 +471,7 @@ export class SituationsController {
       req.auth.user,
       "issue.cause",
       { type: "issue", id },
-      { cause },
+      { cause, side, note },
       clientIp(req),
     );
     return { ok: true };

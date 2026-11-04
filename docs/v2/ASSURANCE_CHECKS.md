@@ -131,6 +131,20 @@ Situations are stored (`situations`, `issues.situation_id`) so links, Slack and 
 API: `GET /api/situations`, `GET /api/situations/:id`, `POST /api/situations/:id/{acknowledge,assign,notes,split,merge,cause}`
 (acknowledge, assign and notes also accept an issue id = that issue's situation).
 
+### Known problems — "Seen before" (added 2026-11-05, R3)
+
+- **Confirmed cause** (after verified recovery only; refused before): a cause from a fixed list, **whose side**
+  (customer side · our side · not determined — defaulted from the cause, changeable) and **what was done** (optional,
+  shown next time). Recorded with who and when, audited. SOC engineering owns what reaches us and our side; the
+  customer owns its devices, their configuration, its network and its planned work.
+- **Matching** (explicit rules, every cycle with the situation analysis): past situations of the last 180 days that
+  ended in verified recovery and have a confirmed cause, **same customer only** (a shared Splunk: same Splunk).
+  *Strong:* the same check (same host + log type, index, host, search …), or the same kind of problem on the same
+  Splunk (scheduler kept apart from health). *Possible:* the same kind of check, another subject (the same log type on
+  another host). At most 3, strong and newest first.
+- **Shown** on the Situation and Issue pages and as one Slack line — always "not proof it is the same cause".
+- **KPIs:** causes recorded of verified situations, by side, and how many came back (by side).
+
 ## Playbooks and notifications
 New or worsening issues are investigated automatically by a read-only playbook. Slack hears about **situations**,
 not single issues, for live customers and shared servers: once when it opens (root cause, effects, impact, ruled

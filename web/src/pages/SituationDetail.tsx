@@ -1,3 +1,10 @@
+import {
+  CauseForm,
+  SeenBefore,
+  SIDE_LABEL,
+  type CauseOption,
+  type CauseSide,
+} from "./Known";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CircleCheck } from "lucide-react";
@@ -31,7 +38,7 @@ import {
 interface Detail extends Situation {
   merged_into: string | null;
   others: Array<{ id: string; title: string }>;
-  causes: string[];
+  causes: CauseOption[];
 }
 
 const clock = (iso: string) =>
@@ -183,7 +190,11 @@ function Workflow({ s, reload }: { s: Detail; reload: () => void }) {
         rows={[
           [
             "Confirmed cause",
-            s.cause ?? (open ? "after recovery" : "not recorded"),
+            s.cause
+              ? `${s.cause} · ${SIDE_LABEL[(s.cause_side as CauseSide) ?? "undetermined"]}${s.cause_by_name ? ` · ${s.cause_by_name}` : ""}`
+              : open
+                ? "after recovery"
+                : "not recorded",
           ],
         ]}
       />
@@ -246,24 +257,22 @@ function Workflow({ s, reload }: { s: Detail; reload: () => void }) {
           )}
         </>
       )}
-      {canAct && !open && !s.merged_into && (
-        <label className="field">
-          Confirmed cause
-          <select
-            value={s.cause ?? ""}
-            onChange={(e) =>
-              e.target.value &&
-              act(`/situations/${s.id}/cause`, { cause: e.target.value })
-            }
-            style={{ height: 30 }}
-          >
-            <option value="">Select after verified recovery…</option>
-            {s.causes.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-      )}
+      {canAct &&
+        !open &&
+        !s.merged_into &&
+        s.analysis.closedBy === "verified" && (
+          <CauseForm
+            key={`${s.cause}|${s.cause_side}|${s.cause_note}`}
+            situationId={s.id}
+            causes={s.causes}
+            current={{
+              cause: s.cause,
+              side: s.cause_side ?? null,
+              note: s.cause_note ?? null,
+            }}
+            onSaved={reload}
+          />
+        )}
       {canAct && (
         <form
           className="row"
@@ -372,6 +381,7 @@ export function SituationDetail() {
             </>
           )}
         </p>
+        {!s.cause && <SeenBefore data={a.seenBefore} />}
         <FactStrip
           facts={[
             {

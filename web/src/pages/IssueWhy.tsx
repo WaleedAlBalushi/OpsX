@@ -1,3 +1,4 @@
+import { SeenBefore, type SeenBeforeData } from "./Known";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
@@ -65,6 +66,7 @@ interface Data {
     cause: string | null;
     members: number;
     closed_at: string | null;
+    seen_before?: unknown;
   } | null;
   lastEvent: string | null;
   firstFailed: string | null;
@@ -568,6 +570,13 @@ export function IssueWhy() {
               ? " · this alarm is its probable root cause"
               : ""}
           </p>
+        )}
+        {!i.closed_at && (
+          <SeenBefore
+            data={
+              data.situation?.seen_before as SeenBeforeData | null | undefined
+            }
+          />
         )}
         <ErrorNote error={actError} />
         {canAct && (

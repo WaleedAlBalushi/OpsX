@@ -260,6 +260,38 @@ export class KpisController {
         blind: r.kpis.blind.sourceMinutes,
       });
     }
-    return { ...current, trend };
+    // Confirmed causes (R3): situations verified recovered in the month, by whose side, and what keeps coming back.
+    const range = monthRange(month)!;
+    const causes = await one<{
+      verified: number;
+      with_cause: number;
+      customer: number;
+      ours: number;
+      undetermined: number;
+      repeats: number;
+      repeats_ours: number;
+      repeats_customer: number;
+    }>(
+      `WITH v AS (
+         SELECT s.id, s.analysis,
+           (SELECT i.cause_side FROM issues i WHERE i.situation_id = s.id AND i.cause IS NOT NULL
+            ORDER BY i.cause_at DESC NULLS LAST LIMIT 1) AS side,
+           EXISTS (SELECT 1 FROM issues i WHERE i.situation_id = s.id AND i.cause IS NOT NULL) AS has_cause
+         FROM situations s
+         WHERE s.closed_at >= $2 AND s.closed_at < $3 AND s.merged_into IS NULL AND s.analysis->>'closedBy' = 'verified'
+           AND ($1::uuid IS NULL OR s.customer_id = $1))
+       SELECT count(*)::int AS verified, count(*) FILTER (WHERE has_cause)::int AS with_cause,
+         count(*) FILTER (WHERE has_cause AND side = 'customer')::int AS customer,
+         count(*) FILTER (WHERE has_cause AND side = 'ours')::int AS ours,
+         count(*) FILTER (WHERE has_cause AND (side IS NULL OR side = 'undetermined'))::int AS undetermined,
+         count(*) FILTER (WHERE (analysis->'seenBefore'->>'repeats')::int > 0)::int AS repeats,
+         count(*) FILTER (WHERE (analysis->'seenBefore'->>'repeats')::int > 0
+           AND analysis->'seenBefore'->'matches'->0->>'side' = 'ours')::int AS repeats_ours,
+         count(*) FILTER (WHERE (analysis->'seenBefore'->>'repeats')::int > 0
+           AND analysis->'seenBefore'->'matches'->0->>'side' = 'customer')::int AS repeats_customer
+       FROM v`,
+      [id, range.from, range.to],
+    );
+    return { ...current, trend, causes };
   }
 }

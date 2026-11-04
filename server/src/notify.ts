@@ -1,3 +1,4 @@
+import { knownLine } from "./assurance/known";
 import * as https from "https";
 import { one, query } from "./db";
 import { open } from "./security/secretbox";
@@ -88,6 +89,9 @@ export function formatSituation(
     ...(a.unknown?.length ? [`Still unknown: ${a.unknown.join(" ")}`] : []),
     ...(a.changes?.length
       ? [`Change at the time: ${a.changes.map((c) => c.title).join(" · ")}`]
+      : []),
+    ...(a.seenBefore && knownLine(a.seenBefore)
+      ? [knownLine(a.seenBefore)!]
       : []),
   ].join("\n");
 }

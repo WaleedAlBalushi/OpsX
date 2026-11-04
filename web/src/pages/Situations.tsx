@@ -1,3 +1,9 @@
+import {
+  SIDE_LABEL,
+  type CauseOption,
+  type CauseSide,
+  type SeenBeforeData,
+} from "./Known";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { CircleCheck } from "lucide-react";
@@ -45,6 +51,8 @@ export interface Analysis {
   unknown?: string[];
   // How it closed: every alarm recovered (3 healthy checks), checks no longer watched, or removed with a connection.
   closedBy?: "verified" | "not_watched" | "removed";
+  // R3: past verified situations with a confirmed cause that look like this one.
+  seenBefore?: SeenBeforeData;
 }
 export interface Situation {
   id: string;
@@ -64,6 +72,10 @@ export interface Situation {
   assigned_to: string | null;
   assigned_to_name: string | null;
   cause: string | null;
+  cause_side?: string | null;
+  cause_note?: string | null;
+  cause_by_name?: string | null;
+  cause_at?: string | null;
   members: Array<{
     id: string;
     title: string;
@@ -88,7 +100,7 @@ interface Data {
     created_by_name: string | null;
   }>;
   waiting: number;
-  causes: string[];
+  causes: CauseOption[];
 }
 
 export const ref = (id: string) => `S-${id.slice(0, 4).toUpperCase()}`;
@@ -412,24 +424,40 @@ export function Situations() {
                         )}
                     </td>
                     <td>
-                      {canAct ? (
+                      {r.cause ? (
+                        <span className="small">
+                          {r.cause}
+                          <div className="muted">
+                            {SIDE_LABEL[
+                              (r.cause_side as CauseSide) ?? "undetermined"
+                            ] ?? ""}
+                            {r.cause_note ? ` · ${r.cause_note}` : ""}
+                          </div>
+                        </span>
+                      ) : canAct && r.analysis.closedBy === "verified" ? (
                         <select
                           aria-label={`Confirmed cause for ${r.title}`}
-                          value={r.cause ?? ""}
+                          value=""
                           onChange={(e) =>
                             e.target.value && setCause(r.id, e.target.value)
                           }
                           style={{ height: 30 }}
                         >
-                          <option value="">
-                            Select after verified recovery…
-                          </option>
-                          {data.causes.map((c) => (
-                            <option key={c}>{c}</option>
-                          ))}
+                          <option value="">Record the cause…</option>
+                          {(["customer", "ours", "undetermined"] as const).map(
+                            (g) => (
+                              <optgroup key={g} label={SIDE_LABEL[g]}>
+                                {data.causes
+                                  .filter((c) => c.side === g)
+                                  .map((c) => (
+                                    <option key={c.cause}>{c.cause}</option>
+                                  ))}
+                              </optgroup>
+                            ),
+                          )}
                         </select>
                       ) : (
-                        <span className="small">{r.cause ?? "—"}</span>
+                        <span className="small muted">—</span>
                       )}
                     </td>
                   </tr>

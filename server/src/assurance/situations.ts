@@ -341,6 +341,8 @@ export interface Analysis {
   cause: string;
   evidence: string[];
   unknown: string[];
+  // R3: past verified situations with a confirmed cause that look like this one (filled in by correlate.ts).
+  seenBefore?: { matches: import("./known").KnownMatch[]; repeats: number };
 }
 
 const WORST: Condition[] = ["broken", "degraded", "unknown", "healthy"];

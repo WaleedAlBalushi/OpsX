@@ -3,7 +3,14 @@ import { api, when } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useScope } from "../scope";
 import { usePortfolio } from "../portfolio";
-import { Bars, Distribution, KpiCard, Section, Topbar } from "../kit";
+import {
+  Bars,
+  Distribution,
+  FactStrip,
+  KpiCard,
+  Section,
+  Topbar,
+} from "../kit";
 
 // Reports · Assurance KPIs. Primary question: "How fast do we detect, take and fix problems, and how much visibility
 // did customers lose?" Owner API: GET /api/kpis?customerId=&month=YYYY-MM. OpsX's own records only; a finished
@@ -49,6 +56,17 @@ interface Data {
   month: string;
   snapshotAt: string | null;
   kpis: Kpis;
+  // R3: situations verified recovered this month, by whose side the confirmed cause was, and repeats.
+  causes?: {
+    verified: number;
+    with_cause: number;
+    customer: number;
+    ours: number;
+    undetermined: number;
+    repeats: number;
+    repeats_ours: number;
+    repeats_customer: number;
+  } | null;
   trend: Array<{
     month: string;
     mttd: number | null;
@@ -327,6 +345,40 @@ export function Kpis() {
                   ))
                 )}
               </Section>
+              {data.causes && (
+                <Section
+                  title="Confirmed causes"
+                  sub="Situations verified recovered this month · a cause recorded is what the next engineer sees as Seen before"
+                >
+                  <FactStrip
+                    facts={[
+                      {
+                        label: "Cause recorded",
+                        value: `${data.causes.with_cause} of ${data.causes.verified}`,
+                        note:
+                          data.causes.verified - data.causes.with_cause
+                            ? `${data.causes.verified - data.causes.with_cause} closed without a cause`
+                            : "every one recorded",
+                      },
+                      {
+                        label: "Our side",
+                        value: String(data.causes.ours),
+                        note: "we fix it",
+                      },
+                      {
+                        label: "Customer side",
+                        value: String(data.causes.customer),
+                        note: "tell the customer",
+                      },
+                      {
+                        label: "Came back",
+                        value: String(data.causes.repeats),
+                        note: `${data.causes.repeats_ours} ours · ${data.causes.repeats_customer} customer's — seen before`,
+                      },
+                    ]}
+                  />
+                </Section>
+              )}
               <Section title="How situations ended" sub="Opened this month">
                 <div
                   className="row small"
