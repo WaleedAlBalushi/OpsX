@@ -110,7 +110,8 @@ export async function pipelineSteps(
       detail: `Not read: ${d.detail}`,
     });
 
-  if (filter || index) {
+  // Throughput metrics are per host or per log type: not asked for a host + log type pair.
+  if (!filter?.and && (filter || index)) {
     const kind = filter ? filter.field : "index";
     const r = await readThruput(
       conn.target,

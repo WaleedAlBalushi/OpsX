@@ -18,6 +18,7 @@ const TELEMETRY_KINDS = [
   "telemetry_index",
   "telemetry_host",
   "telemetry_sourcetype",
+  "telemetry_logtype",
   "telemetry_volume",
   "telemetry_quality",
   "telemetry_forwarder",
@@ -32,7 +33,7 @@ export class ViewsController {
       `SELECT b.id, b.customer_id, c.name AS customer_name, c.status AS customer_status, c.timezone,
          b.kind, b.subject, b.expected_value::float8 AS value, b.unit, b.sensitivity,
          b.late_minutes::float8 AS late_minutes, b.provenance::text AS provenance, b.provenance_note AS note,
-         r.condition, r.evidence, r.actual, r.explanation, r.detail, r.evaluated_at,
+         b.log_role, b.log_pattern, r.condition, r.evidence, r.actual, r.explanation, r.detail, r.evaluated_at,
          r.evaluated_at < NOW() - make_interval(mins => $2) AS stale,
          EXISTS (SELECT 1 FROM maintenance_windows m WHERE m.customer_id = b.customer_id
                  AND m.starts_at <= NOW() AND m.ends_at > NOW()) AS maintenance,
@@ -43,6 +44,19 @@ export class ViewsController {
        WHERE b.status = 'approved' AND b.kind = ANY($1)
        ORDER BY lower(c.name), b.kind, b.subject`,
       [TELEMETRY_KINDS, STALE_MINUTES],
+    );
+  }
+
+  // Every host + log type pair discovery learned on customers' own Splunks, approved or not: the Sources page shows
+  // event-driven and still-learning log types next to the watched ones, so nothing is silently left out.
+  @Get("telemetry/log-types")
+  logTypes() {
+    return query(
+      `SELECT k.customer_id, f.subject, f.value->>'pattern' AS pattern, f.value->>'why' AS why,
+         f.value->>'role' AS role, f.value->>'lastBucket' AS last_bucket, f.observed_at AS learned_at
+       FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+       WHERE f.kind = 'logtype_pattern' AND k.customer_id IS NOT NULL
+       ORDER BY f.subject LIMIT 5000`,
     );
   }
 

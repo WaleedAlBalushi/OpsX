@@ -6,7 +6,10 @@ import {
   readMonitorRecords,
   readSourceActivity,
   readHostTypes,
+  readPairHistory,
+  readPairRhythm,
   readPipelineStats,
+  PAIR_HISTORY_SPL,
   FORWARDERS_SPL,
   INDEX_ACTIVITY_SPL,
   monitorSpl,
@@ -34,6 +37,12 @@ import {
   SENSITIVITY,
   Sensitivity,
   sensitivityForTypes,
+  classifyPair,
+  logtypeSubject,
+  LogRole,
+  PairHistory,
+  roleForType,
+  splitLogtype,
 } from "./baseline";
 
 // Discovery: read what a Splunk connection reports, keep it as facts, and turn facts into proposals.
@@ -198,6 +207,8 @@ export async function runDiscovery(connectionId: string): Promise<{
       detail: `${sources.join(" and ")} with events in 24 h, with their rhythm.`,
     });
 
+  if (conn.customerId) steps.push(await learnLogTypes(conn));
+
   // Blind spots: how much each index normally sends per hour (7 days), how late it is indexed (24 h sample),
   // and which forwarders connect. Only for a customer's own Splunk: these become that customer's checks.
   if (conn.customerId && activity.ok && activity.value.length) {
@@ -354,6 +365,104 @@ export async function runDiscovery(connectionId: string): Promise<{
   return { id: run!.id, status, steps };
 }
 
+// Expected log types: each host + sourcetype pair's pattern from 14 days of hourly counts, and its usual gap from the
+// last 24 h. The heaviest read discovery makes, so it runs at most once a day per connection.
+const LEARN_EVERY_MS = 20 * 3_600_000;
+
+async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
+  const name = "Expected log types";
+  const last = await one<{ at: Date }>(
+    "SELECT observed_at AS at FROM discovered_facts WHERE connection_id = $1 AND kind = 'logtype_run' AND subject = 'all'",
+    [conn.id],
+  );
+  if (last && Date.now() - new Date(last.at).getTime() < LEARN_EVERY_MS)
+    return {
+      name,
+      state: "ok",
+      detail: `Learned at ${new Date(last.at).toISOString().slice(0, 16).replace("T", " ")} UTC; relearned once a day to keep the load on Splunk low.`,
+    };
+  const started = new Date();
+  const hist = await readPairHistory(conn.target);
+  if (!hist.ok) return failedStep(name, hist);
+  const rhythm = await readPairRhythm(conn.target);
+  const key = (r: { index: string; host: string; sourcetype: string }) =>
+    logtypeSubject(r.index, r.host, r.sourcetype);
+  const byPair = new Map(
+    rhythm.ok ? rhythm.value.map((r) => [key(r), r.values]) : [],
+  );
+  const nowHour = Math.floor(Date.now() / 3_600_000) * 3600;
+  const counts = { steady: 0, regular: 0, event_driven: 0, learning: 0 };
+  for (const p of hist.value) {
+    const v = p.values;
+    const hoursObserved =
+      v.first_hour === null
+        ? 0
+        : Math.max(1, Math.round((nowHour - v.first_hour) / 3600));
+    const h: PairHistory = {
+      hoursObserved,
+      activeHours: v.active_hours ?? 0,
+      // Calendar days (UTC), the same way the search counts the days with events.
+      daysObserved:
+        v.first_hour === null
+          ? 0
+          : Math.floor((nowHour - 3600) / 86400) -
+            Math.floor(v.first_hour / 86400) +
+            1,
+      activeDays: v.active_days ?? 0,
+      maxGapSeconds: v.max_gap_s,
+      medianGapSeconds: v.p50_gap_s,
+      gaps: v.gaps ?? 0,
+    };
+    const c = classifyPair(h);
+    counts[c.pattern]++;
+    const r = byPair.get(key(p));
+    const lastBucket = r?.last_bucket ? new Date(r.last_bucket * 1000) : null;
+    await saveFact(
+      conn.id,
+      "logtype_pattern",
+      key(p),
+      {
+        ...h,
+        pattern: c.pattern,
+        limitMinutes: c.limitMinutes,
+        lateMinutes: c.lateMinutes,
+        why: c.why,
+        role: roleForType(p.sourcetype),
+        events24h: r?.events ?? 0,
+        maxGapSeconds24h: r?.max_gap_s ?? null,
+        pauseSeconds24h: r?.pause_s ?? null,
+        gaps24h: r?.gaps ?? 0,
+        typicalGapSeconds: r?.p95_gap_s ?? null,
+        lastBucket: lastBucket?.toISOString() ?? null,
+      },
+      PAIR_HISTORY_SPL,
+      lastBucket,
+    );
+  }
+  // Pairs not seen in 14 days are no longer known.
+  await query(
+    "DELETE FROM discovered_facts WHERE connection_id = $1 AND kind = 'logtype_pattern' AND observed_at < $2",
+    [conn.id, started],
+  );
+  await saveFact(
+    conn.id,
+    "logtype_run",
+    "all",
+    { pairs: hist.value.length, ...counts },
+    PAIR_HISTORY_SPL,
+    null,
+  );
+  return {
+    name,
+    state: rhythm.ok ? "ok" : "warn",
+    detail:
+      `${hist.value.length} host + log type pair(s) on hosts with 2 or more log types (14 days, hourly): ` +
+      `${counts.steady} steady, ${counts.regular} regular batch, ${counts.event_driven} event-driven (never judged by silence), ` +
+      `${counts.learning} still learning.` +
+      (rhythm.ok ? "" : ` Usual gaps not read (${rhythm.detail}).`),
+  };
+}
+
 interface Candidate {
   customerId: string;
   kind: BaselineKind;
@@ -365,6 +474,9 @@ interface Candidate {
   sensitivity?: Sensitivity;
   lateMinutes?: number | null;
   exceptionLevel?: Sensitivity | null;
+  // Expected log types only.
+  logRole?: LogRole;
+  logPattern?: "steady" | "regular";
 }
 
 const num = (v: unknown): number | null =>
@@ -538,6 +650,59 @@ async function candidates(): Promise<{
         note: `Learned from 24 h of traffic on ${f.connection_name}: ${Number(f.value.events24h).toLocaleString("en-US")} events from this ${field}. ${p.note}`,
       });
     }
+    // Expected log types: only a reliable pattern gets an absence limit. Event-driven and still-learning pairs are
+    // shown, never proposed.
+    if (
+      f.kind === "logtype_pattern" &&
+      f.customer_id &&
+      (f.value.pattern === "steady" || f.value.pattern === "regular")
+    ) {
+      const { sourcetype } = splitLogtype(f.subject);
+      const role: LogRole = f.value.role === "health" ? "health" : "security";
+      const roleText = `Role: ${role === "security" ? "security data" : "health (the device is alive)"}, from the log type name. `;
+      if (f.value.pattern === "steady") {
+        const p = reportingProposal({
+          types: [sourcetype],
+          maxGapSeconds: num(f.value.maxGapSeconds24h),
+          pauseSeconds: num(f.value.pauseSeconds24h),
+          gaps: num(f.value.gaps24h),
+          typicalGapSeconds: num(f.value.typicalGapSeconds),
+        });
+        list.push({
+          customerId: f.customer_id,
+          kind: "telemetry_logtype",
+          subject: f.subject,
+          value: p.value,
+          sensitivity: p.sensitivity,
+          lateMinutes: p.lateMinutes,
+          exceptionLevel: p.exceptionLevel,
+          logRole: role,
+          logPattern: "steady",
+          factId: f.id,
+          note: `Learned on ${f.connection_name} (up to 14 days of history): steady, ${f.value.why}. ${roleText}${p.note}`,
+        });
+      } else {
+        const level = sensitivityForTypes([sourcetype]).level;
+        const max = SENSITIVITY[level].maxMinutes!;
+        const limit = Math.max(max, num(f.value.limitMinutes) ?? max);
+        const late = num(f.value.lateMinutes);
+        list.push({
+          customerId: f.customer_id,
+          kind: "telemetry_logtype",
+          subject: f.subject,
+          value: limit,
+          sensitivity: level,
+          lateMinutes: late !== null && late < limit ? late : null,
+          exceptionLevel: null,
+          logRole: role,
+          logPattern: "regular",
+          factId: f.id,
+          note:
+            `Learned on ${f.connection_name} (up to 14 days of history): regular, ${f.value.why}. ${roleText}` +
+            `Not reporting after ${limit} min (1.5 × its longest normal gap, never shorter than the ${SENSITIVITY[level].label} level).`,
+        });
+      }
+    }
     // Volume within normal: needs 3 days of history at a volume where a drop means something.
     if (
       f.kind === "index_history" &&
@@ -631,9 +796,12 @@ async function applyCandidate(
       exception: string | null;
       provenance: string;
       note: string | null;
+      role: string | null;
+      pattern: string | null;
     }>(
       `SELECT id, status, expected_value::float8 AS value, version, sensitivity, late_minutes::float8 AS late,
-         exception_level AS exception, provenance::text AS provenance, provenance_note AS note FROM baseline_items
+         exception_level AS exception, provenance::text AS provenance, provenance_note AS note,
+         log_role AS role, log_pattern AS pattern FROM baseline_items
        WHERE customer_id = $1 AND kind = $2 AND subject = $3 AND status IN ('approved', 'proposed', 'ignored')
        ORDER BY decided_at DESC NULLS LAST FOR UPDATE`,
       [c.customerId, c.kind, c.subject],
@@ -661,7 +829,9 @@ async function applyCandidate(
       c.sensitivity !== undefined &&
       (proposed.sensitivity !== c.sensitivity ||
         proposed.late !== (c.lateMinutes ?? null) ||
-        proposed.exception !== (c.exceptionLevel ?? null))
+        proposed.exception !== (c.exceptionLevel ?? null) ||
+        proposed.role !== (c.logRole ?? null) ||
+        proposed.pattern !== (c.logPattern ?? null))
     )
       d = { action: "update", id: proposed.id };
     if (d.action === "none") return null;
@@ -672,7 +842,7 @@ async function applyCandidate(
     if (d.action === "update") {
       await db.query(
         `UPDATE baseline_items SET expected_value = $2, provenance_note = $3, fact_id = $4, sensitivity = $5,
-           late_minutes = $6, exception_level = $7, updated_at = NOW() WHERE id = $1`,
+           late_minutes = $6, exception_level = $7, log_role = $8, log_pattern = $9, updated_at = NOW() WHERE id = $1`,
         [
           d.id,
           c.value,
@@ -681,6 +851,8 @@ async function applyCandidate(
           c.sensitivity ?? null,
           c.lateMinutes ?? null,
           c.exceptionLevel ?? null,
+          c.logRole ?? null,
+          c.logPattern ?? null,
         ],
       );
       return "updated";
@@ -688,8 +860,8 @@ async function applyCandidate(
     const kind = BASELINE_KINDS[c.kind];
     await db.query(
       `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note, fact_id,
-         version, sensitivity, late_minutes, exception_level)
-       VALUES ($1, $2, $3, $4, $5, $6, 'learned', $7, $8, $9, $10, $11, $12)`,
+         version, sensitivity, late_minutes, exception_level, log_role, log_pattern)
+       VALUES ($1, $2, $3, $4, $5, $6, 'learned', $7, $8, $9, $10, $11, $12, $13, $14)`,
       [
         c.customerId,
         kind.area,
@@ -703,6 +875,8 @@ async function applyCandidate(
         c.sensitivity ?? null,
         c.lateMinutes ?? null,
         c.exceptionLevel ?? null,
+        c.logRole ?? null,
+        c.logPattern ?? null,
       ],
     );
     return "created";

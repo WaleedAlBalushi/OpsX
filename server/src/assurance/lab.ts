@@ -13,6 +13,8 @@ export interface Scenario {
   };
   // Conditions that must NOT appear during the run (e.g. a connection failure must never look like an outage).
   mustNot?: string[];
+  // Passes when NO matching issue opens during the run (a quiet log type must not raise a false alarm).
+  quiet?: boolean;
   withinMinutes: number;
 }
 
@@ -86,6 +88,50 @@ export const SCENARIOS: Record<string, Scenario> = {
     expects: { kinds: ["telemetry_forwarder"], conditions: ["broken"] },
     withinMinutes: 25,
   },
+  // Expected log types (R1). Run on real lab hosts whose log types are approved on the Baseline tab; OpsX itself
+  // never generates data.
+  log_type_missing: {
+    title: "One log type stops, the host keeps sending",
+    how: "Pick a lab host with two or more approved security log types. In the lab simulator, stop only one of its log types; the host keeps sending the others. Resume it after OpsX reports it.",
+    proves:
+      "OpsX reports Partial reporting (Degraded) for that log type while the host still reports — not a silent host.",
+    expects: {
+      kinds: ["telemetry_logtype"],
+      conditions: ["degraded"],
+    },
+    withinMinutes: 20,
+  },
+  security_logs_lost: {
+    title: "Every security log type stops, health logs continue",
+    how: "In the lab simulator, stop every approved security log type of one host while its health log (system, status, heartbeat) keeps arriving. Resume them afterwards.",
+    proves:
+      "OpsX reports the host's security visibility as Broken even though the host is still technically reporting.",
+    expects: { kinds: ["telemetry_logtype"], conditions: ["broken"] },
+    withinMinutes: 20,
+  },
+  event_driven_quiet: {
+    title: "An event-driven log type stays quiet",
+    how: "Pick a log type that Sources lists as event-driven (for example threat events). Stop it in the lab simulator for 30 min. Its silence proves nothing, so OpsX must stay quiet. Resume it afterwards.",
+    proves:
+      "OpsX raises no alarm: an event-driven log type is never judged by silence.",
+    expects: {
+      kinds: ["telemetry_logtype"],
+      conditions: ["degraded", "broken"],
+    },
+    quiet: true,
+    withinMinutes: 30,
+  },
+  shared_log_type: {
+    title: "Several hosts lose the same log type",
+    how: "In the lab simulator, stop the same approved log type on two or three hosts within a few minutes. Resume them afterwards.",
+    proves:
+      "OpsX groups the alarms into one situation with a probable shared problem, without claiming where it is.",
+    expects: {
+      kinds: ["telemetry_logtype"],
+      conditions: ["degraded", "broken"],
+    },
+    withinMinutes: 20,
+  },
   splunk_disk_low: {
     title: "Splunk runs low on disk",
     how: "Lab only: on the Splunk server create a temporary file until about 5–6 GB is free, then delete it.",
@@ -103,6 +149,7 @@ export interface RunIssue {
   evidence: string;
   kind: string | null;
   health: boolean;
+  explanation?: string | null;
   opened_at: Date;
   closed_at?: Date | null;
   playbook?: string | null;
@@ -290,6 +337,125 @@ export function reactions(
         },
         { text: "Start it again → recovery verified", state: pend(recovered) },
       ];
+    case "log_type_missing":
+      return [
+        {
+          text: "An issue opens: Degraded · Partial reporting",
+          state: pend(
+            hit ? !!hit.explanation?.startsWith("Partial reporting") : detected,
+          ),
+        },
+        {
+          // Only this feature's checks: an unrelated alarm during the run (Splunk health, data quality) is not noise here.
+          text: "The host is not reported silent or Broken",
+          state: pend(
+            hit
+              ? !telemetry.some(
+                  (i) =>
+                    (i.kind === "telemetry_logtype" ||
+                      i.kind === "telemetry_host") &&
+                    i.condition === "broken",
+                )
+              : null,
+          ),
+        },
+        {
+          text: 'Playbook "Data Pipeline Analysis" says the host still sends its other log types',
+          state: pend(
+            hit
+              ? hit.playbook === "data_pipeline" &&
+                  !!hit.conclusion?.match(/limited to|still sends/)
+              : ran("data_pipeline"),
+          ),
+        },
+        { text: "Resume → recovery verified", state: pend(recovered) },
+      ];
+    case "security_logs_lost": {
+      const lt = telemetry.filter((i) => i.kind === "telemetry_logtype");
+      return [
+        {
+          text: "Security visibility is Broken while health logs still arrive",
+          state: pend(
+            hit
+              ? !!hit.explanation?.startsWith("Security visibility lost")
+              : detected,
+          ),
+        },
+        {
+          text: "The host check stays Healthy (the host is still reporting)",
+          state: pend(
+            hit
+              ? !telemetry.some(
+                  (i) =>
+                    i.kind === "telemetry_host" && i.condition === "broken",
+                )
+              : null,
+          ),
+        },
+        {
+          text: "The missing log types form one situation",
+          state: pend(hit ? oneSituation(lt) : null),
+        },
+        {
+          text: "Resume → recovery verified",
+          state: pend(
+            hit ? (lt.every((i) => i.closed_at) ? true : null) : null,
+          ),
+        },
+      ];
+    }
+    case "event_driven_quiet":
+      return [
+        {
+          text: "No alarm for the quiet event-driven log type",
+          state: pend(
+            j.state === "held" ? true : j.state === "missed" ? false : null,
+          ),
+        },
+        {
+          text: "No other expected log type raises an alarm",
+          state: pend(
+            j.state === "held"
+              ? !telemetry.some((i) => i.kind === "telemetry_logtype")
+              : j.state === "missed"
+                ? false
+                : null,
+          ),
+        },
+      ];
+    case "shared_log_type": {
+      const lt = telemetry.filter((i) => i.kind === "telemetry_logtype");
+      return [
+        {
+          text: "An alarm opens for each host that lost the log type",
+          state: pend(hit ? (lt.length >= 2 ? true : null) : detected),
+        },
+        {
+          text: "They form one situation",
+          state: pend(hit && lt.length >= 2 ? oneSituation(lt) : null),
+        },
+        {
+          text: "The investigation says a shared problem is likely, without claiming where",
+          state: pend(
+            hit && lt.length >= 2
+              ? lt.some(
+                  (i) => !!i.conclusion?.includes("shared problem is likely"),
+                )
+              : null,
+          ),
+        },
+        {
+          text: "Resume → recovery verified for every host",
+          state: pend(
+            hit && lt.length >= 2
+              ? lt.every((i) => i.closed_at)
+                ? true
+                : null
+              : null,
+          ),
+        },
+      ];
+    }
     case "splunk_disk_low":
       return [
         {
@@ -318,7 +484,11 @@ export type Judgement =
       issue: { id: string; title: string };
       violations: string[];
     }
-  | { state: "waiting" | "missed" | "already_open"; violations: string[] };
+  | {
+      // held: a quiet scenario passed — no matching alarm during the whole run.
+      state: "waiting" | "missed" | "already_open" | "held";
+      violations: string[];
+    };
 
 export function judgeRun(
   s: Scenario,
@@ -343,6 +513,16 @@ export function judgeRun(
   const hit = during
     .filter(matches)
     .sort((a, b) => a.opened_at.getTime() - b.opened_at.getTime())[0];
+  if (s.quiet) {
+    if (hit)
+      return {
+        state: "missed",
+        violations: [...violations, `false alarm: ${hit.title}`],
+      };
+    const done =
+      !!run.finished_at || now.getTime() - start >= s.withinMinutes * 60_000;
+    return { state: done ? "held" : "waiting", violations };
+  }
   if (hit)
     return {
       state: "detected",

@@ -27,6 +27,16 @@ export interface Kpis {
     sources?: number;
     worst: Array<{ subject: string; minutes: number; missing?: number }>;
   };
+  // Hosts still reporting while an approved log type was missing; apart from blind time (snapshots before
+  // 2026-11-04 do not have it).
+  partial?: {
+    hostMinutes: number;
+    missingMinutes: number;
+    delayedMinutes: number;
+    uncheckedMinutes: number;
+    hosts: number;
+    worst: Array<{ subject: string; minutes: number; missing: number }>;
+  };
   visibility: { percent: number | null; watchedSourceMinutes: number };
   closings: {
     opened: number;
@@ -238,6 +248,58 @@ export function Kpis() {
                   ))
                 )}
               </Section>
+              {k.partial && (
+                <Section
+                  title="Partial security visibility"
+                  sub="Host still reporting while an approved log type (traffic, threat …) was missing · once per host, never in a minute already counted as blind"
+                >
+                  {k.partial.hostMinutes === 0 ? (
+                    <p className="muted small">
+                      No host lost an expected log type this month.
+                    </p>
+                  ) : (
+                    <>
+                      <Distribution
+                        parts={[
+                          {
+                            label: "Lost (no data even now)",
+                            n: k.partial.missingMinutes,
+                            tone: "bad",
+                          },
+                          {
+                            label: "Arrived late",
+                            n: k.partial.delayedMinutes,
+                            tone: "warn",
+                          },
+                          {
+                            label: "Not re-checked yet",
+                            n: k.partial.uncheckedMinutes,
+                            tone: "muted",
+                          },
+                        ]}
+                      />
+                      {k.partial.worst.map((w) => (
+                        <div
+                          key={w.subject}
+                          className="row small"
+                          style={{ justifyContent: "space-between", gap: 8 }}
+                        >
+                          <span className="mono">{w.subject}</span>
+                          <span>
+                            {dur(w.minutes)}
+                            {w.missing > 0 && (
+                              <span className="tone-bad">
+                                {" "}
+                                · {dur(w.missing)} lost
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </Section>
+              )}
             </div>
             <div className="side-col stack">
               <Section

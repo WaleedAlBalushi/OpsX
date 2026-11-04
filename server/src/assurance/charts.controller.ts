@@ -14,7 +14,12 @@ import {
   readVolume,
 } from "../connectors/splunk-reads";
 import { uuid } from "../validate";
-import { BASELINE_KINDS, indexOfItem, splitSource } from "./baseline";
+import {
+  BASELINE_KINDS,
+  indexOfItem,
+  splitLogtype,
+  splitSource,
+} from "./baseline";
 import { Condition, dayStart, overall } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludeHealth, DATA_PATH } from "./playbooks";
@@ -28,6 +33,7 @@ const TELEMETRY = [
   "telemetry_index",
   "telemetry_host",
   "telemetry_sourcetype",
+  "telemetry_logtype",
   "telemetry_volume",
   "telemetry_quality",
   "telemetry_forwarder",
@@ -286,11 +292,21 @@ export class ChartsController {
         error: "No connection of this customer has this index.",
       };
     const field = i.kind === "telemetry_host" ? "host" : "sourcetype";
+    const pair =
+      i.kind === "telemetry_logtype" ? splitLogtype(i.subject) : null;
     const r = await cached(`vol:${id}:${hours}`, 2 * 60_000, () =>
       readVolume(
         conn.target,
         index,
-        src ? { field, value: src.value } : null,
+        pair
+          ? {
+              field: "host",
+              value: pair.host,
+              and: { field: "sourcetype", value: pair.sourcetype },
+            }
+          : src
+            ? { field, value: src.value }
+            : null,
         hours + 24,
       ),
     );

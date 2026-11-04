@@ -3,7 +3,7 @@
 // other AND sit on the same path (the same Splunk, forwarder, host or index). The highest broken link on the path
 // is the probable root cause; everything below it is an effect. Correlate.ts stores and notifies the result.
 
-import { indexOfItem, splitSource } from "./baseline";
+import { indexOfItem, splitLogtype, splitSource } from "./baseline";
 import type { Condition } from "./checks";
 
 export const WINDOW_MINUTES = 30;
@@ -46,6 +46,8 @@ export interface Member {
   pinned: boolean;
   // Splunk health issue only: the features that are not green (from the health report).
   notGreen?: string[];
+  // Reporting check only: Late (needs a check), not yet Not reporting.
+  late?: boolean;
 }
 
 export interface Node extends Member {
@@ -59,7 +61,9 @@ const SOURCE_KINDS = [
   "telemetry_index",
   "telemetry_host",
   "telemetry_sourcetype",
+  "telemetry_logtype",
 ];
+const LOGTYPE = "telemetry_logtype";
 
 export function nodeOf(m: Member): Node {
   const level: Level =
@@ -81,7 +85,9 @@ export function nodeOf(m: Member): Node {
     host:
       m.kind === "telemetry_host" && m.subject
         ? splitSource(m.subject).value
-        : null,
+        : m.kind === LOGTYPE && m.subject
+          ? splitLogtype(m.subject).host
+          : null,
     forwarder: m.kind === "telemetry_forwarder" ? m.subject : null,
   };
 }
@@ -333,9 +339,41 @@ function titleOf(
     return `${root.title} · ${plural(members.length - 1, "related alarm")}`;
   if (level === "forwarder")
     return `Forwarder ${root.forwarder} lost · ${plural(members.length - 1, "related alarm")}`;
-  if (level === "source")
+  if (level === "source") {
+    const lt = logTypesOf(members);
+    if (lt)
+      return lt.hosts.length === 1
+        ? `${lt.hosts[0]}: ${plural(lt.types.length, "log type")} missing`
+        : lt.types.length === 1
+          ? `${lt.types[0]} missing on ${plural(lt.hosts.length, "host")}`
+          : `${plural(lt.types.length, "log type")} missing on ${plural(lt.hosts.length, "host")}`;
     return `${plural(members.length, "source")} stopped together`;
+  }
   return `${root.title} · ${plural(members.length - 1, "related alarm")}`;
+}
+
+// A situation about missing log types: expected-log-type alarms, and the index-wide check of the same log type
+// (which goes silent too when every host loses it). Which hosts, which log types.
+function logTypesOf(
+  members: Node[],
+): { hosts: string[]; types: string[] } | null {
+  const pairs = members
+    .filter((m) => m.kind === LOGTYPE && m.subject)
+    .map((m) => splitLogtype(m.subject!));
+  if (!pairs.length) return null;
+  const types = new Set(pairs.map((x) => x.sourcetype));
+  const fits = members.every(
+    (m) =>
+      (m.kind === LOGTYPE && m.subject) ||
+      (m.kind === "telemetry_sourcetype" &&
+        m.subject &&
+        types.has(splitSource(m.subject).value)),
+  );
+  if (!fits) return null;
+  return {
+    hosts: [...new Set(pairs.map((x) => x.host))].sort(),
+    types: [...types].sort(),
+  };
 }
 
 // Same-path checks with no alarm yet: the ones that the root cause can reach next.
@@ -406,8 +444,17 @@ function impactOf(
     return out;
   }
   const blind = members.filter(
-    (m) => m.level === "source" && m.condition === "broken",
+    (m) =>
+      m.level === "source" && m.condition === "broken" && m.kind !== LOGTYPE,
   );
+  // A missing log type is lost security visibility, not a silent source: said per host, as measured.
+  // One line per host: every missing log type of a host says the same about that host.
+  const seen = new Set<string>();
+  for (const m of members.filter((x) => x.kind === LOGTYPE && !x.late)) {
+    if (!m.host || seen.has(m.host)) continue;
+    seen.add(m.host);
+    out.push(m.explanation);
+  }
   if (blind.length) {
     const since = new Date(Math.min(...blind.map((m) => m.openedAt.getTime())));
     out.push(
@@ -427,6 +474,10 @@ function impactOf(
 const SCOPE_STEP =
   /still sending|still arriving|last send|last connect|which sources?|find the connection|search the customer|what makes up|even pace|read the licence|what splunk reports/i;
 
+// Investigation steps that test where a missing log type was lost (not only measure it).
+const CAUSE_STEP =
+  /missing on other hosts|new log type|parsing warnings|wrong time|forwarder connected|queue blocked/i;
+
 // The probable cause in words, what supports it, and what OpsX cannot see from Splunk.
 export function explainCause(input: {
   level: Level;
@@ -435,6 +486,8 @@ export function explainCause(input: {
   connectionNames: string[];
   splunkHealth: string | null;
   ruledOut: string[];
+  // What the investigation found that may support or reject a shared cause (problem or look steps).
+  findings?: string[];
 }): { cause: string; evidence: string[]; unknown: string[] } {
   const { level, root, members, connectionNames } = input;
   const splunk = connectionNames[0] ?? "the Splunk server";
@@ -504,7 +557,48 @@ export function explainCause(input: {
           "The network between the forwarder and Splunk.",
         ],
       };
-    case "source":
+    case "source": {
+      const lt = logTypesOf(members);
+      if (lt) {
+        // Several hosts losing the same log type suggests a shared problem, but is not proof of where it is.
+        const unknown = [
+          "The devices' logging settings (which log types they send).",
+          "A filter or routing rule on the way to Splunk (collector, forwarder, props or transforms).",
+          "Whether the log type was renamed (an add-on update or a parsing change).",
+          ...(lt.hosts.length > 1
+            ? [
+                "Whether the hosts share a collector, a policy or an add-on version.",
+              ]
+            : []),
+        ];
+        const found = (input.findings ?? []).slice(0, 4);
+        // The root's investigation ran when only its own host had stopped; with several hosts in the situation, its
+        // "other hosts still send it" is out of date and is not repeated as ruled out.
+        const ruledNow =
+          lt.hosts.length > 1
+            ? input.ruledOut.filter((r) => !/missing on other hosts/i.test(r))
+            : input.ruledOut;
+        const ruledLine = ruledNow.length
+          ? [`Checked and fine: ${ruledNow.join(" · ")}.`]
+          : [];
+        return {
+          cause:
+            lt.hosts.length === 1
+              ? `${lt.hosts[0]} stopped sending ${lt.types.join(", ")} while it still reports — why is not known yet`
+              : `${lt.types.join(", ")} stopped on ${plural(lt.hosts.length, "host")} at the same time — a shared problem is likely, where is not known yet`,
+          evidence: [
+            lt.hosts.length === 1
+              ? members.length === 1
+                ? `${lt.types[0]} stopped (alarm since ${hhmm(root.openedAt)}); the host still sends other log types.`
+                : `${plural(members.length, "log type")} stopped within ${spread} min; the host still sends other log types.`
+              : `${plural(lt.hosts.length, "host")} lost ${lt.types.join(", ")} within ${spread} min of each other; they still send other log types.`,
+            ...found,
+            ...health,
+            ...ruledLine,
+          ],
+          unknown,
+        };
+      }
       return members.length > 1
         ? {
             cause:
@@ -528,6 +622,7 @@ export function explainCause(input: {
               "The device and its logging agent (not visible from Splunk).",
             ],
           };
+    }
     case "signal":
       return {
         cause:
@@ -599,8 +694,11 @@ export function analyse(input: {
     };
   });
   const effects = members.length - 1;
+  const several = (logTypesOf(members)?.hosts.length ?? 0) > 1;
   const ruledOut = rootSteps
     .filter((st) => st.state === "ok" && !SCOPE_STEP.test(st.name))
+    // Out of date once several hosts are in the situation (see explainCause).
+    .filter((st) => !several || !/missing on other hosts/i.test(st.name))
     .slice(0, 6)
     .map((st) => ({ name: st.name, detail: st.detail.slice(0, 200) }));
   const { cause, evidence, unknown } = explainCause({
@@ -610,6 +708,13 @@ export function analyse(input: {
     connectionNames,
     splunkHealth: input.splunkHealth ?? null,
     ruledOut: ruledOut.map((r) => r.name),
+    findings: rootSteps
+      .filter(
+        (st) =>
+          (st.state === "fail" || st.state === "warn") &&
+          CAUSE_STEP.test(st.name),
+      )
+      .map((st) => `${st.name}: ${st.detail.slice(0, 200)}`),
   });
   const summary =
     `Probable cause (not confirmed): ${cause}.` +
@@ -647,7 +752,9 @@ export const isLateOnly = (members: Node[]) =>
       m.condition === "degraded" &&
       !!m.kind &&
       SOURCE_KINDS.includes(m.kind) &&
-      m.level === "source",
+      m.level === "source" &&
+      // A missing log type is Degraded too (partial reporting): only its Late state stays off Slack.
+      (m.kind !== LOGTYPE || m.late === true),
   );
 
 export function eventFor(s: {

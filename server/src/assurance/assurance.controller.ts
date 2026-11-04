@@ -350,6 +350,9 @@ export class AssuranceController {
       throw new BadRequestException(
         "Say why the level changes (at least 5 characters).",
       );
+    const role = body?.role;
+    if (role !== undefined && role !== "security" && role !== "health")
+      throw new BadRequestException("role must be security or health.");
     const row = await tx(async (db) => {
       const cur = (
         await db.query<{
@@ -363,9 +366,11 @@ export class AssuranceController {
           sensitivity: string | null;
           late: number | null;
           fact_id: string | null;
+          log_role: string | null;
+          log_pattern: string | null;
         }>(
           `SELECT id, customer_id, area, kind, subject, expected_value::float8 AS value, unit, sensitivity,
-             late_minutes::float8 AS late, fact_id
+             late_minutes::float8 AS late, fact_id, log_role, log_pattern
            FROM baseline_items WHERE id = $1 AND status = 'approved' FOR UPDATE`,
           [uuid(id)],
         )
@@ -375,15 +380,27 @@ export class AssuranceController {
         throw new BadRequestException(
           "Levels apply to reporting checks (index, host, sourcetype).",
         );
-      if (cur.sensitivity === level)
+      const newRole =
+        cur.kind === "telemetry_logtype" ? (role ?? cur.log_role) : null;
+      if (role !== undefined && cur.kind !== "telemetry_logtype")
+        throw new BadRequestException(
+          "A role applies to expected log types only.",
+        );
+      if (cur.sensitivity === level && newRole === cur.log_role)
         throw new BadRequestException(
           `It is already ${SENSITIVITY[level].label}.`,
         );
       const max = SENSITIVITY[level].maxMinutes;
-      // Not watched keeps the last limit as a record; the check itself stops.
-      const value = max ?? cur.value;
+      // Not watched keeps the last limit as a record; the check itself stops. A regular batch keeps its longer
+      // limit (1.5 × its normal gap) when the level asks for less.
+      const value =
+        max === null
+          ? cur.value
+          : cur.log_pattern === "regular" || cur.log_pattern === "manual"
+            ? Math.max(max, cur.value)
+            : max;
       const late =
-        cur.late !== null && max !== null && cur.late < max ? cur.late : null;
+        cur.late !== null && max !== null && cur.late < value ? cur.late : null;
       const version = (
         await db.query<{ v: number }>(
           "SELECT max(version) AS v FROM baseline_items WHERE customer_id = $1 AND kind = $2 AND subject = $3",
@@ -398,8 +415,8 @@ export class AssuranceController {
       const created = (
         await db.query<{ id: string }>(
           `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note,
-             fact_id, status, version, decided_by, decided_at, sensitivity, late_minutes)
-           VALUES ($1, $2, $3, $4, $5, $6, 'manual', $7, $8, 'approved', $9, $10, NOW(), $11, $12) RETURNING id`,
+             fact_id, status, version, decided_by, decided_at, sensitivity, late_minutes, log_role, log_pattern)
+           VALUES ($1, $2, $3, $4, $5, $6, 'manual', $7, $8, 'approved', $9, $10, NOW(), $11, $12, $13, $14) RETURNING id`,
           [
             cur.customer_id,
             cur.area,
@@ -407,12 +424,14 @@ export class AssuranceController {
             cur.subject,
             value,
             cur.unit,
-            `Level ${SENSITIVITY[level].label}: ${reason.trim()}`,
+            `${cur.sensitivity === level ? `Role ${newRole}` : `Level ${SENSITIVITY[level].label}`}: ${reason.trim()}`,
             cur.fact_id,
             version + 1,
             req.auth.user.id,
             level,
-            late,
+            late !== null && late < value ? late : null,
+            newRole,
+            cur.log_pattern,
           ],
         )
       ).rows[0];
@@ -423,6 +442,8 @@ export class AssuranceController {
         kind: cur.kind,
         subject: cur.subject,
         carried,
+        roleFrom: cur.log_role,
+        role: newRole,
       };
     });
     await audit(
@@ -434,6 +455,9 @@ export class AssuranceController {
         subject: row.subject,
         from: row.from,
         to: level,
+        ...(row.role !== row.roleFrom
+          ? { roleFrom: row.roleFrom, role: row.role }
+          : {}),
         reason,
       },
       clientIp(req),
@@ -618,19 +642,29 @@ export class AssuranceController {
           ? isSourceValue(subject) && !subject.includes("/")
           : subject.includes("/") &&
             isIndexName(source.index) &&
-            isSourceValue(source.value);
+            isSourceValue(source.value) &&
+            (kind !== "telemetry_logtype" ||
+              /^[^|]+\|[^|]+$/.test(source.value));
     if (!valid)
       throw new BadRequestException(
         shape === "index"
           ? "subject must be an index name (letters, digits, _ and -)."
           : shape === "forwarder"
             ? "subject must be the forwarder's host name."
-            : "subject must be index/value, e.g. opsx_aster/PCERF-L.",
+            : kind === "telemetry_logtype"
+              ? "subject must be index/host|sourcetype, e.g. opsx_lab/fw01|pan:traffic."
+              : "subject must be index/value, e.g. opsx_aster/PCERF-L.",
       );
     const value = Number(body?.value);
     if (!Number.isFinite(value) || value <= 0 || value > 1e9)
       throw new BadRequestException("value must be a positive number.");
     const note = reqText(body, "note", 500);
+    const logRole =
+      kind === "telemetry_logtype"
+        ? body?.role === "health"
+          ? "health"
+          : "security"
+        : null;
     const customer = await one("SELECT id FROM customers WHERE id = $1", [
       uuid(id),
     ]);
@@ -655,8 +689,8 @@ export class AssuranceController {
       const created = (
         await db.query<{ id: string }>(
           `INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note,
-             status, version, decided_by, decided_at)
-           VALUES ($1, $2, $3, $4, $5, $6, 'manual', $7, 'approved', $8, $9, NOW()) RETURNING id`,
+             status, version, decided_by, decided_at, log_role, log_pattern)
+           VALUES ($1, $2, $3, $4, $5, $6, 'manual', $7, 'approved', $8, $9, NOW(), $10, $11) RETURNING id`,
           [
             id,
             k.area,
@@ -667,6 +701,8 @@ export class AssuranceController {
             note,
             (prev?.version ?? 0) + 1,
             req.auth.user.id,
+            logRole,
+            logRole ? "manual" : null,
           ],
         )
       ).rows[0];

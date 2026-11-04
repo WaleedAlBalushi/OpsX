@@ -37,13 +37,20 @@ const invalid = {
   kind: "bad_response" as const,
   detail: "Invalid index or source name.",
 };
+// One host or sourcetype, or (with "and") one host + sourcetype pair.
 export interface SourceFilter {
   field: SourceField;
   value: string;
+  and?: { field: SourceField; value: string };
 }
+const safeValue = (v: string) => isSourceValue(v) && !/["\\]/.test(v);
 const safe = (f: SourceFilter | null) =>
-  !f || (isSourceValue(f.value) && !/["\\]/.test(f.value));
-const where = (f: SourceFilter | null) => (f ? ` ${f.field}="${f.value}"` : "");
+  !f || (safeValue(f.value) && (!f.and || safeValue(f.and.value)));
+const where = (f: SourceFilter | null) =>
+  f
+    ? ` ${f.field}="${f.value}"` +
+      (f.and ? ` ${f.and.field}="${f.and.value}"` : "")
+    : "";
 
 // --- Volume per hour (8 days) for "is this hour normal?" ---------------------------------------
 

@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Get, Query } from "@nestjs/common";
 import { one, query } from "../db";
 import { uuid } from "../validate";
-import { SILENCE_KINDS, splitSource } from "./baseline";
+import { SILENCE_KINDS, splitLogtype, splitSource } from "./baseline";
 import { readDelivery, SourceField } from "../connectors/splunk-reads";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { bucketMinutes, findGaps, latePeriods } from "./delivery";
@@ -140,8 +140,15 @@ export async function recheckBlindPeriods(limit = 20): Promise<number> {
     if (!conn) continue;
     const index =
       i.kind === "telemetry_index" ? i.subject : splitSource(i.subject).index;
-    const filter =
-      i.kind === "telemetry_index"
+    const pair =
+      i.kind === "telemetry_logtype" ? splitLogtype(i.subject) : null;
+    const filter = pair
+      ? {
+          field: "host" as SourceField,
+          value: pair.host,
+          and: { field: "sourcetype" as SourceField, value: pair.sourcetype },
+        }
+      : i.kind === "telemetry_index"
         ? null
         : {
             field: (i.kind === "telemetry_host"
@@ -168,7 +175,9 @@ export async function recheckBlindPeriods(limit = 20): Promise<number> {
           ? "index_activity"
           : i.kind === "telemetry_host"
             ? "host_activity"
-            : "sourcetype_activity",
+            : i.kind === "telemetry_logtype"
+              ? "logtype_pattern"
+              : "sourcetype_activity",
         i.subject,
       ],
     );

@@ -2,6 +2,9 @@
 
 _Status: discussed 2026-11-03, **parked by decision** — kept for a later milestone. Nothing is built._
 
+_Update 2026-11-04: **Part 2 (shift brief) removed from the roadmap** by decision — not enough value for the
+shifts and settings it asks engineers to manage; Home stays the start screen. Part 1 (forecasts) is kept as R7._
+
 **The idea:** warn before a limit is hit, not after; and replace "what happened while I was away?" with one screen
 at the start of every shift.
 

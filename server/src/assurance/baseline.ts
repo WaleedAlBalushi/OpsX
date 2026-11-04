@@ -6,6 +6,7 @@ export type BaselineKind =
   | "telemetry_index"
   | "telemetry_host"
   | "telemetry_sourcetype"
+  | "telemetry_logtype"
   | "telemetry_volume"
   | "telemetry_quality"
   | "telemetry_forwarder"
@@ -54,6 +55,16 @@ export const BASELINE_KINDS: Record<
   telemetry_sourcetype: {
     area: "telemetry",
     label: "Sourcetype keeps arriving",
+    unit: "min of silence allowed",
+    evaluated: true,
+    tracksChanges: false,
+    subject: "source",
+  },
+  // One host + log type (subject "index/host|sourcetype"): a host can keep reporting while an expected log type
+  // (traffic, threat) has stopped. Proposed only for log types with a reliable pattern (steady or regular).
+  telemetry_logtype: {
+    area: "telemetry",
+    label: "Expected log type",
     unit: "min of silence allowed",
     evaluated: true,
     tracksChanges: false,
@@ -127,6 +138,7 @@ export const SILENCE_KINDS = [
   "telemetry_index",
   "telemetry_host",
   "telemetry_sourcetype",
+  "telemetry_logtype",
 ] as const;
 export const isSilenceKind = (kind: string) =>
   (SILENCE_KINDS as readonly string[]).includes(kind);
@@ -261,5 +273,115 @@ export function decide(
     action: "create",
     version: (approved?.version ?? 0) + 1,
     isChange: !!approved,
+  };
+}
+
+// --- Expected log types (host + sourcetype) ------------------------------------------------------
+// A host can keep reporting while one of its log types has stopped (traffic and threat logs gone, system logs still
+// arriving). Discovery learns each pair's pattern from 14 days of hourly counts; only a reliable pattern gets an
+// absence limit, and only a person approves it. Event-driven log types (threat events, failed logins) are never
+// judged by silence: no threats for days is not a failure.
+
+// "index/host|sourcetype". Host and sourcetype values with "|" are not watched as pairs.
+export function logtypeSubject(
+  index: string,
+  host: string,
+  sourcetype: string,
+) {
+  return `${index}/${host}|${sourcetype}`;
+}
+export function splitLogtype(subject: string): {
+  index: string;
+  host: string;
+  sourcetype: string;
+} {
+  const { index, value } = splitSource(subject);
+  const bar = value.indexOf("|");
+  return bar === -1
+    ? { index, host: value, sourcetype: "" }
+    : { index, host: value.slice(0, bar), sourcetype: value.slice(bar + 1) };
+}
+
+export type LogRole = "security" | "health";
+// Health logs say the device is alive (system, status, heartbeat, metrics); everything else is treated as security
+// data until a person says otherwise.
+const HEALTH_TYPE =
+  /system|heartbeat|status|health|:hc$|stats|metrics|perfmon|:config|inventory|:usage|^splunkd|_internal|wineventlog:application/i;
+export function roleForType(sourcetype: string): LogRole {
+  return HEALTH_TYPE.test(sourcetype) &&
+    !/security|secure|auth/i.test(sourcetype)
+    ? "health"
+    : "security";
+}
+
+export type LogPattern = "steady" | "regular" | "event_driven" | "learning";
+export interface PairHistory {
+  // Hourly buckets from the pair's first to its last hour with events (at most 14 days).
+  hoursObserved: number;
+  activeHours: number;
+  daysObserved: number;
+  activeDays: number;
+  // Gaps between hours with events, in seconds (3600 = consecutive hours).
+  maxGapSeconds: number | null;
+  // The median gap: for a real batch most gaps are the same length; random events have short and long gaps mixed.
+  medianGapSeconds: number | null;
+  gaps: number;
+}
+export const LEARN_DAYS = 7;
+
+// What a pair's 14 days of history allow OpsX to propose.
+// steady: events in at least 95% of hours → watched like any source (level limit, Late from its own rhythm).
+// regular: a batch that repeats — events on at least 85% of days, a median gap of at least 2 h and the longest gap
+//   no more than 1.5 × the median (+1 h for hourly counts). Random events (threats, failed logins) mix short and long
+//   gaps and fail this test. Not reporting after 1.5 × the longest gap plus one hour, at most 24 h.
+// event_driven: anything else → never an absence limit; silence proves nothing.
+// learning: fewer than 7 days seen → no proposal yet (Unknown, not a guess).
+export function classifyPair(h: PairHistory): {
+  pattern: LogPattern;
+  limitMinutes: number | null;
+  lateMinutes: number | null;
+  why: string;
+} {
+  const pct = (a: number, b: number) => Math.round((a / Math.max(1, b)) * 100);
+  if (h.hoursObserved < LEARN_DAYS * 24)
+    return {
+      pattern: "learning",
+      limitMinutes: null,
+      lateMinutes: null,
+      why: `seen for ${Math.floor(h.hoursObserved / 24)} of the ${LEARN_DAYS} days needed`,
+    };
+  if (h.activeHours >= 0.95 * h.hoursObserved)
+    return {
+      pattern: "steady",
+      limitMinutes: null,
+      lateMinutes: null,
+      why: `events in ${pct(h.activeHours, h.hoursObserved)}% of hours over ${h.daysObserved} days`,
+    };
+  const median = h.medianGapSeconds;
+  const max = h.maxGapSeconds;
+  if (
+    median !== null &&
+    max !== null &&
+    h.gaps >= 3 &&
+    median >= 2 * 3600 &&
+    max <= 1.5 * median + 3600 &&
+    h.activeDays >= Math.ceil(0.85 * h.daysObserved)
+  ) {
+    const limit = Math.ceil((1.5 * max + 3600) / 3600) * 60;
+    if (limit <= 1440) {
+      const late = Math.ceil((max + 3600) / 60);
+      return {
+        pattern: "regular",
+        limitMinutes: limit,
+        lateMinutes: late < limit ? late : null,
+        why: `a batch about every ${Math.round(median / 3600)} h on ${h.activeDays} of ${h.daysObserved} days`,
+      };
+    }
+  }
+  return {
+    pattern: "event_driven",
+    limitMinutes: null,
+    lateMinutes: null,
+    why: `events in ${pct(h.activeHours, h.hoursObserved)}% of hours, on ${h.activeDays} of ${h.daysObserved} days, with gaps of uneven length`,
   };
 }

@@ -55,11 +55,15 @@ interface Recent {
   playbooks: Record<string, { title: string }>;
 }
 
-// Checks with the same customer, condition and explanation share one cause: one row.
+// Checks with the same customer, condition and explanation share one cause: one row. Missing log types of one host
+// are one row too (each keeps its own Why? page).
 function group(list: Issue[]): Issue[][] {
   const groups = new Map<string, Issue[]>();
   for (const i of list) {
-    const key = `${i.customer_id}|${i.condition}|${i.explanation}`;
+    const key =
+      i.kind === "telemetry_logtype" && i.subject
+        ? `${i.customer_id}|${i.condition}|logtype|${i.subject.slice(0, i.subject.indexOf("|"))}`
+        : `${i.customer_id}|${i.condition}|${i.explanation}`;
     groups.set(key, [...(groups.get(key) ?? []), i]);
   }
   return [...groups.values()];
@@ -101,17 +105,19 @@ function Row({ g }: { g: Issue[] }) {
       </span>
       <span className="what">
         <span className="t">
-          {g.length > 1
-            ? `${g.length} checks with one cause — ${who(i)}`
-            : readResult({
-                kind: i.kind,
-                condition: i.condition,
-                evidence: i.evidence,
-                detail: i.detail as Record<string, unknown>,
-                value: i.expected_value,
-                late_minutes: i.late_minutes,
-                explanation: i.explanation,
-              }).verdict}
+          {g.length > 1 && i.kind === "telemetry_logtype"
+            ? `${i.subject?.slice(i.subject.indexOf("/") + 1, i.subject.indexOf("|"))}: ${g.length} log types missing — ${who(i)}`
+            : g.length > 1
+              ? `${g.length} checks with one cause — ${who(i)}`
+              : readResult({
+                  kind: i.kind,
+                  condition: i.condition,
+                  evidence: i.evidence,
+                  detail: i.detail as Record<string, unknown>,
+                  value: i.expected_value,
+                  late_minutes: i.late_minutes,
+                  explanation: i.explanation,
+                }).verdict}
         </span>
         <span className="small muted">
           {recovering

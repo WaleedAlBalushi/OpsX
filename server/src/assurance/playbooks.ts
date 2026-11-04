@@ -1,8 +1,13 @@
 import { one } from "../db";
-import { readLatest, readUsageBreakdown } from "../connectors/splunk-reads";
+import {
+  readHostTypeSpans,
+  readLatest,
+  readUsageBreakdown,
+} from "../connectors/splunk-reads";
+import { readParsing } from "../connectors/blindspots";
 import { open } from "../security/secretbox";
 import { Check, runDoctor } from "../setup/doctor";
-import { splitSource } from "./baseline";
+import { splitLogtype, splitSource } from "./baseline";
 import { dayStart } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludePipeline, dataPipeline, pipelineSteps } from "./pipeline";
@@ -102,7 +107,7 @@ export const PLAYBOOKS = {
   data_pipeline: {
     code: "DATA_PIPELINE",
     title: "Data Pipeline Analysis",
-    when: "Volume, data quality or a forwarder check is not Healthy",
+    when: "Volume, data quality, a forwarder or an expected log type is not Healthy",
     description:
       "Find which source dropped, which source is late or has a wrong clock, or why a forwarder stopped — and where on the path into Splunk it breaks.",
     steps: [
@@ -121,6 +126,12 @@ export const PLAYBOOKS = {
           "Check Splunk's parsing warnings, blocked queues and forwarder connections.",
         tool: "Splunk's own log",
         target: "splunkd.log, metrics.log",
+      },
+      {
+        guide:
+          "A missing log type: does the host still send others, is it missing on other hosts too, did a new log type appear (renamed)?",
+        tool: "SIEM search",
+        target: "tstats by host, sourcetype · last 24 h",
       },
     ],
   },
@@ -309,7 +320,8 @@ export function choosePlaybook(i: {
   if (
     i.kind === "telemetry_volume" ||
     i.kind === "telemetry_quality" ||
-    i.kind === "telemetry_forwarder"
+    i.kind === "telemetry_forwarder" ||
+    i.kind === "telemetry_logtype"
   )
     return "data_pipeline";
   if (i.kind?.startsWith("telemetry_")) return "source_silent";
@@ -815,7 +827,158 @@ async function dataPipelineFor(
       ],
       conclusion: "Run discovery on the customer's Splunk.",
     };
+  if (i.kind === "telemetry_logtype") return logTypeMissing(i, conn);
   return dataPipeline(i.kind ?? "", i.subject ?? "", conn);
+}
+
+// An expected log type is missing while the host may still report. The steps gather evidence for and against a
+// shared cause; none of them decides whether the device or Splunk is at fault.
+async function logTypeMissing(
+  i: IssueRow,
+  conn: NonNullable<Awaited<ReturnType<typeof loadSplunkTarget>>>,
+): Promise<Pick<Investigation, "steps" | "conclusion">> {
+  const { index, host, sourcetype } = splitLogtype(i.subject!);
+  const limit = i.value ?? 30;
+  // Another host counts as also missing this log type once it is past this pair's Late point (it stopped around the
+  // same time), not only once it is past the full limit.
+  const lateRow = await one<{ late: number | null }>(
+    `SELECT b.late_minutes::float8 AS late FROM issues x JOIN baseline_items b ON b.id = x.baseline_item_id
+     WHERE x.id = $1`,
+    [i.id],
+  );
+  const sameTypeAfter = Math.min(limit, lateRow?.late ?? limit);
+  const what = `${sourcetype} from ${host}`;
+  const r = await readLatest(conn.target, index);
+  if (!r.ok)
+    return {
+      steps: [
+        {
+          name: "Search the customer's Splunk",
+          state: "fail",
+          detail: `${r.kind.replace("_", " ")}: ${r.detail}`,
+        },
+      ],
+      conclusion: `OpsX cannot search ${conn.name} right now, so it cannot tell whether ${what} arrives.`,
+    };
+  const now = Date.now();
+  const fresh = (d: Date) => now - d.getTime() <= limit * 60_000;
+  const mine = r.value.find(
+    (l) => l.host === host && l.sourcetype === sourcetype,
+  );
+  const stoppedAt = mine?.last ?? null;
+  const hostTypes = r.value.filter(
+    (l) => l.host === host && l.sourcetype !== sourcetype,
+  );
+  const stillSent = hostTypes.filter((l) => fresh(l.last));
+  const sameType = r.value.filter(
+    (l) => l.sourcetype === sourcetype && l.host !== host,
+  );
+  const recent = (d: Date) => now - d.getTime() <= sameTypeAfter * 60_000;
+  const sameMissing = sameType.filter((l) => !recent(l.last));
+  const sameFresh = sameType.filter((l) => recent(l.last));
+  const steps: Check[] = [
+    {
+      name: `When did ${what} last arrive?`,
+      query: `${conn.name} · | tstats max(_time) where index="${index}" by host sourcetype · last 24 h`,
+      state: stoppedAt ? "warn" : "fail",
+      detail: stoppedAt
+        ? `Last event ${ago(stoppedAt)} (${stoppedAt.toISOString()}); allowed ${limit} min.`
+        : "No events of this log type from this host in the last 24 h.",
+    },
+    {
+      name: `Is ${host} still sending other log types?`,
+      query: `${conn.name} · same search, host="${host}"`,
+      state: stillSent.length ? "ok" : "fail",
+      detail: stillSent.length
+        ? `Yes: ${stillSent.map((l) => `${l.sourcetype} (${ago(l.last)})`).join(", ")}.`
+        : `No other log type from ${host} within ${limit} min — the whole host may have stopped.`,
+    },
+    {
+      name: `Is ${sourcetype} missing on other hosts too?`,
+      query: `${conn.name} · same search, sourcetype="${sourcetype}", other hosts`,
+      state: !sameType.length ? "skip" : sameMissing.length ? "warn" : "ok",
+      detail: !sameType.length
+        ? `No other host in ${index} sends ${sourcetype}, so this cannot be compared.`
+        : sameMissing.length
+          ? `Also missing on ${sameMissing.map((l) => l.host).join(", ")}${sameFresh.length ? `; still arriving from ${sameFresh.length} other host(s)` : ""}. Several hosts losing one log type suggests a shared problem — not proof of where.`
+          : `Still arriving from ${sameFresh.length} other host(s): the loss is limited to ${host}.`,
+    },
+  ];
+  // A log type that first appeared on this host after the loss may be the same data under a new name.
+  const spans = await readHostTypeSpans(conn.target, index, host);
+  if (spans.ok) {
+    const since = stoppedAt
+      ? stoppedAt.getTime() - 10 * 60_000
+      : now - 24 * 3_600_000;
+    const appeared = spans.value.filter(
+      (x) =>
+        x.sourcetype !== sourcetype &&
+        x.first.getTime() >= since &&
+        x.first.getTime() > now - 23.5 * 3_600_000,
+    );
+    steps.push({
+      name: `Did a new log type appear on ${host}?`,
+      query: `${conn.name} · | tstats min(_time) max(_time) where index="${index}" host="${host}" by sourcetype · last 24 h`,
+      state: appeared.length ? "warn" : "ok",
+      detail: appeared.length
+        ? `${appeared.map((x) => `${x.sourcetype} (first seen ${x.first.toISOString().slice(11, 16)} UTC)`).join(", ")} appeared around the time ${sourcetype} stopped — possibly the same data under a new name (an add-on update or a parsing change).`
+        : `No new log type on ${host} since ${sourcetype} stopped.`,
+    });
+  } else
+    steps.push({
+      name: `Did a new log type appear on ${host}?`,
+      state: "skip",
+      detail: `Not read: ${spans.detail}`,
+    });
+  const parsing = await readParsing(conn.target);
+  const warn = parsing.ok ? parsing.value.get(sourcetype) : undefined;
+  steps.push({
+    name: `Parsing warnings for ${sourcetype}?`,
+    query: `${conn.name} · index=_internal DateParserVerbose / LineBreakingProcessor · last 60 min`,
+    state: !parsing.ok
+      ? "skip"
+      : warn && warn.timestamp + warn.breaking > 0
+        ? "warn"
+        : "ok",
+    detail: !parsing.ok
+      ? `Not read: ${parsing.detail}`
+      : warn && warn.timestamp + warn.breaking > 0
+        ? `${warn.timestamp} timestamp and ${warn.breaking} line-breaking warning(s) in the last hour.`
+        : "No parsing warnings for this log type in the last hour.",
+  });
+  // The pipeline hops for this host + log type (wrong time, forwarder, queues). Splunk's throughput metrics are per
+  // host or per log type only, so they are not asked here.
+  const pipe = await pipelineSteps(
+    conn,
+    index,
+    {
+      field: "host",
+      value: host,
+      and: { field: "sourcetype", value: sourcetype },
+    },
+    what,
+  );
+  steps.push(...pipe.steps);
+  const lead = concludePipeline(pipe.findings);
+  const scope = !stillSent.length
+    ? `${host} sends nothing at all now, so this is more than one log type.`
+    : sameMissing.length
+      ? `${sourcetype} is also missing on ${sameMissing.length} other host(s): a shared problem is likely, but OpsX cannot see where (device settings, a collector or filter, or a parsing change).`
+      : sameFresh.length
+        ? `Other hosts still send ${sourcetype}, so the loss is limited to ${host}: check which log types ${host} is set to send.`
+        : `${host} still sends ${stillSent.map((l) => l.sourcetype).join(", ")}; check which log types it is set to send.`;
+  const renamed = steps.find(
+    (x) => x.name.startsWith("Did a new log type") && x.state === "warn",
+  );
+  return {
+    steps,
+    conclusion:
+      (lead ? `${lead} ` : "") +
+      `${what} is missing${stoppedAt ? ` since ${stoppedAt.toISOString().slice(11, 16)} UTC` : " (no events in 24 h)"}. ${scope}` +
+      (renamed
+        ? ` A new log type appeared at the same time — check whether ${sourcetype} was renamed.`
+        : ""),
+  };
 }
 
 export async function runPlaybook(

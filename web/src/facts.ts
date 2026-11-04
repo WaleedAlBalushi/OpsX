@@ -181,6 +181,68 @@ export function readResult(r: ResultLike): Reading {
       };
     }
 
+    // One host + log type: how much of the host's security data still arrives.
+    case "telemetry_logtype": {
+      const silent = n(d.silentMinutes);
+      const max = r.value ?? null;
+      const late = n(d.lateMinutes) ?? r.late_minutes ?? null;
+      if (silent === null || max === null) return fallback();
+      const missing = Array.isArray(d.missing)
+        ? (d.missing as Array<{ sourcetype: string }>).map((m) => m.sourcetype)
+        : [];
+      const arriving = Array.isArray(d.arriving)
+        ? (d.arriving as string[])
+        : [];
+      const facts: Fact[] = [
+        {
+          label: "Last event",
+          value: d.noEventsIn24h
+            ? "none in 24 h"
+            : silent === 0
+              ? "now"
+              : `${duration(silent)} ago`,
+        },
+        ...(late !== null
+          ? [{ label: "Late after", value: duration(late) }]
+          : []),
+        { label: "Not reporting after", value: duration(max) },
+        ...(bad && !d.late
+          ? [
+              {
+                label: "Still arriving",
+                value: arriving.length ? arriving.join(", ") : "nothing",
+                note: "from this host",
+              },
+            ]
+          : []),
+      ];
+      const lost = missing.length
+        ? missing.join(", ")
+        : String(d.logType ?? "");
+      return {
+        verdict:
+          unknown ??
+          (d.late
+            ? `Late: silent for ${duration(silent)}`
+            : r.condition === "broken"
+              ? d.hostSending === false
+                ? "Host sends nothing"
+                : "Security visibility lost"
+              : r.condition === "degraded"
+                ? `Partial reporting: ${lost} missing`
+                : "Arriving"),
+        facts,
+        limit: {
+          value: Math.min(silent, max * 2),
+          limit: max,
+          direction: "max",
+          unit: "min",
+          scale: Math.max(silent, max) * 1.1,
+          label: `silent ${duration(silent)} of ${duration(max)} allowed`,
+        },
+      };
+    }
+
     case "ingestion_allowance": {
       const used = n(d.usedMib);
       const allowed = n(d.approvedMib) ?? r.value ?? null;

@@ -511,3 +511,139 @@ export function evaluateForwarder(input: {
     detail: { minutesSince: since },
   };
 }
+
+// --- Expected log types (host + sourcetype) -------------------------------------------------------
+// The host's security visibility, not only whether it sends something:
+//   Healthy  — this log type arrives within its limit.
+//   Degraded — Late (its own rhythm, screen only), or Partial reporting: this log type is past its limit while the
+//              host still sends some of its security data.
+//   Broken   — every approved security log type of the host is past its limit, even if health logs (system,
+//              heartbeat) still arrive; or the host sends nothing at all.
+//   Unknown  — Splunk could not be read.
+
+export interface LogTypeExpectation {
+  sourcetype: string;
+  role: "security" | "health";
+  limitMinutes: number;
+  lateMinutes: number | null;
+}
+
+const listText = (xs: string[]) =>
+  xs.length <= 1
+    ? (xs[0] ?? "")
+    : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+
+export function evaluateLogType(input: {
+  host: string;
+  self: LogTypeExpectation;
+  // Every approved log type of this host (including this one).
+  approved: LogTypeExpectation[];
+  // Newest event of every log type the host sent in the last 24 h (approved or not).
+  latest: Array<{ sourcetype: string; last: Date }>;
+  error?: string;
+  now: Date;
+}): CheckResult {
+  const { host, self, now } = input;
+  const what = `${self.sourcetype} from ${host}`;
+  const expected = `${what} at least every ${self.limitMinutes} min`;
+  if (input.error)
+    return {
+      condition: "unknown",
+      evidence: "integration_failed",
+      expected,
+      actual: null,
+      explanation: `Could not search the customer's Splunk (${input.error}), so it is not known whether these logs arrive.`,
+      sourceTime: null,
+      detail: {},
+    };
+  const lastOf = (st: string) =>
+    input.latest.find((l) => l.sourcetype === st)?.last ?? null;
+  const silentOf = (st: string) => {
+    const last = lastOf(st);
+    return last ? Math.max(0, minutes(now.getTime() - last.getTime())) : null;
+  };
+  const isMissing = (e: LogTypeExpectation) => {
+    const s = silentOf(e.sourcetype);
+    return s === null || s > e.limitMinutes;
+  };
+  const last = lastOf(self.sourcetype);
+  const silent = silentOf(self.sourcetype);
+  const base = {
+    logType: self.sourcetype,
+    role: self.role,
+    silentMinutes: silent ?? 1440,
+    ...(silent === null ? { noEventsIn24h: true } : {}),
+  };
+  if (!isMissing(self)) {
+    if (self.lateMinutes !== null && silent! > self.lateMinutes)
+      return {
+        condition: "degraded",
+        evidence: "fresh",
+        expected,
+        actual: `last event ${silent} min ago`,
+        explanation: `Late, needs a check: no ${what} for ${silent} min — later than its usual rhythm (${self.lateMinutes} min). Not reporting after ${self.limitMinutes} min.`,
+        sourceTime: last,
+        detail: { ...base, late: true, lateMinutes: self.lateMinutes },
+      };
+    return {
+      condition: "healthy",
+      evidence: "fresh",
+      expected,
+      actual: `last event ${silent} min ago`,
+      explanation: `Arriving: the newest ${what} is ${silent} min old (allowed ${self.limitMinutes}).`,
+      sourceTime: last,
+      detail: base,
+    };
+  }
+  // Past the limit: what the host still sends decides how much visibility is lost.
+  const missing = input.approved.filter(isMissing);
+  const arriving = input.latest
+    .filter(
+      (l) => now.getTime() - l.last.getTime() <= self.limitMinutes * 60_000,
+    )
+    .map((l) => l.sourcetype)
+    .sort();
+  const security = input.approved.filter((e) => e.role === "security");
+  const securityLost =
+    security.length > 0 && security.every((e) => isMissing(e));
+  const missingNames = missing.map((m) => m.sourcetype).sort();
+  const detail = {
+    ...base,
+    missing: missing.map((m) => ({
+      sourcetype: m.sourcetype,
+      role: m.role,
+      silentMinutes: silentOf(m.sourcetype),
+    })),
+    arriving,
+    hostSending: arriving.length > 0,
+    securityLost,
+  };
+  const since =
+    silent === null ? "no events in 24 h" : `missing for ${silent} min`;
+  if (!arriving.length)
+    return {
+      condition: "broken",
+      evidence: silent === null ? "empty" : "fresh",
+      expected,
+      actual:
+        silent === null ? "no events in 24 h" : `last event ${silent} min ago`,
+      explanation: `${host} sends nothing: ${self.sourcetype} ${since}, and no other log type from it within ${self.limitMinutes} min.`,
+      sourceTime: last,
+      detail,
+    };
+  const still = `${listText(arriving)} still arriving`;
+  return {
+    condition: securityLost ? "broken" : "degraded",
+    evidence: "fresh",
+    expected,
+    actual:
+      silent === null ? "no events in 24 h" : `last event ${silent} min ago`,
+    explanation: `${securityLost ? `Security visibility lost on ${host}` : `Partial reporting on ${host}`}: ${
+      missingNames.length > 1
+        ? `${listText(missingNames)} missing (${self.sourcetype} ${since})`
+        : `${self.sourcetype} ${since}`
+    }; ${securityLost ? "only " : ""}${still}.`,
+    sourceTime: last,
+    detail,
+  };
+}

@@ -14,6 +14,7 @@ import {
   BaselineKind,
   isSilenceKind,
   Sensitivity,
+  splitLogtype,
   splitSource,
 } from "./baseline";
 import {
@@ -28,7 +29,9 @@ import {
   evaluateAllowance,
   evaluateForwarder,
   evaluateHealth,
+  evaluateLogType,
   evaluateQuality,
+  LogTypeExpectation,
   evaluateSilence,
   evaluateVolume,
 } from "./checks";
@@ -55,6 +58,7 @@ interface Item {
   time_zone: string;
   sensitivity: Sensitivity | null;
   late_minutes: number | null;
+  log_role: "security" | "health" | null;
 }
 
 // Per run: each connection is loaded once, and each index is searched once for all its silence checks.
@@ -62,6 +66,8 @@ interface RunCache {
   targets: Map<string, Promise<ConnectionTarget | null>>;
   latest: Map<string, Promise<Result<Latest[]>>>;
   parsing: Map<string, Promise<Result<Parsing>>>;
+  // Approved expected log types per customer + host ("customer|index/host").
+  logTypes: Map<string, Promise<LogTypeExpectation[]>>;
 }
 
 // 8 days of hourly volume change only once an hour: kept across runs, per connection, index and hour.
@@ -177,6 +183,71 @@ async function evaluateSilenceItem(
     maxSilenceMinutes: item.value,
     lateMinutes: item.late_minutes,
     lastEvent: times.length ? new Date(Math.max(...times)) : null,
+    now,
+  });
+}
+
+// One host + log type: the same newest-event search as every silence check of the index, judged together with the
+// host's other approved log types (how much security visibility is left).
+async function evaluateLogTypeItem(
+  item: Item,
+  now: Date,
+  cache: RunCache,
+): Promise<CheckResult> {
+  const { index, host, sourcetype } = splitLogtype(item.subject);
+  const conn = await ownConnection(item, index, cache);
+  if (!conn)
+    return notConfigured(
+      item.kind,
+      "No connection of this customer has this index. Run discovery.",
+    );
+  const key = `${conn.id}/${index}`;
+  if (!cache.latest.has(key))
+    cache.latest.set(key, readLatest(conn.target, index));
+  const hostKey = `${item.customer_id}|${index}/${host}`;
+  if (!cache.logTypes.has(hostKey))
+    cache.logTypes.set(
+      hostKey,
+      query<{
+        subject: string;
+        value: number;
+        late: number | null;
+        role: string | null;
+      }>(
+        `SELECT subject, expected_value::float8 AS value, late_minutes::float8 AS late, log_role AS role
+         FROM baseline_items WHERE customer_id = $1 AND kind = 'telemetry_logtype' AND status = 'approved'
+           AND sensitivity IS DISTINCT FROM 'not_watched' AND starts_with(subject, $2)`,
+        [item.customer_id, `${index}/${host}|`],
+      ).then((rows) =>
+        rows.map((r) => ({
+          sourcetype: splitLogtype(r.subject).sourcetype,
+          role:
+            r.role === "health" ? ("health" as const) : ("security" as const),
+          limitMinutes: r.value,
+          lateMinutes: r.late,
+        })),
+      ),
+    );
+  const approved = await cache.logTypes.get(hostKey)!;
+  const self: LogTypeExpectation = {
+    sourcetype,
+    role: item.log_role === "health" ? "health" : "security",
+    limitMinutes: item.value,
+    lateMinutes: item.late_minutes,
+  };
+  const r = await cache.latest.get(key)!;
+  return evaluateLogType({
+    host,
+    self,
+    approved: approved.some((a) => a.sourcetype === sourcetype)
+      ? approved
+      : [...approved, self],
+    latest: r.ok
+      ? r.value
+          .filter((l) => l.host === host)
+          .map((l) => ({ sourcetype: l.sourcetype, last: l.last }))
+      : [],
+    error: r.ok ? undefined : failure(r, conn),
     now,
   });
 }
@@ -323,15 +394,18 @@ async function trackIssue(
     id: string;
     inserted: boolean;
     previous: string | null;
+    previous_late: boolean | null;
   }>(
-    `WITH prev AS (SELECT condition::text AS condition FROM issues WHERE key = $1 AND closed_at IS NULL)
+    `WITH prev AS (SELECT condition::text AS condition, (detail->>'late')::boolean AS late FROM issues
+                  WHERE key = $1 AND closed_at IS NULL)
      INSERT INTO issues (key, customer_id, baseline_item_id, connection_id, title, condition, evidence, explanation, detail, opened_at, last_seen_at,
        problem_started_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $9, $9, $11)
      ON CONFLICT (key) WHERE closed_at IS NULL DO UPDATE
        SET condition = EXCLUDED.condition, evidence = EXCLUDED.evidence, explanation = EXCLUDED.explanation,
            detail = EXCLUDED.detail, title = EXCLUDED.title, last_seen_at = EXCLUDED.last_seen_at, healthy_streak = 0
-     RETURNING id, (xmax = 0) AS inserted, (SELECT condition FROM prev) AS previous`,
+     RETURNING id, (xmax = 0) AS inserted, (SELECT condition FROM prev) AS previous,
+       (SELECT late FROM prev) AS previous_late`,
     [
       key,
       ref.customerId,
@@ -347,8 +421,12 @@ async function trackIssue(
     ],
   );
   if (!row) return;
+  // Worse: it became Broken, or a Late source passed its limit while staying Degraded (a missing log type with the
+  // host still sending) — investigated again so the evidence is from the moment it stopped reporting.
   const worse =
-    !row.inserted && row.previous !== "broken" && result.condition === "broken";
+    !row.inserted &&
+    ((row.previous !== "broken" && result.condition === "broken") ||
+      (row.previous_late === true && result.detail.late !== true));
   if (!row.inserted && !worse) return;
   const sibling = row.inserted
     ? await one<{ investigation: unknown }>(
@@ -396,7 +474,7 @@ export async function runChecks(
   );
   const all = await query<Item>(
     `SELECT b.id, b.customer_id, b.kind, b.subject, b.expected_value::float8 AS value, c.timezone AS time_zone,
-       b.sensitivity, b.late_minutes::float8 AS late_minutes
+       b.sensitivity, b.late_minutes::float8 AS late_minutes, b.log_role
      FROM baseline_items b JOIN customers c ON c.id = b.customer_id
      WHERE b.status = 'approved' AND c.status <> 'paused' AND b.kind = ANY($1)
        AND b.sensitivity IS DISTINCT FROM 'not_watched'
@@ -415,6 +493,7 @@ export async function runChecks(
     targets: new Map(),
     latest: new Map(),
     parsing: new Map(),
+    logTypes: new Map(),
   };
   for (const item of items) {
     let result: CheckResult;
@@ -428,7 +507,9 @@ export async function runChecks(
               ? await evaluateQualityItem(item, cache)
               : item.kind === "telemetry_forwarder"
                 ? await evaluateForwarderItem(item, now, cache)
-                : await evaluateSilenceItem(item, now, cache);
+                : item.kind === "telemetry_logtype"
+                  ? await evaluateLogTypeItem(item, now, cache)
+                  : await evaluateSilenceItem(item, now, cache);
     } catch (e) {
       // One item failing never stops the others; its result says why it is not known.
       result = {
@@ -489,7 +570,10 @@ export async function runChecks(
         customerId: item.customer_id,
         itemId: item.id,
         connectionId: null,
-        title: `${BASELINE_KINDS[item.kind].label} · ${item.subject}`,
+        title:
+          item.kind === "telemetry_logtype"
+            ? `${BASELINE_KINDS[item.kind].label} · ${item.subject.replace("|", " · ")}`
+            : `${BASELINE_KINDS[item.kind].label} · ${item.subject}`,
         problemStartedAt: isSilenceKind(item.kind) ? result.sourceTime : null,
       },
       result,

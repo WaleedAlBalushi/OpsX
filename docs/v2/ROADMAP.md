@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-04 (design polish finished)_
+_Last updated: 2026-11-04 (R1 Advanced Telemetry Assurance built and verified on a temporary Splunk; waiting for approval to push)_
 
 ## 1. Why OpsX exists
 
@@ -47,6 +47,36 @@ What OpsX is **not**: a SIEM, a ticketing tool, or an auto-fix engine. It is sel
    - **Milestones:** each is checked on a real Splunk before it is pushed.
    - **Pushes:** only on the user's OK.
 
+### Works in every deployment (agreed 2026-11-04)
+
+The same OpsX runs everywhere; only configuration and connections change. These rules apply to **every**
+milestone, not only the AWS ones.
+
+| # | Where OpsX runs | What it reads |
+|---|---|---|
+| A | The user's AWS lab | Splunk on EC2 in the same account |
+| B | Beyon's AWS account | Splunk in the same account |
+| C | A central Beyon account | Splunks in other accounts and Regions |
+| D | Anywhere, including on-premises | Splunk on-premises, no AWS at all |
+| E | Mixed | Some customers on AWS, some on-premises, some on shared servers |
+| F | A private network without internet | AWS through private endpoints |
+
+1. **AWS is optional.** OpsX works fully for on-premises customers. With no AWS connection, AWS views say
+   "Not connected", never Healthy.
+2. **Every architecture:** dedicated, shared, multi-account, multi-Region and mixed environments.
+3. **Nothing hardcoded:** no AWS account, Region, customer name or resource owner in code.
+4. **Ownership is approved by a person.** Discovery may propose it (for example from tags); an authorised
+   engineer approves it. Shared resources stay Shared.
+5. **Lab and production evidence stay separate:** every connection is marked lab or production.
+6. **Read-only, least privilege;** the exact permission list is published for review.
+7. **No long-term AWS access keys:** an instance role when OpsX runs on AWS; IAM Roles Anywhere or approved
+   federation when it runs on-premises; cross-account access through approved role ARNs and temporary credentials.
+8. **Private endpoints, service by service:** each AWS API is checked on its own.
+9. **Connection Doctor names the failure precisely:** authentication, connectivity, missing permission,
+   service unavailable, unsupported Region.
+10. **Optional capabilities stay optional:** AWS Health depends on the account's support plan; without it OpsX
+    uses the AWS data it can read.
+
 ## 4. Goals
 
 Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page (M4).
@@ -55,12 +85,12 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 |---|---|---|---|
 | G1 | Catch a silent source fast | Within its learned silence threshold + one 5-min check | Issue opened vs last event |
 | G2 | Explain it without a human search | Investigation ready ≤ 1 min after the issue opens | Investigation `ranAt` vs `opened_at` |
-| G3 | Shorten the morning round | ≤ 5 min for all customers | Morning brief (I-3) |
+| G3 | Shorten the morning round | ≤ 5 min for all customers | Home page (the shift brief was removed 2026-11-04) |
 | G4 | Answer a customer's evidence question | ≤ 1 min, with an exportable proof | Evidence lookup (I-5) |
 | G5 | Monthly report | 0 manual steps | Reports |
 | G6 | No false "fixed" | 0 issues closed without 3 healthy checks | Verified recovery |
 | G7 | Every live customer fully set up | 100% with a package, a connection and approved checks | Portfolio "next step" |
-| G8 | Predict instead of react | Licence, disk, certificate and retention warnings before the limit | Predictions (I-4) |
+| G8 | Predict instead of react | Licence, disk, certificate and retention warnings before the limit | Forecasts (R7, proposed) |
 
 ## 5. Status
 
@@ -75,6 +105,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 | 2026-10-29 | Splunk logs page (splunkd.log patterns, noise folded, real lines), investigations read Splunk's own log, cause → harm map | `e04a9e1` |
 | 2026-10-30 | UI guide (build pages without screenshots) | `9854779` |
 | 2026-11-01 | Charts explain themselves: instant hover card on every chart, time windows (issue, server, licence), click a licence day for its hours; "What makes up today's usage" shown every day; "Approve all" visibility checks | [note](progress/2026-11-01-charts-and-approvals.md) |
+| 2026-11-04 | **R1 Advanced Telemetry Assurance:** a host can keep reporting while an expected log type has stopped. Discovery learns each host + log type pattern once a day (steady, regular batch, event-driven, learning); only steady and regular ones are proposed, a person approves; each log type is security or health. Degraded = Late or Partial reporting, Broken = every security log type missing even if health logs arrive. Sources shows log types per host; one queue row per host; situations group the same log type lost on several hosts as a probable shared problem without claiming where; the Data Pipeline playbook checks other log types, other hosts, renamed log types and parsing; KPIs count partial security visibility apart from blind time; 4 lab scenarios. All 5 required cases passed on a temporary Splunk | [note](progress/2026-11-04-r1-telemetry-assurance.md) |
 | 2026-11-04 | **Design polish finished (steps 3–5):** every page that answers a question opens with a verdict card (state, answer, facts, one action): Home (situations first), Telemetry Sources / Ingestion & licence / SIEM health / Delivery check, Issues queue (each row its verdict), Situations, customer page, Infrastructure and server page, Splunk logs, Coverage, Change Approval, Onboarding, service report; SIEM health uses the data-path rule; fixed sidebar on desktop; no coloured card edges left | [note](progress/2026-11-04-design-polish-2.md) |
 | 2026-11-04 | **Every screen shape:** slide-in menu below 1024 px, two-row top bar with scrolling tabs, tables as labelled blocks on a phone (every table, automatically), 40 px touch targets; all 33 pages checked at 390 / 768 / 1024 / 1440 / 1920 px in both themes with no error and nothing off screen | [note](progress/2026-11-04-screen-shapes.md) |
 | 2026-11-04 | **Design polish, steps 1–2:** every result read as verdict → numbers → limit bar → evidence (`facts.ts`, `FactStrip`, `LimitBar`, `Checked`); issue and situation pages rebuilt; Visibility gaps rows; splunkd.log and Splunk health findings off the data path folded as "Unrelated", never the cause; grouped alarms show their situation's probable cause; shorter volume and allowance sentences | [note](progress/2026-11-04-design-polish-1.md) |
@@ -90,15 +121,81 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 | M1 | **Evidence** | Visibility gaps (I-1): volume within normal, data quality (on time, correct timestamps, clean parsing), forwarder connected; data pipeline analysis (I-2) for silent sources and the new checks; lab scenarios for each | Real Splunk + lab scenarios | **Built 2026-11-01** — [note](progress/2026-11-01-m1-evidence.md) |
 | M2 | **Situations: correlation and root cause analysis** | Dependency map; observations linked by same path / depends on / time window (30 min) / correlated change; probable root cause with causal chain; affected customers (confirmed / potentially affected); projected impact; ruled-out causes; one Slack message per situation | A multi-alarm scenario becomes one situation with the right probable cause | **Built 2026-11-02** — [note](progress/2026-11-02-m2-situations.md) |
 | M2.1 | **Source reporting levels** (found in the lab: a stopped simulator showed every host Healthy because learned limits were hours long) | Three timing layers: the source's own rhythm (typical gap → **Late, needs check**), a level by device sensitivity (Critical 10 min · High 30 min · Standard 2 h · Low 24 h → **Not reporting**), suggested from the log type and never lowered automatically (a source whose normal pauses do not fit asks a person for an exception); engineers change any level directly (reason required, versioned, audited), including **Not watched (testing only)**; silence checked every 1 min for Critical/High; Late on screen only, Slack for Not reporting; host report shows last seen and limit | A stopped feed is Late within minutes and Not reporting by its level's limit; a level change keeps history | **Built 2026-11-03** — [note](progress/2026-11-03-reporting-levels.md) |
-| M3 | **Forecasts + shift brief** (I-3, I-4) | Licence limit at the current pace, disk full in N days, certificate expiry, retention shorter than the contract; shift brief per customer on screen and in Slack | Brief generated from real data | **Parked 2026-11-03** — idea kept in [ideas/M3-forecasts-and-shift-brief.md](ideas/M3-forecasts-and-shift-brief.md) |
+| M3 | **Forecasts + shift brief** (I-3, I-4) | Licence limit at the current pace, disk full in N days, certificate expiry, retention shorter than the contract; shift brief per customer on screen and in Slack | Brief generated from real data | **Shift brief removed 2026-11-04** (by decision); forecasts moved to R7 — idea kept in [ideas/M3-forecasts-and-shift-brief.md](ideas/M3-forecasts-and-shift-brief.md) |
 | M4 | **Log delivery verification + Assurance KPIs** (I-5, I-6) | "Did we receive X between T1 and T2" with exportable proof; MTTD, MTTI, MTTR, verified recoveries, coverage — the goals above measured | Real numbers, no estimates | **Built 2026-11-03** — [delivery check](progress/2026-11-03-m4-delivery-check.md), [Assurance KPIs](progress/2026-11-03-m4-assurance-kpis.md) |
-| M5 | **Packages drive setup and thresholds** (P3) | A package sets the expectations and their thresholds (e.g. allowed delay per tier) | A new customer set up in one flow | **Parked 2026-11-03** — idea kept in [M5-packages-drive-setup.md](ideas/M5-packages-drive-setup.md) |
+| M5 | **Packages drive setup and thresholds** (P3) | A package sets the expectations and their thresholds (e.g. allowed delay per tier) | A new customer set up in one flow | **Parked 2026-11-03**, part of R4 — idea kept in [M5-packages-drive-setup.md](ideas/M5-packages-drive-setup.md) |
 | M6 | **Decisions** | HTTPS → email approve/reject (P4) → read-only SSM design (after a security review) | Your decisions first | **Parked 2026-11-03** — idea kept in [M6-decisions-https-email-ssm.md](ideas/M6-decisions-https-email-ssm.md) |
 | D | **Design polish** (agreed 2026-11-04): information reaches the SOC engineer clearly | 1 shared pieces + guide → 2 issue and situation pages → 3 Telemetry and Home → 4 Customers, Infrastructure, Reports → 5 the rest; push after each step | Page checks at 1440/390 px, both themes; live check on a temporary Splunk | **Done 2026-11-04** — [steps 1–2](progress/2026-11-04-design-polish-1.md), [screen shapes](progress/2026-11-04-screen-shapes.md), [steps 3–5](progress/2026-11-04-design-polish-2.md) |
 | — | Polish (F1, F3, F4) | With each milestone | — | Ongoing |
 | — | User-type features | Last | — | Later |
 
 Each milestone: discuss → build → verify on a real Splunk with lab scenarios → push on the user's OK → update this file.
+
+### Roadmap from the vision (agreed 2026-11-04)
+
+The 40 ideas of the 2026-11-04 vision proposal are the **long-term product vision**; the milestones below are
+the **development roadmap**. Only R1 is agreed as next. The order after it is a proposal, and every milestone is
+discussed before it is built. **Nothing before R8 needs AWS.** Existing features are improved, not rebuilt
+under new names.
+
+| # | Milestone | Vision ideas | Status |
+|---|---|---|---|
+| R1 | **Advanced Telemetry Assurance:** a source still reports, but expected security log types are missing, much lower than normal, or only health/system logs arrive | 7, 8 (the parts of the pipeline OpsX can read) | **Built 2026-11-04** (not pushed yet) — [note](progress/2026-11-04-r1-telemetry-assurance.md) |
+| R2 | **Search Scheduler Health:** skipped, failed or delayed Splunk searches — platform execution only, not detection-rule quality | new | Only after the SOC team agrees on ownership |
+| R3 | **Known problem matching** and better root-cause explanations (other possible causes, ownership-based escalation) | 23, 25, 27 | Proposed |
+| R4 | **Package assurance and onboarding:** required components ("5 firewalls promised, 3 seen"), coverage gaps, inventory drift; includes parked M5 | 9, 21, 26 | Proposed |
+| R5 | **Customer 360° and dependency registry** on the existing customer and topology views | 1, 2, 17 | Proposed |
+| R6 | **Customer evidence and change verification:** meeting evidence pack, before/after evidence on changes, reliability scorecards | 19, 20, 34 | Proposed |
+| R7 | **Operational quality and forecasting:** KPI definitions, alert quality, monitoring at scale, job heartbeats, OpsX self-health with an outside warning, retention, certificate expiry, capacity forecasts | 6, 11, 24, 29, 30 | Proposed |
+| R8 | **AWS read-only integration:** the user's lab first; production connectivity designed around Beyon's approved architecture | 3, 10, 22 | Proposed |
+| R9 | **AWS Regions and impact:** SVG Region map with an evidence table, regional health, blast radius across AWS dependencies, cloud configuration drift, regional risk scenarios | 4, 5, 28, 31, 36 | Proposed |
+| R10 | **Recovery verification and resilience assurance:** post-failover checks, DR readiness, backup and restore evidence, drills — scope depends on access and ownership | 12, 13, 14, 15 | Proposed |
+| Backlog | Shift brief and handover (removed by decision), more SIEM vendors, synthetic telemetry (lab only), cost attribution, customer portal, AI assistant, controlled automation, multi-Region OpsX | 16, 18, 32, 33, 35, 37, 38, 39, 40 | Future |
+
+<details><summary>The 40 vision ideas (2026-11-04)</summary>
+
+1. Service, asset & dependency registry
+2. Support different customer architectures
+3. AWS estate & resource discovery
+4. AWS regional disruption monitoring
+5. Blast radius analysis
+6. OpsX self-health and disaster recovery
+7. Deep security visibility monitoring
+8. End-to-end log pipeline monitoring
+9. Service delivery gap analysis
+10. Secure AWS cross-account monitoring
+11. Reliable monitoring at scale
+12. Post-failover verification
+13. Disaster-recovery readiness assurance
+14. Backup, replication & restore-test assurance
+15. Disaster-recovery drills and evidence
+16. Engineering morning shift brief
+17. Customer 360°
+18. My engineering work & shift handover
+19. Before-and-after change verification
+20. Customer meeting evidence pack
+21. Source inventory drift detection
+22. Unified multi-tool evidence
+23. Better root-cause explanations
+24. More trustworthy assurance KPIs
+25. Smart escalation and responsibility
+26. Package-driven customer onboarding
+27. Known problem library
+28. Interactive AWS Region world map
+29. Predictive infrastructure and ingestion forecasting
+30. Periodic job and heartbeat monitoring
+31. Cloud configuration drift assurance
+32. Additional SIEM and monitoring platforms
+33. Synthetic telemetry verification
+34. Service reliability scorecards
+35. Cloud cost & capacity attribution
+36. Regional risk scenario planning
+37. Customer read-only evidence portal
+38. Evidence-based AI investigation assistant
+39. Controlled engineering automation
+40. Multi-Region high-availability deployment of OpsX
+
+</details>
 
 ### Agreed backlog (from the 29 Oct feedback)
 
@@ -132,7 +229,9 @@ Each milestone: discuss → build → verify on a real Splunk with lab scenarios
 
 ### Out of scope
 
-- **Detection-rule health** (skipped or failing correlation searches): belongs to the detection department; maybe later as its own project.
+- **Detection-rule health** (whether correlation searches are correct): belongs to the detection department. A narrower
+  **Search Scheduler Health** (skipped, failed, delayed searches — platform execution only) is candidate R2 once the SOC
+  team agrees on ownership.
 - Fixing customer systems from OpsX; becoming a SIEM or a ticketing tool.
 
 ## 6. Idea log
@@ -146,6 +245,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 | 2026-10-29 | Learned normal range per source and hour of the week | Proposal → I-1 |
 | 2026-10-30 | Senior SOC engineer roadmap (I-1 … I-6) | Proposal, waiting for the go |
 | 2026-11-01 | Keep the licence limit in sync with Splunk (licence pool quota): read and compare first, then "Apply to Splunk" through Change Approval with a separate write account | User idea; **parked** — the lab runs a Trial licence where pools cannot be edited; needs an Enterprise or Developer licence |
+| 2026-11-04 | Vision proposal with 40 ideas (service assurance, engineering operations, operational resilience) | Kept as the long-term vision; grouped into R1–R10 and a backlog |
 | 2026-11-01 | Connect all evidence into one correlated **Situation**: probable root cause, causal chain, affected customers (confirmed / potentially affected), projected impact, ruled-out causes, correlated changes; one Slack message per situation | User idea; integrated plan M1–M6 under discussion |
 
 ## 7. Decision log
@@ -168,6 +268,13 @@ New ideas go here first (date, idea, source), then move into a table above when 
 | 2026-11-01 | Changing an expected value never closes an open issue: the issue moves to the new version and needs 3 healthy checks. |
 | 2026-11-03 | M4 agreed: delivery check on Telemetry (source picked from a list, window up to 31 days, any engineer, audited, read-only), proof as a printable page + CSV with a SHA-256 fingerprint, honest "older than retention"; KPIs MTTD, MTTA, MTTR, blind time, visibility, verified recoveries from OpsX's own records, monthly snapshots; targets MTTD ≤ level limit + one check, MTTA 15 min Critical / 1 h others. Built in two parts. |
 | 2026-11-04 | Design polish agreed: verdict title ≤ 8 words, numbers in a fact strip (each once per page), comparisons as a limit bar, evidence only when it can explain the problem (the rest folded with the reason), one primary button; no coloured card edges; Beyon navy and teal stay. Pages read the check's stored numbers, not its sentence. Design skills added (impeccable, taste-skill app-screen rules, Emil Kowalski's polish skills) without their binaries or hooks. Screenshots allowed for this milestone only. |
+| 2026-11-04 | The 40 vision ideas stay the long-term vision; development follows milestones R1–R10, discussed one at a time. Existing features are improved, not rebuilt. |
+| 2026-11-04 | Every deployment is supported (scenarios A–F): AWS optional, nothing hardcoded, ownership approved by a person, lab and production separate, read-only least privilege, no long-term AWS keys, private endpoints per service, precise Connection Doctor failures, AWS Health optional. |
+| 2026-11-04 | Shift brief and handover removed from the roadmap: not enough value for the shifts, handovers and settings they would ask engineers to manage. Home stays the start screen and is improved when needed. Forecasts stay as a separate feature (R7). |
+| 2026-11-04 | Next milestone: Advanced Telemetry Assurance (R1) — a source that still reports but has lost expected security log types. |
+| 2026-11-04 | R1 design agreed: host + sourcetype only (event IDs later); the four states stay — Healthy, Degraded (Late or Partial reporting), Broken (every required security log type missing, even if health logs continue), Unknown; a host can be Reporting while its security visibility is Broken. Event-driven log types are never judged by silence (verifying them needs configuration evidence or an approved test event, later). Expectations need a reliable pattern and a person's approval; engineers can add one by hand. Several hosts losing one log type is a probable shared problem, never proof of where. Slack follows the existing rules (Not reporting, one message per situation). Partial visibility counted apart from full blindness. Learning reads 14 days at most once a day. |
+| 2026-11-04 | Test data is only for checking that a feature works, on a temporary Splunk and a throwaway OpsX that are deleted afterwards. OpsX never runs on generated data; nothing generated is left in the lab or ~/splunk-lab, and product texts never name test hosts. |
+| 2026-11-04 | Charts and maps use the existing SVG kit first; ECharts, React Flow or MapLibre only when a real need is shown. |
 | 2026-11-04 | All screen shapes are supported: phone, tablet, laptop, desktop, wide. Below 1024 px the sidebar is a slide-in menu; on a phone every table row becomes a labelled block; touch targets are at least 40 px. |
 | 2026-11-04 | A Splunk health problem off the data path (e.g. red IOWait) is never a silent source's probable cause, in playbooks as in situations; an alarm in a situation shows the situation's probable cause. |
 | 2026-11-03 | Review fixes accepted and built: delivery check with event and indexing time; device levels never lowered automatically (exceptions need a person and a reason); situations show probable cause, evidence and what is still unknown; blind time counted once per source and split into lost and late; delivery proofs signed (Ed25519, key outside the database). |

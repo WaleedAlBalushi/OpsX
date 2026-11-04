@@ -5,6 +5,9 @@
 // per source: a host is the unit; an index or log-type alarm counts only where no host check covers that index, and
 // overlapping alarms of one source are merged. Split into missing (no data even now), delayed (it arrived later) and
 // not checked yet (OpsX re-checks Splunk after recovery). Visibility: 1 − blind ÷ watched source-minutes, same units.
+// Partial security visibility (2026-11-04): minutes a host kept reporting while an approved log type was missing,
+// counted once per host however many log types were missing, and never in a minute the host was already counted
+// as fully blind. Kept apart from blind time: a missing log type is not complete blindness.
 // Targets as agreed on 2026-11-03.
 
 export interface KpiAlarm {
@@ -71,8 +74,17 @@ export function unitOf(
   const index = at === -1 ? subject : subject.slice(0, at);
   if (kind === "telemetry_host")
     return `host:${subject.slice(at + 1).toLowerCase()}`;
+  // Partial visibility, counted on its own (partialOf).
+  if (kind === "telemetry_logtype") return null;
   return hostIndexes.has(index) ? null : `index:${index}`;
 }
+
+// The host a log-type alarm belongs to (same unit key as a host check).
+const logTypeHost = (subject: string) => {
+  const value = subject.slice(subject.indexOf("/") + 1);
+  const bar = value.indexOf("|");
+  return `host:${(bar === -1 ? value : value.slice(0, bar)).toLowerCase()}`;
+};
 
 // Total length of the union of intervals (ms), clipped to [from, to].
 function unionMinutes(
@@ -194,6 +206,58 @@ export function computeKpis(input: {
     blindBy.push({ unit, minutes: total, missing, unchecked });
   }
   const blind = blindBy.reduce((n, b) => n + b.minutes, 0);
+  // Partial visibility per host: log-type alarm minutes outside the host's own full-blind minutes.
+  const span = (a: KpiAlarm): [number, number] => [
+    (a.problemStartedAt ?? a.openedAt).getTime(),
+    (a.closedAt ?? end).getTime(),
+  ];
+  const logAlarms = input.alarms.filter((a) => a.kind === "telemetry_logtype");
+  const partialHosts = new Map<string, KpiAlarm[]>();
+  for (const a of logAlarms) {
+    const h = logTypeHost(a.subject);
+    partialHosts.set(h, [...(partialHosts.get(h) ?? []), a]);
+  }
+  const partialBy: Array<{
+    unit: string;
+    minutes: number;
+    missing: number;
+    unchecked: number;
+  }> = [];
+  for (const [unit, list] of partialHosts) {
+    const full = (units.get(unit) ?? []).map(span);
+    const f = from.getTime();
+    const e = end.getTime();
+    const total =
+      unionMinutes([...list.map(span), ...full], f, e) -
+      unionMinutes(full, f, e);
+    if (total <= 0) continue;
+    let missing = 0;
+    let late = 0;
+    let unchecked = 0;
+    for (const a of list) {
+      const [x, y] = span(a);
+      const inside = unionMinutes([[x, y]], f, e);
+      if (a.missingMinutes === null) {
+        unchecked += inside;
+        continue;
+      }
+      const share = y > x ? inside / ((y - x) / 60_000) : 0;
+      missing += a.missingMinutes * share;
+      late += (a.lateMinutes ?? 0) * share;
+    }
+    const minutesLost = Math.min(total, missing + late + unchecked);
+    if (minutesLost <= 0) continue;
+    const m = Math.min(minutesLost, missing);
+    partialBy.push({
+      unit,
+      minutes: minutesLost,
+      missing: m,
+      unchecked: Math.min(minutesLost - m, unchecked),
+    });
+  }
+  const partial = partialBy.reduce((n, b) => n + b.minutes, 0);
+  const partialMissing = partialBy.reduce((n, b) => n + b.missing, 0);
+  const partialUnchecked = partialBy.reduce((n, b) => n + b.unchecked, 0);
   const missing = blindBy.reduce((n, b) => n + b.missing, 0);
   const unchecked = blindBy.reduce((n, b) => n + b.unchecked, 0);
   // Watched source-minutes in the same units, merged across versions of a check.
@@ -237,6 +301,23 @@ export function computeKpis(input: {
           subject: b.unit
             .replace(/^host:/, "host ")
             .replace(/^index:/, "index "),
+          minutes: Math.round(b.minutes),
+          missing: Math.round(b.missing),
+        })),
+    },
+    partial: {
+      hostMinutes: Math.round(partial),
+      missingMinutes: Math.round(partialMissing),
+      delayedMinutes: Math.round(
+        Math.max(0, partial - partialMissing - partialUnchecked),
+      ),
+      uncheckedMinutes: Math.round(partialUnchecked),
+      hosts: partialBy.length,
+      worst: partialBy
+        .sort((a, b) => b.minutes - a.minutes)
+        .slice(0, 5)
+        .map((b) => ({
+          subject: b.unit.replace(/^host:/, "host "),
           minutes: Math.round(b.minutes),
           missing: Math.round(b.missing),
         })),

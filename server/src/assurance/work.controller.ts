@@ -150,7 +150,7 @@ export class WorkController {
       const s = SCENARIOS[r.scenario];
       if (!s) continue;
       const issues = await query<RunIssue>(
-        `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, b.kind,
+        `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, b.kind, i.explanation,
            (i.baseline_item_id IS NULL AND i.connection_id IS NOT NULL) AS health, i.opened_at, i.closed_at,
            i.investigation->>'playbook' AS playbook, i.investigation->>'conclusion' AS conclusion,
            i.situation_id, s.root_issue_id = i.id AS is_root, s.root_level

@@ -61,6 +61,8 @@ export function LevelEditor({
     customer: string;
     sensitivity: string | null;
     value: number;
+    // Expected log types only: security data or health (the device is alive).
+    role?: "security" | "health" | null;
   };
   onClose: () => void;
   onSaved: () => void;
@@ -70,6 +72,8 @@ export function LevelEditor({
     [item.id],
   );
   const [level, setLevel] = useState("");
+  const [role, setRole] = useState(item.role ?? null);
+  const roleChanged = !!item.role && role !== item.role;
   const [reason, setReason] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +87,11 @@ export function LevelEditor({
     setBusy(true);
     setError(null);
     try {
-      await api.post(`/baseline/${item.id}/level`, { level, reason });
+      await api.post(`/baseline/${item.id}/level`, {
+        level: level || item.sensitivity,
+        reason,
+        ...(item.role ? { role } : {}),
+      });
       onSaved();
     } catch (err) {
       setError(err);
@@ -146,6 +154,45 @@ export function LevelEditor({
               </label>
             ))}
           </fieldset>
+          {item.role && (
+            <fieldset
+              className="stack"
+              style={{ gap: 6, border: 0, padding: 0, margin: 0 }}
+            >
+              <legend className="small" style={{ fontWeight: 600 }}>
+                What this log type is
+              </legend>
+              {(
+                [
+                  [
+                    "security",
+                    "Security data",
+                    "traffic, threats, logons — its loss weakens detections",
+                  ],
+                  [
+                    "health",
+                    "Health",
+                    "system, status, heartbeat — the device is alive, nothing more",
+                  ],
+                ] as const
+              ).map(([key, label, hint]) => (
+                <label key={key} className="check small">
+                  <input
+                    type="radio"
+                    name="role"
+                    checked={role === key}
+                    onChange={() => setRole(key)}
+                  />{" "}
+                  <strong>{label}</strong>
+                  <span className="muted"> · {hint}</span>
+                </label>
+              ))}
+              <span className="muted small">
+                When every security log type of a host is missing, its security
+                visibility is Broken, even if health logs still arrive.
+              </span>
+            </fieldset>
+          )}
           <label className="field">
             Reason{" "}
             <span className="hint">
@@ -173,9 +220,11 @@ export function LevelEditor({
           <div>
             <button
               className="btn btn-primary"
-              disabled={!level || reason.trim().length < 5 || busy}
+              disabled={
+                (!level && !roleChanged) || reason.trim().length < 5 || busy
+              }
             >
-              {busy ? "Saving…" : "Save level"}
+              {busy ? "Saving…" : "Save"}
             </button>
           </div>
         </form>

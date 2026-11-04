@@ -182,6 +182,128 @@ export async function readHostTypes(
   };
 }
 
+// --- Host + log type pairs (expected log types) ---------------------------------------------------
+// Only hosts that send at least 2 log types: with one, the host check already covers it. Both searches run at most
+// once a day per connection (discovery), never in the check loop, and use tstats (index-time fields only).
+
+const MULTI_TYPE =
+  " | eventstats dc(sourcetype) as types by index host | where types>=2";
+
+// 14 days of hourly counts per pair → pattern (steady, regular batch, event-driven).
+export const PAIR_HISTORY_SPL =
+  "| tstats count where index=* by index host sourcetype _time span=1h" +
+  MULTI_TYPE +
+  gapSpl("index host sourcetype") +
+  " | eval day=floor(_time/86400)" +
+  " | stats dc(_time) as active_hours dc(day) as active_days min(_time) as first_hour" +
+  " max(gap) as max_gap_s median(gap) as p50_gap_s count(gap) as gaps by index host sourcetype" +
+  " | head 5000";
+
+// The last 24 h at 1-minute resolution per pair: the usual gap that sets Late for a steady log type.
+export const PAIR_RHYTHM_SPL =
+  "| tstats count where index=* by index host sourcetype _time span=1m" +
+  MULTI_TYPE +
+  gapSpl("index host sourcetype") +
+  ` | stats sum(count) as events max(_time) as last_bucket ${gapStats} by index host sourcetype | head 5000`;
+
+export interface PairRow {
+  index: string;
+  host: string;
+  sourcetype: string;
+  values: Record<string, number | null>;
+}
+
+function parsePairs(rows: Array<Record<string, unknown>>, fields: string[]) {
+  return rows.flatMap((r): PairRow[] =>
+    typeof r.index === "string" &&
+    isIndexName(r.index) &&
+    isSourceValue(r.host) &&
+    isSourceValue(r.sourcetype) &&
+    !r.host.includes("|") &&
+    !r.sourcetype.includes("|")
+      ? [
+          {
+            index: r.index,
+            host: r.host,
+            sourcetype: r.sourcetype,
+            values: Object.fromEntries(fields.map((f) => [f, num(r[f])])),
+          },
+        ]
+      : [],
+  );
+}
+
+export async function readPairHistory(
+  t: SplunkTarget,
+): Promise<Result<PairRow[]>> {
+  const r = rowsOf(await search(t, PAIR_HISTORY_SPL, "-14d@h", "@h"));
+  return r.ok
+    ? {
+        ok: true,
+        value: parsePairs(r.value, [
+          "active_hours",
+          "active_days",
+          "first_hour",
+          "max_gap_s",
+          "p50_gap_s",
+          "gaps",
+        ]),
+      }
+    : r;
+}
+
+export async function readPairRhythm(
+  t: SplunkTarget,
+): Promise<Result<PairRow[]>> {
+  const r = rowsOf(await search(t, PAIR_RHYTHM_SPL, "-24h"));
+  return r.ok
+    ? {
+        ok: true,
+        value: parsePairs(r.value, [
+          "events",
+          "last_bucket",
+          "max_gap_s",
+          "pause_s",
+          "gaps",
+          "p95_gap_s",
+        ]),
+      }
+    : r;
+}
+
+// Log types of one host in 24 h with their first and last event: a log type that first appeared after another one
+// stopped may be the same data under a new name (an add-on update or a parsing change).
+export async function readHostTypeSpans(
+  t: SplunkTarget,
+  index: string,
+  host: string,
+): Promise<Result<Array<{ sourcetype: string; first: Date; last: Date }>>> {
+  if (!isIndexName(index) || !isSourceValue(host) || /["\\]/.test(host))
+    return {
+      ok: false,
+      kind: "bad_response",
+      detail: "Invalid index or host.",
+    };
+  const r = rowsOf(
+    await search(
+      t,
+      `| tstats min(_time) as first max(_time) as last where index="${index}" host="${host}" by sourcetype`,
+      "-24h",
+    ),
+  );
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.flatMap((row) => {
+      const first = epoch(row.first);
+      const last = epoch(row.last);
+      return isSourceValue(row.sourcetype) && first && last
+        ? [{ sourcetype: row.sourcetype, first, last }]
+        : [];
+    }),
+  };
+}
+
 // --- Index settings (configured retention and size) -----------------------------------------
 
 export interface IndexConfig {
@@ -730,24 +852,43 @@ export async function readResourceHistory(
   return { ok: true, value: { resources, disks } };
 }
 
+// One host or sourcetype, or (with "and") one host + sourcetype pair.
+export interface SourceFilter {
+  field: SourceField;
+  value: string;
+  and?: { field: SourceField; value: string };
+}
+const safeValue = (v: string) => isSourceValue(v) && !/["\\]/.test(v);
+function validFilter(index: string, filter: SourceFilter | null) {
+  return (
+    isIndexName(index) &&
+    (!filter ||
+      (safeValue(filter.value) && (!filter.and || safeValue(filter.and.value))))
+  );
+}
+export function whereOf(filter: SourceFilter | null): string {
+  if (!filter) return "";
+  return (
+    ` ${filter.field}="${filter.value}"` +
+    (filter.and ? ` ${filter.and.field}="${filter.and.value}"` : "")
+  );
+}
+
 // Events per 5 minutes for an index, optionally one host or sourcetype, for the "expected vs observed" chart.
 // Values with quotes or backslashes are refused rather than escaped. Missing buckets are real zeros.
 export async function readVolume(
   t: SplunkTarget,
   index: string,
-  filter: { field: SourceField; value: string } | null,
+  filter: SourceFilter | null,
   hours = 27,
 ): Promise<Result<Array<{ start: Date; count: number }>>> {
-  if (
-    !isIndexName(index) ||
-    (filter && (!isSourceValue(filter.value) || /["\\]/.test(filter.value)))
-  )
+  if (!validFilter(index, filter))
     return {
       ok: false,
       kind: "bad_response",
       detail: "Invalid index or source name.",
     };
-  const where = filter ? ` ${filter.field}="${filter.value}"` : "";
+  const where = whereOf(filter);
   const r = rowsOf(
     await search(
       t,
@@ -768,20 +909,13 @@ export async function readVolume(
 // --- Log delivery verification: events per bucket and indexing delay in a fixed window ----------------
 // Same safety as readVolume: index validated, host/sourcetype values with quotes or backslashes refused.
 
-const validFilter = (
-  index: string,
-  filter: { field: SourceField; value: string } | null,
-) =>
-  isIndexName(index) &&
-  (!filter || (isSourceValue(filter.value) && !/["\\]/.test(filter.value)));
-
 // Events per bucket by event time, with the latest time Splunk indexed any event of that bucket.
 export function deliverySpl(
   index: string,
-  filter: { field: SourceField; value: string } | null,
+  filter: SourceFilter | null,
   spanMinutes: number,
 ): string {
-  const where = filter ? ` ${filter.field}="${filter.value}"` : "";
+  const where = whereOf(filter);
   return `| tstats count max(_indextime) as arrived where index="${index}"${where} by _time span=${spanMinutes}m`;
 }
 
@@ -790,11 +924,11 @@ export function deliverySpl(
 // after = happened inside the window but indexed after it ended.
 export function deliveryCountsSpl(
   index: string,
-  filter: { field: SourceField; value: string } | null,
+  filter: SourceFilter | null,
   fromSec: number,
   toSec: number,
 ): { received: string; after: string } {
-  const where = filter ? ` ${filter.field}="${filter.value}"` : "";
+  const where = whereOf(filter);
   return {
     received: `| tstats count where index="${index}"${where} _index_earliest=${fromSec} _index_latest=${toSec}`,
     after: `| tstats count where index="${index}"${where} _index_earliest=${toSec}`,
@@ -804,7 +938,7 @@ export function deliveryCountsSpl(
 export async function readDeliveryCounts(
   t: SplunkTarget,
   index: string,
-  filter: { field: SourceField; value: string } | null,
+  filter: SourceFilter | null,
   from: Date,
   to: Date,
 ): Promise<Result<{ received: number; after: number }>> {
@@ -834,9 +968,9 @@ export async function readDeliveryCounts(
 
 export function deliveryDelaySpl(
   index: string,
-  filter: { field: SourceField; value: string } | null,
+  filter: SourceFilter | null,
 ): string {
-  const where = filter ? ` ${filter.field}="${filter.value}"` : "";
+  const where = whereOf(filter);
   return (
     `search index="${index}"${where} | head 5000 | eval d=_indextime-_time` +
     " | stats count as sample median(d) as p50 perc95(d) as p95"
@@ -846,7 +980,7 @@ export function deliveryDelaySpl(
 export async function readDelivery(
   t: SplunkTarget,
   index: string,
-  filter: { field: SourceField; value: string } | null,
+  filter: SourceFilter | null,
   from: Date,
   to: Date,
   spanMinutes: number,
@@ -883,7 +1017,7 @@ export async function readDelivery(
 export async function readDeliveryDelay(
   t: SplunkTarget,
   index: string,
-  filter: { field: SourceField; value: string } | null,
+  filter: SourceFilter | null,
   from: Date,
   to: Date,
 ): Promise<Result<{ sample: number; p50: number | null; p95: number | null }>> {

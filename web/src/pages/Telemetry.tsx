@@ -22,7 +22,7 @@ import {
   dayLabel,
 } from "../kit";
 import { ago } from "./Baseline";
-import { firstSentence, readResult, siemVerdict } from "../facts";
+import { duration, firstSentence, readResult, siemVerdict } from "../facts";
 import type { UsageWhy } from "./Why";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
@@ -56,12 +56,15 @@ interface Row {
   sensitivity?: string | null;
   late_minutes?: number | null;
   note?: string | null;
+  log_role?: "security" | "health" | null;
+  log_pattern?: string | null;
 }
 
 const KIND: Record<string, string> = {
   telemetry_index: "Index",
   telemetry_host: "Host",
   telemetry_sourcetype: "Log type",
+  telemetry_logtype: "Expected log type",
   telemetry_volume: "Volume within normal",
   telemetry_quality: "On time and well-formed",
   telemetry_forwarder: "Forwarder connected",
@@ -237,6 +240,24 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
     }
   };
   const customers = [...new Set(all.map((x) => x.customer_name))];
+  // Expected log types, grouped by log type: one decision can cover the same log type on many hosts.
+  const byType = new Map<string, Waiting[]>();
+  for (const x of list.filter((x) => x.kind === "telemetry_logtype")) {
+    const st = x.subject.slice(x.subject.indexOf("|") + 1);
+    byType.set(st, [...(byType.get(st) ?? []), x]);
+  }
+  const approveSome = async (ids: string[]) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      for (const id of ids) await api.post(`/baseline/${id}/approve`, {});
+      done();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="alert alert-warn small stack" style={{ gap: 8 }}>
       {list.length > 0 && (
@@ -262,13 +283,52 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
               </span>
             )}
           </span>
+          {byType.size > 0 && (
+            <div className="stack" style={{ gap: 4 }}>
+              <span className="muted">
+                Expected log types, by log type (event-driven ones are never
+                proposed):
+              </span>
+              {[...byType.entries()].map(([st, xs]) => (
+                <span
+                  key={st}
+                  className="row"
+                  style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}
+                >
+                  <span className="mono">{st}</span>
+                  <span className="muted">
+                    on{" "}
+                    {xs
+                      .map((x) =>
+                        x.subject.slice(
+                          x.subject.indexOf("/") + 1,
+                          x.subject.indexOf("|"),
+                        ),
+                      )
+                      .join(", ")}
+                  </span>
+                  {lead && (
+                    <button
+                      className="btn btn-sm"
+                      disabled={busy}
+                      onClick={() => approveSome(xs.map((x) => x.id))}
+                    >
+                      Approve{" "}
+                      {xs.length > 1 ? `these ${xs.length}` : "this one"}
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
           <details>
             <summary>Review what will be approved</summary>
             <div className="stack" style={{ gap: 4, marginTop: 6 }}>
               {list.map((x) => (
                 <span key={x.id}>
                   <strong>{x.customer_name}</strong> · {KIND[x.kind]} ·{" "}
-                  <span className="mono">{x.subject}</span> ·{" "}
+                  <span className="mono">{x.subject.replace("|", " · ")}</span>{" "}
+                  ·{" "}
                   {x.sensitivity
                     ? `Level ${levelLabel(x.sensitivity)}, ${x.value} min`
                     : `${x.value} ${x.unit}`}
@@ -371,7 +431,227 @@ function exportCsv(rows: Row[]) {
 const nameOf = (r: Row) =>
   r.kind === "telemetry_index"
     ? r.subject
-    : r.subject.slice(r.subject.indexOf("/") + 1);
+    : r.subject.slice(r.subject.indexOf("/") + 1).replace("|", " · ");
+
+// --- Expected log types: "Is each host still sending all the security data it should?" ----------------
+
+interface Learned {
+  customer_id: string;
+  subject: string;
+  pattern: "steady" | "regular" | "event_driven" | "learning";
+  why: string | null;
+  role: string | null;
+  last_bucket: string | null;
+}
+const pairOf = (subject: string) => {
+  const at = subject.indexOf("/");
+  const value = subject.slice(at + 1);
+  const bar = value.indexOf("|");
+  return {
+    index: subject.slice(0, at),
+    host: value.slice(0, bar),
+    sourcetype: value.slice(bar + 1),
+  };
+};
+const PATTERN: Record<string, string> = {
+  event_driven: "event-driven · silence proves nothing",
+  learning: "still learning (7 days needed)",
+  steady: "steady · waiting for approval",
+  regular: "regular batch · waiting for approval",
+};
+// One host's state from its approved log types: Broken = security visibility lost (or the host sends nothing),
+// Degraded = partial reporting or Late, Healthy = every approved log type arriving.
+function hostState(rows: Row[]): { value: string; label: string } {
+  const st = rows.map(state);
+  if (st.includes("broken"))
+    return {
+      value: "broken",
+      label: rows.some((r) => r.detail?.hostSending === false)
+        ? "Sends nothing"
+        : "Security lost",
+    };
+  if (st.includes("degraded"))
+    return {
+      value: "degraded",
+      label: rows.some((r) => state(r) === "degraded" && !r.detail?.late)
+        ? "Partial reporting"
+        : "Late",
+    };
+  if (st.includes("unknown")) return { value: "unknown", label: "Unknown" };
+  if (st.every((x) => x === "not_watched"))
+    return { value: "unknown", label: "Not watched" };
+  return { value: "healthy", label: "All arriving" };
+}
+
+function ExpectedLogTypes({
+  rows,
+  onEdit,
+}: {
+  rows: Row[];
+  onEdit: (r: Row) => void;
+}) {
+  const inScope = useInScope();
+  const learned = useLoad(() => api.get<Learned[]>("/telemetry/log-types"));
+  const approved = new Set(rows.map((r) => `${r.customer_id}|${r.subject}`));
+  const hosts = new Map<string, { rows: Row[]; other: Learned[] }>();
+  const keyOf = (customer: string, subject: string) => {
+    const p = pairOf(subject);
+    return `${customer}|${p.index}/${p.host}`;
+  };
+  for (const r of rows) {
+    const k = keyOf(r.customer_id, r.subject);
+    hosts.set(k, {
+      rows: [...(hosts.get(k)?.rows ?? []), r],
+      other: hosts.get(k)?.other ?? [],
+    });
+  }
+  // Learned but not watched: shown next to the host's watched log types, so nothing is silently left out.
+  const unwatched = new Set<string>();
+  for (const l of learned.data ?? []) {
+    if (
+      !inScope(l.customer_id) ||
+      approved.has(`${l.customer_id}|${l.subject}`)
+    )
+      continue;
+    const k = keyOf(l.customer_id, l.subject);
+    const h = hosts.get(k);
+    if (h) h.other.push(l);
+    else unwatched.add(k);
+  }
+  const unwatchedHosts = unwatched.size;
+  const list = [...hosts.entries()]
+    .map(([k, h]) => ({ k, ...h, state: hostState(h.rows) }))
+    .sort(
+      (a, b) =>
+        ORDER.indexOf(a.state.value) - ORDER.indexOf(b.state.value) ||
+        a.k.localeCompare(b.k),
+    );
+  if (!list.length && !unwatchedHosts) return null;
+  const lost = list.filter((h) => h.state.value === "broken").length;
+  const partial = list.filter((h) => h.state.value === "degraded").length;
+  const attention = list.filter((h) => h.state.value !== "healthy");
+  const healthy = list.filter((h) => h.state.value === "healthy");
+  const table = (items: typeof list) => (
+    <div className="flush-table">
+      <table>
+        <thead>
+          <tr>
+            <th>Host</th>
+            <th>Customer</th>
+            <th>Security visibility</th>
+            <th>Log types</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((h) => {
+            const first = h.rows[0];
+            const p = pairOf(first.subject);
+            const issue = h.rows.find((r) => r.issue_id)?.issue_id;
+            return (
+              <tr key={h.k}>
+                <td>
+                  <span className="mono">{p.host}</span>
+                  <div className="muted small">{p.index}</div>
+                </td>
+                <td className="small">{first.customer_name}</td>
+                <td>
+                  <StateBadge {...h.state} />
+                </td>
+                <td>
+                  <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    {h.rows.map((r) => {
+                      const st = state(r);
+                      const silent = r.detail?.silentMinutes;
+                      const word =
+                        st === "not_watched"
+                          ? "not watched"
+                          : st === "healthy"
+                            ? "arriving"
+                            : st === "unknown"
+                              ? "unknown"
+                              : r.detail?.late
+                                ? `late ${duration(Number(silent ?? 0))}`
+                                : `missing ${duration(Number(silent ?? 0))}`;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          className={`chip tone-${st === "not_watched" ? "muted" : toneOf(st)}`}
+                          title={`${r.log_role === "health" ? "Health" : "Security"} log · ${r.log_pattern ?? "approved"} · Not reporting after ${r.value} min — edit level or role`}
+                          onClick={() => onEdit(r)}
+                        >
+                          {pairOf(r.subject).sourcetype} · {word}
+                          {r.log_role === "health" ? " · health" : ""}
+                        </button>
+                      );
+                    })}
+                    {h.other.map((l) => (
+                      <span
+                        key={l.subject}
+                        className="chip"
+                        title={l.why ?? undefined}
+                        style={{ opacity: 0.75 }}
+                      >
+                        {pairOf(l.subject).sourcetype} · {PATTERN[l.pattern]}
+                      </span>
+                    ))}
+                  </span>
+                </td>
+                <td>
+                  {h.state.value !== "healthy" && issue && (
+                    <Link className="why-link" to={`/issues/${issue}`}>
+                      Why? →
+                    </Link>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+  return (
+    <Section
+      title={
+        lost || partial
+          ? [
+              lost && `${lost} host${lost > 1 ? "s" : ""} lost security data`,
+              partial &&
+                `${partial} host${partial > 1 ? "s" : ""} partly reporting`,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : list.length
+            ? `Expected log types arriving on all ${list.length} hosts`
+            : "No expected log types approved yet"
+      }
+      sub="A host can keep reporting while its traffic or threat logs have stopped. Event-driven log types are listed, never judged by silence."
+    >
+      {attention.length > 0 && table(attention)}
+      {healthy.length > 0 &&
+        (attention.length ? (
+          <details>
+            <summary className="small">
+              Hosts with every expected log type arriving ({healthy.length})
+            </summary>
+            {table(healthy)}
+          </details>
+        ) : (
+          table(healthy)
+        ))}
+      {unwatchedHosts > 0 && (
+        <p className="muted small">
+          {unwatchedHosts} more host{unwatchedHosts > 1 ? "s" : ""} with several
+          log types learned but none approved — steady ones wait in the
+          approvals above; event-driven ones are never proposed.
+        </p>
+      )}
+      <ErrorNote error={learned.error} />
+    </Section>
+  );
+}
 
 // --- Sources: "Is every expected source sending?" ----------------------------------------------
 
@@ -382,8 +662,14 @@ export function TelemetrySources() {
   const data = all.data?.filter((r) => inScope(r.customer_id, true));
   const [showHealthy, setShowHealthy] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
+  const logTypes = (data ?? []).filter((r) => r.kind === "telemetry_logtype");
   const gaps = (data ?? [])
-    .filter((r) => r.kind.startsWith("telemetry_") && !SILENCE.includes(r.kind))
+    .filter(
+      (r) =>
+        r.kind.startsWith("telemetry_") &&
+        !SILENCE.includes(r.kind) &&
+        r.kind !== "telemetry_logtype",
+    )
     .sort(
       (a, b) =>
         ORDER.indexOf(state(a)) - ORDER.indexOf(state(b)) ||
@@ -582,6 +868,7 @@ export function TelemetrySources() {
           </Section>
         </>
       )}
+      {data && <ExpectedLogTypes rows={logTypes} onEdit={setEditing} />}
       {editing && (
         <LevelEditor
           item={{
@@ -590,6 +877,10 @@ export function TelemetrySources() {
             customer: editing.customer_name,
             sensitivity: editing.sensitivity ?? null,
             value: editing.value,
+            role:
+              editing.kind === "telemetry_logtype"
+                ? (editing.log_role ?? "security")
+                : null,
           }}
           onClose={() => setEditing(null)}
           onSaved={() => {
