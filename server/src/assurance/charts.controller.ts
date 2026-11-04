@@ -17,7 +17,7 @@ import { uuid } from "../validate";
 import { BASELINE_KINDS, indexOfItem, splitSource } from "./baseline";
 import { Condition, dayStart, overall } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
-import { concludeHealth } from "./playbooks";
+import { concludeHealth, DATA_PATH } from "./playbooks";
 import { explainUsage } from "./investigate";
 
 // Data for charts and diagrams. Everything comes from stored results or a live read-only Splunk search;
@@ -119,6 +119,7 @@ async function causeMap(
       state: string;
       detail: string;
       query?: string;
+      offPath?: boolean;
     }>;
     log?: {
       top: Array<{
@@ -138,35 +139,36 @@ async function causeMap(
         : c === "healthy" || c === "ok"
           ? "ok"
           : "muted";
+  // The check itself is the page title; the cause column holds only what the investigation found, and only
+  // splunkd.log patterns on the data path (an error elsewhere in Splunk does not explain missing data).
   const cause: Node[] = [
-    {
-      label: "What OpsX saw",
-      detail: i.explanation,
-      tone: tone(i.condition),
-      source: "OpsX check",
-    },
     ...(inv?.steps ?? [])
       .filter(
         (st) =>
           (st.state === "fail" || st.state === "warn") &&
+          !st.offPath &&
           st.name !== "Splunk's own log" &&
-          // The check's own explanation is already the first box.
+          // "When did it last send?" restates the check, which is the page title.
+          !st.name.startsWith("When did") &&
           !i.explanation.includes(st.detail) &&
           !st.detail.includes(i.explanation),
       )
       .slice(0, 3)
       .map((st) => ({
         label: st.name,
-        detail: st.detail.slice(0, 220),
+        detail: st.detail.split(/(?<=[.!?])\s/)[0].slice(0, 160),
         tone: tone(st.state),
         source: st.query ?? "investigation step",
       })),
-    ...(inv?.log?.top ?? []).slice(0, 2).map((p) => ({
-      label: `splunkd.log · ${p.area}`,
-      detail: `${p.component} ×${p.count}: ${p.pattern.slice(0, 160)}`,
-      tone: "warn" as const,
-      source: `${inv!.log!.connection} · _internal, ±30 min of the start`,
-    })),
+    ...(inv?.log?.top ?? [])
+      .filter((p) => DATA_PATH.includes(p.area))
+      .slice(0, 2)
+      .map((p) => ({
+        label: `splunkd.log · ${p.area}`,
+        detail: `${p.component} logged this ${p.count}× near the start`,
+        tone: "warn" as const,
+        source: `${inv!.log!.connection} · _internal, ±30 min of the start`,
+      })),
   ];
   if (!connId) return { cause, server: null, carries: [], harmed: [] };
   const server = await one<{
@@ -661,7 +663,7 @@ export class ChartsController {
       }
     >(
       `SELECT i.*, c.name AS customer_name, c.status AS customer_status, c.timezone, k.name AS connection_name,
-         b.kind, b.subject, b.expected_value::float8 AS expected_value, b.unit
+         b.kind, b.subject, b.expected_value::float8 AS expected_value, b.unit, b.late_minutes::float8 AS late_minutes
        FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id
        LEFT JOIN baseline_items b ON b.id = i.baseline_item_id WHERE i.id = $1`,
       [uuid(id)],
@@ -683,10 +685,11 @@ export class ChartsController {
       condition: string;
       root_issue_id: string | null;
       summary: string | null;
+      cause: string | null;
       members: number;
       closed_at: string | null;
     }>(
-      `SELECT s.id, s.title, s.condition::text AS condition, s.root_issue_id, s.analysis->>'summary' AS summary,
+      `SELECT s.id, s.title, s.condition::text AS condition, s.root_issue_id, s.analysis->>'summary' AS summary, s.analysis->>'cause' AS cause,
          s.closed_at, (SELECT count(*)::int FROM issues x WHERE x.situation_id = s.id) AS members
        FROM issues i JOIN situations s ON s.id = i.situation_id WHERE i.id = $1`,
       [id],
@@ -763,6 +766,14 @@ export class ChartsController {
         : []),
     ];
     const map = await causeMap(i, conn);
+    const inv = i.investigation as {
+      log?: { top: Array<{ area: string }> };
+    } | null;
+    if (inv?.log?.top)
+      inv.log.top = inv.log.top.map((p) => ({
+        ...p,
+        onPath: DATA_PATH.includes(p.area),
+      }));
     return {
       lastEvent: lastEvent?.at ?? null,
       firstFailed: firstFailed?.at ?? null,

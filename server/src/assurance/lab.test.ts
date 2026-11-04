@@ -112,8 +112,24 @@ describe("playbooks", () => {
         freshOthers: 0,
         totalOthers: 1,
         splunk: "broken",
+        splunkOnPath: true,
       }),
-    ).toMatch(/^Splunk itself reports problems/);
+    ).toMatch(/^Splunk itself reports a problem on the data path/);
+  });
+  it("a Splunk problem off the data path is named, not blamed", () => {
+    expect(
+      concludeSilent({
+        source: "host fw01",
+        index: "opsx_lab",
+        wholeIndex: false,
+        freshOthers: 0,
+        totalOthers: 3,
+        splunk: "broken",
+        splunkOnPath: false,
+      }),
+    ).toMatch(
+      /^The whole feed into opsx_lab stopped .* while Splunk has a problem that cannot stop data arriving/,
+    );
   });
   it("low disk is named as the likely cause", () => {
     expect(

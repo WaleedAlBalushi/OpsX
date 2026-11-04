@@ -6,6 +6,7 @@ import { splitSource } from "./baseline";
 import { dayStart } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludePipeline, dataPipeline, pipelineSteps } from "./pipeline";
+import { serverOnDataPath } from "./situations";
 import { explainUsage } from "./investigate";
 import { readPatterns } from "../connectors/splunkd-log";
 import { classify, explain, worthALook } from "./splunkd-patterns";
@@ -211,7 +212,7 @@ export interface LogEvidence {
 }
 
 // Parts of Splunk that can explain data not arriving; used first for a silent source.
-const DATA_PATH = [
+export const DATA_PATH = [
   "Receiving from forwarders",
   "HTTP Event Collector",
   "Indexing and buckets",
@@ -317,6 +318,13 @@ export function choosePlaybook(i: {
 
 // --- Conclusions (pure, tested) --------------------------------------------------------------
 
+const state = (splunk: string | null) =>
+  splunk === "healthy"
+    ? "is healthy"
+    : splunk === "off-path"
+      ? "has a problem that cannot stop data arriving"
+      : "health is not known";
+
 export function concludeSilent(input: {
   source: string;
   index: string;
@@ -324,13 +332,19 @@ export function concludeSilent(input: {
   freshOthers: number;
   totalOthers: number;
   splunk: string | null;
+  // A Splunk problem explains a silence only when it is on the data path (the same rule situations use): a red
+  // IOWait slows Splunk but does not stop data arriving.
+  splunkOnPath?: boolean;
 }): string {
-  const { source, index, freshOthers, totalOthers, splunk } = input;
-  if (splunk === "broken" || splunk === "degraded")
-    return `Splunk itself reports problems (${splunk}). Check the Splunk health issue first — it can stop data from being indexed.`;
+  const { source, index, freshOthers, totalOthers } = input;
+  const unhealthy = input.splunk === "broken" || input.splunk === "degraded";
+  if (unhealthy && input.splunkOnPath)
+    return `Splunk itself reports a problem on the data path (${input.splunk}). Check the Splunk health issue first — it can stop data from being indexed.`;
+  // An off-path Splunk problem is not the cause; it is named but not blamed.
+  const splunk = unhealthy ? "off-path" : input.splunk;
   if (input.wholeIndex || freshOthers === 0)
-    return `The whole feed into ${index} stopped${totalOthers ? ` (none of ${totalOthers} sources sent data in 15 min)` : ""} while Splunk ${splunk === "healthy" ? "is healthy" : "health is not known"}. Look at the data path into Splunk (HEC, forwarder, network, the sender or simulator), not at one host.`;
-  return `Only ${source} stopped: ${freshOthers} of ${totalOthers} other sources in ${index} still send, and Splunk ${splunk === "healthy" ? "is healthy" : "health is not known"}. Look at that sender: the host, its agent or forwarder, or the simulator for this source.`;
+    return `The whole feed into ${index} stopped${totalOthers ? ` (none of ${totalOthers} sources sent data in 15 min)` : ""} while Splunk ${state(splunk)}. Look at the data path into Splunk (HEC, forwarder, network, the sender or simulator), not at one host.`;
+  return `Only ${source} stopped: ${freshOthers} of ${totalOthers} other sources in ${index} still send, and Splunk ${state(splunk)}. Look at that sender: the host, its agent or forwarder, or the simulator for this source.`;
 }
 
 export function concludeHealth(input: {
@@ -560,11 +574,15 @@ async function sourceSilent(
   const freshOthers = others.filter(
     (l) => l.last.getTime() >= freshAfter,
   ).length;
-  const health = await fact<{ condition: string; explanation: string }>(
-    conn.id,
-    "health_report",
-  );
+  const health = await fact<{
+    condition: string;
+    explanation: string;
+    notGreen?: Array<{ name: string }>;
+  }>(conn.id, "health_report");
   const splunk = health?.value.condition ?? null;
+  const splunkOnPath = serverOnDataPath({
+    notGreen: (health?.value.notGreen ?? []).map((f) => f.name),
+  });
   const steps: Check[] = [
     {
       name: `When did ${source} last send?`,
@@ -599,8 +617,11 @@ async function sourceSilent(
               ? "warn"
               : "skip",
       detail: health
-        ? `${health.value.explanation} (read ${ago(health.observed_at)})`
+        ? `${health.value.explanation} (read ${ago(health.observed_at)})${splunk !== "healthy" && !splunkOnPath ? " Not on the data path: it cannot stop data arriving." : ""}`
         : "Health report not read yet.",
+      ...(splunk && splunk !== "healthy" && !splunkOnPath
+        ? { offPath: true }
+        : {}),
     },
   ];
   // Walk the pipeline: still indexed with a wrong time? received? forwarder? queues? First break wins.
@@ -621,6 +642,7 @@ async function sourceSilent(
         freshOthers,
         totalOthers: others.length,
         splunk,
+        splunkOnPath,
       }),
   };
 }

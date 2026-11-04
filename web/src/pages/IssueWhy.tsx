@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Check, Circle, Minus, X } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import {
   Bars,
+  Checked,
+  FactStrip,
+  LimitBar,
   Section,
   StateBadge,
   Topbar,
   timeLabel,
-  toneOf,
   Segmented,
 } from "../kit";
+import { firstSentence, readResult } from "../facts";
 import type { InvestigationData } from "./Investigation";
 import { WhyDetails } from "./Why";
 
@@ -43,8 +45,10 @@ interface Data {
     kind: string | null;
     subject: string | null;
     expected_value: number | null;
+    late_minutes: number | null;
     unit: string | null;
   };
+  label: string;
   history: Array<{
     evaluated_at: string;
     condition: string;
@@ -58,6 +62,7 @@ interface Data {
     condition: string;
     root_issue_id: string | null;
     summary: string | null;
+    cause: string | null;
     members: number;
     closed_at: string | null;
   } | null;
@@ -133,15 +138,15 @@ function CauseMap({ m }: { m: CauseMapData }) {
   return (
     <Section
       title="Cause and impact"
-      sub="Left to right: what OpsX found → the Splunk server → what it carries → who is harmed. Only links OpsX has evidence for."
+      sub="Left to right, the way harm travels. Only links OpsX has evidence for."
     >
       <div className="causemap">
         {col(
-          "Cause (evidence)",
+          "Found",
           m.cause.map((n) =>
             n.label.startsWith("splunkd.log") ? { ...n, to: logs } : n,
           ),
-          "Nothing found yet",
+          "No cause found on the data path",
         )}
         {col(
           "Where",
@@ -180,12 +185,6 @@ const EVIDENCE: Record<string, string> = {
   integration_failed: "Could not read",
   not_configured: "Not configured",
   never_observed: "Never observed",
-};
-const ICON = {
-  ok: <Check size={13} />,
-  warn: <Minus size={13} />,
-  fail: <X size={13} />,
-  skip: <Circle size={10} />,
 };
 const EFFECT_TONE: Record<string, string> = {
   Confirmed: "tone-bad",
@@ -398,7 +397,78 @@ export function IssueWhy() {
     : i.healthy_streak > 0
       ? "Recovering"
       : undefined;
-  const headline = i.explanation.split(/(?<=\.)\s/)[0];
+  // Alarms grouped in a situation take its probable cause: it weighs every alarm on the path, this page one.
+  const grouped =
+    data.situation && data.situation.members > 1 ? data.situation : null;
+  const reading = readResult({
+    kind: i.kind,
+    condition: i.closed_at ? "healthy" : i.condition,
+    evidence: i.evidence,
+    detail: i.detail as Record<string, unknown>,
+    value: i.expected_value,
+    late_minutes: i.late_minutes,
+    explanation: i.explanation,
+  });
+  // Problems first, then what to look at, then what was ruled out.
+  const ORDER = { fail: 0, warn: 1, skip: 2, ok: 3 };
+  const steps = [...(inv?.steps ?? [])]
+    .sort(
+      (a, b) =>
+        ORDER[a.offPath ? "warn" : a.state] -
+        ORDER[b.offPath ? "warn" : b.state],
+    )
+    .map((st) => {
+      const q = st.query;
+      // Splunk's own log: only patterns on the data path can explain missing data; the rest is folded.
+      if (st.name === "Splunk's own log" && inv?.log) {
+        const top = inv.log.top;
+        const on = top.filter((p) => p.onPath);
+        const off = top.filter((p) => p.onPath === false);
+        return {
+          name: st.name,
+          state: (on.length ? "warn" : "ok") as "warn" | "ok",
+          short: on.length
+            ? `${on.length} error pattern${on.length > 1 ? "s" : ""} on the data path near the start: ${on.map((p) => p.area).join(", ")}`
+            : top.length
+              ? `Nothing on the data path. ${off.length} unrelated pattern${off.length > 1 ? "s" : ""} (${[...new Set(off.map((p) => p.area))].join(", ")}).`
+              : "No errors near the start.",
+          more: top.length ? (
+            <div className="stack" style={{ gap: 6 }}>
+              {top.map((p) => (
+                <div key={p.id}>
+                  <strong>
+                    {p.area} · {p.component} ×{p.count}
+                  </strong>
+                  {p.onPath === false && (
+                    <span className="muted"> · not on the data path</span>
+                  )}
+                  <div className="mono logmsg muted">{p.pattern}</div>
+                </div>
+              ))}
+              {inv.log.connectionId && (
+                <Link
+                  className="small"
+                  to={`/infrastructure/logs?server=${inv.log.connectionId}&range=1d`}
+                >
+                  Open Splunk logs →
+                </Link>
+              )}
+            </div>
+          ) : undefined,
+          query: q,
+        };
+      }
+      const short = firstSentence(st.detail);
+      return {
+        name: st.name,
+        // A finding that cannot explain this problem is worth a look, never "the problem".
+        state: st.offPath && st.state === "fail" ? ("warn" as const) : st.state,
+        word: st.offPath ? "Unrelated" : undefined,
+        short: st.offPath ? `${short} Not on the data path.` : short,
+        more: st.detail.length > short.length + 2 ? st.detail : undefined,
+        query: q,
+      };
+    });
   const act = async (path: string) => {
     setBusy(true);
     setActError(null);
@@ -453,88 +523,107 @@ export function IssueWhy() {
           "Issues",
           `Why is this ${stateLabel ?? i.condition.charAt(0).toUpperCase() + i.condition.slice(1)}?`,
         ]}
-        actions={
-          canAct && (
-            <Link className="btn btn-sm" to={change}>
-              Request a change →
-            </Link>
-          )
-        }
       />
-      <section className={`card stack hero-card tone-border-${toneOf(state)}`}>
-        <div className="row" style={{ gap: 8 }}>
+      <section className="card stack verdict">
+        <div className="meta">
           <StateBadge value={state} label={stateLabel} />
-          <span className="chip">
-            Evidence: {EVIDENCE[i.evidence] ?? i.evidence} ·{" "}
+          <span>
+            Evidence {(EVIDENCE[i.evidence] ?? i.evidence).toLowerCase()} ·{" "}
             {clock(i.last_seen_at, tz)}
           </span>
-          <span className="chip">
-            {i.customer_name ?? `Shared · ${i.connection_name}`} · {i.title}
+          <span>
+            {i.customer_name ?? `Shared · ${i.connection_name}`} · {data.label}
           </span>
+          {i.subject && <span className="mono">{i.subject}</span>}
         </div>
-        <h1 style={{ fontSize: 24 }}>{headline}</h1>
-        {inv && (
-          <p>
-            <span className="tone-warn">Hypothesis (not proven):</span>{" "}
-            {inv.conclusion}
+        <h1>{reading.verdict}</h1>
+        <FactStrip facts={reading.facts} />
+        {reading.limit && (
+          <LimitBar
+            {...reading.limit}
+            tone={
+              state === "healthy"
+                ? "ok"
+                : state === "unknown"
+                  ? "muted"
+                  : undefined
+            }
+          />
+        )}
+        {!i.closed_at && (grouped?.cause || inv) && (
+          <p className="cause">
+            <strong>Probable cause (not confirmed):</strong>{" "}
+            {grouped?.cause
+              ? `${grouped.cause[0].toUpperCase()}${grouped.cause.slice(1)}.`
+              : firstSentence(inv!.conclusion)}
           </p>
         )}
         {data.situation && data.situation.members > 1 && (
-          <div className="alert small">
-            <strong>
-              Part of situation{" "}
-              <Link to={`/issues/situations/${data.situation.id}`}>
-                {data.situation.title}
-              </Link>
-              .
-            </strong>{" "}
+          <p className="small muted">
+            One of {data.situation.members} alarms in{" "}
+            <Link to={`/issues/situations/${data.situation.id}`}>
+              {data.situation.title}
+            </Link>
             {data.situation.root_issue_id === i.id
-              ? `This alarm is its probable root cause; ${data.situation.members - 1} related alarm(s) follow from it.`
-              : (data.situation.summary ?? "")}
-          </div>
+              ? " · this alarm is its probable root cause"
+              : ""}
+          </p>
         )}
         <ErrorNote error={actError} />
         {canAct && (
           <div className="row" style={{ gap: 8 }}>
-            <Link
-              className="btn btn-primary"
-              to={
-                data.situation
-                  ? `/issues/situations/${data.situation.id}`
-                  : "/issues/situations"
-              }
-            >
-              Open situation
-              {data.sameCause ? ` (${data.sameCause + 1} alarms)` : ""}
-            </Link>
-            {!i.acknowledged_at && !i.closed_at && (
-              <button
-                className="btn"
-                disabled={busy}
-                onClick={() => act(`/situations/${i.id}/acknowledge`)}
+            {data.situation && data.situation.members > 1 ? (
+              <Link
+                className="btn btn-primary"
+                to={`/issues/situations/${data.situation.id}`}
               >
-                Acknowledge
-              </button>
+                Open situation ({data.situation.members} alarms)
+              </Link>
+            ) : (
+              !i.acknowledged_at &&
+              !i.closed_at && (
+                <button
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => act(`/situations/${i.id}/acknowledge`)}
+                >
+                  Acknowledge
+                </button>
+              )
             )}
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={() => act(`/issues/${i.id}/investigate`)}
-            >
-              {busy ? "Working…" : "Re-run investigation"}
-            </button>
-            <Link className="btn btn-dashed" to={change}>
-              Fix it → request change approval
-            </Link>
+            {data.situation &&
+              data.situation.members > 1 &&
+              !i.acknowledged_at &&
+              !i.closed_at && (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => act(`/situations/${i.id}/acknowledge`)}
+                >
+                  Acknowledge
+                </button>
+              )}
+            <details className="more-menu">
+              <summary className="btn" aria-label="More actions">
+                More ▾
+              </summary>
+              <div className="menu">
+                <button
+                  disabled={busy}
+                  onClick={() => act(`/issues/${i.id}/investigate`)}
+                >
+                  {busy ? "Working…" : "Re-run investigation"}
+                </button>
+                <Link to={change}>Request a change (approval)</Link>
+              </div>
+            </details>
           </div>
         )}
       </section>
-      {data.map && <CauseMap m={data.map} />}
       <div className="split">
         <div className="main-col stack">
-          <Observed d={data} />
           <Section
-            title="Auto-investigation"
+            title="What OpsX checked"
             sub={
               inv
                 ? `Playbook "${inv.title}" · read-only · ran ${clock(inv.ranAt, tz)}`
@@ -552,35 +641,13 @@ export function IssueWhy() {
               )
             }
           >
-            {inv?.steps.length ? (
-              <ol className="invsteps">
-                {inv.steps.map((s, n) => (
-                  <li key={n}>
-                    <span
-                      className={`n tone-${toneOf(s.state)}`}
-                      aria-label={s.state}
-                    >
-                      {ICON[s.state]}
-                    </span>
-                    <span className="stack" style={{ gap: 3 }}>
-                      <span style={{ fontWeight: 500 }}>{s.name}</span>
-                      <span className="small">{s.detail}</span>
-                      {(s as { query?: string }).query && (
-                        <span
-                          className="mono"
-                          style={{ fontSize: 11, color: "var(--muted-fg)" }}
-                        >
-                          {(s as { query?: string }).query}
-                        </span>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+            {steps.length ? (
+              <Checked steps={steps} />
             ) : (
               <p className="muted small">No steps recorded.</p>
             )}
           </Section>
+          <Observed d={data} />
         </div>
         <div className="side-col stack">
           <Section title="Impact">
@@ -635,6 +702,7 @@ export function IssueWhy() {
           </Section>
         </div>
       </div>
+      {data.map && <CauseMap m={data.map} />}
     </>
   );
 }

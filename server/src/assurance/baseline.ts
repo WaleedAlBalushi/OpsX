@@ -119,8 +119,9 @@ export function isBaselineKind(v: unknown): v is BaselineKind {
 
 // --- Reporting levels (how long a source may be silent) ---------------------------------------
 // Three timing layers: the source's own rhythm says when it is Late (needs a check); its level, set by how
-// sensitive the device is, says when it is Not reporting. The level is suggested from the log type and lowered when
-// the source's normal pauses would not fit it; engineers change it (reason required).
+// sensitive the device is, says when it is Not reporting. The level is suggested from the log type and never lowered
+// automatically; when the source's normal pauses would not fit it, a person decides an exception. Engineers change
+// any level (reason required).
 
 export const SILENCE_KINDS = [
   "telemetry_index",
@@ -184,8 +185,8 @@ export function sensitivityForTypes(types: string[]): {
   return best ?? { level: "standard", why: "other logs" };
 }
 
-// A level only fits when the source's normal pauses (largest gap in 24 h, with margin) stay under its limit;
-// otherwise every normal pause would raise a false alarm, so the next level down is used.
+// The level a source's pauses (with margin) would fit. Discovery (reportingProposal) uses it to name the exception a
+// person may approve and to tell an outage from a rhythm; the proposed level itself is never lowered.
 export function fitSensitivity(
   start: Sensitivity,
   maxGapSeconds: number | null,

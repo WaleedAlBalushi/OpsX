@@ -472,12 +472,17 @@ Each run records whether OpsX detected the problem as expected.
 ```mermaid
 flowchart LR
     M1["M1 Evidence<br/>visibility gaps,<br/>data-pipeline analysis<br/>DONE"]
-    M2["M2 Situations<br/>correlation and root cause:<br/>causal chain, affected customers,<br/>projected impact, ruled-out causes<br/>NEXT"]
-    M3["M3 Forecasts + shift brief<br/>licence, disk, certificate<br/>before the limit"]
-    M4["M4 Log delivery verification<br/>+ Assurance KPIs<br/>MTTD, MTTI, MTTR"]
-    M5["M5 Packages drive<br/>setup and thresholds"]
-    M6["M6 Decisions<br/>HTTPS, email approval,<br/>read-only server commands"]
-    M1 --> M2 --> M3 --> M4 --> M5 --> M6
+    M2["M2 Situations<br/>correlation and<br/>probable root cause<br/>DONE"]
+    M21["M2.1 Reporting levels<br/>Late / Not reporting<br/>DONE"]
+    M4["M4 Delivery check<br/>+ Assurance KPIs<br/>DONE"]
+    D["Design polish<br/>verdict, numbers, evidence<br/>IN PROGRESS"]
+    M3["M3 Forecasts + shift brief<br/>PARKED"]
+    M5["M5 Packages drive setup<br/>PARKED"]
+    M6["M6 HTTPS, email approval,<br/>read-only server commands<br/>PARKED"]
+    M1 --> M2 --> M21 --> M4 --> D
+    D -.-> M3
+    D -.-> M5
+    D -.-> M6
 ```
 
 The living plan, goals and decisions: [docs/v2/ROADMAP.md](docs/v2/ROADMAP.md).

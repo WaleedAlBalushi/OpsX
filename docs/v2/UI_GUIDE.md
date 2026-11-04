@@ -23,6 +23,15 @@ result matches without screenshots. When a pattern changes, update this file in 
    - Name the source of every number (a `source` line under charts, a `query` under investigation steps).
    - Label a guess as such ("Hypothesis (not proven)").
 7. **Noise is folded, never deleted.** Say what was folded and why, and let people open it.
+8. **Verdict, numbers, picture, evidence (2026-11-04).** Every result is read in this order:
+   - **Verdict:** the title says what is wrong in at most 8 words ("Down 69% from normal", "Not reporting for 2 h").
+   - **Numbers:** in a `FactStrip`, never inside a sentence. Each fact appears **once** on a page.
+   - **Picture:** a measured value against a limit is a `LimitBar` (fill = value, tick = limit).
+   - **Evidence:** what OpsX checked, one line each (`Checked`), with the full text and query behind "Details".
+   - Pages build this from the check's stored numbers (`detail`) with `readResult()` in `facts.ts`, never by
+     cutting up the explanation sentence. A new check kind adds its reading to `facts.ts` and a test.
+   - **Relevance:** evidence that cannot explain the problem is folded with the reason ("not on the data path").
+   - **One primary button.** Secondary actions sit beside it; rare ones go under "More ▾" (`.more-menu`).
 
 ## 2. Look
 
@@ -36,7 +45,9 @@ result matches without screenshots. When a pattern changes, update this file in 
 
   Never use raw colours in components.
 - **Fonts:** Kanit for headings (`h1` 26px, `h2` 17px), Titillium Web for text (15px, `.small` 13px), Geist Mono (`.mono`) for numbers, ids, queries and log lines.
-- **Tone classes:** `tone-ok|warn|bad|info|muted|fg` for text colour, `bg-*` for fills, `edge-*` for a coloured left border on cards and nodes. Map a condition with `toneOf(condition)` from `kit.tsx`. Unknown and not-checked use `muted`.
+- **Tone classes:** `tone-ok|warn|bad|info|muted|fg` for text colour, `bg-*` for fills. Map a condition with `toneOf(condition)` from `kit.tsx`. Unknown and not-checked use `muted`.
+- **No coloured card edges or tinted card borders.** State is carried by the badge, a dot or the limit bar; a coloured
+  border on every card is noise. Numbers in tables use tabular figures.
 - **Colour is never the only signal.** Pair a dot or colour with a label (`StateBadge`, `pill`, a text chip).
 - **Pages use the full width** of the screen (no max-width on `.page`); KPI and step grids use `auto-fit` so a row stretches to fill it; customer cards (`.custgrid`) keep their size and add columns instead.
 - **Both themes and phone width (390px) must work.** Use grids with `auto-fill`/`minmax` and `flex-wrap`, wide tables inside `.flush-table` (scrolls sideways), and `overflow-wrap: anywhere` for long log text.
@@ -84,8 +95,14 @@ result matches without screenshots. When a pattern changes, update this file in 
 | `Bars({points:[{label,value,tone?,tip?}], unit, height, lines?, band?, axis, ariaLabel, maxBars?, onPick?, picked?})` | The only bar chart. `null` = hatched gap; long series are grouped keeping the worst value. Instant **hover card** (label, value + unit, `tip`) by mouse or arrow keys; `onPick` makes bars clickable (e.g. a day → its hours) |
 | `Distribution({parts:[{label,n,tone}]})` | One stacked bar plus legend (state shares) |
 | `DayStrip({days:[{day,value}], label})` | 14 or 30 small daily bars |
+| `FactStrip({facts:[{label,value,note?}]})` | The numbers behind a verdict, one strip split by hairlines |
+| `LimitBar({value, limit, direction:"max"\|"min", scale?, label, tone?, compact?})` | A value against its limit; `compact` inside table rows |
+| `Checked({steps:[{name, state, word?, short, more?, query?}]})` | What OpsX checked: a result word + icon, the short answer, details on demand |
 | `Steps`, `KeyValues` | Step lists with icons; key/value list |
 | `toneOf`, `timeLabel`, `dayLabel` | Helpers |
+
+**`facts.ts`:** `readResult({kind, condition, evidence, detail, value, late_minutes, explanation})` → `{verdict, facts,
+limit?}` for every check kind (tests: `facts.test.ts`, `npm test` in `web/`); `duration()`, `firstSentence()`.
 
 **`ui.tsx`:** `PageHead`, `Empty`, `ErrorNote`, `Loading`, `Badge`, and `useLoad(fn, deps)`, which gives `{data, error, loading, reload}`.
 
@@ -111,6 +128,8 @@ result matches without screenshots. When a pattern changes, update this file in 
 | `.flush-table` | Table that bleeds to the card edge |
 | `.logrow`, `.loglines`, `.logline` | Log patterns and raw lines |
 | `.causemap`, `.cm-col`, `.cm-node` | Cause → harm diagram (issue "Why?"; situation causal chain: root → effects → potentially affected) |
+| `.verdict` (`.meta`, `h1`, `.cause`) | The top card of a result page: state line, verdict title, facts, one probable-cause line, actions |
+| `.more-menu` (`<details>` + `.menu`) | "More ▾" for rare actions |
 
 Reuse these before adding CSS. New classes go at the end of `styles.css`, built only from tokens.
 

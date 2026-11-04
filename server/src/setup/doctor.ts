@@ -13,6 +13,8 @@ export interface Check {
   query?: string;
   // TLS step only: SHA-256 fingerprint of the presented certificate, so an admin can pin it.
   fingerprint?: string;
+  // Investigation steps: a real finding that cannot explain this problem (e.g. a red IOWait for a silent source).
+  offPath?: boolean;
 }
 
 export interface DoctorTarget {
@@ -156,7 +158,10 @@ export async function runDoctor(target: DoctorTarget): Promise<Check[]> {
           detail: "Certificate has expired.",
           fix: "Renew the certificate.",
         });
-      else if (target.tlsFingerprint && cert.fingerprint !== target.tlsFingerprint)
+      else if (
+        target.tlsFingerprint &&
+        cert.fingerprint !== target.tlsFingerprint
+      )
         checks.push({
           name: "TLS",
           state: "fail",
@@ -169,7 +174,9 @@ export async function runDoctor(target: DoctorTarget): Promise<Check[]> {
           name: "TLS",
           state: days < 30 ? "warn" : "ok",
           detail: `Trusted certificate (pinned), valid ${days} days.`,
-          ...(days < 30 && { fix: "Plan the renewal, then trust the new certificate." }),
+          ...(days < 30 && {
+            fix: "Plan the renewal, then trust the new certificate.",
+          }),
         });
       else if (!cert.authorized)
         checks.push({
@@ -205,7 +212,8 @@ export async function runDoctor(target: DoctorTarget): Promise<Check[]> {
   const later = ["Login", "Permission", "Test query"];
   if (target.kind !== "splunk") {
     const pending = `Needs the ${target.kind} connector — not installed yet.`;
-    for (const name of later) checks.push({ name, state: "skip", detail: pending });
+    for (const name of later)
+      checks.push({ name, state: "skip", detail: pending });
   } else if (checks[1].state !== "ok") later.forEach(blocked);
   else
     checks.push(

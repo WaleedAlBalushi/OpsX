@@ -14,6 +14,7 @@ import {
   Bars,
   Distribution,
   KpiCard,
+  LimitBar,
   Progress,
   Section,
   StateBadge,
@@ -21,6 +22,7 @@ import {
   dayLabel,
 } from "../kit";
 import { ago } from "./Baseline";
+import { readResult } from "../facts";
 import type { UsageWhy } from "./Why";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
@@ -44,7 +46,9 @@ interface Row {
   condition: string | null;
   actual: string | null;
   explanation: string | null;
-  detail: { silentMinutes?: number; late?: boolean } | null;
+  detail:
+    | ({ silentMinutes?: number; late?: boolean } & Record<string, unknown>)
+    | null;
   evaluated_at: string | null;
   stale: boolean | null;
   maintenance?: boolean;
@@ -589,7 +593,7 @@ export function TelemetrySources() {
       {data && (
         <Section
           title="Visibility gaps"
-          sub="Data that still arrives, but too little, too late, with the wrong time, badly parsed — or a forwarder that stopped connecting"
+          sub="Data still arrives, but too little, too late, mis-timed or unparsed, or a forwarder lost"
         >
           {gaps.length === 0 ? (
             <p className="muted small">
@@ -603,44 +607,68 @@ export function TelemetrySources() {
                 <thead>
                   <tr>
                     <th>Check</th>
-                    <th>Customer</th>
                     <th>Condition</th>
                     <th>Measured</th>
                     <th />
                   </tr>
                 </thead>
                 <tbody>
-                  {gaps.map((r) => (
-                    <tr key={r.id}>
-                      <td>
-                        <span className="mono">{r.subject}</span>
-                        <div className="muted small">{KIND[r.kind]}</div>
-                      </td>
-                      <td className="small">{r.customer_name}</td>
-                      <td>
-                        <StateBadge {...shownState(r)} />
-                      </td>
-                      <td className="small" style={{ maxWidth: 520 }}>
-                        {r.actual ?? "—"}
-                        <div className="muted">
-                          {r.explanation ?? "not checked yet"} · checked{" "}
-                          {ago(r.evaluated_at)}
-                        </div>
-                      </td>
-                      <td>
-                        {state(r) !== "healthy" && (
-                          <Link
-                            className="why-link"
-                            to={
-                              r.issue_id ? `/issues/${r.issue_id}` : "/issues"
-                            }
-                          >
-                            Why? →
-                          </Link>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {gaps.map((r) => {
+                    const st = state(r);
+                    const rd = readResult({ ...r, condition: st });
+                    return (
+                      <tr key={r.id}>
+                        <td>
+                          <span className="mono">{r.subject}</span>
+                          <div className="muted small">
+                            {KIND[r.kind]} · {r.customer_name}
+                          </div>
+                        </td>
+                        <td>
+                          <StateBadge {...shownState(r)} />
+                        </td>
+                        <td style={{ minWidth: 260 }}>
+                          <div style={{ fontWeight: 500 }}>
+                            {r.condition ? rd.verdict : "Not checked yet"}
+                          </div>
+                          {rd.limit && (
+                            <LimitBar
+                              {...rd.limit}
+                              compact
+                              tone={
+                                st === "healthy"
+                                  ? "ok"
+                                  : st === "unknown"
+                                    ? "muted"
+                                    : undefined
+                              }
+                            />
+                          )}
+                          <div className="muted small">
+                            {[
+                              rd.limit?.label,
+                              r.evaluated_at &&
+                                `checked ${ago(r.evaluated_at)}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </div>
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          {st !== "healthy" && (
+                            <Link
+                              className="why-link"
+                              to={
+                                r.issue_id ? `/issues/${r.issue_id}` : "/issues"
+                              }
+                            >
+                              Why? →
+                            </Link>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

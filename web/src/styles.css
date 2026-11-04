@@ -357,6 +357,7 @@ th {
 }
 td {
   padding: 10px 16px;
+  font-variant-numeric: tabular-nums;
   border-top: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -1215,15 +1216,6 @@ a.kpi2:hover {
 .hero-card {
   gap: 14px;
 }
-.tone-border-bad {
-  border-color: color-mix(in oklab, var(--bad) 45%, transparent);
-}
-.tone-border-warn {
-  border-color: color-mix(in oklab, var(--warn) 45%, transparent);
-}
-.tone-border-ok {
-  border-color: color-mix(in oklab, var(--ok) 45%, transparent);
-}
 .btn-dashed {
   border-style: dashed;
   border-color: color-mix(in oklab, var(--warn) 70%, transparent);
@@ -2022,7 +2014,6 @@ kbd {
   gap: 4px;
   padding: 9px 11px;
   border: 1px solid var(--border);
-  border-left-width: 3px;
   border-radius: 10px;
   text-decoration: none;
   min-width: 0;
@@ -2035,15 +2026,6 @@ a.cm-node:hover {
   height: 7px;
   border-radius: 99px;
   flex: none;
-}
-.cm-node.edge-bad {
-  border-left-color: var(--bad);
-}
-.cm-node.edge-warn {
-  border-left-color: var(--warn);
-}
-.cm-node.edge-ok {
-  border-left-color: var(--ok);
 }
 .cm-detail {
   overflow-wrap: anywhere;
@@ -2135,4 +2117,213 @@ a.cm-node:hover {
   .toprow > :last-child {
     grid-column: 1 / -1;
   }
+}
+
+/* Reading a result: the numbers behind a verdict, split by hairlines. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.facts > div {
+  padding: 10px 14px;
+  min-width: 0;
+}
+.facts > div + div {
+  border-left: 1px solid var(--border);
+}
+.facts dt {
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+.facts dd {
+  margin: 2px 0 0;
+  display: flex;
+  flex-direction: column;
+}
+.facts .v {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.facts .note {
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+@media (max-width: 560px) {
+  .facts > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+/* A value against its limit: fill = the value, tick = the limit. */
+.limitbar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 420px;
+}
+.limitbar .track {
+  position: relative;
+  display: block;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--muted);
+}
+.limitbar.compact .track {
+  height: 6px;
+}
+.limitbar .fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 99px;
+}
+.limitbar .tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--fg);
+}
+.limitbar .lb-label {
+  font-size: 12px;
+  color: var(--muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What OpsX checked: one line per step, details on demand. */
+.checked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.checked li {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.checked li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.checked .ck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  height: 22px;
+}
+.checked .ck-name {
+  font-weight: 500;
+}
+.ck-more summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted-fg);
+  width: fit-content;
+}
+.ck-more[open] summary {
+  margin-bottom: 6px;
+}
+.ck-query {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-fg);
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+@media (max-width: 560px) {
+  .checked li {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+
+/* The verdict at the top of a page: state line, short title, facts, one primary action. */
+.verdict {
+  gap: 14px;
+}
+.verdict .meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+.verdict h1 {
+  font-size: 26px;
+  line-height: 1.2;
+}
+.verdict .cause {
+  font-size: 15px;
+  color: var(--fg-2);
+}
+.verdict .cause strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.more-menu {
+  position: relative;
+}
+.more-menu > summary {
+  list-style: none;
+}
+.more-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.more-menu > .menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+.more-menu > .menu > * {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.more-menu > .menu > *:hover {
+  background: var(--muted);
+}
+.causemap.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 900px) {
+  .causemap.three {
+    grid-template-columns: 1fr;
+  }
+}
+.cm-node .chip {
+  flex: none;
+  white-space: nowrap;
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
 }

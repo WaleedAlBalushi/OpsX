@@ -44,9 +44,9 @@ approved before levels existed get one levelled proposal at the next discovery (
 Night/weekend quiet hours: later.
 
 ### Learned values
-- **Silence allowed** (`telemetry_index`, `telemetry_host`, `telemetry_sourcetype`): 3 × the largest gap between
-  1-minute buckets in the last 24 h, between 15 min and 24 h. Seen in one minute only → 24 h. Proposed once; after
-  approval it is owned by people (no automatic change proposals).
+- **Silence allowed** (`telemetry_index`, `telemetry_host`, `telemetry_sourcetype`): the reporting level's limit
+  (see *Reporting levels* above), with the Late threshold from the source's rhythm. Proposed once; after approval it
+  is owned by people (no automatic change proposals).
 - **Allowance** (`ingestion_allowance`): the central monitor's configured `plan_mib`. The customer is matched by the
   index found on that customer's own Splunk, otherwise by exact customer name; ambiguous matches stay unmatched.
   The monitor's own daily usage (UTC day) is no longer used for the check: the customer's day is local.

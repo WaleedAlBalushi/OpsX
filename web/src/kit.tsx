@@ -207,6 +207,119 @@ export function Progress({
   );
 }
 
+// --- Reading a result: facts, a limit bar, what was checked ----------------------------------------
+
+// The numbers behind a verdict, in one strip split by hairlines (never inside a sentence).
+export function FactStrip({
+  facts,
+}: {
+  facts: Array<{ label: string; value: ReactNode; note?: ReactNode }>;
+}) {
+  if (!facts.length) return null;
+  return (
+    <dl className="facts">
+      {facts.map((f) => (
+        <div key={f.label}>
+          <dt>{f.label}</dt>
+          <dd>
+            <span className="v">{f.value}</span>
+            {f.note && <span className="note">{f.note}</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// A measured value against its limit: the fill is the value, the tick is the limit. Tone says which side of the
+// limit it is on, so a volume above its minimum and a silence under its maximum are both calm.
+export function LimitBar({
+  value,
+  limit,
+  direction,
+  scale,
+  label,
+  tone,
+  compact,
+}: {
+  value: number;
+  limit: number;
+  direction: "max" | "min";
+  scale?: number;
+  label: string;
+  tone?: Tone;
+  compact?: boolean;
+}) {
+  const top = Math.max(scale ?? Math.max(value, limit) * 1.1, 1e-9);
+  const pct = (v: number) => `${Math.max(0, Math.min(100, (v / top) * 100))}%`;
+  const over = direction === "max" ? value > limit : value < limit;
+  const t = tone ?? (over ? "bad" : "info");
+  return (
+    <span
+      className={`limitbar${compact ? " compact" : ""}`}
+      role="img"
+      aria-label={`${label}; limit ${direction === "max" ? "at most" : "at least"} ${Math.round(limit)}`}
+    >
+      <span className="track">
+        <span className={`fill bg-${t}`} style={{ width: pct(value) }} />
+        <span
+          className="tick"
+          style={{ left: pct(limit) }}
+          title={`limit: ${direction === "max" ? "at most" : "at least"} ${Math.round(limit)}`}
+        />
+      </span>
+      {!compact && <span className="lb-label">{label}</span>}
+    </span>
+  );
+}
+
+const CHECKED_WORD = {
+  ok: "OK",
+  warn: "Look",
+  fail: "Problem",
+  skip: "Not checked",
+};
+
+// What OpsX checked, one line each: a word and an icon for the result, the step, the short answer. The full
+// answer and the exact query open on demand.
+export function Checked({
+  steps,
+}: {
+  steps: Array<{
+    name: string;
+    state: "ok" | "warn" | "fail" | "skip";
+    // Overrides the result word (e.g. "Ruled out", "Evidence").
+    word?: string;
+    short: ReactNode;
+    more?: ReactNode;
+    query?: string;
+  }>;
+}) {
+  return (
+    <ul className="checked">
+      {steps.map((s, i) => (
+        <li key={i}>
+          <span className={`ck tone-${toneOf(s.state)}`}>
+            {STEP_ICON[s.state]}
+            {s.word ?? CHECKED_WORD[s.state]}
+          </span>
+          <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+            <span className="ck-name">{s.name}</span>
+            {s.short && <span className="small muted">{s.short}</span>}
+            {(s.more || s.query) && (
+              <details className="ck-more">
+                <summary>Details</summary>
+                {s.more && <div className="small">{s.more}</div>}
+                {s.query && <code className="mono ck-query">{s.query}</code>}
+              </details>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // --- Bar chart -------------------------------------------------------------------------------------
 // One bar per bucket. null = no data: drawn as a short grey stub, never as zero.
 

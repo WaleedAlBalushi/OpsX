@@ -104,18 +104,19 @@ export function evaluateAllowance(input: {
       : exact >= ALLOWANCE.degradedAtPercent
         ? "degraded"
         : "healthy";
+  // Verdict first, numbers after: the sentence Slack, reports and the issue list show.
   const verdict =
     condition === "broken"
-      ? "allowance exceeded"
+      ? "Over the allowance"
       : condition === "degraded"
-        ? `at or above ${ALLOWANCE.degradedAtPercent}%`
-        : `below ${ALLOWANCE.degradedAtPercent}%`;
+        ? `Near the allowance (${percent}%)`
+        : `Within the allowance (${percent}%)`;
   return {
     condition,
     evidence: "fresh",
     expected,
     actual: `${mib(usage.mib)} (${percent}%)`,
-    explanation: `${mib(usage.mib)} of the approved ${mib(approvedMib)} used on ${day} (${timeZone}) — ${verdict}.`,
+    explanation: `${verdict}: ${mib(usage.mib)} of ${mib(approvedMib)} used on ${day} (${timeZone}).`,
     sourceTime: usage.lastEntry,
     detail: { usedMib: usage.mib, approvedMib, percent, day, timeZone },
   };
@@ -349,11 +350,14 @@ export function evaluateVolume(input: {
     expected,
     actual: `${count} events · ${percent}% of normal`,
     explanation:
-      `${label}: ${count.toLocaleString("en-US")} events from ${what}, ${percent}% of the normal ${Math.round(normal).toLocaleString("en-US")} for this hour ` +
-      `(median of ${previous.length} previous days)` +
+      (condition === "healthy"
+        ? `Volume within normal: `
+        : `Down ${100 - percent}% from normal: `) +
+      `${count.toLocaleString("en-US")} events from ${what} ${label}, normal ${Math.round(normal).toLocaleString("en-US")} ` +
+      `(median of ${previous.length} days)` +
       (condition === "healthy"
         ? "."
-        : ` — below the ${minPercent}% allowed. Data still arrives, but much less than usual: part of the feed may be missing.`),
+        : `, allowed at least ${minPercent}%. Data still arrives, so part of the feed may be missing.`),
     sourceTime: from,
     detail: { ...base, percent },
   };

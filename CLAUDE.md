@@ -47,6 +47,11 @@ delivering what we promised — and what evidence proves it?"**
 | `brainstorm` | Big decisions only (architecture, auth, new area) | Small tasks — it's costly |
 | `research-protocol` | Comparing tools/standards, report sources | Coding |
 | `uv-workflow` | Python lab scripts | TypeScript |
+| `impeccable` (`critique`, `distill`, `clarify`, `layout`, `polish`) | Redesigning or polishing a page: hierarchy, noise, wording (Operate mode: app UI) | Backend. Its launcher binary and hooks are not installed — never run them |
+| `design-taste-frontend` | App screens: the rules in `references/app-screens.md` | Its marketing-page run, image search and screenshot loop |
+| `emil-design-eng` | Component polish: states, focus, hover, small details | Big layout decisions |
+| `break-ui` | A page is built: try worst-case data (long names, zero, huge counts) | Before the page exists |
+| `review-animations` / `remove-animations` | Any motion change; motion only where it explains a change | Static pages |
 | `dataviz` / `artifact-design` | Charts, reports, canvas | Backend |
 | `commit-message` | Only when the user says "commit" | Never on its own |
 

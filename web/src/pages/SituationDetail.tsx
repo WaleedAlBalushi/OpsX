@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CircleCheck, CircleSlash } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
+import { ErrorNote, Loading, useLoad } from "../ui";
 import {
+  Checked,
+  FactStrip,
   KeyValues,
-  KpiCard,
   Section,
   StateBadge,
   Topbar,
   toneOf,
 } from "../kit";
+import { firstSentence } from "../facts";
 import { ago } from "./Baseline";
 import {
   ISSUE_TABS,
@@ -57,11 +59,11 @@ function Node({
     </>
   );
   return to ? (
-    <Link to={to} className={`cm-node edge-${tone}`}>
+    <Link to={to} className="cm-node">
       {body}
     </Link>
   ) : (
-    <div className={`cm-node edge-${tone}`}>{body}</div>
+    <div className="cm-node">{body}</div>
   );
 }
 
@@ -73,14 +75,14 @@ function Chain({ s }: { s: Detail }) {
   const potential = s.analysis.potential;
   const node = (c: ChainLink) => ({
     title: c.title,
-    detail: `${c.levelLabel} · ${c.condition} since ${clock(c.openedAt)} — ${c.explanation.slice(0, 180)}`,
+    detail: `${c.levelLabel} · ${c.condition} since ${clock(c.openedAt)}`,
   });
   return (
     <Section
       title="Causal chain"
-      sub="Left to right: probable root cause → the alarms it explains → checks on the same path with no alarm yet. Only links OpsX has evidence for."
+      sub="Left to right, the way harm travels. Only links OpsX has evidence for."
     >
-      <div className="causemap">
+      <div className="causemap three">
         <div className="cm-col">
           <span className="cm-head">Probable root cause</span>
           {root ? (
@@ -174,18 +176,11 @@ function Workflow({ s, reload }: { s: Detail; reload: () => void }) {
   return (
     <Section
       className="side-col"
-      title="Workflow"
-      sub="Acknowledged ≠ recovered"
+      title="Work on it"
+      sub="Acknowledged is not recovered"
     >
       <KeyValues
         rows={[
-          [
-            "Acknowledged",
-            s.acknowledged_at
-              ? `${s.acknowledged_by_name ?? "—"} · ${ago(s.acknowledged_at)}`
-              : "not yet",
-          ],
-          ["Owner", s.assigned_to_name ?? "nobody"],
           [
             "Confirmed cause",
             s.cause ?? (open ? "after recovery" : "not recorded"),
@@ -346,16 +341,57 @@ export function SituationDetail() {
           active: t.to === "/issues/situations",
         }))}
       />
-      <PageHead
-        title={s.title}
-        sub={`${who(s)} · opened ${ago(s.opened_at)} · ${open.length} of ${s.members.length} alarm(s) open`}
-        actions={
+      <section className="card stack verdict">
+        <div className="meta">
           <StateBadge
             value={s.closed_at ? "healthy" : s.condition}
             label={s.closed_at ? "Resolved" : undefined}
           />
-        }
-      />
+          <span>{who(s)}</span>
+          <span>opened {ago(s.opened_at)}</span>
+          <span className="mono">{ref(s.id)}</span>
+        </div>
+        <h1>
+          {s.cause
+            ? s.cause
+            : a.cause
+              ? `${a.cause[0].toUpperCase()}${a.cause.slice(1)}`
+              : s.title}
+        </h1>
+        <p className="cause">
+          {s.cause ? (
+            <>
+              <strong>Confirmed by an engineer.</strong> OpsX's probable cause
+              was: {a.cause ?? "—"}.
+            </>
+          ) : (
+            <>
+              <strong>Probable cause, not confirmed.</strong>{" "}
+              {LEVEL_LABEL[a.level ?? s.root_level ?? ""] ?? ""} level ·{" "}
+              {s.title}
+            </>
+          )}
+        </p>
+        <FactStrip
+          facts={[
+            {
+              label: "Alarms open",
+              value: `${open.length} of ${s.members.length}`,
+            },
+            {
+              label: "Potentially affected",
+              value: String(a.potential?.total ?? 0),
+              note: "same path, no alarm yet",
+            },
+            { label: "Owner", value: s.assigned_to_name ?? "nobody" },
+            {
+              label: "Acknowledged",
+              value: s.acknowledged_at ? ago(s.acknowledged_at) : "not yet",
+              note: s.acknowledged_by_name ?? undefined,
+            },
+          ]}
+        />
+      </section>
       <ErrorNote error={error} />
       {s.merged_into && (
         <div className="alert small">
@@ -382,88 +418,46 @@ export function SituationDetail() {
               : "its checks are no longer watched (expectation no longer approved, or the customer was paused)."}
           </div>
         ))}
-      <div className="grid-kpi">
-        <KpiCard
-          label={s.cause ? "Cause (confirmed)" : "Probable cause"}
-          value={LEVEL_LABEL[a.level ?? s.root_level ?? ""] ?? "—"}
-          note="the highest broken link on the path"
-        />
-        <KpiCard
-          label="Alarms explained"
-          value={`${open.length} / ${s.members.length}`}
-          tone={open.length ? toneOf(s.condition) : "ok"}
-          note="open / all in this situation"
-        />
-        <KpiCard
-          label="Potentially affected"
-          value={a.potential?.total ?? 0}
-          tone={a.potential?.total ? "warn" : "fg"}
-          note="same path, no alarm yet"
-        />
-        <KpiCard
-          label="Owner"
-          value={s.assigned_to_name ?? "nobody"}
-          tone={s.assigned_to_name ? "fg" : "muted"}
-          note={
-            s.acknowledged_at
-              ? `acknowledged ${ago(s.acknowledged_at)}`
-              : "not acknowledged"
-          }
-        />
-      </div>
       <Section
-        title={s.cause ? "Cause" : "Probable cause"}
-        sub="Explicit rules (same path, started within 30 min), never AI. A probable cause is a hypothesis until an engineer confirms the cause after recovery (Workflow)."
-        actions={
-          s.cause ? (
-            <span className="pill tone-ok">Confirmed by an engineer</span>
-          ) : (
-            <span className="pill tone-warn">Probable — not confirmed</span>
-          )
-        }
+        title="Why OpsX thinks so"
+        sub="Explicit rules (same path, started within 30 min), never AI"
       >
-        {s.cause ? (
-          <p>
-            <strong>Confirmed cause: {s.cause}.</strong>{" "}
-            <span className="muted">
-              OpsX's hypothesis was: {a.cause ?? "—"}.
-            </span>
-          </p>
+        {a.evidence?.length || a.unknown?.length || a.ruledOut?.length ? (
+          <Checked
+            steps={[
+              // "Checked and fine" lines are listed below as Ruled out.
+              ...(a.evidence ?? [])
+                .filter((e) => !e.startsWith("Checked and fine"))
+                .map((e) => ({
+                  name: firstSentence(e),
+                  state: "warn" as const,
+                  word: "Evidence",
+                  short: "",
+                })),
+              ...(a.ruledOut ?? []).map((r) => ({
+                name: r.name,
+                state: "ok" as const,
+                word: "Ruled out",
+                short: firstSentence(r.detail),
+                more:
+                  r.detail.length > firstSentence(r.detail).length + 2
+                    ? r.detail
+                    : undefined,
+              })),
+              ...(a.unknown ?? []).map((u) => ({
+                name: u,
+                state: "skip" as const,
+                word: "Cannot see",
+                short: "",
+              })),
+            ]}
+          />
         ) : (
-          <p>
-            <strong>
-              {a.cause
-                ? `${a.cause[0].toUpperCase()}${a.cause.slice(1)}.`
-                : (a.summary ??
-                  "Not worked out yet — the worker refreshes every cycle.")}
-            </strong>
+          <p className="muted small">
+            {a.summary ??
+              "Not worked out yet — the worker refreshes every cycle."}
           </p>
         )}
-        {a.evidence?.length || a.unknown?.length ? (
-          <div className="split">
-            <div className="main-col stack" style={{ gap: 4 }}>
-              <span className="small" style={{ fontWeight: 600 }}>
-                Evidence for it
-              </span>
-              {(a.evidence ?? []).map((e) => (
-                <span key={e} className="small">
-                  • {e}
-                </span>
-              ))}
-            </div>
-            <div className="side-col stack" style={{ gap: 4 }}>
-              <span className="small" style={{ fontWeight: 600 }}>
-                Still unknown — OpsX cannot see this
-              </span>
-              {(a.unknown ?? []).map((u) => (
-                <span key={u} className="small muted">
-                  • {u}
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        {a.summary && <p className="muted small">{a.summary}</p>}
       </Section>
       <Chain s={s} />
       <div className="split">
@@ -481,34 +475,7 @@ export function SituationDetail() {
               </p>
             )}
           </Section>
-          <Section
-            title="Ruled out"
-            sub="Steps of the root cause's investigation that came back healthy"
-          >
-            {a.ruledOut?.length ? (
-              a.ruledOut.map((r) => (
-                <div key={r.name} className="row small" style={{ gap: 8 }}>
-                  <CircleCheck
-                    size={14}
-                    className="tone-ok"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    <strong>{r.name}</strong> — {r.detail}
-                  </span>
-                </div>
-              ))
-            ) : (
-              <p className="muted small">
-                Nothing ruled out yet (the investigation found no healthy step,
-                or has not run).
-              </p>
-            )}
-          </Section>
-          <Section
-            title="Changes at the time"
-            sub="Approved or done change requests and changed expectations within 2 h of the start"
-          >
+          <Section title="Changes at the time" sub="Within 2 h of the start">
             {a.changes?.length ? (
               a.changes.map((c) => (
                 <div
@@ -522,8 +489,7 @@ export function SituationDetail() {
               ))
             ) : (
               <p className="muted small">
-                <CircleSlash size={14} aria-hidden="true" /> No recorded change
-                around the start.
+                No recorded change around the start.
               </p>
             )}
           </Section>
@@ -613,9 +579,8 @@ export function SituationDetail() {
         <Workflow s={s} reload={reload} />
       </div>
       <p className="muted small">
-        Source: OpsX issues and their investigations, grouped every worker
-        cycle. Slack gets one message per situation: when it opens, when it gets
-        worse, and when it is resolved.
+        Source: OpsX issues and investigations, regrouped every worker cycle.
+        Slack gets one message per situation.
       </p>
     </>
   );

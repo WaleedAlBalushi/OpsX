@@ -65,7 +65,7 @@ describe("ingestion vs approved allowance", () => {
   it("explains the day in the customer's time zone", () => {
     const r = evaluateAllowance({ ...base, usage: usage(17.617) });
     expect(r.explanation).toBe(
-      "17.62 MiB of the approved 20 MiB used on 2026-10-28 (Asia/Bahrain) — at or above 80%.",
+      "Near the allowance (88.08%): 17.62 MiB of 20 MiB used on 2026-10-28 (Asia/Bahrain).",
     );
     expect(r.actual).toBe("17.62 MiB (88.08%)");
     expect(r.detail).toMatchObject({
