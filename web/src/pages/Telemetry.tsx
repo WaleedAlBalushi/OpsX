@@ -455,10 +455,15 @@ const pairOf = (subject: string) => {
 };
 const PATTERN: Record<string, string> = {
   event_driven: "event-driven · silence proves nothing",
-  learning: "still learning (7 days needed)",
-  steady: "steady · waiting for approval",
-  regular: "regular batch · waiting for approval",
+  learning: "still learning",
+  steady: "steady · not approved",
+  regular: "regular batch · not approved",
 };
+// "seen for 3 of the 7 days needed" → shown on the chip, so the reason is visible without hovering.
+const patternText = (l: { pattern: string; why: string | null }) =>
+  l.pattern === "learning" && l.why
+    ? `still learning · ${l.why}`
+    : (PATTERN[l.pattern] ?? l.pattern);
 // One host's state from its approved log types: Broken = security visibility lost (or the host sends nothing),
 // Degraded = partial reporting or Late, Healthy = every approved log type arriving.
 function hostState(rows: Row[]): { value: string; label: string } {
@@ -506,7 +511,7 @@ function ExpectedLogTypes({
     });
   }
   // Learned but not watched: shown next to the host's watched log types, so nothing is silently left out.
-  const unwatched = new Set<string>();
+  const unwatched = new Map<string, Learned[]>();
   for (const l of learned.data ?? []) {
     if (
       !inScope(l.customer_id) ||
@@ -516,9 +521,12 @@ function ExpectedLogTypes({
     const k = keyOf(l.customer_id, l.subject);
     const h = hosts.get(k);
     if (h) h.other.push(l);
-    else unwatched.add(k);
+    else unwatched.set(k, [...(unwatched.get(k) ?? []), l]);
   }
   const unwatchedHosts = unwatched.size;
+  const notWatched = [...unwatched.values()].flat();
+  const byPattern = (p: string) =>
+    notWatched.filter((l) => l.pattern === p).length;
   const list = [...hosts.entries()]
     .map(([k, h]) => ({ k, ...h, state: hostState(h.rows) }))
     .sort(
@@ -593,7 +601,7 @@ function ExpectedLogTypes({
                         title={l.why ?? undefined}
                         style={{ opacity: 0.75 }}
                       >
-                        {pairOf(l.subject).sourcetype} · {PATTERN[l.pattern]}
+                        {pairOf(l.subject).sourcetype} · {patternText(l)}
                       </span>
                     ))}
                   </span>
@@ -642,11 +650,66 @@ function ExpectedLogTypes({
           table(healthy)
         ))}
       {unwatchedHosts > 0 && (
-        <p className="muted small">
-          {unwatchedHosts} more host{unwatchedHosts > 1 ? "s" : ""} with several
-          log types learned but none approved — steady ones wait in the
-          approvals above; event-driven ones are never proposed.
-        </p>
+        <details>
+          <summary className="small">
+            {unwatchedHosts} {list.length ? "more " : ""}host
+            {unwatchedHosts > 1 ? "s" : ""} learned, none of their log types
+            watched yet —{" "}
+            {[
+              byPattern("steady") + byPattern("regular") &&
+                `${byPattern("steady") + byPattern("regular")} with a reliable pattern, not approved`,
+              byPattern("event_driven") &&
+                `${byPattern("event_driven")} event-driven (never proposed)`,
+              byPattern("learning") &&
+                `${byPattern("learning")} still learning (7 days of history needed)`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </summary>
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Host</th>
+                  <th>Log types and why they are not watched</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...unwatched.entries()]
+                  .sort((a, b) => a[0].localeCompare(b[0]))
+                  .map(([k, ls]) => {
+                    const p = pairOf(ls[0].subject);
+                    return (
+                      <tr key={k}>
+                        <td>
+                          <span className="mono">{p.host}</span>
+                          <div className="muted small">{p.index}</div>
+                        </td>
+                        <td>
+                          <span
+                            className="row"
+                            style={{ gap: 6, flexWrap: "wrap" }}
+                          >
+                            {ls.map((l) => (
+                              <span
+                                key={l.subject}
+                                className="chip"
+                                title={l.why ?? undefined}
+                                style={{ opacity: 0.8 }}
+                              >
+                                {pairOf(l.subject).sourcetype} ·{" "}
+                                {patternText(l)}
+                              </span>
+                            ))}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        </details>
       )}
       <ErrorNote error={learned.error} />
     </Section>

@@ -140,7 +140,7 @@ under new names.
 
 | # | Milestone | Vision ideas | Status |
 |---|---|---|---|
-| R1 | **Advanced Telemetry Assurance:** a source still reports, but expected security log types are missing, much lower than normal, or only health/system logs arrive | 7, 8 (the parts of the pipeline OpsX can read) | **Built 2026-11-04** (not pushed yet) — [note](progress/2026-11-04-r1-telemetry-assurance.md) |
+| R1 | **Advanced Telemetry Assurance:** a source still reports, but expected security log types are missing, much lower than normal, or only health/system logs arrive | 7, 8 (the parts of the pipeline OpsX can read) | **Built 2026-11-04** (`7f97be7`) — [note](progress/2026-11-04-r1-telemetry-assurance.md) |
 | R2 | **Search Scheduler Health:** skipped, failed or delayed Splunk searches — platform execution only, not detection-rule quality | new | Only after the SOC team agrees on ownership |
 | R3 | **Known problem matching** and better root-cause explanations (other possible causes, ownership-based escalation) | 23, 25, 27 | Proposed |
 | R4 | **Package assurance and onboarding:** required components ("5 firewalls promised, 3 seen"), coverage gaps, inventory drift; includes parked M5 | 9, 21, 26 | Proposed |
