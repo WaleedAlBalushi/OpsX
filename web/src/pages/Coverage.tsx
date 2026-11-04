@@ -1,7 +1,7 @@
 import { api } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
-import { KpiCard, Progress, StateBadge, Topbar } from "../kit";
+import { LimitBar, Progress, StateBadge, Topbar, Verdict } from "../kit";
 import { SERVICE_TABS } from "./Packages";
 
 // Service & Packages · Coverage. Primary question: "What can we verify right now?"
@@ -74,42 +74,48 @@ export function Coverage() {
       {!data && !error && <Loading />}
       {data && (
         <>
-          <div className="grid-kpi">
-            <KpiCard
-              label="Expectations verifiable now"
-              value={`${pct(data.totals.fresh)}%`}
-              note={
-                <span className="stack" style={{ gap: 8 }}>
-                  <Progress percent={pct(data.totals.fresh)} tone="ok" />
-                  {data.totals.fresh} of {data.totals.cells} have fresh evidence
-                </span>
-              }
+          <Verdict
+            state={
+              !data.totals.cells
+                ? "unknown"
+                : data.totals.failed
+                  ? "degraded"
+                  : data.totals.fresh === data.totals.cells
+                    ? "healthy"
+                    : "unknown"
+            }
+            meta={[`${data.totals.cells} promise × customer cells`]}
+            title={
+              data.totals.cells
+                ? `${pct(data.totals.fresh)}% of promises can be verified now`
+                : "No promises to verify yet"
+            }
+            facts={[
+              {
+                label: "Fresh evidence",
+                value: `${data.totals.fresh} of ${data.totals.cells}`,
+              },
+              {
+                label: "Not configured",
+                value: String(data.totals.notConfigured),
+                note: "no evidence source yet",
+              },
+              {
+                label: "Cannot read now",
+                value: String(data.totals.failed),
+                note: "failed, stale or empty",
+              },
+            ]}
+          >
+            <LimitBar
+              value={data.totals.fresh}
+              limit={data.totals.cells}
+              direction="min"
+              scale={Math.max(1, data.totals.cells)}
+              label={`${data.totals.fresh} of ${data.totals.cells} verifiable`}
+              tone="ok"
             />
-            <KpiCard
-              label="Not configured"
-              value={`${pct(data.totals.notConfigured)}%`}
-              note={
-                <span className="stack" style={{ gap: 8 }}>
-                  <Progress
-                    percent={pct(data.totals.notConfigured)}
-                    tone="muted"
-                  />
-                  {data.totals.notConfigured} have no evidence source
-                </span>
-              }
-            />
-            <KpiCard
-              label="Failed / stale / empty"
-              value={`${pct(data.totals.failed)}%`}
-              tone={data.totals.failed ? "warn" : "fg"}
-              note={
-                <span className="stack" style={{ gap: 8 }}>
-                  <Progress percent={pct(data.totals.failed)} tone="warn" />
-                  {data.totals.failed} cannot be read right now
-                </span>
-              }
-            />
-          </div>
+          </Verdict>
           <section className="card" style={{ overflowX: "auto" }}>
             <table
               className="matrix"

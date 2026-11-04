@@ -215,8 +215,10 @@ export class AssuranceController {
   async issues() {
     const cols = `i.id, i.title, i.condition, i.evidence, i.explanation, i.detail, i.investigation, i.healthy_streak, i.acknowledged_at, i.opened_at, i.last_seen_at, i.closed_at,
       i.customer_id, c.name AS customer_name, c.status AS customer_status, k.name AS connection_name,
+      b.kind, b.subject, b.expected_value::float8 AS expected_value, b.late_minutes::float8 AS late_minutes, i.situation_id,
       i.last_seen_at < NOW() - make_interval(mins => ${RESULT_STALE_MINUTES}) AS check_stale`;
-    const from = `FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id`;
+    const from = `FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id
+      LEFT JOIN baseline_items b ON b.id = i.baseline_item_id`;
     const open = await query(
       `SELECT ${cols} ${from} WHERE i.closed_at IS NULL
        ORDER BY array_position(ARRAY['broken','degraded','unknown']::text[], i.condition::text), i.opened_at`,

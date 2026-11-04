@@ -1,5 +1,5 @@
 // Run with: npm test (uses the server's vitest with globals; the web app adds no test dependency).
-import { duration, readResult } from "./facts";
+import { duration, readResult, siemVerdict } from "./facts";
 
 declare const test: (name: string, fn: () => void) => void;
 declare const expect: (v: unknown) => {
@@ -108,4 +108,15 @@ test("durations", () => {
   assert.equal(duration(45), "45 min");
   assert.equal(duration(120), "2 h");
   assert.equal(duration(2880), "2 d");
+});
+
+test("siem: a red IOWait is not on the data path", () => {
+  assert.equal(
+    siemVerdict("broken", [{ name: "Resource Usage › IOWait", health: "red" }]),
+    "IOWait red · not on the data path",
+  );
+  assert.equal(
+    siemVerdict("degraded", [{ name: "Data Forwarding › TCPOutAutoLB", health: "yellow" }]),
+    "On the data path: TCPOutAutoLB yellow",
+  );
 });

@@ -20,6 +20,7 @@ import {
   StateBadge,
   Topbar,
   toneOf,
+  Verdict,
 } from "../kit";
 import { useScope } from "../scope";
 import {
@@ -306,10 +307,9 @@ export function Customers() {
 }
 
 function CustomerCard({ r }: { r: PortfolioRow }) {
-  const tone = r.overall ? toneOf(r.overall) : "muted";
   const lic = r.licence;
   return (
-    <article className={`card custcard edge-${tone}`}>
+    <article className="card custcard">
       <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
         <Link to={`/customers/${r.id}`} className="nm">
           {r.name}
@@ -443,6 +443,7 @@ export function CustomerDetail() {
   useEffect(() => setScope(id), [id, setScope]);
   const order = all ?? [];
   const at = order.findIndex((x) => x.id === id);
+  const me = at >= 0 ? order[at] : null;
   const prev = at > 0 ? order[at - 1] : order[order.length - 1];
   const next = at >= 0 ? order[(at + 1) % order.length] : order[0];
   const keep = (to: string) =>
@@ -556,6 +557,45 @@ export function CustomerDetail() {
         }
       />
       <ErrorNote error={error} />
+      {me && tab === "profile" && (
+        <Verdict
+          state={me.overall ?? "unknown"}
+          stateLabel={me.overall ? undefined : "Not checked"}
+          meta={[me.status, me.timezone]}
+          title={
+            !me.overall
+              ? (me.next?.text ?? "Not checked yet")
+              : me.issues.open
+                ? `${me.issues.open} open alarm${me.issues.open > 1 ? "s" : ""}${me.issues.worst ? ` · ${me.issues.worst.title}` : ""}`
+                : "On promise: every checked area Healthy"
+          }
+          facts={[
+            ...(Object.keys(AREA_LABEL) as Array<keyof typeof AREA_LABEL>).map(
+              (k) => ({
+                label: AREA_LABEL[k],
+                value: me.areas[k]
+                  ? me.areas[k]!.charAt(0).toUpperCase() + me.areas[k]!.slice(1)
+                  : "Not set",
+              }),
+            ),
+            {
+              label: "Licence today",
+              value:
+                me.licence?.percent != null ? `${me.licence.percent}%` : "—",
+              note: me.licence
+                ? `of ${me.licence.approvedMib} MiB`
+                : "no allowance approved",
+            },
+            {
+              label: "Checks Healthy",
+              value: `${me.checks.healthy} of ${me.checks.total}`,
+              note: me.checks.unknown
+                ? `${me.checks.unknown} unknown`
+                : undefined,
+            },
+          ]}
+        />
+      )}
       {tab === "profile" && <AssuranceProfile customerId={id} />}
       {tab === "topology" && <CustomerTopology customerId={id} />}
       {tab === "baseline" && <Baseline customerId={id} canEdit={canEdit} />}

@@ -5,7 +5,7 @@ import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
-import { KpiCard, Section, StateBadge, Topbar } from "../kit";
+import { FactStrip, Section, StateBadge, Topbar } from "../kit";
 import { ago } from "./Baseline";
 
 // Issues · Situations. Primary question: "Which problems share one cause, and who is handling them?"
@@ -264,35 +264,46 @@ export function Situations() {
       ))}
       {!data && !error && <Loading />}
       {data && (
-        <div className="grid-kpi">
-          <KpiCard
-            label="Open situations"
-            value={open.length}
-            tone={open.length ? "warn" : "ok"}
-            note="one per probable root cause"
+        <section className="card stack verdict">
+          <div className="meta">
+            <StateBadge
+              value={
+                open.some((x) => x.condition === "broken")
+                  ? "broken"
+                  : open.length
+                    ? "degraded"
+                    : "healthy"
+              }
+            />
+            <span>one row per probable root cause</span>
+          </div>
+          <h1>
+            {open.length
+              ? `${open.length} open situation${open.length > 1 ? "s" : ""} · ${alarms} alarm${alarms === 1 ? "" : "s"}`
+              : "No open situation"}
+          </h1>
+          <FactStrip
+            facts={[
+              {
+                label: "Broken",
+                value: String(
+                  open.filter((x) => x.condition === "broken").length,
+                ),
+                note: "a promise is not met now",
+              },
+              {
+                label: "Not acknowledged",
+                value: String(open.filter((x) => !x.acknowledged_at).length),
+                note: "nobody has taken it yet",
+              },
+              {
+                label: "Fewer things to chase",
+                value: String(Math.max(0, alarms - open.length)),
+                note: "alarms grouped under a cause",
+              },
+            ]}
           />
-          <KpiCard
-            label="Alarms grouped"
-            value={alarms}
-            note={
-              open.length
-                ? `${alarms - open.length} fewer things to chase`
-                : "nothing open"
-            }
-          />
-          <KpiCard
-            label="Broken"
-            value={open.filter((s) => s.condition === "broken").length}
-            tone={open.some((s) => s.condition === "broken") ? "bad" : "fg"}
-            note="a promise is not met now"
-          />
-          <KpiCard
-            label="Not acknowledged"
-            value={open.filter((s) => !s.acknowledged_at).length}
-            tone={open.some((s) => !s.acknowledged_at) ? "warn" : "fg"}
-            note="nobody has taken it yet"
-          />
-        </div>
+        </section>
       )}
       {data && data.waiting > 0 && (
         <p className="muted small">
@@ -315,9 +326,8 @@ export function Situations() {
             <table>
               <thead>
                 <tr>
-                  <th>ID</th>
                   <th>Situation</th>
-                  <th>Probable root cause</th>
+                  <th>Probable cause</th>
                   <th>Condition</th>
                   <th>Alarms</th>
                   <th>Owner</th>
@@ -328,18 +338,19 @@ export function Situations() {
               <tbody>
                 {open.map((s) => (
                   <tr key={s.id}>
-                    <td className="mono">{ref(s.id)}</td>
                     <td>
                       <Link to={`/issues/situations/${s.id}`}>{s.title}</Link>
                       <div className="muted small">
-                        {who(s)}
-                        {s.acknowledged_at && " · acknowledged"}
+                        {who(s)} · <span className="mono">{ref(s.id)}</span>
+                        {s.acknowledged_at
+                          ? " · acknowledged"
+                          : " · not acknowledged"}
                       </div>
                     </td>
-                    <td>
-                      <span className="chip">
-                        {LEVEL_LABEL[s.root_level ?? ""] ?? "—"}
-                      </span>
+                    <td className="small" style={{ maxWidth: 340 }}>
+                      {s.analysis.cause
+                        ? `${s.analysis.cause[0].toUpperCase()}${s.analysis.cause.slice(1)}`
+                        : (LEVEL_LABEL[s.root_level ?? ""] ?? "—")}
                     </td>
                     <td>
                       <StateBadge value={s.condition} />

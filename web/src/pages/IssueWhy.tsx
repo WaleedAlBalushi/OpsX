@@ -121,11 +121,11 @@ function CauseMap({ m }: { m: CauseMapData }) {
           </>
         );
         return n.to ? (
-          <Link key={k} to={n.to} className={`cm-node edge-${n.tone}`}>
+          <Link key={k} to={n.to} className="cm-node">
             {body}
           </Link>
         ) : (
-          <div key={k} className={`cm-node edge-${n.tone}`}>
+          <div key={k} className="cm-node">
             {body}
           </div>
         );

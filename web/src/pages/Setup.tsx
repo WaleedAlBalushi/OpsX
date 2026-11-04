@@ -4,7 +4,7 @@ import { Check, Circle, Minus, X } from "lucide-react";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
-import { KpiCard, Section, StateBadge, Topbar, toneOf } from "../kit";
+import { Section, StateBadge, toneOf, Topbar, Verdict } from "../kit";
 import { ago } from "./Baseline";
 
 // Connections area: Onboarding & doctor · Integrations · Notifications · Manage connections.
@@ -131,48 +131,43 @@ export function Onboarding() {
       {(!customers.data || !conns.data) && <Loading />}
       {customers.data && conns.data && (
         <>
-          <div className="grid-kpi">
-            <KpiCard
-              label="Live customers"
-              value={list.filter((c) => c.status === "live").length}
-              note={
-                list
-                  .filter((c) => c.status === "live")
-                  .map((c) => c.name)
-                  .join(", ") || "none yet"
-              }
-            />
-            <KpiCard
-              label="Shadow / onboarding"
-              value={notLive.length}
-              tone={notLive.length ? "info" : "fg"}
-              note={
-                notLive.length
-                  ? `${notLive.map((c) => c.name).join(", ")} · no alerts yet`
-                  : "none"
-              }
-            />
-            <KpiCard
-              label="Connections healthy"
-              value={`${healthy.length} / ${all.length}`}
-              tone={healthy.length < all.length ? "warn" : "ok"}
-              note={
-                healthy.length < all.length
-                  ? `${all.length - healthy.length} need attention`
-                  : "all pass the Connection Doctor"
-              }
-            />
-            <KpiCard
-              label="Doctor not run in 30 days"
-              value={stale.length}
-              tone={stale.length ? "warn" : "fg"}
-              note={
-                stale.length
-                  ? stale.map((k) => k.name).join(", ")
-                  : "every connection tested recently"
-              }
-            />
-          </div>
+          <Verdict
+            state={
+              healthy.length < all.length || stale.length
+                ? "degraded"
+                : "healthy"
+            }
+            meta={[`${list.length} customers · ${all.length} connections`]}
+            title={
+              healthy.length < all.length
+                ? `${all.length - healthy.length} connection${all.length - healthy.length > 1 ? "s" : ""} need fixing`
+                : notLive.length
+                  ? `${notLive.length} customer${notLive.length > 1 ? "s" : ""} still onboarding`
+                  : stale.length
+                    ? `${stale.length} connection${stale.length > 1 ? "s" : ""} not tested in 30 days`
+                    : "Every customer live, every connection healthy"
+            }
+            facts={[
+              {
+                label: "Live customers",
+                value: String(list.filter((c) => c.status === "live").length),
+              },
+              {
+                label: "Shadow / onboarding",
+                value: String(notLive.length),
+                note: notLive.length ? "no alerts yet" : "none",
+              },
+              {
+                label: "Connections healthy",
+                value: `${healthy.length} of ${all.length}`,
+                note: "pass the Connection Doctor",
+              },
+              {
+                label: "Doctor not run in 30 days",
+                value: String(stale.length),
+              },
+            ]}
+          />
           <div className="split">
             {customer && ob.data && (
               <Section
@@ -271,7 +266,7 @@ export function Onboarding() {
                         {doctorConn.last_test_result.map((c) => (
                           <div
                             key={c.name}
-                            className={`dt tone-border-${toneOf(c.state)}`}
+                            className="dt"
                           >
                             <span className={`tone-${toneOf(c.state)}`}>
                               {ICON[c.state]}

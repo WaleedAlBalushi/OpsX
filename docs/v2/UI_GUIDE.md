@@ -51,7 +51,7 @@ result matches without screenshots. When a pattern changes, update this file in 
 - **Colour is never the only signal.** Pair a dot or colour with a label (`StateBadge`, `pill`, a text chip).
 - **Pages use the full width** of the screen (no max-width on `.page`); KPI and step grids use `auto-fit` so a row stretches to fill it; customer cards (`.custgrid`) keep their size and add columns instead.
 - **Every screen shape must work, in both themes** (checked at 390, 768, 1024, 1440 and 1920 px):
-  - **≥ 1024 px:** the sidebar stays. **Below:** it is a slide-in menu behind the ☰ button (closes on a page change,
+  - **≥ 1024 px:** the sidebar stays in place while the page scrolls (sticky, full height, scrolls inside itself). **Below:** it is a slide-in menu behind the ☰ button (closes on a page change,
     Esc or a tap outside), so a page starts at the top of the screen. The top bar becomes two rows: ☰ + customer
     picker, then the breadcrumb and area tabs, which scroll sideways instead of wrapping.
   - **Tables:** put them in `.flush-table` (or a `.card.flush`). Desktop: sideways scroll if needed. **Phone (≤ 720 px):**
@@ -72,7 +72,7 @@ result matches without screenshots. When a pattern changes, update this file in 
 <ErrorNote error={error} />            // error state
 {loading && <Loading />}               // loading state
 {empty && <Empty icon title action>why it is empty and the next step</Empty>}
-<div className="grid-kpi">…≤4 KpiCard…</div>
+<Verdict state title="the answer in ≤ 8 words" facts={[…≤ 4…]}>primary action</Verdict>
 <Section title sub>one chart or diagram</Section>
 <Section title="Needs you / Worth a look">top items, then "Show all"</Section>
 <details> or a folded Section for the rest
@@ -107,13 +107,15 @@ result matches without screenshots. When a pattern changes, update this file in 
 | `Bars({points:[{label,value,tone?,tip?}], unit, height, lines?, band?, axis, ariaLabel, maxBars?, onPick?, picked?})` | The only bar chart. `null` = hatched gap; long series are grouped keeping the worst value. Instant **hover card** (label, value + unit, `tip`) by mouse or arrow keys; `onPick` makes bars clickable (e.g. a day → its hours) |
 | `Distribution({parts:[{label,n,tone}]})` | One stacked bar plus legend (state shares) |
 | `DayStrip({days:[{day,value}], label})` | 14 or 30 small daily bars |
+| `Verdict({state, stateLabel?, meta?, title, facts?, children?})` | The top card of a page that answers a question: state line, the answer (≤ 8 words), a `FactStrip`, then actions. Replaces rows of KPI cards; keep `KpiCard` only on pages whose purpose is the numbers (Assurance KPIs) |
 | `FactStrip({facts:[{label,value,note?}]})` | The numbers behind a verdict, one strip split by hairlines |
 | `LimitBar({value, limit, direction:"max"\|"min", scale?, label, tone?, compact?})` | A value against its limit; `compact` inside table rows |
 | `Checked({steps:[{name, state, word?, short, more?, query?}]})` | What OpsX checked: a result word + icon, the short answer, details on demand |
 | `Steps`, `KeyValues` | Step lists with icons; key/value list |
 | `toneOf`, `timeLabel`, `dayLabel` | Helpers |
 
-**`facts.ts`:** `readResult({kind, condition, evidence, detail, value, late_minutes, explanation})` → `{verdict, facts,
+**`facts.ts`:** `siemVerdict(condition, notGreen)` and `onDataPath(feature)` (same data-path rule as the server's
+situations); `readResult({kind, condition, evidence, detail, value, late_minutes, explanation})` → `{verdict, facts,
 limit?}` for every check kind (tests: `facts.test.ts`, `npm test` in `web/`); `duration()`, `firstSentence()`.
 
 **`ui.tsx`:** `PageHead`, `Empty`, `ErrorNote`, `Loading`, `Badge`, and `useLoad(fn, deps)`, which gives `{data, error, loading, reload}`.

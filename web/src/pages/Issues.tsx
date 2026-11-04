@@ -8,6 +8,7 @@ import { Progress, Section, Segmented, StateBadge, Topbar } from "../kit";
 import { ago } from "./Baseline";
 import type { InvestigationData } from "./Investigation";
 import { ISSUE_TABS } from "./Situations";
+import { firstSentence, readResult } from "../facts";
 import { WhyDetails } from "./Why";
 
 // Issues · Action queue. Primary question: "What needs me now?" — everything else stays quiet.
@@ -31,6 +32,11 @@ export interface Issue {
   customer_status: string | null;
   connection_name: string | null;
   check_stale: boolean;
+  kind: string | null;
+  subject: string | null;
+  expected_value: number | null;
+  late_minutes: number | null;
+  situation_id: string | null;
 }
 interface Data {
   open: Issue[];
@@ -97,12 +103,20 @@ function Row({ g }: { g: Issue[] }) {
         <span className="t">
           {g.length > 1
             ? `${g.length} checks with one cause — ${who(i)}`
-            : i.title}
+            : readResult({
+                kind: i.kind,
+                condition: i.condition,
+                evidence: i.evidence,
+                detail: i.detail as Record<string, unknown>,
+                value: i.expected_value,
+                late_minutes: i.late_minutes,
+                explanation: i.explanation,
+              }).verdict}
         </span>
         <span className="small muted">
           {recovering
-            ? `${who(i)} · waiting for ${3 - i.healthy_streak} more fresh check${3 - i.healthy_streak > 1 ? "s" : ""}`
-            : `${who(i)}${g.length > 1 ? ` · situation ${ref(i.id)}` : ""}${i.acknowledged_at ? " · acknowledged" : ""}${
+            ? `${i.title} · ${who(i)} · waiting for ${3 - i.healthy_streak} more fresh check${3 - i.healthy_streak > 1 ? "s" : ""}`
+            : `${g.length > 1 ? "" : `${i.title} · `}${who(i)}${g.length > 1 ? ` · situation ${ref(i.id)}` : ""}${i.acknowledged_at ? " · acknowledged" : ""}${
                 i.customer_status && i.customer_status !== "live"
                   ? ` · ${i.customer_status}, no alerts`
                   : ""
@@ -267,10 +281,7 @@ export function Issues() {
                       tone="ok"
                     />
                     <small className="muted">
-                      Result:{" "}
-                      {r.conclusion.length > 90
-                        ? `${r.conclusion.slice(0, 90)}…`
-                        : r.conclusion}
+                      Result: {firstSentence(r.conclusion)}
                     </small>
                   </Link>
                 );

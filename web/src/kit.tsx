@@ -231,6 +231,37 @@ export function FactStrip({
   );
 }
 
+// The top of a page: its state, the answer in a few words, the numbers behind it and at most a few actions.
+export function Verdict({
+  state,
+  stateLabel,
+  meta = [],
+  title,
+  facts = [],
+  children,
+}: {
+  state: string;
+  stateLabel?: string;
+  meta?: ReactNode[];
+  title: ReactNode;
+  facts?: Array<{ label: string; value: ReactNode; note?: ReactNode }>;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="card stack verdict">
+      <div className="meta">
+        <StateBadge value={state} label={stateLabel} />
+        {meta.filter(Boolean).map((m, i) => (
+          <span key={i}>{m}</span>
+        ))}
+      </div>
+      <h1>{title}</h1>
+      <FactStrip facts={facts} />
+      {children}
+    </section>
+  );
+}
+
 // A measured value against its limit: the fill is the value, the tick is the limit. Tone says which side of the
 // limit it is on, so a volume above its minimum and a silence under its maximum are both calm.
 export function LimitBar({

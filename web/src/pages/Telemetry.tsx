@@ -13,7 +13,7 @@ import {
   toneOf,
   Bars,
   Distribution,
-  KpiCard,
+  FactStrip,
   LimitBar,
   Progress,
   Section,
@@ -22,7 +22,7 @@ import {
   dayLabel,
 } from "../kit";
 import { ago } from "./Baseline";
-import { readResult } from "../facts";
+import { firstSentence, readResult, siemVerdict } from "../facts";
 import type { UsageWhy } from "./Why";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
@@ -441,7 +441,15 @@ export function TelemetrySources() {
       {sources.length > 0 && (
         <>
           <Section
-            title={`${watched.length} expected sources`}
+            title={
+              n("broken")
+                ? `${n("broken")} of ${watched.length} sources not reporting`
+                : n("degraded")
+                  ? `${n("degraded")} of ${watched.length} sources late`
+                  : n("unknown")
+                    ? `${n("unknown")} of ${watched.length} sources cannot be checked now`
+                    : `All ${watched.length} sources reporting`
+            }
             sub="Late = later than its usual rhythm (needs a check) · Not reporting = silent past its level's limit"
             actions={
               <span className="muted small">
@@ -705,38 +713,58 @@ function LicenceSummary() {
   const near = measured.filter((r) => r.licence!.condition === "degraded");
   return (
     <>
-      <div className="grid-kpi">
-        <KpiCard
-          label="Over the allowance today"
-          value={over.length}
-          tone={over.length ? "bad" : "fg"}
-          note={`of ${measured.length} customers measured now`}
+      <section className="card stack verdict">
+        <div className="meta">
+          <StateBadge
+            value={
+              !measured.length
+                ? "unknown"
+                : over.length
+                  ? "broken"
+                  : near.length
+                    ? "degraded"
+                    : "healthy"
+            }
+          />
+          <span>
+            {measured.length} of {rows.length} customers measured now
+          </span>
+        </div>
+        <h1>
+          {!measured.length
+            ? "Today's usage is not known yet"
+            : over.length
+              ? `${over.length} customer${over.length > 1 ? "s" : ""} over the allowance`
+              : near.length
+                ? `${near.length} customer${near.length > 1 ? "s" : ""} close to the limit`
+                : "Every customer inside the allowance"}
+        </h1>
+        <FactStrip
+          facts={[
+            { label: "Over the allowance", value: String(over.length) },
+            {
+              label: "Close to the limit",
+              value: String(near.length),
+              note: "80% or more",
+            },
+            {
+              label: "No allowance approved",
+              value: String(rows.filter((r) => !r.licence).length),
+              note: "cannot be judged",
+            },
+          ]}
         />
-        <KpiCard
-          label="Close to the limit"
-          value={near.length}
-          tone={near.length ? "warn" : "fg"}
-          note="80% or more of today's allowance"
-        />
-        <KpiCard
-          label="No allowance approved"
-          value={rows.filter((r) => !r.licence).length}
-          tone={rows.some((r) => !r.licence) ? "warn" : "fg"}
-          note="usage cannot be judged without one"
-        />
-      </div>
+      </section>
       <Section
         title="Every customer today"
-        sub="Measured by OpsX from each customer's own Splunk licence usage log · day resets at the customer's midnight"
+        sub="Closest to the limit first · from each customer's own Splunk licence log · the day starts at the customer's midnight"
       >
         <div className="flush-table">
           <table>
             <thead>
               <tr>
                 <th>Customer</th>
-                <th>Index</th>
-                <th>Used today</th>
-                <th style={{ minWidth: 180 }}>Of allowance</th>
+                <th style={{ minWidth: 220 }}>Used today</th>
                 <th>Condition</th>
                 <th />
               </tr>
@@ -746,34 +774,35 @@ function LicenceSummary() {
                 const l = r.licence;
                 return (
                   <tr key={r.id}>
-                    <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
-                      {r.name}
-                    </td>
-                    <td className="mono">{l?.index ?? "—"}</td>
-                    <td className="mono">
-                      {!l
-                        ? "—"
-                        : l.usedMib === null
-                          ? "not known now"
-                          : `${Math.round(l.usedMib * 100) / 100} / ${l.approvedMib} MiB`}
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <strong>{r.name}</strong>
+                      <div className="muted small mono">{l?.index ?? "—"}</div>
                     </td>
                     <td>
-                      {l?.percent != null ? (
-                        <span
-                          className="row"
-                          style={{ gap: 8, flexWrap: "nowrap" }}
-                        >
-                          <Progress
-                            percent={l.percent}
-                            tone={toneOf(l.condition)}
+                      {l?.usedMib != null ? (
+                        <div className="stack" style={{ gap: 4 }}>
+                          <LimitBar
+                            value={l.usedMib}
+                            limit={l.approvedMib}
+                            direction="max"
+                            compact
+                            label=""
+                            tone={
+                              l.condition === "broken"
+                                ? "bad"
+                                : l.condition === "degraded"
+                                  ? "warn"
+                                  : "ok"
+                            }
                           />
-                          <span className="mono" style={{ fontSize: 12 }}>
-                            {l.percent}%
+                          <span className="small">
+                            {Math.round(l.usedMib * 100) / 100} of{" "}
+                            {l.approvedMib} MiB · {l.percent}%
                           </span>
-                        </span>
+                        </div>
                       ) : (
                         <span className="muted small">
-                          {l ? "result older than 15 min" : "—"}
+                          {l ? "not known now (result older than 15 min)" : "—"}
                         </span>
                       )}
                     </td>
@@ -1005,6 +1034,12 @@ export function TelemetrySiem() {
     (t, s) => ({ up: t.up + fwd(s).up.length, all: t.all + fwd(s).all.length }),
     { up: 0, all: 0 },
   );
+  // Only a problem on the data path (receive, parse, queue, index, disk) can stop data arriving.
+  const onPathBad = (data ?? []).filter(
+    (x) =>
+      ["broken", "degraded"].includes(cond(x)) &&
+      siemVerdict(cond(x), x.health?.notGreen).startsWith("On the data path"),
+  );
   const problems = (data ?? [])
     .flatMap((s) => (s.problems ?? []).map((p) => ({ ...p, siem: s })))
     .sort((a, b) => b.opened_at.localeCompare(a.opened_at));
@@ -1019,44 +1054,63 @@ export function TelemetrySiem() {
       {!data && !error && <Loading />}
       {data && (
         <>
-          <div className="grid-kpi">
-            <KpiCard
-              label="SIEM instances"
-              value={data.length}
-              note="Splunk servers OpsX reads"
+          <section className="card stack verdict">
+            <div className="meta">
+              <StateBadge
+                value={
+                  !data.length
+                    ? "unknown"
+                    : data.some((x) => cond(x) === "unknown")
+                      ? "unknown"
+                      : onPathBad.length
+                        ? "broken"
+                        : "healthy"
+                }
+              />
+              <span>{data.length} Splunk servers OpsX reads</span>
+            </div>
+            <h1>
+              {!data.length
+                ? "No Splunk connected yet"
+                : onPathBad.length
+                  ? `${onPathBad.length} Splunk${onPathBad.length > 1 ? "s" : ""} with a problem on the data path`
+                  : data.some((x) => !reachable(x))
+                    ? `${data.filter((x) => !reachable(x)).length} Splunk${data.filter((x) => !reachable(x)).length > 1 ? "s" : ""} cannot be read`
+                    : "Every Splunk can receive, index and search"}
+            </h1>
+            <FactStrip
+              facts={[
+                {
+                  label: "Readable by OpsX",
+                  value: `${data.filter(reachable).length} of ${data.length}`,
+                  note: "read in the last 15 min",
+                },
+                {
+                  label: "Problem on the data path",
+                  value: String(onPathBad.length),
+                  note: "can stop data arriving",
+                },
+                {
+                  label: "Other warnings",
+                  value: String(
+                    data.filter(
+                      (x) =>
+                        ["broken", "degraded"].includes(cond(x)) &&
+                        !onPathBad.includes(x),
+                    ).length,
+                  ),
+                  note: "e.g. IOWait · cannot stop data",
+                },
+                {
+                  label: "Forwarders connected",
+                  value: totals.all ? `${totals.up} of ${totals.all}` : "—",
+                  note: totals.all
+                    ? "seen in the last 15 min"
+                    : "none seen · data may arrive by HEC",
+                },
+              ]}
             />
-            <KpiCard
-              label="Reachable by OpsX"
-              value={`${data.filter(reachable).length} / ${data.length}`}
-              tone={data.every(reachable) ? "ok" : "warn"}
-              note="REST read-only role · read in the last 15 min"
-            />
-            <KpiCard
-              label="Forwarders connected"
-              value={totals.all ? `${totals.up} / ${totals.all}` : "—"}
-              tone={totals.all && totals.up < totals.all ? "bad" : "fg"}
-              note={
-                totals.all
-                  ? totals.up < totals.all
-                    ? `${totals.all - totals.up} not seen in 15 min`
-                    : "all seen in the last 15 min"
-                  : "none seen in 24 h — data may arrive by HEC"
-              }
-            />
-            <KpiCard
-              label="Not healthy"
-              value={
-                data.filter((s) => ["broken", "degraded"].includes(cond(s)))
-                  .length
-              }
-              tone={
-                data.some((s) => ["broken", "degraded"].includes(cond(s)))
-                  ? "bad"
-                  : "fg"
-              }
-              note="red or yellow in Splunk's health report"
-            />
-          </div>
+          </section>
           <div
             className="grid2"
             style={{
@@ -1079,10 +1133,7 @@ export function TelemetrySiem() {
               const f = fwd(s);
               const down = f.all.filter((x) => !fresh(x.last));
               return (
-                <section
-                  key={s.id}
-                  className={`card stack tone-border-${toneOf(cond(s))}`}
-                >
+                <section key={s.id} className="card stack">
                   <div className="section-head">
                     <div>
                       <h2>{s.name} (Splunk)</h2>
@@ -1092,6 +1143,9 @@ export function TelemetrySiem() {
                     </div>
                     <StateBadge value={cond(s)} />
                   </div>
+                  <p style={{ fontWeight: 500 }}>
+                    {siemVerdict(cond(s), s.health?.notGreen)}
+                  </p>
                   <Meter2
                     label={`Disk ${disk?.mount ?? ""}`}
                     value={diskUsed}
@@ -1135,16 +1189,6 @@ export function TelemetrySiem() {
                         ? `${f.up.length} / ${f.all.length}${down.length ? ` · ${down.map((d) => d.name).join(", ")} down` : ""}`
                         : "none seen · HEC or local input"}
                     </span>
-                    <span>Health report</span>
-                    <span>
-                      {s.health?.notGreen?.length
-                        ? s.health.notGreen
-                            .map((n) => `${n.name} (${n.health})`)
-                            .join(", ")
-                        : s.health
-                          ? "all features green"
-                          : "not read yet"}
-                    </span>
                     <span>OpsX link</span>
                     <span className={reachable(s) ? "" : "tone-warn"}>
                       {reachable(s)
@@ -1174,22 +1218,28 @@ export function TelemetrySiem() {
             ) : (
               <div className="flush-table">
                 <table>
+                  <thead>
+                    <tr>
+                      <th>Problem</th>
+                      <th>Splunk</th>
+                      <th>Started</th>
+                      <th>State</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     {problems.map((p) => (
                       <tr key={p.id}>
+                        <td>
+                          <Link to={`/issues/${p.id}`}>
+                            {firstSentence(p.explanation)}
+                          </Link>
+                        </td>
+                        <td>{p.siem.name}</td>
                         <td className="mono">
                           {new Date(p.opened_at).toLocaleTimeString([], {
                             hour: "2-digit",
                             minute: "2-digit",
                           })}
-                        </td>
-                        <td>{p.siem.name}</td>
-                        <td className="small">
-                          <Link to={`/issues/${p.id}`}>
-                            {p.explanation.length > 110
-                              ? `${p.explanation.slice(0, 110)}…`
-                              : p.explanation}
-                          </Link>
                         </td>
                         <td>
                           <StateBadge

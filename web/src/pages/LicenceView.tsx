@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Bars,
-  KpiCard,
+  FactStrip,
+  LimitBar,
   Section,
   Segmented,
   StateBadge,
@@ -10,6 +11,7 @@ import {
 } from "../kit";
 import { ago } from "./Baseline";
 import { UsageWhyView, type UsageWhy } from "./Why";
+import { readResult } from "../facts";
 
 // Telemetry · Ingestion & licence, one allowance of one customer: today, the last 7 or 30 days, any day's
 // hours (click a day), and what makes up today's usage — shown healthy or not.
@@ -115,43 +117,65 @@ export function AllowanceView({
 
   return (
     <div className="stack">
-      <div className="grid-kpi">
-        <KpiCard
-          label="Used today"
-          value={used === null ? "—" : `${mib(used)} / ${a.approvedMib} MiB`}
-          tone={
-            percent === null
-              ? "muted"
-              : percent >= 100
-                ? "bad"
-                : percent >= 80
-                  ? "warn"
-                  : "ok"
-          }
-          note={`${percent === null ? "not measured" : `${Math.floor(percent * 100) / 100}%`} · resets 00:00 ${a.timeZone}`}
-        />
-        <KpiCard
-          label="Days over allowance"
-          value={`${over} / ${measured.length}`}
-          tone={over ? "bad" : "fg"}
-          note="in the last 30 days with data"
-        />
-        <KpiCard
-          label="Latest check"
-          value={<StateBadge value={a.latest?.condition ?? "unknown"} />}
-          note={
-            a.latest
+      <section className="card stack verdict">
+        <div className="meta">
+          <StateBadge value={a.latest?.condition ?? "unknown"} />
+          <span>
+            {a.latest
               ? `checked ${ago(a.latest.evaluated_at)}`
-              : "not checked yet"
-          }
+              : "not checked yet"}
+          </span>
+          <span>{customerName}</span>
+          <span className="mono">{a.index}</span>
+        </div>
+        <h1>
+          {a.latest
+            ? readResult({
+                kind: "ingestion_allowance",
+                condition: a.latest.condition,
+                detail: a.latest.detail as Record<string, unknown>,
+                value: a.approvedMib,
+                explanation: a.latest.explanation,
+              }).verdict
+            : "Today's use is not measured yet"}
+        </h1>
+        <FactStrip
+          facts={[
+            {
+              label: "Used today",
+              value: used === null ? "—" : `${mib(used)} MiB`,
+              note: `of ${a.approvedMib} MiB · resets 00:00 ${a.timeZone}`,
+            },
+            {
+              label: "Days over the allowance",
+              value: `${over} of ${measured.length}`,
+              note: "last 30 days with data",
+            },
+            {
+              label: "Days without data",
+              value: String(a.days.filter((d) => d.mib === null).length),
+              note: "a gap, never zero",
+            },
+          ]}
         />
-        <KpiCard
-          label="Days without data"
-          value={a.days.filter((d) => d.mib === null).length}
-          tone="muted"
-          note="hatched in the chart — not zero"
-        />
-      </div>
+        {used !== null && (
+          <LimitBar
+            value={used}
+            limit={a.approvedMib}
+            direction="max"
+            label={`${mib(used)} of ${a.approvedMib} MiB${percent === null ? "" : ` · ${Math.floor(percent * 100) / 100}%`}`}
+            tone={
+              percent === null
+                ? "muted"
+                : percent >= 100
+                  ? "bad"
+                  : percent >= 80
+                    ? "warn"
+                    : "ok"
+            }
+          />
+        )}
+      </section>
       <Section
         title={`${customerName} · daily ingestion`}
         sub={`MiB per customer day (${a.timeZone}) · index ${a.index} · allowance ${a.approvedMib} MiB · click a day for its hours`}

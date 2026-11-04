@@ -4,7 +4,8 @@ import { api } from "../api";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import {
   Bars,
-  KpiCard,
+  FactStrip,
+  LimitBar,
   Progress,
   Section,
   Segmented,
@@ -14,6 +15,7 @@ import {
   timeLabel,
   toneOf,
 } from "../kit";
+import { LEVEL_LABEL, type Situation } from "./Situations";
 import { ago } from "./Baseline";
 import { usePortfolio } from "../portfolio";
 import { useInScope, useScope } from "../scope";
@@ -58,15 +60,6 @@ interface Data {
 
 const TARGET = 99;
 
-interface OpenIssue {
-  id: string;
-  customer_id: string | null;
-  title: string;
-  condition: string;
-  customer_name: string | null;
-  opened_at: string;
-}
-
 // Today's use of the allowance closest to its limit (from the customer portfolio).
 function LicenceCell({ id }: { id: string }) {
   const lic = usePortfolio().rows?.find((r) => r.id === id)?.licence;
@@ -85,35 +78,50 @@ function LicenceCell({ id }: { id: string }) {
   return (
     <Link
       to="/telemetry/licence"
-      className={`mono tone-${toneOf(lic.condition)}`}
-      style={{ fontSize: 12, textDecoration: "none" }}
+      className="licence-cell"
+      style={{ textDecoration: "none" }}
       title={`${lic.index}: ${lic.usedMib?.toFixed(2)} of ${lic.approvedMib} MiB`}
     >
-      {lic.percent}%
+      <LimitBar
+        value={lic.usedMib ?? 0}
+        limit={lic.approvedMib}
+        direction="max"
+        scale={Math.max(lic.usedMib ?? 0, lic.approvedMib) * 1.1}
+        label=""
+        compact
+        tone={
+          lic.condition === "broken"
+            ? "bad"
+            : lic.condition === "degraded"
+              ? "warn"
+              : "ok"
+        }
+      />
+      <span className={`mono tone-${toneOf(lic.condition)}`}>
+        {lic.percent}%
+      </span>
     </Link>
   );
 }
 
-// The top three things to act on: worst open issues first, then missing setup steps.
-function NeedsYou({ checking }: { checking: boolean }) {
-  const issues = useLoad(() => api.get<{ open: OpenIssue[] }>("/issues"));
+// What to act on, worst first: one row per situation (alarms that share a cause), then setup steps.
+function NeedsYou({
+  checking,
+  situations,
+}: {
+  checking: boolean;
+  situations: Situation[] | null;
+}) {
   const inScope = useInScope();
   const rows = usePortfolio().rows?.filter((r) => inScope(r.id, true));
-  const open = (issues.data?.open ?? []).filter((i) => inScope(i.customer_id));
-  const items: Array<{
-    key: string;
-    tone: string;
-    title: string;
-    sub: string;
-    to: string;
-    cta: string;
-  }> = [
-    ...open.map((i) => ({
-      key: i.id,
-      tone: toneOf(i.condition),
-      title: i.title,
-      sub: `${i.customer_name ?? "shared"} · open ${ago(i.opened_at)}`,
-      to: `/issues/${i.id}`,
+  const open = (situations ?? []).filter((s) => inScope(s.customer_id));
+  const items = [
+    ...open.map((s) => ({
+      key: s.id,
+      tone: toneOf(s.condition),
+      title: s.title,
+      sub: `${s.customer_name ?? s.connection_name ?? "shared"} · ${s.open} alarm${s.open === 1 ? "" : "s"} · ${LEVEL_LABEL[s.root_level ?? ""] ?? "cause"} level · open ${ago(s.opened_at)}${s.acknowledged_at ? "" : " · not acknowledged"}`,
+      to: `/issues/situations/${s.id}`,
       cta: "Why? →",
     })),
     ...(rows ?? [])
@@ -126,30 +134,28 @@ function NeedsYou({ checking }: { checking: boolean }) {
         to: r.next!.to,
         cta: "Do it →",
       })),
-  ].slice(0, 3);
-  const more = open.length + (rows ?? []).filter((r) => r.next).length - 3;
+  ];
   return (
     <Section
       title="Needs you now"
-      sub="Worst first · investigated by OpsX"
+      sub="Worst first · one row per shared cause"
       actions={
         open.length > 0 && (
-          <Link className="small muted" to="/issues">
-            All {open.length} →
+          <Link className="small muted" to="/issues/situations">
+            All situations →
           </Link>
         )
       }
     >
-      <ErrorNote error={issues.error} />
-      {!issues.data && !issues.error && <Loading />}
-      {issues.data && items.length === 0 && (
+      {!situations && <Loading />}
+      {situations && items.length === 0 && (
         <p className="small muted">
           {checking
-            ? "Nothing needs you: no open issue and every customer is set up."
+            ? "Nothing needs you: no open situation and every customer is set up."
             : "Nothing is checked yet, so this list cannot be trusted."}
         </p>
       )}
-      {items.map((it) => (
+      {items.slice(0, 5).map((it) => (
         <Link
           key={it.key}
           to={it.to}
@@ -164,7 +170,11 @@ function NeedsYou({ checking }: { checking: boolean }) {
           <span className="why-link">{it.cta}</span>
         </Link>
       ))}
-      {more > 0 && <span className="muted small">+{more} more waiting</span>}
+      {items.length > 5 && (
+        <Link className="muted small" to="/issues/situations">
+          +{items.length - 5} more →
+        </Link>
+      )}
     </Section>
   );
 }
@@ -209,42 +219,31 @@ export function Home() {
     ? Date.now() - new Date(data.lastCheck).getTime() < 15 * 60_000
     : false;
   const span = days === "1" ? "24 h" : `${days} d`;
+  const sit = useLoad(() =>
+    api.get<{ situations: Situation[] }>("/situations"),
+  );
+  const inScope = useInScope();
+  const open = (sit.data?.situations ?? []).filter((s) =>
+    inScope(s.customer_id),
+  );
+  const broken = open.filter((s) => s.condition === "broken").length;
+  // The answer to the page's question, in a few words.
+  const verdict = !data
+    ? ""
+    : data.kpis.evaluated === 0
+      ? "Nothing is checked yet"
+      : !fresh
+        ? "Checks are not current"
+        : open.length
+          ? `${open.length} situation${open.length > 1 ? "s" : ""} need${open.length > 1 ? "" : "s"} you`
+          : data.kpis.onPromise === data.kpis.checkedCustomers
+            ? "Every customer on promise"
+            : "No situation open, some checks not Healthy";
   const points = data ? buckets(data) : [];
   return (
     <>
       <Topbar crumbs={["Workspace", "Control Tower"]} />
-      <div className="page-head">
-        <div>
-          <h1>Control Tower{customer ? ` · ${customer.name}` : ""}</h1>
-          <p className="muted" style={{ marginTop: 4 }}>
-            {customer
-              ? `Are we delivering what we promised ${customer.name} — and what proves it? Shared servers included.`
-              : "Are we delivering what we promised — and what proves it? All customers."}
-          </p>
-        </div>
-        <div className="row" style={{ gap: 8, alignItems: "center" }}>
-          <span className="fresh" title="Newest check result">
-            <span className={`dot ${fresh ? "bg-ok" : "bg-warn"}`} />
-            {data?.lastCheck
-              ? `Evidence ${fresh ? "fresh" : "stale"} · ${ago(data.lastCheck)}`
-              : "No evidence yet"}
-          </span>
-          <Segmented
-            label="Time window"
-            value={days}
-            onChange={setDays}
-            options={[
-              { key: "1", label: "24 h" },
-              { key: "7", label: "7 d" },
-              { key: "30", label: "30 d" },
-            ]}
-          />
-          <Link className="btn btn-primary" to="/reports">
-            Export report
-          </Link>
-        </div>
-      </div>
-      <ErrorNote error={error} />
+      <ErrorNote error={error || sit.error} />
       {!data && !error && <Loading />}
       {data && data.kpis.evaluated === 0 && (
         <Section
@@ -275,61 +274,78 @@ export function Home() {
       )}
       {data && (
         <>
-          <div className="grid-kpi">
-            <KpiCard
-              label="Customers on promise"
-              value={
-                data.kpis.checkedCustomers
-                  ? `${data.kpis.onPromise} / ${data.kpis.checkedCustomers}`
-                  : "—"
-              }
-              note={
-                data.kpis.checkedCustomers
-                  ? data.kpis.onPromise === data.kpis.checkedCustomers
-                    ? "every checked area is Healthy"
-                    : "some have an area that is not Healthy"
-                  : "no customer has approved checks yet"
-              }
-              to="/customers"
+          <section className="card stack verdict">
+            <div className="meta">
+              <StateBadge
+                value={
+                  data.kpis.evaluated === 0 || !fresh
+                    ? "unknown"
+                    : broken
+                      ? "broken"
+                      : open.length
+                        ? "degraded"
+                        : "healthy"
+                }
+                label={
+                  data.kpis.evaluated === 0
+                    ? "Not checked"
+                    : !fresh
+                      ? "Stale"
+                      : undefined
+                }
+              />
+              <span>
+                {data.lastCheck
+                  ? `Evidence ${fresh ? "fresh" : "stale"} · ${ago(data.lastCheck)}`
+                  : "No evidence yet"}
+              </span>
+              <span>{customer ? customer.name : "All customers"}</span>
+            </div>
+            <h1>{verdict}</h1>
+            <FactStrip
+              facts={[
+                {
+                  label: "Customers on promise",
+                  value: data.kpis.checkedCustomers
+                    ? `${data.kpis.onPromise} of ${data.kpis.checkedCustomers}`
+                    : "—",
+                  note: "every checked area Healthy",
+                },
+                {
+                  label: "Open situations",
+                  value: String(open.length),
+                  note: `${data.kpis.openIssues} alarm${data.kpis.openIssues === 1 ? "" : "s"} · ${data.kpis.brokenIssues} broken`,
+                },
+                {
+                  label: `Telemetry SLO · ${span}`,
+                  value: data.kpis.slo === null ? "—" : `${data.kpis.slo}%`,
+                  note: `target ${TARGET}%`,
+                },
+                {
+                  label: "Cannot verify now",
+                  value: String(data.kpis.visibilityGaps),
+                  note: `of ${data.kpis.evaluated} checks · Unknown, not broken`,
+                },
+              ]}
             />
-            <KpiCard
-              label={`Telemetry SLO · ${span}`}
-              value={data.kpis.slo === null ? "—" : `${data.kpis.slo}%`}
-              tone={
-                data.kpis.slo === null
-                  ? "muted"
-                  : data.kpis.slo >= TARGET
-                    ? "ok"
-                    : "bad"
-              }
-              note={`of ${data.kpis.sloResults.toLocaleString("en-US")} source checks Healthy · target ${TARGET}%`}
-              to="/telemetry"
-            />
-            <KpiCard
-              label="Open issues"
-              value={data.kpis.openIssues}
-              tone={
-                data.kpis.brokenIssues
-                  ? "bad"
-                  : data.kpis.openIssues
-                    ? "warn"
-                    : "fg"
-              }
-              note={`${data.kpis.brokenIssues} broken · each investigated by OpsX`}
-              to="/issues"
-            />
-            <KpiCard
-              label="Visibility gaps"
-              value={data.kpis.visibilityGaps}
-              tone={data.kpis.visibilityGaps ? "warn" : "fg"}
-              note={`of ${data.kpis.evaluated} checks can't be verified now — not proven broken`}
-              to="/issues"
-            />
-          </div>
-
+            <div className="row" style={{ gap: 8 }}>
+              {open[0] && (
+                <Link
+                  className="btn btn-primary"
+                  to={`/issues/situations/${open[0].id}`}
+                >
+                  Open the worst situation
+                </Link>
+              )}
+              <Link className="btn" to="/reports">
+                Export report
+              </Link>
+            </div>
+          </section>
           <div className="split">
             <Section
               className="main-col"
+              style={{ alignSelf: "flex-start" }}
               title="Customers"
               sub="Three areas, never merged into one colour"
             >
@@ -413,7 +429,10 @@ export function Home() {
               )}
             </Section>
             <div className="side-col stack">
-              <NeedsYou checking={data.kpis.evaluated > 0} />
+              <NeedsYou
+                checking={data.kpis.evaluated > 0}
+                situations={sit.data?.situations ?? (sit.error ? [] : null)}
+              />
               <Section
                 title="Estate"
                 sub="SIEM servers OpsX reads"
@@ -449,7 +468,18 @@ export function Home() {
           <Section
             title={`Telemetry SLO · last ${span}`}
             sub={`% of source checks Healthy per ${days === "1" ? "hour" : "day"} · ${customer ? customer.name : "all customers"} · hatched = no checks ran (never counted as good)`}
-            actions={<span className="muted small">Target {TARGET}%</span>}
+            actions={
+              <Segmented
+                label="Time window"
+                value={days}
+                onChange={setDays}
+                options={[
+                  { key: "1", label: "24 h" },
+                  { key: "7", label: "7 d" },
+                  { key: "30", label: "30 d" },
+                ]}
+              />
+            }
           >
             <Bars
               points={points}

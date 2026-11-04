@@ -1,19 +1,20 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Server } from "lucide-react";
+import { siemVerdict } from "../facts";
 import { api } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
 import {
   Bars,
   KeyValues,
-  KpiCard,
   Progress,
   Section,
   Segmented,
   StateBadge,
-  Topbar,
   timeLabel,
+  Topbar,
+  Verdict,
 } from "../kit";
 import { ago } from "./Baseline";
 
@@ -104,41 +105,50 @@ export function Infrastructure() {
       )}
       {data && data.length > 0 && (
         <>
-          <div className="grid-kpi">
-            <KpiCard
-              label="Servers"
-              value={data.length}
-              note="Splunk servers OpsX reads"
-            />
-            <KpiCard
-              label="Healthy"
-              value={data.filter((k) => cond(k) === "healthy").length}
-              tone="ok"
-              note="health report all green"
-            />
-            <KpiCard
-              label="Low disk"
-              value={
-                data.filter((k) =>
-                  hosts(k).some((h) => h.partitions.some(lowDisk)),
-                ).length
-              }
-              tone={
-                data.some((k) =>
-                  hosts(k).some((h) => h.partitions.some(lowDisk)),
-                )
-                  ? "bad"
-                  : "fg"
-              }
-              note="near Splunk's 5 GB search minimum"
-            />
-            <KpiCard
-              label="Not reporting"
-              value={data.filter((k) => !hosts(k).length).length}
-              tone="muted"
-              note="no CPU / memory / disk readings"
-            />
-          </div>
+          <Verdict
+            state={
+              data.some((k) => hosts(k).some((h) => h.partitions.some(lowDisk)))
+                ? "broken"
+                : data.every((k) => cond(k) === "healthy")
+                  ? "healthy"
+                  : data.some((k) => cond(k) === "unknown")
+                    ? "unknown"
+                    : "degraded"
+            }
+            meta={[`${data.length} Splunk servers OpsX reads`]}
+            title={(() => {
+              const low = data.filter((k) =>
+                hosts(k).some((h) => h.partitions.some(lowDisk)),
+              ).length;
+              const notOk = data.filter((k) => cond(k) !== "healthy").length;
+              return low
+                ? `${low} server${low > 1 ? "s" : ""} low on disk`
+                : notOk
+                  ? `${notOk} of ${data.length} servers not healthy`
+                  : `All ${data.length} servers healthy`;
+            })()}
+            facts={[
+              {
+                label: "Healthy",
+                value: `${data.filter((k) => cond(k) === "healthy").length} of ${data.length}`,
+                note: "health report all green",
+              },
+              {
+                label: "Low disk",
+                value: String(
+                  data.filter((k) =>
+                    hosts(k).some((h) => h.partitions.some(lowDisk)),
+                  ).length,
+                ),
+                note: "near Splunk's 5 GB search minimum",
+              },
+              {
+                label: "No resource readings",
+                value: String(data.filter((k) => !hosts(k).length).length),
+                note: "CPU, memory, disk not reported",
+              },
+            ]}
+          />
           <div className="split">
             <Section className="main-col">
               <div className="flush-table">
@@ -476,19 +486,36 @@ export function ServerWhy() {
   return (
     <>
       <Topbar crumbs={["Infrastructure", "Server why?"]} tabs={TABS} />
-      <div className="page-head">
-        <div>
-          <h1>
-            {data.health?.value.condition === "healthy"
-              ? `${data.name}: healthy — what proves it`
-              : `Why is ${data.name} under pressure?`}
-          </h1>
-          <p className="muted" style={{ marginTop: 4 }}>
-            Splunk server <span className="mono">{host ?? data.host}</span> ·
-            CPU, memory and disk as Splunk records them, plus Splunk's own
-            health report
+      <Verdict
+        state={data.health?.value.condition ?? "unknown"}
+        meta={[
+          <span className="mono" key="h">
+            {host ?? data.host}
+          </span>,
+          "CPU, memory and disk as Splunk records them",
+        ]}
+        title={`${data.name}: ${siemVerdict(data.health?.value.condition ?? "unknown", notGreen)}`}
+        facts={[
+          {
+            label: "CPU now",
+            value: now?.cpuPercent != null ? `${now.cpuPercent}%` : "—",
+          },
+          {
+            label: "Memory now",
+            value: memPct(now) !== null ? `${Math.round(memPct(now)!)}%` : "—",
+          },
+          {
+            label: `Disk free ${mount}`,
+            value: gb(rootDisk(now)?.availableMb),
+            note: "searches stop below 5 GB",
+          },
+        ]}
+      >
+        {data.conclusion && (
+          <p className="cause">
+            <strong>What OpsX found:</strong> {data.conclusion}
           </p>
-        </div>
+        )}
         <Segmented
           label="Metric"
           value={metric}
@@ -499,18 +526,7 @@ export function ServerWhy() {
             { key: "disk", label: "Disk" },
           ]}
         />
-      </div>
-      {data.conclusion && (
-        <Section>
-          <span
-            className="muted small"
-            style={{ fontWeight: 600, letterSpacing: "0.04em" }}
-          >
-            WHAT OPSX FOUND
-          </span>
-          <p>{data.conclusion}</p>
-        </Section>
-      )}
+      </Verdict>
       <div className="split">
         <div className="main-col stack">
           <Section

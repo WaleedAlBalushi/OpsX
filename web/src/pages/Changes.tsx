@@ -5,7 +5,7 @@ import { api, ROLE_LABEL, when } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
-import { KpiCard, Section, StateBadge, Topbar } from "../kit";
+import { Section, StateBadge, Topbar, Verdict } from "../kit";
 import { ago } from "./Baseline";
 
 // Change Approval. Requests (manager): "What is waiting for my decision, and is each change proven to work?"
@@ -214,44 +214,59 @@ export function Changes() {
         sub={`Signed in as ${me ? ROLE_LABEL[me.role] : ""} · ${lead ? `${mine.length} request${mine.length === 1 ? " is" : "s are"} waiting for your decision` : "you can request changes; a SOC Lead decides"}`}
       />
       <ErrorNote error={actError} />
-      <div className="grid-kpi">
-        <KpiCard
-          label={lead ? "Waiting for you" : "Waiting for a decision"}
-          value={
-            lead ? mine.length : rs.filter((x) => x.stage === "waiting").length
-          }
-          tone="warn"
-          note={
-            mine[0]
+      <Verdict
+        state={
+          (lead ? mine.length : rs.filter((x) => x.stage === "waiting").length)
+            ? "degraded"
+            : "healthy"
+        }
+        stateLabel={
+          (lead ? mine.length : rs.filter((x) => x.stage === "waiting").length)
+            ? "Waiting"
+            : "Clear"
+        }
+        meta={[me ? ROLE_LABEL[me.role] : ""]}
+        title={
+          lead
+            ? mine.length
+              ? `${mine.length} request${mine.length > 1 ? "s" : ""} waiting for your decision`
+              : "Nothing waiting for your decision"
+            : `${rs.filter((x) => x.stage === "waiting").length} request(s) waiting for a SOC Lead`
+        }
+        facts={[
+          {
+            label: lead ? "Waiting for you" : "Waiting for a decision",
+            value: String(
+              lead
+                ? mine.length
+                : rs.filter((x) => x.stage === "waiting").length,
+            ),
+            note: mine[0]
               ? `oldest ${ago(mine[mine.length - 1].requested_at)}`
-              : "none"
-          }
-        />
-        <KpiCard
-          label="Approved · scheduled"
-          value={
-            rs.filter((x) => x.stage === "scheduled" || x.stage === "window")
-              .length
-          }
-          tone="info"
-          note={
-            rs.find((x) => x.stage === "window")
+              : "none",
+          },
+          {
+            label: "Approved · scheduled",
+            value: String(
+              rs.filter((x) => x.stage === "scheduled" || x.stage === "window")
+                .length,
+            ),
+            note: rs.find((x) => x.stage === "window")
               ? "a window is open now"
-              : "next window from the plan"
-          }
-        />
-        <KpiCard
-          label="Verifying recovery"
-          value={rs.filter((x) => x.stage === "verifying").length}
-          note="OpsX checking fresh evidence"
-        />
-        <KpiCard
-          label="Closed · 30 days"
-          value={closed30.length}
-          tone="ok"
-          note={`${closed30.filter((x) => x.verified).length} verified by evidence`}
-        />
-      </div>
+              : "next window from the plan",
+          },
+          {
+            label: "Verifying recovery",
+            value: String(rs.filter((x) => x.stage === "verifying").length),
+            note: "OpsX checking fresh evidence",
+          },
+          {
+            label: "Closed · 30 days",
+            value: String(closed30.length),
+            note: `${closed30.filter((x) => x.verified).length} verified by evidence`,
+          },
+        ]}
+      />
       {rs.length === 0 ? (
         <Section>
           <p className="muted small">
@@ -302,7 +317,7 @@ export function Changes() {
           </Section>
           {r && (
             <section
-              className={`card stack main-col ${r.stage === "waiting" ? "tone-border-warn" : ""}`}
+              className="card stack main-col"
               style={{ flex: "1.6 1 520px" }}
             >
               <div className="section-head">
@@ -695,7 +710,7 @@ export function ChangeNew() {
           </Section>
         </div>
         <section
-          className="card stack side-col tone-border-warn"
+          className="card stack side-col"
           style={{ flex: "1 1 440px", alignSelf: "flex-start" }}
         >
           <div className="section-head">

@@ -308,3 +308,25 @@ export function readResult(r: ResultLike): Reading {
     }
   }
 }
+
+// Parts of Splunk's health report on the data path (receive → parse → queue → index → disk): only these can stop data
+// arriving. Same rule as server/src/assurance/situations.ts (DATA_PATH_FEATURE); keep the two in step.
+const DATA_PATH_FEATURE =
+  /forward|input|reader|event collector|ingest|index processor|indexer|bucket|disk|queue|tcp|splunk-?2-?splunk/i;
+export const onDataPath = (feature: string) => DATA_PATH_FEATURE.test(feature);
+
+// One Splunk server's health in a few words.
+export function siemVerdict(
+  condition: string,
+  notGreen: Array<{ name: string; health: string }> | undefined,
+): string {
+  if (condition === "unknown") return "OpsX cannot read its health now";
+  const bad = notGreen ?? [];
+  if (!bad.length) return "All features green";
+  const path = bad.filter((f) => onDataPath(f.name));
+  const short = (f: { name: string; health: string }) =>
+    `${f.name.split("›").pop()!.trim()} ${f.health}`;
+  return path.length
+    ? `On the data path: ${path.map(short).join(", ")}`
+    : `${bad.map(short).join(", ")} · not on the data path`;
+}

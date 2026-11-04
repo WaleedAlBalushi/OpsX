@@ -3,7 +3,7 @@ import { FileText, Printer } from "lucide-react";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
-import { Topbar } from "../kit";
+import { Topbar, FactStrip } from "../kit";
 import { KpiSummary, type Kpis as KpiData } from "./Kpis";
 
 // Reports. Primary question: "What did we deliver to this customer on this day, and what proves it?"
@@ -360,27 +360,23 @@ function ServiceDoc({ customer }: { customer: Customer }) {
         )
       }
     >
-      <div
-        className="grid-kpi"
-        style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}
-      >
-        <div className="card kpi2">
-          <span className="label">Delivered as promised</span>
-          <span className="value tone-ok">{k.delivered ?? "—"}%</span>
-        </div>
-        <div className="card kpi2">
-          <span className="label">Not verified (no evidence)</span>
-          <span className="value tone-muted">{k.notVerified ?? "—"}%</span>
-        </div>
-        <div className="card kpi2">
-          <span className="label">Issues · verified recovered</span>
-          <span
-            className={`value ${k.verifiedRecovered < k.issues ? "tone-warn" : "tone-ok"}`}
-          >
-            {k.verifiedRecovered} / {k.issues}
-          </span>
-        </div>
-      </div>
+      <FactStrip
+        facts={[
+          {
+            label: "Delivered as promised",
+            value: `${k.delivered ?? "—"}%`,
+          },
+          {
+            label: "Not verified",
+            value: `${k.notVerified ?? "—"}%`,
+            note: "no evidence: not counted as delivered",
+          },
+          {
+            label: "Issues verified recovered",
+            value: `${k.verifiedRecovered} of ${k.issues}`,
+          },
+        ]}
+      />
       <div className="docsec">
         <h3>Assurance KPIs</h3>
         {kpis.data ? (

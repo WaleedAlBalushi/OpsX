@@ -8,7 +8,7 @@ import { useScope } from "../scope";
 import { usePortfolio } from "../portfolio";
 import {
   Bars,
-  KpiCard,
+  FactStrip,
   Section,
   Segmented,
   Topbar,
@@ -215,63 +215,48 @@ function ProofView({ p }: { p: Proof }) {
       csv={() => downloadCsv(`delivery-${ref(p.number)}.csv`, r.buckets)}
       footer="Every number comes from read-only searches on the customer's own Splunk, shown above. Time the index no longer keeps is reported as not verifiable, never as zero."
     >
-      <p style={{ fontSize: 16 }}>
-        <strong>{r.verdict}</strong>
-      </p>
-      <div className="grid-kpi">
-        <KpiCard
-          label="Happened in the window"
-          value={r.events.toLocaleString("en-US")}
-          tone={r.events ? "ok" : "bad"}
-          note={`by event time · first ${local(r.firstEvent, tz)}, last ${local(r.lastEvent, tz)}`}
-        />
-        <KpiCard
-          label="Received in the window"
-          value={
-            r.received === undefined || r.received === null
-              ? "—"
-              : r.received.toLocaleString("en-US")
-          }
-          note={
-            r.countsError
-              ? `could not be read: ${r.countsError}`
-              : "by the time Splunk indexed them"
-          }
-        />
-        <KpiCard
-          label="Arrived late"
-          value={
-            late.length
-              ? `${late.length} period(s) · up to ${Math.max(...late.map((l) => l.maxDelayMinutes))} min`
-              : "none"
-          }
-          tone={late.length ? "warn" : "ok"}
-          note={
-            r.arrivedAfter
-              ? `${r.arrivedAfter.toLocaleString("en-US")} events arrived after the window ended`
-              : `later than ${r.minGapMinutes} min (its usual rhythm)`
-          }
-        />
-        <KpiCard
-          label="Missing (no data even now)"
-          value={
-            r.gaps.length ? `${r.gaps.length} · ${r.gapMinutes} min` : "none"
-          }
-          tone={r.gaps.length ? "bad" : "ok"}
-          note={`gaps longer than ${r.minGapMinutes} min`}
-        />
-        <KpiCard
-          label="Indexing delay"
-          value={
-            delay?.p95 !== null && delay?.p95 !== undefined
-              ? `${Math.round(delay.p95)} s`
-              : "—"
-          }
-          note={
-            delay ? `95% of ${delay.sample} newest events` : "could not be read"
-          }
-        />
-      </div>
+      <p style={{ fontSize: 18, fontWeight: 600 }}>{r.verdict}</p>
+      <FactStrip
+        facts={[
+          {
+            label: "Happened in the window",
+            value: r.events.toLocaleString("en-US"),
+            note: "by event time",
+          },
+          {
+            label: "Received in the window",
+            value:
+              r.received === undefined || r.received === null
+                ? "—"
+                : r.received.toLocaleString("en-US"),
+            note: r.countsError ? "could not be read" : "by indexing time",
+          },
+          {
+            label: "Arrived late",
+            value: late.length
+              ? `up to ${Math.max(...late.map((l) => l.maxDelayMinutes))} min`
+              : "none",
+            note: late.length
+              ? `${late.length} period${late.length > 1 ? "s" : ""}${r.arrivedAfter ? ` · ${r.arrivedAfter.toLocaleString("en-US")} after the window` : ""}`
+              : `later than ${r.minGapMinutes} min counts`,
+          },
+          {
+            label: "Missing even now",
+            value: r.gaps.length ? `${r.gapMinutes} min` : "none",
+            note: r.gaps.length
+              ? `${r.gaps.length} gap${r.gaps.length > 1 ? "s" : ""}`
+              : `gaps over ${r.minGapMinutes} min`,
+          },
+          {
+            label: "Indexing delay",
+            value:
+              delay?.p95 !== null && delay?.p95 !== undefined
+                ? `${Math.round(delay.p95)} s`
+                : "—",
+            note: delay ? "95th percentile" : "could not be read",
+          },
+        ]}
+      />
       <h3 className="small">
         Events per {r.stepMinutes === 1 ? "minute" : `${r.stepMinutes} min`}{" "}
         (grouped to fit)

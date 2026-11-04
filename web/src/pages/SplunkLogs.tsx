@@ -5,13 +5,13 @@ import { api } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import {
   Bars,
-  KpiCard,
+  dayLabel,
   Progress,
   Section,
   Segmented,
-  Topbar,
-  dayLabel,
   timeLabel,
+  Topbar,
+  Verdict,
 } from "../kit";
 import { useInScope } from "../scope";
 import { INFRA_TABS } from "./Infrastructure";
@@ -274,35 +274,48 @@ export function SplunkLogs() {
       )}
       {d?.totals && (
         <>
-          <div className="grid-kpi">
-            <KpiCard
-              label="Errors"
-              value={d.totals.errors.toLocaleString("en-US")}
-              tone={d.totals.errors ? "bad" : "ok"}
-              note={`FATAL, CRIT and ERROR lines · ${rangeLabel(range)}`}
-            />
-            <KpiCard
-              label="Worth a look"
-              value={d.totals.worth}
-              tone={d.totals.worth ? "warn" : "fg"}
-              note={`of ${d.totals.patterns} patterns${d.capped ? " (top 300 listed)" : ""}`}
-            />
-            <KpiCard
-              label="New or rising"
-              value={d.totals.fresh}
-              tone={d.totals.fresh ? "bad" : "fg"}
-              note={
-                short && range !== "3d"
-                  ? "needs a range over 1 day"
-                  : "patterns that started or jumped in the last 24 h"
-              }
-            />
-            <KpiCard
-              label="Folded away"
-              value={d.totals.hidden.toLocaleString("en-US")}
-              note={`warning lines that are not new or rising, and known noise · ${d.totals.warnings.toLocaleString("en-US")} warnings in all`}
-            />
-          </div>
+          <Verdict
+            state={
+              d.totals.fresh
+                ? "broken"
+                : d.totals.worth
+                  ? "degraded"
+                  : "healthy"
+            }
+            meta={[d.connection.name, rangeLabel(range)]}
+            title={
+              d.totals.fresh
+                ? `${d.totals.fresh} new or rising error pattern${d.totals.fresh > 1 ? "s" : ""}`
+                : d.totals.worth
+                  ? `${d.totals.worth} pattern${d.totals.worth > 1 ? "s" : ""} worth a look, none new`
+                  : "Nothing worth a look"
+            }
+            facts={[
+              {
+                label: "Error lines",
+                value: d.totals.errors.toLocaleString("en-US"),
+                note: "FATAL, CRIT and ERROR",
+              },
+              {
+                label: "Worth a look",
+                value: String(d.totals.worth),
+                note: `of ${d.totals.patterns} patterns${d.capped ? " (top 300)" : ""}`,
+              },
+              {
+                label: "New or rising",
+                value: String(d.totals.fresh),
+                note:
+                  short && range !== "3d"
+                    ? "needs a range over 1 day"
+                    : "started or jumped in 24 h",
+              },
+              {
+                label: "Folded away",
+                value: d.totals.hidden.toLocaleString("en-US"),
+                note: "known noise and steady warnings",
+              },
+            ]}
+          />
           {d.chart && (
             <Section
               title={`Errors per ${d.span === "1d" ? "day" : d.span === "1h" ? "hour" : "10 min"}`}

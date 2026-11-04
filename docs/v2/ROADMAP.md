@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-04 (design polish: every screen shape)_
+_Last updated: 2026-11-04 (design polish finished)_
 
 ## 1. Why OpsX exists
 
@@ -75,6 +75,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 | 2026-10-29 | Splunk logs page (splunkd.log patterns, noise folded, real lines), investigations read Splunk's own log, cause → harm map | `e04a9e1` |
 | 2026-10-30 | UI guide (build pages without screenshots) | `9854779` |
 | 2026-11-01 | Charts explain themselves: instant hover card on every chart, time windows (issue, server, licence), click a licence day for its hours; "What makes up today's usage" shown every day; "Approve all" visibility checks | [note](progress/2026-11-01-charts-and-approvals.md) |
+| 2026-11-04 | **Design polish finished (steps 3–5):** every page that answers a question opens with a verdict card (state, answer, facts, one action): Home (situations first), Telemetry Sources / Ingestion & licence / SIEM health / Delivery check, Issues queue (each row its verdict), Situations, customer page, Infrastructure and server page, Splunk logs, Coverage, Change Approval, Onboarding, service report; SIEM health uses the data-path rule; fixed sidebar on desktop; no coloured card edges left | [note](progress/2026-11-04-design-polish-2.md) |
 | 2026-11-04 | **Every screen shape:** slide-in menu below 1024 px, two-row top bar with scrolling tabs, tables as labelled blocks on a phone (every table, automatically), 40 px touch targets; all 33 pages checked at 390 / 768 / 1024 / 1440 / 1920 px in both themes with no error and nothing off screen | [note](progress/2026-11-04-screen-shapes.md) |
 | 2026-11-04 | **Design polish, steps 1–2:** every result read as verdict → numbers → limit bar → evidence (`facts.ts`, `FactStrip`, `LimitBar`, `Checked`); issue and situation pages rebuilt; Visibility gaps rows; splunkd.log and Splunk health findings off the data path folded as "Unrelated", never the cause; grouped alarms show their situation's probable cause; shorter volume and allowance sentences | [note](progress/2026-11-04-design-polish-1.md) |
 | 2026-11-03 | Review fixes: delivery check with both times, no automatic level lowering (exceptions), probable vs confirmed cause, KPIs counted once per source (lost vs late), signed proofs | [note](progress/2026-11-03-review-fixes.md) |
@@ -93,7 +94,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 | M4 | **Log delivery verification + Assurance KPIs** (I-5, I-6) | "Did we receive X between T1 and T2" with exportable proof; MTTD, MTTI, MTTR, verified recoveries, coverage — the goals above measured | Real numbers, no estimates | **Built 2026-11-03** — [delivery check](progress/2026-11-03-m4-delivery-check.md), [Assurance KPIs](progress/2026-11-03-m4-assurance-kpis.md) |
 | M5 | **Packages drive setup and thresholds** (P3) | A package sets the expectations and their thresholds (e.g. allowed delay per tier) | A new customer set up in one flow | **Parked 2026-11-03** — idea kept in [M5-packages-drive-setup.md](ideas/M5-packages-drive-setup.md) |
 | M6 | **Decisions** | HTTPS → email approve/reject (P4) → read-only SSM design (after a security review) | Your decisions first | **Parked 2026-11-03** — idea kept in [M6-decisions-https-email-ssm.md](ideas/M6-decisions-https-email-ssm.md) |
-| D | **Design polish** (agreed 2026-11-04): information reaches the SOC engineer clearly | 1 shared pieces + guide → 2 issue and situation pages → 3 Telemetry and Home → 4 Customers, Infrastructure, Reports → 5 the rest; push after each step | Page checks at 1440/390 px, both themes; live check on a temporary Splunk | **Steps 1–2 built 2026-11-04** — [note](progress/2026-11-04-design-polish-1.md) |
+| D | **Design polish** (agreed 2026-11-04): information reaches the SOC engineer clearly | 1 shared pieces + guide → 2 issue and situation pages → 3 Telemetry and Home → 4 Customers, Infrastructure, Reports → 5 the rest; push after each step | Page checks at 1440/390 px, both themes; live check on a temporary Splunk | **Done 2026-11-04** — [steps 1–2](progress/2026-11-04-design-polish-1.md), [screen shapes](progress/2026-11-04-screen-shapes.md), [steps 3–5](progress/2026-11-04-design-polish-2.md) |
 | — | Polish (F1, F3, F4) | With each milestone | — | Ongoing |
 | — | User-type features | Last | — | Later |
 

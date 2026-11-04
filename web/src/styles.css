@@ -1753,7 +1753,6 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  border-left-width: 3px;
 }
 .custcard .nm {
   font-family: var(--font-head);
@@ -1791,18 +1790,6 @@ kbd {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.custcard.edge-bad {
-  border-left-color: var(--bad);
-}
-.custcard.edge-warn {
-  border-left-color: var(--warn);
-}
-.custcard.edge-muted {
-  border-left-color: rgb(var(--line) / 32%);
-}
-.custcard.edge-ok {
-  border-left-color: var(--ok);
 }
 .qrow > .dot {
   width: 8px;
@@ -2552,4 +2539,24 @@ select {
   .linkbtn {
     min-height: 40px;
   }
+}
+/* Desktop: the sidebar stays in place while the page scrolls; long menus scroll inside it. */
+@media (min-width: 1024px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    overflow-y: auto;
+  }
+}
+.licence-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 120px;
+}
+.licence-cell .limitbar {
+  flex: 1;
+  min-width: 60px;
 }
