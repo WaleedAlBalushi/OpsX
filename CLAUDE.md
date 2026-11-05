@@ -18,7 +18,7 @@ delivering what we promised — and what evidence proves it?"**
 - No AI decides health. AI may draft, never decide.
 
 ## v2 build rules
-- Built from scratch. Take from v1 only what is listed in `docs/v2/REUSE.md`.
+- Built from scratch. Take from v1 only what is listed in `docs/REUSE.md`.
 - **No fake data in the product.** Fake data lives only in tests (`test/fixtures/`).
 - Every page needs: empty, loading, error, stale and "not connected" states.
 - Production-ready from day 1: auth + roles + MFA + audit log, encrypted secrets.
@@ -74,15 +74,18 @@ cd server && npm run build && npm test     # API + worker, unit tests
 cd web && npm run build                    # web app (tsc + vite)
 deploy/smoke-test.sh                       # end-to-end on a throwaway stack
 ```
-- Layout: `server/` (NestJS API + worker, `migrations/*.sql`), `web/` (React), `cli/opsxctl`, `deploy/`, `legacy/` (v1, reference only).
+- Layout: `server/` (NestJS API + worker, `migrations/*.sql`), `web/` (React), `cli/opsxctl`, `deploy/`, `docs/`.
 - Every route is denied unless marked `@Public()`; writes need header `X-OpsX-Request: 1`; use `@Roles()` for permissions.
-- A milestone is not done until its docs are written (`docs/v2/progress/`, `docs/v2/runbooks/`).
+- A milestone is not done until its docs are written (`docs/progress/`, `docs/runbooks/`).
 
 ## Key docs
 - `AGENTS.md` — shared rules for all AI tools
-- `docs/v2/PLAN.md` — build plan and phases
-- `docs/v2/REUSE.md` — what we keep from v1
-- `docs/v2/ROADMAP.md` — **vision, goals and live status; update it with every milestone, idea or decision**
-- `docs/v2/UI_GUIDE.md` — **v2 UI guide: how pages are built (read before any web change)**
-- `docs/ui/DESIGN_SYSTEM.md` — original UX principles (v1 code references are historical)
-- `docs/security/SECURITY_STATUS.md` — security gates
+- `docs/PLAN.md` — build plan and phases
+- `docs/REUSE.md` — what we keep from v1
+- `docs/ROADMAP.md` — **vision, goals and live status; update it with every milestone, idea or decision**
+- `docs/UI_GUIDE.md` — **v2 UI guide: how pages are built (read before any web change)**
+- `docs/DESIGN_PRINCIPLES.md` — UX principles behind the UI guide
+- `docs/ASSURANCE_CHECKS.md` — what each check means and how status is decided
+- `docs/runbooks/` — how to run OpsX and set up Splunk
+- `docs/decisions/` — architecture decisions (ADRs)
+- v1 is not in the tree any more: it is in git tag `v1-prototype`

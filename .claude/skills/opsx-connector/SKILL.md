@@ -26,7 +26,7 @@ Each failed check returns a plain-English fix hint.
 - No fixtures in the product database.
 
 ## Done when
-- [ ] Permissions documented in `docs/integrations/<connector>.md`
+- [ ] Permissions documented in `docs/runbooks/<connector>-setup.md`
 - [ ] Timeouts + typed errors + Connection Doctor implemented
 - [ ] Fixture tests pass
 - [ ] `security-review` run on the change

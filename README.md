@@ -254,7 +254,7 @@ flowchart LR
 | **Splunk health** | Infrastructure | Server resources, disk and Splunk's own health are fine | Read every 5 minutes |
 
 Learned values (for example, normal volume) need at least 3 days of history; until then the check says it is still
-learning instead of Healthy. Full rules: [docs/v2/ASSURANCE_CHECKS.md](docs/v2/ASSURANCE_CHECKS.md).
+learning instead of Healthy. Full rules: [docs/ASSURANCE_CHECKS.md](docs/ASSURANCE_CHECKS.md).
 
 ## 6. The platform, page by page
 
@@ -401,8 +401,7 @@ server/   NestJS API and worker: assurance (checks, discovery, playbooks), conne
 web/      React app: pages, shared UI kit (kit.tsx), styles
 deploy/   docker-compose.yml and the end-to-end smoke test
 cli/      opsxctl: init, start, stop, restart, status, logs, doctor, backup, url
-docs/v2/  current documentation: roadmap, UI guide, check rules, progress notes
-legacy/   the v1 prototype, kept for reference only
+docs/     roadmap, UI guide, check rules, decisions, runbooks, progress notes
 ```
 
 ## 9. Security
@@ -447,7 +446,7 @@ cli/opsxctl url      # prints the address (default http://127.0.0.1:5180)
 > Keep `deploy/.env` safe. It holds the database password and the **master key**; without that key, stored
 > connection secrets cannot be decrypted. Store a copy outside the server.
 
-Details: [docs/v2/runbooks/run-opsx.md](docs/v2/runbooks/run-opsx.md).
+Details: [docs/runbooks/run-opsx.md](docs/runbooks/run-opsx.md).
 
 ## 11. Prove it: the lab
 
@@ -485,7 +484,7 @@ flowchart LR
     D -.-> M6
 ```
 
-The living plan, goals and decisions: [docs/v2/ROADMAP.md](docs/v2/ROADMAP.md).
+The living plan, goals and decisions: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## 13. Glossary
 
@@ -507,14 +506,17 @@ The living plan, goals and decisions: [docs/v2/ROADMAP.md](docs/v2/ROADMAP.md).
 
 | If you are… | Read |
 |---|---|
-| Anyone, first | This README, then [docs/v2/ROADMAP.md](docs/v2/ROADMAP.md) (vision, goals, status) |
-| A SOC engineer | [docs/v2/ASSURANCE_CHECKS.md](docs/v2/ASSURANCE_CHECKS.md) (what each check means) |
-| Running OpsX | [docs/v2/runbooks/run-opsx.md](docs/v2/runbooks/run-opsx.md) |
-| Building pages | [docs/v2/UI_GUIDE.md](docs/v2/UI_GUIDE.md) |
-| Contributing, or an AI coding agent | [AGENTS.md](AGENTS.md), [docs/v2/PLAN.md](docs/v2/PLAN.md) |
-| Following what shipped | [docs/v2/progress/](docs/v2/progress/) |
+| Anyone, first | This README, then [docs/ROADMAP.md](docs/ROADMAP.md) (vision, goals, status) |
+| A SOC engineer | [docs/ASSURANCE_CHECKS.md](docs/ASSURANCE_CHECKS.md) (what each check means) |
+| Running OpsX | [docs/runbooks/run-opsx.md](docs/runbooks/run-opsx.md) |
+| Building pages | [docs/UI_GUIDE.md](docs/UI_GUIDE.md) |
+| Contributing, or an AI coding agent | [AGENTS.md](AGENTS.md), [docs/PLAN.md](docs/PLAN.md) |
+| Following what shipped | [docs/progress/](docs/progress/) |
 
-Documents elsewhere under `docs/` describe the v1 prototype and are kept as history.
+| Setting up a Splunk connection | [docs/runbooks/splunk-setup.md](docs/runbooks/splunk-setup.md) |
+| Why the architecture is what it is | [docs/decisions/](docs/decisions/) |
+
+The v1 prototype is not in the tree; it is kept in git tag `v1-prototype`.
 
 ---
 

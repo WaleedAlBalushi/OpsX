@@ -10,7 +10,7 @@ Early OpsX UI iterations mixed portfolio summary, detailed findings, diagnostics
 
 ## Decision
 
-Adopt `docs/ui/DESIGN_SYSTEM.md` as the default implementation/review standard. Route ownership follows portfolio -> customer -> service -> device -> issue/evidence. Keep global navigation limited; use tabs/selection inspectors/deep detail to reveal information gradually. A new diagram/chart must be grounded in trustworthy, labeled data and answer a specific question. Keep status, confidence, provenance, freshness and modeled-vs-observed distinct. Dark/light, responsive, accessible states and regression checks are mandatory.
+Adopt `docs/DESIGN_PRINCIPLES.md` as the default implementation/review standard. Route ownership follows portfolio -> customer -> service -> device -> issue/evidence. Keep global navigation limited; use tabs/selection inspectors/deep detail to reveal information gradually. A new diagram/chart must be grounded in trustworthy, labeled data and answer a specific question. Keep status, confidence, provenance, freshness and modeled-vs-observed distinct. Dark/light, responsive, accessible states and regression checks are mandatory.
 
 ## Consequences
 

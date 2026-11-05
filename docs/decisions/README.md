@@ -4,7 +4,7 @@ This directory records significant OpsX technical/product architecture decisions
 
 ## Why ADRs Exist
 
-- `CURRENT_STATE.md` explains where the project is now.
+- `../ROADMAP.md` explains where the project is now.
 - Progress files explain what happened.
 - ADRs explain why durable design choices were made.
 
@@ -24,3 +24,4 @@ This directory records significant OpsX technical/product architecture decisions
 - `ADR-0005-universal-integration-layer.md`
 - `ADR-0006-self-hosted-organization-neutral-platform.md`
 - `ADR-0007-log-pipeline-assurance-first-reference-domain.md`
+- `ADR-0008-investigation-first-ui.md`

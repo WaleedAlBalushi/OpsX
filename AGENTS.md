@@ -1,11 +1,11 @@
 # OpsX — Contributor and Coding-Agent Instructions (v2)
 
 Applies to every human and AI contributor. Read before editing anything:
-`README.md`, `docs/v2/PLAN.md`, `docs/v2/REUSE.md`, `docs/v2/UI_GUIDE.md` (web work), `docs/ui/DESIGN_SYSTEM.md`,
+`README.md`, `docs/PLAN.md`, `docs/REUSE.md`, `docs/UI_GUIDE.md` (web work), `docs/DESIGN_PRINCIPLES.md`,
 the code you are changing, and relevant ADRs in `docs/decisions/`.
 
-> v1 (prototype) is preserved in git history. v2 is a clean rebuild on branch
-> `rebuild/v2`. Older docs describing v1 behaviour are history, not instructions.
+> v1 (prototype) is preserved in git tag `v1-prototype` only; it is not in the tree. Everything in this
+> repository is v2. `docs/progress/` notes are history; the other docs describe the current product.
 
 ## Product invariant
 

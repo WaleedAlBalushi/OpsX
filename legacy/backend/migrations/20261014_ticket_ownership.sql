@@ -1,4 +1,0 @@
-ALTER TABLE internal_issues
-ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMPTZ,
-ADD COLUMN IF NOT EXISTS acknowledged_by TEXT,
-ADD COLUMN IF NOT EXISTS assigned_to TEXT;
