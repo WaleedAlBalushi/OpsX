@@ -33,7 +33,7 @@ import { Playbooks } from "./pages/Playbooks";
 import { ChangeNew, Changes } from "./pages/Changes";
 import { Lab } from "./pages/Lab";
 import { CustomerDetail, Customers } from "./pages/Customers";
-import { Packages } from "./pages/Packages";
+import { CatalogAgreements, CatalogServices, Packages } from "./pages/Packages";
 import { Coverage } from "./pages/Coverage";
 import { Connections } from "./pages/Connections";
 import { Integrations, Notifications, Onboarding } from "./pages/Setup";
@@ -103,6 +103,8 @@ function Routed() {
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<CustomerDetail />} />
         <Route path="/packages" element={<Packages />} />
+        <Route path="/packages/services" element={<CatalogServices />} />
+        <Route path="/packages/agreements" element={<CatalogAgreements />} />
         <Route path="/packages/coverage" element={<Coverage />} />
         <Route path="/telemetry" element={<TelemetrySources />} />
         <Route path="/telemetry/licence" element={<TelemetryLicence />} />

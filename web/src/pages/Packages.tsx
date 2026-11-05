@@ -1,362 +1,812 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Boxes } from "lucide-react";
+import { Boxes, X } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
-import { useScope } from "../scope";
-import { Progress, Section, Topbar } from "../kit";
+import { Section, StateBadge, Topbar } from "../kit";
+import {
+  defaultParams,
+  expectedText,
+  KindInfo,
+  Requirement,
+  RequirementEditor,
+  SERVICE_TABS,
+} from "./CatalogParts";
 
-// Service & Packages · Packages. Primary question: "What did we promise, to whom, and what delivers it?"
-// Approved template → customer copy → components, owners, dependencies.
-// Owner APIs: GET /api/packages, GET /api/packages/:id/overview.
+export { SERVICE_TABS };
 
-export const SERVICE_TABS = [
-  { label: "Packages", to: "/packages" },
-  { label: "Coverage", to: "/packages/coverage" },
-];
+// Service & Packages (R4 Step A). Services: managed services with measurable requirements. Packages: versioned
+// bundles of services. Agreements: every customer's agreement in force and in progress. Templates are drafts until
+// published; a published version never changes (edit = a new version). Owner APIs: /api/catalog/*.
 
-interface Expectation {
+export interface Service {
   id: string;
-  area: "service" | "telemetry" | "infrastructure";
+  family_id: string;
+  version: number;
   name: string;
+  category: string | null;
   description: string | null;
+  status: "draft" | "active" | "retired";
+  packages: number;
+  requirements: Requirement[];
 }
-interface Pkg {
+export interface Pkg {
   id: string;
+  family_id: string;
   name: string;
   version: number;
   description: string | null;
+  status: "draft" | "active" | "retired";
   customers: number;
-  expectations: Expectation[];
-}
-interface Overview {
-  package: { id: string; name: string; version: number };
-  copies: Array<{
+  services: Array<{
     id: string;
     name: string;
+    version: number;
     status: string;
-    delivered: number;
-    total: number;
-    note: string;
-  }>;
-  selected: string | null;
-  components: Array<{
-    component: string;
-    requirement: string;
-    owner: string;
-    dependsOn: string;
-    how: string;
+    category: string | null;
   }>;
 }
 
-const AREAS: Array<{ key: Expectation["area"]; label: string; hint: string }> =
-  [
-    { key: "service", label: "Service & Package", hint: "e.g. Log retention" },
-    {
-      key: "telemetry",
-      label: "Security & Telemetry",
-      hint: "e.g. Source freshness",
-    },
-    {
-      key: "infrastructure",
-      label: "Infrastructure",
-      hint: "e.g. SIEM server",
-    },
-  ];
+const STATUS_TONE: Record<string, string> = {
+  draft: "degraded",
+  active: "healthy",
+  retired: "unknown",
+};
+export const StatusChip = ({ s }: { s: string }) => (
+  <StateBadge
+    value={STATUS_TONE[s] ?? "unknown"}
+    label={s.charAt(0).toUpperCase() + s.slice(1)}
+  />
+);
+function useLead() {
+  const role = useAuth().me?.user.role;
+  return role === "admin" || role === "soc_lead";
+}
 
-function AddExpectation({ pkg, onDone }: { pkg: Pkg; onDone: () => void }) {
-  const [f, setF] = useState({ area: "telemetry", name: "", description: "" });
+export function Drawer({
+  title,
+  sub,
+  onClose,
+  children,
+}: {
+  title: string;
+  sub?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div
+      className="drawer-back"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <aside
+        className="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        style={{ width: "min(760px, 100%)" }}
+      >
+        <div className="section-head" style={{ flexWrap: "nowrap" }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <h2>{title}</h2>
+            {sub && <p className="muted small">{sub}</p>}
+          </div>
+          <button
+            className="btn btn-sm"
+            aria-label="Close"
+            onClick={onClose}
+            style={{ flex: "none" }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+        {children}
+      </aside>
+    </div>
+  );
+}
+
+// --- Services ----------------------------------------------------------------------------------------------
+
+function ServiceEditor({
+  s,
+  kinds,
+  onClose,
+  onSaved,
+}: {
+  s: Service | null;
+  kinds: KindInfo[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(s?.name ?? "");
+  const [category, setCategory] = useState(s?.category ?? "");
+  const [description, setDescription] = useState(s?.description ?? "");
+  const [reqs, setReqs] = useState<Requirement[]>(s?.requirements ?? []);
   const [error, setError] = useState<unknown>(null);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
     try {
-      await api.post(`/packages/${pkg.id}/expectations`, {
-        ...f,
-        description: f.description || undefined,
-      });
-      setF({ ...f, name: "", description: "" });
-      onDone();
-    } catch (err) {
-      setError(err);
+      const body = {
+        name,
+        category,
+        description,
+        requirements: reqs.map((r) => ({
+          key: r.key,
+          kind: r.kind,
+          name: r.name,
+          params: r.params,
+        })),
+      };
+      if (s) await api.patch(`/catalog/services/${s.id}`, body);
+      else await api.post("/catalog/services", body);
+      onSaved();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
     }
   };
   return (
-    <form className="stack" onSubmit={submit}>
-      <div className="form">
+    <Drawer
+      title={s ? `${s.name} · v${s.version} (draft)` : "New service"}
+      sub="A managed service and what it must deliver. Each requirement has its own way of being checked."
+      onClose={onClose}
+    >
+      <div className="stack">
+        <div className="form">
+          <label className="field">
+            Name
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Perimeter firewall monitoring"
+            />
+          </label>
+          <label className="field">
+            Category <span className="hint">optional</span>
+            <input
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="Network security"
+            />
+          </label>
+        </div>
         <label className="field">
-          Area
-          <select
-            value={f.area}
-            onChange={(e) => setF({ ...f, area: e.target.value })}
+          Description <span className="hint">optional</span>
+          <input
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </label>
+        <h3 className="small">Requirements</h3>
+        {reqs.length === 0 && (
+          <p className="muted small">Add what this service must deliver.</p>
+        )}
+        {reqs.map((r, i) => (
+          <RequirementEditor
+            key={r.key ?? `new-${i}`}
+            r={r}
+            kinds={kinds}
+            onChange={(n) => setReqs(reqs.map((x, j) => (j === i ? n : x)))}
+            onRemove={() => setReqs(reqs.filter((_, j) => j !== i))}
+          />
+        ))}
+        <div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() =>
+              setReqs([
+                ...reqs,
+                {
+                  kind: "source_count",
+                  name: "",
+                  params: defaultParams("source_count"),
+                },
+              ])
+            }
           >
-            {AREAS.map((a) => (
-              <option key={a.key} value={a.key}>
-                {a.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          Expectation
-          <input
-            value={f.name}
-            onChange={(e) => setF({ ...f, name: e.target.value })}
-            placeholder={AREAS.find((a) => a.key === f.area)?.hint}
-            required
-          />
-        </label>
-        <label className="field">
-          Target <span className="hint">e.g. ≤ 15 min, 90 d</span>
-          <input
-            value={f.description}
-            onChange={(e) => setF({ ...f, description: e.target.value })}
-          />
-        </label>
+            + Add requirement
+          </button>
+        </div>
+        <ErrorNote error={error} />
+        <div className="row" style={{ gap: 8, alignItems: "center" }}>
+          <button
+            className="btn btn-primary"
+            disabled={busy || !name.trim()}
+            onClick={save}
+          >
+            {busy ? "Saving…" : "Save draft"}
+          </button>
+          <span className="muted small">
+            A draft is not used anywhere until it is published.
+          </span>
+        </div>
       </div>
-      <ErrorNote error={error} />
-      <div>
-        <button className="btn btn-sm">Add to package</button>
-      </div>
-    </form>
+    </Drawer>
   );
 }
 
-const howTone = (how: string) =>
-  how.startsWith("confirmed")
-    ? "ok"
-    : how.startsWith("assumed")
-      ? "warn"
-      : "muted";
-
-export function Packages() {
-  const role = useAuth().me?.user.role;
-  const canEdit = role === "admin" || role === "soc_lead";
-  const { data, error, reload } = useLoad(() => api.get<Pkg[]>("/packages"));
-  const [pick, setPick] = useState("");
-  const { scope } = useScope();
-  const [pickedCustomer, setCustomer] = useState("");
-  // The customer chosen in the top bar is shown first; clicking a copy overrides it here.
-  const customer = pickedCustomer || scope || "";
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState("");
-  const [createError, setCreateError] = useState<unknown>(null);
-  const pkg = data?.find((p) => p.id === pick) ?? data?.[0];
-  const ov = useLoad(
-    () =>
-      pkg
-        ? api.get<Overview>(
-            `/packages/${pkg.id}/overview${customer ? `?customerId=${customer}` : ""}`,
-          )
-        : Promise.resolve(null),
-    [pkg?.id, customer],
-  );
-  const create = async (e: FormEvent) => {
-    e.preventDefault();
+function useAct(reload: () => void) {
+  const [error, setError] = useState<unknown>(null);
+  const act = async (fn: () => Promise<unknown>) => {
+    setError(null);
     try {
-      const r = await api.post<{ id: string }>("/packages", { name });
-      setName("");
-      setPick(r.id);
+      await fn();
       reload();
-    } catch (err) {
-      setCreateError(err);
+    } catch (e) {
+      setError(e);
     }
   };
-  const selectedName = ov.data?.copies.find(
-    (c) => c.id === ov.data?.selected,
-  )?.name;
+  return { error, act };
+}
 
+export function CatalogServices() {
+  const lead = useLead();
+  const d = useLoad(() =>
+    api.get<{ kinds: KindInfo[]; services: Service[] }>("/catalog/services"),
+  );
+  const [editing, setEditing] = useState<Service | "new" | null>(null);
+  const { error, act } = useAct(d.reload);
+  const services = d.data?.services ?? [];
+  const active = services.filter((s) => s.status === "active").length;
+  return (
+    <>
+      <Topbar crumbs={["Service & Packages", "Services"]} tabs={SERVICE_TABS} />
+      <PageHead
+        title="Services"
+        sub="Reusable building blocks: what we deliver and how each requirement is checked."
+        actions={
+          lead && (
+            <button
+              className="btn btn-primary"
+              onClick={() => setEditing("new")}
+            >
+              New service
+            </button>
+          )
+        }
+      />
+      <ErrorNote error={d.error ?? error} />
+      {!d.data && !d.error && <Loading />}
+      {d.data && services.length === 0 && (
+        <Empty icon={<Boxes size={22} />} title="No services yet">
+          Create a service and add the requirements it must deliver.
+        </Empty>
+      )}
+      {services.length > 0 && (
+        <Section
+          title={`${active} active service${active === 1 ? "" : "s"} · ${services.length} version${services.length === 1 ? "" : "s"}`}
+          sub="A published version never changes; editing makes a new version. Packages keep the version they use."
+        >
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>Version</th>
+                  <th>Requirements</th>
+                  <th>Used in</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {services.map((s) => (
+                  <tr key={s.id}>
+                    <td>
+                      <strong>{s.name}</strong>
+                      <div className="muted small">{s.category ?? "—"}</div>
+                    </td>
+                    <td>
+                      v{s.version} <StatusChip s={s.status} />
+                    </td>
+                    <td className="small">
+                      {s.requirements.map((r) => (
+                        <div key={r.key}>
+                          {r.name}{" "}
+                          <span className="muted">· {expectedText(r)}</span>
+                        </div>
+                      ))}
+                    </td>
+                    <td className="small">{s.packages} package(s)</td>
+                    <td>
+                      {lead && (
+                        <span
+                          className="row"
+                          style={{ gap: 6, flexWrap: "wrap" }}
+                        >
+                          {s.status === "draft" && (
+                            <>
+                              <button
+                                className="btn btn-sm"
+                                onClick={() => setEditing(s)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                className="btn btn-sm btn-primary"
+                                onClick={() =>
+                                  act(() =>
+                                    api.post(
+                                      `/catalog/services/${s.id}/publish`,
+                                    ),
+                                  )
+                                }
+                              >
+                                Publish
+                              </button>
+                            </>
+                          )}
+                          {s.status !== "draft" &&
+                            !services.some(
+                              (x) =>
+                                x.family_id === s.family_id &&
+                                x.status === "draft",
+                            ) && (
+                              <button
+                                className="btn btn-sm"
+                                onClick={() =>
+                                  act(() =>
+                                    api.post(
+                                      `/catalog/services/${s.id}/new-version`,
+                                    ),
+                                  )
+                                }
+                              >
+                                New version
+                              </button>
+                            )}
+                          {s.status === "active" && (
+                            <button
+                              className="btn btn-sm"
+                              onClick={() =>
+                                act(() =>
+                                  api.post(`/catalog/services/${s.id}/retire`),
+                                )
+                              }
+                            >
+                              Retire
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+      {editing && d.data && (
+        <ServiceEditor
+          s={editing === "new" ? null : editing}
+          kinds={d.data.kinds}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            d.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// --- Packages ----------------------------------------------------------------------------------------------
+
+// The newest version of each service that is not retired (what new packages and add-ons can use).
+export const offerOf = (services: Service[]) =>
+  services.filter(
+    (s) =>
+      s.status !== "retired" &&
+      !services.some(
+        (x) =>
+          x.family_id === s.family_id &&
+          x.status !== "retired" &&
+          x.version > s.version,
+      ),
+  );
+
+function PackageEditor({
+  p,
+  services,
+  onClose,
+  onSaved,
+}: {
+  p: Pkg | null;
+  services: Service[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(p?.name ?? "");
+  const [description, setDescription] = useState(p?.description ?? "");
+  const [chosen, setChosen] = useState<string[]>(
+    p?.services.map((s) => s.id) ?? [],
+  );
+  const [error, setError] = useState<unknown>(null);
+  const familyOf = (id: string) => services.find((x) => x.id === id)?.family_id;
+  const offer = offerOf(services);
+  // Services already in the package keep their version even if a newer one exists.
+  const pinned = services.filter(
+    (s) => chosen.includes(s.id) && !offer.includes(s),
+  );
+  const save = async () => {
+    setError(null);
+    try {
+      if (p)
+        await api.patch(`/catalog/packages/${p.id}`, {
+          description,
+          serviceIds: chosen,
+        });
+      else
+        await api.post("/catalog/packages", {
+          name,
+          description,
+          serviceIds: chosen,
+        });
+      onSaved();
+    } catch (e) {
+      setError(e);
+    }
+  };
+  return (
+    <Drawer
+      title={p ? `${p.name} · v${p.version} (draft)` : "New package"}
+      sub="A bundle of services a customer can take as a base."
+      onClose={onClose}
+    >
+      <div className="stack">
+        {!p && (
+          <label className="field">
+            Name
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Standard SOC"
+            />
+          </label>
+        )}
+        <label className="field">
+          Description <span className="hint">optional</span>
+          <input
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </label>
+        <fieldset
+          className="stack"
+          style={{ gap: 6, border: 0, padding: 0, margin: 0 }}
+        >
+          <legend className="small" style={{ fontWeight: 600 }}>
+            Services in this package
+          </legend>
+          {offer.length + pinned.length === 0 && (
+            <span className="muted small">
+              Create services first (Services tab).
+            </span>
+          )}
+          {[...pinned, ...offer].map((s) => (
+            <label key={s.id} className="check small">
+              <input
+                type="checkbox"
+                checked={chosen.includes(s.id)}
+                onChange={(e) =>
+                  setChosen(
+                    e.target.checked
+                      ? [
+                          ...chosen.filter((c) => familyOf(c) !== s.family_id),
+                          s.id,
+                        ]
+                      : chosen.filter((c) => c !== s.id),
+                  )
+                }
+              />{" "}
+              <strong>{s.name}</strong> v{s.version}{" "}
+              <span className="muted">
+                · {s.status} · {s.requirements.length} requirement(s)
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <ErrorNote error={error} />
+        <div>
+          <button
+            className="btn btn-primary"
+            disabled={!p && !name.trim()}
+            onClick={save}
+          >
+            Save draft
+          </button>
+        </div>
+      </div>
+    </Drawer>
+  );
+}
+
+export function Packages() {
+  const lead = useLead();
+  const d = useLoad(() => api.get<Pkg[]>("/catalog/packages"));
+  const s = useLoad(() =>
+    api.get<{ kinds: KindInfo[]; services: Service[] }>("/catalog/services"),
+  );
+  const [editing, setEditing] = useState<Pkg | "new" | null>(null);
+  const { error, act } = useAct(d.reload);
+  const pkgs = d.data ?? [];
   return (
     <>
       <Topbar crumbs={["Service & Packages", "Packages"]} tabs={SERVICE_TABS} />
       <PageHead
-        title={pkg ? pkg.name : "Service & Packages"}
-        sub="Approved template → customer copy → requirements, owners, dependencies"
+        title="Packages"
+        sub="Bundles of services. A customer agreement uses one as its base and can add more."
         actions={
-          <>
-            {data && data.length > 0 && (
-              <select
-                aria-label="Package template"
-                value={pkg?.id ?? ""}
-                onChange={(e) => (setPick(e.target.value), setCustomer(""))}
-              >
-                {data.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} v{p.version}
-                  </option>
-                ))}
-              </select>
-            )}
-            {canEdit && (
-              <button className="btn" onClick={() => setEditing(!editing)}>
-                {editing ? "Done" : "Edit packages"}
-              </button>
-            )}
-            {pkg && (
-              <Link
-                className="btn btn-primary"
-                to={`/changes/new?title=${encodeURIComponent(`Change package ${pkg.name} v${pkg.version}`)}`}
-              >
-                Propose change
-              </Link>
-            )}
-          </>
+          lead && (
+            <button
+              className="btn btn-primary"
+              onClick={() => setEditing("new")}
+            >
+              New package
+            </button>
+          )
         }
       />
-      <ErrorNote error={error ?? ov.error} />
-      {editing && (
-        <Section
-          title="Edit packages"
-          sub="Packages are templates; each customer gets a copy. Changes to a delivered package go through Change Approval."
-        >
-          <form
-            className="row"
-            style={{ gap: 8, alignItems: "flex-end" }}
-            onSubmit={create}
-          >
-            <label className="field grow">
-              New package name
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Managed Log Delivery · Standard"
-                required
-              />
-            </label>
-            <button className="btn btn-primary">Create package</button>
-          </form>
-          <ErrorNote error={createError} />
-          {pkg && <AddExpectation pkg={pkg} onDone={reload} />}
-        </Section>
-      )}
-      {!data && !error && <Loading />}
-      {data && data.length === 0 && (
-        <Empty icon={<Boxes size={22} />} title="No service packages yet">
-          A package is the list of what a customer should receive. Create one
-          with "Edit packages", then assign it on the customer.
+      <ErrorNote error={d.error ?? error} />
+      {!d.data && !d.error && <Loading />}
+      {d.data && pkgs.length === 0 && (
+        <Empty icon={<Boxes size={22} />} title="No packages yet">
+          Create services, then bundle them into a package.
         </Empty>
       )}
-      {pkg && (
-        <>
-          <div className="grid-kpi">
-            {AREAS.map((a) => {
-              const items = pkg.expectations.filter((e) => e.area === a.key);
-              return (
-                <Section key={a.key}>
-                  <span className="muted small">{a.label}</span>
-                  {items.length === 0 && (
-                    <p className="muted small">Nothing expected yet.</p>
-                  )}
-                  {items.map((e) => (
-                    <div
-                      key={e.id}
-                      className="row"
-                      style={{
-                        justifyContent: "space-between",
-                        gap: 8,
-                        borderTop: "1px solid var(--border)",
-                        paddingTop: 10,
-                      }}
-                    >
-                      <span>{e.name}</span>
-                      <span
-                        className="row"
-                        style={{ gap: 6, alignItems: "center" }}
-                      >
-                        <span className="mono" style={{ fontSize: 12 }}>
-                          {e.description ?? ""}
+      {pkgs.length > 0 && (
+        <Section
+          title={`${pkgs.filter((p) => p.status === "active").length} active package(s)`}
+          sub="Agreements keep the exact version they use; moving a customer to a newer version is an agreement change."
+        >
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Package</th>
+                  <th>Version</th>
+                  <th>Services</th>
+                  <th>Customers</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {pkgs.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <strong>{p.name}</strong>
+                      <div className="muted small">{p.description ?? ""}</div>
+                    </td>
+                    <td>
+                      v{p.version} <StatusChip s={p.status} />
+                    </td>
+                    <td className="small">
+                      {p.services.length ? (
+                        p.services.map((x) => (
+                          <div key={x.id}>
+                            {x.name} v{x.version}
+                          </div>
+                        ))
+                      ) : (
+                        <span className="muted">none</span>
+                      )}
+                    </td>
+                    <td className="small">{p.customers} in force</td>
+                    <td>
+                      {lead && (
+                        <span
+                          className="row"
+                          style={{ gap: 6, flexWrap: "wrap" }}
+                        >
+                          {p.status === "draft" && (
+                            <>
+                              <button
+                                className="btn btn-sm"
+                                onClick={() => setEditing(p)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                className="btn btn-sm btn-primary"
+                                onClick={() =>
+                                  act(() =>
+                                    api.post(
+                                      `/catalog/packages/${p.id}/publish`,
+                                    ),
+                                  )
+                                }
+                              >
+                                Publish
+                              </button>
+                            </>
+                          )}
+                          {p.status !== "draft" &&
+                            !pkgs.some(
+                              (x) =>
+                                x.family_id === p.family_id &&
+                                x.status === "draft",
+                            ) && (
+                              <button
+                                className="btn btn-sm"
+                                onClick={() =>
+                                  act(() =>
+                                    api.post(
+                                      `/catalog/packages/${p.id}/new-version`,
+                                    ),
+                                  )
+                                }
+                              >
+                                New version
+                              </button>
+                            )}
+                          {p.status === "active" && (
+                            <button
+                              className="btn btn-sm"
+                              onClick={() =>
+                                act(() =>
+                                  api.post(`/catalog/packages/${p.id}/retire`),
+                                )
+                              }
+                            >
+                              Retire
+                            </button>
+                          )}
                         </span>
-                        {editing && (
-                          <button
-                            className="btn btn-sm"
-                            aria-label={`Remove ${e.name}`}
-                            onClick={() =>
-                              api
-                                .del(`/packages/${pkg.id}/expectations/${e.id}`)
-                                .then(reload)
-                            }
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                </Section>
-              );
-            })}
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          <Section
-            title="Customer copies"
-            sub="Delivered = approved checks that are Healthy with fresh evidence now. Click a customer for its components."
-          >
-            {ov.data?.copies.length === 0 && (
-              <p className="muted small">
-                No customer has this package yet — assign it on the customer's
-                Settings tab.
-              </p>
-            )}
-            {ov.data?.copies.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className={`copyrow${c.id === ov.data?.selected ? " on" : ""}`}
-                onClick={() => setCustomer(c.id)}
-              >
-                <span style={{ fontWeight: 500 }}>{c.name}</span>
-                <span className="chip">
-                  v{pkg.version} · {c.status}
-                </span>
-                <Progress
-                  percent={c.total ? (c.delivered / c.total) * 100 : 0}
-                  tone={c.delivered === c.total && c.total ? "ok" : "bad"}
-                />
-                <span className="mono">
-                  {c.delivered} / {c.total}
-                </span>
-                <span className="small tone-info">{c.note}</span>
-              </button>
-            ))}
-          </Section>
-          {ov.data?.selected && (
-            <Section
-              title={`${selectedName}'s components · owners · dependencies`}
-            >
-              <div className="flush-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Component</th>
-                      <th>Requirement</th>
-                      <th>Owner</th>
-                      <th>Depends on</th>
-                      <th>How we know</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ov.data.components.map((c) => (
-                      <tr key={c.component}>
-                        <td>{c.component}</td>
-                        <td className="small">{c.requirement}</td>
-                        <td className="small">{c.owner}</td>
-                        <td className="small">{c.dependsOn}</td>
-                        <td>
-                          <span className={`pill tone-${howTone(c.how)}`}>
-                            {c.how}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Section>
-          )}
-          <p className="muted small">
-            "Confirmed" links come from discovery or the Connection Doctor; "not
-            monitored" means OpsX has no evidence source for it yet.
-          </p>
-        </>
+        </Section>
+      )}
+      {editing && s.data && (
+        <PackageEditor
+          p={editing === "new" ? null : editing}
+          services={s.data.services}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            d.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// --- Agreements (all customers) ------------------------------------------------------------------------------
+
+interface AgreementRow {
+  customer_id: string;
+  customer_name: string;
+  customer_status: string;
+  active_id: string | null;
+  active_version: number | null;
+  active_from: string | null;
+  package_name: string | null;
+  package_version: number | null;
+  contract_owner_name: string | null;
+  pending_id: string | null;
+  pending_version: number | null;
+  pending_status: string | null;
+  pending_from: string | null;
+  needs_ops: boolean | null;
+  needs_contract: boolean | null;
+  ops_done: boolean | null;
+  contract_done: boolean | null;
+}
+
+export function CatalogAgreements() {
+  const d = useLoad(() => api.get<AgreementRow[]>("/catalog/agreements"));
+  const rows = d.data ?? [];
+  const withActive = rows.filter((r) => r.active_id).length;
+  const waiting = rows.filter((r) => r.pending_status === "submitted").length;
+  return (
+    <>
+      <Topbar
+        crumbs={["Service & Packages", "Agreements"]}
+        tabs={SERVICE_TABS}
+      />
+      <PageHead
+        title="Service agreements"
+        sub="What each customer expects: a package, add-ons and their own requirements — versioned and approved."
+      />
+      <ErrorNote error={d.error} />
+      {!d.data && !d.error && <Loading />}
+      {d.data && (
+        <Section
+          title={`${withActive} of ${rows.length} customers with an agreement in force${waiting ? ` · ${waiting} waiting for approval` : ""}`}
+          sub="Open a customer to edit its agreement. Expected vs configured vs observed comes with R4 Step B."
+        >
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Customer</th>
+                  <th>In force</th>
+                  <th>Contract owner</th>
+                  <th>In progress</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.customer_id}>
+                    <td>
+                      <strong>{r.customer_name}</strong>
+                      <div className="muted small">{r.customer_status}</div>
+                    </td>
+                    <td className="small">
+                      {r.active_id ? (
+                        <>
+                          v{r.active_version} ·{" "}
+                          {r.package_name
+                            ? `${r.package_name} v${r.package_version}`
+                            : "custom"}
+                          <div className="muted">
+                            since {r.active_from ?? "approval"}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="muted">none</span>
+                      )}
+                    </td>
+                    <td className="small">{r.contract_owner_name ?? "—"}</td>
+                    <td className="small">
+                      {r.pending_status ? (
+                        <>
+                          v{r.pending_version} · {r.pending_status}
+                          {r.pending_status === "submitted" && (
+                            <div className="muted">
+                              waiting for{" "}
+                              {[
+                                r.needs_ops && !r.ops_done && "a SOC Lead",
+                                r.needs_contract &&
+                                  !r.contract_done &&
+                                  "the contract owner",
+                              ]
+                                .filter(Boolean)
+                                .join(" and ")}
+                            </div>
+                          )}
+                          {r.pending_status === "approved" && (
+                            <div className="muted">
+                              effective {r.pending_from}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                    <td>
+                      <Link
+                        className="why-link"
+                        to={`/customers/${r.customer_id}?tab=agreement`}
+                      >
+                        Open →
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
       )}
     </>
   );

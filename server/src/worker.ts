@@ -3,6 +3,7 @@ import { config } from "./config";
 import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
 import { runChecks, runHealthChecks } from "./assurance/runner";
+import { activateDueAgreements } from "./catalog/activate";
 import { correlate } from "./assurance/correlate";
 import {
   recheckBlindPeriods,
@@ -93,6 +94,13 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     name: "blind-recheck",
     run: async () => {
       if (due("blind-recheck", 5 * MINUTE)) await recheckBlindPeriods();
+    },
+  },
+  {
+    // Approved service agreements whose effective date has come replace the one in force (R4 Step A).
+    name: "agreements",
+    run: async () => {
+      if (due("agreements", 5 * MINUTE)) await activateDueAgreements();
     },
   },
   {

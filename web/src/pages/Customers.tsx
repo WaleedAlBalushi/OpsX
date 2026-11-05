@@ -1,3 +1,4 @@
+import { CustomerAgreement } from "./Agreement";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Link,
@@ -467,6 +468,7 @@ export function CustomerDetail() {
     issues.data?.open.filter((i) => i.customer_id === id).length ?? 0;
   const TABS = [
     ["profile", "Assurance profile"],
+    ["agreement", "Service agreement"],
     ["topology", "Topology"],
     ["baseline", "Baseline"],
     ["setup", "Settings"],
@@ -597,6 +599,7 @@ export function CustomerDetail() {
         />
       )}
       {tab === "profile" && <AssuranceProfile customerId={id} />}
+      {tab === "agreement" && <CustomerAgreement customerId={id} />}
       {tab === "topology" && <CustomerTopology customerId={id} />}
       {tab === "baseline" && <Baseline customerId={id} canEdit={canEdit} />}
       {tab === "setup" && (
@@ -655,67 +658,21 @@ export function CustomerDetail() {
           <section className="card stack grow">
             <h2>Service packages</h2>
             <p className="muted small">
-              What this customer is promised. OpsX checks every expectation in
-              these packages.
+              Packages are now part of this customer's service agreement —
+              versioned, approved and effective on a date.
             </p>
-            {c.packages.length === 0 && (
-              <p className="muted small">No package assigned yet.</p>
-            )}
-            {c.packages.map((p) => (
-              <div key={p.id} className="step">
-                <span style={{ flex: 1 }}>
-                  <strong>{p.name}</strong>{" "}
-                  <span className="muted small">
-                    v{p.version} · {p.expectations} expectations
-                  </span>
+            {c.packages.length > 0 && (
+              <p className="small">
+                Assigned before the agreements existed:{" "}
+                {c.packages.map((p) => `${p.name} v${p.version}`).join(", ")}{" "}
+                <span className="muted">
+                  (kept; turned into a draft agreement to review)
                 </span>
-                {canEdit && (
-                  <button
-                    className="btn btn-sm"
-                    onClick={() =>
-                      act(() => api.del(`/customers/${id}/packages/${p.id}`))
-                    }
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-            ))}
-            {canEdit &&
-              (unassigned.length ? (
-                <div className="row" style={{ gap: 8 }}>
-                  <select
-                    value={pick}
-                    onChange={(e) => setPick(e.target.value)}
-                    aria-label="Package to assign"
-                  >
-                    <option value="">Choose a package…</option>
-                    {unassigned.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} v{p.version}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    className="btn"
-                    disabled={!pick}
-                    onClick={() =>
-                      act(async () => {
-                        await api.post(`/customers/${id}/packages`, {
-                          packageId: pick,
-                        });
-                        setPick("");
-                      })
-                    }
-                  >
-                    Assign
-                  </button>
-                </div>
-              ) : (
-                <Link className="small" to="/packages">
-                  Create a package first →
-                </Link>
-              ))}
+              </p>
+            )}
+            <Link className="small" to={`/customers/${id}?tab=agreement`}>
+              Open the service agreement →
+            </Link>
           </section>
           <section className="card stack grow">
             <h2>Connections</h2>
