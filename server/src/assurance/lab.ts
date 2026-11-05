@@ -179,6 +179,7 @@ export interface RunIssue {
   kind: string | null;
   health: boolean;
   scheduler?: boolean;
+  subject?: string | null;
   explanation?: string | null;
   opened_at: Date;
   closed_at?: Date | null;
@@ -190,6 +191,41 @@ export interface RunIssue {
 }
 
 export type Reaction = { text: string; state: "ok" | "fail" | "pending" };
+
+const indexOf = (subject: string | null | undefined) =>
+  subject
+    ? subject.slice(
+        0,
+        subject.indexOf("/") === -1 ? undefined : subject.indexOf("/"),
+      )
+    : null;
+const hostOf = (i: RunIssue) => {
+  if (!i.subject) return null;
+  const v = i.subject.slice(i.subject.indexOf("/") + 1);
+  return i.kind === "telemetry_host"
+    ? v
+    : i.kind === "telemetry_logtype"
+      ? v.slice(0, v.indexOf("|"))
+      : null;
+};
+// One source stopped: every telemetry alarm in the run is that host's own (same host, or a log type of its index
+// in the same situation), never another host, another index or a whole index.
+export function noiseFree(hit: RunIssue, telemetry: RunIssue[]): boolean {
+  const host = hit.kind === "telemetry_host" ? hostOf(hit) : null;
+  const index = indexOf(hit.subject);
+  return telemetry.every((i) => {
+    if (i.id === hit.id) return true;
+    if (i.kind === "telemetry_host" || i.kind === "telemetry_logtype")
+      return !!host && hostOf(i) === host;
+    if (i.kind === "telemetry_sourcetype")
+      return (
+        indexOf(i.subject) === index &&
+        !!i.situation_id &&
+        i.situation_id === hit.situation_id
+      );
+    return false;
+  });
+}
 
 // "OpsX should react like this" — each line checked against what actually happened during the run.
 export function reactions(
@@ -221,8 +257,10 @@ export function reactions(
       return [
         { text: "An issue opens for that source", state: pend(detected) },
         {
-          text: "No noise: other sources stay quiet (at most one issue)",
-          state: pend(hit ? telemetry.length <= 1 : null),
+          // Noise = alarms the stopped host does not explain: another host, another index, or a whole index. Its own
+          // log types (a sourcetype only it sends, its host + log type checks) stop with it and are not noise.
+          text: "No noise: only that host's own checks raise alarms",
+          state: pend(hit ? noiseFree(hit, telemetry) : null),
         },
         {
           text: 'Playbook "Source Not Reporting" runs and says only that source stopped',

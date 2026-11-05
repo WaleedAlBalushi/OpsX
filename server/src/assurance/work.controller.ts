@@ -150,7 +150,7 @@ export class WorkController {
       const s = SCENARIOS[r.scenario];
       if (!s) continue;
       const issues = await query<RunIssue>(
-        `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, b.kind, i.explanation,
+        `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, b.kind, b.subject, i.explanation,
            (i.baseline_item_id IS NULL AND i.connection_id IS NOT NULL AND i.key NOT LIKE 'scheduler:%') AS health,
            i.key LIKE 'scheduler:%' AS scheduler, i.opened_at, i.closed_at,
            i.investigation->>'playbook' AS playbook, i.investigation->>'conclusion' AS conclusion,

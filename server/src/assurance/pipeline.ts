@@ -118,16 +118,20 @@ export async function pipelineSteps(
       kind,
       filter ? filter.value : index,
     );
-    findings.received = r.ok ? (r.value ? r.value.kb > 0 : null) : null;
+    // Under 1 KB in 15 min is leftovers from before it stopped, or nothing: no proof either way (seen live: "Yes: 0 KB").
+    const kb = r.ok && r.value ? r.value.kb : null;
+    findings.received = kb === null ? null : kb >= 1 ? true : null;
     steps.push({
       name: "Did Splunk receive it?",
       query: `${conn.name} · metrics.log per_${kind}_thruput · last 15 min`,
-      state: !r.ok ? "skip" : r.value && r.value.kb > 0 ? "ok" : "skip",
+      state: kb !== null && kb >= 1 ? "ok" : "skip",
       detail: !r.ok
         ? `Not read: ${r.detail}`
-        : r.value && r.value.kb > 0
-          ? `Yes: ${Math.round(r.value.kb)} KB received in the last 15 min.`
-          : "Not in Splunk's throughput metrics (Splunk lists only its busiest sources), so this proves nothing either way.",
+        : kb !== null && kb >= 1
+          ? `Yes: ${Math.round(kb)} KB received in the last 15 min.`
+          : kb !== null
+            ? "Under 1 KB in the last 15 min — leftovers from before it stopped, or nothing; this proves nothing either way."
+            : "Not in Splunk's throughput metrics (Splunk lists only its busiest sources), so this proves nothing either way.",
     });
   }
 

@@ -378,9 +378,28 @@ function titleOf(
         : lt.types.length === 1
           ? `${lt.types[0]} missing on ${plural(lt.hosts.length, "host")}`
           : `${plural(lt.types.length, "log type")} missing on ${plural(lt.hosts.length, "host")}`;
+    const solo = hostWithItsTypes(members);
+    if (solo)
+      return `${solo} stopped sending · ${plural(members.length - 1, "log type")} with it`;
     return `${plural(members.length, "source")} stopped together`;
   }
   return `${root.title} · ${plural(members.length - 1, "related alarm")}`;
+}
+
+// One silent host and only log-type alarms of its index with it (sourcetype or host + log type checks): a log type
+// that goes silent together with one host was sent by it — the host stopped, not a shared path.
+function hostWithItsTypes(members: Node[]): string | null {
+  const hosts = members.filter((m) => m.kind === "telemetry_host");
+  if (hosts.length !== 1 || members.length < 2) return null;
+  const h = hosts[0];
+  const ok = members.every(
+    (m) =>
+      m === h ||
+      (m.index === h.index &&
+        (m.kind === "telemetry_sourcetype" ||
+          (m.kind === LOGTYPE && m.host === h.host))),
+  );
+  return ok ? h.host : null;
 }
 
 // A situation about missing log types: expected-log-type alarms, and the index-wide check of the same log type
@@ -597,6 +616,14 @@ export function explainCause(input: {
             "Whether the detections were correct — OpsX checks execution only.",
           ],
         };
+      if (root.kind === null && !serverOnDataPath(root))
+        return {
+          cause: `a health warning on ${splunk} off the data path${root.notGreen?.length ? ` (${root.notGreen.slice(0, 2).join(", ")})` : ""} — it cannot stop data arriving`,
+          evidence: [root.explanation],
+          unknown: [
+            "Whether it slows searches or indexing (Splunk's own health report only gives its colour).",
+          ],
+        };
       return {
         cause: `a problem inside ${splunk} on the data path`,
         evidence: [
@@ -668,6 +695,20 @@ export function explainCause(input: {
           unknown,
         };
       }
+      const solo = hostWithItsTypes(members);
+      if (solo)
+        return {
+          cause: `${solo} stopped sending — its log types stopped with it (the device, its logging agent or its log settings)`,
+          evidence: [
+            root.explanation,
+            `${plural(members.length - 1, "log-type alarm")} on the same index stopped at the same time; no other host stopped.`,
+            ...health,
+            ...ruled,
+          ],
+          unknown: [
+            "The device and its logging agent (not visible from Splunk).",
+          ],
+        };
       return members.length > 1
         ? {
             cause:
