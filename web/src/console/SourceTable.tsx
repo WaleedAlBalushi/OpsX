@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { X } from "lucide-react";
 import { api } from "../api";
 import { useScope } from "../scope";
 import { useLoad } from "../ui";
 import { TimeChart } from "./TimeChart";
-import { Panel, Pill, since } from "./ui";
+import { DataTable, Drawer, type Column } from "./ds";
+import { Pill, since } from "./ui";
 
 // Telemetry · Sources: one searchable table of everything expected. Index, host and log type stay separate things,
 // and a host can appear in several indexes. Selecting a row opens its evidence in a side panel.
@@ -80,11 +80,13 @@ function SourcePanel({
   rows,
   learned,
   onClose,
+  onEdit,
 }: {
   row: SourceRow;
   rows: SourceRow[];
   learned: LearnedType[];
   onClose: () => void;
+  onEdit?: (id: string) => void;
 }) {
   const { hours } = useScope();
   const { data } = useLoad(
@@ -110,18 +112,25 @@ function SourcePanel({
     return !w || stateOf(w) === "healthy";
   });
   return (
-    <aside className="cx-drawer" aria-label={`Details of ${row.subject}`}>
-      <header>
-        <div>
-          <span className="small muted">
-            {TYPE[row.kind]} · {row.customer_name}
-          </span>
-          <h2>{p.host || p.type || p.index}</h2>
-        </div>
-        <button className="btn btn-sm" aria-label="Close" onClick={onClose}>
-          <X size={15} aria-hidden="true" />
-        </button>
-      </header>
+    <Drawer
+      title={p.host || p.type || p.index}
+      sub={`${TYPE[row.kind]} · ${row.customer_name}`}
+      onClose={onClose}
+      actions={
+        <>
+          {row.issue_id && (
+            <Link className="btn btn-primary btn-sm" to={`/issues/${row.issue_id}`}>
+              Open the issue
+            </Link>
+          )}
+          {onEdit && (
+            <button type="button" className="btn btn-sm" onClick={() => onEdit(row.id)}>
+              Change limit
+            </button>
+          )}
+        </>
+      }
+    >
       {missing > 0 && alive && (
         <div className="alert alert-warn small">
           <strong>Partial security visibility.</strong> This host still sends
@@ -139,7 +148,7 @@ function SourcePanel({
           <b>{row.actual ?? "—"}</b>
         </div>
         <div className="cx-fact">
-          <span>Approved limit</span>
+          <span>Expected interval</span>
           <b>
             {row.value} {row.unit ?? "min"}
           </b>
@@ -149,11 +158,6 @@ function SourcePanel({
           <b>{p.index}</b>
         </div>
       </div>
-      {row.issue_id && (
-        <Link className="btn btn-primary" to={`/issues/${row.issue_id}`}>
-          Open the issue
-        </Link>
-      )}
       <h3 className="small">Events received · last 24 h at most</h3>
       {data?.error ? (
         <p className="small muted">Couldn't read Splunk: {data.error}</p>
@@ -162,6 +166,7 @@ function SourcePanel({
           label={`Events received from ${row.subject}`}
           unit="events"
           height={170}
+          W={480}
           series={[
             {
               name: "Events",
@@ -191,7 +196,7 @@ function SourcePanel({
                   const w = watched(t.subject);
                   return (
                     <tr key={t.subject}>
-                      <td className="mono small">
+                      <td className="small">
                         {t.subject.slice(t.subject.indexOf("|") + 1)}
                       </td>
                       <td className="small">
@@ -237,9 +242,12 @@ function SourcePanel({
       ) : (
         <p className="small muted">No gap recorded.</p>
       )}
-    </aside>
+    </Drawer>
   );
 }
+
+const WORD: Record<string, string> = { broken: "Not reporting", degraded: "Late", unknown: "Unknown", healthy: "Reporting" };
+const rank = (r: SourceRow) => ORDER.indexOf(stateOf(r));
 
 export function SourceTable({
   rows,
@@ -249,153 +257,69 @@ export function SourceTable({
   onEdit?: (id: string) => void;
 }) {
   const learned = useLoad(() => api.get<LearnedType[]>("/telemetry/log-types"));
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState("");
-  const [type, setType] = useState("");
-  const [index, setIndex] = useState("");
   const [sel, setSel] = useState<string | null>(null);
-  const list = useMemo(() => rows.filter((r) => TYPE[r.kind]), [rows]);
-  const indexes = [...new Set(list.map((r) => parse(r.kind, r.subject).index))];
-  const q = text.trim().toLowerCase();
-  const shown = list
-    .filter((r) => !status || stateOf(r) === status)
-    .filter((r) => !type || r.kind === type)
-    .filter((r) => !index || parse(r.kind, r.subject).index === index)
-    .filter(
-      (r) =>
-        !q ||
-        r.subject.toLowerCase().includes(q) ||
-        r.customer_name.toLowerCase().includes(q),
-    )
-    .sort(
-      (a, b) =>
-        ORDER.indexOf(stateOf(a)) - ORDER.indexOf(stateOf(b)) ||
-        a.subject.localeCompare(b.subject),
-    );
+  const close = useCallback(() => setSel(null), []);
+  const list = useMemo(
+    () =>
+      rows
+        .filter((r) => TYPE[r.kind])
+        .sort((a, b) => rank(a) - rank(b) || a.subject.localeCompare(b.subject)),
+    [rows],
+  );
+  const columns: Array<Column<SourceRow>> = [
+    {
+      key: "resource",
+      head: "Source",
+      sort: (r) => r.subject,
+      cell: (r) => {
+        const p = parse(r.kind, r.subject);
+        return (
+          <>
+            {p.host || p.type || p.index}
+            {p.host && p.type && <span className="muted"> · {p.type}</span>}
+          </>
+        );
+      },
+    },
+    { key: "state", head: "Condition", sort: rank, cell: (r) => <Pill state={stateOf(r)} label={WORD[stateOf(r)]} /> },
+    { key: "result", head: "Last result", cell: (r) => <span className="small">{r.actual ?? "—"}</span> },
+    { key: "type", head: "Type", sort: (r) => TYPE[r.kind]!, cell: (r) => <span className="small muted">{TYPE[r.kind]}</span> },
+    { key: "index", head: "Index", sort: (r) => parse(r.kind, r.subject).index, cell: (r) => <span className="small muted">{parse(r.kind, r.subject).index}</span> },
+  ];
   const selected = list.find((r) => r.id === sel);
   return (
-    <div className={selected ? "cx-withdrawer" : undefined}>
-      <Panel
-        title={`Monitored sources (${shown.length} of ${list.length})`}
-        sub="Problems first. Select a row to see its evidence."
-        flush
-      >
-        <div className="cx-filters">
-          <input
-            aria-label="Search sources"
-            placeholder="Search host, index, log type, customer…"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <select
-            aria-label="Status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            <option value="">All states</option>
-            <option value="broken">Broken</option>
-            <option value="degraded">Degraded</option>
-            <option value="unknown">Unknown</option>
-            <option value="healthy">Healthy</option>
-          </select>
-          <select
-            aria-label="Type"
-            value={type}
-            onChange={(e) => setType(e.target.value)}
-          >
-            <option value="">All types</option>
-            {Object.entries(TYPE).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Index"
-            value={index}
-            onChange={(e) => setIndex(e.target.value)}
-          >
-            <option value="">All indexes</option>
-            {indexes.map((i) => (
-              <option key={i}>{i}</option>
-            ))}
-          </select>
-        </div>
-        <table className="cx-select">
-          <thead>
-            <tr>
-              <th>Resource</th>
-              <th>Index</th>
-              <th>Type</th>
-              <th>Last result</th>
-              <th>Allowed</th>
-              <th>Condition</th>
-              {onEdit && <th aria-label="Edit" />}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.slice(0, 300).map((r) => {
-              const p = parse(r.kind, r.subject);
-              return (
-                <tr
-                  key={r.id}
-                  className={sel === r.id ? "on" : undefined}
-                  onClick={() => setSel(r.id)}
-                >
-                  <td>
-                    <button
-                      type="button"
-                      className="cx-link"
-                      onClick={() => setSel(r.id)}
-                    >
-                      {p.host || p.type || p.index}
-                    </button>
-                    {p.host && p.type && (
-                      <span className="mono small muted"> · {p.type}</span>
-                    )}
-                  </td>
-                  <td className="mono small">{p.index}</td>
-                  <td className="small">{TYPE[r.kind]}</td>
-                  <td className="small">{r.actual ?? "—"}</td>
-                  <td className="mono small">
-                    {r.value} {r.unit ?? "min"}
-                  </td>
-                  <td>
-                    <Pill state={stateOf(r)} />
-                  </td>
-                  {onEdit && (
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEdit(r.id);
-                        }}
-                      >
-                        Edit
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {shown.length > 300 && (
-          <p className="small muted" style={{ padding: 10 }}>
-            Showing the first 300. Use the filters to narrow this down.
-          </p>
-        )}
-      </Panel>
+    <>
+      <DataTable
+        rows={list}
+        columns={columns}
+        rowKey={(r) => r.id}
+        rowLabel={(r) => `${r.subject}, ${WORD[stateOf(r)]}`}
+        onRow={(r) => setSel(r.id)}
+        selected={sel}
+        search={(r) => `${r.subject} ${r.customer_name}`}
+        searchLabel="Search host, index or log type"
+        quick={{
+          label: "Condition",
+          get: stateOf,
+          options: ORDER.map((value) => ({ value, label: WORD[value]! })),
+        }}
+        filters={[
+          { key: "type", label: "Type", get: (r) => TYPE[r.kind]! },
+          { key: "index", label: "Index", get: (r) => parse(r.kind, r.subject).index },
+          { key: "customer", label: "Customer", get: (r) => r.customer_name },
+        ]}
+        groupBy={{ label: "index", get: (r) => parse(r.kind, r.subject).index }}
+        pageSize={20}
+      />
       {selected && (
         <SourcePanel
           row={selected}
           rows={list}
           learned={learned.data ?? []}
-          onClose={() => setSel(null)}
+          onClose={close}
+          onEdit={onEdit}
         />
       )}
-    </div>
+    </>
   );
 }

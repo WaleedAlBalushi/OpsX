@@ -102,7 +102,7 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | Matrix, history, blind spots, what changed, ingestion fleet, investigation evidence | `assurance/workspaces.ts` (rules), `workspaces.controller.ts` | `pages/TelemetryViews.tsx`, `Ingestion.tsx`, `WhatChanged.tsx`, `Forwarders.tsx`, `console/EvidenceTimeline.tsx` |
 | AWS Operations (design only, no connector) | — | `pages/AwsOperations.tsx`, `docs/AWS_OPERATIONS_DESIGN.md` |
 | Overview | `assurance/console.controller.ts`, `states.ts` | `pages/Overview.tsx`, `console/Visibility.tsx` |
-| Charts, panels, shared console UI | — | `console/TimeChart.tsx`, `console/ui.tsx`, `console/console.css` |
+| Design system: table, drawer, tabs, disclosure, hints | — | `console/ds.tsx`, `console/ui.tsx`, `console/TimeChart.tsx`, end of `console/console.css` |
 | Source table and detail | `charts.controller.ts` (`telemetry/source`) | `console/SourceTable.tsx` |
 | Customers, coverage | `setup/catalog.controller.ts`, `assurance/service.controller.ts` | `pages/Customers.tsx`, `CustomerViews.tsx` |
 | Connections, doctor | `setup/connections.controller.ts`, `doctor.ts` | `pages/Connections.tsx` |
@@ -125,6 +125,7 @@ After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, 
 - `docs/ROADMAP.md` — **vision, goals and live status; update it with every milestone, idea or decision**
 - `docs/UI_GUIDE.md` — **v2 UI guide: how pages are built (read before any web change)**
 - `docs/DESIGN_PRINCIPLES.md` — UX principles behind the UI guide
+- `docs/UX_REVIEW.md` — usability review: principles, measurements, task results
 - `docs/ASSURANCE_CHECKS.md` — what each check means and how status is decided
 - `docs/FRONTEND_REBUILD.md` — frontend requirements, batch status and open limits
 - `docs/FUTURE_ARCHITECTURE.md` — agreed future architecture

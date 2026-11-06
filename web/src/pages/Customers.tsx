@@ -334,8 +334,8 @@ export function CustomerDetail() {
     ["siem", "Splunk Operations"],
     ["aws", "AWS"],
     ["topology", "Topology"],
-    ["evidence", "Technical Evidence"],
-    ["setup", "Monitoring Setup"],
+    ["evidence", "Evidence"],
+    ["setup", "Setup"],
   ] as const;
   type Tab = (typeof TABS)[number][0];
   const asked = params.get("tab") === "baseline" ? "setup" : params.get("tab");
@@ -369,7 +369,7 @@ export function CustomerDetail() {
       />
       <PageHead
         title={c.name}
-        sub={`${c.owner_team ? `owner: ${c.owner_team}` : "no owner team"} · ${c.status}`}
+        sub={`${c.status} · ${c.owner_team ? `owner ${c.owner_team}` : "no owner team"}${openIssues ? ` · ${openIssues} open alarm${openIssues > 1 ? "s" : ""}` : ""}`}
         actions={
           <>
             {order.length > 1 && (
@@ -386,21 +386,6 @@ export function CustomerDetail() {
                 >
                   <ChevronLeft size={15} />
                 </Link>
-                <select
-                  aria-label="Switch customer"
-                  value={id}
-                  onChange={(e) => navigate(keep(e.target.value))}
-                >
-                  {order.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                      {x.issues.open ? ` · ${x.issues.open} open` : ""}
-                    </option>
-                  ))}
-                </select>
-                <span className="muted small mono">
-                  {at + 1}/{order.length}
-                </span>
                 <Link
                   className="btn btn-sm"
                   to={keep(next.id)}
@@ -411,54 +396,10 @@ export function CustomerDetail() {
                 </Link>
               </div>
             )}
-            {openIssues > 0 && (
-              <Link className="btn btn-primary" to="/issues/situations">
-                {openIssues} open situation{openIssues > 1 ? "s" : ""}
-              </Link>
-            )}
           </>
         }
       />
       <ErrorNote error={error} />
-      {me && tab === "profile" && (
-        <Verdict
-          state={me.overall ?? "unknown"}
-          stateLabel={me.overall ? undefined : "Not checked"}
-          meta={[me.status, me.timezone]}
-          title={
-            !me.overall
-              ? (me.next?.text ?? "Not checked yet")
-              : me.issues.open
-                ? `${me.issues.open} open alarm${me.issues.open > 1 ? "s" : ""}${me.issues.worst ? ` · ${me.issues.worst.title}` : ""}`
-                : "Every checked area Healthy"
-          }
-          facts={[
-            ...(Object.keys(AREA_LABEL) as Array<keyof typeof AREA_LABEL>).map(
-              (k) => ({
-                label: AREA_LABEL[k],
-                value: me.areas[k]
-                  ? me.areas[k]!.charAt(0).toUpperCase() + me.areas[k]!.slice(1)
-                  : "Not set",
-              }),
-            ),
-            {
-              label: "Licence today",
-              value:
-                me.licence?.percent != null ? `${me.licence.percent}%` : "—",
-              note: me.licence
-                ? `of ${me.licence.approvedMib} MiB`
-                : "no allowance approved",
-            },
-            {
-              label: "Checks Healthy",
-              value: `${me.checks.healthy} of ${me.checks.total}`,
-              note: me.checks.unknown
-                ? `${me.checks.unknown} unknown`
-                : undefined,
-            },
-          ]}
-        />
-      )}
       {tab === "profile" && <AssuranceProfile customerId={id} />}
       {tab === "telemetry" && (
         <TopbarOff.Provider value={true}>
@@ -468,7 +409,6 @@ export function CustomerDetail() {
       {tab === "siem" && (
         <TopbarOff.Provider value={true}>
           <Environments />
-          <Infrastructure />
         </TopbarOff.Provider>
       )}
       {tab === "ingestion" && (

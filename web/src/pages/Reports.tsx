@@ -2,7 +2,10 @@ import { useState } from "react";
 import { FileText, Printer } from "lucide-react";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
-import { useInScope } from "../scope";
+import { useInScope, useScope } from "../scope";
+import { useSearchParams } from "react-router-dom";
+import { Block, EmptyState } from "../console/ds";
+import { Heading } from "../console/ui";
 import { Topbar, TopbarOff, FactStrip } from "../kit";
 import { Coverage } from "./Coverage";
 import { TelemetryLicence } from "./Telemetry";
@@ -727,15 +730,35 @@ function OperationsDoc({ customer }: { customer: Customer }) {
   );
 }
 
-type Pick =
-  | { kind: "service" | "daily" | "gaps" | "operations"; customer: Customer }
-  | { kind: "ingestion" | "coverage" }
-  | { kind: "hosts" }
-  | { kind: "evidence"; id: string; label: string };
-
 export const REPORT_TABS = [
-  { label: "Customer reports", to: "/reports" },
+  { label: "Reports", to: "/reports" },
   { label: "KPIs", to: "/reports/kpis" },
+];
+
+type ReportKey = "service" | "gaps" | "operations" | "daily" | "ingestion" | "coverage" | "hosts" | "evidence";
+
+const CATALOG: Array<{ group: string; items: Array<{ key: ReportKey; title: string; sub: string; customer?: boolean }> }> = [
+  {
+    group: "Customer reports",
+    items: [
+      { key: "service", title: "Monthly service report", sub: "Customer-facing summary of the month", customer: true },
+      { key: "gaps", title: "Host not reporting", sub: "Which sources stopped, 7 or 30 days", customer: true },
+      { key: "operations", title: "Operational health", sub: "Splunk problems and verified recoveries", customer: true },
+      { key: "daily", title: "Daily report", sub: "One customer day, internal", customer: true },
+    ],
+  },
+  {
+    group: "Across customers",
+    items: [
+      { key: "ingestion", title: "Ingestion & licensing", sub: "Daily use, limits and contributors" },
+      { key: "coverage", title: "Monitoring coverage", sub: "What OpsX could and couldn't verify" },
+      { key: "hosts", title: "Daily host report", sub: "All customers, today" },
+    ],
+  },
+  {
+    group: "Audit",
+    items: [{ key: "evidence", title: "Change evidence pack", sub: "Request, decision trail and proof for one change" }],
+  },
 ];
 
 export function Reports() {
@@ -751,142 +774,93 @@ export function Reports() {
       }>;
     }>("/changes"),
   );
-  const [pick, setPick] = useState<Pick | null>(null);
+  const [params, setParams] = useSearchParams();
   const inScope = useInScope();
+  const { scope } = useScope();
   const list = (customers.data ?? []).filter((c) => inScope(c.id, true));
-  const items: Array<{ key: string; title: string; sub: string; pick: Pick }> =
-    [
-      ...list.map((c) => ({
-        key: `s:${c.id}`,
-        title: `${c.name} · monthly service report`,
-        sub: `customer-facing · ${new Date().toLocaleString([], { month: "long", year: "numeric" })}`,
-        pick: { kind: "service" as const, customer: c },
-      })),
-      ...list.map((c) => ({
-        key: `g:${c.id}`,
-        title: `${c.name} · host not reporting`,
-        sub: "which sources stopped, from recorded history, 7 or 30 days",
-        pick: { kind: "gaps" as const, customer: c },
-      })),
-      ...list.map((c) => ({
-        key: `o:${c.id}`,
-        title: `${c.name} · operational health`,
-        sub: "Splunk and infrastructure problems and recoveries",
-        pick: { kind: "operations" as const, customer: c },
-      })),
-      {
-        key: "ingestion",
-        title: "Ingestion & licensing",
-        sub: "daily consumption, limits and contributors",
-        pick: { kind: "ingestion" },
-      },
-      {
-        key: "coverage",
-        title: "Monitoring coverage",
-        sub: "what OpsX could and couldn't verify",
-        pick: { kind: "coverage" },
-      },
-      ...list.map((c) => ({
-        key: `d:${c.id}`,
-        title: `${c.name} · daily report`,
-        sub: "internal · one customer day",
-        pick: { kind: "daily" as const, customer: c },
-      })),
-      {
-        key: "hosts",
-        title: "Daily host report · all customers",
-        sub: "internal · today",
-        pick: { kind: "hosts" },
-      },
-      ...(changes.data?.requests ?? [])
-        .filter((r) => inScope(r.customer_id))
-        .slice(0, 5)
-        .map((r) => ({
-          key: `e:${r.id}`,
-          title: `Evidence pack · CHG-${String(r.number).padStart(3, "0")}`,
-          sub: `audit · ${r.title}`,
-          pick: { kind: "evidence" as const, id: r.id, label: r.title },
-        })),
-    ];
-  const keyOf = (p: Pick) =>
-    p.kind === "hosts" || p.kind === "ingestion" || p.kind === "coverage"
-      ? p.kind
-      : p.kind === "evidence"
-        ? `e:${p.id}`
-        : `${{ service: "s", gaps: "g", operations: "o", daily: "d" }[(p as { kind: "service" }).kind]}:${(p as { customer: Customer }).customer.id}`;
-  // A picked report of another customer is dropped when the scope changes.
-  const current =
-    (pick && items.some((i) => i.key === keyOf(pick)) ? pick : null) ??
-    items[0]?.pick ??
-    null;
+  const requests = (changes.data?.requests ?? []).filter((r) => inScope(r.customer_id));
+  const key = params.get("report") as ReportKey | null;
+  const entry = CATALOG.flatMap((g) => g.items).find((i) => i.key === key);
+  const set = (p: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(p)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    setParams(next, { replace: true });
+  };
+  const customer = list.find((c) => c.id === (params.get("customer") ?? scope)) ?? (list.length === 1 ? list[0] : undefined);
+  const change = params.get("change");
+  const ready = entry && (!entry.customer || customer) && (entry.key !== "evidence" || change);
   return (
     <>
-      <Topbar crumbs={["Reports", "Customer reports"]} tabs={REPORT_TABS} />
-      <PageHead
-        title="Reports"
-        sub="Proof for customers, managers and auditors — generated from evidence"
-        actions={
-          <button
-            className="btn btn-primary"
-            disabled
-            title="Scheduled delivery by email is not built yet"
-          >
-            Schedule report (later)
-          </button>
-        }
-      />
+      <Topbar crumbs={["Reports & KPIs", entry?.title ?? "Choose a report"]} tabs={REPORT_TABS} />
       <ErrorNote error={customers.error} />
       {!customers.data && !customers.error && <Loading />}
-      {customers.data && list.length === 0 && (
-        <Empty icon={<FileText size={22} />} title="No customers yet">
-          Reports are built from check results. Add a customer and approve its
-          baseline first.
-        </Empty>
+      {!entry && customers.data && (
+        <>
+          <Heading title="Reports" sub="Proof for customers, managers and auditors, built from recorded evidence. Choose what you need." />
+          {list.length === 0 ? (
+            <EmptyState title="No customers yet">Reports are built from check results. Add a customer and approve its baseline first.</EmptyState>
+          ) : (
+            <div className="rp-catalog">
+              {CATALOG.map((g) => (
+                <Block key={g.group} title={g.group}>
+                  <div className="ds-group-card">
+                    {g.items.map((i) => (
+                      <button key={i.key} type="button" className="rp-item" onClick={() => set({ report: i.key })}>
+                        <strong>{i.title}</strong>
+                        <span>{i.sub}</span>
+                      </button>
+                    ))}
+                  </div>
+                </Block>
+              ))}
+            </div>
+          )}
+        </>
       )}
-      {current && (
-        <div className="split">
-          <div
-            className="side-col stack no-print"
-            style={{ flex: "1 1 300px" }}
-          >
-            {items.map((it) => (
-              <button
-                key={it.key}
-                type="button"
-                className={`card pbcard${keyOf(current) === it.key ? " on" : ""}`}
-                onClick={() => setPick(it.pick)}
-              >
-                <strong>{it.title}</strong>
-                <span className="small muted">{it.sub}</span>
-              </button>
-            ))}
+      {entry && (
+        <>
+          <div className="rp-config no-print">
+            <button type="button" className="btn btn-sm" onClick={() => set({ report: null, change: null })}>
+              All reports
+            </button>
+            <strong>{entry.title}</strong>
+            {entry.customer && (
+              <select aria-label="Customer" value={customer?.id ?? ""} onChange={(e) => set({ customer: e.target.value })}>
+                <option value="" disabled>Choose a customer</option>
+                {list.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            )}
+            {entry.key === "evidence" && (
+              <select aria-label="Change" value={change ?? ""} onChange={(e) => set({ change: e.target.value })}>
+                <option value="" disabled>{requests.length ? "Choose a change" : "No changes recorded"}</option>
+                {requests.map((r) => (
+                  <option key={r.id} value={r.id}>CHG-{String(r.number).padStart(3, "0")} · {r.title}</option>
+                ))}
+              </select>
+            )}
           </div>
-          <div className="main-col" style={{ flex: "2 1 560px" }}>
-            {current.kind === "service" && (
-              <ServiceDoc customer={current.customer} />
-            )}
-            {current.kind === "daily" && (
-              <DailyReport customer={current.customer} />
-            )}
-            {current.kind === "gaps" && <GapDoc customer={current.customer} />}
-            {current.kind === "operations" && (
-              <OperationsDoc customer={current.customer} />
-            )}
-            {(current.kind === "ingestion" || current.kind === "coverage") && (
-              <TopbarOff.Provider value={true}>
-                <div className="stack">
-                  {current.kind === "ingestion" ? (
-                    <TelemetryLicence />
-                  ) : (
-                    <Coverage />
-                  )}
-                </div>
-              </TopbarOff.Provider>
-            )}
-            {current.kind === "hosts" && <HostDoc />}
-            {current.kind === "evidence" && <EvidenceDoc id={current.id} />}
-          </div>
-        </div>
+          {!ready && <EmptyState title={entry.key === "evidence" ? "Choose a change to build its evidence pack" : "Choose a customer to build this report"} />}
+          {ready && (
+            <div className="rp-doc">
+              {entry.key === "service" && customer && <ServiceDoc customer={customer} />}
+              {entry.key === "daily" && customer && <DailyReport customer={customer} />}
+              {entry.key === "gaps" && customer && <GapDoc customer={customer} />}
+              {entry.key === "operations" && customer && <OperationsDoc customer={customer} />}
+              {(entry.key === "ingestion" || entry.key === "coverage") && (
+                <TopbarOff.Provider value={true}>
+                  <div className="stack">{entry.key === "ingestion" ? <TelemetryLicence /> : <Coverage />}</div>
+                </TopbarOff.Provider>
+              )}
+              {entry.key === "hosts" && <HostDoc />}
+              {entry.key === "evidence" && change && <EvidenceDoc id={change} />}
+            </div>
+          )}
+        </>
       )}
     </>
   );

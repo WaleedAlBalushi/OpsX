@@ -27,6 +27,8 @@ import type { UsageWhy } from "./Why";
 import { SourceTable } from "../console/SourceTable";
 import { INFRA_TABS } from "./Infrastructure";
 import { INGESTION_TABS } from "./ingestion-tabs";
+import { Disclosure, Hint, Skeleton, useView, ViewTabs } from "../console/ds";
+import { Heading } from "../console/ui";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
 
@@ -265,7 +267,11 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
     }
   };
   return (
-    <div className="alert alert-warn small stack" style={{ gap: 8 }}>
+    <Disclosure
+      title={`${all.length} check${all.length > 1 ? "s" : ""} waiting for your decision`}
+      note="Discovery proposes. Nothing is checked until someone approves it."
+    >
+    <div className="small stack" style={{ gap: 8 }}>
       {list.length > 0 && (
         <>
           <span className="row" style={{ gap: 10, alignItems: "center" }}>
@@ -366,6 +372,7 @@ function WaitingVisibility({ onApproved }: { onApproved: () => void }) {
       )}
       <ErrorNote error={err} />
     </div>
+    </Disclosure>
   );
 }
 
@@ -732,7 +739,7 @@ export function TelemetrySources() {
   const all = useLoad(() => api.get<Row[]>("/telemetry"));
   const error = all.error;
   const data = all.data?.filter((r) => inScope(r.customer_id, true));
-  const [showHealthy, setShowHealthy] = useState(false);
+  const [view, setView] = useView(["sources", "logtypes", "quality"] as const);
   const [editing, setEditing] = useState<Row | null>(null);
   const logTypes = (data ?? []).filter((r) => r.kind === "telemetry_logtype");
   const gaps = (data ?? [])
@@ -755,96 +762,79 @@ export function TelemetrySources() {
         a.subject.localeCompare(b.subject),
     );
   const n = (s: string) => sources.filter((r) => state(r) === s).length;
-  const shown = showHealthy
-    ? sources
-    : sources.filter(
-        (r) => state(r) !== "healthy" && state(r) !== "not_watched",
-      );
   const watched = sources.filter((r) => state(r) !== "not_watched");
   // A host can report while its security logs have stopped: the headline must never hide that.
   const logTypeProblems = logTypes.filter(
     (r) => r.condition === "broken" || r.condition === "degraded",
   ).length;
   const tz = sources[0]?.timezone;
+  const headline =
+    n("broken")
+      ? `${n("broken")} of ${watched.length} not reporting`
+      : n("degraded")
+        ? `${n("degraded")} of ${watched.length} late`
+        : n("unknown")
+          ? `${n("unknown")} of ${watched.length} can't be checked now`
+          : logTypeProblems
+            ? `Hosts reporting, ${logTypeProblems} log type${logTypeProblems > 1 ? "s" : ""} missing`
+            : `All ${watched.length} sources reporting`;
   return (
     <>
       <Topbar crumbs={["Telemetry", "Sources"]} tabs={TELEMETRY_TABS} />
-      <PageHead
-        title="Sources"
-        sub={`Every expected source, per host and log type${tz ? ` · ${tz}` : ""}. Stopped logs ≠ host down.`}
+      <Heading
+        title={sources.length ? headline : "Sources"}
+        sub={`Late means later than its usual rhythm. Not reporting means silent past its limit. A stopped log isn't a stopped host.${tz ? ` Times in ${tz}.` : ""}`}
         actions={
           sources.length > 0 && (
-            <button
-              className="btn btn-primary"
-              onClick={() => exportCsv(sources)}
-            >
-              Export .csv
+            <button className="btn btn-sm" onClick={() => exportCsv(sources)}>
+              Export CSV
             </button>
           )
         }
       />
       <ErrorNote error={error} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton />}
+      {data && sources.length > 0 && (
+        <Hint id="approval">
+          OpsX checks only what you approve. Discovery proposes sources, and you decide what is expected.
+        </Hint>
+      )}
       {data && <WaitingVisibility onApproved={all.reload} />}
       {data && sources.length === 0 && (
         <Empty
           icon={<Radio size={22} />}
           title="No expected sources yet"
           action={
-            <Link className="btn" to="/customers">
-              Approve a baseline
+            <Link className="btn" to="/connections/baselines">
+              Review what discovery found
             </Link>
           }
         >
-          Run discovery on a customer's Splunk and approve its hosts and log
-          types on the Baseline tab.
+          Run discovery on a customer's Splunk, then approve its hosts and log
+          types. OpsX checks only what you approve.
         </Empty>
       )}
-      {sources.length > 0 && (
+      {data && (sources.length > 0 || logTypes.length > 0) && (
         <>
-          <Section
-            title={
-              n("broken")
-                ? `${n("broken")} of ${watched.length} hosts or log types not reporting`
-                : n("degraded")
-                  ? `${n("degraded")} of ${watched.length} hosts or log types late`
-                  : n("unknown")
-                    ? `${n("unknown")} of ${watched.length} can't be checked now`
-                    : logTypeProblems
-                      ? `Hosts reporting, ${logTypeProblems} expected log type${logTypeProblems > 1 ? "s" : ""} missing`
-                      : `All ${watched.length} hosts and log types reporting`
-            }
-            sub="Late = later than its usual rhythm (needs a check) · Not reporting = silent past its level's limit"
-            actions={
-              <span className="muted small">
-                Critical and High every minute, others every 5 min
-              </span>
-            }
-          >
-            <Distribution
-              parts={[
-                { label: "Reporting", n: n("healthy"), tone: "ok" },
-                { label: "Late", n: n("degraded"), tone: "warn" },
-                { label: "Not reporting", n: n("broken"), tone: "bad" },
-                { label: "Unknown", n: n("unknown"), tone: "muted" },
-              ]}
-            />
-            {n("not_watched") > 0 && (
-              <p className="muted small">
-                {n("not_watched")} source(s) not watched at the customer's
-                request — listed under “Show all”, never counted as covered.
-              </p>
-            )}
-          </Section>
-          <SourceTable
-            rows={data ?? []}
-            onEdit={(id) =>
-              setEditing((data ?? []).find((r) => r.id === id) ?? null)
-            }
+          <ViewTabs
+            label="Source views"
+            value={view}
+            onChange={setView}
+            options={[
+              { key: "sources", label: "Sources" },
+              { key: "logtypes", label: "Expected log types", note: logTypes.length },
+              { key: "quality", label: "Volume and quality gaps", note: gaps.length },
+            ]}
           />
+          {view === "sources" && (
+            <SourceTable
+              rows={data}
+              onEdit={(id) => setEditing(data.find((r) => r.id === id) ?? null)}
+            />
+          )}
+          {view === "logtypes" && <ExpectedLogTypes rows={logTypes} onEdit={setEditing} />}
         </>
       )}
-      {data && <ExpectedLogTypes rows={logTypes} onEdit={setEditing} />}
       {editing && (
         <LevelEditor
           item={{
@@ -865,7 +855,7 @@ export function TelemetrySources() {
           }}
         />
       )}
-      {data && (
+      {view === "quality" && data && (
         <Section
           title="Visibility gaps"
           sub="Data still arrives, but too little, too late, mis-timed or unparsed, or a forwarder lost"

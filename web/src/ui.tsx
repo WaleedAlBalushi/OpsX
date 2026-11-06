@@ -133,9 +133,11 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
 
 export function Loading() {
   return (
-    <p className="muted small" aria-live="polite">
-      Loading…
-    </p>
+    <div className="ds-skeleton" role="status" aria-label="Loading">
+      <i />
+      <i />
+      <i />
+    </div>
   );
 }
 

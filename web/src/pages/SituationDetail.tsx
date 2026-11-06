@@ -5,7 +5,7 @@ import {
   type CauseOption,
   type CauseSide,
 } from "./Known";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -15,7 +15,8 @@ import { Heading, Panel, Pill, since } from "../console/ui";
 import { TimeChart } from "../console/TimeChart";
 import { CauseMap } from "./IssueWhy";
 import { ImpactPanel } from "./Topology";
-import { EvidenceTimeline } from "../console/EvidenceTimeline";
+import { BeforeAfter, EvidenceLanes } from "../console/EvidenceTimeline";
+import { Block, Disclosure, Hint, MoreMenu, useView, ViewTabs } from "../console/ds";
 import { downloadCsv } from "./Reports";
 import { firstSentence } from "../facts";
 import { ago } from "./Baseline";
@@ -361,6 +362,8 @@ const at = (iso: string | null | undefined) =>
       })
     : "—";
 
+const VIEWS = ["understand", "evidence", "investigate", "impact", "recovery"] as const;
+
 export function SituationDetail() {
   const { id = "" } = useParams();
   const role = useAuth().me?.user.role;
@@ -385,6 +388,14 @@ export function SituationDetail() {
   );
   const [picked, setPicked] = useState<string[]>([]);
   const [splitError, setSplitError] = useState<unknown>(null);
+  const [view, setView] = useView(VIEWS);
+  // Printing shows every step, so a printout loses nothing.
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    if (!printing) return;
+    window.print();
+    setPrinting(false);
+  }, [printing]);
   if (!s)
     return (
       <>
@@ -472,6 +483,23 @@ export function SituationDetail() {
     ? `/topology/impact?customer=${s.customer_id}${rootId ? `&issue=${rootId}` : ""}`
     : "/topology";
   const changeLink = `/changes/new?${new URLSearchParams({ issueId: rootId ?? "", title: s.title, ...(s.customer_id ? { customerId: s.customer_id } : {}) })}`;
+  const steps = [
+    { key: "understand", label: "Understand" },
+    { key: "evidence", label: "Examine evidence" },
+    { key: "investigate", label: "Investigate" },
+    { key: "impact", label: "Determine impact" },
+    {
+      key: "recovery",
+      label: "Verify recovery",
+      note: s.closed_at ? "done" : `${streak} of ${needed}`,
+    },
+  ];
+  const show = (k: string) => printing || view === k;
+  const resource = r?.issue.subject?.replace("|", " · ") ?? s.title;
+  const confirms = (a.evidence ?? [])
+    .filter((e) => !e.startsWith("Checked and fine"))
+    .slice(0, 3);
+  const next = inv?.next?.slice(0, 3) ?? [];
   return (
     <>
       <Topbar
@@ -480,31 +508,21 @@ export function SituationDetail() {
       />
       <ErrorNote error={error ?? root.error} />
       <Heading
+        title={s.title}
+        sub={`${s.customer_name ?? s.connection_name ?? "Shared Splunk"} · ${resource} · ${s.closed_at ? `started ${at(s.opened_at)}` : `open for ${since(s.opened_at)}`}`}
         state={
           <Pill
             state={s.closed_at ? "healthy" : s.condition}
             label={s.closed_at ? "Recovery verified" : undefined}
           />
         }
-        title={`${s.customer_name ?? s.connection_name ?? "Shared Splunk"}: ${s.cause ?? a.cause ?? s.title}`}
-        sub={`${s.closed_at ? "Started" : "Open for"} ${s.closed_at ? at(s.opened_at) : since(s.opened_at)} · ${s.members.length} alarm${s.members.length > 1 ? "s" : ""} · ${s.cause ? "Cause confirmed by an engineer" : "Cause not confirmed"}`}
         actions={
-          <>
-            {!s.closed_at && rootId && (
-              <Link className="btn" to={changeLink}>
-                Request a change
-              </Link>
-            )}
-            <Link className="btn" to={topologyLink}>
-              Topology
-            </Link>
-            <button className="btn" onClick={exportCsv}>
-              Export CSV
-            </button>
-            <button className="btn" onClick={() => window.print()}>
-              Print
-            </button>
-          </>
+          <MoreMenu>
+            {!s.closed_at && rootId && <Link role="menuitem" to={changeLink}>Request a change</Link>}
+            <Link role="menuitem" to={topologyLink}>Open in Topology</Link>
+            <button role="menuitem" onClick={exportCsv}>Export CSV</button>
+            <button role="menuitem" onClick={() => setPrinting(true)}>Print everything</button>
+          </MoreMenu>
         }
       />
       {s.merged_into && (
@@ -524,65 +542,61 @@ export function SituationDetail() {
             : "its checks are no longer watched."}
         </div>
       )}
-      <div className="cx-steps" aria-label="Progress">
-        {["Detected", "Investigating", "Recovering", "Verified"].map((x, i) => (
-          <div
-            key={x}
-            className={`cx-step${i < stage ? " done" : i === stage ? " now" : ""}`}
-          >
-            {x}
-            {x === "Recovering" && !s.closed_at
-              ? ` · ${streak} of ${needed} healthy checks`
-              : ""}
-          </div>
-        ))}
+      <div className="no-print">
+        <ViewTabs label="Investigation steps" value={view} onChange={setView} options={steps as never} />
       </div>
-      <div className="cx-grid2">
-        <Panel title="What happened" sub="Facts from recorded checks">
-          <div className="cx-facts">
-            <div className="cx-fact">
-              <span>Affected</span>
-              <b>{r?.issue.subject?.replace("|", " · ") ?? s.title}</b>
+      {show("understand") && (
+        <div className="ds-work">
+          <div className="ds-main">
+            <Hint id="investigation">
+              Work left to right through the steps above. A cause stays a hypothesis until evidence or an engineer confirms it.
+            </Hint>
+            <div className="inv-lead">
+              <h2>What happened</h2>
+              <p>{r?.issue.explanation ?? s.title}</p>
+              <dl className="inv-facts">
+                <div><dt>Customer</dt><dd>{s.customer_id ? <Link to={`/customers/${s.customer_id}`}>{s.customer_name}</Link> : (s.connection_name ?? "Shared Splunk")}</dd></div>
+                <div><dt>Affected</dt><dd>{resource}</dd></div>
+                <div><dt>Last event received</dt><dd>{at(r?.lastEvent)}</dd></div>
+                <div><dt>Approved limit</dt><dd>{r?.issue.expected_value != null ? `${r.issue.expected_value} ${r.issue.unit ?? ""}` : "—"}</dd></div>
+                <div><dt>Evidence</dt><dd>{r?.issue.evidence?.replace("_", " ") ?? "—"}</dd></div>
+                <div><dt>Alarms grouped</dt><dd>{s.members.length}</dd></div>
+              </dl>
             </div>
-            <div className="cx-fact">
-              <span>Last event received</span>
-              <b>{at(r?.lastEvent)}</b>
-            </div>
-            <div className="cx-fact">
-              <span>Approved expectation</span>
-              <b>
-                {r?.issue.expected_value != null
-                  ? `${r.issue.expected_value} ${r.issue.unit ?? ""}`
-                  : "—"}
-              </b>
-            </div>
-            <div className="cx-fact">
-              <span>Evidence</span>
-              <b>{r?.issue.evidence ?? "—"}</b>
+            <Block title="Suspected cause" note={s.cause ? "Confirmed by an engineer" : "A hypothesis from explicit rules, not proven"}>
+              <p className="inv-cause">{s.cause ?? a.cause ?? "Not worked out yet"}</p>
+              {confirms.length > 0 && (
+                <ul className="inv-list">
+                  {confirms.map((e) => (
+                    <li key={e}>{firstSentence(e)}</li>
+                  ))}
+                </ul>
+              )}
+            </Block>
+            <div className="inv-next">
+              <h2>What to check next</h2>
+              {next.length > 0 ? (
+                <ol>
+                  {next.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="small muted">OpsX has no suggested check yet. Start with the findings.</p>
+              )}
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setView("investigate")}>See the findings</button>
+                <button type="button" className="btn btn-sm" onClick={() => setView("evidence")}>Examine evidence</button>
+              </div>
             </div>
           </div>
-          {r?.issue.explanation && (
-            <p className="small">{r.issue.explanation}</p>
-          )}
-          {a.impact?.length ? (
-            <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-              {a.impact.map((x, i) => (
-                <li key={i}>{x}</li>
-              ))}
-            </ul>
-          ) : null}
-        </Panel>
-        <Panel title="Investigation timeline">
-          <ul className="cx-tl">
-            {timeline.map((e, i) => (
-              <li key={i} className={e.tone}>
-                <time>{at(e.t)}</time>
-                {e.what}
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </div>
+          <div className="ds-rail no-print">
+            <Workflow s={s} reload={reload} />
+          </div>
+        </div>
+      )}
+      {show("evidence") && (
+        <div className="ds-main">
       {(points?.length ?? 0) > 0 && (
         <Panel
           title="Events received around the start"
@@ -616,126 +630,7 @@ export function SituationDetail() {
           />
         </Panel>
       )}
-      {r?.map ? <CauseMap m={r.map} /> : <Chain s={s} />}
-      {rootId && <EvidenceTimeline issueId={rootId} />}
-      {s.customer_id && rootId && !s.closed_at && (
-        <ImpactPanel customerId={s.customer_id} issue={rootId} compact />
-      )}
-      {a.potential?.total ? (
-        <p className="small muted">
-          {a.potential.total} more possibly affected: {a.potential.why}
-        </p>
-      ) : null}
-      <div className="cx-grid2">
-        <Panel
-          title="Automated findings"
-          sub={
-            inv
-              ? `Playbook "${inv.title}" · read-only · ran ${at(inv.ranAt)}`
-              : "Not investigated yet"
-          }
-        >
-          {(inv?.steps ?? []).map((st) => {
-            const [word, tone] = st.offPath
-              ? ["Not on path", ""]
-              : FIND[st.state];
-            return (
-              <div className="cx-find" key={st.name}>
-                <span className={`cx-tag ${tone}`}>{word}</span>
-                <span>
-                  <strong>{st.name}</strong> {firstSentence(st.detail)}
-                  {st.query && (
-                    <details>
-                      <summary className="small muted">Query</summary>
-                      <code className="small">{st.query}</code>
-                    </details>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-          {inv?.next?.length ? (
-            <>
-              <h3 className="small">Suggested next checks</h3>
-              <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                {inv.next.map((n) => (
-                  <li key={n}>{n}</li>
-                ))}
-              </ol>
-            </>
-          ) : null}
-        </Panel>
-        <div className="cx-col">
-          <Panel title="Possible causes" sub="Explicit rules, never AI">
-            <div className="cx-find">
-              <span className={`cx-tag ${s.cause ? "cx-ok" : "cx-warn"}`}>
-                {s.cause ? "Confirmed" : "Probable"}
-              </span>
-              <span>
-                {s.cause ?? a.cause ?? "Not worked out yet"}
-                {s.cause && a.cause && (
-                  <span className="muted small"> · OpsX's view: {a.cause}</span>
-                )}
-              </span>
-            </div>
-            {(a.evidence ?? [])
-              .filter((e) => !e.startsWith("Checked and fine"))
-              .map((e) => (
-                <div className="cx-find" key={e}>
-                  <span className="cx-tag">Evidence</span>
-                  <span>{firstSentence(e)}</span>
-                </div>
-              ))}
-            {(a.ruledOut ?? []).map((x) => (
-              <div className="cx-find" key={x.name}>
-                <span className="cx-tag cx-ok">Ruled out</span>
-                <span>
-                  <strong>{x.name}</strong> {firstSentence(x.detail)}
-                </span>
-              </div>
-            ))}
-            {(a.unknown ?? []).map((u) => (
-              <div className="cx-find" key={u}>
-                <span className="cx-tag">Can't see</span>
-                <span>{u}</span>
-              </div>
-            ))}
-          </Panel>
-          {!s.cause && a.seenBefore && (
-            <Panel
-              title="Known problems"
-              sub="Context, not proof of this cause"
-            >
-              <SeenBefore data={a.seenBefore} />
-            </Panel>
-          )}
-          {a.changes?.length || r?.changes.length ? (
-            <Panel title="Changes" sub="Linked, or within 2 h of the start">
-              {(r?.changes ?? []).map((c) => (
-                <div
-                  className="row small"
-                  key={c.id}
-                  style={{ justifyContent: "space-between" }}
-                >
-                  <Link to="/changes">{c.title}</Link>
-                  <span className="muted">{c.status}</span>
-                </div>
-              ))}
-              {(a.changes ?? []).map((c) => (
-                <div
-                  className="row small"
-                  key={c.title + c.when}
-                  style={{ justifyContent: "space-between" }}
-                >
-                  <strong>{c.title}</strong>
-                  <span className="muted">{c.note}</span>
-                </div>
-              ))}
-            </Panel>
-          ) : null}
-          <Workflow s={s} reload={reload} />
-        </div>
-      </div>
+          {rootId && <EvidenceLanes issueId={rootId} />}
       <Panel
         title={`Alarms (${s.members.length})`}
         sub="Each alarm keeps its own full evidence"
@@ -811,6 +706,160 @@ export function SituationDetail() {
           </tbody>
         </table>
       </Panel>
+        </div>
+      )}
+      {show("investigate") && (
+        <div className="ds-main">
+          <div className="cx-grid2" style={{ alignItems: "start" }}>
+          <Panel
+            title="Automated findings"
+            sub={
+              inv
+                ? `Playbook "${inv.title}" · read-only · ran ${at(inv.ranAt)}`
+                : "Not investigated yet"
+            }
+          >
+            {(inv?.steps ?? []).map((st) => {
+              const [word, tone] = st.offPath
+                ? ["Not on path", ""]
+                : FIND[st.state];
+              return (
+                <div className="cx-find" key={st.name}>
+                  <span className={`cx-tag ${tone}`}>{word}</span>
+                  <span>
+                    <strong>{st.name}</strong> {firstSentence(st.detail)}
+                    {st.query && (
+                      <details>
+                        <summary className="small muted">Query</summary>
+                        <code className="small">{st.query}</code>
+                      </details>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+            {inv?.next?.length ? (
+              <>
+                <h3 className="small">Suggested next checks</h3>
+                <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                  {inv.next.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ol>
+              </>
+            ) : null}
+          </Panel>
+            <div className="cx-col">
+            <Panel title="Possible causes" sub="Explicit rules, never AI">
+              <div className="cx-find">
+                <span className={`cx-tag ${s.cause ? "cx-ok" : "cx-warn"}`}>
+                  {s.cause ? "Confirmed" : "Probable"}
+                </span>
+                <span>
+                  {s.cause ?? a.cause ?? "Not worked out yet"}
+                  {s.cause && a.cause && (
+                    <span className="muted small"> · OpsX's view: {a.cause}</span>
+                  )}
+                </span>
+              </div>
+              {(a.evidence ?? [])
+                .filter((e) => !e.startsWith("Checked and fine"))
+                .map((e) => (
+                  <div className="cx-find" key={e}>
+                    <span className="cx-tag">Evidence</span>
+                    <span>{firstSentence(e)}</span>
+                  </div>
+                ))}
+              {(a.ruledOut ?? []).map((x) => (
+                <div className="cx-find" key={x.name}>
+                  <span className="cx-tag cx-ok">Ruled out</span>
+                  <span>
+                    <strong>{x.name}</strong> {firstSentence(x.detail)}
+                  </span>
+                </div>
+              ))}
+              {(a.unknown ?? []).map((u) => (
+                <div className="cx-find" key={u}>
+                  <span className="cx-tag">Can't see</span>
+                  <span>{u}</span>
+                </div>
+              ))}
+            </Panel>
+            </div>
+          </div>
+          <Disclosure title="Known problems" note={a.seenBefore ? "Context, not proof of this cause" : "None matched"}>
+          {a.seenBefore ? <SeenBefore data={a.seenBefore} /> : <p className="small muted">OpsX has not seen this problem before.</p>}
+          </Disclosure>
+          <Disclosure title="Changes" note="Linked, or within 2 hours of the start">
+          {a.changes?.length || r?.changes.length ? (
+            <Panel title="Changes" sub="Linked, or within 2 h of the start">
+              {(r?.changes ?? []).map((c) => (
+                <div
+                  className="row small"
+                  key={c.id}
+                  style={{ justifyContent: "space-between" }}
+                >
+                  <Link to="/changes">{c.title}</Link>
+                  <span className="muted">{c.status}</span>
+                </div>
+              ))}
+              {(a.changes ?? []).map((c) => (
+                <div
+                  className="row small"
+                  key={c.title + c.when}
+                  style={{ justifyContent: "space-between" }}
+                >
+                  <strong>{c.title}</strong>
+                  <span className="muted">{c.note}</span>
+                </div>
+              ))}
+            </Panel>
+          ) : null}
+            {!a.changes?.length && !r?.changes.length && <p className="small muted">No change recorded near this problem.</p>}
+          </Disclosure>
+          <Disclosure title="Timeline" note={`${timeline.length} events, including notes`}>
+            <ul className="cx-tl">
+              {timeline.map((e, i) => (
+                <li key={i} className={e.tone}>
+                  <time>{at(e.t)}</time>
+                  {e.what}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        </div>
+      )}
+      {show("impact") && (
+        <div className="ds-main">
+          {r?.map ? <CauseMap m={r.map} /> : <Chain s={s} />}
+          {s.customer_id && rootId && !s.closed_at && (
+            <ImpactPanel customerId={s.customer_id} issue={rootId} compact />
+          )}
+          {a.potential?.total ? (
+            <p className="small muted">
+              {a.potential.total} more possibly affected: {a.potential.why}
+            </p>
+          ) : null}
+        </div>
+      )}
+      {show("recovery") && (
+        <div className="ds-main">
+          <div className="inv-lead">
+            <h2>{s.closed_at ? "Recovery verified" : stage === 2 ? "Recovering" : "Not recovering yet"}</h2>
+            <p>
+              {s.closed_at
+                ? `Closed ${at(s.closed_at)} after fresh healthy checks.`
+                : `${streak} of ${needed} healthy checks in a row. OpsX closes this only on fresh evidence, never because someone marked it done.`}
+            </p>
+            <div className="cx-steps" aria-label="Progress">
+              {["Detected", "Investigating", "Recovering", "Verified"].map((x, i) => (
+                <div key={x} className={`cx-step${i < stage ? " done" : i === stage ? " now" : ""}`}>{x}</div>
+              ))}
+            </div>
+          </div>
+          {rootId && <BeforeAfter issueId={rootId} />}
+        </div>
+      )}
     </>
   );
 }

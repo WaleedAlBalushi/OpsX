@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, useLoad } from "../ui";
-import { Panel, since } from "./ui";
+import { Block, Disclosure } from "./ds";
+import { since } from "./ui";
 
 // Investigation: evidence from every source on one time axis, so an engineer can compare observations. Sources that aren't
 // connected are shown as such. Lining up in time supports a hypothesis and never confirms a cause.
@@ -71,20 +72,19 @@ function LaneRow({ label, lane, e }: { label: string; lane: Lane[]; e: Evidence 
 const share = (p: Evidence["before"]) =>
   !p || !p.total ? "No checks in this period" : `${p.healthy} of ${p.total} checks healthy${p.actual ? ` · latest: ${p.actual}` : ""}`;
 
-export function EvidenceTimeline({ issueId }: { issueId: string }) {
-  const { data: e, error } = useLoad(
-    () => api.get<Evidence>(`/issues/${issueId}/evidence`),
-    [issueId],
-  );
+const useEvidence = (issueId: string) =>
+  useLoad(() => api.get<Evidence>(`/issues/${issueId}/evidence`), [issueId]);
+
+export function EvidenceLanes({ issueId }: { issueId: string }) {
+  const { data: e, error } = useEvidence(issueId);
   if (error) return <ErrorNote error={error} />;
   if (!e) return null;
   return (
-    <div className="cx-grid2" style={{ alignItems: "start" }}>
-      <Panel
-        title="Aligned evidence"
-        sub={`Each square is ${e.minutes} min. The teal line marks when the problem started. Hatched means no evidence.`}
-        flush
-      >
+    <Block
+      title="Aligned evidence"
+      note={`Each square is ${e.minutes} min. The teal line marks the start. Hatched means no evidence.`}
+    >
+      <div className="ds-group-card">
         <div className="hm">
           <LaneRow label="OpsX could read Splunk" lane={e.lanes.reach} e={e} />
           <LaneRow label="This check" lane={e.lanes.own} e={e} />
@@ -103,31 +103,40 @@ export function EvidenceTimeline({ issueId }: { issueId: string }) {
             </div>
           </div>
         </div>
-        <div className="cx-body">
-          <p className="muted small" style={{ margin: 0 }}>
-            Last successful read of Splunk: {e.lastGoodRead ? `${since(e.lastGoodRead)} ago`.replace("now ago", "now") : "none recorded"}. AWS evidence
-            unavailable means its state is unknown, not that the server is down.
-          </p>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        Last successful read of Splunk: {e.lastGoodRead ? `${since(e.lastGoodRead)} ago`.replace("now ago", "now") : "none recorded"}. Lining up in time supports a hypothesis. It doesn't confirm a cause.
+      </p>
+      {e.events.length > 0 && (
+        <Disclosure title="Events in this period" note={`${e.events.length} recorded`}>
+          {e.events.map((v, i) => (
+            <div key={i} className="tp-row small">
+              <span className="muted">{clock(v.at)}</span>
+              <Link to={v.to}>{v.what}</Link>
+            </div>
+          ))}
+        </Disclosure>
+      )}
+    </Block>
+  );
+}
+
+export function BeforeAfter({ issueId }: { issueId: string }) {
+  const { data: e, error } = useEvidence(issueId);
+  if (error) return <ErrorNote error={error} />;
+  if (!e) return null;
+  return (
+    <Block title="Before and after" note="The same check around the problem">
+      <dl className="inv-facts">
+        <div>
+          <dt>2 hours before it started</dt>
+          <dd>{share(e.before)}</dd>
         </div>
-      </Panel>
-      <Panel title="Before and after" sub="The same check around the problem. Recovery still needs fresh healthy checks.">
-        <div className="tp-row small">
-          <strong>2 h before it started</strong>
-          <span className="muted">{share(e.before)}</span>
+        <div>
+          <dt>{e.ended ? "2 hours after recovery" : "After recovery"}</dt>
+          <dd>{e.ended ? share(e.after) : "Not recovered yet"}</dd>
         </div>
-        <div className="tp-row small">
-          <strong>{e.ended ? "2 h after recovery" : "After recovery"}</strong>
-          <span className="muted">{e.ended ? share(e.after) : "Not recovered yet"}</span>
-        </div>
-        <h3 className="tp-h">Events in this period</h3>
-        {e.events.length === 0 && <p className="muted small" style={{ margin: 0 }}>None recorded.</p>}
-        {e.events.slice(0, 10).map((v, i) => (
-          <div key={i} className="tp-row small">
-            <span className="muted">{clock(v.at)}</span>
-            <Link to={v.to}>{v.what}</Link>
-          </div>
-        ))}
-      </Panel>
-    </div>
+      </dl>
+    </Block>
   );
 }

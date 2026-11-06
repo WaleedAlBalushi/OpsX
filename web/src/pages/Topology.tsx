@@ -5,9 +5,12 @@ import { Topbar, TopbarOff } from "../kit";
 import { usePortfolio } from "../portfolio";
 import { useScope } from "../scope";
 import { ErrorNote, Loading, useLoad } from "../ui";
+import { Hint } from "../console/ds";
 import { Heading, Metric, Panel } from "../console/ui";
+import { X } from "lucide-react";
 import { Canvas, CanvasLegend, type CanvasLink, type CanvasNode } from "../topology/Canvas";
 import { NodeForm, NodePanel, useCanEdit } from "../topology/NodePanel";
+
 import {
   architectureView,
   EXPAND_MAX,
@@ -24,6 +27,29 @@ import {
   type TopoNode,
   type Vocabulary,
 } from "../topology/model";
+
+function Inspector({
+  title,
+  onClose,
+  children,
+}: {
+  title: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <aside className="tp-inspector" aria-label="Selected resource">
+      <header>
+        <h2>{title}</h2>
+        <button type="button" className="btn btn-sm" aria-label="Close" onClick={onClose}>
+          <X size={15} aria-hidden="true" />
+        </button>
+      </header>
+      {children}
+    </aside>
+  );
+}
+
 
 // Topology & Dependencies: how monitored environments are built and connected. All views use the one graph from
 // /api/topology, so the workspace, customer views and investigations can never disagree.
@@ -281,26 +307,11 @@ export function FleetTopology() {
   return (
     <>
       <Topbar crumbs={["Topology & Dependencies", "Fleet"]} tabs={TOPOLOGY_TABS} />
-      <Heading
-        title="Fleet Topology"
-        sub="OpsX and every monitored environment. Each customer has a dedicated Splunk today; verified shared components show here too."
-      />
+      <h1 className="tp-title">Fleet Topology</h1>
       <ErrorNote error={error ?? draft.err ?? connect.err} />
       {!data && !error && <Loading />}
       {data && (
         <>
-          <div className="cx-metrics">
-            <Metric label="Customers" value={customers.length} />
-            <Metric label="Splunk environments" value={splunks.length} />
-            <Metric
-              label="Environments with a problem"
-              value={splunks.filter((s) => s.state === "broken" || s.state === "degraded" || s.issues.length).length}
-            />
-            <Metric
-              label="Health unknown"
-              value={splunks.filter((s) => s.state === "unknown").length}
-            />
-          </div>
           {customers.length === 0 ? (
             <Panel>
               <p className="muted small">
@@ -310,10 +321,8 @@ export function FleetTopology() {
             </Panel>
           ) : (
             <div className="tp-layout">
-              <Panel
-                title="Environments"
-                actions={
-                  <div className="tp-toolbar">
+              <div className="tp-stage">
+                <div className="tp-toolbar">
                     {finder.bar}
                     {vocabulary && connect.controls(vocabulary)}
                     {canEdit && (
@@ -327,10 +336,7 @@ export function FleetTopology() {
                       reset={draft.reset}
                       saved={!!data.layout.length}
                     />
-                  </div>
-                }
-                flush
-              >
+                </div>
                 <Canvas
                   label="Fleet topology of customers, Splunk environments, indexes and OpsX"
                   nodes={nodes.map((n) =>
@@ -342,12 +348,14 @@ export function FleetTopology() {
                   onSelect={pick}
                   onMove={canEdit ? draft.move : undefined}
                   center={finder.first}
+                  fill
                 />
                 <CanvasLegend />
-              </Panel>
-              <Panel
-                title={adding ? "Add a shared component" : (node?.name ?? "Select a resource")}
-                sub={adding ? "Only record sharing you have verified" : node ? undefined : "Click a box to see its evidence"}
+              </div>
+              {(adding || node) && (
+              <Inspector
+                title={adding ? "Add a shared component" : (node?.name ?? "")}
+                onClose={() => { setAdding(false); setSel(null); }}
               >
                 {adding && vocabulary ? (
                   <NodeForm
@@ -377,13 +385,9 @@ export function FleetTopology() {
                       </Link>
                     )}
                   </>
-                ) : (
-                  <p className="muted small">
-                    Boxes and lines come from connections, discovery and what
-                    engineers recorded. OpsX draws nothing it hasn't seen or been told.
-                  </p>
-                )}
-              </Panel>
+                ) : null}
+              </Inspector>
+              )}
             </div>
           )}
         </>
@@ -393,7 +397,13 @@ export function FleetTopology() {
 }
 
 // The main editable diagram. Also embedded in the customer workspace, so there is one architecture per customer.
-export function ArchitectureView({ customerId }: { customerId: string }) {
+export function ArchitectureView({
+  customerId,
+  embedded,
+}: {
+  customerId: string;
+  embedded?: boolean;
+}) {
   const { data, error, reload } = useLoad(
     () => api.get<Graph>(`/topology/customers/${customerId}`),
     [customerId],
@@ -417,17 +427,38 @@ export function ArchitectureView({ customerId }: { customerId: string }) {
   const pick = (key: string | null) => {
     if (!connect.tryLink(key)) setSel(key);
   };
+  const [mode, setMode] = useState<"architecture" | "impact">("architecture");
+  // Same diagram, same positions: impact only changes how boxes are marked.
+  const target = mode === "impact" && sel && !sel.startsWith("group:") ? sel : null;
+  const impact = useLoad(
+    () =>
+      target
+        ? api.get<{ entries: ImpactEntry[] }>(`/topology/customers/${customerId}/impact?node=${encodeURIComponent(target)}`)
+        : Promise.resolve(null),
+    [customerId, target],
+  );
+  const marks = useMemo(() => {
+    if (mode !== "impact" || !impact.data) return null;
+    const m = new Map<string, CanvasNode["mark"]>();
+    for (const e of impact.data.entries) m.set(e.key, e.class);
+    return m;
+  }, [mode, impact.data]);
+  const countOf = (c: ImpactEntry["class"]) => impact.data?.entries.filter((e) => e.class === c).length ?? 0;
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
   const hasSplunk = data.nodes.some((n) => n.kind === "splunk");
   return (
     <div className="tp-layout">
-      <Panel
-        title="Architecture"
-        sub={connect.from ? `Linking from ${data.nodes.find((n) => n.key === connect.from)?.name}. Click the other end.` : "Drag to arrange. Scroll to zoom. Dashed means recorded by a person."}
-        actions={
-          <div className="tp-toolbar">
+      <div className="tp-stage">
+        <div className="tp-toolbar">
             {finder.bar}
+            <span className="ds-quick" role="group" aria-label="Diagram mode">
+              {(["architecture", "impact"] as const).map((m) => (
+                <button key={m} type="button" className={mode === m ? "on" : undefined} aria-pressed={mode === m} onClick={() => setMode(m)}>
+                  {m === "architecture" ? "Architecture" : "Impact"}
+                </button>
+              ))}
+            </span>
             {hosts > 0 && hosts <= EXPAND_MAX && (
               <label className="small row" style={{ gap: 6 }}>
                 <input type="checkbox" checked={expanded} onChange={(e) => setExpanded(e.target.checked)} />
@@ -446,10 +477,19 @@ export function ArchitectureView({ customerId }: { customerId: string }) {
               reset={draft.reset}
               saved={!!data.layout.length}
             />
-          </div>
-        }
-        flush
-      >
+        </div>
+        {connect.from && (
+          <p className="tp-status">Linking from {data.nodes.find((n) => n.key === connect.from)?.name}. Click the other end.</p>
+        )}
+        {mode === "impact" && (
+          <p className="tp-status">
+            {!sel
+              ? "Select a resource to see what a failure there could reach."
+              : !impact.data
+                ? "Reading…"
+                : `Confirmed ${countOf("confirmed")} · may be affected ${countOf("possible")} · evidence says fine ${countOf("clear")}. Known links only, never proof of cause.`}
+          </p>
+        )}
         <ErrorNote error={draft.err ?? connect.err} />
         {!hasSplunk && (
           <p className="muted small" style={{ padding: "8px 14px", margin: 0 }}>
@@ -460,7 +500,10 @@ export function ArchitectureView({ customerId }: { customerId: string }) {
         <Canvas
           label="Customer architecture diagram"
           nodes={view.nodes.map((n) =>
-            toCanvas(n, finder.active && !finder.fits(n) ? "dim" : undefined),
+            toCanvas(
+              n,
+              marks ? (n.key === sel ? "start" : (marks.get(n.key) ?? "dim")) : finder.active && !finder.fits(n) ? "dim" : undefined,
+            ),
           )}
           links={linkLabels(view.links, vocabulary)}
           positions={draft.positions}
@@ -468,13 +511,15 @@ export function ArchitectureView({ customerId }: { customerId: string }) {
           onSelect={pick}
           onMove={canEdit ? draft.move : undefined}
           center={finder.first}
-          height={600}
+          fill={!embedded}
+          height={embedded ? 520 : undefined}
         />
         <CanvasLegend />
-      </Panel>
-      <Panel
-        title={adding ? "Add a component" : (node?.name ?? "Select a resource")}
-        sub={adding || node ? undefined : "Click a box for its evidence and relationships"}
+      </div>
+      {(adding || node) && (
+      <Inspector
+        title={adding ? "Add a component" : (node?.name ?? "")}
+        onClose={() => { setAdding(false); setSel(null); }}
       >
         {adding && vocabulary ? (
           <NodeForm
@@ -497,14 +542,9 @@ export function ArchitectureView({ customerId }: { customerId: string }) {
             connecting={connect.from === node.key}
             onConnect={() => connect.toggle(node.key)}
           />
-        ) : (
-          <p className="muted small">
-            Record what Splunk can't see: sites, firewalls, collectors, VPNs and
-            hosting. Then connect them to show the real path. Discovered
-            resources stay separate from what people record.
-          </p>
-        )}
-      </Panel>
+        ) : null}
+      </Inspector>
+      )}
     </div>
   );
 }
@@ -514,11 +554,13 @@ export function CustomerArchitecture() {
   return (
     <>
       <Topbar crumbs={["Topology & Dependencies", "Customer Architecture"]} tabs={TOPOLOGY_TABS} />
-      <Heading
-        title="Customer Architecture"
-        sub="The technical architecture of one customer. Routes differ per customer, so nothing here assumes a fixed path."
-        actions={id ? <CustomerSelect id={id} onChange={set} /> : undefined}
-      />
+      <div className="tp-titlebar">
+        <h1 className="tp-title">Customer Architecture</h1>
+        {id && <CustomerSelect id={id} onChange={set} />}
+      </div>
+      <Hint id="topology">
+        Add what Splunk can't see, then select a box and choose Connect to draw the real path. Discovered resources stay separate from what people record.
+      </Hint>
       {id ? <ArchitectureView key={id} customerId={id} /> : <NeedCustomer onPick={set} />}
     </>
   );
@@ -884,7 +926,7 @@ export function ImpactView() {
 export function CustomerTopologyTab({ customerId }: { customerId: string }) {
   return (
     <TopbarOff.Provider value>
-      <ArchitectureView customerId={customerId} />
+      <ArchitectureView customerId={customerId} embedded />
     </TopbarOff.Provider>
   );
 }

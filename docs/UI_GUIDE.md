@@ -3,15 +3,40 @@
 How the web app (`web/src`) is designed and built. Use this before adding or changing any page, so the
 result matches without screenshots. When a pattern changes, update this file in the same change.
 
-## 0. Console (2026-11-06)
+## 0. Design system (2026-11-07)
 
-The rebuilt screens use `web/src/console/`: `TimeChart` (real time charts with a start marker, limits, gaps and hover),
-`Panel`, `Metric`, `Pill`, `Heading` and `Visibility`, styled by `console.css`. New screens use these first. The customer
-and time window are global (`useScope()`: `scope`, `hours`, `tick`). Wrap a page in `TopbarOff` to show it inside a tab.
+`web/src/console/ds.tsx` and the last block of `console.css` are the source of the look. Use these first. Why each exists is
+in `docs/UX_REVIEW.md`.
 
-Routes: `/` · `/issues`, `/issues/situations/:id` · `/customers/:id?tab=` · `/telemetry` (`volume`, `licence`, `delivery`,
-`coverage`) · `/siem` (`performance`, `diagnostics`, `searches`, `topology`) · `/reports` (`kpis`) · `/connections`
-(`manage`, `baselines`, `notifications`, `integrations`).
+| Need | Use | Rule |
+|---|---|---|
+| Page title | `Heading` | The title answers the page's question. One line under it |
+| A section | `Block` | A heading on the page. Space separates sections, not a box |
+| Sections of one page | `ViewTabs` + `useView` | Kept in the address, so a link opens the same view |
+| One resource's detail | `Drawer` | Esc closes it, focus returns. Beside the list that opened it |
+| A list | `DataTable` | Search, one counted quick filter, sort, groups, first page then "Show all" |
+| Technical depth | `Disclosure` | Says what it holds. Never hide the answer, only the working |
+| State | `Pill` | Icon and word, never colour alone |
+| Summary numbers | `Metric` in `.cx-metrics` | Only if the title doesn't already say it. Never repeat a count |
+| Drill down | `DrillRow` | State, meaning, where it goes |
+| Rare actions | `MoreMenu` | One primary action stays visible |
+| Empty, loading | `EmptyState`, `Skeleton` | Empty says the next step. Loading has the shape of what is coming |
+| First-use help | `Hint` | Only source approval, investigation and topology editing. Dismissed for good |
+| Diagram | `topology/Canvas` with `fill` | The diagram owns the screen. Inspector opens only on selection |
+| Charts | `console/TimeChart` | Pass `W={480}` in a drawer |
+
+**Look:** lines only inside tables. Colour goes on status, data and the one primary action. Corner 6 px. Sizes 11, 13, 14, 16,
+20, 22. Spacing 4, 8, 12, 16, 24, 32. Monospace is for code, queries and log lines only. Motion only explains a change:
+under 250 ms, none on keyboard actions, reduced for `prefers-reduced-motion`.
+
+**Page rules:** one page, one question. Nothing appears twice on a page. Problems first. A page should fit one screen
+before its depth is opened. The customer and time window are global (`useScope()`). Wrap a page in `TopbarOff` to show it
+inside a tab.
+
+Routes: `/` · `/issues` (`situations`, `changed`), `/issues/situations/:id?view=` · `/customers/:id?tab=` · `/telemetry` (`?view=`,
+`matrix`, `history`, `volume`, `delivery`, `coverage`, `blindspots`) · `/ingestion` (`detail`, `capacity`) · `/splunk`
+(`performance`, `diagnostics`, `searches`, `forwarders`) · `/aws` · `/topology` (`architecture`, `relationships`, `impact`) ·
+`/reports?report=` (`kpis`) · `/connections`.
 
 ## 1. Principles
 

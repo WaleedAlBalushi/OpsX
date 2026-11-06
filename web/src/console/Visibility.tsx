@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useScope } from "../scope";
 import { useLoad } from "../ui";
+import { Block } from "./ds";
 import { Panel } from "./ui";
 
 // What OpsX can and can't judge. Six answers, never merged: a gap in monitoring isn't a failure, and all-green checks
@@ -26,7 +27,13 @@ interface States {
   };
 }
 
-export function Visibility({ customerId }: { customerId?: string }) {
+export function Visibility({
+  customerId,
+  compact,
+}: {
+  customerId?: string;
+  compact?: boolean;
+}) {
   const { scope, tick } = useScope();
   const only = customerId ?? scope;
   const { data } = useLoad(
@@ -79,6 +86,41 @@ export function Visibility({ customerId }: { customerId?: string }) {
     ],
   ];
   const total = rows.reduce((n, r) => n + r[1], 0);
+  if (compact)
+    return (
+      <Block
+        title="Monitoring visibility"
+        actions={<Link to="/telemetry/blindspots">Blind spots</Link>}
+      >
+        {total > 0 && (
+          <div
+            className="cx-visbar"
+            role="img"
+            aria-label={`${c.reporting} of ${total} reporting with fresh evidence`}
+          >
+            {rows.map(([label, n, color]) => (
+              <i
+                key={label}
+                style={{ width: `${(n / total) * 100}%`, background: color }}
+              />
+            ))}
+          </div>
+        )}
+        <div className="cx-vis">
+          {rows
+            .filter(([, n]) => n > 0)
+            .map(([label, n, color, to]) => (
+              <Link key={label} className="cx-visrow" to={to}>
+                <span className="k">
+                  <i style={{ background: color }} />
+                  <span>{label}</span>
+                </span>
+                <b>{n}</b>
+              </Link>
+            ))}
+        </div>
+      </Block>
+    );
   return (
     <Panel
       title="Monitoring visibility"

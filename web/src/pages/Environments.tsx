@@ -7,6 +7,7 @@ import { usePortfolio } from "../portfolio";
 import { useScope } from "../scope";
 import { Empty, ErrorNote, Loading, useLoad } from "../ui";
 import { INFRA_TABS } from "./Infrastructure";
+import { Disclosure } from "../console/ds";
 import { TelemetrySiem } from "./Telemetry";
 
 // Splunk Operations · Environments. Primary question: "Is each customer's Splunk reachable and working?"
@@ -59,7 +60,7 @@ export function Environments() {
         </Empty>
       )}
       {list.length > 0 && (
-        <Panel title="Splunk environments" flush>
+        <Panel flush>
           <table>
             <thead>
               <tr>
@@ -110,9 +111,16 @@ export function Environments() {
           </table>
         </Panel>
       )}
-      <TopbarOff.Provider value={true}>
-        <TelemetrySiem />
-      </TopbarOff.Provider>
+      {list.length > 0 && (
+        <Disclosure
+          title="Health detail for each environment"
+          note="Features not green, queues, forwarders and recent problems"
+        >
+          <TopbarOff.Provider value={true}>
+            <TelemetrySiem />
+          </TopbarOff.Provider>
+        </Disclosure>
+      )}
     </>
   );
 }

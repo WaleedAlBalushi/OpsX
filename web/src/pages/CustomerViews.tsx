@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Block, Disclosure, DrillRow } from "../console/ds";
+import { Pill } from "../console/ui";
 import { Visibility } from "../console/Visibility";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -160,86 +162,66 @@ export function AssuranceProfile({ customerId }: { customerId: string }) {
             : "nothing to recover",
       },
     ];
+  const overall = (["service", "telemetry", "infrastructure"] as const).map((k) => data.areas[k].condition);
+  const pill = (c: string | null | undefined, label?: string) => <Pill state={c ?? null} label={label ?? (c ? undefined : "Not checked")} />;
+  const note = (key: "service" | "telemetry" | "infrastructure", fine: string) => {
+    const w = worst(key);
+    return w ? `${w.label}: ${w.actual ?? w.state}` : data.areas[key].total ? fine : "No approved checks yet";
+  };
+  const id = data.customer.id;
+  const t = data.areas.telemetry;
+  const open = data.openIssues;
   return (
     <>
-      <div className="grid-kpi">
-        {AREAS.map((a) => {
-          const v = data.areas[a.key];
-          const w = worst(a.key);
-          const statement = !v.total
-            ? "Not checked yet"
-            : a.key === "telemetry"
-              ? `${v.healthy} of ${v.total} sources reporting`
-              : a.key === "infrastructure"
-                ? `${v.healthy} of ${v.total} servers healthy`
-                : `${v.healthy} of ${v.total} delivered`;
-          return (
-            <div key={a.key} className="card kpi2" style={{ gap: 12 }}>
-              <span
-                className="row"
-                style={{ justifyContent: "space-between", gap: 8 }}
-              >
-                <span className="label">{a.title}</span>
-                <StateBadge value={v.condition ?? "none"} />
-              </span>
-              <span style={{ fontSize: 20, fontWeight: 500 }}>{statement}</span>
-              {a.key !== "infrastructure" ? (
-                <DayStrip
-                  days={strip(a.key)}
-                  label={`${a.title}, last 30 days`}
-                />
-              ) : (
-                <span className="muted small">
-                  Health report and resources, read every 5 min
-                </span>
-              )}
-              <span
-                className="row small"
-                style={{
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <span className={w ? "tone-bad" : "muted"}>
-                  {w
-                    ? `${w.label}: ${w.actual ?? w.state}`
-                    : v.total
-                      ? "all fresh and Healthy"
-                      : "—"}
-                </span>
-                {v.condition && v.condition !== "healthy" && (
-                  <Link
-                    className="why-link"
-                    to={w?.issue_id ? `/issues/${w.issue_id}` : a.to}
-                  >
-                    Why? →
-                  </Link>
-                )}
-              </span>
+      <div className="ds-work">
+        <div className="ds-main">
+          <Block title="Operational condition" note={open ? `${open} open alarm${open > 1 ? "s" : ""}` : overall.some(Boolean) ? "No open alarms" : "Nothing checked yet"}>
+            <div className="ds-group-card">
+              <DrillRow to={`/customers/${id}?tab=telemetry`} label="Telemetry" state={pill(t.condition)}>
+                {t.total ? `${t.healthy} of ${t.total} checks healthy. ` : ""}{worst("telemetry") ? note("telemetry", "") : ""}
+              </DrillRow>
+              <DrillRow to={`/customers/${id}?tab=ingestion`} label="Ingestion" state={pill(data.areas.service.condition)}>
+                {note("service", "Within the daily allowance")}
+              </DrillRow>
+              <DrillRow to={`/customers/${id}?tab=siem`} label="Splunk" state={pill(data.areas.infrastructure.condition)}>
+                {conns.length ? `${conns.map((k) => k.name).join(", ")}. ${note("infrastructure", "Healthy")}` : "No Splunk connected"}
+              </DrillRow>
+              <DrillRow to={`/customers/${id}?tab=aws`} label="AWS" state={<span className="small muted">Not connected</span>}>
+                No AWS evidence yet
+              </DrillRow>
+              <DrillRow to={`/customers/${id}?tab=topology`} label="Topology" state={<span className="small muted">View</span>}>
+                How this customer's resources connect
+              </DrillRow>
+              <DrillRow to={`/customers/${id}?tab=evidence`} label="Evidence" state={<span className="small muted">Reports</span>}>
+                {`${fresh.length} of ${evaluated.length} checks verifiable now · ${data.verifiedRecoveries} verified recover${data.verifiedRecoveries === 1 ? "y" : "ies"} in 7 days`}
+              </DrillRow>
             </div>
-          );
-        })}
+          </Block>
+        </div>
+        <div className="ds-rail">
+          <Visibility customerId={customerId} compact />
+        </div>
       </div>
-      <Section
-        title="Assurance profile"
-        sub="How this customer's promise is checked, step by step"
-      >
+      <Disclosure title="How this customer is checked" note={`${stages.length} stages, from connection to recovery`}>
         <div className="pipeline">
           {stages.map((st, i) => (
             <div key={st.title} className={`stage ${st.tone ?? ""}`}>
               <span className="num">{String(i + 1).padStart(2, "0")}</span>
               <strong style={{ fontSize: 14 }}>{st.title}</strong>
-              <span
-                className={`small ${st.tone ? `tone-${st.tone}` : "muted"}`}
-              >
-                {st.value}
-              </span>
+              <span className={`small ${st.tone ? `tone-${st.tone}` : "muted"}`}>{st.value}</span>
             </div>
           ))}
         </div>
-      </Section>
-      <Visibility customerId={customerId} />
+      </Disclosure>
+      <Disclosure title="30-day trend" note="Share of healthy checks per day">
+        {(["service", "telemetry"] as const).map((k) => (
+          <div key={k}>
+            <span className="small muted">{AREAS.find((x) => x.key === k)?.title}</span>
+            <DayStrip days={strip(k)} label={`${k}, last 30 days`} />
+          </div>
+        ))}
+      </Disclosure>
+      <Disclosure title="All expectations" note={`${items.length} approved`}>
       <Section
         title="Expectations"
         sub="Condition and evidence are two separate answers: a check can be Healthy only with fresh evidence."
@@ -319,6 +301,7 @@ export function AssuranceProfile({ customerId }: { customerId: string }) {
           </div>
         )}
       </Section>
+      </Disclosure>
     </>
   );
 }

@@ -20,7 +20,6 @@ export interface Limit {
   tone?: "warn" | "bad" | "muted";
 }
 
-const W = 900;
 const PAD = { l: 52, r: 14, t: 16, b: 26 };
 const COLOR: Record<string, string> = {
   primary: "var(--primary)",
@@ -50,6 +49,7 @@ export function TimeChart({
   height = 220,
   label,
   floor = 0,
+  W = 900,
 }: {
   series: Series[];
   limits?: Limit[];
@@ -58,6 +58,7 @@ export function TimeChart({
   height?: number;
   label: string;
   floor?: number | null;
+  W?: number; // Drawing width. Use a smaller one in a drawer, so the labels stay readable.
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);

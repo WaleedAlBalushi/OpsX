@@ -1,21 +1,16 @@
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import {
-  Heading,
-  Metric,
-  Panel,
-  Pill,
-  since,
-  StateIcon,
-  toneFor,
-} from "../console/ui";
+import { Block, EmptyState, Skeleton } from "../console/ds";
+import { Heading, Pill, since, StateIcon, toneFor } from "../console/ui";
 import { Visibility } from "../console/Visibility";
 import { Topbar } from "../kit";
+import { usePortfolio } from "../portfolio";
 import { useScope } from "../scope";
-import { ErrorNote, Loading, useLoad } from "../ui";
+import { ErrorNote, useLoad } from "../ui";
 import { LEVEL_LABEL, type Situation } from "./Situations";
 
-// Overview. Primary question: "What needs my attention across every customer's Splunk?"
+// Overview. Primary question: "What needs my attention right now?" The title answers it, the list below it is the work,
+// the matrix is where to look next. Nothing repeats a count the title already gave.
 // Owner APIs: GET /api/console/overview, /api/situations, /api/monitoring-states.
 
 interface Cell {
@@ -63,7 +58,7 @@ function Tile({ c }: { c: Cell }) {
       className={`cx-tile ${c.condition ? `cx-${toneFor(c.condition)}` : "cx-none"}`}
     >
       <Pill state={c.condition} />
-      <small>{c.note}</small>
+      {c.condition !== "healthy" && <small>{c.note}</small>}
     </Link>
   );
 }
@@ -74,11 +69,6 @@ const KIND_WORD: Record<string, string> = {
   connection: "Connection failure",
   review: "Monitoring gap",
 };
-const KIND_TONE: Record<string, string> = {
-  recovered: "cx-ok",
-  connection: "cx-bad",
-  review: "cx-info",
-};
 const clock = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", {
     day: "numeric",
@@ -86,6 +76,57 @@ const clock = (iso: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
+
+// First use: the four steps that take OpsX from empty to checking, each marked done from real state.
+function FirstRun() {
+  const { rows } = usePortfolio();
+  const customers = rows?.length ?? 0;
+  const steps: Array<{ title: string; note: string; to: string; done: boolean }> = [
+    {
+      title: "Register a customer",
+      note: "Who you are monitoring.",
+      to: "/connections",
+      done: customers > 0,
+    },
+    {
+      title: "Connect their Splunk",
+      note: "Read-only access. OpsX never changes anything there.",
+      to: "/connections",
+      done: false,
+    },
+    {
+      title: "Review what discovery found",
+      note: "OpsX proposes indexes, hosts and log types. You decide what is expected.",
+      to: "/connections/baselines",
+      done: false,
+    },
+    {
+      title: "Start checking",
+      note: "Approved expectations are checked on a schedule. Problems appear here.",
+      to: "/",
+      done: false,
+    },
+  ];
+  return (
+    <>
+      <Heading
+        title="Set up your first environment"
+        sub="OpsX shows what it can prove about each customer's monitoring. Nothing shows until it has evidence."
+      />
+      <ol className="ov-steps">
+        {steps.map((s) => (
+          <li key={s.title} className={s.done ? "done" : undefined}>
+            <Link to={s.to}>{s.title}</Link>
+            <span>{s.done ? "Done" : s.note}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+const ATTENTION_MAX = 6;
+const MATRIX_MAX = 12;
 
 export function Overview() {
   const { scope, customer, hours, tick } = useScope();
@@ -108,251 +149,115 @@ export function Overview() {
         new Date(a.opened_at).getTime() - new Date(b.opened_at).getTime(),
     );
   const s = data?.summary;
+  const worst = [...(data?.matrix ?? [])].sort((a, b) => b.active - a.active);
+  const span = hours === 168 ? "7 days" : `${hours} hours`;
   return (
     <>
       <Topbar crumbs={["Overview"]} />
       <ErrorNote error={error ?? sit.error} />
-      {!data && !error && <Loading />}
-      {data && s && (
+      {!data && !error && <Skeleton rows={8} />}
+      {data && s && s.environments === 0 && <FirstRun />}
+      {data && s && s.environments > 0 && (
         <>
           <Heading
-            state={
-              <Pill
-                state={
-                  s.environments === 0
-                    ? null
-                    : s.situations === 0 && s.unverifiable === 0
-                      ? "healthy"
-                      : situations.some((x) => x.condition === "broken")
-                        ? "broken"
-                        : s.situations
-                          ? "degraded"
-                          : "unknown"
-                }
-                label={
-                  s.environments === 0
-                    ? "Nothing connected"
-                    : s.situations === 0 && s.unverifiable === 0
-                      ? "All checks healthy"
-                      : undefined
-                }
-              />
-            }
             title={
-              s.environments === 0
-                ? "Connect a customer's Splunk to begin"
-                : s.situations
-                  ? `${s.situations} problem${s.situations > 1 ? "s" : ""} need${s.situations > 1 ? "" : "s"} you`
-                  : s.unverifiable
-                    ? `Nothing failing, ${s.unverifiable} check${s.unverifiable > 1 ? "s" : ""} can't be verified`
-                    : "Nothing needs you now"
+              s.situations
+                ? `${s.situations} problem${s.situations > 1 ? "s" : ""} need${s.situations > 1 ? "" : "s"} you`
+                : s.unverifiable
+                  ? `Nothing failing, ${s.unverifiable} check${s.unverifiable > 1 ? "s" : ""} can't be verified`
+                  : "Nothing needs you now"
             }
-            sub={`${customer ? customer.name : `${s.customers} customer${s.customers === 1 ? "" : "s"}`} · ${s.environments} Splunk environment${s.environments === 1 ? "" : "s"}. Healthy checks prove what is checked, not complete coverage.`}
-            actions={
-              s.environments === 0 ? (
-                <Link className="btn btn-primary" to="/connections">
-                  Start setup
-                </Link>
-              ) : (
-                <>
-                  <Link className="btn btn-sm" to="/issues/changed">
-                    What changed?
-                  </Link>
-                  <Link className="btn btn-sm" to="/telemetry/blindspots">
-                    Blind spots
-                  </Link>
-                  <Link className="btn btn-sm" to="/ingestion/capacity">
-                    Capacity warnings
-                  </Link>
-                </>
-              )
-            }
+            sub={`${customer ? customer.name : `${s.attention} of ${s.customers} customer${s.customers === 1 ? "" : "s"} affected`} · ${s.splunkProblems} of ${s.environments} Splunk environment${s.environments === 1 ? "" : "s"} with problems`}
           />
-          <div className="cx-metrics">
-            <Metric
-              label="Customers needing attention"
-              value={`${s.attention} of ${s.customers}`}
-              state={s.attention ? "degraded" : "healthy"}
-              to="/customers"
-            />
-            <Metric
-              label="Active situations"
-              value={s.situations}
-              state={s.situations ? "broken" : "healthy"}
-              to="/issues"
-            />
-            <Metric
-              label="Splunk environments with problems"
-              value={`${s.splunkProblems} of ${s.environments}`}
-              state={s.splunkProblems ? "degraded" : "healthy"}
-              to="/splunk"
-            />
-            <Metric
-              label="Sources losing visibility"
-              value={s.sourcesAffected}
-              state={s.sourcesAffected ? "broken" : "healthy"}
-              to="/telemetry"
-            />
-            <Metric
-              label="Can't be verified now"
-              value={s.unverifiable}
-              state={s.unverifiable ? "unknown" : "healthy"}
-              to="/telemetry/coverage"
-            />
-          </div>
-          <Panel
-            title="Customer assurance matrix"
-            sub="Every state comes from the latest checks. Select one to open its evidence."
-            flush
-          >
-            {data.matrix.length === 0 ? (
-              <p className="small muted" style={{ padding: 14 }}>
-                No customers yet. <Link to="/customers">Add one</Link>.
-              </p>
-            ) : (
-              <table className="cx-matrix">
-                <thead>
-                  <tr>
-                    <th>Customer</th>
-                    <th>Telemetry</th>
-                    <th>SIEM health</th>
-                    <th>Ingestion</th>
-                    <th>Infrastructure</th>
-                    <th>Active</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.matrix.map((m) => (
-                    <tr key={m.id}>
-                      <td className="who">
-                        <Link to={`/customers/${m.id}`}>{m.name}</Link>
-                        <small>{m.splunk ?? "No Splunk connected"}</small>
-                      </td>
-                      <td>
-                        <Tile c={m.telemetry} />
-                      </td>
-                      <td>
-                        <Tile c={m.siem} />
-                      </td>
-                      <td>
-                        <Tile c={m.ingestion} />
-                      </td>
-                      <td>
-                        <Tile c={m.infrastructure} />
-                      </td>
-                      <td>
-                        <Link className="cx-count" to="/issues">
-                          {m.active}
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Panel>
-          <div className="cx-main">
-            <div className="cx-col">
-              <Panel
-                title="What needs attention now"
-                sub="Worst first, then oldest"
-                flush
-                actions={
-                  <Link className="small" to="/issues">
-                    All issues
-                  </Link>
-                }
+          <div className="ds-work">
+            <div className="ds-main">
+              <Block
+                title="Needs attention"
+                actions={situations.length > ATTENTION_MAX ? <Link to="/issues">All {situations.length} problems</Link> : <Link to="/issues">All problems</Link>}
               >
                 {situations.length === 0 ? (
-                  <p className="small muted" style={{ padding: 14 }}>
-                    {sit.data
-                      ? "No open situation."
-                      : "Reading open situations…"}
-                  </p>
+                  <EmptyState title={sit.data ? "No open problems" : "Reading open problems…"}>
+                    {s.unverifiable
+                      ? `${s.unverifiable} checks can't be verified right now, so this isn't proof everything is fine.`
+                      : "Healthy checks prove what is checked, not complete coverage."}
+                  </EmptyState>
                 ) : (
-                  situations.slice(0, 8).map((x) => {
-                    const a = x.analysis;
-                    return (
-                      <Link
-                        key={x.id}
-                        className="cx-attn"
-                        to={`/issues/situations/${x.id}`}
-                      >
-                        <span className={`bar cx-${toneFor(x.condition)}`} />
-                        <span>
-                          <strong>{a.cause ?? x.title}</strong>
-                          <span className="meta">
-                            <b>{x.customer_name ?? "Shared Splunk"}</b>
-                            <span>{x.title}</span>
-                          </span>
-                          <span className="meta">
-                            <span>Started {clock(x.opened_at)}</span>
-                            <span>
-                              {LEVEL_LABEL[a.level ?? x.root_level ?? ""] ??
-                                "Level not known"}
-                            </span>
-                            <span>
-                              {x.cause ? "Cause confirmed" : "Cause not proven"}
-                            </span>
-                            <span>
-                              {x.members.length} alarm
-                              {x.members.length > 1 ? "s" : ""}
-                              {a.potential?.total
-                                ? ` · ${a.potential.total} possibly affected`
-                                : ""}
-                            </span>
-                            <span>
-                              {x.assigned_to_name
-                                ? `With ${x.assigned_to_name}`
-                                : x.acknowledged_at
-                                  ? "Acknowledged"
-                                  : "Not taken yet"}
-                            </span>
-                          </span>
+                  <div className="ds-group-card">
+                    {situations.slice(0, ATTENTION_MAX).map((x) => (
+                      <Link key={x.id} className="ov-row" to={`/issues/situations/${x.id}`}>
+                        <span className={`ov-state cx-${toneFor(x.condition)}`}>
+                          <StateIcon state={x.condition} />
                         </span>
-                        <span className="age">
-                          <StateIcon state={x.condition} /> {since(x.opened_at)}
+                        <span className="ov-what">
+                          <strong>{x.title}</strong>
+                          <small>
+                            {x.customer_name ?? "Shared Splunk"} ·{" "}
+                            {LEVEL_LABEL[x.analysis.level ?? x.root_level ?? ""] ?? "Level not known"} ·{" "}
+                            {x.assigned_to_name ? `With ${x.assigned_to_name}` : x.acknowledged_at ? "Acknowledged" : "Not taken yet"}
+                          </small>
                         </span>
+                        <span className="ov-age">{since(x.opened_at)}</span>
                       </Link>
-                    );
-                  })
+                    ))}
+                  </div>
                 )}
-              </Panel>
-            </div>
-            <div className="cx-col">
-              <Visibility />
-              <Panel
-                title="Operational activity"
-                sub={`Last ${hours === 168 ? "7 days" : `${hours} hours`}`}
-              >
-                {data.activity.length === 0 ? (
-                  <p className="small muted">Nothing changed in this period.</p>
+              </Block>
+              <Block title="Customers" note="Select any cell to open its evidence">
+                {data.matrix.length === 0 ? (
+                  <EmptyState title="No customers yet" action={<Link className="btn btn-sm" to="/connections">Register a customer</Link>} />
                 ) : (
-                  <ul className="cx-tl">
-                    {data.activity.slice(0, 14).map((e) => (
-                      <li
-                        key={e.key}
-                        className={
-                          KIND_TONE[e.kind] ??
-                          (e.condition === "broken"
-                            ? "cx-bad"
-                            : e.condition === "degraded"
-                              ? "cx-warn"
-                              : "")
-                        }
-                      >
-                        <time>
-                          {clock(e.at)} · {KIND_WORD[e.kind] ?? e.kind}
-                        </time>
+                  <div className="ds-scroll">
+                    <table className="cx-matrix">
+                      <thead>
+                        <tr>
+                          <th>Customer</th>
+                          <th>Telemetry</th>
+                          <th>Splunk health</th>
+                          <th>Ingestion</th>
+                          <th>Infrastructure</th>
+                          <th className="num">Open</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {worst.slice(0, MATRIX_MAX).map((m) => (
+                          <tr key={m.id}>
+                            <td className="who">
+                              <Link to={`/customers/${m.id}`}>{m.name}</Link>
+                            </td>
+                            <td><Tile c={m.telemetry} /></td>
+                            <td><Tile c={m.siem} /></td>
+                            <td><Tile c={m.ingestion} /></td>
+                            <td><Tile c={m.infrastructure} /></td>
+                            <td className="num">
+                              <Link to="/issues">{m.active}</Link>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {worst.length > MATRIX_MAX && <Link className="small" to="/customers">All {worst.length} customers</Link>}
+              </Block>
+            </div>
+            <div className="ds-rail">
+              <Visibility compact />
+              <Block title="Recent changes" note={`Last ${span}`} actions={<Link to="/issues/changed">Full history</Link>}>
+                {data.activity.length === 0 ? (
+                  <p className="small muted" style={{ margin: 0 }}>Nothing changed in this period.</p>
+                ) : (
+                  <ul className="ov-activity">
+                    {data.activity.slice(0, 5).map((e) => (
+                      <li key={e.key}>
                         <Link to={e.to}>{e.title}</Link>
-                        {e.customer && (
-                          <span className="muted"> · {e.customer}</span>
-                        )}
+                        <small>
+                          {KIND_WORD[e.kind] ?? e.kind} · {clock(e.at)}
+                        </small>
                       </li>
                     ))}
                   </ul>
                 )}
-              </Panel>
+              </Block>
             </div>
           </div>
         </>

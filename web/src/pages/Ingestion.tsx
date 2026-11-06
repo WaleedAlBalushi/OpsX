@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { daysToFloor } from "../forecast";
-import { Topbar } from "../kit";
+import { LimitBar, Topbar } from "../kit";
 import { useScope } from "../scope";
 import { ErrorNote, Loading, useLoad } from "../ui";
-import { Heading, Metric, Panel, Pill, since } from "../console/ui";
+import { Block, DataTable, Disclosure, Drawer, EmptyState, Skeleton, type Column } from "../console/ds";
+import { TimeChart } from "../console/TimeChart";
+import { Heading, Panel, since } from "../console/ui";
+import { UsageWhyView, type UsageWhy } from "./Why";
 import { INGESTION_TABS } from "./ingestion-tabs";
 
 // Ingestion & Licensing. Owner API: /api/ingestion/fleet. Two different limits stay apart: the allowance the customer
@@ -82,11 +85,7 @@ function Spark({ r }: { r: Row }) {
 
 function CapacityPanel({ capacity }: { capacity: Capacity[] }) {
   return (
-    <Panel
-      title="Splunk licence capacity"
-      sub="The licensed daily volume of each Splunk, read from Splunk. It isn't a customer's allowance."
-      flush
-    >
+    <Panel flush>
       <table>
         <thead>
           <tr>
@@ -123,6 +122,56 @@ function CapacityPanel({ capacity }: { capacity: Capacity[] }) {
   );
 }
 
+function RowDetail({ r }: { r: Row }) {
+  const detail = useLoad(
+    () => api.get<{ customer: { timezone: string }; allowances: Array<{ index: string; why: UsageWhy | null; whyError: string | null }> }>(`/telemetry/licence?customerId=${r.customerId}`),
+    [r.customerId],
+  );
+  const why = detail.data?.allowances.find((a) => a.index === r.index);
+  return (
+    <>
+      <dl className="inv-facts">
+        <div><dt>Today</dt><dd>{mib(r.usedMib)} of {mib(r.allowedMib)}</dd></div>
+        <div><dt>Estimated end of day</dt><dd>{r.projection ? `${mib(r.projection.value)} · ${r.projection.confidence} confidence` : "Needs 4 hours of today"}</dd></div>
+        <div><dt>Median day</dt><dd>{r.normal === null ? `${r.needDays} more days of history needed` : mib(r.normal)}</dd></div>
+        <div><dt>Last check</dt><dd>{r.evaluatedAt ? `${since(r.evaluatedAt)} ago` : "None"}</dd></div>
+      </dl>
+      <p className="small" style={{ margin: 0 }}>{r.explanation}</p>
+      <div>
+        <h3 className="tp-h">Daily use against the allowance</h3>
+        <TimeChart
+          label={`Daily use of ${r.index}, last 30 days`}
+          unit="MiB"
+          height={170}
+          W={480}
+          series={[{ name: "Used", points: r.days.map((d) => ({ t: new Date(`${d.day}T12:00:00Z`).getTime(), v: d.mib })) }]}
+          limits={[{ value: r.allowedMib, label: "Allowance", tone: "bad" }]}
+        />
+      </div>
+      <div>
+        <h3 className="tp-h">Top contributors today</h3>
+        {!detail.data && <Skeleton rows={3} />}
+        {why?.why ? <UsageWhyView why={why.why} approvedMib={r.allowedMib} timeZone={detail.data!.customer.timezone} /> : detail.data && <p className="small muted" style={{ margin: 0 }}>{why?.whyError ?? "Splunk gave no breakdown for today."}</p>}
+      </div>
+    </>
+  );
+}
+
+function RowDrawer({ r, onClose }: { r: Row; onClose: () => void }) {
+  return (
+    <Drawer
+      title={`${r.customer} · ${r.index}`}
+      sub="Daily ingestion"
+      onClose={onClose}
+      actions={<Link className="btn btn-sm" to="/ingestion/detail">Open customer detail</Link>}
+    >
+      <RowDetail r={r} />
+    </Drawer>
+  );
+}
+
+const SIGNAL_ORDER = { high: 0, low: 1, normal: 2, learning: 3 };
+
 export function IngestionOverview({ customerId }: { customerId?: string }) {
   const { scope } = useScope();
   const only = customerId ?? scope;
@@ -130,95 +179,71 @@ export function IngestionOverview({ customerId }: { customerId?: string }) {
     () => api.get<Fleet>(`/ingestion/fleet${only ? `?customerId=${only}` : ""}`),
     [only],
   );
+  const [sel, setSel] = useState<string | null>(null);
+  const close = useCallback(() => setSel(null), []);
   const rows = [...(data?.allowances ?? [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
-  const measured = rows.filter((r) => r.percent !== null);
-  const abnormal = rows.filter((r) => r.signal === "high" || r.signal === "low");
-  const passing = rows.filter((r) => r.projection && r.projection.value > r.allowedMib && (r.percent ?? 0) < 100);
+  const over = rows.filter((r) => (r.percent ?? 0) >= 100).length;
+  const passing = rows.filter((r) => r.projection && r.projection.value > r.allowedMib && (r.percent ?? 0) < 100).length;
+  const abnormal = rows.filter((r) => r.signal === "high" || r.signal === "low").length;
+  const selected = rows.find((r) => r.id === sel);
+  const columns: Array<Column<Row>> = [
+    { key: "who", head: "Customer · index", sort: (r) => r.customer, cell: (r) => <>{r.customer}<span className="muted"> · {r.index}</span></> },
+    {
+      key: "use",
+      head: "Today against allowance",
+      sort: (r) => r.percent ?? -1,
+      cell: (r) => (
+        <span className="ing-use">
+          {r.usedMib === null ? (
+            <span className="muted small">Not measured today</span>
+          ) : (
+            <LimitBar value={r.usedMib} limit={r.allowedMib} direction="max" label={`${mib(r.usedMib)} of ${mib(r.allowedMib)}`} compact tone={(r.percent ?? 0) >= 100 ? "bad" : (r.percent ?? 0) >= 80 ? "warn" : "info"} />
+          )}
+          <span className="small">{mib(r.usedMib)} of {mib(r.allowedMib)}</span>
+        </span>
+      ),
+    },
+    { key: "pct", head: "Used", align: "right", sort: (r) => r.percent ?? -1, cell: (r) => (r.percent === null ? "—" : `${Math.round(r.percent)}%`) },
+    { key: "est", head: "End of day estimate", align: "right", sort: (r) => r.projection?.value ?? -1, cell: (r) => (r.projection ? `≈ ${mib(r.projection.value)}` : <span className="muted small">Too early</span>) },
+    { key: "normal", head: "Against normal", sort: (r) => SIGNAL_ORDER[r.signal], cell: (r) => <span className={r.signal === "high" || r.signal === "low" ? "tone-warn" : "muted"}>{SIGNAL[r.signal]}</span> },
+    { key: "trend", head: "30 days", cell: (r) => <Spark r={r} /> },
+  ];
   return (
     <>
       <Topbar crumbs={["Ingestion & Licensing", "All Customers"]} tabs={INGESTION_TABS} />
       <Heading
-        title="Ingestion & Licensing"
-        sub="Who is near a limit, who is abnormal, and whether the number can be trusted. Allowance and Splunk licence capacity are separate limits."
+        title={over ? `${over} over allowance today` : passing ? `${passing} may pass their allowance today` : abnormal ? `${abnormal} with unusual volume` : data ? "Ingestion within limits" : "Ingestion & Licensing"}
+        sub="Customer allowance is what was approved. Splunk licence capacity is what Splunk may index. They're separate limits."
       />
       <ErrorNote error={error} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton />}
       {data && (
         <>
-          <div className="cx-metrics">
-            <Metric label="Allowances measured today" value={`${measured.length} of ${rows.length}`} />
-            <Metric label="Over allowance" value={rows.filter((r) => (r.percent ?? 0) >= 100).length} state={rows.some((r) => (r.percent ?? 0) >= 100) ? "broken" : undefined} />
-            <Metric label="May pass it today" value={passing.length} note="estimate at the current pace" state={passing.length ? "degraded" : undefined} />
-            <Metric label="Abnormal volume" value={abnormal.length} note="against the median day" state={abnormal.length ? "degraded" : undefined} />
-          </div>
-          <Panel title="Allowances today" sub="Closest to the limit first. Measured from Splunk's licence usage log by OpsX's checks." flush>
-            <table>
-              <thead>
-                <tr>
-                  <th>Customer</th>
-                  <th>Index</th>
-                  <th>Today</th>
-                  <th>Allowance</th>
-                  <th>Used</th>
-                  <th>Estimated end of day</th>
-                  <th>Against normal</th>
-                  <th>30 days</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id}>
-                    <td>
-                      <Link to={`/customers/${r.customerId}?tab=ingestion`}>{r.customer}</Link>
-                    </td>
-                    <td>{r.index}</td>
-                    <td>{mib(r.usedMib)}</td>
-                    <td>{mib(r.allowedMib)}</td>
-                    <td>
-                      <Pill state={r.condition} label={r.percent === null ? "Unknown" : `${Math.round(r.percent)}%`} />
-                    </td>
-                    <td>
-                      {r.projection ? (
-                        <>
-                          {mib(r.projection.value)}{" "}
-                          <span className="muted small">
-                            estimate · {r.projection.confidence} confidence · {Math.floor(r.hoursElapsed)} h measured
-                          </span>
-                        </>
-                      ) : (
-                        <span className="muted small">Needs 4 h of today</span>
-                      )}
-                    </td>
-                    <td>
-                      {SIGNAL[r.signal]}{" "}
-                      <span className="muted small">
-                        {r.signal === "learning"
-                          ? r.needDays
-                            ? `${r.needDays} more day${r.needDays === 1 ? "" : "s"} of history`
-                            : "waiting for today's estimate"
-                          : `median day ${mib(r.normal)}`}
-                      </span>
-                    </td>
-                    <td>
-                      <Spark r={r} />
-                    </td>
-                  </tr>
-                ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="muted small">
-                      No allowance approved yet. Add one in <Link to="/ingestion/detail">Customer Detail</Link>.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </Panel>
-          <CapacityPanel capacity={data.capacity} />
-          <p className="muted small">
-            Contributing hosts and log types for one customer are in{" "}
-            <Link to="/ingestion/detail">Customer Detail</Link>.
-          </p>
+          <DataTable
+            rows={rows}
+            columns={columns}
+            rowKey={(r) => r.id}
+            rowLabel={(r) => `${r.customer} ${r.index}`}
+            onRow={(r) => setSel(r.id)}
+            selected={sel}
+            search={(r) => `${r.customer} ${r.index}`}
+            searchLabel="Search customer or index"
+            pageSize={15}
+            empty={
+              <EmptyState title="No allowance approved yet" action={<Link className="btn btn-sm" to="/ingestion/detail">Add an allowance</Link>}>
+                OpsX can only compare usage once a daily allowance is approved.
+              </EmptyState>
+            }
+          />
+          {only && rows[0] && (
+            <Block title={`${rows[0].index} trend and contributors`}>
+              <RowDetail r={rows[0]} />
+            </Block>
+          )}
+          <Disclosure title="Splunk licence capacity" note={`${data.capacity.filter((k) => k.quotaBytes !== null).length} of ${data.capacity.length} read`}>
+            <CapacityPanel capacity={data.capacity} />
+          </Disclosure>
+          {selected && <RowDrawer r={selected} onClose={close} />}
         </>
       )}
     </>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { Heading, Metric, Panel, Pill, since, toneFor } from "../console/ui";
+import { Heading, Panel, Pill, since, toneFor } from "../console/ui";
 import { Topbar } from "../kit";
 import { useScope } from "../scope";
 import { ErrorNote, Loading, useLoad } from "../ui";
@@ -161,33 +161,8 @@ export function Issues() {
             ? `${count("active")} active problem${count("active") > 1 ? "s" : ""}`
             : "No active problems"
         }
-        sub="Related alarms stay grouped as one problem. Every alarm keeps its own evidence."
+        sub={`${scoped.filter((r) => r.state === "active" && !r.owner).length} not taken yet. Related alarms are grouped into one problem.`}
       />
-      <div className="cx-metrics">
-        <Metric
-          label="Active"
-          value={count("active")}
-          state={count("active") ? "broken" : "healthy"}
-        />
-        <Metric
-          label="Recovering"
-          value={count("recovering")}
-          note="Waiting for healthy checks"
-          state={count("recovering") ? "degraded" : "healthy"}
-        />
-        <Metric
-          label="Resolved"
-          value={count("resolved")}
-          note="Kept in history"
-          state="healthy"
-        />
-        <Metric
-          label="Not taken"
-          value={scoped.filter((r) => r.state === "active" && !r.owner).length}
-          note="Nobody assigned"
-          state="unknown"
-        />
-      </div>
       <Panel flush>
         <div className="cx-filters">
           <span className="cx-seg" role="group" aria-label="State">

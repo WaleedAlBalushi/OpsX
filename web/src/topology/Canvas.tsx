@@ -80,6 +80,7 @@ export function Canvas({
   height = 560,
   label,
   center,
+  fill,
 }: {
   nodes: CanvasNode[];
   links: CanvasLink[];
@@ -90,6 +91,7 @@ export function Canvas({
   height?: number;
   label: string;
   center?: string | null; // Bring this box into view.
+  fill?: boolean; // Take all the height the workspace gives it.
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 20, y: 20, k: 1 });
@@ -121,14 +123,14 @@ export function Canvas({
     const k = Math.min(
       1.1,
       (el.clientWidth - pad * 2) / (maxX - minX || 1),
-      (height - pad * 2) / (maxY - minY || 1),
+      (el.clientHeight - pad * 2) / (maxY - minY || 1),
     );
     setView({
       k,
       x: (el.clientWidth - (maxX - minX) * k) / 2 - minX * k,
-      y: (height - (maxY - minY) * k) / 2 - minY * k,
+      y: (el.clientHeight - (maxY - minY) * k) / 2 - minY * k,
     });
-  }, [positions, height]);
+  }, [positions]);
 
   // Fit when the set of boxes changes, never while someone is dragging one.
   const shape = useMemo(() => nodes.map((n) => n.key).join("|"), [nodes]);
@@ -141,7 +143,7 @@ export function Canvas({
     setView((v) => ({
       ...v,
       x: el.clientWidth / 2 - (p.x + NODE_W / 2) * v.k,
-      y: height / 2 - (p.y + NODE_H / 2) * v.k,
+      y: el.clientHeight / 2 - (p.y + NODE_H / 2) * v.k,
     }));
   }, [center]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -213,19 +215,20 @@ export function Canvas({
 
   const center0 = () => [
     (box.current?.clientWidth ?? 800) / 2,
-    height / 2,
+    (box.current?.clientHeight ?? height) / 2,
   ] as const;
   return (
     <div
       ref={box}
       className="tp-canvas"
-      style={{ height }}
+      style={fill ? undefined : { height }}
+      data-fill={fill || undefined}
       onPointerDown={(e) => down(e)}
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={() => (drag.current = null)}
     >
-      <svg width="100%" height={height} role="group" aria-label={label}>
+      <svg width="100%" height="100%" role="group" aria-label={label}>
         <defs>
           <marker id="tp-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L8,4 L0,8 z" className="tp-arrow" />
@@ -317,11 +320,14 @@ export function Canvas({
 
 export function CanvasLegend() {
   return (
+    <details className="tp-key">
+      <summary>Legend</summary>
     <div className="tp-legend small muted">
       <span><i className="tp-swatch monitored" /> Monitored · live check</span>
       <span><i className="tp-swatch observed" /> Observed · seen, no check</span>
       <span><i className="tp-swatch configured" /> Configured · recorded by a person, health unknown</span>
       <span>✓ Healthy · ! Degraded · ✕ Broken · ? Unknown · – Not checked</span>
     </div>
+    </details>
   );
 }
