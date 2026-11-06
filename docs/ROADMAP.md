@@ -256,6 +256,8 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-06 | Product direction reset: OpsX stays a SOC Engineering monitoring and assurance platform for each customer's dedicated Splunk. Customer agreements and the standalone KPI page are to be retired, with technical baselines kept and KPIs moved into Reports. R4 Step B is cancelled. Validate the connected Splunk first (`runbooks/validation-single-splunk.md`), then decide the minimum changes from evidence. |
+| 2026-11-06 | AWS, collector, VPN, topology growth and the Region map are documented in `FUTURE_ARCHITECTURE.md` and not built now. They extend the same engine as evidence sources, never as separate applications. |
 | 2026-10-28 | The OpsX Platform canvas is the spec; build its ideas natively, not copy-paste. |
 | 2026-10-28 | No fake data; not-integrated parts are shown as ready for integration. |
 | 2026-10-29 | No central licence server: OpsX measures licence from each customer's Splunk. |

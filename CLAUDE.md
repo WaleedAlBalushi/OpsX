@@ -120,6 +120,7 @@ After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, 
 - `docs/UI_GUIDE.md` — **v2 UI guide: how pages are built (read before any web change)**
 - `docs/DESIGN_PRINCIPLES.md` — UX principles behind the UI guide
 - `docs/ASSURANCE_CHECKS.md` — what each check means and how status is decided
+- `docs/FUTURE_ARCHITECTURE.md` — agreed future architecture (AWS, topology, map); not built
 - `docs/runbooks/` — how to run OpsX and set up Splunk
 - `docs/decisions/` — architecture decisions (ADRs)
 - v1 is not in the tree any more: it is in git tag `v1-prototype`
