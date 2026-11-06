@@ -9,7 +9,9 @@ application code. Nothing on AWS is touched until the owner approves that test.
 - No generated data is sent into Splunk. Tests that would need it are parked (see Group C).
 - One test at a time. Recover fully before the next test.
 - Every approved OpsX setting changed for a test is written down first and restored afterwards.
-- Splunk is the truth. Each test compares OpsX with a read-only Splunk search.
+- Each test compares three things: the approved expectation, the Splunk evidence, and OpsX's conclusion.
+- Splunk shows what was observed. It doesn't always prove that a source itself is healthy or unhealthy.
+- A result that matches the intended behaviour is a pass, even if no alarm fires. Only a real mismatch is a bug.
 
 ## Fill in first
 
@@ -31,37 +33,41 @@ Changes nothing. Do it before any test.
 ### 1.1 Record what this Splunk gives OpsX
 In **Connections**, run the doctor and record: Splunk version, permissions, and anything marked partial or missing.
 
-### 1.2 Check that the tests can fire
-**Known risk:** on the earlier replay data all 52 log types were classified as event-driven. OpsX never judges
-event-driven types by silence, so tests A2, A3 and A5 would show nothing until a log type is steady or regular.
+### 1.2 Record how each log type is classified
+List each log type on the test host with its role and pattern, from **Telemetry · Expected log types**.
 
-In **Telemetry · Expected log types**, list each log type with its role and pattern. If no suitable log type exists
-in the test host, stop and tell Claude before running A2, A3 or A5. Fixing that needs a decision.
+Event-driven log types raising no silence alarm is the **intended behaviour**, not a failure. The classification
+itself is what gets checked: does the pattern match the real rhythm of that log type? On earlier replay data all 52
+log types were event-driven. If that still holds, tests A2, A3 and A5 have no suitable log type, and that is recorded
+as a test limit, not as a bug.
 
-### 1.3 Record the healthy starting point
-Let the replay run normally for at least 24 hours, then fill in:
+### 1.3 Record the current state from existing history
+Use the data already in OpsX and Splunk. No waiting period is needed, unless the history is too short for one specific
+check. If so, write down which check and how much history it needs.
 
-| Check | OpsX shows | Splunk shows | Same? |
+| Check | Approved expectation | Splunk evidence | OpsX conclusion | Match? |
+|---|---|---|---|---|
+| Hosts reporting | | Search S1 | | |
+| Log types arriving | | Search S2 | | |
+| Ingestion today | | Search S3 | | |
+| Open issues, and is each one explained? | | | | |
+| Do Home, Customers and Telemetry agree? | | | | |
+
+### 1.4 Monitoring states: what OpsX supports today
+Code review, 2026-11-06. It still has to be confirmed on the real platform.
+
+| State | In the code today | Where it appears | Real example found? |
 |---|---|---|---|
-| Hosts reporting | | Search S1 | |
-| Log types arriving | | Search S2 | |
-| Ingestion today | | Search S3 | |
-| Open issues, and is each one explained? | | | |
-| Do Home, Customers and Telemetry agree? | | | |
+| Discovered, not approved | Yes: proposed baseline item | Telemetry waiting list, Baseline tab | |
+| Approved, no working check | Partly: "Not checked" or "Waiting for the first check", with no issue and no single list | Baseline, customer profile | |
+| Configured, not reporting correctly | Yes: Degraded or Broken, opens an issue | Issues, Telemetry | |
+| Cannot be evaluated | Yes: Unknown, with the evidence state (stale, empty, integration failed, never observed) | Issues, Coverage, Baseline | |
+| Reporting correctly, fresh evidence | Yes: Healthy under 15 min old | Telemetry, Baseline | |
 
-### 1.4 Find one real example of each monitoring state
+**Known gap:** OpsX has no single view that shows all five states per source. A source expected but never discovered
+exists only if an engineer adds it by hand. That path is untested.
 
-| State | Where to look | Example found? |
-|---|---|---|
-| Discovered, not approved | Baseline tab, proposed items | |
-| Approved, no working check | Approved item with no recent result | |
-| Configured, not reporting correctly | Issues | |
-| Cannot be evaluated | Unknown or never observed result | |
-| Reporting correctly, fresh evidence | Healthy result under 15 min old | |
-
-Write down when OpsX can't show a state clearly. That is a finding, not a failure of the test.
-
-## Ground-truth Splunk searches (read-only)
+## Evidence searches (read-only)
 
 ```spl
 S1: | tstats max(_indextime) as last where index=<index> by host | eval last=strftime(last,"%F %T")
@@ -74,16 +80,19 @@ S4: index=_internal sourcetype=scheduler earliest=-1h | stats count by status
 
 1. Open **Lab & Scenarios** and start the matching scenario.
 2. Write down the start time. Do the action.
-3. Wait up to the time limit. Run the Splunk search and compare.
+3. Wait up to the time limit. Record the approved expectation, the Splunk evidence and OpsX's conclusion.
 4. Open the issue and situation. Save their text. Record the score below.
 5. Undo the action. Finish the Lab run.
 6. Confirm recovery: **3 healthy checks in a row**, history kept, nothing unrelated closed.
 
 | Score | Pass means |
 |---|---|
-| Detection | Right resource, right condition, within the limit |
+| Detection | Right resource and condition, within the limit |
+| No needless alerts | No alarm where none is intended, no repeated Slack messages |
+| Grouping | Related alarms form one problem, unrelated ones stay apart, each keeps its evidence |
 | Explanation | Confirmed, possible and unknown are kept apart, and the evidence is correct |
-| No false claim | No invented cause, no claim about VPN, collector or device, no duplicate problems |
+| No false claim | No invented cause, no claim about VPN, collector or device |
+| Useful to the engineer | Shows what is affected and the next step, without opening Splunk for routine facts |
 
 Replay commands run on the lab server, from `~/opsx-lab`:
 
@@ -102,13 +111,14 @@ Needs approval to run, but changes only the replay's stop list.
 | A1 Host stops | `stop <host>` | 60 min | That host Broken, with the right last-event time | Several sources failing together, or any invented cause |
 | A2 Log type stops | `stop <host> <type>` | 20 min | Partial reporting (Degraded), host still alive | A silent host |
 | A3 All security types stop | Stop each security type on the host, keep the health type | 20 min | Security visibility Broken while the host reports | "Host healthy" |
-| A4 Event-driven quiet | Stop the event-driven type for 30 min | 30 min | **No alarm** | Degraded or Broken |
+| A4 Event-driven quiet | Stop the event-driven type for 30 min | 30 min | **No alarm**, which is the correct result | Degraded or Broken |
 | A5 Same type on 2 or 3 hosts | Stop `<type>` on each host within minutes | 20 min | One situation, shared problem as probable only | A proven location, or separate unrelated problems |
 | A6 Volume drop | Stop one high-volume type on a host with an approved volume check | 75 min | Volume below normal for that hour, naming the contributor | A full outage |
 
 ## Group B: needs a separate approval
 
-Each one changes a lab setting or service. Approve them one by one.
+Not approved. Each test changes a setting, a search, a connection or a resource, so each one needs its own safe
+procedure and explicit approval before it runs. The table only lists what the test would prove.
 
 | # | Action | Undo | Limit | OpsX must show | Must not show |
 |---|---|---|---|---|---|
@@ -128,7 +138,7 @@ Each one changes a lab setting or service. Approve them one by one.
 | Real volume burst | Needs extra data sent. B2 covers the allowance logic without it |
 | Scheduler skips searches | Changes `limits.conf`. Only with a separate design |
 
-## Phase 3: engineer walkthrough
+## Engineer walkthrough
 
 After Groups A and B, use OpsX as the first screen of a shift and answer from OpsX alone:
 
@@ -139,9 +149,15 @@ After Groups A and B, use OpsX as the first screen of a shift and answer from Op
 
 ## Results sheet
 
-| Test | Start | Detected at | Detection | Explanation | No false claim | Recovered at | Finding |
-|---|---|---|---|---|---|---|---|
-| A1 | | | | | | | |
+| Test | Start | Detected at | Expectation | Splunk evidence | OpsX conclusion | Six scores | Recovered at | Finding |
+|---|---|---|---|---|---|---|---|---|
+| A1 | | | | | | | | |
 
-Send each result to Claude with the issue text. After validation, Claude reports the problems found and the minimum
-changes that fix them. Nothing is built until those are approved.
+## After Phase 1
+Claude reports, from evidence only:
+
+1. What works.
+2. What is unreliable.
+3. Which problems affect the SOC Engineering workflow.
+
+The team then decides the changes. Nothing is built until those are approved.
