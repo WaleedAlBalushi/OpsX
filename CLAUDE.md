@@ -26,7 +26,7 @@ delivering what we promised — and what evidence proves it?"**
 - Web UI and `opsxctl` CLI use the same API — never write to the DB directly.
 
 ## How I work with you
-- Plain, short answers. State confidence (HIGH / MEDIUM / LOW).
+- Simple, short answers. Details only when asked. State confidence (HIGH / MEDIUM / LOW).
 - Point to files as `path:line`.
 - Never commit, push or open a PR unless you say so.
 - Never reset Splunk data, Docker volumes, BOTSv3 or lab queues.
@@ -77,6 +77,40 @@ deploy/smoke-test.sh                       # end-to-end on a throwaway stack
 - Layout: `server/` (NestJS API + worker, `migrations/*.sql`), `web/` (React), `cli/opsxctl`, `deploy/`, `docs/`.
 - Every route is denied unless marked `@Public()`; writes need header `X-OpsX-Request: 1`; use `@Roles()` for permissions.
 - A milestone is not done until its docs are written (`docs/progress/`, `docs/runbooks/`).
+
+## Where to change things (read this before searching)
+Go straight to the file below. Search the whole repo only if the map doesn't answer it, and fix the map when a file moves.
+
+| To change… | Server (`server/src/`) | Web (`web/src/`) |
+|---|---|---|
+| A check's result / status rule | `assurance/checks.ts`, run by `assurance/runner.ts` | — |
+| What is expected, log-type learning | `assurance/baseline.ts`, `assurance/discovery.ts` | `pages/Baseline.tsx`, `LevelEditor.tsx` |
+| Splunk searches (SPL) | `connectors/splunk-reads.ts`; client `connectors/splunk.ts` | — |
+| Blind spots / data path / splunkd log | `connectors/blindspots.ts`, `assurance/pipeline.ts`, `connectors/splunkd-log.ts` | `pages/SplunkLogs.tsx` |
+| Grouping, causes, situations | `assurance/situations.ts`, `correlate.ts`, `situations.controller.ts` | `pages/Situations.tsx`, `SituationDetail.tsx` |
+| Seen before / known problems | `assurance/known.ts` | `pages/Known.tsx` |
+| Issues and their steps | `assurance/work.controller.ts`, `playbooks.ts` | `pages/Issues.tsx`, `IssueWhy.tsx`, `Playbooks.tsx` |
+| Telemetry, scheduled searches | `assurance/views.controller.ts` | `pages/Telemetry.tsx`, `facts.ts` |
+| Delivery check | `assurance/delivery.ts`, `delivery.controller.ts` | `pages/Delivery.tsx` |
+| Licence / allowance | `assurance/investigate.ts` | `pages/LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx` |
+| KPIs / charts | `assurance/kpis.ts`, `kpis.controller.ts`, `charts.controller.ts` | `pages/Kpis.tsx` |
+| Reports | `assurance/reports.controller.ts` | `pages/Reports.tsx` |
+| Change approvals | `assurance/changes.controller.ts` | `pages/Changes.tsx` |
+| Lab scenarios | `assurance/lab.ts` | `pages/Lab.tsx` |
+| Services, packages, agreements (R4) | `catalog/rules.ts`, `catalog.controller.ts`, `activate.ts` | `pages/Packages.tsx`, `Agreement.tsx`, `CatalogParts.tsx`, `Coverage.tsx` |
+| Customers, old package API | `setup/catalog.controller.ts`, `assurance/service.controller.ts` | `pages/Customers.tsx`, `CustomerViews.tsx` |
+| Connections, doctor | `setup/connections.controller.ts`, `doctor.ts` | `pages/Connections.tsx` |
+| Login, users, audit | `auth/`, `admin/users.controller.ts`, `audit.ts` | `pages/AuthPages.tsx`, `Admin.tsx` |
+| Secrets, MFA, signing | `security/` | — |
+| Slack messages | `notify.ts` | — |
+| Background jobs and their timing | `worker.ts` | — |
+| A new API route | add the controller to `main.ts` | call it through `api.ts` |
+| A new page or route | — | `main.tsx`, menu in `Shell.tsx` |
+| Shared UI, colours | — | `kit.tsx`, `ui.tsx`, `styles.css` |
+| Database | new file in `server/migrations/`, latest number + 1 | — |
+
+Other: tests sit next to the code (`*.test.ts`); end-to-end `deploy/smoke-test.sh`; install and run `cli/opsxctl`, `deploy/docker-compose.yml`.
+After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, check rules in `docs/ASSURANCE_CHECKS.md`.
 
 ## Key docs
 - `AGENTS.md` — shared rules for all AI tools
