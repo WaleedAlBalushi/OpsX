@@ -200,7 +200,7 @@ export class ChangesController {
         issue_streak: number | null;
       }
     >(
-      `SELECT r.*, c.name AS customer_name, i.title AS issue_title, i.closed_at AS issue_closed_at, i.healthy_streak AS issue_streak,
+      `SELECT r.*, c.name AS customer_name, i.title AS issue_title, i.closed_at AS issue_closed_at, i.healthy_streak AS issue_streak, i.situation_id,
          ru.name AS requested_by_name, du.name AS decided_by_name, xu.name AS done_by_name, au.name AS approver_name
        FROM change_requests r LEFT JOIN customers c ON c.id = r.customer_id LEFT JOIN issues i ON i.id = r.issue_id
        LEFT JOIN users ru ON ru.id = r.requested_by LEFT JOIN users du ON du.id = r.decided_by

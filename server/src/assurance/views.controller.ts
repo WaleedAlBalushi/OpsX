@@ -9,11 +9,15 @@ import { one, query } from "../db";
 import { uuid } from "../validate";
 import { BASELINE_KINDS } from "./baseline";
 import { dayStart } from "./checks";
-import { MonitoringState, monitoringState, STATE_ORDER } from "./states";
+import {
+  MonitoringState,
+  monitoringState,
+  STALE_MINUTES,
+  STATE_ORDER,
+} from "./states";
 
 // Read-only views for the area pages. Each page answers one question from data OpsX already stores.
 
-const STALE_MINUTES = 15;
 const TELEMETRY_KINDS = [
   "ingestion_allowance",
   "telemetry_index",

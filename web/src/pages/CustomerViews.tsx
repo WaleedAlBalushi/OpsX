@@ -1,6 +1,8 @@
+import { MonitoringStates } from "./Home";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { DayStrip, KeyValues, Section, StateBadge, toneOf } from "../kit";
 import { ago } from "./Baseline";
@@ -231,6 +233,7 @@ export function AssuranceProfile({ customerId }: { customerId: string }) {
           ))}
         </div>
       </Section>
+      <MonitoringStates customerId={customerId} />
       <Section
         title="Expectations"
         sub="Condition and evidence are two separate answers: a check can be Healthy only with fresh evidence."
@@ -354,6 +357,136 @@ interface Topology {
     check: Check | null;
   }>;
   monitors: Array<{ name: string; subject: string }>;
+  recorded: Array<{
+    id: string;
+    kind: string;
+    name: string;
+    note: string | null;
+  }>;
+  logTypes: Array<{
+    index: string;
+    host: string;
+    name: string;
+    pattern: string | null;
+    role: string | null;
+    check: Check | null;
+  }>;
+}
+
+const KNOWN = {
+  monitored: "Monitored · live evidence",
+  observed: "Observed · seen in Splunk, no check",
+  configured: "Configured · recorded by a person, health unknown",
+};
+
+// The route logs take, apart from how resources relate. Stages Splunk can't see are recorded by a person and
+// clearly marked: OpsX never shows a health state for them.
+function LogPath({ data, reload }: { data: Topology; reload: () => void }) {
+  const role = useAuth().me?.user.role;
+  const canEdit =
+    role === "admin" || role === "soc_lead" || role === "engineer";
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("collector");
+  const [err, setErr] = useState<unknown>(null);
+  const id = data.customer.id;
+  const run = async (fn: () => Promise<unknown>) => {
+    setErr(null);
+    try {
+      await fn();
+      setName("");
+      reload();
+    } catch (e) {
+      setErr(e);
+    }
+  };
+  const watched = data.hosts.filter((h) => h.check).length;
+  const stage = (title: string, sub: string, dashed = false) => (
+    <div
+      className="card small"
+      style={{
+        flex: "1 1 150px",
+        padding: 10,
+        borderStyle: dashed ? "dashed" : undefined,
+      }}
+    >
+      <strong>{title}</strong>
+      <div className="muted">{sub}</div>
+    </div>
+  );
+  return (
+    <Section
+      title="How logs reach Splunk"
+      sub="The route of the data. A dashed stage is known only because a person recorded it"
+    >
+      <ErrorNote error={err} />
+      <div
+        className="row"
+        style={{ gap: 8, flexWrap: "wrap", alignItems: "stretch" }}
+      >
+        {stage(
+          `${data.hosts.length} sources`,
+          `${watched} monitored · ${data.hosts.length - watched} observed`,
+        )}
+        {data.recorded.map((r) => (
+          <div key={r.id} style={{ flex: "1 1 150px", display: "flex" }}>
+            {stage(r.name, `${r.kind} · health unknown`, true)}
+            {canEdit && (
+              <button
+                className="btn btn-sm"
+                aria-label={`Remove ${r.name}`}
+                onClick={() =>
+                  run(() => api.del(`/customers/${id}/dependencies/${r.id}`))
+                }
+              >
+                ×
+              </button>
+            )}
+          </div>
+        ))}
+        {data.connections.map((k) =>
+          stage(k.name, `Splunk · ${k.health ?? "unknown"}`),
+        )}
+        {stage(
+          `${data.indexes.length} index${data.indexes.length === 1 ? "" : "es"}`,
+          data.indexes.map((x) => x.subject).join(", ") || "none seen",
+        )}
+      </div>
+      {canEdit && (
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <select
+            aria-label="Kind"
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+          >
+            <option value="collector">Collector</option>
+            <option value="vpn">VPN</option>
+            <option value="network">Network</option>
+            <option value="other">Other</option>
+          </select>
+          <input
+            aria-label="Name"
+            placeholder="Name, for example Aster collector"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button
+            className="btn btn-sm"
+            disabled={!name.trim()}
+            onClick={() =>
+              run(() =>
+                api.post(`/customers/${id}/dependencies`, {
+                  kind,
+                  name: name.trim(),
+                }),
+              )
+            }
+          >
+            Record a stage
+          </button>
+        </div>
+      )}
+    </Section>
+  );
 }
 
 const FILL: Record<string, string> = {
@@ -363,7 +496,7 @@ const FILL: Record<string, string> = {
 };
 
 export function CustomerTopology({ customerId }: { customerId: string }) {
-  const { data, error } = useLoad(
+  const { data, error, reload } = useLoad(
     () => api.get<Topology>(`/customers/${customerId}/topology`),
     [customerId],
   );
@@ -424,7 +557,14 @@ export function CustomerTopology({ customerId }: { customerId: string }) {
       kind: "Host (sender)",
       state: h.check?.condition ?? "none",
       rows: [
-        ["Sends to", h.index],
+        [
+          "Reports to",
+          data.hosts
+            .filter((x) => x.name === h.name)
+            .map((x) => x.index)
+            .join(", "),
+        ],
+        ["How OpsX knows", h.check ? KNOWN.monitored : KNOWN.observed],
         ["Events · 24 h", Math.round(h.events).toLocaleString("en-US")],
         ["Last minute seen", h.last ? ago(h.last) : "—"],
         [
@@ -434,6 +574,12 @@ export function CustomerTopology({ customerId }: { customerId: string }) {
             : "not approved — no check",
         ],
       ],
+      extra: data.logTypes
+        .filter((l) => l.host === h.name && l.index === h.index)
+        .map(
+          (l) =>
+            `${l.name} · ${l.role ?? "—"} · ${(l.pattern ?? "not learned").replace("_", " ")} · ${l.check?.condition ?? "no check"}`,
+        ),
     };
   } else if (sel?.startsWith("i:")) {
     const x = data.indexes.find((i) => `i:${i.subject}` === sel)!;
@@ -442,6 +588,11 @@ export function CustomerTopology({ customerId }: { customerId: string }) {
       kind: "Index (customer data)",
       state: x.check?.condition ?? "none",
       rows: [
+        [
+          "Hosts reporting here",
+          String(data.hosts.filter((h) => h.index === x.subject).length),
+        ],
+        ["How OpsX knows", x.check ? KNOWN.monitored : KNOWN.observed],
         ["Events · 24 h", Math.round(x.events).toLocaleString("en-US")],
         [
           "Data keeps arriving",
@@ -473,6 +624,10 @@ export function CustomerTopology({ customerId }: { customerId: string }) {
       state: k.health ?? "unknown",
       rows: [
         ["Host", k.host],
+        [
+          "Depends on it",
+          `${data.indexes.filter((x) => x.connection_id === k.id).length} index(es), ${data.hosts.filter((h) => h.connection_id === k.id).length} sources`,
+        ],
         ["Connection Doctor", k.status === "ok" ? "passed" : k.status],
         ["Health report", k.health_explanation ?? "not read yet"],
       ],
@@ -491,212 +646,218 @@ export function CustomerTopology({ customerId }: { customerId: string }) {
   }
 
   return (
-    <div className="split">
-      <Section
-        className="main-col"
-        title={`${data.customer.name} · Topology`}
-        sub="How the data travels from the senders to the SIEM. Click any box."
-        style={{ overflowX: "auto" }}
-      >
-        <svg
-          className="diagram"
-          viewBox={`0 0 820 ${height}`}
-          style={{ minWidth: 620 }}
-          role="img"
-          aria-label={`${data.customer.name} topology: ${data.hosts.length} hosts send into ${data.indexes.length} index(es) on ${data.connections.length} Splunk server(s); OpsX reads only.`}
+    <div className="stack">
+      <LogPath data={data} reload={reload} />
+      <div className="split">
+        <Section
+          className="main-col"
+          title={`${data.customer.name} · Relationships`}
+          sub="Which sources report to which index and Splunk. Click any box to see what depends on it."
+          style={{ overflowX: "auto" }}
         >
-          <text x={X.host} y={100} className="col">
-            Senders · {data.hosts.length} hosts
-          </text>
-          <text x={X.index} y={100} className="col">
-            Index
-          </text>
-          <text x={X.splunk} y={100} className="col">
-            SIEM
-          </text>
-          {/* OpsX observer, outside the data path */}
-          <g
-            className={`node${sel === "opsx" ? " on" : ""}`}
-            transform={`translate(${X.opsx},10)`}
-            {...keys("opsx")}
-            aria-label="OpsX observer"
+          <svg
+            className="diagram"
+            viewBox={`0 0 820 ${height}`}
+            style={{ minWidth: 620 }}
+            role="img"
+            aria-label={`${data.customer.name} topology: ${data.hosts.length} hosts send into ${data.indexes.length} index(es) on ${data.connections.length} Splunk server(s); OpsX reads only.`}
           >
-            <rect
-              width={SW}
-              height={50}
-              rx={10}
-              style={{ strokeDasharray: "4 3" }}
-            />
-            <text x={14} y={22} fontSize={13} fontWeight={600}>
-              OpsX · observer
+            <text x={X.host} y={100} className="col">
+              Senders · {data.hosts.length} hosts
             </text>
-            <text x={14} y={39} className="sub">
-              reads only · not in the data path
+            <text x={X.index} y={100} className="col">
+              Index
             </text>
-          </g>
-          {data.connections.map((k, i) => (
-            <path
-              key={`o${k.id}`}
-              d={`M${X.opsx + SW / 2},60 L${X.splunk + SW / 2},${splunkY(i)}`}
-              className="edge read"
-            />
-          ))}
-          {data.hosts.map((h, i) => {
-            const ix = data.indexes.findIndex((x) => x.subject === h.index);
-            return ix < 0 ? null : (
+            <text x={X.splunk} y={100} className="col">
+              SIEM
+            </text>
+            {/* OpsX observer, outside the data path */}
+            <g
+              className={`node${sel === "opsx" ? " on" : ""}`}
+              transform={`translate(${X.opsx},10)`}
+              {...keys("opsx")}
+              aria-label="OpsX observer"
+            >
+              <rect
+                width={SW}
+                height={50}
+                rx={10}
+                style={{ strokeDasharray: "4 3" }}
+              />
+              <text x={14} y={22} fontSize={13} fontWeight={600}>
+                OpsX · observer
+              </text>
+              <text x={14} y={39} className="sub">
+                reads only · not in the data path
+              </text>
+            </g>
+            {data.connections.map((k, i) => (
               <path
-                key={`e${h.index}${h.name}`}
-                d={curve(
-                  X.host + HW,
-                  hostY(i) + HH / 2,
-                  X.index,
-                  indexY(ix) + IH / 2,
-                )}
-                className="edge"
-                style={{
-                  stroke:
-                    h.check?.condition === "broken" ? "var(--bad)" : undefined,
-                  strokeDasharray:
-                    h.check?.condition === "broken" ? "4 4" : undefined,
-                }}
+                key={`o${k.id}`}
+                d={`M${X.opsx + SW / 2},60 L${X.splunk + SW / 2},${splunkY(i)}`}
+                className="edge read"
               />
-            );
-          })}
-          {data.indexes.map((x, i) => {
-            const k = data.connections.findIndex(
-              (c) => c.id === x.connection_id,
-            );
-            return k < 0 ? null : (
-              <path
-                key={`s${x.subject}`}
-                d={curve(
-                  X.index + IW,
-                  indexY(i) + IH / 2,
-                  X.splunk,
-                  splunkY(k) + SH / 2,
-                )}
-                className="edge"
-              />
-            );
-          })}
-          {data.hosts.map((h, i) => (
-            <g
-              key={`${h.index}/${h.name}`}
-              className={`node${sel === `h:${h.index}/${h.name}` ? " on" : ""}`}
-              transform={`translate(${X.host},${hostY(i)})`}
-              {...keys(`h:${h.index}/${h.name}`)}
-              aria-label={`Host ${h.name}, ${h.check?.condition ?? "no check"}`}
-            >
-              <rect width={HW} height={HH} rx={8} />
-              <circle cx={14} cy={HH / 2} r={5} fill={dot(h.check)} />
-              <text x={26} y={HH / 2 + 4} fontSize={12}>
-                {h.name.length > 24 ? `${h.name.slice(0, 23)}…` : h.name}
-              </text>
-            </g>
-          ))}
-          {data.indexes.map((x, i) => (
-            <g
-              key={x.subject}
-              className={`node${sel === `i:${x.subject}` ? " on" : ""}`}
-              transform={`translate(${X.index},${indexY(i)})`}
-              {...keys(`i:${x.subject}`)}
-              aria-label={`Index ${x.subject}`}
-            >
-              <rect width={IW} height={IH} rx={10} />
-              <circle cx={14} cy={IH / 2} r={5} fill={dot(x.check)} />
-              <text x={26} y={24} fontSize={13} fontWeight={600}>
-                {x.subject}
-              </text>
-              <text x={26} y={42} className="sub">
-                {data.sourcetypes.filter((s) => s.index === x.subject).length}{" "}
-                log types · {Math.round(x.events).toLocaleString("en-US")} / 24
-                h
-              </text>
-            </g>
-          ))}
-          {data.connections.map((k, i) => (
-            <g
-              key={k.id}
-              className={`node${sel === `k:${k.id}` ? " on" : ""}`}
-              transform={`translate(${X.splunk},${splunkY(i)})`}
-              {...keys(`k:${k.id}`)}
-              aria-label={`Splunk ${k.name}, ${k.health ?? "unknown"}`}
-            >
-              <rect width={SW} height={SH} rx={10} />
-              <circle
-                cx={14}
-                cy={SH / 2}
-                r={5}
-                fill={FILL[k.health ?? ""] ?? "var(--muted-fg)"}
-              />
-              <text x={26} y={26} fontSize={13} fontWeight={600}>
-                {k.name}
-              </text>
-              <text x={26} y={44} className="sub">
-                Splunk · health {k.health ?? "unknown"}
-              </text>
-            </g>
-          ))}
-        </svg>
-        <div className="legend">
-          <span>── data flow found by discovery</span>
-          <span style={{ color: "var(--bad)" }}>
-            - - - source silent (Broken)
-          </span>
-          <span>- - - OpsX reads</span>
-          <span>
-            dot: green healthy · amber degraded · red broken · grey not checked
-          </span>
-        </div>
-      </Section>
-      <Section
-        className="side-col"
-        title={panel?.title ?? "Select a box"}
-        sub={panel?.kind ?? "Senders, index, SIEM or OpsX"}
-        actions={
-          panel && (
-            <StateBadge
-              value={panel.state}
-              label={panel.state === "none" ? "Not checked" : undefined}
-            />
-          )
-        }
-      >
-        {panel ? (
-          <>
-            <KeyValues rows={panel.rows} />
-            {panel.extra && panel.extra.length > 0 && (
-              <details>
-                <summary className="small">
-                  Log types ({panel.extra.length})
-                </summary>
-                <ul
-                  className="small"
-                  style={{ margin: "6px 0 0", paddingLeft: 18 }}
-                >
-                  {panel.extra.map((e) => (
-                    <li key={e}>{e}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            {["broken", "degraded", "unknown"].includes(panel.state) && (
-              <Link
-                className="why-link"
-                to="/issues"
-                style={{ width: "fit-content" }}
+            ))}
+            {data.hosts.map((h, i) => {
+              const ix = data.indexes.findIndex((x) => x.subject === h.index);
+              return ix < 0 ? null : (
+                <path
+                  key={`e${h.index}${h.name}`}
+                  d={curve(
+                    X.host + HW,
+                    hostY(i) + HH / 2,
+                    X.index,
+                    indexY(ix) + IH / 2,
+                  )}
+                  className="edge"
+                  style={{
+                    stroke:
+                      h.check?.condition === "broken"
+                        ? "var(--bad)"
+                        : undefined,
+                    strokeDasharray:
+                      h.check?.condition === "broken" ? "4 4" : undefined,
+                  }}
+                />
+              );
+            })}
+            {data.indexes.map((x, i) => {
+              const k = data.connections.findIndex(
+                (c) => c.id === x.connection_id,
+              );
+              return k < 0 ? null : (
+                <path
+                  key={`s${x.subject}`}
+                  d={curve(
+                    X.index + IW,
+                    indexY(i) + IH / 2,
+                    X.splunk,
+                    splunkY(k) + SH / 2,
+                  )}
+                  className="edge"
+                />
+              );
+            })}
+            {data.hosts.map((h, i) => (
+              <g
+                key={`${h.index}/${h.name}`}
+                className={`node${sel === `h:${h.index}/${h.name}` ? " on" : ""}`}
+                transform={`translate(${X.host},${hostY(i)})`}
+                {...keys(`h:${h.index}/${h.name}`)}
+                aria-label={`Host ${h.name}, ${h.check?.condition ?? "no check"}`}
               >
-                Why? →
-              </Link>
-            )}
-          </>
-        ) : (
-          <p className="muted small">
-            Every box and line comes from discovery on this customer's own
-            Splunk. Nothing is drawn that OpsX has not seen.
-          </p>
-        )}
-      </Section>
+                <rect width={HW} height={HH} rx={8} />
+                <circle cx={14} cy={HH / 2} r={5} fill={dot(h.check)} />
+                <text x={26} y={HH / 2 + 4} fontSize={12}>
+                  {h.name.length > 24 ? `${h.name.slice(0, 23)}…` : h.name}
+                </text>
+              </g>
+            ))}
+            {data.indexes.map((x, i) => (
+              <g
+                key={x.subject}
+                className={`node${sel === `i:${x.subject}` ? " on" : ""}`}
+                transform={`translate(${X.index},${indexY(i)})`}
+                {...keys(`i:${x.subject}`)}
+                aria-label={`Index ${x.subject}`}
+              >
+                <rect width={IW} height={IH} rx={10} />
+                <circle cx={14} cy={IH / 2} r={5} fill={dot(x.check)} />
+                <text x={26} y={24} fontSize={13} fontWeight={600}>
+                  {x.subject}
+                </text>
+                <text x={26} y={42} className="sub">
+                  {data.sourcetypes.filter((s) => s.index === x.subject).length}{" "}
+                  log types · {Math.round(x.events).toLocaleString("en-US")} /
+                  24 h
+                </text>
+              </g>
+            ))}
+            {data.connections.map((k, i) => (
+              <g
+                key={k.id}
+                className={`node${sel === `k:${k.id}` ? " on" : ""}`}
+                transform={`translate(${X.splunk},${splunkY(i)})`}
+                {...keys(`k:${k.id}`)}
+                aria-label={`Splunk ${k.name}, ${k.health ?? "unknown"}`}
+              >
+                <rect width={SW} height={SH} rx={10} />
+                <circle
+                  cx={14}
+                  cy={SH / 2}
+                  r={5}
+                  fill={FILL[k.health ?? ""] ?? "var(--muted-fg)"}
+                />
+                <text x={26} y={26} fontSize={13} fontWeight={600}>
+                  {k.name}
+                </text>
+                <text x={26} y={44} className="sub">
+                  Splunk · health {k.health ?? "unknown"}
+                </text>
+              </g>
+            ))}
+          </svg>
+          <div className="legend">
+            <span>── data flow found by discovery</span>
+            <span style={{ color: "var(--bad)" }}>
+              - - - source silent (Broken)
+            </span>
+            <span>- - - OpsX reads</span>
+            <span>
+              dot: green healthy · amber degraded · red broken · grey not
+              checked
+            </span>
+          </div>
+        </Section>
+        <Section
+          className="side-col"
+          title={panel?.title ?? "Select a box"}
+          sub={panel?.kind ?? "Senders, index, SIEM or OpsX"}
+          actions={
+            panel && (
+              <StateBadge
+                value={panel.state}
+                label={panel.state === "none" ? "Not checked" : undefined}
+              />
+            )
+          }
+        >
+          {panel ? (
+            <>
+              <KeyValues rows={panel.rows} />
+              {panel.extra && panel.extra.length > 0 && (
+                <details>
+                  <summary className="small">
+                    Log types ({panel.extra.length})
+                  </summary>
+                  <ul
+                    className="small"
+                    style={{ margin: "6px 0 0", paddingLeft: 18 }}
+                  >
+                    {panel.extra.map((e) => (
+                      <li key={e}>{e}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {["broken", "degraded", "unknown"].includes(panel.state) && (
+                <Link
+                  className="why-link"
+                  to="/issues"
+                  style={{ width: "fit-content" }}
+                >
+                  Why? →
+                </Link>
+              )}
+            </>
+          ) : (
+            <p className="muted small">
+              Every box and line comes from discovery on this customer's own
+              Splunk. Nothing is drawn that OpsX has not seen.
+            </p>
+          )}
+        </Section>
+      </div>
     </div>
   );
 }

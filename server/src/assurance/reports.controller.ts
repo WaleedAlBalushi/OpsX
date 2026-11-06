@@ -10,6 +10,7 @@ import { one, query } from "../db";
 import { uuid } from "../validate";
 import { BASELINE_KINDS } from "./baseline";
 import { dayStart } from "./checks";
+import { RECOVERY_CHECKS } from "./runner";
 
 // Reports: proof for customers, managers and auditors, generated only from stored evidence.
 // A period without check results is "not verified" — never counted as delivered.
@@ -241,6 +242,61 @@ export class ReportsController {
       audience: "internal",
       at: new Date(),
       customers,
+      rows,
+    };
+  }
+
+  // "Which sources stopped, when, for how long, and is recovery proven?" From recorded issues, never rebuilt by hand.
+  @Get("gaps")
+  async gaps(
+    @Query("customerId") customerRaw?: string,
+    @Query("days") daysRaw?: string,
+  ) {
+    const customerId = uuid(customerRaw ?? "");
+    const days = [7, 30].includes(Number(daysRaw)) ? Number(daysRaw) : 7;
+    const c = await one<{ name: string; timezone: string }>(
+      "SELECT name, timezone FROM customers WHERE id = $1",
+      [customerId],
+    );
+    if (!c) throw new NotFoundException();
+    const rows = await query<{
+      kind: string;
+      subject: string;
+      condition: string;
+      evidence: string;
+      started_at: string;
+      ended_at: string | null;
+      minutes: number;
+      verified: boolean;
+      cause_side: string | null;
+      cause_note: string | null;
+    }>(
+      `SELECT b.kind, b.subject, i.condition::text AS condition, i.evidence::text AS evidence,
+         COALESCE(i.problem_started_at, i.opened_at) AS started_at, i.closed_at AS ended_at,
+         round(extract(epoch FROM COALESCE(i.closed_at, NOW()) - COALESCE(i.problem_started_at, i.opened_at)) / 60)::int AS minutes,
+         i.closed_at IS NOT NULL AND i.healthy_streak >= ${RECOVERY_CHECKS} AS verified, i.cause_side, i.cause_note
+       FROM issues i JOIN baseline_items b ON b.id = i.baseline_item_id
+       WHERE i.customer_id = $1 AND b.kind = ANY($2)
+         AND COALESCE(i.closed_at, NOW()) > NOW() - make_interval(days => $3)
+       ORDER BY started_at DESC LIMIT 500`,
+      [
+        customerId,
+        ["telemetry_host", "telemetry_index", "telemetry_sourcetype", "telemetry_logtype"],
+        days,
+      ],
+    );
+    const failed = rows.filter((r) => r.evidence !== "integration_failed");
+    return {
+      kind: "gaps",
+      title: `${c.name} · reporting gaps, last ${days} days`,
+      audience: "customer-facing",
+      timeZone: c.timezone,
+      days,
+      sources: new Set(failed.map((r) => r.subject)).size,
+      minutes: failed.reduce((n, r) => n + r.minutes, 0),
+      open: failed.filter((r) => !r.ended_at).length,
+      verified: failed.filter((r) => r.verified).length,
+      unknown: rows.length - failed.length,
       rows,
     };
   }

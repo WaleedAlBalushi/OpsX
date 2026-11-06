@@ -533,8 +533,121 @@ function EvidenceDoc({ id }: { id: string }) {
   );
 }
 
+interface GapReport {
+  title: string;
+  timeZone: string;
+  days: number;
+  sources: number;
+  minutes: number;
+  open: number;
+  verified: number;
+  unknown: number;
+  rows: Array<{
+    kind: string;
+    subject: string;
+    condition: string;
+    evidence: string;
+    started_at: string;
+    ended_at: string | null;
+    minutes: number;
+    verified: boolean;
+    cause_side: string | null;
+    cause_note: string | null;
+  }>;
+}
+
+// "Which sources stopped, when, for how long, and is recovery proven?"
+function GapDoc({ customer }: { customer: Customer }) {
+  const [days, setDays] = useState(7);
+  const { data, error } = useLoad(
+    () =>
+      api.get<GapReport>(
+        `/reports/gaps?customerId=${customer.id}&days=${days}`,
+      ),
+    [customer.id, days],
+  );
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  const time = (t: string) =>
+    new Date(t).toLocaleString("en-GB", {
+      timeZone: data.timeZone,
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  return (
+    <Doc
+      kicker="REPORTING GAPS"
+      title={data.title}
+      sub={`Times in ${data.timeZone} · from OpsX records`}
+      csv={() => downloadCsv(`${customer.name}-gaps-${days}d.csv`, data.rows)}
+    >
+      <div className="row no-print" style={{ gap: 8 }}>
+        {[7, 30].map((d) => (
+          <button
+            key={d}
+            className={`btn btn-sm${d === days ? " btn-primary" : ""}`}
+            onClick={() => setDays(d)}
+          >
+            {d} days
+          </button>
+        ))}
+      </div>
+      <FactStrip
+        facts={[
+          { label: "Sources with a gap", value: String(data.sources) },
+          { label: "Total gap", value: `${data.minutes} min` },
+          { label: "Still open", value: String(data.open) },
+          { label: "Recovery verified", value: String(data.verified) },
+          {
+            label: "OpsX couldn't read",
+            value: String(data.unknown),
+            note: "unknown, not a source failure",
+          },
+        ]}
+      />
+      {data.rows.length === 0 ? (
+        <span className="muted small">No gap recorded in this period.</span>
+      ) : (
+        <div className="flush-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>From</th>
+                <th>To</th>
+                <th>Minutes</th>
+                <th>Confirmed cause</th>
+                <th>Recovery</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.map((r) => (
+                <tr key={`${r.subject}${r.started_at}`}>
+                  <td className="mono">{r.subject.replace("|", " · ")}</td>
+                  <td>{time(r.started_at)}</td>
+                  <td>{r.ended_at ? time(r.ended_at) : "Ongoing"}</td>
+                  <td className="mono">{r.minutes}</td>
+                  <td>
+                    {r.cause_note ??
+                      (r.cause_side ? r.cause_side : "Not confirmed")}
+                  </td>
+                  <td>
+                    {r.verified ? "Verified" : r.ended_at ? "Closed" : "Open"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Doc>
+  );
+}
+
 type Pick =
-  | { kind: "service" | "daily"; customer: Customer }
+  | { kind: "service" | "daily" | "gaps"; customer: Customer }
   | { kind: "hosts" }
   | { kind: "evidence"; id: string; label: string };
 
@@ -568,6 +681,12 @@ export function Reports() {
         pick: { kind: "service" as const, customer: c },
       })),
       ...list.map((c) => ({
+        key: `g:${c.id}`,
+        title: `${c.name} · reporting gaps`,
+        sub: "customer-facing · which sources stopped, last 7 or 30 days",
+        pick: { kind: "gaps" as const, customer: c },
+      })),
+      ...list.map((c) => ({
         key: `d:${c.id}`,
         title: `${c.name} · daily report`,
         sub: "internal · one customer day",
@@ -594,7 +713,7 @@ export function Reports() {
       ? "hosts"
       : p.kind === "evidence"
         ? `e:${p.id}`
-        : `${p.kind === "service" ? "s" : "d"}:${p.customer.id}`;
+        : `${p.kind === "service" ? "s" : p.kind === "gaps" ? "g" : "d"}:${p.customer.id}`;
   // A picked report of another customer is dropped when the scope changes.
   const current =
     (pick && items.some((i) => i.key === keyOf(pick)) ? pick : null) ??
@@ -649,6 +768,7 @@ export function Reports() {
             {current.kind === "daily" && (
               <DailyReport customer={current.customer} />
             )}
+            {current.kind === "gaps" && <GapDoc customer={current.customer} />}
             {current.kind === "hosts" && <HostDoc />}
             {current.kind === "evidence" && <EvidenceDoc id={current.id} />}
           </div>

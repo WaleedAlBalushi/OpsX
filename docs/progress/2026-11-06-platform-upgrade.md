@@ -23,19 +23,35 @@ customer.
 - **Connected workflow:** a situation links to its evidence, topology, change request and report. An issue links to
   its topology and report.
 
+- **Topology in two views.** The customer's Topology tab shows the log route and, separately, how resources relate. Each
+  source says how OpsX knows it: monitored, or observed. A host shows every index it reports to, and its log types with
+  pattern and check. A Splunk server shows what depends on it.
+- **Recorded stages.** A person records a collector, VPN or network stage once (`recorded_dependencies`, the one new
+  table, because nothing else could hold it). It shows dashed, with health unknown.
+- **Reporting gaps report.** `GET /api/reports/gaps`: which sources stopped, when, for how long, the confirmed cause and
+  whether recovery is verified, for 7 or 30 days, with CSV. OpsX's own read failures are counted apart.
+- **Estimates.** Today's ingestion at the current pace (after 4 hours of the day), and days until disk reaches Splunk's
+  minimum free space (at least 3 days of points and a clear trend). Both return nothing when data can't support them,
+  and both are labelled as estimates.
+- **Overview "What changed".** Problems opened and recovered in the last 24 hours.
+- **Customer page.** The monitoring states appear for that customer.
+- **Change Approval** links to the problem's situation.
+- **One staleness rule** on the server (`states.ts`), used by Overview, coverage, views and baseline.
+
 ## Already existed, kept
 
 Group approval by log type, and the list of learned log types with the reason each isn't watched.
 
 ## Tests
 
-Server 263 (customer profiles in `logtypes.test.ts`, states in `states.test.ts`; 13 retired catalog tests removed),
-web 9, smoke 168, both builds clean. Pages were not opened in a browser.
+Server 263, web 13 (forecast tests added), smoke 174, both builds clean. All 28 routes opened in a real browser at
+1440 and 390 px on a temporary empty stack: no console errors, no page overflow. Topology with real Splunk data was not
+checked in a browser.
 
 ## Not done yet
 
 - Rules are proven on test profiles only. Real customer data may need the 30% and 70% values tuned.
-- Topology doesn't show approved, observed and inferred links yet, or a recorded collector or VPN.
-- Forecasts for disk and ingestion, when data supports them.
+- The dependency map (all customers) doesn't show recorded stages yet; the customer Topology tab does.
+- Inferred links aren't drawn.
 - Lab failure tests on the connected Splunk.
 - Second Splunk.

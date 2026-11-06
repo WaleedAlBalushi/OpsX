@@ -5,6 +5,7 @@ import {
   Param,
   Query,
 } from "@nestjs/common";
+import { STALE_MINUTES } from "./states";
 import { one, query } from "../db";
 import { uuid } from "../validate";
 import { Condition, overall } from "./checks";
@@ -12,7 +13,6 @@ import { Condition, overall } from "./checks";
 // Monitoring coverage and onboarding → components (Packages), and what OpsX can verify right
 // now per customer (Coverage). Condition and evidence are always two separate answers.
 
-const STALE_MINUTES = 15;
 // Configuration facts (retention) are read by discovery every 6 h; older than a day counts as stale.
 const CONFIG_STALE_HOURS = 24;
 

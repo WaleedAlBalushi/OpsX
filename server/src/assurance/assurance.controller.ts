@@ -28,9 +28,10 @@ import {
 } from "./baseline";
 import { runDiscovery } from "./discovery";
 import { RECOVERY_NEEDED_SQL } from "./runner";
+import { STALE_MINUTES } from "./states";
 
 // A latest result older than this means checks are not running, so it no longer counts as current.
-const RESULT_STALE_MINUTES = 15;
+const RESULT_STALE_MINUTES = STALE_MINUTES;
 
 // An open issue follows its expectation to the new version, so it closes only after verified recovery
 // against the new value — never just because the old version was replaced.

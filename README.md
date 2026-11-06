@@ -303,6 +303,7 @@ flowchart TB
 | Page | The question it answers | What you see |
 |---|---|---|
 | **Monitoring coverage** | *What can OpsX prove right now?* | Six monitoring states, then every check with its evidence. Missing coverage stays visible. |
+| **Reports** | *What can we prove to a customer?* | Service, daily and host reports, reporting gaps for 7 or 30 days, change evidence packs, and KPIs as a tab. |
 | **Telemetry · Sources** | *Is every expected source sending?* | Every index, host and log type with last seen and allowed delay; **visibility gaps** (volume, quality, forwarder); new checks waiting for approval. |
 | **Telemetry · Ingestion & licence** | *Is each customer inside their approved daily volume?* | All customers on one screen, closest to the limit first. Per customer: today against the allowance, a 7 / 30-day chart (click a day for its hours), **what makes up today's usage**, and the limit editor with history. |
 | **Telemetry · SIEM health** | *Can our SIEMs receive, index and search, apart from any one customer?* | The Splunk platform itself. |

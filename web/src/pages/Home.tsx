@@ -36,6 +36,14 @@ interface Row {
 }
 interface Data {
   days: number;
+  recent: Array<{
+    id: string;
+    title: string;
+    condition: string;
+    at: string;
+    what: string;
+    customer: string | null;
+  }>;
   kpis: {
     onPromise: number;
     checkedCustomers: number;
@@ -125,27 +133,26 @@ interface States {
 }
 
 // Six separate answers, never merged: a gap in monitoring is not a failure, and neither is proof of health.
-export function MonitoringStates() {
+export function MonitoringStates({ customerId }: { customerId?: string }) {
   const { scope } = useScope();
+  const only = customerId ?? scope;
   const { data } = useLoad(
     () =>
-      api.get<States>(
-        `/monitoring-states${scope ? `?customerId=${scope}` : ""}`,
-      ),
-    [scope],
+      api.get<States>(`/monitoring-states${only ? `?customerId=${only}` : ""}`),
+    [only],
   );
   if (!data) return null;
   const c = data.counts;
   const u = data.undecided;
   const rows: Array<[string, number, string, string, string]> = [
-    ["Not reporting correctly", c.not_reporting, "bad", "/issues", "Open issues"],
     [
-      "Cannot be evaluated",
-      c.cannot_evaluate,
-      "muted",
-      "/coverage",
-      "See why",
+      "Not reporting correctly",
+      c.not_reporting,
+      "bad",
+      "/issues",
+      "Open issues",
     ],
+    ["Cannot be evaluated", c.cannot_evaluate, "muted", "/coverage", "See why"],
     ["Approved, no working check", c.no_check, "warn", "/coverage", "See why"],
     ["Waiting for approval", c.proposed, "warn", "/telemetry", "Review"],
     [
@@ -533,6 +540,30 @@ export function Home() {
                 situations={sit.data?.situations ?? (sit.error ? [] : null)}
               />
               <MonitoringStates />
+              <Section title="What changed" sub="Last 24 hours">
+                {data.recent.length === 0 ? (
+                  <p className="small muted">No problem opened or closed.</p>
+                ) : (
+                  <div className="stack" style={{ gap: 6 }}>
+                    {data.recent.map((r) => (
+                      <Link
+                        key={`${r.what}${r.id}`}
+                        className="small"
+                        to={`/issues/${r.id}`}
+                      >
+                        <span className={`mono tone-${toneOf(r.condition)}`}>
+                          {r.what === "recovered" ? "Recovered" : "Opened"}
+                        </span>{" "}
+                        {r.title}
+                        <span className="muted">
+                          {" "}
+                          · {r.customer ?? "shared"} · {ago(r.at)}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </Section>
               <Section
                 title="Estate"
                 sub="SIEM servers OpsX reads"

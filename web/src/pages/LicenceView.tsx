@@ -1,3 +1,4 @@
+import { dayForecast } from "../forecast";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -114,6 +115,15 @@ export function AllowanceView({
     }
   }
   const pickedTotal = a.days.find((d) => d.day === picked)?.mib ?? null;
+  const todayHours = a.hours.filter((h) => h.day === today?.day);
+  const forecast = dayForecast(
+    used,
+    todayHours.length
+      ? (Date.now() -
+          Math.min(...todayHours.map((h) => new Date(h.start).getTime()))) /
+          HOUR
+      : 0,
+  );
 
   return (
     <div className="stack">
@@ -151,6 +161,18 @@ export function AllowanceView({
               value: `${over} of ${measured.length}`,
               note: "last 30 days with data",
             },
+            ...(forecast === null
+              ? []
+              : [
+                  {
+                    label: "Estimate for today",
+                    value: `${mib(forecast)} MiB`,
+                    note:
+                      forecast > a.approvedMib
+                        ? "over the allowance at this pace"
+                        : "at this pace · not a measurement",
+                  },
+                ]),
             {
               label: "Days without data",
               value: String(a.days.filter((d) => d.mib === null).length),

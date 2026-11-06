@@ -1,3 +1,4 @@
+import { daysToFloor } from "../forecast";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Server } from "lucide-react";
@@ -472,6 +473,10 @@ export function ServerWhy() {
             Number(hours),
           );
   const span = hours === "168" ? "7 d" : `${hours} h`;
+  const diskDays =
+    metric === "disk"
+      ? daysToFloor(series, SPLUNK_MIN_FREE_MB / 1024)
+      : null;
   const nowText =
     metric === "cpu"
       ? now?.cpuPercent != null
@@ -596,6 +601,14 @@ export function ServerWhy() {
               />
             )}
           </Section>
+          {diskDays !== null && (
+            <div className="alert alert-warn small">
+              Estimate: at the trend shown, {mount} reaches Splunk's minimum free
+              space in about {Math.round(diskDays)} day
+              {Math.round(diskDays) === 1 ? "" : "s"}. A straight-line estimate
+              from this chart, not a measurement.
+            </div>
+          )}
           <TopConsumers d={data} metric={metric} />
         </div>
         <Section className="side-col" title="What OpsX checked">

@@ -5,6 +5,7 @@ import {
   Param,
   Query,
 } from "@nestjs/common";
+import { STALE_MINUTES } from "./states";
 import { one, query } from "../db";
 import {
   readUsageBreakdown,
@@ -29,7 +30,6 @@ import { RECOVERY_NEEDED_SQL } from "./runner";
 // Data for charts and diagrams. Everything comes from stored results or a live read-only Splunk search;
 // a missing value stays null (drawn as a gap), never 0.
 
-const STALE_MINUTES = 15;
 const TELEMETRY = [
   "telemetry_index",
   "telemetry_host",
@@ -462,8 +462,29 @@ export class ChartsController {
       (t, s) => ({ h: t.h + s.healthy, n: t.n + s.total }),
       { h: 0, n: 0 },
     );
+    // What changed: the latest problems opened and closed.
+    const recent = await query<{
+      id: string;
+      title: string;
+      condition: string;
+      at: string;
+      what: string;
+      customer: string | null;
+    }>(
+      `SELECT * FROM (
+         SELECT i.id, i.title, i.condition::text AS condition, i.opened_at AS at, 'opened' AS what, c.name AS customer
+         FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
+         WHERE i.opened_at > NOW() - interval '24 hours' AND ($1::uuid IS NULL OR i.customer_id = $1 OR i.customer_id IS NULL)
+         UNION ALL
+         SELECT i.id, i.title, 'healthy', i.closed_at, 'recovered', c.name
+         FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
+         WHERE i.closed_at > NOW() - interval '24 hours' AND ($1::uuid IS NULL OR i.customer_id = $1 OR i.customer_id IS NULL)
+       ) x ORDER BY at DESC LIMIT 8`,
+      [only],
+    );
     return {
       days,
+      recent,
       kpis: {
         onPromise: onPromise.length,
         checkedCustomers: checked.length,
@@ -1317,9 +1338,35 @@ export class ChartsController {
           [indexes.map((x) => x.subject)],
         )
       : [];
+    const recorded = await query<{
+      id: string;
+      kind: string;
+      name: string;
+      note: string | null;
+    }>(
+      "SELECT id, kind, name, note FROM recorded_dependencies WHERE customer_id = $1 ORDER BY position",
+      [c.id],
+    );
+    // Which log types each host sends, and how OpsX treats each one. A host can report to several indexes.
+    const logTypes = ids.length
+      ? await query<{ subject: string; pattern: string | null; role: string | null }>(
+          `SELECT subject, value->>'pattern' AS pattern, value->>'role' AS role FROM discovered_facts
+           WHERE connection_id = ANY($1) AND kind = 'logtype_pattern' ORDER BY subject`,
+          [ids],
+        )
+      : [];
     return {
       customer: c,
       connections: conns,
+      recorded,
+      logTypes: logTypes.map((l) => ({
+        index: l.subject.split("/")[0],
+        host: l.subject.slice(l.subject.indexOf("/") + 1, l.subject.indexOf("|")),
+        name: l.subject.slice(l.subject.indexOf("|") + 1),
+        pattern: l.pattern,
+        role: l.role,
+        check: check("telemetry_logtype", l.subject),
+      })),
       indexes: indexes.map((x) => ({
         ...x,
         check: check("telemetry_index", x.subject),

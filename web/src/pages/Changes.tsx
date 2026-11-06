@@ -50,6 +50,7 @@ interface Request {
   issue_id: string | null;
   issue_title: string | null;
   issue_streak: number | null;
+  situation_id: string | null;
   requested_by: string | null;
   requested_by_name: string | null;
   requested_at: string;
@@ -345,6 +346,14 @@ export function Changes() {
                 Requested by {r.requested_by_name ?? "—"} · window{" "}
                 {windowText(r)} · risk {r.risk ?? "not set"}
                 {r.approver_name && ` · approver ${r.approver_name}`}
+                {r.situation_id && (
+                  <>
+                    {" · "}
+                    <Link to={`/issues/situations/${r.situation_id}`}>
+                      Open the situation
+                    </Link>
+                  </>
+                )}
               </span>
               <div className="track">
                 {TRACK.map((t, i) => (
