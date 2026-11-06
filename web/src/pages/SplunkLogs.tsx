@@ -190,7 +190,7 @@ export function SplunkLogs() {
 
   return (
     <>
-      <Topbar crumbs={["Infrastructure", "Splunk logs"]} tabs={INFRA_TABS} />
+      <Topbar crumbs={["SIEM & Infrastructure", "Splunk Diagnostics"]} tabs={INFRA_TABS} />
       <PageHead
         title="Splunk logs"
         sub="What went wrong inside Splunk (splunkd.log) — grouped into patterns, noise folded away"

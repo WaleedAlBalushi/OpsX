@@ -11,17 +11,12 @@ import { useAuth } from "../auth";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Baseline } from "./Baseline";
 import { AssuranceProfile, CustomerTopology } from "./CustomerViews";
-import {
-  DayStrip,
-  Distribution,
-  Progress,
-  Section,
-  Segmented,
-  StateBadge,
-  Topbar,
-  toneOf,
-  Verdict,
-} from "../kit";
+import { Topbar, TopbarOff, Verdict } from "../kit";
+import { Panel, Pill, since } from "../console/ui";
+import { Environments } from "./Environments";
+import { Infrastructure } from "./Infrastructure";
+import { GapDoc, type GapCustomer } from "./Reports";
+import { TelemetrySources } from "./Telemetry";
 import { useScope } from "../scope";
 import {
   typing,
@@ -39,7 +34,6 @@ interface Customer {
   owner_team: string | null;
   notes: string | null;
   timezone: string;
-  packages: number;
   connections: number;
   created_at: string;
 }
@@ -121,68 +115,22 @@ function NewCustomer({ onDone }: { onDone: () => void }) {
   );
 }
 
-type Filter = "all" | "attention" | "ok" | "setup";
-const needsAttention = (r: PortfolioRow) =>
-  ["broken", "degraded", "unknown"].includes(r.overall ?? "") ||
-  r.issues.open > 0;
-const settingUp = (r: PortfolioRow) => !!r.next || !r.overall;
-const FILTERS: Record<Filter, (r: PortfolioRow) => boolean> = {
-  all: () => true,
-  attention: needsAttention,
-  ok: (r) => r.overall === "healthy" && r.issues.open === 0,
-  setup: settingUp,
-};
 const AREA_LABEL = {
   telemetry: "Telemetry",
   service: "Ingestion & SIEM",
-  infrastructure: "Infra",
-} as const;
+  infrastructure: "Infrastructure",
+};
 
-const mib = (v: number) =>
-  v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
-
-// Customers · portfolio. Primary question: "Which customer needs me, and where do I go next?"
-// Owner API: GET /api/portfolio (shared with the sidebar and search).
 export function Customers() {
   const canEdit = useCanEdit();
   const [adding, setAdding] = useState(false);
   const { rows, error, reload } = usePortfolio();
-  const [filter, setFilter] = useState<Filter>("all");
-  const [text, setText] = useState("");
-  const [sort, setSort] = useState<"worst" | "name" | "licence">("worst");
-  const term = text.trim().toLowerCase();
-  const list = (rows ?? [])
-    .filter(FILTERS[filter])
-    .filter(
-      (r) =>
-        !term ||
-        [r.name, r.code, r.ownerTeam ?? ""].some((x) =>
-          x.toLowerCase().includes(term),
-        ),
-    )
-    .sort(
-      sort === "name"
-        ? (a, b) => a.name.localeCompare(b.name)
-        : sort === "licence"
-          ? (a, b) =>
-              (b.licence?.percent ?? -1) - (a.licence?.percent ?? -1) ||
-              a.name.localeCompare(b.name)
-          : worstFirst,
-    );
-  const count = (f: Filter) => (rows ?? []).filter(FILTERS[f]).length;
-  const by = (c: string | null) =>
-    (rows ?? []).filter((r) => r.overall === c).length;
-  const overLicence = (rows ?? []).filter(
-    (r) => r.licence?.condition === "broken",
-  ).length;
-  const openIssues = (rows ?? []).reduce((n, r) => n + r.issues.open, 0);
-
   return (
     <>
-      <Topbar crumbs={["Workspace", "Customers"]} />
+      <Topbar crumbs={["Customers"]} />
       <PageHead
         title="Customers"
-        sub="Every customer you deliver a managed service to — worst first. Press / to jump to one."
+        sub="Each customer's dedicated Splunk environment, worst first. Press / to jump to one."
         actions={
           canEdit && (
             <button
@@ -220,184 +168,108 @@ export function Customers() {
             )
           }
         >
-          Add a customer, then connect their Splunk.
-          Until then OpsX has nothing to check.
+          Add a customer, then connect their Splunk. Until then OpsX has nothing
+          to check.
         </Empty>
       )}
-      {rows && rows.length > 0 && (
-        <>
-          <Section
-            title={`${rows.length} customer${rows.length > 1 ? "s" : ""}`}
-            sub="Overall = worst of Telemetry, Service and Infrastructure; stale evidence counts as Unknown"
-          >
-            <Distribution
-              parts={[
-                { label: "Broken", n: by("broken"), tone: "bad" },
-                { label: "Degraded", n: by("degraded"), tone: "warn" },
-                { label: "Unknown", n: by("unknown"), tone: "muted" },
-                { label: "Healthy", n: by("healthy"), tone: "ok" },
-              ]}
-            />
-            <div className="row small" style={{ gap: 18 }}>
-              <span>
-                <strong>{openIssues}</strong>{" "}
-                <span className="muted">open issues</span>
-              </span>
-              <span>
-                <strong className={overLicence ? "tone-bad" : undefined}>
-                  {overLicence}
-                </strong>{" "}
-                <span className="muted">over their licence today</span>
-              </span>
-              <span>
-                <strong>{count("setup")}</strong>{" "}
-                <span className="muted">
-                  still setting up
-                  {by(null) ? ` (${by(null)} not checked yet)` : ""}
-                </span>
-              </span>
-            </div>
-          </Section>
-          <div className="toolbar">
-            <Segmented
-              label="Show"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { key: "all", label: "All", count: count("all") },
-                {
-                  key: "attention",
-                  label: "Needs attention",
-                  count: count("attention"),
-                },
-                { key: "ok", label: "Healthy", count: count("ok") },
-                { key: "setup", label: "Setting up", count: count("setup") },
-              ]}
-            />
-            <input
-              type="search"
-              placeholder="Filter by name, code, team…"
-              aria-label="Filter customers"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              style={{ flex: "1 1 220px", maxWidth: 320 }}
-            />
-            <select
-              aria-label="Sort customers"
-              value={sort}
-              onChange={(e) => setSort(e.target.value as typeof sort)}
-            >
-              <option value="worst">Worst first</option>
-              <option value="name">Name</option>
-              <option value="licence">Licence use today</option>
-            </select>
-          </div>
-          {list.length === 0 && (
-            <p className="muted small">No customer matches this view.</p>
-          )}
-          <div className="custgrid">
-            {list.map((r) => (
-              <CustomerCard key={r.id} r={r} />
-            ))}
-          </div>
-        </>
-      )}
+      {rows && rows.length > 0 && <PortfolioTable rows={rows} />}
     </>
   );
 }
 
-function CustomerCard({ r }: { r: PortfolioRow }) {
-  const lic = r.licence;
+// One row per customer's dedicated Splunk, worst first. The same conditions as the Overview matrix.
+function PortfolioTable({ rows }: { rows: PortfolioRow[] }) {
+  const { data } = useLoad(() =>
+    api.get<{
+      matrix: Array<{
+        id: string;
+        splunk: string | null;
+        telemetry: { condition: string | null };
+        siem: { condition: string | null };
+        ingestion: { condition: string | null; note: string };
+        active: number;
+      }>;
+    }>("/console/overview"),
+  );
+  const [text, setText] = useState("");
+  const q = text.trim().toLowerCase();
+  const rank = (c: string | null) =>
+    ["broken", "degraded", "unknown", "healthy"].indexOf(c ?? "unknown");
+  const list = rows
+    .filter(
+      (r) =>
+        !q ||
+        [r.name, r.code, r.ownerTeam ?? ""].some((x) =>
+          x.toLowerCase().includes(q),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        rank(a.overall) - rank(b.overall) || a.name.localeCompare(b.name),
+    );
   return (
-    <article className="card custcard">
-      <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-        <Link to={`/customers/${r.id}`} className="nm">
-          {r.name}
-        </Link>
-        <StateBadge
-          value={r.overall ?? "none"}
-          label={r.overall ? undefined : "Not checked"}
+    <Panel flush>
+      <div className="cx-filters">
+        <input
+          aria-label="Find a customer"
+          placeholder="Find a customer…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
         />
       </div>
-      <span className="muted small">
-        {r.status}{" "}
-        · {r.timezone}
-      </span>
-      <div className="areas">
-        {(Object.keys(AREA_LABEL) as Array<keyof typeof AREA_LABEL>).map(
-          (k) => (
-            <span key={k} className="area">
-              <span
-                className={`dot bg-${r.areas[k] ? toneOf(r.areas[k]) : "muted"}`}
-              />
-              {AREA_LABEL[k]}{" "}
-              <strong
-                className={r.areas[k] ? `tone-${toneOf(r.areas[k])}` : "muted"}
-              >
-                {r.areas[k]
-                  ? r.areas[k]!.charAt(0).toUpperCase() + r.areas[k]!.slice(1)
-                  : "—"}
-              </strong>
-            </span>
-          ),
-        )}
-      </div>
-      <div className="stack" style={{ gap: 4 }}>
-        <span
-          className="row small"
-          style={{ justifyContent: "space-between", gap: 8 }}
-        >
-          <span className="muted">
-            Licence today{lic ? ` · ${lic.index}` : ""}
-          </span>
-          {!lic ? (
-            <span className="muted">no allowance approved</span>
-          ) : lic.usedMib === null || lic.percent === null ? (
-            <span className="muted">not known now</span>
-          ) : (
-            <span className={`mono tone-${toneOf(lic.condition)}`}>
-              {mib(lic.usedMib)} / {mib(lic.approvedMib)} MiB · {lic.percent}%
-            </span>
-          )}
-        </span>
-        {lic && lic.percent !== null && (
-          <Progress percent={lic.percent} tone={toneOf(lic.condition)} />
-        )}
-      </div>
-      <div className="small">
-        {r.issues.worst ? (
-          <Link
-            to={`/issues/${r.issues.worst.id}`}
-            className={`tone-${toneOf(r.issues.worst.condition)}`}
-          >
-            {r.issues.worst.title}
-            {r.issues.open > 1 ? ` · +${r.issues.open - 1} more` : ""}
-          </Link>
-        ) : (
-          <span className="muted">No open issues</span>
-        )}
-      </div>
-      <DayStrip days={r.days} label={`${r.name}, results last 14 days`} />
-      <div
-        className="row small"
-        style={{ justifyContent: "space-between", gap: 8, marginTop: "auto" }}
-      >
-        {r.next ? (
-          <Link to={r.next.to} className="tone-warn">
-            Next: {r.next.text} →
-          </Link>
-        ) : (
-          <span className="muted">
-            {r.lastEvidence
-              ? `evidence ${ago(r.lastEvidence)}`
-              : "no evidence yet"}
-          </span>
-        )}
-        <Link className="why-link" to={`/customers/${r.id}`}>
-          Open →
-        </Link>
-      </div>
-    </article>
+      <table>
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th>Splunk</th>
+            <th>Attention</th>
+            <th>Telemetry</th>
+            <th>SIEM & infrastructure</th>
+            <th>Ingestion</th>
+            <th>Active</th>
+            <th>Last check</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((r) => {
+            const m = data?.matrix.find((x) => x.id === r.id);
+            return (
+              <tr key={r.id}>
+                <td>
+                  <Link to={`/customers/${r.id}`}>
+                    <strong>{r.name}</strong>
+                  </Link>
+                  <div className="small muted">{r.status}</div>
+                </td>
+                <td className="small">{m?.splunk ?? "Not connected"}</td>
+                <td>
+                  <Pill
+                    state={r.overall}
+                    label={r.overall ? undefined : "Not checked"}
+                  />
+                </td>
+                <td>
+                  <Pill state={m?.telemetry.condition} />
+                </td>
+                <td>
+                  <Pill state={m?.siem.condition} />
+                </td>
+                <td>
+                  <Pill state={m?.ingestion.condition} />
+                  {r.licence?.percent != null && (
+                    <div className="small muted">
+                      {r.licence.percent}% of allowance
+                    </div>
+                  )}
+                </td>
+                <td className="mono">{m?.active ?? r.issues.open}</td>
+                <td className="small">{since(r.lastEvidence)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </Panel>
   );
 }
 
@@ -453,14 +325,16 @@ export function CustomerDetail() {
   const openIssues =
     issues.data?.open.filter((i) => i.customer_id === id).length ?? 0;
   const TABS = [
-    ["profile", "Assurance profile"],
+    ["profile", "Overview"],
+    ["telemetry", "Telemetry"],
+    ["siem", "SIEM & Infrastructure"],
     ["topology", "Topology"],
-    ["baseline", "Baseline"],
-    ["setup", "Settings"],
+    ["evidence", "Technical Evidence"],
+    ["setup", "Monitoring Setup"],
   ] as const;
   type Tab = (typeof TABS)[number][0];
-  const tab: Tab = (TABS.find(([k]) => k === params.get("tab"))?.[0] ??
-    "profile") as Tab;
+  const asked = params.get("tab") === "baseline" ? "setup" : params.get("tab");
+  const tab: Tab = (TABS.find(([k]) => k === asked)?.[0] ?? "profile") as Tab;
   const act = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -581,8 +455,32 @@ export function CustomerDetail() {
         />
       )}
       {tab === "profile" && <AssuranceProfile customerId={id} />}
+      {tab === "telemetry" && (
+        <TopbarOff.Provider value={true}>
+          <TelemetrySources />
+        </TopbarOff.Provider>
+      )}
+      {tab === "siem" && (
+        <TopbarOff.Provider value={true}>
+          <Environments />
+          <Infrastructure />
+        </TopbarOff.Provider>
+      )}
       {tab === "topology" && <CustomerTopology customerId={id} />}
-      {tab === "baseline" && <Baseline customerId={id} canEdit={canEdit} />}
+      {tab === "evidence" && (
+        <>
+          <div className="cx-actions">
+            <Link className="btn" to="/telemetry/delivery">
+              Delivery verification
+            </Link>
+            <Link className="btn" to="/reports">
+              All reports
+            </Link>
+          </div>
+          <GapDoc customer={c as unknown as GapCustomer} />
+        </>
+      )}
+      {tab === "setup" && <Baseline customerId={id} canEdit={canEdit} />}
       {tab === "setup" && (
         <div className="row">
           <section className="card stack grow">

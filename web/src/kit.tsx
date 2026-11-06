@@ -1,4 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink } from "react-router-dom";
 import { Check, Circle, Minus, X } from "lucide-react";
@@ -18,6 +24,9 @@ export const toneOf = (condition: string | null | undefined): Tone =>
 
 // --- Top bar: each page puts its breadcrumb and area tabs into the shell's top bar --------------
 
+// A page shown inside another page's tab keeps its content and leaves the top bar to its host.
+export const TopbarOff = createContext(false);
+
 export function Topbar({
   crumbs,
   tabs,
@@ -28,9 +37,10 @@ export function Topbar({
   tabs?: Array<{ label: string; to: string; end?: boolean; active?: boolean }>;
   actions?: ReactNode;
 }) {
+  const off = useContext(TopbarOff);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById("topbar-slot")), []);
-  if (!slot) return null;
+  if (!slot || off) return null;
   return createPortal(
     <>
       <nav aria-label="Breadcrumb" className="crumbs">

@@ -1,3 +1,4 @@
+import { ISSUE_TABS } from "./Situations";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Circle, Lock, Minus, X } from "lucide-react";
@@ -118,7 +119,7 @@ export function Playbooks() {
 
   return (
     <>
-      <Topbar crumbs={["Act", "Playbooks"]} />
+      <Topbar crumbs={["Issues & Investigations", "Playbooks"]} tabs={ISSUE_TABS} />
       <PageHead
         title="Playbooks"
         sub="Your troubleshooting guides — OpsX runs each step for you and saves the evidence"

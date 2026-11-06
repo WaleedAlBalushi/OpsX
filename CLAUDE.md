@@ -87,7 +87,7 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | What is expected, log-type learning | `assurance/baseline.ts`, `assurance/discovery.ts` | `pages/Baseline.tsx`, `LevelEditor.tsx` |
 | Splunk searches (SPL) | `connectors/splunk-reads.ts`; client `connectors/splunk.ts` | — |
 | Blind spots / data path / splunkd log | `connectors/blindspots.ts`, `assurance/pipeline.ts`, `connectors/splunkd-log.ts` | `pages/SplunkLogs.tsx` |
-| Grouping, causes, situations | `assurance/situations.ts`, `correlate.ts`, `situations.controller.ts` | `pages/Situations.tsx`, `SituationDetail.tsx` |
+| Grouping, causes, investigation | `assurance/situations.ts`, `correlate.ts`, `situations.controller.ts` | `pages/SituationDetail.tsx` (Investigation), `Situations.tsx` |
 | Seen before / known problems | `assurance/known.ts` | `pages/Known.tsx` |
 | Issues and their steps | `assurance/work.controller.ts`, `playbooks.ts` | `pages/Issues.tsx`, `IssueWhy.tsx`, `Playbooks.tsx` |
 | Telemetry, scheduled searches | `assurance/views.controller.ts` | `pages/Telemetry.tsx`, `facts.ts` |
@@ -99,7 +99,9 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | Lab scenarios | `assurance/lab.ts` | `pages/Lab.tsx` |
 | Estimates (ingestion, disk) | — | `forecast.ts`, `pages/LicenceView.tsx`, `Infrastructure.tsx` |
 | Topology, recorded stages | `assurance/charts.controller.ts`, `setup/catalog.controller.ts` | `pages/CustomerViews.tsx` |
-| Monitoring states | `assurance/states.ts`, `views.controller.ts` | `pages/Home.tsx` (`MonitoringStates`), `Coverage.tsx` |
+| Overview | `assurance/console.controller.ts`, `states.ts` | `pages/Overview.tsx`, `console/Visibility.tsx` |
+| Charts, panels, shared console UI | — | `console/TimeChart.tsx`, `console/ui.tsx`, `console/console.css` |
+| Source table and detail | `charts.controller.ts` (`telemetry/source`) | `console/SourceTable.tsx` |
 | Customers, coverage | `setup/catalog.controller.ts`, `assurance/service.controller.ts` | `pages/Customers.tsx`, `CustomerViews.tsx` |
 | Connections, doctor | `setup/connections.controller.ts`, `doctor.ts` | `pages/Connections.tsx` |
 | Login, users, audit | `auth/`, `admin/users.controller.ts`, `audit.ts` | `pages/AuthPages.tsx`, `Admin.tsx` |
@@ -122,6 +124,7 @@ After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, 
 - `docs/UI_GUIDE.md` — **v2 UI guide: how pages are built (read before any web change)**
 - `docs/DESIGN_PRINCIPLES.md` — UX principles behind the UI guide
 - `docs/ASSURANCE_CHECKS.md` — what each check means and how status is decided
+- `docs/FRONTEND_REBUILD.md` — frontend requirements, batch status and open limits
 - `docs/FUTURE_ARCHITECTURE.md` — agreed future architecture (AWS, topology, map); not built
 - `docs/runbooks/` — how to run OpsX and set up Splunk
 - `docs/decisions/` — architecture decisions (ADRs)

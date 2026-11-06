@@ -263,25 +263,20 @@ and **All customers**. `Ctrl+K` searches customers, hosts, issues and pages.
 
 ```mermaid
 flowchart TB
-    subgraph WS["WORK"]
+    subgraph WS["OPERATIONS"]
         H["Overview"]
-        I["Issues<br/>action queue, situations"]
-        C["Customers<br/>portfolio, customer pages"]
+        I["Issues & Investigations"]
+        C["Customers"]
     end
     subgraph AA["ASSURANCE"]
-        T["Telemetry<br/>sources, licence, SIEM health"]
-        IN["Infrastructure<br/>servers, Splunk logs, dependency map"]
-        CV["Monitoring coverage"]
+        T["Telemetry<br/>sources, volume, ingestion, delivery, coverage"]
+        IN["SIEM & Infrastructure<br/>environments, performance, diagnostics, searches, topology"]
     end
-    subgraph ACT["SUPPORT"]
-        RE["Reports<br/>customer reports, KPIs"]
-        PB["Playbooks"]
-        CA["Change Approval"]
+    subgraph ACT["EVIDENCE"]
+        RE["Reports<br/>reports, KPIs"]
     end
-    subgraph SET["SETUP"]
-        CO["Connections<br/>onboarding, doctor, integrations,<br/>notifications, manage"]
-        LB["Lab & Scenarios"]
-        AD["Admin<br/>users, audit, platform health"]
+    subgraph SET["CONFIGURATION"]
+        CO["Setup<br/>connections, baselines, notifications, lab, admin"]
     end
     WS --> AA --> ACT
     SET -. "feeds" .-> WS

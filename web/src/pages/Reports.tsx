@@ -3,7 +3,9 @@ import { FileText, Printer } from "lucide-react";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
-import { Topbar, FactStrip } from "../kit";
+import { Topbar, TopbarOff, FactStrip } from "../kit";
+import { Coverage } from "./Coverage";
+import { TelemetryLicence } from "./Telemetry";
 import { KpiSummary, type Kpis as KpiData } from "./Kpis";
 
 // Reports. Primary question: "What did we deliver to this customer on this day, and what proves it?"
@@ -557,7 +559,8 @@ interface GapReport {
 }
 
 // "Which sources stopped, when, for how long, and is recovery proven?"
-function GapDoc({ customer }: { customer: Customer }) {
+export type GapCustomer = Customer;
+export function GapDoc({ customer }: { customer: Customer }) {
   const [days, setDays] = useState(7);
   const { data, error } = useLoad(
     () =>
@@ -646,8 +649,87 @@ function GapDoc({ customer }: { customer: Customer }) {
   );
 }
 
+interface OpsReport {
+  title: string;
+  days: number;
+  problems: number;
+  unknown: number;
+  verified: number;
+  open: number;
+  rows: Array<{
+    title: string;
+    condition: string;
+    evidence: string;
+    opened_at: string;
+    closed_at: string | null;
+    minutes: number;
+    verified: boolean;
+  }>;
+}
+
+function OperationsDoc({ customer }: { customer: Customer }) {
+  const { data, error } = useLoad(
+    () => api.get<OpsReport>(`/reports/operations?customerId=${customer.id}`),
+    [customer.id],
+  );
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  return (
+    <Doc
+      kicker="OPERATIONAL HEALTH"
+      title={data.title}
+      sub="Splunk and infrastructure problems, from OpsX records"
+      csv={() => downloadCsv(`${customer.name}-operations.csv`, data.rows)}
+    >
+      <FactStrip
+        facts={[
+          { label: "Problems", value: String(data.problems) },
+          { label: "Still open", value: String(data.open) },
+          { label: "Recovery verified", value: String(data.verified) },
+          {
+            label: "OpsX couldn't read",
+            value: String(data.unknown),
+            note: "unknown, not an outage",
+          },
+        ]}
+      />
+      {data.rows.length === 0 ? (
+        <span className="muted small">Nothing recorded in this period.</span>
+      ) : (
+        <div className="flush-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Problem</th>
+                <th>Condition</th>
+                <th>Opened</th>
+                <th>Minutes</th>
+                <th>Recovery</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.map((r) => (
+                <tr key={r.title + r.opened_at}>
+                  <td>{r.title}</td>
+                  <td>{r.condition}</td>
+                  <td>{when(r.opened_at)}</td>
+                  <td className="mono">{r.minutes}</td>
+                  <td>
+                    {r.verified ? "Verified" : r.closed_at ? "Closed" : "Open"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Doc>
+  );
+}
+
 type Pick =
-  | { kind: "service" | "daily" | "gaps"; customer: Customer }
+  | { kind: "service" | "daily" | "gaps" | "operations"; customer: Customer }
+  | { kind: "ingestion" | "coverage" }
   | { kind: "hosts" }
   | { kind: "evidence"; id: string; label: string };
 
@@ -682,10 +764,28 @@ export function Reports() {
       })),
       ...list.map((c) => ({
         key: `g:${c.id}`,
-        title: `${c.name} · reporting gaps`,
-        sub: "customer-facing · which sources stopped, last 7 or 30 days",
+        title: `${c.name} · host not reporting`,
+        sub: "which sources stopped, from recorded history, 7 or 30 days",
         pick: { kind: "gaps" as const, customer: c },
       })),
+      ...list.map((c) => ({
+        key: `o:${c.id}`,
+        title: `${c.name} · operational health`,
+        sub: "Splunk and infrastructure problems and recoveries",
+        pick: { kind: "operations" as const, customer: c },
+      })),
+      {
+        key: "ingestion",
+        title: "Ingestion & licensing",
+        sub: "daily consumption, limits and contributors",
+        pick: { kind: "ingestion" },
+      },
+      {
+        key: "coverage",
+        title: "Monitoring coverage",
+        sub: "what OpsX could and couldn't verify",
+        pick: { kind: "coverage" },
+      },
       ...list.map((c) => ({
         key: `d:${c.id}`,
         title: `${c.name} · daily report`,
@@ -709,11 +809,11 @@ export function Reports() {
         })),
     ];
   const keyOf = (p: Pick) =>
-    p.kind === "hosts"
-      ? "hosts"
+    p.kind === "hosts" || p.kind === "ingestion" || p.kind === "coverage"
+      ? p.kind
       : p.kind === "evidence"
         ? `e:${p.id}`
-        : `${p.kind === "service" ? "s" : p.kind === "gaps" ? "g" : "d"}:${p.customer.id}`;
+        : `${{ service: "s", gaps: "g", operations: "o", daily: "d" }[(p as { kind: "service" }).kind]}:${(p as { customer: Customer }).customer.id}`;
   // A picked report of another customer is dropped when the scope changes.
   const current =
     (pick && items.some((i) => i.key === keyOf(pick)) ? pick : null) ??
@@ -769,6 +869,20 @@ export function Reports() {
               <DailyReport customer={current.customer} />
             )}
             {current.kind === "gaps" && <GapDoc customer={current.customer} />}
+            {current.kind === "operations" && (
+              <OperationsDoc customer={current.customer} />
+            )}
+            {(current.kind === "ingestion" || current.kind === "coverage") && (
+              <TopbarOff.Provider value={true}>
+                <div className="stack">
+                  {current.kind === "ingestion" ? (
+                    <TelemetryLicence />
+                  ) : (
+                    <Coverage />
+                  )}
+                </div>
+              </TopbarOff.Provider>
+            )}
             {current.kind === "hosts" && <HostDoc />}
             {current.kind === "evidence" && <EvidenceDoc id={current.id} />}
           </div>

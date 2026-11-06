@@ -99,7 +99,7 @@ interface CauseMapData {
 }
 
 // Cause → where → what it carries → who is harmed. Left to right is the direction harm travels.
-function CauseMap({ m }: { m: CauseMapData }) {
+export function CauseMap({ m }: { m: CauseMapData }) {
   const col = (
     title: string,
     nodes: Array<MapNode & { effect?: string; to?: string }>,
@@ -628,7 +628,7 @@ export function IssueWhy() {
                   to={
                     i.customer_id
                       ? `/customers/${i.customer_id}?tab=topology`
-                      : "/infrastructure/map"
+                      : "/siem/topology"
                   }
                 >
                   See the topology

@@ -1,3 +1,4 @@
+import { CONNECTION_TABS } from "./Setup";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Circle, X } from "lucide-react";
@@ -94,7 +95,7 @@ export function Lab() {
   };
   return (
     <>
-      <Topbar crumbs={["Setup", "Lab & Scenarios"]} />
+      <Topbar crumbs={["Setup", "Lab"]} tabs={CONNECTION_TABS} />
       <PageHead
         title="Lab & scenarios"
         sub="Break things on purpose and check OpsX reacts correctly"

@@ -1,346 +1,302 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { CircleCheck, AlertTriangle } from "lucide-react";
-import { api, when } from "../api";
-import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
-import { useInScope } from "../scope";
-import { Progress, Section, Segmented, StateBadge, Topbar } from "../kit";
-import { ago } from "./Baseline";
-import type { InvestigationData } from "./Investigation";
-import { ISSUE_TABS } from "./Situations";
-import { firstSentence, readResult } from "../facts";
-import { WhyDetails } from "./Why";
+import { api } from "../api";
+import { Heading, Metric, Panel, Pill, since, toneFor } from "../console/ui";
+import { Topbar } from "../kit";
+import { useScope } from "../scope";
+import { ErrorNote, Loading, useLoad } from "../ui";
+import { ISSUE_TABS, ref, type Situation } from "./Situations";
 
-// Issues · Action queue. Primary question: "What needs me now?" — everything else stays quiet.
-// Owner API: GET /api/issues. Details on /issues/:id (Why?).
+// Issues & Investigations. Primary question: "What failed, and what should I open first?"
+// One row per problem, with every alarm one click below. Owner APIs: GET /api/situations, /api/issues.
 
-export interface Issue {
+interface Alarm {
   id: string;
   title: string;
   condition: string;
-  evidence: string;
-  explanation: string;
-  detail: Parameters<typeof WhyDetails>[0]["detail"];
-  investigation: InvestigationData | null;
+  opened_at: string;
+  closed_at: string | null;
   healthy_streak: number;
   recovery_needed: number;
-  acknowledged_at: string | null;
-  opened_at: string;
-  last_seen_at: string;
-  closed_at: string | null;
+  kind: string | null;
   customer_id: string | null;
   customer_name: string | null;
-  customer_status: string | null;
   connection_name: string | null;
-  check_stale: boolean;
-  kind: string | null;
-  subject: string | null;
-  expected_value: number | null;
-  late_minutes: number | null;
   situation_id: string | null;
 }
-interface Data {
-  open: Issue[];
-  closed: Issue[];
-  watching: { checks: number; health: number };
-}
-interface Recent {
-  recent: Array<{
-    id: string;
-    title: string;
-    playbook: string;
-    conclusion: string;
-    ran_at: string;
-    customer_id: string | null;
-  }>;
-  playbooks: Record<string, { title: string }>;
+interface Row {
+  key: string;
+  to: string;
+  title: string;
+  sub: string;
+  condition: string;
+  customerId: string | null;
+  customer: string;
+  area: string;
+  state: "active" | "recovering" | "resolved";
+  opened: string;
+  owner: string | null;
+  alarms: Array<{ id: string; title: string; condition: string }>;
 }
 
-// Checks with the same customer, condition and explanation share one cause: one row. Missing log types of one host
-// are one row too (each keeps its own Why? page).
-function group(list: Issue[]): Issue[][] {
-  const groups = new Map<string, Issue[]>();
-  for (const i of list) {
-    const key =
-      i.kind === "telemetry_logtype" && i.subject
-        ? `${i.customer_id}|${i.condition}|logtype|${i.subject.slice(0, i.subject.indexOf("|"))}`
-        : `${i.customer_id}|${i.condition}|${i.explanation}`;
-    groups.set(key, [...(groups.get(key) ?? []), i]);
-  }
-  return [...groups.values()];
-}
-
-type Filter = "action" | "verify" | "recovering" | "all";
-const filterOf = (i: Issue): Filter =>
-  i.healthy_streak > 0
-    ? "recovering"
-    : i.condition === "unknown"
-      ? "verify"
-      : "action";
-const who = (i: Issue) =>
-  i.customer_name ?? `Shared · ${i.connection_name ?? "server"}`;
-const ref = (id: string) => `S-${id.slice(0, 4).toUpperCase()}`;
-const age = (iso: string) => {
-  const m = Math.max(
-    0,
-    Math.round((Date.now() - new Date(iso).getTime()) / 60_000),
-  );
-  return m < 60
-    ? `${m} min`
-    : m < 2880
-      ? `${Math.round(m / 60)} h`
-      : `${Math.round(m / 1440)} d`;
-};
-
-function Row({ g }: { g: Issue[] }) {
-  const i = g[0];
-  const recovering = i.healthy_streak > 0;
-  return (
-    <div className="qline">
-      <span className="qstate">
-        {recovering ? (
-          <StateBadge value="healthy" label="Recovering" />
-        ) : (
-          <StateBadge value={i.condition} />
-        )}
-      </span>
-      <span className="what">
-        <span className="t">
-          {g.length > 1 && i.kind === "telemetry_logtype"
-            ? `${i.subject?.slice(i.subject.indexOf("/") + 1, i.subject.indexOf("|"))}: ${g.length} log types missing — ${who(i)}`
-            : g.length > 1
-              ? `${g.length} checks with one cause — ${who(i)}`
-              : readResult({
-                  kind: i.kind,
-                  condition: i.condition,
-                  evidence: i.evidence,
-                  detail: i.detail as Record<string, unknown>,
-                  value: i.expected_value,
-                  late_minutes: i.late_minutes,
-                  explanation: i.explanation,
-                }).verdict}
-        </span>
-        <span className="small muted">
-          {recovering
-            ? `${i.title} · ${who(i)} · waiting for ${i.recovery_needed - i.healthy_streak} more fresh check${i.recovery_needed - i.healthy_streak > 1 ? "s" : ""}`
-            : `${g.length > 1 ? "" : `${i.title} · `}${who(i)}${g.length > 1 ? ` · situation ${ref(i.id)}` : ""}${i.acknowledged_at ? " · acknowledged" : ""}${
-                i.customer_status && i.customer_status !== "live"
-                  ? ` · ${i.customer_status}, no alerts`
-                  : ""
-              }`}
-        </span>
-      </span>
-      <span className="mono small" title={when(i.opened_at)}>
-        {age(i.opened_at)}
-      </span>
-      <span className="small muted qinv">
-        {i.investigation ? "✓ investigated" : "◐ not investigated"}
-      </span>
-      <Link className="why-link" to={`/issues/${i.id}`}>
-        Why? →
-      </Link>
-    </div>
-  );
-}
+const areaOf = (k: string | null | undefined) =>
+  k?.startsWith("telemetry") || k === "ingestion_allowance"
+    ? "Telemetry"
+    : "SIEM & Infrastructure";
 
 export function Issues() {
-  const inScope = useInScope();
-  const all = useLoad(() => api.get<Data>("/issues"));
-  const error = all.error;
-  const data = all.data && {
-    ...all.data,
-    open: all.data.open.filter((i) => inScope(i.customer_id)),
-    closed: all.data.closed.filter((i) => inScope(i.customer_id)),
-  };
-  const allRuns = useLoad(() => api.get<Recent>("/playbooks"));
-  const runs = {
-    ...allRuns,
-    data: allRuns.data && {
-      ...allRuns.data,
-      recent: allRuns.data.recent.filter((r) => inScope(r.customer_id)),
-    },
-  };
-  const [filter, setFilter] = useState<Filter>("action");
-  const watching = data ? data.watching.checks + data.watching.health : 0;
-  const groups = data ? group(data.open) : [];
-  const count = (f: Filter) =>
-    f === "all"
-      ? groups.length
-      : groups.filter((g) => filterOf(g[0]) === f).length;
-  const shown = groups.filter(
-    (g) => filter === "all" || filterOf(g[0]) === filter,
+  const { scope, hours, tick } = useScope();
+  const sit = useLoad(
+    () =>
+      api.get<{ situations: Situation[]; resolved: Situation[] }>(
+        "/situations",
+      ),
+    [tick],
   );
+  const iss = useLoad(
+    () => api.get<{ open: Alarm[]; closed: Alarm[] }>("/issues"),
+    [tick],
+  );
+  const [state, setState] = useState("active");
+  const [severity, setSeverity] = useState("");
+  const [area, setArea] = useState("");
+  const [owner, setOwner] = useState("");
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const rows = useMemo(() => {
+    const alarms = [...(iss.data?.open ?? []), ...(iss.data?.closed ?? [])];
+    const byId = new Map(alarms.map((a) => [a.id, a]));
+    const fromSituation = (s: Situation, resolved: boolean): Row => {
+      const live = s.members.filter((m) => !m.closed_at);
+      const recovering =
+        !resolved &&
+        live.length > 0 &&
+        live.every((m) => (byId.get(m.id)?.healthy_streak ?? 0) > 0);
+      return {
+        key: s.id,
+        to: `/issues/situations/${s.id}`,
+        title: s.analysis.cause ?? s.title,
+        sub: `${ref(s.id)} · ${s.members.length} alarm${s.members.length > 1 ? "s" : ""}`,
+        condition: resolved ? "healthy" : s.condition,
+        customerId: s.customer_id,
+        customer: s.customer_name ?? "Shared Splunk",
+        area: areaOf(
+          byId.get(s.root_issue_id ?? "")?.kind ??
+            byId.get(s.members[0]?.id)?.kind,
+        ),
+        state: resolved ? "resolved" : recovering ? "recovering" : "active",
+        opened: s.opened_at,
+        owner: s.assigned_to_name,
+        alarms: s.members,
+      };
+    };
+    const grouped = new Set(
+      [...(sit.data?.situations ?? []), ...(sit.data?.resolved ?? [])].flatMap(
+        (s) => s.members.map((m) => m.id),
+      ),
+    );
+    const loose = alarms
+      .filter((a) => !grouped.has(a.id))
+      .map((a): Row => ({
+        key: a.id,
+        to: `/issues/${a.id}`,
+        title: a.title,
+        sub: "Single alarm",
+        condition: a.closed_at ? "healthy" : a.condition,
+        customerId: a.customer_id,
+        customer: a.customer_name ?? a.connection_name ?? "Shared Splunk",
+        area: areaOf(a.kind),
+        state: a.closed_at
+          ? "resolved"
+          : a.healthy_streak > 0
+            ? "recovering"
+            : "active",
+        opened: a.opened_at,
+        owner: null,
+        alarms: [],
+      }));
+    return [
+      ...(sit.data?.situations ?? []).map((s) => fromSituation(s, false)),
+      ...(sit.data?.resolved ?? []).map((s) => fromSituation(s, true)),
+      ...loose,
+    ];
+  }, [sit.data, iss.data]);
+  const scoped = rows.filter(
+    (r) => !scope || r.customerId === scope || !r.customerId,
+  );
+  const cutoff = Date.now() - hours * 3_600_000;
+  const q = text.trim().toLowerCase();
+  const shown = scoped
+    .filter((r) => r.state === state)
+    .filter(
+      (r) => r.state !== "resolved" || new Date(r.opened).getTime() > cutoff,
+    )
+    .filter((r) => !severity || r.condition === severity)
+    .filter((r) => !area || r.area === area)
+    .filter((r) => !owner || (r.owner ?? "") === owner)
+    .filter(
+      (r) =>
+        !q ||
+        [r.title, r.customer, ...r.alarms.map((a) => a.title)].some((x) =>
+          x.toLowerCase().includes(q),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.condition === "broken") - Number(a.condition === "broken") ||
+        new Date(a.opened).getTime() - new Date(b.opened).getTime(),
+    );
+  const count = (s: string) => scoped.filter((r) => r.state === s).length;
+  const owners = [
+    ...new Set(scoped.flatMap((r) => (r.owner ? [r.owner] : []))),
+  ];
+  const loading = !sit.data || !iss.data;
   return (
     <>
-      <Topbar crumbs={["Issues", "Action queue"]} tabs={ISSUE_TABS} />
-      <PageHead
-        title="Action Queue"
-        sub="Only what needs you. Everything else is quiet."
+      <Topbar crumbs={["Issues & Investigations"]} tabs={ISSUE_TABS} />
+      <ErrorNote error={sit.error ?? iss.error} />
+      <Heading
+        title={
+          count("active")
+            ? `${count("active")} active problem${count("active") > 1 ? "s" : ""}`
+            : "No active problems"
+        }
+        sub="Related alarms stay grouped as one problem. Every alarm keeps its own evidence."
       />
-      <ErrorNote error={error} />
-      {!data && !error && <Loading />}
-      {data && (
-        <>
-          <div
-            className="row"
-            style={{ justifyContent: "space-between", alignItems: "center" }}
+      <div className="cx-metrics">
+        <Metric
+          label="Active"
+          value={count("active")}
+          state={count("active") ? "broken" : "healthy"}
+        />
+        <Metric
+          label="Recovering"
+          value={count("recovering")}
+          note="Waiting for healthy checks"
+          state={count("recovering") ? "degraded" : "healthy"}
+        />
+        <Metric
+          label="Resolved"
+          value={count("resolved")}
+          note="Kept in history"
+          state="healthy"
+        />
+        <Metric
+          label="Not taken"
+          value={scoped.filter((r) => r.state === "active" && !r.owner).length}
+          note="Nobody assigned"
+          state="unknown"
+        />
+      </div>
+      <Panel flush>
+        <div className="cx-filters">
+          <span className="cx-seg" role="group" aria-label="State">
+            {(["active", "recovering", "resolved"] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={state === s ? "on" : undefined}
+                onClick={() => setState(s)}
+              >
+                {s[0].toUpperCase() + s.slice(1)} ({count(s)})
+              </button>
+            ))}
+          </span>
+          <select
+            aria-label="Severity"
+            value={severity}
+            onChange={(e) => setSeverity(e.target.value)}
           >
-            <Segmented
-              label="Filter issues"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                {
-                  key: "action",
-                  label: "Needs action",
-                  count: count("action"),
-                },
-                {
-                  key: "verify",
-                  label: "Can't verify",
-                  count: count("verify"),
-                },
-                {
-                  key: "recovering",
-                  label: "Recovering",
-                  count: count("recovering"),
-                },
-                { key: "all", label: "All", count: count("all") },
-              ]}
-            />
-            <span className="muted small">
-              Auto-investigation runs on every new finding
-            </span>
-          </div>
-          <div className="split">
-            <Section
-              className="main-col"
-              style={{ padding: 0, gap: 0, alignSelf: "flex-start" }}
-            >
-              {shown.length === 0 ? (
-                <div style={{ padding: 20 }}>
-                  <Empty
-                    icon={
-                      watching ? (
-                        <CircleCheck size={22} />
-                      ) : (
-                        <AlertTriangle size={22} />
-                      )
-                    }
-                    title={
-                      !watching
-                        ? "Nothing is being checked"
-                        : filter === "action"
-                          ? "Nothing needs you"
-                          : filter === "verify"
-                            ? "Everything can be verified"
-                            : filter === "recovering"
-                              ? "Nothing is recovering"
-                              : "No open issues"
-                    }
-                  >
-                    {watching
-                      ? `${data.watching.checks} checks and ${data.watching.health} Splunk health reports are current.`
-                      : "No checks ran in the last 15 minutes, so an empty list proves nothing."}
-                  </Empty>
-                </div>
-              ) : (
-                shown.map((g) => <Row key={g[0].id} g={g} />)
-              )}
-            </Section>
-            <Section
-              className="side-col"
-              title="Auto-investigation"
-              sub="Read-only playbooks started by OpsX"
-              style={{ alignSelf: "flex-start" }}
-            >
-              {runs.data?.recent.length === 0 && (
-                <p className="muted small">
-                  None yet — one runs when an issue opens.
-                </p>
-              )}
-              {runs.data?.recent.slice(0, 4).map((r) => {
-                const inv = data.open
-                  .concat(data.closed)
-                  .find((i) => i.id === r.id)?.investigation;
-                const steps = inv?.steps ?? [];
-                const done = steps.filter((s) => s.state !== "skip").length;
-                return (
-                  <Link
-                    key={r.id}
-                    to={`/issues/${r.id}`}
-                    className="stack"
-                    style={{ gap: 4, textDecoration: "none" }}
-                  >
-                    <span
-                      className="row"
-                      style={{ justifyContent: "space-between", gap: 8 }}
-                    >
-                      <span style={{ fontWeight: 500 }}>
-                        {runs.data!.playbooks[r.playbook]?.title ?? r.playbook}
-                      </span>
-                      <span className="mono small">
-                        {done} / {steps.length || done} steps
-                      </span>
-                    </span>
-                    <Progress
-                      percent={steps.length ? (done / steps.length) * 100 : 100}
-                      tone="ok"
-                    />
-                    <small className="muted">
-                      Result: {firstSentence(r.conclusion)}
-                    </small>
-                  </Link>
-                );
-              })}
-              <Link className="small" to="/playbooks">
-                All playbooks →
-              </Link>
-            </Section>
-          </div>
-          {data.closed.length > 0 && (
-            <details className="card">
-              <summary>
-                <strong>
-                  Verified recoveries · last 24 h ({data.closed.length})
-                </strong>{" "}
-                <span className="muted small">
-                  — closed only after 3 Healthy checks in a row
-                </span>
-              </summary>
-              <div style={{ marginTop: 12 }}>
-                {data.closed.map((i) => (
-                  <div key={i.id} className="qline">
-                    <span className="qstate">
-                      <StateBadge value="healthy" label="Verified" />
-                    </span>
-                    <span className="what">
-                      <span className="t">{i.title}</span>
-                      <span className="small muted">
-                        {who(i)} · was {i.condition} for{" "}
-                        {Math.max(
-                          1,
-                          Math.round(
-                            (new Date(i.closed_at!).getTime() -
-                              new Date(i.opened_at).getTime()) /
-                              60_000,
-                          ),
-                        )}{" "}
-                        min
-                      </span>
-                    </span>
-                    <span className="mono small">{ago(i.closed_at)}</span>
-                    <span />
-                    <Link className="why-link" to={`/issues/${i.id}`}>
-                      Details
+            <option value="">All conditions</option>
+            <option value="broken">Broken</option>
+            <option value="degraded">Degraded</option>
+            <option value="unknown">Unknown</option>
+          </select>
+          <select
+            aria-label="Area"
+            value={area}
+            onChange={(e) => setArea(e.target.value)}
+          >
+            <option value="">All areas</option>
+            <option>Telemetry</option>
+            <option>SIEM & Infrastructure</option>
+          </select>
+          <select
+            aria-label="Assigned engineer"
+            value={owner}
+            onChange={(e) => setOwner(e.target.value)}
+          >
+            <option value="">Anyone</option>
+            {owners.map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </select>
+          <input
+            aria-label="Search issues"
+            placeholder="Search host, log type, customer…"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </div>
+        <div className="cx-row cx-rowhead">
+          <span />
+          <span>Problem</span>
+          <span>Customer</span>
+          <span>Condition</span>
+          <span>Open for</span>
+          <span>Area · owner</span>
+        </div>
+        {loading && <Loading />}
+        {!loading && shown.length === 0 && (
+          <p className="small muted" style={{ padding: 14 }}>
+            Nothing matches. Resolved problems follow the time window at the
+            top.
+          </p>
+        )}
+        {shown.map((r) => (
+          <div key={r.key}>
+            <Link className="cx-row" to={r.to}>
+              <span className={`bar cx-${toneFor(r.condition)}`} />
+              <span>
+                <strong>{r.title}</strong>
+                <small>{r.sub}</small>
+              </span>
+              <span>{r.customer}</span>
+              <span>
+                <Pill
+                  state={r.condition}
+                  label={r.state === "recovering" ? "Recovering" : undefined}
+                />
+              </span>
+              <span className="mono">{since(r.opened)}</span>
+              <span>
+                {r.area}
+                <small style={{ display: "block" }}>
+                  {r.owner ?? "Not assigned"}
+                </small>
+              </span>
+            </Link>
+            {r.alarms.length > 1 && (
+              <div className="cx-alarms">
+                <button
+                  type="button"
+                  className="cx-expand"
+                  onClick={() => setOpen(open === r.key ? null : r.key)}
+                >
+                  {open === r.key ? "Hide" : "Show"} {r.alarms.length} alarms
+                </button>
+                {open === r.key &&
+                  r.alarms.map((a) => (
+                    <Link key={a.id} to={`/issues/${a.id}`}>
+                      <span>{a.title}</span>
+                      <Pill state={a.condition} />
                     </Link>
-                  </div>
-                ))}
+                  ))}
               </div>
-            </details>
-          )}
-        </>
-      )}
+            )}
+          </div>
+        ))}
+      </Panel>
     </>
   );
 }

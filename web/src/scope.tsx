@@ -21,20 +21,38 @@ const read = () => {
   }
 };
 
+export const WINDOWS = [
+  { hours: 6, label: "6 h" },
+  { hours: 24, label: "24 h" },
+  { hours: 168, label: "7 d" },
+];
+
 interface Scope {
   scope: string | null;
   customer: PortfolioRow | null;
   setScope: (id: string | null) => void;
+  // The time window shown on every page, and a counter that makes pages read fresh data.
+  hours: number;
+  setHours: (h: number) => void;
+  tick: number;
+  refresh: () => void;
 }
 const Ctx = createContext<Scope>({
   scope: null,
   customer: null,
   setScope: () => undefined,
+  hours: 24,
+  setHours: () => undefined,
+  tick: 0,
+  refresh: () => undefined,
 });
 
 export function ScopeProvider({ children }: { children: ReactNode }) {
   const { rows } = usePortfolio();
   const [raw, setRaw] = useState<string | null>(read);
+  const [hours, setHours] = useState(24);
+  const [tick, setTick] = useState(0);
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
   const setScope = useCallback((id: string | null) => {
     setRaw(id);
     try {
@@ -48,7 +66,9 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
   const customer = rows?.find((r) => r.id === raw) ?? null;
   const scope = rows ? (customer?.id ?? null) : raw;
   return (
-    <Ctx.Provider value={{ scope, customer, setScope }}>
+    <Ctx.Provider
+      value={{ scope, customer, setScope, hours, setHours, tick, refresh }}
+    >
       {children}
     </Ctx.Provider>
   );
@@ -88,7 +108,7 @@ export function ScopePicker() {
         value={scope ?? ""}
         onChange={(e) => pick(e.target.value)}
       >
-        <option value="">All customers · summary</option>
+        <option value="">All customers</option>
         {rows.map((r) => (
           <option key={r.id} value={r.id}>
             {r.name}

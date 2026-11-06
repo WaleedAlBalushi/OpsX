@@ -22,9 +22,11 @@ import { ago } from "./Baseline";
 // Infrastructure area: Servers · Server why? · Dependency map.
 
 export const INFRA_TABS = [
-  { label: "Servers", to: "/infrastructure" },
-  { label: "Splunk logs", to: "/infrastructure/logs" },
-  { label: "Dependency map", to: "/infrastructure/map" },
+  { label: "Environments", to: "/siem" },
+  { label: "Server Performance", to: "/siem/performance" },
+  { label: "Splunk Diagnostics", to: "/siem/diagnostics" },
+  { label: "Scheduled Searches", to: "/siem/searches" },
+  { label: "Topology", to: "/siem/topology" },
 ];
 const TABS = INFRA_TABS;
 
@@ -83,7 +85,7 @@ export function Infrastructure() {
   const cond = (k: Conn) => k.health?.condition ?? "unknown";
   return (
     <>
-      <Topbar crumbs={["Infrastructure", "Servers"]} tabs={TABS} />
+      <Topbar crumbs={["SIEM & Infrastructure", "Server Performance"]} tabs={TABS} />
       <PageHead
         title="Servers"
         sub="Are the servers that carry customer data healthy? Click a server."
@@ -273,7 +275,7 @@ export function Infrastructure() {
                   >
                     Why? CPU · RAM · disk →
                   </Link>
-                  <Link className="btn btn-sm" to="/infrastructure/map">
+                  <Link className="btn btn-sm" to="/siem/topology">
                     See on the map
                   </Link>
                   <Link
@@ -490,7 +492,7 @@ export function ServerWhy() {
   const notGreen = data.health?.value.notGreen ?? [];
   return (
     <>
-      <Topbar crumbs={["Infrastructure", "Server why?"]} tabs={TABS} />
+      <Topbar crumbs={["SIEM & Infrastructure", "Server"]} tabs={TABS} />
       <Verdict
         state={data.health?.value.condition ?? "unknown"}
         meta={[
@@ -856,7 +858,7 @@ export function DependencyMap() {
           : key.split(":").slice(2).join(":");
   return (
     <>
-      <Topbar crumbs={["Infrastructure", "Dependency map"]} tabs={TABS} />
+      <Topbar crumbs={["SIEM & Infrastructure", "Topology"]} tabs={TABS} />
       <PageHead
         title="Dependency Map"
         sub="Who depends on what — and how we know. Click a box to see its links."

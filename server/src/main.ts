@@ -22,6 +22,7 @@ import { SearchController } from "./assurance/search.controller";
 import { LogsController } from "./assurance/logs.controller";
 import { DeliveryController } from "./assurance/delivery.controller";
 import { KpisController } from "./assurance/kpis.controller";
+import { ConsoleController } from "./assurance/console.controller";
 
 @Module({
   controllers: [
@@ -40,6 +41,7 @@ import { KpisController } from "./assurance/kpis.controller";
     ChangesController,
     DeliveryController,
     KpisController,
+    ConsoleController,
     ReportsController,
     SearchController,
     LogsController,

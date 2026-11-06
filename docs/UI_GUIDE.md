@@ -3,6 +3,16 @@
 How the web app (`web/src`) is designed and built. Use this before adding or changing any page, so the
 result matches without screenshots. When a pattern changes, update this file in the same change.
 
+## 0. Console (2026-11-06)
+
+The rebuilt screens use `web/src/console/`: `TimeChart` (real time charts with a start marker, limits, gaps and hover),
+`Panel`, `Metric`, `Pill`, `Heading` and `Visibility`, styled by `console.css`. New screens use these first. The customer
+and time window are global (`useScope()`: `scope`, `hours`, `tick`). Wrap a page in `TopbarOff` to show it inside a tab.
+
+Routes: `/` · `/issues`, `/issues/situations/:id` · `/customers/:id?tab=` · `/telemetry` (`volume`, `licence`, `delivery`,
+`coverage`) · `/siem` (`performance`, `diagnostics`, `searches`, `topology`) · `/reports` (`kpis`) · `/connections`
+(`manage`, `baselines`, `notifications`, `integrations`).
+
 ## 1. Principles
 
 1. **Summary first, details on demand.** Every page opens with a level (one state), at most 4 KPI cards, one

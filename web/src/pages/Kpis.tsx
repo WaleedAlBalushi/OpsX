@@ -170,6 +170,41 @@ export function Kpis() {
   return (
     <>
       <Topbar crumbs={["Reports", "KPIs"]} tabs={REPORT_TABS} />
+      <Section
+        title="How each KPI is calculated"
+        sub="From OpsX's own records. Nothing here needs configuring."
+      >
+        <details className="small">
+          <summary>Formulas and limits</summary>
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            <li>
+              <strong>Time to detect:</strong> alarm opened minus the source's
+              last event. Only alarms with a recorded last event count.
+            </li>
+            <li>
+              <strong>Time to acknowledge:</strong> acknowledged minus opened.
+              Unacknowledged alarms are left out.
+            </li>
+            <li>
+              <strong>Time to recover:</strong> verified close minus opened.
+              Open problems are left out, so a month with long open problems can
+              look better than it was.
+            </li>
+            <li>
+              <strong>Blind time:</strong> minutes a source was fully silent,
+              counted once per source.
+            </li>
+            <li>
+              <strong>Partial visibility:</strong> minutes a host lost a log
+              type, never counted in a minute it was already fully blind.
+            </li>
+            <li>
+              Results depend on what is monitored: a source with no approved
+              check adds nothing to these numbers.
+            </li>
+          </ul>
+        </details>
+      </Section>
       <PageHead
         title="KPIs"
         sub={`How fast we detect, take and fix problems — ${name ?? "all customers"}. Measured from OpsX's own records, no estimates.`}

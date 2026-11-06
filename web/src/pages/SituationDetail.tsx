@@ -7,19 +7,14 @@ import {
 } from "./Known";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CircleCheck } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, useLoad } from "../ui";
-import {
-  Checked,
-  FactStrip,
-  KeyValues,
-  Section,
-  StateBadge,
-  Topbar,
-  toneOf,
-} from "../kit";
+import { KeyValues, Section, Topbar, toneOf } from "../kit";
+import { Heading, Panel, Pill, since } from "../console/ui";
+import { TimeChart } from "../console/TimeChart";
+import { CauseMap } from "./IssueWhy";
+import { downloadCsv } from "./Reports";
 import { firstSentence } from "../facts";
 import { ago } from "./Baseline";
 import {
@@ -181,11 +176,7 @@ function Workflow({ s, reload }: { s: Detail; reload: () => void }) {
   };
   const open = !s.closed_at;
   return (
-    <Section
-      className="side-col"
-      title="Work on it"
-      sub="Acknowledged is not recovered"
-    >
+    <Section title="Work on it" sub="Acknowledged is not recovered">
       <KeyValues
         rows={[
           [
@@ -307,6 +298,67 @@ function Workflow({ s, reload }: { s: Detail; reload: () => void }) {
   );
 }
 
+interface RootIssue {
+  issue: {
+    id: string;
+    title: string;
+    explanation: string;
+    evidence: string;
+    expected_value: number | null;
+    unit: string | null;
+    kind: string | null;
+    subject: string | null;
+    late_minutes: number | null;
+    healthy_streak: number;
+    recovery_needed: number;
+    notified_at: string | null;
+    closed_at: string | null;
+    investigation: {
+      title: string;
+      ranAt?: string;
+      conclusion?: string;
+      next?: string[];
+      steps: Array<{
+        name: string;
+        state: "ok" | "warn" | "fail" | "skip";
+        detail: string;
+        query?: string;
+        offPath?: boolean;
+      }>;
+    } | null;
+  };
+  lastEvent: string | null;
+  firstFailed: string | null;
+  map: Parameters<typeof CauseMap>[0]["m"];
+  changes: Array<{
+    id: string;
+    title: string;
+    status: string;
+    requested_at: string;
+  }>;
+}
+interface VolumeData {
+  points: Array<{ start: string; count: number }> | null;
+  band?: { low: number; high: number };
+  source?: string;
+}
+
+const FIND: Record<string, [string, string]> = {
+  fail: ["Failed", "cx-bad"],
+  warn: ["Look here", "cx-warn"],
+  ok: ["Ruled out", "cx-ok"],
+  skip: ["Not available", ""],
+};
+const at = (iso: string | null | undefined) =>
+  iso
+    ? new Date(iso).toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "—";
+
 export function SituationDetail() {
   const { id = "" } = useParams();
   const role = useAuth().me?.user.role;
@@ -316,312 +368,446 @@ export function SituationDetail() {
     error,
     reload,
   } = useLoad(() => api.get<Detail>(`/situations/${id}`), [id]);
+  const rootId = s?.root_issue_id ?? s?.members[0]?.id ?? null;
+  const root = useLoad(
+    () =>
+      rootId ? api.get<RootIssue>(`/issues/${rootId}`) : Promise.resolve(null),
+    [rootId],
+  );
+  const volume = useLoad(
+    () =>
+      rootId
+        ? api.get<VolumeData>(`/issues/${rootId}/volume?hours=24`)
+        : Promise.resolve({ points: null } as VolumeData),
+    [rootId],
+  );
   const [picked, setPicked] = useState<string[]>([]);
   const [splitError, setSplitError] = useState<unknown>(null);
   if (!s)
     return (
       <>
-        <Topbar crumbs={["Issues", "Situations"]} tabs={ISSUE_TABS} />
+        <Topbar crumbs={["Issues & Investigations"]} tabs={ISSUE_TABS} />
         <ErrorNote error={error} />
         {!error && <Loading />}
       </>
     );
   const a = s.analysis;
   const open = s.members.filter((m) => !m.closed_at);
+  const r = root.data;
+  const inv = r?.issue.investigation ?? null;
   const split = async () => {
     setSplitError(null);
     try {
-      const r = await api.post<{ id: string }>(`/situations/${s.id}/split`, {
+      const x = await api.post<{ id: string }>(`/situations/${s.id}/split`, {
         issueIds: picked,
       });
       setPicked([]);
       reload();
-      return r;
+      return x;
     } catch (err) {
       setSplitError(err);
     }
   };
+  const needed = r?.issue.recovery_needed ?? 3;
+  const streak = r?.issue.healthy_streak ?? 0;
+  const stage = s.closed_at ? 3 : streak > 0 ? 2 : inv ? 1 : 0;
+  const timeline = [
+    { t: r?.lastEvent, what: "Last event received", tone: "cx-bad" },
+    { t: r?.firstFailed, what: "First failed check", tone: "cx-warn" },
+    { t: s.opened_at, what: "Problem opened and grouped", tone: "cx-bad" },
+    {
+      t: inv?.ranAt,
+      what: `Playbook finished: ${inv?.title ?? ""}`,
+      tone: "cx-info",
+    },
+    { t: r?.issue.notified_at, what: "Team notified", tone: "" },
+    {
+      t: s.acknowledged_at,
+      what: `Acknowledged by ${s.acknowledged_by_name ?? "an engineer"}`,
+      tone: "cx-info",
+    },
+    ...(r?.changes ?? []).map((c) => ({
+      t: c.requested_at,
+      what: `Change requested: ${c.title}`,
+      tone: "cx-info",
+    })),
+    ...s.notes.map((n) => ({
+      t: n.created_at,
+      what: `${n.author ?? "Note"}: ${n.text}`,
+      tone: "",
+    })),
+    { t: s.closed_at, what: "Recovery verified", tone: "cx-ok" },
+  ]
+    .filter((e): e is { t: string; what: string; tone: string } => !!e.t)
+    .sort((x, y) => new Date(x.t).getTime() - new Date(y.t).getTime());
+  const start = new Date(r?.lastEvent ?? s.opened_at).getTime();
+  const points = volume.data?.points ?? null;
+  const exportCsv = () =>
+    downloadCsv(`investigation-${ref(s.id)}.csv`, [
+      ...s.members.map((m) => ({
+        type: "alarm",
+        name: m.title,
+        state: m.condition,
+        at: m.opened_at,
+        detail: m.closed_at ? `closed ${m.closed_at}` : "open",
+      })),
+      ...(inv?.steps ?? []).map((st) => ({
+        type: "finding",
+        name: st.name,
+        state: st.state,
+        at: inv?.ranAt ?? "",
+        detail: st.detail,
+      })),
+      ...timeline.map((e) => ({
+        type: "timeline",
+        name: e.what,
+        state: "",
+        at: e.t,
+        detail: "",
+      })),
+    ]);
+  const focus = r?.issue.subject?.includes("/")
+    ? `&focus=h:${r.issue.subject.split("|")[0]}`
+    : "";
+  const topologyLink = s.customer_id
+    ? `/customers/${s.customer_id}?tab=topology${focus}`
+    : "/siem/topology";
+  const changeLink = `/changes/new?${new URLSearchParams({ issueId: rootId ?? "", title: s.title, ...(s.customer_id ? { customerId: s.customer_id } : {}) })}`;
   return (
     <>
       <Topbar
-        crumbs={["Issues", "Situations", ref(s.id)]}
-        tabs={ISSUE_TABS.map((t) => ({
-          ...t,
-          active: t.to === "/issues/situations",
-        }))}
+        crumbs={["Issues & Investigations", ref(s.id)]}
+        tabs={ISSUE_TABS.map((t) => ({ ...t, active: t.to === "/issues" }))}
       />
-      <section className="card stack verdict">
-        <div className="meta">
-          <StateBadge
-            value={s.closed_at ? "healthy" : s.condition}
-            label={s.closed_at ? "Resolved" : undefined}
+      <ErrorNote error={error ?? root.error} />
+      <Heading
+        state={
+          <Pill
+            state={s.closed_at ? "healthy" : s.condition}
+            label={s.closed_at ? "Recovery verified" : undefined}
           />
-          <span>{who(s)}</span>
-          <span>opened {ago(s.opened_at)}</span>
-          <span className="mono">{ref(s.id)}</span>
-        </div>
-        <h1>
-          {s.cause
-            ? s.cause
-            : a.cause
-              ? `${a.cause[0].toUpperCase()}${a.cause.slice(1)}`
-              : s.title}
-        </h1>
-        <p className="cause">
-          {s.cause ? (
-            <>
-              <strong>Confirmed by an engineer.</strong> OpsX's probable cause
-              was: {a.cause ?? "—"}.
-            </>
-          ) : (
-            <>
-              <strong>Probable cause, not confirmed.</strong>{" "}
-              {LEVEL_LABEL[a.level ?? s.root_level ?? ""] ?? ""} level ·{" "}
-              {s.title}
-            </>
-          )}
-        </p>
-        {!s.cause && <SeenBefore data={a.seenBefore} />}
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          {s.root_issue_id && (
-            <Link className="btn" to={`/issues/${s.root_issue_id}`}>
-              See the evidence
+        }
+        title={`${s.customer_name ?? s.connection_name ?? "Shared Splunk"}: ${s.cause ?? a.cause ?? s.title}`}
+        sub={`${s.closed_at ? "Started" : "Open for"} ${s.closed_at ? at(s.opened_at) : since(s.opened_at)} · ${s.members.length} alarm${s.members.length > 1 ? "s" : ""} · ${s.cause ? "Cause confirmed by an engineer" : "Cause not confirmed"}`}
+        actions={
+          <>
+            {!s.closed_at && rootId && (
+              <Link className="btn" to={changeLink}>
+                Request a change
+              </Link>
+            )}
+            <Link className="btn" to={topologyLink}>
+              Topology
             </Link>
-          )}
-          {s.customer_id ? (
-            <Link
-              className="btn"
-              to={`/customers/${s.customer_id}?tab=topology`}
-            >
-              See the topology
-            </Link>
-          ) : (
-            <Link className="btn" to="/infrastructure/map">
-              See the dependency map
-            </Link>
-          )}
-          {!s.closed_at && s.root_issue_id && (
-            <Link
-              className="btn"
-              to={`/changes/new?${new URLSearchParams({ issueId: s.root_issue_id, title: s.title, ...(s.customer_id ? { customerId: s.customer_id } : {}) })}`}
-            >
-              Request a change
-            </Link>
-          )}
-          <Link className="btn" to="/reports">
-            Report
-          </Link>
-        </div>
-        <FactStrip
-          facts={[
-            {
-              label: "Alarms open",
-              value: `${open.length} of ${s.members.length}`,
-            },
-            {
-              label: "Potentially affected",
-              value: String(a.potential?.total ?? 0),
-              note: "same path, no alarm yet",
-            },
-            { label: "Owner", value: s.assigned_to_name ?? "nobody" },
-            {
-              label: "Acknowledged",
-              value: s.acknowledged_at ? ago(s.acknowledged_at) : "not yet",
-              note: s.acknowledged_by_name ?? undefined,
-            },
-          ]}
-        />
-      </section>
-      <ErrorNote error={error} />
+            <button className="btn" onClick={exportCsv}>
+              Export CSV
+            </button>
+            <button className="btn" onClick={() => window.print()}>
+              Print
+            </button>
+          </>
+        }
+      />
       {s.merged_into && (
         <div className="alert small">
-          A person merged this situation into{" "}
+          Merged into{" "}
           <Link to={`/issues/situations/${s.merged_into}`}>
             {ref(s.merged_into)}
           </Link>
           .
         </div>
       )}
-      {s.closed_at &&
-        !s.merged_into &&
-        (a.closedBy === "verified" ? (
-          <div className="alert alert-ok small">
-            <CircleCheck size={14} aria-hidden="true" /> Resolved{" "}
-            {ago(s.closed_at)}: every alarm recovered with 3 healthy checks in a
-            row.
-          </div>
-        ) : (
-          <div className="alert alert-warn small">
-            Closed {ago(s.closed_at)}, <strong>not a verified recovery</strong>:{" "}
-            {a.closedBy === "removed"
-              ? "its alarms were removed with their connection."
-              : "its checks are no longer watched (expectation no longer approved, or the customer was paused)."}
+      {s.closed_at && !s.merged_into && a.closedBy !== "verified" && (
+        <div className="alert alert-warn small">
+          Closed, <strong>not a verified recovery</strong>:{" "}
+          {a.closedBy === "removed"
+            ? "its alarms were removed with their connection."
+            : "its checks are no longer watched."}
+        </div>
+      )}
+      <div className="cx-steps" aria-label="Progress">
+        {["Detected", "Investigating", "Recovering", "Verified"].map((x, i) => (
+          <div
+            key={x}
+            className={`cx-step${i < stage ? " done" : i === stage ? " now" : ""}`}
+          >
+            {x}
+            {x === "Recovering" && !s.closed_at
+              ? ` · ${streak} of ${needed} healthy checks`
+              : ""}
           </div>
         ))}
-      <Section
-        title="Why OpsX thinks so"
-        sub="Explicit rules (same path, started within 30 min), never AI"
-      >
-        {a.evidence?.length || a.unknown?.length || a.ruledOut?.length ? (
-          <Checked
-            steps={[
-              // "Checked and fine" lines are listed below as Ruled out.
-              ...(a.evidence ?? [])
-                .filter((e) => !e.startsWith("Checked and fine"))
-                .map((e) => ({
-                  name: firstSentence(e),
-                  state: "warn" as const,
-                  word: "Evidence",
-                  short: "",
+      </div>
+      <div className="cx-grid2">
+        <Panel title="What happened" sub="Facts from recorded checks">
+          <div className="cx-facts">
+            <div className="cx-fact">
+              <span>Affected</span>
+              <b>{r?.issue.subject?.replace("|", " · ") ?? s.title}</b>
+            </div>
+            <div className="cx-fact">
+              <span>Last event received</span>
+              <b>{at(r?.lastEvent)}</b>
+            </div>
+            <div className="cx-fact">
+              <span>Approved expectation</span>
+              <b>
+                {r?.issue.expected_value != null
+                  ? `${r.issue.expected_value} ${r.issue.unit ?? ""}`
+                  : "—"}
+              </b>
+            </div>
+            <div className="cx-fact">
+              <span>Evidence</span>
+              <b>{r?.issue.evidence ?? "—"}</b>
+            </div>
+          </div>
+          {r?.issue.explanation && (
+            <p className="small">{r.issue.explanation}</p>
+          )}
+          {a.impact?.length ? (
+            <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+              {a.impact.map((x, i) => (
+                <li key={i}>{x}</li>
+              ))}
+            </ul>
+          ) : null}
+        </Panel>
+        <Panel title="Investigation timeline">
+          <ul className="cx-tl">
+            {timeline.map((e, i) => (
+              <li key={i} className={e.tone}>
+                <time>{at(e.t)}</time>
+                {e.what}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      </div>
+      {(points?.length ?? 0) > 0 && (
+        <Panel
+          title="Events received around the start"
+          sub={`Events per 5 minutes · ${volume.data?.source ?? "Splunk"}`}
+        >
+          <TimeChart
+            label="Events received over 24 hours, with the problem start marked"
+            unit="events"
+            height={200}
+            series={[
+              {
+                name: "Events",
+                points: (points ?? []).map((p) => ({
+                  t: new Date(p.start).getTime(),
+                  v: p.count,
                 })),
-              ...(a.ruledOut ?? []).map((r) => ({
-                name: r.name,
-                state: "ok" as const,
-                word: "Ruled out",
-                short: firstSentence(r.detail),
-                more:
-                  r.detail.length > firstSentence(r.detail).length + 2
-                    ? r.detail
-                    : undefined,
-              })),
-              ...(a.unknown ?? []).map((u) => ({
-                name: u,
-                state: "skip" as const,
-                word: "Cannot see",
-                short: "",
-              })),
+              },
             ]}
+            marker={{ t: start, label: "Stopped" }}
+            limits={
+              volume.data?.band
+                ? [
+                    {
+                      value: volume.data.band.low,
+                      label: "Normal low",
+                      tone: "muted",
+                    },
+                  ]
+                : []
+            }
           />
-        ) : (
-          <p className="muted small">
-            {a.summary ??
-              "Not worked out yet — the worker refreshes every cycle."}
-          </p>
-        )}
-      </Section>
-      <Chain s={s} />
-      <div className="split">
-        <div className="main-col stack">
-          <Section title="Impact" sub="Measured only — no estimates">
-            {a.impact?.length ? (
-              <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                {a.impact.map((x, i) => (
-                  <li key={i}>{x}</li>
+        </Panel>
+      )}
+      {r?.map ? <CauseMap m={r.map} /> : <Chain s={s} />}
+      {a.potential?.total ? (
+        <p className="small muted">
+          {a.potential.total} more possibly affected: {a.potential.why}
+        </p>
+      ) : null}
+      <div className="cx-grid2">
+        <Panel
+          title="Automated findings"
+          sub={
+            inv
+              ? `Playbook "${inv.title}" · read-only · ran ${at(inv.ranAt)}`
+              : "Not investigated yet"
+          }
+        >
+          {(inv?.steps ?? []).map((st) => {
+            const [word, tone] = st.offPath
+              ? ["Not on path", ""]
+              : FIND[st.state];
+            return (
+              <div className="cx-find" key={st.name}>
+                <span className={`cx-tag ${tone}`}>{word}</span>
+                <span>
+                  <strong>{st.name}</strong> {firstSentence(st.detail)}
+                  {st.query && (
+                    <details>
+                      <summary className="small muted">Query</summary>
+                      <code className="small">{st.query}</code>
+                    </details>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+          {inv?.next?.length ? (
+            <>
+              <h3 className="small">Suggested next checks</h3>
+              <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                {inv.next.map((n) => (
+                  <li key={n}>{n}</li>
                 ))}
-              </ul>
-            ) : (
-              <p className="muted small">
-                Nothing measured beyond the alarms themselves.
-              </p>
-            )}
-          </Section>
-          <Section title="Changes at the time" sub="Within 2 h of the start">
-            {a.changes?.length ? (
-              a.changes.map((c) => (
+              </ol>
+            </>
+          ) : null}
+        </Panel>
+        <div className="cx-col">
+          <Panel title="Possible causes" sub="Explicit rules, never AI">
+            <div className="cx-find">
+              <span className={`cx-tag ${s.cause ? "cx-ok" : "cx-warn"}`}>
+                {s.cause ? "Confirmed" : "Probable"}
+              </span>
+              <span>
+                {s.cause ?? a.cause ?? "Not worked out yet"}
+                {s.cause && a.cause && (
+                  <span className="muted small"> · OpsX's view: {a.cause}</span>
+                )}
+              </span>
+            </div>
+            {(a.evidence ?? [])
+              .filter((e) => !e.startsWith("Checked and fine"))
+              .map((e) => (
+                <div className="cx-find" key={e}>
+                  <span className="cx-tag">Evidence</span>
+                  <span>{firstSentence(e)}</span>
+                </div>
+              ))}
+            {(a.ruledOut ?? []).map((x) => (
+              <div className="cx-find" key={x.name}>
+                <span className="cx-tag cx-ok">Ruled out</span>
+                <span>
+                  <strong>{x.name}</strong> {firstSentence(x.detail)}
+                </span>
+              </div>
+            ))}
+            {(a.unknown ?? []).map((u) => (
+              <div className="cx-find" key={u}>
+                <span className="cx-tag">Can't see</span>
+                <span>{u}</span>
+              </div>
+            ))}
+          </Panel>
+          {!s.cause && a.seenBefore && (
+            <Panel
+              title="Known problems"
+              sub="Context, not proof of this cause"
+            >
+              <SeenBefore data={a.seenBefore} />
+            </Panel>
+          )}
+          {a.changes?.length || r?.changes.length ? (
+            <Panel title="Changes" sub="Linked, or within 2 h of the start">
+              {(r?.changes ?? []).map((c) => (
                 <div
-                  key={c.title + c.when}
                   className="row small"
-                  style={{ justifyContent: "space-between", gap: 8 }}
+                  key={c.id}
+                  style={{ justifyContent: "space-between" }}
+                >
+                  <Link to="/changes">{c.title}</Link>
+                  <span className="muted">{c.status}</span>
+                </div>
+              ))}
+              {(a.changes ?? []).map((c) => (
+                <div
+                  className="row small"
+                  key={c.title + c.when}
+                  style={{ justifyContent: "space-between" }}
                 >
                   <strong>{c.title}</strong>
                   <span className="muted">{c.note}</span>
                 </div>
-              ))
-            ) : (
-              <p className="muted small">
-                No recorded change around the start.
-              </p>
-            )}
-          </Section>
-          <Section
-            title={`Alarms (${s.members.length})`}
-            sub="Every alarm stays a full issue with its own Why?. Split moves the ticked ones to their own situation."
-            actions={
-              canAct &&
-              open.length > 1 &&
-              !s.closed_at && (
-                <button
-                  className="btn btn-sm"
-                  disabled={!picked.length || picked.length === open.length}
-                  onClick={split}
-                >
-                  Split {picked.length || ""} into a new situation
-                </button>
-              )
-            }
-          >
-            <ErrorNote error={splitError} />
-            <div className="flush-table">
-              <table>
-                <thead>
-                  <tr>
-                    {canAct && open.length > 1 && !s.closed_at && (
-                      <th aria-label="Pick" />
-                    )}
-                    <th>Alarm</th>
-                    <th>Role</th>
-                    <th>Condition</th>
-                    <th>Opened</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {s.members.map((m) => {
-                    const link = a.chain?.find((c) => c.issueId === m.id);
-                    return (
-                      <tr key={m.id}>
-                        {canAct && open.length > 1 && !s.closed_at && (
-                          <td>
-                            {!m.closed_at && (
-                              <input
-                                type="checkbox"
-                                aria-label={`Pick ${m.title}`}
-                                checked={picked.includes(m.id)}
-                                onChange={(e) =>
-                                  setPicked(
-                                    e.target.checked
-                                      ? [...picked, m.id]
-                                      : picked.filter((x) => x !== m.id),
-                                  )
-                                }
-                              />
-                            )}
-                          </td>
-                        )}
-                        <td>
-                          <Link to={`/issues/${m.id}`}>{m.title}</Link>
-                          {m.pinned && (
-                            <span className="muted small">
-                              {" "}
-                              · placed by a person
-                            </span>
-                          )}
-                        </td>
-                        <td className="small">
-                          {m.id === s.root_issue_id
-                            ? "probable root cause"
-                            : (link?.link ?? (m.closed_at ? "recovered" : "—"))}
-                        </td>
-                        <td>
-                          <StateBadge
-                            value={m.closed_at ? "healthy" : m.condition}
-                            label={m.closed_at ? "Recovered" : undefined}
-                          />
-                        </td>
-                        <td className="small">{ago(m.opened_at)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Section>
+              ))}
+            </Panel>
+          ) : null}
+          <Workflow s={s} reload={reload} />
         </div>
-        <Workflow s={s} reload={reload} />
       </div>
-      <p className="muted small">
-        Source: OpsX issues and investigations, regrouped every worker cycle.
-        Slack gets one message per situation.
-      </p>
+      <Panel
+        title={`Alarms (${s.members.length})`}
+        sub="Each alarm keeps its own full evidence"
+        actions={
+          canAct &&
+          open.length > 1 &&
+          !s.closed_at && (
+            <button
+              className="btn btn-sm"
+              disabled={!picked.length || picked.length === open.length}
+              onClick={split}
+            >
+              Split {picked.length || ""} into a new situation
+            </button>
+          )
+        }
+        flush
+      >
+        <ErrorNote error={splitError} />
+        <table>
+          <thead>
+            <tr>
+              {canAct && open.length > 1 && !s.closed_at && (
+                <th aria-label="Pick" />
+              )}
+              <th>Alarm</th>
+              <th>Role</th>
+              <th>Condition</th>
+              <th>Opened</th>
+            </tr>
+          </thead>
+          <tbody>
+            {s.members.map((m) => {
+              const link = a.chain?.find((c) => c.issueId === m.id);
+              return (
+                <tr key={m.id}>
+                  {canAct && open.length > 1 && !s.closed_at && (
+                    <td>
+                      {!m.closed_at && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Pick ${m.title}`}
+                          checked={picked.includes(m.id)}
+                          onChange={(e) =>
+                            setPicked(
+                              e.target.checked
+                                ? [...picked, m.id]
+                                : picked.filter((x) => x !== m.id),
+                            )
+                          }
+                        />
+                      )}
+                    </td>
+                  )}
+                  <td>
+                    <Link to={`/issues/${m.id}`}>{m.title}</Link>
+                    {m.pinned && (
+                      <span className="muted small"> · placed by a person</span>
+                    )}
+                  </td>
+                  <td className="small">
+                    {m.id === s.root_issue_id
+                      ? "Probable root cause"
+                      : (link?.levelLabel ?? "Effect")}
+                  </td>
+                  <td>
+                    <Pill state={m.closed_at ? "healthy" : m.condition} />
+                  </td>
+                  <td className="mono small">{at(m.opened_at)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Panel>
     </>
   );
 }

@@ -19,8 +19,10 @@ import { ago } from "./Baseline";
 // Details on /issues/situations/:id (SituationDetail.tsx). Acknowledged ≠ recovered.
 
 export const ISSUE_TABS = [
-  { label: "Action queue", to: "/issues" },
-  { label: "Situations", to: "/issues/situations" },
+  { label: "Problems", to: "/issues" },
+  { label: "Situations & maintenance", to: "/issues/situations" },
+  { label: "Change approvals", to: "/changes" },
+  { label: "Playbooks", to: "/playbooks" },
 ];
 
 export interface ChainLink {

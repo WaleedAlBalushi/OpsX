@@ -2,17 +2,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   AlertTriangle,
-  BookOpen,
-  Boxes,
-  CheckSquare,
   FileText,
-  FlaskConical,
-  Gauge,
   Home,
   LogOut,
   Menu,
   Moon,
   Plug,
+  RefreshCw,
   Radio,
   Search,
   Server,
@@ -24,7 +20,7 @@ import { useAuth, useTheme } from "./auth";
 import { Palette, type PageLink } from "./Palette";
 import { PortfolioProvider, typing, usePortfolio } from "./portfolio";
 import { toneOf } from "./kit";
-import { ScopePicker, ScopeProvider } from "./scope";
+import { ScopePicker, ScopeProvider, useScope, WINDOWS } from "./scope";
 
 // App shell from the design canvas: sidebar (search, groups, live counters, theme, user card)
 // and a top bar that each page fills with its breadcrumb and area tabs (see Topbar in kit.tsx).
@@ -40,11 +36,11 @@ interface Item {
 
 const GROUPS: Array<{ head: string; items: Item[] }> = [
   {
-    head: "Work",
+    head: "Operations",
     items: [
       { label: "Overview", to: "/", icon: <Home size={16} /> },
       {
-        label: "Issues",
+        label: "Issues & Investigations",
         to: "/issues",
         icon: <AlertTriangle size={16} />,
         counter: "issues",
@@ -57,52 +53,19 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
     items: [
       { label: "Telemetry", to: "/telemetry", icon: <Radio size={16} /> },
       {
-        label: "Infrastructure",
-        to: "/infrastructure",
+        label: "SIEM & Infrastructure",
+        to: "/siem",
         icon: <Server size={16} />,
       },
-      {
-        label: "Monitoring coverage",
-        to: "/coverage",
-        icon: <Boxes size={16} />,
-      },
     ],
   },
   {
-    head: "Support",
-    items: [
-      { label: "Reports", to: "/reports", icon: <FileText size={16} /> },
-      { label: "Playbooks", to: "/playbooks", icon: <BookOpen size={16} /> },
-      {
-        label: "Change Approval",
-        to: "/changes",
-        icon: <CheckSquare size={16} />,
-        counter: "changes",
-      },
-    ],
+    head: "Evidence",
+    items: [{ label: "Reports", to: "/reports", icon: <FileText size={16} /> }],
   },
   {
-    head: "Setup",
-    items: [
-      { label: "Connections", to: "/connections", icon: <Plug size={16} /> },
-      {
-        label: "Lab & Scenarios",
-        to: "/lab",
-        icon: <FlaskConical size={16} />,
-      },
-      {
-        label: "Admin",
-        to: "/admin/users",
-        icon: <Gauge size={16} />,
-        roles: ["admin"],
-      },
-      {
-        label: "Admin",
-        to: "/admin/audit",
-        icon: <Gauge size={16} />,
-        roles: ["soc_lead"],
-      },
-    ],
+    head: "Configuration",
+    items: [{ label: "Setup", to: "/connections", icon: <Plug size={16} /> }],
   },
 ];
 
@@ -119,7 +82,7 @@ const PAGES: PageLink[] = [
     to: "/telemetry/licence",
     group: "Telemetry",
   },
-  { label: "SIEM health", to: "/telemetry/siem", group: "Telemetry" },
+  { label: "SIEM health", to: "/siem", group: "Telemetry" },
   {
     label: "Delivery check (did we receive …?)",
     to: "/telemetry/delivery",
@@ -128,12 +91,12 @@ const PAGES: PageLink[] = [
   { label: "KPIs", to: "/reports/kpis", group: "Reports" },
   {
     label: "Dependency map",
-    to: "/infrastructure/map",
+    to: "/siem/topology",
     group: "Infrastructure",
   },
   {
     label: "Splunk logs (splunkd.log errors)",
-    to: "/infrastructure/logs",
+    to: "/siem/diagnostics",
     group: "Infrastructure",
   },
   { label: "New change request", to: "/changes/new", group: "Change Approval" },
@@ -214,13 +177,12 @@ function CustomerLinks() {
 // Breadcrumb for pages that do not set their own (see Topbar in kit.tsx).
 const TITLES: Record<string, string> = {
   customers: "Customers",
-  coverage: "Monitoring coverage",
-  playbooks: "Support / Playbooks",
-  changes: "Support / Change Approval",
-  reports: "Support / Reports",
+  playbooks: "Issues & Investigations / Playbooks",
+  changes: "Issues & Investigations / Change Approval",
+  reports: "Reports",
   connections: "Setup / Connections",
   lab: "Setup / Lab & Scenarios",
-  admin: "Admin",
+  admin: "Setup / Administration",
   account: "My account",
 };
 
@@ -297,8 +259,90 @@ function useTableLabels() {
   }, []);
 }
 
+// Always visible: which customer, which period, how fresh the evidence is, and whether OpsX can reach Splunk.
+function GlobalBar() {
+  const { rows } = usePortfolio();
+  const { scope, hours, setHours, refresh, tick } = useScope();
+  const [env, setEnv] = useState<{
+    total: number;
+    reachable: number;
+    last: string | null;
+  } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api
+        .get<{
+          environments: Array<{ reachable: boolean }>;
+          lastCheck: string | null;
+        }>(`/console/overview${scope ? `?customerId=${scope}` : ""}`)
+        .then(
+          (o) =>
+            alive &&
+            setEnv({
+              total: o.environments.length,
+              reachable: o.environments.filter((e) => e.reachable).length,
+              last: o.lastCheck,
+            }),
+        )
+        .catch(() => undefined);
+    load();
+    const t = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [scope, tick]);
+  const age = env?.last
+    ? Math.round((Date.now() - new Date(env.last).getTime()) / 60_000)
+    : null;
+  const fresh = age !== null && age < 15;
+  return (
+    <div className="gbar">
+      {rows?.length ? <ScopePicker /> : null}
+      <span className="cx-seg" role="group" aria-label="Time window">
+        {WINDOWS.map((w) => (
+          <button
+            key={w.hours}
+            type="button"
+            className={hours === w.hours ? "on" : undefined}
+            aria-pressed={hours === w.hours}
+            onClick={() => setHours(w.hours)}
+          >
+            {w.label}
+          </button>
+        ))}
+      </span>
+      <span className="grow" />
+      <span className="gitem">
+        <span className={`lamp ${fresh ? "ok" : age === null ? "" : "bad"}`} />
+        Last check{" "}
+        <b>{age === null ? "none yet" : age < 1 ? "now" : `${age} min ago`}</b>
+      </span>
+      <span className="gitem">
+        <span
+          className={`lamp ${
+            !env?.total ? "" : env.reachable === env.total ? "ok" : "bad"
+          }`}
+        />
+        Splunk reachable <b>{env ? `${env.reachable} of ${env.total}` : "—"}</b>
+      </span>
+      <button
+        type="button"
+        className="btn btn-sm"
+        aria-label="Refresh"
+        title="Read the latest results"
+        onClick={refresh}
+      >
+        <RefreshCw size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function Frame({ children }: { children: ReactNode }) {
   const { me, logout } = useAuth();
+  const { tick } = useScope();
   const [theme, toggle] = useTheme();
   const [searching, setSearching] = useState(false);
   // Below 1024 px the sidebar is a slide-in menu: closed by default, closed again on every page change or Esc.
@@ -453,6 +497,7 @@ function Frame({ children }: { children: ReactNode }) {
         />
       )}
       <div className="main">
+        <GlobalBar />
         <header className="topbar">
           <button
             type="button"
@@ -470,9 +515,10 @@ function Frame({ children }: { children: ReactNode }) {
               {TITLES[pathname.split("/")[1] ?? ""] ?? "OpsX"}
             </span>
           </span>
-          <ScopePicker />
         </header>
-        <main className="page">{children}</main>
+        <main className="page" key={tick}>
+          {children}
+        </main>
       </div>
       {searching && (
         <Palette

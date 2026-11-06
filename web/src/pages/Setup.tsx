@@ -10,10 +10,13 @@ import { ago } from "./Baseline";
 // Connections area: Onboarding & doctor · Integrations · Notifications · Manage connections.
 
 export const CONNECTION_TABS = [
-  { label: "Onboarding & doctor", to: "/connections" },
-  { label: "Integrations", to: "/connections/integrations" },
+  { label: "Onboarding", to: "/connections" },
+  { label: "Connections", to: "/connections/manage" },
+  { label: "Technical Baselines", to: "/connections/baselines" },
   { label: "Notifications", to: "/connections/notifications" },
-  { label: "Manage", to: "/connections/manage" },
+  { label: "Integrations", to: "/connections/integrations" },
+  { label: "Lab", to: "/lab" },
+  { label: "Administration", to: "/admin/audit" },
 ];
 
 interface Conn {

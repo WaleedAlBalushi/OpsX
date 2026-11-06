@@ -10,18 +10,14 @@ import {
   MfaVerify,
   Setup,
 } from "./pages/AuthPages";
-import { Home } from "./pages/Home";
+import { Overview } from "./pages/Overview";
 import { Issues } from "./pages/Issues";
 import { IssueWhy } from "./pages/IssueWhy";
 import { Situations } from "./pages/Situations";
 import { Delivery } from "./pages/Delivery";
 import { Kpis } from "./pages/Kpis";
 import { SituationDetail } from "./pages/SituationDetail";
-import {
-  TelemetryLicence,
-  TelemetrySiem,
-  TelemetrySources,
-} from "./pages/Telemetry";
+import { TelemetryLicence, TelemetrySources } from "./pages/Telemetry";
 import {
   DependencyMap,
   Infrastructure,
@@ -34,11 +30,16 @@ import { ChangeNew, Changes } from "./pages/Changes";
 import { Lab } from "./pages/Lab";
 import { CustomerDetail, Customers } from "./pages/Customers";
 import { Coverage } from "./pages/Coverage";
+import { VolumeQuality } from "./pages/VolumeQuality";
+import { Baselines } from "./pages/Baselines";
+import { Environments } from "./pages/Environments";
+import { SearchesPage } from "./pages/Searches";
 import { Connections } from "./pages/Connections";
 import { Integrations, Notifications, Onboarding } from "./pages/Setup";
 import { Account, Audit, Platform, Users } from "./pages/Admin";
 import { Pending } from "./pages/Pending";
 import "./styles.css";
+import "./console/console.css";
 
 const STAGE_PATH = {
   mfa: "/login/mfa",
@@ -94,22 +95,47 @@ function Routed() {
   return (
     <Shell>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<Overview />} />
         <Route path="/issues" element={<Issues />} />
         <Route path="/issues/situations" element={<Situations />} />
         <Route path="/issues/situations/:id" element={<SituationDetail />} />
         <Route path="/issues/:id" element={<IssueWhy />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<CustomerDetail />} />
-        <Route path="/coverage" element={<Coverage />} />
-        <Route path="/packages/*" element={<Navigate to="/coverage" replace />} />
+        <Route
+          path="/coverage"
+          element={<Navigate to="/telemetry/coverage" replace />}
+        />
+        <Route
+          path="/packages/*"
+          element={<Navigate to="/telemetry/coverage" replace />}
+        />
         <Route path="/telemetry" element={<TelemetrySources />} />
         <Route path="/telemetry/licence" element={<TelemetryLicence />} />
-        <Route path="/telemetry/siem" element={<TelemetrySiem />} />
+        <Route
+          path="/telemetry/siem"
+          element={<Navigate to="/siem" replace />}
+        />
+        <Route path="/telemetry/volume" element={<VolumeQuality />} />
+        <Route path="/telemetry/coverage" element={<Coverage />} />
         <Route path="/telemetry/delivery" element={<Delivery />} />
-        <Route path="/infrastructure" element={<Infrastructure />} />
-        <Route path="/infrastructure/map" element={<DependencyMap />} />
-        <Route path="/infrastructure/logs" element={<SplunkLogs />} />
+        <Route path="/siem" element={<Environments />} />
+        <Route path="/siem/performance" element={<Infrastructure />} />
+        <Route path="/siem/diagnostics" element={<SplunkLogs />} />
+        <Route path="/siem/searches" element={<SearchesPage />} />
+        <Route path="/siem/topology" element={<DependencyMap />} />
+        <Route
+          path="/infrastructure"
+          element={<Navigate to="/siem/performance" replace />}
+        />
+        <Route
+          path="/infrastructure/map"
+          element={<Navigate to="/siem/topology" replace />}
+        />
+        <Route
+          path="/infrastructure/logs"
+          element={<Navigate to="/siem/diagnostics" replace />}
+        />
         <Route path="/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/reports/kpis" element={<Kpis />} />
@@ -122,6 +148,7 @@ function Routed() {
         <Route path="/connections/integrations" element={<Integrations />} />
         <Route path="/connections/notifications" element={<Notifications />} />
         <Route path="/connections/manage" element={<Connections />} />
+        <Route path="/connections/baselines" element={<Baselines />} />
         <Route path="/account" element={<Account />} />
         {admin && <Route path="/admin/users" element={<Users />} />}
         {lead && <Route path="/admin/audit" element={<Audit />} />}

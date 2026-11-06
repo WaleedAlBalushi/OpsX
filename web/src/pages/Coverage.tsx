@@ -1,7 +1,8 @@
 import { api } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
-import { MonitoringStates } from "./Home";
+import { Visibility } from "../console/Visibility";
+import { TELEMETRY_TABS } from "./Telemetry";
 import { LimitBar, Progress, StateBadge, Topbar, Verdict } from "../kit";
 
 // Monitoring coverage. Primary question: "What can we verify right now?"
@@ -65,10 +66,10 @@ export function Coverage() {
     data?.totals.cells ? Math.round((n / data.totals.cells) * 100) : 0;
   return (
     <>
-      <Topbar crumbs={["Assurance", "Monitoring coverage"]} />
-      <MonitoringStates />
+      <Topbar crumbs={["Telemetry", "Coverage"]} tabs={TELEMETRY_TABS} />
+      <Visibility />
       <PageHead
-        title="Monitoring coverage"
+        title="Technical monitoring coverage"
         sub="What can we verify right now? Condition and evidence are two separate answers."
       />
       <ErrorNote error={error} />

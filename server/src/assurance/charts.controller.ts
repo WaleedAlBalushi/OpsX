@@ -276,6 +276,63 @@ export class ChartsController {
       [uuid(id)],
     );
     if (!i) throw new NotFoundException();
+    return this.volumeOf(i, id, hours);
+  }
+
+  // One monitored source: its recorded results, past gaps and measured events, for the source detail panel.
+  @Get("telemetry/source/:itemId")
+  async source(
+    @Param("itemId") itemId: string,
+    @Query("hours") hoursRaw?: string,
+  ) {
+    const asked = Number(hoursRaw);
+    const hours = [6, 24, 168].includes(asked) ? asked : 24;
+    const item = await one<{
+      id: string;
+      customer_id: string;
+      kind: string;
+      subject: string;
+      expected_value: number | null;
+      unit: string | null;
+      late_minutes: number | null;
+      log_role: string | null;
+      log_pattern: string | null;
+      sensitivity: string | null;
+    }>(
+      `SELECT id, customer_id, kind, subject, expected_value::float8 AS expected_value, unit,
+         late_minutes::float8 AS late_minutes, log_role, log_pattern, sensitivity FROM baseline_items WHERE id = $1`,
+      [uuid(itemId)],
+    );
+    if (!item) throw new NotFoundException();
+    const history = await query<{
+      at: string;
+      condition: string;
+      silent_minutes: number | null;
+    }>(
+      `SELECT date_trunc('hour', evaluated_at) AS at, (array_agg(condition::text ORDER BY evaluated_at DESC))[1] AS condition,
+         max((detail->>'silentMinutes')::float8) AS silent_minutes
+       FROM assurance_results WHERE baseline_item_id = $1 AND evaluated_at > NOW() - make_interval(hours => $2)
+       GROUP BY 1 ORDER BY 1`,
+      [item.id, hours],
+    );
+    const gaps = await query(
+      `SELECT id, title, condition::text AS condition, COALESCE(problem_started_at, opened_at) AS started_at, closed_at
+       FROM issues WHERE baseline_item_id = $1 ORDER BY opened_at DESC LIMIT 10`,
+      [item.id],
+    );
+    const chart = await this.volumeOf(
+      item,
+      `src:${item.id}`,
+      Math.min(hours, 24),
+    );
+    return { item, history, gaps, ...chart };
+  }
+
+  private async volumeOf(
+    i: { customer_id: string | null; kind: string | null; subject: string | null },
+    id: string,
+    hours: number,
+  ) {
     if (!i.kind?.startsWith("telemetry_") || !i.customer_id || !i.subject)
       return { points: null };
     const index = indexOfItem(i.kind, i.subject);
@@ -631,7 +688,7 @@ export class ChartsController {
         : c.proposed
           ? {
               text: `Review ${c.proposed} proposed check${c.proposed > 1 ? "s" : ""}`,
-              to: `/customers/${c.id}?tab=baseline`,
+              to: `/customers/${c.id}?tab=setup`,
             }
           : !c.approved
             ? { text: "Run discovery", to: "/connections/manage" }
@@ -1358,6 +1415,12 @@ export class ChartsController {
     return {
       customer: c,
       connections: conns,
+      issues: await query(
+        `SELECT i.id, i.title, b.subject, i.connection_id FROM issues i
+         LEFT JOIN baseline_items b ON b.id = i.baseline_item_id
+         WHERE i.closed_at IS NULL AND i.customer_id = $1`,
+        [c.id],
+      ),
       recorded,
       logTypes: logTypes.map((l) => ({
         index: l.subject.split("/")[0],

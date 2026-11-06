@@ -1,3 +1,4 @@
+import { ISSUE_TABS } from "./Situations";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Search } from "lucide-react";
@@ -209,7 +210,7 @@ export function Changes() {
   const changed = data.baseline.filter((b) => b.approved_value !== null);
   return (
     <>
-      <Topbar crumbs={["Change Approval", "Requests"]} tabs={TABS} />
+      <Topbar crumbs={["Issues & Investigations", "Change approvals"]} tabs={ISSUE_TABS} />
       <PageHead
         title="Change Approval"
         sub={`Signed in as ${me ? ROLE_LABEL[me.role] : ""} · ${lead ? `${mine.length} request${mine.length === 1 ? " is" : "s are"} waiting for your decision` : "you can request changes; a SOC Lead decides"}`}
@@ -595,7 +596,7 @@ export function ChangeNew() {
   const approver = assets.data?.approvers.find((a) => a.id === f.approverId);
   return (
     <>
-      <Topbar crumbs={["Change Approval", "New request"]} tabs={TABS} />
+      <Topbar crumbs={["Issues & Investigations", "New change request"]} tabs={ISSUE_TABS} />
       <PageHead
         title="Request a change"
         sub="Pick the asset — OpsX writes the evidence and impact for you. You add the plan."

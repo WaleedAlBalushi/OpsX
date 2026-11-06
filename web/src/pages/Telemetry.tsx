@@ -24,14 +24,17 @@ import {
 import { ago } from "./Baseline";
 import { duration, firstSentence, readResult, siemVerdict } from "../facts";
 import type { UsageWhy } from "./Why";
+import { SourceTable } from "../console/SourceTable";
+import { INFRA_TABS } from "./Infrastructure";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
 
 export const TELEMETRY_TABS = [
   { label: "Sources", to: "/telemetry" },
-  { label: "Ingestion & licence", to: "/telemetry/licence" },
-  { label: "SIEM health", to: "/telemetry/siem" },
-  { label: "Delivery check", to: "/telemetry/delivery" },
+  { label: "Volume & Quality", to: "/telemetry/volume" },
+  { label: "Ingestion & Licensing", to: "/telemetry/licence" },
+  { label: "Delivery Verification", to: "/telemetry/delivery" },
+  { label: "Coverage", to: "/telemetry/coverage" },
 ];
 
 interface Row {
@@ -755,12 +758,16 @@ export function TelemetrySources() {
         (r) => state(r) !== "healthy" && state(r) !== "not_watched",
       );
   const watched = sources.filter((r) => state(r) !== "not_watched");
+  // A host can report while its security logs have stopped: the headline must never hide that.
+  const logTypeProblems = logTypes.filter(
+    (r) => r.condition === "broken" || r.condition === "degraded",
+  ).length;
   const tz = sources[0]?.timezone;
   return (
     <>
       <Topbar crumbs={["Telemetry", "Sources"]} tabs={TELEMETRY_TABS} />
       <PageHead
-        title="Host Reporting"
+        title="Sources"
         sub={`Every expected source, per host and log type${tz ? ` · ${tz}` : ""}. Stopped logs ≠ host down.`}
         actions={
           sources.length > 0 && (
@@ -795,12 +802,14 @@ export function TelemetrySources() {
           <Section
             title={
               n("broken")
-                ? `${n("broken")} of ${watched.length} sources not reporting`
+                ? `${n("broken")} of ${watched.length} hosts or log types not reporting`
                 : n("degraded")
-                  ? `${n("degraded")} of ${watched.length} sources late`
+                  ? `${n("degraded")} of ${watched.length} hosts or log types late`
                   : n("unknown")
-                    ? `${n("unknown")} of ${watched.length} sources cannot be checked now`
-                    : `All ${watched.length} sources reporting`
+                    ? `${n("unknown")} of ${watched.length} can't be checked now`
+                    : logTypeProblems
+                      ? `Hosts reporting, ${logTypeProblems} expected log type${logTypeProblems > 1 ? "s" : ""} missing`
+                      : `All ${watched.length} hosts and log types reporting`
             }
             sub="Late = later than its usual rhythm (needs a check) · Not reporting = silent past its level's limit"
             actions={
@@ -824,114 +833,12 @@ export function TelemetrySources() {
               </p>
             )}
           </Section>
-          <Section
-            title={showHealthy ? "All sources" : "Needs attention"}
-            actions={
-              <label className="check small">
-                <input
-                  type="checkbox"
-                  checked={showHealthy}
-                  onChange={(e) => setShowHealthy(e.target.checked)}
-                />{" "}
-                Show all ({sources.length})
-              </label>
+          <SourceTable
+            rows={data ?? []}
+            onEdit={(id) =>
+              setEditing((data ?? []).find((r) => r.id === id) ?? null)
             }
-          >
-            {shown.length === 0 ? (
-              <p className="muted small">
-                Every source is sending within its threshold.
-              </p>
-            ) : (
-              <div className="flush-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Source</th>
-                      <th>Customer</th>
-                      <th>Level</th>
-                      <th>Condition</th>
-                      <th>Last event</th>
-                      <th>Late · not reporting</th>
-                      <th>Silence vs allowed</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((r) => {
-                      const silent = r.detail?.silentMinutes;
-                      return (
-                        <tr key={r.id}>
-                          <td>
-                            <span className="mono">{nameOf(r)}</span>
-                            <div className="muted small">
-                              {KIND[r.kind]}
-                              {r.kind !== "telemetry_index" &&
-                                ` · ${r.subject.split("/")[0]}`}
-                            </div>
-                          </td>
-                          <td className="small">{r.customer_name}</td>
-                          <td>
-                            <button
-                              type="button"
-                              className="chip"
-                              title="Edit level"
-                              onClick={() => setEditing(r)}
-                            >
-                              {levelLabel(r.sensitivity ?? null)} ✎
-                            </button>
-                          </td>
-                          <td>
-                            <StateBadge {...shownState(r)} />
-                          </td>
-                          <td className="small">
-                            {r.actual ?? "—"}
-                            <div className="muted">
-                              checked {ago(r.evaluated_at)}
-                            </div>
-                          </td>
-                          <td className="small">
-                            {r.sensitivity === "not_watched"
-                              ? "—"
-                              : `${r.late_minutes ? `${r.late_minutes} · ` : ""}${r.value} min`}
-                          </td>
-                          <td style={{ minWidth: 120 }}>
-                            {typeof silent === "number" ? (
-                              <Progress
-                                percent={(silent / r.value) * 100}
-                                tone={
-                                  silent > r.value
-                                    ? "bad"
-                                    : silent > r.value * 0.7
-                                      ? "warn"
-                                      : "ok"
-                                }
-                              />
-                            ) : (
-                              <span className="muted small">not measured</span>
-                            )}
-                          </td>
-                          <td>
-                            {state(r) !== "healthy" && (
-                              <Link
-                                className="why-link"
-                                to={
-                                  r.issue_id
-                                    ? `/issues/${r.issue_id}`
-                                    : "/issues"
-                                }
-                              >
-                                Why? →
-                              </Link>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
+          />
         </>
       )}
       {data && <ExpectedLogTypes rows={logTypes} onEdit={setEditing} />}
@@ -1229,6 +1136,17 @@ function LicenceSummary() {
   );
 }
 
+// A customer's approved allowance and Splunk's own licence limit are different things.
+function LicenceNote() {
+  return (
+    <div className="alert small">
+      <strong>Approved allowance</strong> is the daily volume approved for this
+      customer. It isn't Splunk's licence limit. OpsX measures usage from
+      Splunk's licence log, but doesn't read the licence limit yet.
+    </div>
+  );
+}
+
 export function TelemetryLicence() {
   const { scope } = useScope();
   const portfolio = usePortfolio();
@@ -1248,9 +1166,10 @@ export function TelemetryLicence() {
         tabs={TELEMETRY_TABS}
       />
       <PageHead
-        title="Ingestion & licence"
+        title="Ingestion & Licensing"
         sub="Is each customer inside their approved daily volume — and is the number trustworthy?"
       />
+      <LicenceNote />
       {!scope && <LicenceSummary />}
       <ErrorNote error={lic.error} />
       {scope && lic.loading && <Loading />}
@@ -1436,7 +1355,7 @@ function notWatchedWhy(k: Known): string {
   return "not approved";
 }
 
-function ScheduledSearches() {
+export function ScheduledSearches() {
   const inScope = useInScope();
   const role = useAuth().me?.user.role;
   const lead = role === "admin" || role === "soc_lead";
@@ -1722,7 +1641,10 @@ export function TelemetrySiem() {
     .sort((a, b) => b.opened_at.localeCompare(a.opened_at));
   return (
     <>
-      <Topbar crumbs={["Telemetry", "SIEM health"]} tabs={TELEMETRY_TABS} />
+      <Topbar
+        crumbs={["SIEM & Infrastructure", "Splunk health"]}
+        tabs={INFRA_TABS}
+      />
       <PageHead
         title="SIEM health"
         sub="Are our SIEMs able to receive, index and search — separately from any one customer?"
@@ -1886,7 +1808,6 @@ export function TelemetrySiem() {
               );
             })}
           </div>
-          <ScheduledSearches />
           <Section
             title="SIEM problems · last 24 h"
             sub="Shared SIEM problems stay at SIEM level. If OpsX cannot reach a SIEM, its customers show Unknown — not Broken."

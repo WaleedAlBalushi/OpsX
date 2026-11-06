@@ -301,6 +301,49 @@ export class ReportsController {
     };
   }
 
+  // Splunk and infrastructure problems, unknown periods and verified recoveries in a period, from recorded issues.
+  @Get("operations")
+  async operations(
+    @Query("customerId") customerRaw?: string,
+    @Query("days") daysRaw?: string,
+  ) {
+    const customerId = uuid(customerRaw ?? "");
+    const days = [7, 30].includes(Number(daysRaw)) ? Number(daysRaw) : 7;
+    const c = await one<{ name: string }>(
+      "SELECT name FROM customers WHERE id = $1",
+      [customerId],
+    );
+    if (!c) throw new NotFoundException();
+    const rows = await query<{
+      title: string;
+      condition: string;
+      evidence: string;
+      opened_at: string;
+      closed_at: string | null;
+      minutes: number;
+      verified: boolean;
+    }>(
+      `SELECT i.title, i.condition::text AS condition, i.evidence::text AS evidence, i.opened_at, i.closed_at,
+         round(extract(epoch FROM COALESCE(i.closed_at, NOW()) - i.opened_at) / 60)::int AS minutes,
+         i.closed_at IS NOT NULL AND i.healthy_streak >= ${RECOVERY_CHECKS} AS verified
+       FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id
+       WHERE i.customer_id = $1 AND COALESCE(i.closed_at, NOW()) > NOW() - make_interval(days => $2)
+         AND (b.kind IS NULL OR b.kind = 'scheduled_search')
+       ORDER BY i.opened_at DESC LIMIT 300`,
+      [customerId, days],
+    );
+    return {
+      kind: "operations",
+      title: `${c.name} · operational health, last ${days} days`,
+      days,
+      problems: rows.filter((r) => r.evidence !== "integration_failed").length,
+      unknown: rows.filter((r) => r.evidence === "integration_failed").length,
+      verified: rows.filter((r) => r.verified).length,
+      open: rows.filter((r) => !r.closed_at).length,
+      rows,
+    };
+  }
+
   // Evidence pack for one change request: the request, OpsX's report, the decision trail and the proof.
   @Get("evidence/:changeId")
   async evidence(@Param("changeId") id: string) {
