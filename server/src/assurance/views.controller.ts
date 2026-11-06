@@ -9,6 +9,7 @@ import { one, query } from "../db";
 import { uuid } from "../validate";
 import { BASELINE_KINDS } from "./baseline";
 import { dayStart } from "./checks";
+import { MonitoringState, monitoringState, STATE_ORDER } from "./states";
 
 // Read-only views for the area pages. Each page answers one question from data OpsX already stores.
 
@@ -26,6 +27,73 @@ const TELEMETRY_KINDS = [
 
 @Controller()
 export class ViewsController {
+  // "What is monitored, and what can't be judged yet?" The same answer for Overview and Monitoring coverage.
+  @Get("monitoring-states")
+  async monitoringStates(@Query("customerId") customerRaw?: string) {
+    const only = customerRaw ? uuid(customerRaw) : null;
+    const items = await query<{
+      kind: string;
+      status: string;
+      condition: string | null;
+      evaluated_at: string | null;
+    }>(
+      `SELECT b.kind, b.status::text AS status, l.condition::text AS condition, l.evaluated_at
+       FROM baseline_items b
+       LEFT JOIN LATERAL (SELECT condition, evaluated_at FROM assurance_results r
+         WHERE r.baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) l ON true
+       WHERE b.status IN ('proposed', 'approved') AND ($1::uuid IS NULL OR b.customer_id = $1)`,
+      [only],
+    );
+    // Seen by discovery with no monitoring item at all: log types and scheduled searches.
+    const undecided = await query<{ kind: string; pattern: string | null; n: number }>(
+      `SELECT f.kind, f.value->>'pattern' AS pattern, count(*)::int AS n
+       FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+       WHERE f.kind IN ('logtype_pattern', 'saved_search') AND k.customer_id IS NOT NULL
+         AND ($1::uuid IS NULL OR k.customer_id = $1)
+         AND NOT EXISTS (SELECT 1 FROM baseline_items b WHERE b.customer_id = k.customer_id
+           AND b.subject = f.subject AND b.status IN ('proposed', 'approved')
+           AND b.kind = CASE f.kind WHEN 'logtype_pattern' THEN 'telemetry_logtype' ELSE 'scheduled_search' END)
+       GROUP BY 1, 2`,
+      [only],
+    );
+    const counts = Object.fromEntries(
+      STATE_ORDER.map((s) => [s, 0]),
+    ) as Record<MonitoringState, number>;
+    const unscheduled = new Set(["index_retention"]);
+    let notScheduled = 0;
+    for (const i of items) {
+      if (i.status === "approved" && !i.condition && unscheduled.has(i.kind)) {
+        notScheduled++;
+        continue;
+      }
+      counts[
+        monitoringState({
+          status: i.status,
+          condition: i.condition,
+          evaluatedAt: i.evaluated_at,
+        })
+      ]++;
+    }
+    const sum = (test: (u: (typeof undecided)[number]) => boolean) =>
+      undecided.filter(test).reduce((n, u) => n + u.n, 0);
+    counts.undecided = sum(() => true);
+    return {
+      counts,
+      notScheduled,
+      undecided: {
+        learning: sum((u) => u.pattern === "learning"),
+        eventDriven: sum((u) => u.pattern === "event_driven"),
+        searches: sum((u) => u.kind === "saved_search"),
+        patterned: sum(
+          (u) =>
+            u.kind === "logtype_pattern" &&
+            u.pattern !== "learning" &&
+            u.pattern !== "event_driven",
+        ),
+      },
+    };
+  }
+
   // Telemetry: "Is every customer's data arriving, and within its allowance?"
   @Get("telemetry")
   telemetry() {

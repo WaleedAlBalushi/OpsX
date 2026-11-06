@@ -7,7 +7,7 @@ import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { bucketMinutes, findGaps, latePeriods } from "./delivery";
 import { computeKpis, Kpis, monthRange } from "./kpis";
 
-// Reports · Assurance KPIs. Primary question: "How fast do we detect, take and fix problems, and how much did
+// Reports · KPIs. Primary question: "How fast do we detect, take and fix problems, and how much did
 // customers lose visibility?" Owner API: GET /api/kpis?customerId=&month=YYYY-MM. From OpsX's own records only;
 // a finished month is frozen as a snapshot (worker job "kpi-snapshots").
 

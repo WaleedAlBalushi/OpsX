@@ -398,7 +398,13 @@ async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
     rhythm.ok ? rhythm.value.map((r) => [key(r), r.values]) : [],
   );
   const nowHour = Math.floor(Date.now() / 3_600_000) * 3600;
-  const counts = { steady: 0, regular: 0, event_driven: 0, learning: 0 };
+  const counts = {
+    steady: 0,
+    regular: 0,
+    mostly_steady: 0,
+    event_driven: 0,
+    learning: 0,
+  };
   for (const p of hist.value) {
     const v = p.values;
     const hoursObserved =
@@ -464,7 +470,7 @@ async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
     state: rhythm.ok ? "ok" : "warn",
     detail:
       `${hist.value.length} host + log type pair(s) on hosts with 2 or more log types (14 days, hourly): ` +
-      `${counts.steady} steady, ${counts.regular} regular batch, ${counts.event_driven} event-driven (never judged by silence), ` +
+      `${counts.steady} steady, ${counts.regular} regular batch, ${counts.mostly_steady} mostly steady, ${counts.event_driven} event-driven (never judged by silence), ` +
       `${counts.learning} still learning.` +
       (rhythm.ok ? "" : ` Usual gaps not read (${rhythm.detail}).`),
   };
@@ -753,7 +759,9 @@ async function candidates(): Promise<{
     if (
       f.kind === "logtype_pattern" &&
       f.customer_id &&
-      (f.value.pattern === "steady" || f.value.pattern === "regular")
+      (f.value.pattern === "steady" ||
+        f.value.pattern === "regular" ||
+        f.value.pattern === "mostly_steady")
     ) {
       const { sourcetype } = splitLogtype(f.subject);
       const role: LogRole = f.value.role === "health" ? "health" : "security";
@@ -796,8 +804,11 @@ async function candidates(): Promise<{
           logPattern: "regular",
           factId: f.id,
           note:
-            `Learned on ${f.connection_name} (up to 14 days of history): regular, ${f.value.why}. ${roleText}` +
-            `Not reporting after ${limit} min (1.5 × its longest normal gap, never shorter than the ${SENSITIVITY[level].label} level).`,
+            f.value.pattern === "mostly_steady"
+              ? `Learned on ${f.connection_name} (up to 14 days of history): mostly steady, ${f.value.why}. ${roleText}` +
+                `Not reporting after ${limit} min (its longest normal pause plus a margin, never shorter than the ${SENSITIVITY[level].label} level).`
+              : `Learned on ${f.connection_name} (up to 14 days of history): regular, ${f.value.why}. ${roleText}` +
+                `Not reporting after ${limit} min (1.5 × its longest normal gap, never shorter than the ${SENSITIVITY[level].label} level).`,
         });
       }
     }

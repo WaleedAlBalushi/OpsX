@@ -18,7 +18,6 @@ export interface PortfolioRow {
   status: string;
   timezone: string;
   ownerTeam: string | null;
-  packages: string[];
   connections: number;
   overall: string | null;
   areas: Record<"telemetry" | "service" | "infrastructure", string | null>;

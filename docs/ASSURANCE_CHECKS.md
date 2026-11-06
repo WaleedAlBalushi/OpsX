@@ -46,10 +46,17 @@ Late is on screen only (Issues, Situations, host report); Slack hears when a sou
 approved before levels existed get one levelled proposal at the next discovery ("Approve all" on Telemetry).
 Night/weekend quiet hours: later.
 
+### Monitoring states (added 2026-11-06)
+`assurance/states.ts` is the one rule. Not reporting: approved, and the fresh result is Degraded or Broken. Cannot be
+evaluated: Unknown, or a result older than 15 min. Approved, no working check: no result yet. Waiting for approval:
+proposed. Discovered, no decision: seen by discovery with no item. Reporting: fresh Healthy. Discovery alone never makes
+something expected. Settings not checked on a schedule (retention) are counted apart.
+
 ### Expected log types (added 2026-11-04, R1)
 
 - **Learning:** once a day per connection (the heaviest read discovery makes), `| tstats count … by index host sourcetype _time span=1h` over 14 days, plus the last 24 h at 1-minute steps for the usual gap. Only hosts with 2 or more log types; at most 5000 pairs; `tstats` only (index-time fields).
 - **Patterns:** **steady** (events in ≥ 95 % of hours, ≥ 7 days seen) → the host's level limit, Late from its own rhythm, exceptions as for any source · **regular batch** (events on ≥ 85 % of days, median gap ≥ 2 h, longest gap ≤ 1.5 × median + 1 h) → Not reporting after 1.5 × the longest gap + 1 h, at most 24 h · **event-driven** (anything else: threats, failed logins) → **never given an absence limit**; silence proves nothing, it is listed on the page as event-driven · **learning** (< 7 days) → no proposal.
+- **Mostly steady (2026-11-06):** events in ≥ 30 % of hours and on ≥ 70 % of days, with pauses of its own. Limit: its longest pause plus a quarter (at least 1 h), at most 96 h. Fits quiet nights, weekends and small sources. Stored as a regular item.
 - **Role:** *security* (traffic, threat, authentication …) or *health* (system, status, heartbeat), proposed from the log type name; a person can change it (versioned, with a reason). It decides Broken vs Degraded.
 - **Approval:** never automatic. Proposals wait in Telemetry → Sources, grouped by log type ("pan:url on fw01, fw02, fw03"). An engineer can add one by hand (`index/host|sourcetype`, a limit and its source).
 - **Investigation:** the Data Pipeline playbook checks whether the host still sends other log types, whether the same log type is missing on other hosts, whether a new log type appeared on the host (possibly renamed), parsing warnings, wrong time, forwarder and queues. It never decides by itself whether the device or Splunk is at fault.
@@ -103,6 +110,9 @@ to the explanation; the tables and the hourly chart (with the even-pace line for
 on the Issues page and the Baseline tab. If the investigation itself fails, the check result stays and says so.
 
 ## Issues
+Splunk health issues close after 12 Healthy checks in a row (1 h), so a flipping condition stays one problem. All
+others close after 3.
+
 Every check result keeps one **issue** current (`issues` table, `GET /api/issues`, page *Issues*):
 - opened on the first Broken, Degraded or Unknown result; updated while it stays that way; closed on Healthy;
 - closed when its item is no longer approved or the customer is paused;

@@ -373,7 +373,7 @@ export function Changes() {
                 <p className="small">
                   <strong>Done by {r.done_by_name}:</strong> {r.done_note}
                   {r.stage === "verifying" &&
-                    ` — OpsX is verifying recovery (${r.issue_streak ?? 0} of 3 Healthy checks).`}
+                    ` — OpsX is verifying recovery (${r.issue_streak ?? 0} Healthy checks so far).`}
                 </p>
               )}
               {lead && r.stage === "waiting" && r.requested_by !== me?.id && (

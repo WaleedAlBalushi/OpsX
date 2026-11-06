@@ -7,15 +7,11 @@ import { AuthController } from "./auth/auth.controller";
 import { AuthGuard } from "./auth/guard";
 import { config } from "./config";
 import { PlatformController } from "./platform.controller";
-import {
-  CustomersController,
-  PackagesController,
-} from "./setup/catalog.controller";
+import { CustomersController } from "./setup/catalog.controller";
 import { ConnectionsController } from "./setup/connections.controller";
 import { seal } from "./security/secretbox";
 import { AssuranceController } from "./assurance/assurance.controller";
 import { ViewsController } from "./assurance/views.controller";
-import { ServiceCatalogController } from "./catalog/catalog.controller";
 import { WorkController } from "./assurance/work.controller";
 import { ChartsController } from "./assurance/charts.controller";
 import { SituationsController } from "./assurance/situations.controller";
@@ -33,12 +29,10 @@ import { KpisController } from "./assurance/kpis.controller";
     UsersController,
     AuditController,
     CustomersController,
-    PackagesController,
     ConnectionsController,
     PlatformController,
     AssuranceController,
     ViewsController,
-    ServiceCatalogController,
     WorkController,
     ChartsController,
     SituationsController,

@@ -33,7 +33,6 @@ import { Playbooks } from "./pages/Playbooks";
 import { ChangeNew, Changes } from "./pages/Changes";
 import { Lab } from "./pages/Lab";
 import { CustomerDetail, Customers } from "./pages/Customers";
-import { CatalogAgreements, CatalogServices, Packages } from "./pages/Packages";
 import { Coverage } from "./pages/Coverage";
 import { Connections } from "./pages/Connections";
 import { Integrations, Notifications, Onboarding } from "./pages/Setup";
@@ -102,10 +101,8 @@ function Routed() {
         <Route path="/issues/:id" element={<IssueWhy />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<CustomerDetail />} />
-        <Route path="/packages" element={<Packages />} />
-        <Route path="/packages/services" element={<CatalogServices />} />
-        <Route path="/packages/agreements" element={<CatalogAgreements />} />
-        <Route path="/packages/coverage" element={<Coverage />} />
+        <Route path="/coverage" element={<Coverage />} />
+        <Route path="/packages/*" element={<Navigate to="/coverage" replace />} />
         <Route path="/telemetry" element={<TelemetrySources />} />
         <Route path="/telemetry/licence" element={<TelemetryLicence />} />
         <Route path="/telemetry/siem" element={<TelemetrySiem />} />
@@ -115,7 +112,8 @@ function Routed() {
         <Route path="/infrastructure/logs" element={<SplunkLogs />} />
         <Route path="/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<Reports />} />
-        <Route path="/kpis" element={<Kpis />} />
+        <Route path="/reports/kpis" element={<Kpis />} />
+        <Route path="/kpis" element={<Navigate to="/reports/kpis" replace />} />
         <Route path="/playbooks" element={<Playbooks />} />
         <Route path="/changes" element={<Changes />} />
         <Route path="/changes/new" element={<ChangeNew />} />

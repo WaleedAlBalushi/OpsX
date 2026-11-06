@@ -1,4 +1,3 @@
-import { CustomerAgreement } from "./Agreement";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Link,
@@ -135,7 +134,7 @@ const FILTERS: Record<Filter, (r: PortfolioRow) => boolean> = {
 };
 const AREA_LABEL = {
   telemetry: "Telemetry",
-  service: "Service",
+  service: "Ingestion & SIEM",
   infrastructure: "Infra",
 } as const;
 
@@ -157,7 +156,7 @@ export function Customers() {
     .filter(
       (r) =>
         !term ||
-        [r.name, r.code, r.ownerTeam ?? "", ...r.packages].some((x) =>
+        [r.name, r.code, r.ownerTeam ?? ""].some((x) =>
           x.toLowerCase().includes(term),
         ),
     )
@@ -221,7 +220,7 @@ export function Customers() {
             )
           }
         >
-          Add a customer, give them a service package, then connect their SIEM.
+          Add a customer, then connect their Splunk.
           Until then OpsX has nothing to check.
         </Empty>
       )}
@@ -271,13 +270,13 @@ export function Customers() {
                   label: "Needs attention",
                   count: count("attention"),
                 },
-                { key: "ok", label: "On promise", count: count("ok") },
+                { key: "ok", label: "Healthy", count: count("ok") },
                 { key: "setup", label: "Setting up", count: count("setup") },
               ]}
             />
             <input
               type="search"
-              placeholder="Filter by name, code, package, team…"
+              placeholder="Filter by name, code, team…"
               aria-label="Filter customers"
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -321,7 +320,7 @@ function CustomerCard({ r }: { r: PortfolioRow }) {
         />
       </div>
       <span className="muted small">
-        {r.packages.length ? r.packages.join(", ") : "No package"} · {r.status}{" "}
+        {r.status}{" "}
         · {r.timezone}
       </span>
       <div className="areas">
@@ -402,10 +401,7 @@ function CustomerCard({ r }: { r: PortfolioRow }) {
   );
 }
 
-interface Detail extends Customer {
-  packages_list?: never;
-  packages: never;
-}
+type Detail = Customer;
 
 export function CustomerDetail() {
   const { id = "" } = useParams();
@@ -413,13 +409,7 @@ export function CustomerDetail() {
   const customer = useLoad(
     () =>
       api.get<
-        Omit<Detail, "packages"> & {
-          packages: Array<{
-            id: string;
-            name: string;
-            version: number;
-            expectations: number;
-          }>;
+        Detail & {
           connections: Array<{
             id: string;
             name: string;
@@ -431,10 +421,6 @@ export function CustomerDetail() {
       >(`/customers/${id}`),
     [id],
   );
-  const packages = useLoad(() =>
-    api.get<Array<{ id: string; name: string; version: number }>>("/packages"),
-  );
-  const [pick, setPick] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -468,7 +454,6 @@ export function CustomerDetail() {
     issues.data?.open.filter((i) => i.customer_id === id).length ?? 0;
   const TABS = [
     ["profile", "Assurance profile"],
-    ["agreement", "Service agreement"],
     ["topology", "Topology"],
     ["baseline", "Baseline"],
     ["setup", "Settings"],
@@ -489,9 +474,6 @@ export function CustomerDetail() {
   if (customer.error) return <ErrorNote error={customer.error} />;
   const c = customer.data;
   if (!c) return <Loading />;
-  const unassigned = (packages.data ?? []).filter(
-    (p) => !c.packages.some((a) => a.id === p.id),
-  );
 
   return (
     <>
@@ -508,7 +490,7 @@ export function CustomerDetail() {
       />
       <PageHead
         title={c.name}
-        sub={`${c.packages.length ? c.packages.map((p) => `${p.name} v${p.version}`).join(" · ") : "No package"} · ${c.owner_team ? `owner: ${c.owner_team}` : "no owner team"} · ${c.status}`}
+        sub={`${c.owner_team ? `owner: ${c.owner_team}` : "no owner team"} · ${c.status}`}
         actions={
           <>
             {order.length > 1 && (
@@ -569,7 +551,7 @@ export function CustomerDetail() {
               ? (me.next?.text ?? "Not checked yet")
               : me.issues.open
                 ? `${me.issues.open} open alarm${me.issues.open > 1 ? "s" : ""}${me.issues.worst ? ` · ${me.issues.worst.title}` : ""}`
-                : "On promise: every checked area Healthy"
+                : "Every checked area Healthy"
           }
           facts={[
             ...(Object.keys(AREA_LABEL) as Array<keyof typeof AREA_LABEL>).map(
@@ -599,7 +581,6 @@ export function CustomerDetail() {
         />
       )}
       {tab === "profile" && <AssuranceProfile customerId={id} />}
-      {tab === "agreement" && <CustomerAgreement customerId={id} />}
       {tab === "topology" && <CustomerTopology customerId={id} />}
       {tab === "baseline" && <Baseline customerId={id} canEdit={canEdit} />}
       {tab === "setup" && (
@@ -654,25 +635,6 @@ export function CustomerDetail() {
                 <Badge value={c.status} /> · day starts in {c.timezone}
               </p>
             )}
-          </section>
-          <section className="card stack grow">
-            <h2>Service packages</h2>
-            <p className="muted small">
-              Packages are now part of this customer's service agreement —
-              versioned, approved and effective on a date.
-            </p>
-            {c.packages.length > 0 && (
-              <p className="small">
-                Assigned before the agreements existed:{" "}
-                {c.packages.map((p) => `${p.name} v${p.version}`).join(", ")}{" "}
-                <span className="muted">
-                  (kept; turned into a draft agreement to review)
-                </span>
-              </p>
-            )}
-            <Link className="small" to={`/customers/${id}?tab=agreement`}>
-              Open the service agreement →
-            </Link>
           </section>
           <section className="card stack grow">
             <h2>Connections</h2>

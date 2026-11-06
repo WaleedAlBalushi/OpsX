@@ -9,7 +9,7 @@ import { one, query } from "../db";
 import { uuid } from "../validate";
 import { Condition, overall } from "./checks";
 
-// Service & Packages: package template → customer copies → components (Packages), and what OpsX can verify right
+// Monitoring coverage and onboarding → components (Packages), and what OpsX can verify right
 // now per customer (Coverage). Condition and evidence are always two separate answers.
 
 const STALE_MINUTES = 15;
@@ -249,7 +249,7 @@ export class ServiceController {
       {
         key: "retention",
         label: "Retention as approved",
-        area: "Package",
+        area: "Service",
         cell: (c) => {
           const items = latest.filter(
             (l) => l.customer_id === c.id && l.kind === "index_retention",
@@ -463,169 +463,6 @@ export class ServiceController {
     };
   }
 
-  // Packages: one package template, which customers have a copy and how much of it is delivered, and the
-  // components behind a customer's copy (who owns them, what they depend on, how OpsX knows).
-  @Get("packages/:id/overview")
-  async packageOverview(
-    @Param("id") id: string,
-    @Query("customerId") customerId?: string,
-  ) {
-    const pkg = await one<{
-      id: string;
-      name: string;
-      version: number;
-      description: string | null;
-    }>(
-      "SELECT id, name, version, description FROM service_packages WHERE id = $1",
-      [uuid(id)],
-    );
-    if (!pkg) throw new NotFoundException();
-    const expectations = await query(
-      "SELECT id, area, name, description FROM package_expectations WHERE package_id = $1 ORDER BY area, name",
-      [pkg.id],
-    );
-    const copies = await query<{
-      id: string;
-      name: string;
-      status: string;
-      assigned_at: string;
-    }>(
-      `SELECT c.id, c.name, c.status, cp.assigned_at FROM customer_packages cp JOIN customers c ON c.id = cp.customer_id
-       WHERE cp.package_id = $1 ORDER BY lower(c.name)`,
-      [pkg.id],
-    );
-    const latest = await latestPerItem();
-    const proposed = await query<{ customer_id: string; n: number }>(
-      "SELECT customer_id, count(*)::int AS n FROM baseline_items WHERE status = 'proposed' GROUP BY 1",
-    );
-    const copyRows = copies.map((c) => {
-      const items = latest.filter(
-        (l) => l.customer_id === c.id && l.kind !== "index_retention",
-      );
-      const ok = items.filter((i) => i.condition === "healthy" && !i.stale);
-      const worst = items.find(
-        (i) => i.condition && i.condition !== "healthy" && !i.stale,
-      );
-      const waiting = proposed.find((p) => p.customer_id === c.id)?.n ?? 0;
-      const notCurrent = items.filter((i) => !i.condition || i.stale).length;
-      return {
-        ...c,
-        delivered: ok.length,
-        total: items.length,
-        note: notCurrent
-          ? `${notCurrent} of ${items.length} not checked in the last 15 min — not proven`
-          : worst
-            ? `${worst.kind.replace(/_/g, " ")} ${worst.subject}: ${worst.actual ?? worst.condition}`
-            : waiting
-              ? `${waiting} proposal(s) waiting for approval`
-              : items.length
-                ? "everything delivered"
-                : "no approved expectations yet",
-      };
-    });
-    // Only a customer that has a copy of this package can be selected.
-    const selected =
-      copies.find((c) => c.id === customerId)?.id ?? copies[0]?.id ?? null;
-    let components: Array<{
-      component: string;
-      requirement: string;
-      owner: string;
-      dependsOn: string;
-      how: string;
-    }> = [];
-    if (selected) {
-      const c = await one<{ name: string }>(
-        "SELECT name FROM customers WHERE id = $1",
-        [uuid(selected)],
-      );
-      const conns = await query<{
-        id: string;
-        name: string;
-        host: string;
-        status: string;
-      }>(
-        "SELECT id, name, host, status::text AS status FROM connections WHERE customer_id = $1 AND kind = 'splunk'",
-        [selected],
-      );
-      const facts = conns.length
-        ? await query<{ connection_id: string; kind: string; subject: string }>(
-            `SELECT connection_id, kind, subject FROM discovered_facts WHERE connection_id = ANY($1)
-             AND kind IN ('index_activity', 'host_activity', 'sourcetype_activity') AND (value->>'events24h')::float8 > 0`,
-            [conns.map((k) => k.id)],
-          )
-        : [];
-      const mine = latest.filter((l) => l.customer_id === selected);
-      const monitors = await query<{ name: string; subject: string }>(
-        `SELECT k.name, f.subject FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-         WHERE f.kind = 'monitor_record' AND f.subject = ANY($1)`,
-        [
-          facts
-            .filter((f) => f.kind === "index_activity")
-            .map((f) => f.subject),
-        ],
-      );
-      components = [
-        ...facts
-          .filter((f) => f.kind === "index_activity")
-          .map((f) => {
-            const k = conns.find((x) => x.id === f.connection_id)!;
-            const hosts = facts.filter(
-              (x) =>
-                x.kind === "host_activity" &&
-                x.subject.startsWith(`${f.subject}/`),
-            ).length;
-            const types = facts.filter(
-              (x) =>
-                x.kind === "sourcetype_activity" &&
-                x.subject.startsWith(`${f.subject}/`),
-            ).length;
-            const silence = mine.find(
-              (m) => m.kind === "telemetry_index" && m.subject === f.subject,
-            );
-            return {
-              component: `${hosts} log sources · ${types} log types → ${f.subject}`,
-              requirement: silence
-                ? `fresh ≤ ${silence.value} min`
-                : "not approved yet",
-              owner: `${c?.name ?? "customer"} (customer)`,
-              dependsOn: k.name,
-              how: "confirmed · discovery",
-            };
-          }),
-        ...conns.map((k) => ({
-          component: `${k.name} (Splunk)`,
-          requirement: "health report green · disk ≥ 5 GB free",
-          owner: "SOC Engineering",
-          dependsOn: `server ${k.host}`,
-          how:
-            k.status === "ok"
-              ? "confirmed · Connection Doctor"
-              : "assumed · Doctor not passing",
-        })),
-        ...monitors.map((m) => {
-          const a = mine.find(
-            (x) => x.kind === "ingestion_allowance" && x.subject === m.subject,
-          );
-          return {
-            component: `${m.name} · central licence monitor`,
-            requirement: a ? `≤ ${a.value} MiB/day` : "no approved allowance",
-            owner: "SOC Engineering",
-            dependsOn: "—",
-            how: "confirmed · shared",
-          };
-        }),
-        ...(await forwarderComponents(conns.map((k) => k.id))),
-      ];
-    }
-    return {
-      package: pkg,
-      expectations,
-      copies: copyRows,
-      selected,
-      components,
-    };
-  }
-
   // Onboarding: the steps a new customer goes through before alerts start, each proven from stored facts.
   @Get("onboarding/:customerId")
   async onboarding(@Param("customerId") id: string) {
@@ -640,10 +477,6 @@ export class ServiceController {
       [uuid(id)],
     );
     if (!c) throw new NotFoundException();
-    const pk = await query<{ name: string; version: number }>(
-      "SELECT p.name, p.version FROM customer_packages cp JOIN service_packages p ON p.id = cp.package_id WHERE cp.customer_id = $1",
-      [c.id],
-    );
     const conns = await query<{
       id: string;
       name: string;
@@ -684,11 +517,9 @@ export class ServiceController {
       : null;
     const steps = [
       {
-        name: "Customer profile & package",
-        state: pk.length ? "ok" : "warn",
-        detail: pk.length
-          ? `${pk.map((p) => `${p.name} v${p.version}`).join(", ")}${c.owner_team ? ` · owner ${c.owner_team}` : ""}`
-          : "no package assigned",
+        name: "Customer profile",
+        state: c.owner_team ? "ok" : "warn",
+        detail: c.owner_team ? `owner ${c.owner_team}` : "no owner team set",
       },
       {
         name: "Servers mapped",

@@ -326,7 +326,12 @@ export function roleForType(sourcetype: string): LogRole {
     : "security";
 }
 
-export type LogPattern = "steady" | "regular" | "event_driven" | "learning";
+export type LogPattern =
+  | "steady"
+  | "regular"
+  | "mostly_steady"
+  | "event_driven"
+  | "learning";
 export interface PairHistory {
   // Hourly buckets from the pair's first to its last hour with events (at most 14 days).
   hoursObserved: number;
@@ -340,12 +345,16 @@ export interface PairHistory {
   gaps: number;
 }
 export const LEARN_DAYS = 7;
+const MOSTLY_STEADY_MAX_MINUTES = 96 * 60;
 
 // What a pair's 14 days of history allow OpsX to propose.
 // steady: events in at least 95% of hours → watched like any source (level limit, Late from its own rhythm).
 // regular: a batch that repeats — events on at least 85% of days, a median gap of at least 2 h and the longest gap
 //   no more than 1.5 × the median (+1 h for hourly counts). Random events (threats, failed logins) mix short and long
 //   gaps and fail this test. Not reporting after 1.5 × the longest gap plus one hour, at most 24 h.
+// mostly_steady: events in at least 30% of hours and on at least 70% of days, with pauses of its own (quiet nights,
+//   weekends, a small source). Customers differ, so its limit comes from its own longest pause: that pause
+//   plus a quarter of it (at least 1 h), at most 96 h. Stored as a regular item: a limit from the source's rhythm.
 // event_driven: anything else → never an absence limit; silence proves nothing.
 // learning: fewer than 7 days seen → no proposal yet (Unknown, not a guess).
 export function classifyPair(h: PairHistory): {
@@ -389,6 +398,20 @@ export function classifyPair(h: PairHistory): {
         why: `a batch about every ${Math.round(median / 3600)} h on ${h.activeDays} of ${h.daysObserved} days`,
       };
     }
+  }
+  if (
+    max !== null &&
+    h.activeHours >= 0.3 * h.hoursObserved &&
+    h.activeDays >= Math.ceil(0.7 * h.daysObserved)
+  ) {
+    const limit = Math.ceil((max + Math.max(3600, 0.25 * max)) / 3600) * 60;
+    if (limit <= MOSTLY_STEADY_MAX_MINUTES)
+      return {
+        pattern: "mostly_steady",
+        limitMinutes: limit,
+        lateMinutes: null,
+        why: `events in ${pct(h.activeHours, h.hoursObserved)}% of hours on ${h.activeDays} of ${h.daysObserved} days, longest pause ${Math.round(max / 3600)} h`,
+      };
   }
   return {
     pattern: "event_driven",

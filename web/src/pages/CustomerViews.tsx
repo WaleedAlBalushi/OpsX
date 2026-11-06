@@ -58,7 +58,6 @@ interface Profile {
     total: number;
   }>;
   verifiedRecoveries: number;
-  packages: Array<{ name: string; version: number }>;
 }
 
 const AREAS: Array<{
@@ -66,7 +65,7 @@ const AREAS: Array<{
   title: string;
   to: string;
 }> = [
-  { key: "service", title: "Service & Package", to: "/telemetry/licence" },
+  { key: "service", title: "Ingestion & SIEM", to: "/telemetry/licence" },
   { key: "telemetry", title: "Security & Telemetry", to: "/telemetry" },
   { key: "infrastructure", title: "Infrastructure", to: "/infrastructure" },
 ];
@@ -115,11 +114,8 @@ export function AssuranceProfile({ customerId }: { customerId: string }) {
         value: `${data.customer.name} · ${data.customer.status}`,
       },
       {
-        title: "Package",
-        value: data.packages.length
-          ? `${data.packages[0].name} v${data.packages[0].version} · ${data.items.length} expectations`
-          : `${data.items.length} expectations, no package`,
-        tone: data.packages.length ? undefined : "warn",
+        title: "Expectations",
+        value: `${data.items.length} approved`,
       },
       {
         title: "Components",

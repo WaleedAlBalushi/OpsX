@@ -251,7 +251,7 @@ export function Users() {
                   ["Approve or reject a change (never your own)", 0, 0, 1, 1],
                   ["Approve the baseline, start maintenance", 0, 0, 1, 1],
                   [
-                    "Customers, packages, audit log, platform health",
+                    "Customers, audit log, platform health",
                     0,
                     0,
                     1,

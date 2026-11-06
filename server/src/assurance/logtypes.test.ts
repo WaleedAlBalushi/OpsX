@@ -85,6 +85,70 @@ describe("learning a log type's pattern", () => {
     expect(c.pattern).toBe("event_driven");
   });
 
+  describe("fits customers of any size and rhythm", () => {
+    const base = { hoursObserved: 14 * day, daysObserved: 14, activeDays: 14 };
+
+    it("gives a source quiet every night a limit from its own pause", () => {
+      const c = classifyPair({
+        ...base,
+        activeHours: 11 * 14,
+        maxGapSeconds: 13 * H,
+        medianGapSeconds: H,
+        gaps: 150,
+      });
+      expect(c.pattern).toBe("mostly_steady");
+      expect(c.limitMinutes).toBe(17 * 60);
+    });
+
+    it("judges a tiny source by its hours, not by its event count", () => {
+      const c = classifyPair({
+        ...base,
+        activeHours: 0.85 * 14 * day,
+        maxGapSeconds: 6 * H,
+        medianGapSeconds: H,
+        gaps: 280,
+      });
+      expect(c.pattern).toBe("mostly_steady");
+      expect(c.limitMinutes).toBe(8 * 60);
+    });
+
+    it("keeps a working-week source watched across the weekend", () => {
+      const c = classifyPair({
+        ...base,
+        activeHours: 10 * 12,
+        activeDays: 10,
+        maxGapSeconds: 60 * H,
+        medianGapSeconds: H,
+        gaps: 190,
+      });
+      expect(c.pattern).toBe("mostly_steady");
+      expect(c.limitMinutes).toBe(75 * 60);
+    });
+
+    it("still leaves rare security events to event-driven", () => {
+      const c = classifyPair({
+        ...base,
+        activeHours: 60,
+        activeDays: 12,
+        maxGapSeconds: 40 * H,
+        medianGapSeconds: 4 * H,
+        gaps: 59,
+      });
+      expect(c.pattern).toBe("event_driven");
+    });
+
+    it("gives no limit when the longest pause is too long to be useful", () => {
+      const c = classifyPair({
+        ...base,
+        activeHours: 8 * 24,
+        maxGapSeconds: 100 * H,
+        medianGapSeconds: H,
+        gaps: 190,
+      });
+      expect(c.pattern).toBe("event_driven");
+    });
+  });
+
   it("tells health logs from security logs by name", () => {
     expect(roleForType("pan:system")).toBe("health");
     expect(roleForType("pan:traffic")).toBe("security");

@@ -23,6 +23,7 @@ export interface Issue {
   detail: Parameters<typeof WhyDetails>[0]["detail"];
   investigation: InvestigationData | null;
   healthy_streak: number;
+  recovery_needed: number;
   acknowledged_at: string | null;
   opened_at: string;
   last_seen_at: string;
@@ -121,7 +122,7 @@ function Row({ g }: { g: Issue[] }) {
         </span>
         <span className="small muted">
           {recovering
-            ? `${i.title} · ${who(i)} · waiting for ${3 - i.healthy_streak} more fresh check${3 - i.healthy_streak > 1 ? "s" : ""}`
+            ? `${i.title} · ${who(i)} · waiting for ${i.recovery_needed - i.healthy_streak} more fresh check${i.recovery_needed - i.healthy_streak > 1 ? "s" : ""}`
             : `${g.length > 1 ? "" : `${i.title} · `}${who(i)}${g.length > 1 ? ` · situation ${ref(i.id)}` : ""}${i.acknowledged_at ? " · acknowledged" : ""}${
                 i.customer_status && i.customer_status !== "live"
                   ? ` · ${i.customer_status}, no alerts`

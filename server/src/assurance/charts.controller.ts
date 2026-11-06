@@ -24,6 +24,7 @@ import { Condition, dayStart, overall } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludeHealth, DATA_PATH } from "./playbooks";
 import { explainUsage } from "./investigate";
+import { RECOVERY_NEEDED_SQL } from "./runner";
 
 // Data for charts and diagrams. Everything comes from stored results or a live read-only Splunk search;
 // a missing value stays null (drawn as a gap), never 0.
@@ -345,7 +346,7 @@ export class ChartsController {
     };
   }
 
-  // Home · Control Tower: "Are we delivering what we promised — and what proves it?"
+  // Overview: "What needs attention, and what proves it — and what proves it?"
   // customerId narrows everything to one customer; shared servers and their issues stay in,
   // because a shared server's problem affects that customer too.
   @Get("control-tower")
@@ -503,15 +504,12 @@ export class ChartsController {
       status: string;
       timezone: string;
       owner_team: string | null;
-      packages: string[];
       connections: number;
       proposed: number;
       approved: number;
       last_evidence: string | null;
     }>(
       `SELECT c.id, c.name, c.code, c.status::text AS status, c.timezone, c.owner_team,
-         COALESCE((SELECT array_agg(p.name || ' v' || p.version ORDER BY p.name) FROM customer_packages cp
-                   JOIN service_packages p ON p.id = cp.package_id WHERE cp.customer_id = c.id), '{}') AS packages,
          (SELECT count(*) FROM connections k WHERE k.customer_id = c.id)::int AS connections,
          (SELECT count(*) FROM baseline_items b WHERE b.customer_id = c.id AND b.status = 'proposed')::int AS proposed,
          (SELECT count(*) FROM baseline_items b WHERE b.customer_id = c.id AND b.status = 'approved')::int AS approved,
@@ -609,19 +607,14 @@ export class ChartsController {
       });
       const next = !c.connections
         ? { text: "Connect their Splunk", to: "/connections" }
-        : !c.packages.length
+        : c.proposed
           ? {
-              text: "Assign a service package",
-              to: `/customers/${c.id}?tab=setup`,
+              text: `Review ${c.proposed} proposed check${c.proposed > 1 ? "s" : ""}`,
+              to: `/customers/${c.id}?tab=baseline`,
             }
-          : c.proposed
-            ? {
-                text: `Review ${c.proposed} proposed check${c.proposed > 1 ? "s" : ""}`,
-                to: `/customers/${c.id}?tab=baseline`,
-              }
-            : !c.approved
-              ? { text: "Run discovery", to: "/connections/manage" }
-              : null;
+          : !c.approved
+            ? { text: "Run discovery", to: "/connections/manage" }
+            : null;
       return {
         id: c.id,
         name: c.name,
@@ -629,7 +622,6 @@ export class ChartsController {
         status: c.status,
         timezone: c.timezone,
         ownerTeam: c.owner_team,
-        packages: c.packages,
         connections: c.connections,
         overall: known.length ? overall(known) : null,
         areas,
@@ -678,8 +670,8 @@ export class ChartsController {
         opened_at: string;
       }
     >(
-      `SELECT i.*, c.name AS customer_name, c.status AS customer_status, c.timezone, k.name AS connection_name,
-         b.kind, b.subject, b.expected_value::float8 AS expected_value, b.unit, b.late_minutes::float8 AS late_minutes
+      `SELECT i.*, ${RECOVERY_NEEDED_SQL} AS recovery_needed, c.name AS customer_name, c.status AS customer_status,
+         c.timezone, k.name AS connection_name, b.kind, b.subject, b.expected_value::float8 AS expected_value, b.unit, b.late_minutes::float8 AS late_minutes
        FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id
        LEFT JOIN baseline_items b ON b.id = i.baseline_item_id WHERE i.id = $1`,
       [uuid(id)],
@@ -1147,10 +1139,6 @@ export class ChartsController {
        WHERE k.customer_id = $1 ORDER BY k.name`,
       [c.id, STALE_MINUTES],
     );
-    const packages = await query<{ name: string; version: number }>(
-      `SELECT p.name, p.version FROM customer_packages cp JOIN service_packages p ON p.id = cp.package_id WHERE cp.customer_id = $1`,
-      [c.id],
-    );
     const counts = await one<{
       proposed: number;
       open_issues: number;
@@ -1200,7 +1188,6 @@ export class ChartsController {
     const evaluated = items.filter((i) => state(i) !== "none").length;
     return {
       customer: c,
-      packages,
       areas: {
         service: area("service"),
         telemetry: area("telemetry"),
@@ -1212,13 +1199,6 @@ export class ChartsController {
       },
       // How this customer's promise is checked, step by step — each step says whether it is in place.
       steps: [
-        {
-          name: "Package assigned",
-          state: packages.length ? "ok" : "warn",
-          detail: packages.length
-            ? packages.map((p) => `${p.name} v${p.version}`).join(", ")
-            : "No package — expectations come only from the baseline.",
-        },
         {
           name: "Connections verified",
           state: !conns.length

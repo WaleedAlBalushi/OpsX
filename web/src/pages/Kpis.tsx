@@ -3,6 +3,7 @@ import { api, when } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useScope } from "../scope";
 import { usePortfolio } from "../portfolio";
+import { REPORT_TABS } from "./Reports";
 import {
   Bars,
   Distribution,
@@ -12,7 +13,7 @@ import {
   Topbar,
 } from "../kit";
 
-// Reports · Assurance KPIs. Primary question: "How fast do we detect, take and fix problems, and how much visibility
+// Reports · KPIs. Primary question: "How fast do we detect, take and fix problems, and how much visibility
 // did customers lose?" Owner API: GET /api/kpis?customerId=&month=YYYY-MM. OpsX's own records only; a finished
 // month is a frozen snapshot. Months are UTC.
 
@@ -168,9 +169,9 @@ export function Kpis() {
   const k = data?.kpis;
   return (
     <>
-      <Topbar crumbs={["Reports", "Assurance KPIs"]} />
+      <Topbar crumbs={["Reports", "KPIs"]} tabs={REPORT_TABS} />
       <PageHead
-        title="Assurance KPIs"
+        title="KPIs"
         sub={`How fast we detect, take and fix problems — ${name ?? "all customers"}. Measured from OpsX's own records, no estimates.`}
         actions={
           <label className="field" style={{ minWidth: 160 }}>

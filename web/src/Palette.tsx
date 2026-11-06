@@ -105,7 +105,7 @@ export function Palette({
           : r.next
             ? `setup: ${r.next.text}`
             : r.overall
-              ? "all checks on promise"
+              ? "all checks healthy"
               : "nothing checked yet",
         to: `/customers/${r.id}`,
         condition: r.overall,

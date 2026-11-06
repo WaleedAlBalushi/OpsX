@@ -382,6 +382,36 @@ export function SituationDetail() {
           )}
         </p>
         {!s.cause && <SeenBefore data={a.seenBefore} />}
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {s.root_issue_id && (
+            <Link className="btn" to={`/issues/${s.root_issue_id}`}>
+              See the evidence
+            </Link>
+          )}
+          {s.customer_id ? (
+            <Link
+              className="btn"
+              to={`/customers/${s.customer_id}?tab=topology`}
+            >
+              See the topology
+            </Link>
+          ) : (
+            <Link className="btn" to="/infrastructure/map">
+              See the dependency map
+            </Link>
+          )}
+          {!s.closed_at && s.root_issue_id && (
+            <Link
+              className="btn"
+              to={`/changes/new?${new URLSearchParams({ issueId: s.root_issue_id, title: s.title, ...(s.customer_id ? { customerId: s.customer_id } : {}) })}`}
+            >
+              Request a change
+            </Link>
+          )}
+          <Link className="btn" to="/reports">
+            Report
+          </Link>
+        </div>
         <FactStrip
           facts={[
             {

@@ -131,10 +131,6 @@ export class ReportsController {
       `SELECT reason, starts_at, ends_at FROM maintenance_windows WHERE customer_id = $1 AND starts_at < $3 AND ends_at > $2`,
       [c.id, from, to],
     );
-    const packages = await query<{ name: string; version: number }>(
-      "SELECT p.name, p.version FROM customer_packages cp JOIN service_packages p ON p.id = cp.package_id WHERE cp.customer_id = $1",
-      [c.id],
-    );
     // What we delivered: one line per kind of expectation.
     const byKind = new Map<string, typeof items>();
     for (const i of items)
@@ -152,9 +148,6 @@ export class ReportsController {
       title: `${c.name} · monthly service report`,
       audience: "customer-facing",
       period: { from, to, month: m, timeZone: c.timezone },
-      package:
-        packages.map((p) => `${p.name} v${p.version}`).join(", ") ||
-        "no package",
       kpis: {
         delivered: pct(healthy),
         notVerified: pct(Math.max(0, expected - healthy - problem)),

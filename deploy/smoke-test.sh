@@ -56,9 +56,6 @@ CUST=$(call "$JAR" POST /customers '{"name":"Cedar Logistics","code":"cedar"}')
 check "customer created" '"id"' "$CUST"
 CID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CUST")
 check "duplicate code refused" 'HTTP400' "$(call "$JAR" POST /customers '{"name":"Other","code":"CEDAR"}')"
-PKG=$(call "$JAR" POST /packages '{"name":"Standard SOC"}'); PID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$PKG")
-check "expectation added" '"id"' "$(call "$JAR" POST "/packages/$PID/expectations" '{"area":"telemetry","name":"Firewall logs every 5 min"}')"
-check "package assigned" '"ok":true' "$(call "$JAR" POST "/customers/$CID/packages" "{\"packageId\":\"$PID\"}")"
 check "URL as host refused" 'HTTP400' "$(call "$JAR" POST /connections '{"name":"bad","kind":"splunk","host":"http://evil","port":8089}')"
 CONN=$(call "$JAR" POST /connections "{\"name\":\"Lab DB\",\"kind\":\"http\",\"host\":\"db\",\"port\":5432,\"useTls\":false,\"secret\":\"Sup3r-S3cret-Value\",\"customerId\":\"$CID\"}")
 KID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CONN")
@@ -181,6 +178,10 @@ check "KPIs for all customers this month" '"mttd":{' "$(call "$JAR" GET /kpis)"
 check "KPIs for one customer with a 6-month trend" '"trend":[' "$(call "$JAR" GET "/kpis?customerId=$CID")"
 check "KPIs: bad month refused" 'HTTP400' "$(call "$JAR" GET "/kpis?month=2026-13")"
 check "KPIs: future month refused" 'HTTP400' "$(call "$JAR" GET "/kpis?month=2099-01")"
+check "monitoring states answer" '"cannot_evaluate":' "$(call "$JAR" GET /monitoring-states)"
+check "monitoring states for one customer" '"undecided":' "$(call "$JAR" GET "/monitoring-states?customerId=$CID")"
+check "agreements are retired" 'HTTP404' "$(call "$JAR" GET /catalog/agreements)"
+check "packages are retired" 'HTTP404' "$(call "$JAR" GET /packages)"
 check "KPIs need sign-in" 'HTTP401' "$(call "$JAR2" GET /kpis)"
 check "acknowledge a situation" '"ok":true' "$(call "$JAR" POST "/situations/$IID/acknowledge")"
 check "add a note" '"ok":true' "$(call "$JAR" POST "/situations/$IID/notes" '{"text":"Checking the replay host"}')"

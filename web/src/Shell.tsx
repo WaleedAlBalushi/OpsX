@@ -40,9 +40,9 @@ interface Item {
 
 const GROUPS: Array<{ head: string; items: Item[] }> = [
   {
-    head: "Workspace",
+    head: "Work",
     items: [
-      { label: "Home", to: "/", icon: <Home size={16} /> },
+      { label: "Overview", to: "/", icon: <Home size={16} /> },
       {
         label: "Issues",
         to: "/issues",
@@ -53,24 +53,25 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
     ],
   },
   {
-    head: "Assurance areas",
+    head: "Assurance",
     items: [
-      {
-        label: "Service & Packages",
-        to: "/packages",
-        icon: <Boxes size={16} />,
-      },
       { label: "Telemetry", to: "/telemetry", icon: <Radio size={16} /> },
       {
         label: "Infrastructure",
         to: "/infrastructure",
         icon: <Server size={16} />,
       },
+      {
+        label: "Monitoring coverage",
+        to: "/coverage",
+        icon: <Boxes size={16} />,
+      },
     ],
   },
   {
-    head: "Act",
+    head: "Support",
     items: [
+      { label: "Reports", to: "/reports", icon: <FileText size={16} /> },
       { label: "Playbooks", to: "/playbooks", icon: <BookOpen size={16} /> },
       {
         label: "Change Approval",
@@ -78,8 +79,6 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         icon: <CheckSquare size={16} />,
         counter: "changes",
       },
-      { label: "Reports", to: "/reports", icon: <FileText size={16} /> },
-      { label: "Assurance KPIs", to: "/kpis", icon: <Gauge size={16} /> },
     ],
   },
   {
@@ -126,7 +125,7 @@ const PAGES: PageLink[] = [
     to: "/telemetry/delivery",
     group: "Telemetry",
   },
-  { label: "Coverage", to: "/packages/coverage", group: "Service & Packages" },
+  { label: "KPIs", to: "/reports/kpis", group: "Reports" },
   {
     label: "Dependency map",
     to: "/infrastructure/map",
@@ -215,10 +214,10 @@ function CustomerLinks() {
 // Breadcrumb for pages that do not set their own (see Topbar in kit.tsx).
 const TITLES: Record<string, string> = {
   customers: "Customers",
-  packages: "Service & Packages",
-  playbooks: "Act / Playbooks",
-  changes: "Act / Change Approval",
-  reports: "Act / Reports",
+  coverage: "Monitoring coverage",
+  playbooks: "Support / Playbooks",
+  changes: "Support / Change Approval",
+  reports: "Support / Reports",
   connections: "Setup / Connections",
   lab: "Setup / Lab & Scenarios",
   admin: "Admin",

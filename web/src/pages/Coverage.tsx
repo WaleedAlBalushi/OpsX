@@ -1,10 +1,10 @@
 import { api } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
+import { MonitoringStates } from "./Home";
 import { LimitBar, Progress, StateBadge, Topbar, Verdict } from "../kit";
-import { SERVICE_TABS } from "./Packages";
 
-// Service & Packages · Coverage. Primary question: "What can we verify right now?"
+// Monitoring coverage. Primary question: "What can we verify right now?"
 // Condition and evidence are two separate answers. Owner API: GET /api/coverage.
 
 interface Cell {
@@ -65,9 +65,10 @@ export function Coverage() {
     data?.totals.cells ? Math.round((n / data.totals.cells) * 100) : 0;
   return (
     <>
-      <Topbar crumbs={["Service & Packages", "Coverage"]} tabs={SERVICE_TABS} />
+      <Topbar crumbs={["Assurance", "Monitoring coverage"]} />
+      <MonitoringStates />
       <PageHead
-        title="Coverage & Visibility"
+        title="Monitoring coverage"
         sub="What can we verify right now? Condition and evidence are two separate answers."
       />
       <ErrorNote error={error} />

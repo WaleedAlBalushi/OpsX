@@ -216,7 +216,6 @@ interface ServiceReport {
   title: string;
   audience: string;
   period: { from: string; to: string; month: string; timeZone: string };
-  package: string;
   kpis: {
     delivered: number | null;
     notVerified: number | null;
@@ -352,7 +351,7 @@ function ServiceDoc({ customer }: { customer: Customer }) {
     <Doc
       kicker="SERVICE REPORT"
       title={data.title}
-      sub={`${new Date(data.period.from).toLocaleDateString()} – ${new Date(data.period.to).toLocaleDateString()} (${data.period.timeZone}) · ${data.package}`}
+      sub={`${new Date(data.period.from).toLocaleDateString()} – ${new Date(data.period.to).toLocaleDateString()} (${data.period.timeZone})`}
       csv={() =>
         downloadCsv(
           `${customer.name}-service-${data.period.month}.csv`,
@@ -378,7 +377,7 @@ function ServiceDoc({ customer }: { customer: Customer }) {
         ]}
       />
       <div className="docsec">
-        <h3>Assurance KPIs</h3>
+        <h3>KPIs</h3>
         {kpis.data ? (
           <KpiSummary k={kpis.data.kpis} />
         ) : (
@@ -539,6 +538,11 @@ type Pick =
   | { kind: "hosts" }
   | { kind: "evidence"; id: string; label: string };
 
+export const REPORT_TABS = [
+  { label: "Customer reports", to: "/reports" },
+  { label: "KPIs", to: "/reports/kpis" },
+];
+
 export function Reports() {
   const customers = useLoad(() => api.get<Customer[]>("/customers"));
   const changes = useLoad(() =>
@@ -598,7 +602,7 @@ export function Reports() {
     null;
   return (
     <>
-      <Topbar crumbs={["Act", "Reports"]} />
+      <Topbar crumbs={["Reports", "Customer reports"]} tabs={REPORT_TABS} />
       <PageHead
         title="Reports"
         sub="Proof for customers, managers and auditors — generated from evidence"

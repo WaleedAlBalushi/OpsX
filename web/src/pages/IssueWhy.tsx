@@ -624,6 +624,16 @@ export function IssueWhy() {
                   {busy ? "Working…" : "Re-run investigation"}
                 </button>
                 <Link to={change}>Request a change (approval)</Link>
+                <Link
+                  to={
+                    i.customer_id
+                      ? `/customers/${i.customer_id}?tab=topology`
+                      : "/infrastructure/map"
+                  }
+                >
+                  See the topology
+                </Link>
+                <Link to="/reports">Report</Link>
               </div>
             </details>
           </div>

@@ -56,6 +56,12 @@ import { runPlaybook } from "./playbooks";
 
 // Consecutive Healthy checks (5 min apart) before a recovery counts as verified.
 export const RECOVERY_CHECKS = 3;
+// A platform condition such as Splunk health can flip on and off for hours, whatever the customer's size. It stays
+// one open problem until it has been stable for an hour (12 checks, every 5 min) instead of reopening each time.
+export const STABLE_RECOVERY_CHECKS = 12;
+export const RECOVERY_NEEDED_SQL = `CASE WHEN i.key LIKE 'health:%' THEN ${STABLE_RECOVERY_CHECKS} ELSE ${RECOVERY_CHECKS} END`;
+export const recoveryChecksFor = (key: string) =>
+  key.startsWith("health:") ? STABLE_RECOVERY_CHECKS : RECOVERY_CHECKS;
 
 // Runs every approved, evaluated baseline item against fresh evidence, stores the result and keeps issues current.
 
@@ -468,7 +474,7 @@ async function trackIssue(
       `UPDATE issues SET healthy_streak = healthy_streak + 1, last_seen_at = $2::timestamptz,
          closed_at = CASE WHEN healthy_streak + 1 >= $3::int THEN $2::timestamptz ELSE NULL END
        WHERE key = $1 AND closed_at IS NULL`,
-      [key, now, RECOVERY_CHECKS],
+      [key, now, recoveryChecksFor(key)],
     );
     return;
   }

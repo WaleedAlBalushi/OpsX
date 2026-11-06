@@ -173,7 +173,7 @@ Reuse these before adding CSS. New classes go at the end of `styles.css`, built 
 - **Reporting words** for silence checks (host, index, log type): Reporting (Healthy) · Late, needs a check (Degraded) ·
   Not reporting (Broken) · Not watched (customer request). Levels: Critical, High, Standard, Low.
 - **Unknown = OpsX cannot tell now.** It is never "OK" and never "down".
-- **Name the next step** in empty and setup states ("Next: Assign a service package →").
+- **Name the next step** in empty and setup states ("Next: Run discovery →").
 - **Times:** "3 min ago" for freshness, the customer's time zone for customer days, UTC in queries.
 - **Units:** MiB (licence) with two decimals under 10, percentages as measured (never rounded up past a threshold).
 

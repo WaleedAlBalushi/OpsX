@@ -20,8 +20,8 @@ import { ago } from "./Baseline";
 import { usePortfolio } from "../portfolio";
 import { useInScope, useScope } from "../scope";
 
-// Home · Control Tower. Primary question: "Are we delivering what we promised — and what proves it?"
-// Owner API: GET /api/control-tower?days=1|7|30
+// Overview. Primary question: "What needs attention now, and what can't OpsX verify?"
+// Owner APIs: GET /api/control-tower?days=1|7|30, GET /api/monitoring-states
 
 interface Row {
   id: string;
@@ -105,6 +105,108 @@ function LicenceCell({ id }: { id: string }) {
 }
 
 // What to act on, worst first: one row per situation (alarms that share a cause), then setup steps.
+interface States {
+  counts: Record<
+    | "not_reporting"
+    | "cannot_evaluate"
+    | "no_check"
+    | "proposed"
+    | "undecided"
+    | "reporting",
+    number
+  >;
+  notScheduled: number;
+  undecided: {
+    learning: number;
+    eventDriven: number;
+    searches: number;
+    patterned: number;
+  };
+}
+
+// Six separate answers, never merged: a gap in monitoring is not a failure, and neither is proof of health.
+export function MonitoringStates() {
+  const { scope } = useScope();
+  const { data } = useLoad(
+    () =>
+      api.get<States>(
+        `/monitoring-states${scope ? `?customerId=${scope}` : ""}`,
+      ),
+    [scope],
+  );
+  if (!data) return null;
+  const c = data.counts;
+  const u = data.undecided;
+  const rows: Array<[string, number, string, string, string]> = [
+    ["Not reporting correctly", c.not_reporting, "bad", "/issues", "Open issues"],
+    [
+      "Cannot be evaluated",
+      c.cannot_evaluate,
+      "muted",
+      "/coverage",
+      "See why",
+    ],
+    ["Approved, no working check", c.no_check, "warn", "/coverage", "See why"],
+    ["Waiting for approval", c.proposed, "warn", "/telemetry", "Review"],
+    [
+      "Discovered, no decision",
+      c.undecided,
+      "muted",
+      "/telemetry",
+      [
+        u.patterned && `${u.patterned} with a pattern`,
+        u.eventDriven && `${u.eventDriven} event-driven`,
+        u.learning && `${u.learning} still learning`,
+        u.searches && `${u.searches} searches`,
+      ]
+        .filter(Boolean)
+        .join(" · ") || "Review",
+    ],
+    ["Reporting correctly", c.reporting, "ok", "/telemetry", "Fresh evidence"],
+  ];
+  return (
+    <Section
+      title="What is monitored"
+      sub="What OpsX can prove, and what it can't"
+    >
+      <div className="flush-table">
+        <table>
+          <thead>
+            <tr>
+              <th>State</th>
+              <th>Count</th>
+              <th>Next</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, n, tone, to, next]) => (
+              <tr key={label}>
+                <td>
+                  <span
+                    className={`dot bg-${n ? tone : "muted"}`}
+                    aria-hidden="true"
+                  />{" "}
+                  {label}
+                </td>
+                <td className="mono">{n}</td>
+                <td className="small">
+                  {n ? <Link to={to}>{next}</Link> : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data.notScheduled > 0 && (
+        <p className="small muted">
+          {data.notScheduled} approved setting
+          {data.notScheduled > 1 ? "s are" : " is"} not checked on a schedule.
+        </p>
+      )}
+    </Section>
+  );
+}
+
 function NeedsYou({
   checking,
   situations,
@@ -151,7 +253,7 @@ function NeedsYou({
       {situations && items.length === 0 && (
         <p className="small muted">
           {checking
-            ? "Nothing needs you: no open situation and every customer is set up."
+            ? "Nothing needs you now: no open situation."
             : "Nothing is checked yet, so this list cannot be trusted."}
         </p>
       )}
@@ -237,12 +339,14 @@ export function Home() {
         : open.length
           ? `${open.length} situation${open.length > 1 ? "s" : ""} need${open.length > 1 ? "" : "s"} you`
           : data.kpis.onPromise === data.kpis.checkedCustomers
-            ? "Every customer on promise"
+            ? data.kpis.visibilityGaps
+              ? "Nothing needs you, some checks can't be verified"
+              : "Everything OpsX checks is healthy"
             : "No situation open, some checks not Healthy";
   const points = data ? buckets(data) : [];
   return (
     <>
-      <Topbar crumbs={["Workspace", "Control Tower"]} />
+      <Topbar crumbs={["Work", "Overview"]} />
       <ErrorNote error={error || sit.error} />
       {!data && !error && <Loading />}
       {data && data.kpis.evaluated === 0 && (
@@ -305,21 +409,16 @@ export function Home() {
             <FactStrip
               facts={[
                 {
-                  label: "Customers on promise",
+                  label: "Customers healthy",
                   value: data.kpis.checkedCustomers
                     ? `${data.kpis.onPromise} of ${data.kpis.checkedCustomers}`
                     : "—",
-                  note: "every checked area Healthy",
+                  note: "every check they have is Healthy",
                 },
                 {
                   label: "Open situations",
                   value: String(open.length),
                   note: `${data.kpis.openIssues} alarm${data.kpis.openIssues === 1 ? "" : "s"} · ${data.kpis.brokenIssues} broken`,
-                },
-                {
-                  label: `Telemetry SLO · ${span}`,
-                  value: data.kpis.slo === null ? "—" : `${data.kpis.slo}%`,
-                  note: `target ${TARGET}%`,
                 },
                 {
                   label: "Cannot verify now",
@@ -433,6 +532,7 @@ export function Home() {
                 checking={data.kpis.evaluated > 0}
                 situations={sit.data?.situations ?? (sit.error ? [] : null)}
               />
+              <MonitoringStates />
               <Section
                 title="Estate"
                 sub="SIEM servers OpsX reads"

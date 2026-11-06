@@ -438,7 +438,7 @@ const nameOf = (r: Row) =>
 interface Learned {
   customer_id: string;
   subject: string;
-  pattern: "steady" | "regular" | "event_driven" | "learning";
+  pattern: "steady" | "regular" | "mostly_steady" | "event_driven" | "learning";
   why: string | null;
   role: string | null;
   last_bucket: string | null;
@@ -458,6 +458,7 @@ const PATTERN: Record<string, string> = {
   learning: "still learning",
   steady: "steady · not approved",
   regular: "regular batch · not approved",
+  mostly_steady: "mostly steady · not approved",
 };
 // "seen for 3 of the 7 days needed" → shown on the chip, so the reason is visible without hovering.
 const patternText = (l: { pattern: string; why: string | null }) =>
@@ -656,8 +657,10 @@ function ExpectedLogTypes({
             {unwatchedHosts > 1 ? "s" : ""} learned, none of their log types
             watched yet —{" "}
             {[
-              byPattern("steady") + byPattern("regular") &&
-                `${byPattern("steady") + byPattern("regular")} with a reliable pattern, not approved`,
+              byPattern("steady") +
+                byPattern("regular") +
+                byPattern("mostly_steady") &&
+                `${byPattern("steady") + byPattern("regular") + byPattern("mostly_steady")} with a reliable pattern, not approved`,
               byPattern("event_driven") &&
                 `${byPattern("event_driven")} event-driven (never proposed)`,
               byPattern("learning") &&
@@ -1041,7 +1044,7 @@ export function TelemetrySources() {
   );
 }
 
-// --- Ingestion & licence: "Is each customer inside the volume their package allows?" --------------
+// --- Ingestion & licence: "Is each customer inside their approved daily volume?" --------------
 
 interface Licence {
   customer: { id: string; name: string; timezone: string };
@@ -1246,7 +1249,7 @@ export function TelemetryLicence() {
       />
       <PageHead
         title="Ingestion & licence"
-        sub="Is each customer inside the volume their package allows — and is the number trustworthy?"
+        sub="Is each customer inside their approved daily volume — and is the number trustworthy?"
       />
       {!scope && <LicenceSummary />}
       <ErrorNote error={lic.error} />

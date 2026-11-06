@@ -263,20 +263,20 @@ and **All customers**. `Ctrl+K` searches customers, hosts, issues and pages.
 
 ```mermaid
 flowchart TB
-    subgraph WS["WORKSPACE"]
-        H["Home<br/>control tower"]
+    subgraph WS["WORK"]
+        H["Overview"]
         I["Issues<br/>action queue, situations"]
         C["Customers<br/>portfolio, customer pages"]
     end
-    subgraph AA["ASSURANCE AREAS"]
-        SP["Service & Packages<br/>packages, coverage"]
+    subgraph AA["ASSURANCE"]
         T["Telemetry<br/>sources, licence, SIEM health"]
         IN["Infrastructure<br/>servers, Splunk logs, dependency map"]
+        CV["Monitoring coverage"]
     end
-    subgraph ACT["ACT"]
+    subgraph ACT["SUPPORT"]
+        RE["Reports<br/>customer reports, KPIs"]
         PB["Playbooks"]
         CA["Change Approval"]
-        RE["Reports"]
     end
     subgraph SET["SETUP"]
         CO["Connections<br/>onboarding, doctor, integrations,<br/>notifications, manage"]
@@ -287,25 +287,24 @@ flowchart TB
     SET -. "feeds" .-> WS
 ```
 
-### Workspace
+### Work
 
 | Page | The question it answers | What you see |
 |---|---|---|
-| **Home** | *Are we delivering what we promised, and what proves it?* | One overall state, a few key numbers, "Needs you now", last 1 / 7 / 30 days. The 5-minute morning round. |
+| **Overview** | *What needs attention now, and what can't OpsX verify?* | One overall state, a few key numbers, "Needs you now", last 1 / 7 / 30 days. The 5-minute morning round. |
 | **Issues · Action queue** | *What needs me now?* | Open problems only, worst first. Everything else stays quiet. |
 | **Issues · Situations** | *Which problems share one cause, and who is handling them?* | Related issues handled as one: acknowledge, assign, notes, confirmed cause. |
 | **Issue · Why?** | *Why is this not Healthy, what did OpsX already check, and what next?* | The investigation step by step with its queries, history and live volume charts, a cause → harm map, the timeline, the next step. |
 | **Customers** | *Which customer needs me, and where do I go next?* | Portfolio cards with Service, Telemetry and Infrastructure state; filters: needs attention, on promise, setting up. |
-| **Customer page** | *Is this customer's promise delivered?* | Three summary boxes and the tabs **Assurance profile** (the promise as a chain: Customer → Package → Components → Evidence → Results → Situation → Recovery), **Topology**, **Baseline** and **Settings**. |
+| **Customer page** | *What is happening in this customer's environment?* | Three summary boxes and the tabs **Assurance profile** (the promise as a chain: Customer → Package → Components → Evidence → Results → Situation → Recovery), **Topology**, **Baseline** and **Settings**. |
 
-### Assurance areas
+### Assurance
 
 | Page | The question it answers | What you see |
 |---|---|---|
-| **Packages** | *What did we promise, to whom, and what delivers it?* | Service packages, their customers and what each includes. |
-| **Coverage** | *What can we verify right now?* | For every promise: is there a check, and is its evidence fresh? Missing coverage stays visible. |
+| **Monitoring coverage** | *What can OpsX prove right now?* | Six monitoring states, then every check with its evidence. Missing coverage stays visible. |
 | **Telemetry · Sources** | *Is every expected source sending?* | Every index, host and log type with last seen and allowed delay; **visibility gaps** (volume, quality, forwarder); new checks waiting for approval. |
-| **Telemetry · Ingestion & licence** | *Is each customer inside the volume their package allows?* | All customers on one screen, closest to the limit first. Per customer: today against the allowance, a 7 / 30-day chart (click a day for its hours), **what makes up today's usage**, and the limit editor with history. |
+| **Telemetry · Ingestion & licence** | *Is each customer inside their approved daily volume?* | All customers on one screen, closest to the limit first. Per customer: today against the allowance, a 7 / 30-day chart (click a day for its hours), **what makes up today's usage**, and the limit editor with history. |
 | **Telemetry · SIEM health** | *Can our SIEMs receive, index and search, apart from any one customer?* | The Splunk platform itself. |
 | **Infrastructure · Servers** | *Are the servers that carry customer data healthy?* | CPU, memory, disk and Splunk health over 6 h / 24 h / 7 d; **Server why?** shows which process or customer index uses the resource. |
 | **Infrastructure · Splunk logs** | *What went wrong inside this Splunk, without the noise?* | `splunkd.log` grouped into patterns, known noise folded, only new or rising errors counted, the real lines on click. |

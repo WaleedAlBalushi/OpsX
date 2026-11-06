@@ -93,12 +93,12 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | Telemetry, scheduled searches | `assurance/views.controller.ts` | `pages/Telemetry.tsx`, `facts.ts` |
 | Delivery check | `assurance/delivery.ts`, `delivery.controller.ts` | `pages/Delivery.tsx` |
 | Licence / allowance | `assurance/investigate.ts` | `pages/LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx` |
-| KPIs / charts | `assurance/kpis.ts`, `kpis.controller.ts`, `charts.controller.ts` | `pages/Kpis.tsx` |
+| KPIs (a Reports tab) / charts | `assurance/kpis.ts`, `kpis.controller.ts`, `charts.controller.ts` | `pages/Kpis.tsx` |
 | Reports | `assurance/reports.controller.ts` | `pages/Reports.tsx` |
 | Change approvals | `assurance/changes.controller.ts` | `pages/Changes.tsx` |
 | Lab scenarios | `assurance/lab.ts` | `pages/Lab.tsx` |
-| Services, packages, agreements (R4) | `catalog/rules.ts`, `catalog.controller.ts`, `activate.ts` | `pages/Packages.tsx`, `Agreement.tsx`, `CatalogParts.tsx`, `Coverage.tsx` |
-| Customers, old package API | `setup/catalog.controller.ts`, `assurance/service.controller.ts` | `pages/Customers.tsx`, `CustomerViews.tsx` |
+| Monitoring states | `assurance/states.ts`, `views.controller.ts` | `pages/Home.tsx` (`MonitoringStates`), `Coverage.tsx` |
+| Customers, coverage | `setup/catalog.controller.ts`, `assurance/service.controller.ts` | `pages/Customers.tsx`, `CustomerViews.tsx` |
 | Connections, doctor | `setup/connections.controller.ts`, `doctor.ts` | `pages/Connections.tsx` |
 | Login, users, audit | `auth/`, `admin/users.controller.ts`, `audit.ts` | `pages/AuthPages.tsx`, `Admin.tsx` |
 | Secrets, MFA, signing | `security/` | — |

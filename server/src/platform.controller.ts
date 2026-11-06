@@ -42,9 +42,6 @@ export class PlatformController {
     const c = await one<Record<string, number>>(`SELECT
       (SELECT count(*) FROM customers)::int AS customers,
       (SELECT count(*) FROM customers WHERE status = 'live')::int AS live_customers,
-      (SELECT count(*) FROM service_packages)::int AS packages,
-      (SELECT count(*) FROM package_expectations)::int AS expectations,
-      (SELECT count(*) FROM customer_packages)::int AS assignments,
       (SELECT count(*) FROM connections)::int AS connections,
       (SELECT count(*) FROM connections WHERE status = 'ok')::int AS connections_ok,
       (SELECT count(*) FROM connections WHERE last_test_at IS NOT NULL)::int AS connections_tested,

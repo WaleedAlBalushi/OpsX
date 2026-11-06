@@ -27,6 +27,7 @@ import {
   splitSource,
 } from "./baseline";
 import { runDiscovery } from "./discovery";
+import { RECOVERY_NEEDED_SQL } from "./runner";
 
 // A latest result older than this means checks are not running, so it no longer counts as current.
 const RESULT_STALE_MINUTES = 15;
@@ -213,7 +214,7 @@ export class AssuranceController {
   // Primary question of the Issues page: what is not Healthy right now, and why?
   @Get("issues")
   async issues() {
-    const cols = `i.id, i.title, i.condition, i.evidence, i.explanation, i.detail, i.investigation, i.healthy_streak, i.acknowledged_at, i.opened_at, i.last_seen_at, i.closed_at,
+    const cols = `i.id, i.title, i.condition, i.evidence, i.explanation, i.detail, i.investigation, i.healthy_streak, ${RECOVERY_NEEDED_SQL} AS recovery_needed, i.acknowledged_at, i.opened_at, i.last_seen_at, i.closed_at,
       i.customer_id, c.name AS customer_name, c.status AS customer_status, k.name AS connection_name,
       b.kind, b.subject, b.expected_value::float8 AS expected_value, b.late_minutes::float8 AS late_minutes, i.situation_id,
       i.last_seen_at < NOW() - make_interval(mins => ${RESULT_STALE_MINUTES}) AS check_stale`;
