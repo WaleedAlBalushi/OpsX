@@ -92,13 +92,15 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | Issues and their steps | `assurance/work.controller.ts`, `playbooks.ts` | `pages/Issues.tsx`, `IssueWhy.tsx`, `Playbooks.tsx` |
 | Telemetry, scheduled searches | `assurance/views.controller.ts` | `pages/Telemetry.tsx`, `facts.ts` |
 | Delivery check | `assurance/delivery.ts`, `delivery.controller.ts` | `pages/Delivery.tsx` |
-| Licence / allowance | `assurance/investigate.ts` | `pages/LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx` |
+| Licence / allowance | `assurance/investigate.ts`; capacity `connectors/splunk-reads.ts` | `pages/Ingestion.tsx`, `LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx` |
 | KPIs (a Reports tab) / charts | `assurance/kpis.ts`, `kpis.controller.ts`, `charts.controller.ts` | `pages/Kpis.tsx` |
 | Reports, reporting gaps | `assurance/reports.controller.ts` | `pages/Reports.tsx` |
 | Change approvals | `assurance/changes.controller.ts` | `pages/Changes.tsx` |
 | Lab scenarios | `assurance/lab.ts` | `pages/Lab.tsx` |
 | Estimates (ingestion, disk) | — | `forecast.ts`, `pages/LicenceView.tsx`, `Infrastructure.tsx` |
-| Topology, recorded stages | `assurance/charts.controller.ts`, `setup/catalog.controller.ts` | `pages/CustomerViews.tsx` |
+| Topology, impact, recorded components | `assurance/topology-model.ts` (rules), `topology.ts` (graph), `topology.controller.ts` | `pages/Topology.tsx`, `topology/` |
+| Matrix, history, blind spots, what changed, ingestion fleet, investigation evidence | `assurance/workspaces.ts` (rules), `workspaces.controller.ts` | `pages/TelemetryViews.tsx`, `Ingestion.tsx`, `WhatChanged.tsx`, `Forwarders.tsx`, `console/EvidenceTimeline.tsx` |
+| AWS Operations (design only, no connector) | — | `pages/AwsOperations.tsx`, `docs/AWS_OPERATIONS_DESIGN.md` |
 | Overview | `assurance/console.controller.ts`, `states.ts` | `pages/Overview.tsx`, `console/Visibility.tsx` |
 | Charts, panels, shared console UI | — | `console/TimeChart.tsx`, `console/ui.tsx`, `console/console.css` |
 | Source table and detail | `charts.controller.ts` (`telemetry/source`) | `console/SourceTable.tsx` |
@@ -125,7 +127,8 @@ After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, 
 - `docs/DESIGN_PRINCIPLES.md` — UX principles behind the UI guide
 - `docs/ASSURANCE_CHECKS.md` — what each check means and how status is decided
 - `docs/FRONTEND_REBUILD.md` — frontend requirements, batch status and open limits
-- `docs/FUTURE_ARCHITECTURE.md` — agreed future architecture (AWS, topology, map); not built
+- `docs/FUTURE_ARCHITECTURE.md` — agreed future architecture
+- `docs/AWS_OPERATIONS_DESIGN.md` — AWS Operations design, waiting for approval
 - `docs/runbooks/` — how to run OpsX and set up Splunk
 - `docs/decisions/` — architecture decisions (ADRs)
 - v1 is not in the tree any more: it is in git tag `v1-prototype`

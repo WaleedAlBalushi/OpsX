@@ -627,11 +627,11 @@ export function IssueWhy() {
                 <Link
                   to={
                     i.customer_id
-                      ? `/customers/${i.customer_id}?tab=topology`
-                      : "/siem/topology"
+                      ? `/topology/impact?customer=${i.customer_id}&issue=${i.id}`
+                      : "/topology"
                   }
                 >
-                  See the topology
+                  See the impact
                 </Link>
                 <Link to="/reports">Report</Link>
               </div>

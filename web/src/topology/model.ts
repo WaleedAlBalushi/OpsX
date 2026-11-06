@@ -1,0 +1,370 @@
+import { api } from "../api";
+
+// Client side of the one topology model. Owner APIs: GET /api/topology/fleet, /topology/customers/:id and
+// /topology/customers/:id/impact. Pages never build their own resource lists.
+
+export type Evidence = "monitored" | "observed" | "configured";
+
+export interface TopoCheck {
+  kind: string;
+  subject: string;
+  condition: string;
+  actual: string | null;
+  evaluatedAt: string | null;
+  itemId: string;
+}
+
+export interface TopoNode {
+  key: string;
+  kind: string;
+  name: string;
+  evidence: Evidence;
+  state: string | null;
+  sub: string | null;
+  customerId: string | null;
+  lastEvidence: string | null;
+  checks: TopoCheck[];
+  issues: Array<{ id: string; title: string; condition: string }>;
+  facts: Array<[string, string]>;
+  to: string | null;
+  recordId: string | null;
+  site?: string | null;
+  address?: string | null;
+  note?: string | null;
+}
+
+export interface TopoLink {
+  key: string;
+  from: string;
+  to: string;
+  relation: string;
+  evidence: Evidence;
+  note: string | null;
+  recordId: string | null;
+}
+
+export interface Graph {
+  nodes: TopoNode[];
+  links: TopoLink[];
+  layout: Array<{ node_key: string; x: number; y: number }>;
+}
+
+export interface Vocabulary {
+  kinds: string[];
+  relations: Array<{ key: string; label: string }>;
+  labels: Record<string, string>;
+}
+
+export interface ImpactEntry {
+  key: string;
+  class: "confirmed" | "possible" | "clear";
+  via: string[];
+}
+
+export const loadVocabulary = () =>
+  api.get<Vocabulary>("/topology/vocabulary");
+
+export const KIND_LABEL: Record<string, string> = {
+  opsx: "OpsX",
+  customer: "Customer",
+  splunk: "Splunk",
+  index: "Index",
+  host: "Host",
+  logtype: "Log type",
+  search: "Search",
+  group: "Group",
+  site: "Site",
+  firewall: "Firewall",
+  device: "Device",
+  forwarder: "Forwarder",
+  collector: "Collector",
+  vpn: "VPN",
+  network: "Network",
+  server: "Server",
+  ec2_instance: "EC2 instance",
+  ebs_volume: "EBS volume",
+  vpc: "VPC",
+  aws_region: "AWS Region",
+  other: "Other",
+};
+
+export const EVIDENCE_LABEL: Record<Evidence, { word: string; means: string }> =
+  {
+    monitored: {
+      word: "Monitored",
+      means: "A check gives live evidence for this resource.",
+    },
+    observed: {
+      word: "Observed",
+      means: "Discovery has seen this resource. No approved check watches it.",
+    },
+    configured: {
+      word: "Configured",
+      means:
+        "A person recorded this. No integration watches it, so its health is unknown.",
+    },
+  };
+
+export const relationLabel = (v: Vocabulary | null, relation: string) =>
+  v?.labels[relation] ?? relation.replace("_", " ");
+
+export const NODE_W = 184;
+export const NODE_H = 58;
+const COL_W = 240;
+const ROW_H = 80;
+
+// Left to right in the direction data travels. Hosting resources sit under Splunk.
+const COLUMN: Record<string, number> = {
+  site: 0,
+  device: 0,
+  firewall: 1,
+  host: 1,
+  group: 1,
+  forwarder: 2,
+  collector: 2,
+  vpn: 3,
+  network: 3,
+  splunk: 4,
+  server: 4,
+  ec2_instance: 4,
+  ebs_volume: 4,
+  vpc: 4,
+  aws_region: 4,
+  opsx: 4,
+  other: 3,
+  index: 5,
+  logtype: 6,
+  search: 6,
+};
+const FLEET_COLUMN: Record<string, number> = {
+  customer: 0,
+  splunk: 1,
+  index: 2,
+  opsx: 3,
+};
+
+const ROW_ORDER: Record<string, number> = { opsx: -1, splunk: 0 };
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+// First position for anything with no saved place. Each column is centred, so a small environment reads as a line.
+export function autoLayout(
+  nodes: Array<Pick<TopoNode, "key" | "kind">>,
+  fleet = false,
+): Map<string, Point> {
+  const columns = new Map<number, Array<Pick<TopoNode, "key" | "kind">>>();
+  for (const n of nodes) {
+    const col = fleet ? (FLEET_COLUMN[n.kind] ?? 1) : (COLUMN[n.kind] ?? 3);
+    columns.set(col, [...(columns.get(col) ?? []), n]);
+  }
+  // Empty columns take no space, so a simple environment isn't stretched across the canvas.
+  const used = [...columns.keys()].sort((a, b) => a - b);
+  const tallest = Math.max(1, ...[...columns.values()].map((c) => c.length));
+  const out = new Map<string, Point>();
+  for (const [col, list] of columns) {
+    const sorted = [...list].sort(
+      (a, b) => (ROW_ORDER[a.kind] ?? 1) - (ROW_ORDER[b.kind] ?? 1),
+    );
+    const top = ((tallest - sorted.length) * ROW_H) / 2;
+    sorted.forEach((n, i) =>
+      out.set(n.key, { x: used.indexOf(col) * COL_W, y: top + i * ROW_H }),
+    );
+  }
+  return out;
+}
+
+export const placed = (
+  nodes: Array<Pick<TopoNode, "key" | "kind">>,
+  layout: Graph["layout"],
+  fleet = false,
+) => {
+  const pos = autoLayout(nodes, fleet);
+  for (const l of layout)
+    if (pos.has(l.node_key)) pos.set(l.node_key, { x: l.x, y: l.y });
+  return pos;
+};
+
+export const matches = (n: TopoNode, term: string) => {
+  const t = term.trim().toLowerCase();
+  return (
+    !t ||
+    n.name.toLowerCase().includes(t) ||
+    (n.sub ?? "").toLowerCase().includes(t) ||
+    (KIND_LABEL[n.kind] ?? n.kind).toLowerCase().includes(t)
+  );
+};
+
+export interface View {
+  nodes: TopoNode[];
+  links: TopoLink[];
+}
+
+const PROBLEM = new Set(["broken", "degraded"]);
+export const inTrouble = (n: TopoNode) =>
+  PROBLEM.has(n.state ?? "") || n.issues.length > 0;
+
+const SHOWN_HOSTS = 8;
+export const EXPAND_MAX = 80;
+
+const groupNode = (
+  key: string,
+  name: string,
+  sub: string,
+  members: TopoNode[],
+  customerId: string | null,
+): TopoNode => {
+  const bad = members.filter(inTrouble).length;
+  const unknown = members.filter((m) => m.state === "unknown").length;
+  return {
+    key,
+    kind: "group",
+    name,
+    sub,
+    evidence: members.some((m) => m.evidence === "monitored")
+      ? "monitored"
+      : "observed",
+    state: unknown ? "unknown" : members.every((m) => m.state) ? "healthy" : null,
+    customerId,
+    lastEvidence: null,
+    checks: [],
+    issues: [],
+    facts: [
+      ["Members", String(members.length)],
+      ["With a problem", String(bad)],
+      ["Cannot be evaluated", String(unknown)],
+    ],
+    to: "/telemetry",
+    recordId: null,
+  };
+};
+
+// One customer's architecture, readable at any size. Hosts fold into one box per index unless they have a problem or a
+// person linked them, so a customer with thousands of hosts still draws. Log types live in Relationships. Here a host
+// points at its Splunk, not across it to the index, so the drawing follows the path data takes.
+export function architectureView(graph: Graph, expanded: boolean): View {
+  const hide = new Set(["customer", "logtype"]);
+  const recorded = new Set(
+    graph.links
+      .filter((l) => l.evidence === "configured")
+      .flatMap((l) => [l.from, l.to]),
+  );
+  const hostIndex = new Map<string, string>();
+  for (const l of graph.links)
+    if (l.relation === "reports_to" && !hostIndex.has(l.from))
+      hostIndex.set(l.from, l.to);
+  const stores = new Map(
+    graph.links.filter((l) => l.relation === "stores").map((l) => [l.to, l.from]),
+  );
+  const hosts = graph.nodes.filter((n) => n.kind === "host");
+  const forwarders = graph.nodes.filter(
+    (n) => n.kind === "forwarder" && !n.recordId,
+  );
+  const shown = new Set<string>();
+  if (expanded && hosts.length <= EXPAND_MAX)
+    hosts.forEach((h) => shown.add(h.key));
+  hosts
+    .filter((h) => recorded.has(h.key))
+    .forEach((h) => shown.add(h.key));
+  [...hosts]
+    .filter(inTrouble)
+    .sort((a, b) => Number(b.state === "broken") - Number(a.state === "broken"))
+    .slice(0, SHOWN_HOSTS)
+    .forEach((h) => shown.add(h.key));
+  forwarders
+    .filter((f) => recorded.has(f.key) || inTrouble(f))
+    .forEach((f) => shown.add(f.key));
+
+  const groups = new Map<string, { index: string; members: TopoNode[] }>();
+  for (const h of hosts) {
+    if (shown.has(h.key)) continue;
+    const index = hostIndex.get(h.key);
+    if (!index) continue;
+    const key = `group:${index}`;
+    groups.set(key, {
+      index,
+      members: [...(groups.get(key)?.members ?? []), h],
+    });
+  }
+  const nodes: TopoNode[] = graph.nodes.filter(
+    (n) =>
+      !hide.has(n.kind) &&
+      (n.kind !== "host" || shown.has(n.key)) &&
+      (n.kind !== "forwarder" || n.recordId || shown.has(n.key)),
+  );
+  const links: TopoLink[] = [];
+  const seen = new Set<string>();
+  const add = (l: TopoLink) => {
+    if (seen.has(l.key)) return;
+    seen.add(l.key);
+    links.push(l);
+  };
+  const byIndex = new Map(graph.nodes.map((n) => [n.key, n]));
+  for (const [key, g] of groups) {
+    const index = byIndex.get(g.index);
+    nodes.push(
+      groupNode(
+        key,
+        `${g.members.length} host${g.members.length === 1 ? "" : "s"}`,
+        `reporting to ${index?.name ?? "an index"}`,
+        g.members,
+        index?.customerId ?? null,
+      ),
+    );
+    const splunk = stores.get(g.index);
+    if (splunk)
+      add({
+        key: `${key}>${splunk}`,
+        from: key,
+        to: splunk,
+        relation: "sends_to",
+        evidence: "observed",
+        note: null,
+        recordId: null,
+      });
+  }
+  const restFw = forwarders.filter((f) => !shown.has(f.key));
+  if (restFw.length) {
+    const splunk = graph.links.find(
+      (l) => l.from === restFw[0]!.key && l.relation === "sends_to",
+    )?.to;
+    const key = `group:forwarders:${splunk ?? "all"}`;
+    nodes.push(
+      groupNode(
+        key,
+        `${restFw.length} forwarder${restFw.length === 1 ? "" : "s"}`,
+        "connected to Splunk",
+        restFw,
+        restFw[0]!.customerId,
+      ),
+    );
+    if (splunk)
+      add({
+        key: `${key}>${splunk}`,
+        from: key,
+        to: splunk,
+        relation: "sends_to",
+        evidence: "observed",
+        note: null,
+        recordId: null,
+      });
+  }
+  const here = new Set(nodes.map((n) => n.key));
+  for (const l of graph.links) {
+    if (l.relation === "reports_to" && here.has(l.from)) {
+      const splunk = stores.get(l.to);
+      if (splunk)
+        add({
+          ...l,
+          key: `${l.from}>${splunk}`,
+          to: splunk,
+          relation: "sends_to",
+        });
+      continue;
+    }
+    if (here.has(l.from) && here.has(l.to)) add(l);
+  }
+  return { nodes, links };
+}

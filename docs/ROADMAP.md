@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-05 (R4 Step A editable service catalog built and verified; waiting for approval to push)_
+_Last updated: 2026-11-06 (engineering workspaces: Topology, Ingestion, Splunk Operations, AWS design; see progress/2026-11-06-engineering-workspaces.md)_
 
 ## 1. Why OpsX exists
 
@@ -256,6 +256,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-06 | Dedicated workspaces for Topology & Dependencies, Ingestion & Licensing, Splunk Operations and AWS Operations, on one assurance model. AWS stays read-only and needs design approval (`AWS_OPERATIONS_DESIGN.md`) before any connector. Replaces the earlier "no AWS tab" position |
 | 2026-11-06 | Frontend rebuilt in React: console shell, Overview matrix, Issues workspace, Investigation page, customer workspace, Telemetry and SIEM tabs, topology modes, reports, Technical Baselines. See `FRONTEND_REBUILD.md`. |
 | 2026-11-06 | Platform upgrade built: `mostly_steady` learning for any customer, six monitoring states, stable Splunk health alarms, agreements and packages retired (data kept), KPIs inside Reports, new menu, connected situation actions, topology with log route and recorded stages, reporting gaps report, ingestion and disk estimates, "what changed" on Overview. See `progress/2026-11-06-platform-upgrade.md`. |
 | 2026-11-06 | Product direction reset: OpsX stays a SOC Engineering monitoring and assurance platform for each customer's dedicated Splunk. Customer agreements and the standalone KPI page are to be retired, with technical baselines kept and KPIs moved into Reports. R4 Step B is cancelled. Validate the connected Splunk first (`runbooks/validation-single-splunk.md`), then decide the minimum changes from evidence. |

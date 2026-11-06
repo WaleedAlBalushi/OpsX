@@ -153,7 +153,19 @@ export function Overview() {
                 <Link className="btn btn-primary" to="/connections">
                   Start setup
                 </Link>
-              ) : undefined
+              ) : (
+                <>
+                  <Link className="btn btn-sm" to="/issues/changed">
+                    What changed?
+                  </Link>
+                  <Link className="btn btn-sm" to="/telemetry/blindspots">
+                    Blind spots
+                  </Link>
+                  <Link className="btn btn-sm" to="/ingestion/capacity">
+                    Capacity warnings
+                  </Link>
+                </>
+              )
             }
           />
           <div className="cx-metrics">
@@ -173,7 +185,7 @@ export function Overview() {
               label="Splunk environments with problems"
               value={`${s.splunkProblems} of ${s.environments}`}
               state={s.splunkProblems ? "degraded" : "healthy"}
-              to="/siem"
+              to="/splunk"
             />
             <Metric
               label="Sources losing visibility"

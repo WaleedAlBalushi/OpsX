@@ -2,11 +2,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   AlertTriangle,
+  Cloud,
   FileText,
+  Gauge,
   Home,
   LogOut,
   Menu,
   Moon,
+  Network,
   Plug,
   RefreshCw,
   Radio,
@@ -49,23 +52,42 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
     ],
   },
   {
-    head: "Assurance",
+    head: "Monitoring",
     items: [
       { label: "Telemetry", to: "/telemetry", icon: <Radio size={16} /> },
       {
-        label: "SIEM & Infrastructure",
-        to: "/siem",
-        icon: <Server size={16} />,
+        label: "Ingestion & Licensing",
+        to: "/ingestion",
+        icon: <Gauge size={16} />,
+      },
+      { label: "Splunk Operations", to: "/splunk", icon: <Server size={16} /> },
+      { label: "AWS Operations", to: "/aws", icon: <Cloud size={16} /> },
+    ],
+  },
+  {
+    head: "Engineering",
+    items: [
+      {
+        label: "Topology & Dependencies",
+        to: "/topology",
+        icon: <Network size={16} />,
+      },
+      {
+        label: "Reports & KPIs",
+        to: "/reports",
+        icon: <FileText size={16} />,
       },
     ],
   },
   {
-    head: "Evidence",
-    items: [{ label: "Reports", to: "/reports", icon: <FileText size={16} /> }],
-  },
-  {
     head: "Configuration",
-    items: [{ label: "Setup", to: "/connections", icon: <Plug size={16} /> }],
+    items: [
+      {
+        label: "Setup & Administration",
+        to: "/connections",
+        icon: <Plug size={16} />,
+      },
+    ],
   },
 ];
 
@@ -77,12 +99,10 @@ const PAGES: PageLink[] = [
       .map((i) => ({ label: i.label, to: i.to, group: g.head })),
   ),
   { label: "Situations", to: "/issues/situations", group: "Issues" },
-  {
-    label: "Ingestion & licence",
-    to: "/telemetry/licence",
-    group: "Telemetry",
-  },
-  { label: "SIEM health", to: "/siem", group: "Telemetry" },
+  { label: "What changed", to: "/issues/changed", group: "Issues" },
+  { label: "Host and log type matrix", to: "/telemetry/matrix", group: "Telemetry" },
+  { label: "Reporting history", to: "/telemetry/history", group: "Telemetry" },
+  { label: "Blind spots", to: "/telemetry/blindspots", group: "Telemetry" },
   {
     label: "Delivery check (did we receive …?)",
     to: "/telemetry/delivery",
@@ -90,14 +110,15 @@ const PAGES: PageLink[] = [
   },
   { label: "KPIs", to: "/reports/kpis", group: "Reports" },
   {
-    label: "Dependency map",
-    to: "/siem/topology",
-    group: "Infrastructure",
+    label: "Customer architecture",
+    to: "/topology/architecture",
+    group: "Topology",
   },
+  { label: "Impact view", to: "/topology/impact", group: "Topology" },
   {
     label: "Splunk logs (splunkd.log errors)",
-    to: "/siem/diagnostics",
-    group: "Infrastructure",
+    to: "/splunk/diagnostics",
+    group: "Splunk Operations",
   },
   { label: "New change request", to: "/changes/new", group: "Change Approval" },
   {
@@ -179,10 +200,10 @@ const TITLES: Record<string, string> = {
   customers: "Customers",
   playbooks: "Issues & Investigations / Playbooks",
   changes: "Issues & Investigations / Change Approval",
-  reports: "Reports",
-  connections: "Setup / Connections",
-  lab: "Setup / Lab & Scenarios",
-  admin: "Setup / Administration",
+  reports: "Reports & KPIs",
+  connections: "Setup & Administration / Connections",
+  lab: "Setup & Administration / Lab & Scenarios",
+  admin: "Setup & Administration",
   account: "My account",
 };
 
@@ -395,7 +416,7 @@ function Frame({ children }: { children: ReactNode }) {
           aria-keyshortcuts="Control+K"
         >
           <Search size={14} aria-hidden="true" />
-          <span>Search customers, hosts…</span>
+          <span>Search resources…</span>
           <kbd>Ctrl K</kbd>
         </button>
         <div className="nav">

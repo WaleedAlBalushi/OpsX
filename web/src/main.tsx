@@ -18,11 +18,13 @@ import { Delivery } from "./pages/Delivery";
 import { Kpis } from "./pages/Kpis";
 import { SituationDetail } from "./pages/SituationDetail";
 import { TelemetryLicence, TelemetrySources } from "./pages/Telemetry";
+import { Infrastructure, ServerWhy } from "./pages/Infrastructure";
 import {
-  DependencyMap,
-  Infrastructure,
-  ServerWhy,
-} from "./pages/Infrastructure";
+  CustomerArchitecture,
+  FleetTopology,
+  ImpactView,
+  ResourceRelationships,
+} from "./pages/Topology";
 import { Reports } from "./pages/Reports";
 import { SplunkLogs } from "./pages/SplunkLogs";
 import { Playbooks } from "./pages/Playbooks";
@@ -38,6 +40,11 @@ import { Connections } from "./pages/Connections";
 import { Integrations, Notifications, Onboarding } from "./pages/Setup";
 import { Account, Audit, Platform, Users } from "./pages/Admin";
 import { Pending } from "./pages/Pending";
+import { BlindSpots, ReportingHistory, SourceMatrix } from "./pages/TelemetryViews";
+import { IngestionCapacity, IngestionOverview } from "./pages/Ingestion";
+import { WhatChanged } from "./pages/WhatChanged";
+import { Forwarders } from "./pages/Forwarders";
+import { AwsPage } from "./pages/AwsOperations";
 import "./styles.css";
 import "./console/console.css";
 
@@ -111,30 +118,69 @@ function Routed() {
           element={<Navigate to="/telemetry/coverage" replace />}
         />
         <Route path="/telemetry" element={<TelemetrySources />} />
-        <Route path="/telemetry/licence" element={<TelemetryLicence />} />
+        <Route path="/ingestion" element={<IngestionOverview />} />
+        <Route path="/ingestion/detail" element={<TelemetryLicence />} />
+        <Route path="/ingestion/capacity" element={<IngestionCapacity />} />
+        <Route path="/telemetry/matrix" element={<SourceMatrix />} />
+        <Route path="/telemetry/history" element={<ReportingHistory />} />
+        <Route path="/telemetry/blindspots" element={<BlindSpots />} />
+        <Route path="/issues/changed" element={<WhatChanged />} />
+        <Route path="/splunk/forwarders" element={<Forwarders />} />
+        <Route path="/aws" element={<AwsPage />} />
+        <Route path="/aws/:tab" element={<AwsPage />} />
+        <Route
+          path="/telemetry/licence"
+          element={<Navigate to="/ingestion/detail" replace />}
+        />
         <Route
           path="/telemetry/siem"
-          element={<Navigate to="/siem" replace />}
+          element={<Navigate to="/splunk" replace />}
         />
         <Route path="/telemetry/volume" element={<VolumeQuality />} />
         <Route path="/telemetry/coverage" element={<Coverage />} />
         <Route path="/telemetry/delivery" element={<Delivery />} />
-        <Route path="/siem" element={<Environments />} />
-        <Route path="/siem/performance" element={<Infrastructure />} />
-        <Route path="/siem/diagnostics" element={<SplunkLogs />} />
-        <Route path="/siem/searches" element={<SearchesPage />} />
-        <Route path="/siem/topology" element={<DependencyMap />} />
+        <Route path="/splunk" element={<Environments />} />
+        <Route path="/splunk/performance" element={<Infrastructure />} />
+        <Route path="/splunk/diagnostics" element={<SplunkLogs />} />
+        <Route path="/splunk/searches" element={<SearchesPage />} />
+        <Route path="/siem" element={<Navigate to="/splunk" replace />} />
+        <Route
+          path="/siem/performance"
+          element={<Navigate to="/splunk/performance" replace />}
+        />
+        <Route
+          path="/siem/diagnostics"
+          element={<Navigate to="/splunk/diagnostics" replace />}
+        />
+        <Route
+          path="/siem/searches"
+          element={<Navigate to="/splunk/searches" replace />}
+        />
+        <Route
+          path="/siem/topology"
+          element={<Navigate to="/topology" replace />}
+        />
+        <Route path="/topology" element={<FleetTopology />} />
+        <Route
+          path="/topology/architecture"
+          element={<CustomerArchitecture />}
+        />
+        <Route
+          path="/topology/relationships"
+          element={<ResourceRelationships />}
+        />
+        <Route path="/topology/impact" element={<ImpactView />} />
         <Route
           path="/infrastructure"
-          element={<Navigate to="/siem/performance" replace />}
+          element={<Navigate to="/splunk/performance" replace />}
         />
         <Route
           path="/infrastructure/map"
-          element={<Navigate to="/siem/topology" replace />}
+          element={<Navigate to="/topology" replace />}
         />
         <Route
           path="/infrastructure/logs"
-          element={<Navigate to="/siem/diagnostics" replace />}
+          element={<Navigate to="/splunk/diagnostics" replace />}
         />
         <Route path="/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<Reports />} />

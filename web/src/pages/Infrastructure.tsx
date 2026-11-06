@@ -22,11 +22,11 @@ import { ago } from "./Baseline";
 // Infrastructure area: Servers · Server why? · Dependency map.
 
 export const INFRA_TABS = [
-  { label: "Environments", to: "/siem" },
-  { label: "Server Performance", to: "/siem/performance" },
-  { label: "Splunk Diagnostics", to: "/siem/diagnostics" },
-  { label: "Scheduled Searches", to: "/siem/searches" },
-  { label: "Topology", to: "/siem/topology" },
+  { label: "Environments", to: "/splunk" },
+  { label: "Server Performance", to: "/splunk/performance" },
+  { label: "Splunk Diagnostics", to: "/splunk/diagnostics" },
+  { label: "Scheduled Searches", to: "/splunk/searches" },
+  { label: "Forwarders", to: "/splunk/forwarders" },
 ];
 const TABS = INFRA_TABS;
 
@@ -85,7 +85,7 @@ export function Infrastructure() {
   const cond = (k: Conn) => k.health?.condition ?? "unknown";
   return (
     <>
-      <Topbar crumbs={["SIEM & Infrastructure", "Server Performance"]} tabs={TABS} />
+      <Topbar crumbs={["Splunk Operations", "Server Performance"]} tabs={TABS} />
       <PageHead
         title="Servers"
         sub="Are the servers that carry customer data healthy? Click a server."
@@ -275,7 +275,7 @@ export function Infrastructure() {
                   >
                     Why? CPU · RAM · disk →
                   </Link>
-                  <Link className="btn btn-sm" to="/siem/topology">
+                  <Link className="btn btn-sm" to="/topology">
                     See on the map
                   </Link>
                   <Link
@@ -492,7 +492,7 @@ export function ServerWhy() {
   const notGreen = data.health?.value.notGreen ?? [];
   return (
     <>
-      <Topbar crumbs={["SIEM & Infrastructure", "Server"]} tabs={TABS} />
+      <Topbar crumbs={["Splunk Operations", "Server"]} tabs={TABS} />
       <Verdict
         state={data.health?.value.condition ?? "unknown"}
         meta={[
@@ -680,302 +680,3 @@ export function ServerWhy() {
 }
 
 // --- Dependency map: "Who depends on what — and how do we know?" ---------------------------------
-
-interface MapData {
-  customers: Array<{
-    id: string;
-    name: string;
-    status: string;
-    condition: string | null;
-  }>;
-  connections: Array<{
-    id: string;
-    name: string;
-    customer_id: string | null;
-    status: string;
-    health: string | null;
-  }>;
-  indexes: Array<{
-    connection_id: string;
-    subject: string;
-    events: number;
-    customer_id: string | null;
-    condition: string | null;
-  }>;
-  monitors: Array<{ connection_id: string; subject: string }>;
-}
-
-const STROKE: Record<string, string> = {
-  healthy: "var(--ok)",
-  degraded: "var(--warn)",
-  broken: "var(--bad)",
-};
-
-export function DependencyMap() {
-  const inScope = useInScope();
-  const all = useLoad(() => api.get<MapData>("/map"));
-  const error = all.error;
-  // One customer: their boxes, the indexes they send to, and the servers carrying them (own or shared).
-  const data = all.data && {
-    ...all.data,
-    customers: all.data.customers.filter((c) => inScope(c.id, true)),
-    indexes: all.data.indexes.filter((x) => inScope(x.customer_id, true)),
-    connections: all.data.connections.filter((k) => inScope(k.customer_id)),
-  };
-  const [sel, setSel] = useState<string | null>(null);
-  if (error) return <ErrorNote error={error} />;
-  if (!data) return <Loading />;
-  // Four columns, left to right in the direction data travels: customer → index → Splunk → OpsX.
-  const colX = [20, 250, 480, 720];
-  const W = 190;
-  const H = 52;
-  const gapY = 18;
-  const y = (i: number) => 50 + i * (H + gapY);
-  const idx = data.indexes;
-  const rows = Math.max(
-    data.customers.length,
-    idx.length,
-    data.connections.length,
-    1,
-  );
-  const height = y(rows) + 20;
-  const pos = new Map<string, { x: number; y: number }>();
-  data.customers.forEach((c, i) =>
-    pos.set(`c:${c.id}`, { x: colX[0], y: y(i) }),
-  );
-  idx.forEach((x, i) =>
-    pos.set(`i:${x.connection_id}:${x.subject}`, { x: colX[1], y: y(i) }),
-  );
-  data.connections.forEach((k, i) =>
-    pos.set(`k:${k.id}`, { x: colX[2], y: y(i) }),
-  );
-  pos.set("opsx", {
-    x: colX[3],
-    y: y(Math.floor((data.connections.length - 1) / 2)),
-  });
-
-  type Edge = {
-    from: string;
-    to: string;
-    kind: "data" | "read" | "monitor";
-    label: string;
-  };
-  const edges: Edge[] = [
-    ...idx
-      .filter((x) => x.customer_id)
-      .map((x) => ({
-        from: `c:${x.customer_id}`,
-        to: `i:${x.connection_id}:${x.subject}`,
-        kind: "data" as const,
-        label: "sends to",
-      })),
-    ...idx.map((x) => ({
-      from: `i:${x.connection_id}:${x.subject}`,
-      to: `k:${x.connection_id}`,
-      kind: "data" as const,
-      label: "stored in",
-    })),
-    ...data.connections.map((k) => ({
-      from: `k:${k.id}`,
-      to: "opsx",
-      kind: "read" as const,
-      label: "read by OpsX (REST 8089)",
-    })),
-    ...data.monitors.flatMap((m) =>
-      idx
-        .filter((x) => x.subject === m.subject)
-        .map((x) => ({
-          from: `k:${m.connection_id}`,
-          to: `i:${x.connection_id}:${x.subject}`,
-          kind: "monitor" as const,
-          label: "monitors licence of",
-        })),
-    ),
-  ];
-  const path = (e: Edge) => {
-    const a = pos.get(e.from);
-    const b = pos.get(e.to);
-    if (!a || !b) return "";
-    const back = b.x < a.x;
-    const x1 = back ? a.x : a.x + W;
-    const x2 = back ? b.x + W : b.x;
-    const y1 = a.y + H / 2;
-    const y2 = b.y + H / 2;
-    const mid = (x1 + x2) / 2;
-    return `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
-  };
-  const Node = ({
-    id,
-    title,
-    sub,
-    condition,
-  }: {
-    id: string;
-    title: string;
-    sub: string;
-    condition: string | null;
-  }) => {
-    const p = pos.get(id)!;
-    return (
-      <g
-        className={`node${sel === id ? " on" : ""}`}
-        transform={`translate(${p.x},${p.y})`}
-        onClick={() => setSel(sel === id ? null : id)}
-        style={{ cursor: "pointer" }}
-        role="button"
-        tabIndex={0}
-        aria-label={`${title}, ${condition ?? "not checked"}`}
-        onKeyDown={(e) =>
-          (e.key === "Enter" || e.key === " ") && setSel(sel === id ? null : id)
-        }
-      >
-        <rect width={W} height={H} rx={10} />
-        <circle
-          cx={14}
-          cy={H / 2}
-          r={5}
-          fill={STROKE[condition ?? ""] ?? "var(--muted-fg)"}
-        />
-        <text x={26} y={22} fontSize={13} fontWeight={600}>
-          {title.length > 22 ? `${title.slice(0, 21)}…` : title}
-        </text>
-        <text x={26} y={39} className="sub">
-          {sub}
-        </text>
-      </g>
-    );
-  };
-  const related = sel
-    ? edges.filter((e) => e.from === sel || e.to === sel)
-    : [];
-  const nameOf = (key: string) =>
-    key === "opsx"
-      ? "OpsX"
-      : key.startsWith("c:")
-        ? data.customers.find((c) => `c:${c.id}` === key)?.name
-        : key.startsWith("k:")
-          ? data.connections.find((k) => `k:${k.id}` === key)?.name
-          : key.split(":").slice(2).join(":");
-  return (
-    <>
-      <Topbar crumbs={["SIEM & Infrastructure", "Topology"]} tabs={TABS} />
-      <PageHead
-        title="Dependency Map"
-        sub="Who depends on what — and how we know. Click a box to see its links."
-      />
-      <div className="split">
-        <Section className="main-col" style={{ overflowX: "auto" }}>
-          <svg
-            className="diagram"
-            viewBox={`0 0 ${colX[3] + W + 20} ${height}`}
-            style={{ minWidth: 620 }}
-            role="img"
-            aria-label="Dependency map: customers send data to indexes, stored on Splunk servers, read by OpsX"
-          >
-            {["Customer", "Index (data)", "Splunk server", "OpsX"].map(
-              (t, i) => (
-                <text key={t} x={colX[i]} y={24} className="col">
-                  {t}
-                </text>
-              ),
-            )}
-            {edges.map((e, i) => (
-              <path
-                key={i}
-                d={path(e)}
-                className={`edge${e.kind === "read" ? " read" : ""}`}
-                style={{
-                  stroke:
-                    e.kind === "monitor"
-                      ? "var(--shadow)"
-                      : sel && (e.from === sel || e.to === sel)
-                        ? "var(--primary)"
-                        : undefined,
-                  strokeWidth:
-                    sel && (e.from === sel || e.to === sel) ? 2 : 1.2,
-                  strokeDasharray: e.kind === "monitor" ? "2 4" : undefined,
-                }}
-              >
-                <title>{`${nameOf(e.from)} ${e.label} ${nameOf(e.to)}`}</title>
-              </path>
-            ))}
-            {data.customers.map((c) => (
-              <Node
-                key={c.id}
-                id={`c:${c.id}`}
-                title={c.name}
-                sub={`${c.status} · ${c.condition ?? "not checked"}`}
-                condition={c.condition}
-              />
-            ))}
-            {idx.map((x) => (
-              <Node
-                key={`${x.connection_id}:${x.subject}`}
-                id={`i:${x.connection_id}:${x.subject}`}
-                title={x.subject}
-                sub={`${Math.round(x.events).toLocaleString("en-US")} events / 24 h`}
-                condition={x.condition}
-              />
-            ))}
-            {data.connections.map((k) => (
-              <Node
-                key={k.id}
-                id={`k:${k.id}`}
-                title={k.name}
-                sub={`health ${k.health ?? "unknown"}`}
-                condition={k.health}
-              />
-            ))}
-            {data.connections.length > 0 && (
-              <Node id="opsx" title="OpsX" sub="reads only" condition={null} />
-            )}
-          </svg>
-          <div className="legend">
-            <span>── data flow (from discovery)</span>
-            <span>- - - read by OpsX over Splunk REST</span>
-            <span style={{ color: "var(--shadow)" }}>
-              ··· central monitor reports licence use
-            </span>
-            <span>
-              dot = latest check: green healthy · amber degraded · red broken ·
-              grey unknown / not checked
-            </span>
-          </div>
-        </Section>
-        <Section
-          className="side-col"
-          title={sel ? nameOf(sel) : "Links"}
-          sub={sel ? "How this connects, and the evidence" : "Click a box"}
-        >
-          {sel ? (
-            related.length ? (
-              related.map((e, i) => (
-                <p key={i} className="small">
-                  <strong>{nameOf(e.from)}</strong> {e.label}{" "}
-                  <strong>{nameOf(e.to)}</strong>
-                  <span className="muted">
-                    {" "}
-                    ·{" "}
-                    {e.kind === "read"
-                      ? "Connection Doctor and checks every 5 min"
-                      : e.kind === "monitor"
-                        ? "monitor records found by discovery"
-                        : "index activity found by discovery (24 h)"}
-                  </span>
-                </p>
-              ))
-            ) : (
-              <p className="muted small">No links recorded.</p>
-            )
-          ) : (
-            <p className="muted small">
-              Links come only from discovery and connections — nothing is drawn
-              that OpsX has not seen. Hosts behind each index are on Telemetry ›
-              Sources.
-            </p>
-          )}
-        </Section>
-      </div>
-    </>
-  );
-}

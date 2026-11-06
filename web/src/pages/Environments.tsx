@@ -9,7 +9,7 @@ import { Empty, ErrorNote, Loading, useLoad } from "../ui";
 import { INFRA_TABS } from "./Infrastructure";
 import { TelemetrySiem } from "./Telemetry";
 
-// SIEM & Infrastructure · Environments. Primary question: "Is each customer's Splunk reachable and working?"
+// Splunk Operations · Environments. Primary question: "Is each customer's Splunk reachable and working?"
 // Lost access is "Integration unavailable", never "Splunk down": OpsX can only say what it can read.
 
 interface Env {
@@ -38,7 +38,7 @@ export function Environments() {
   return (
     <>
       <Topbar
-        crumbs={["SIEM & Infrastructure", "Environments"]}
+        crumbs={["Splunk Operations", "Environments"]}
         tabs={INFRA_TABS}
       />
       <ErrorNote error={error} />

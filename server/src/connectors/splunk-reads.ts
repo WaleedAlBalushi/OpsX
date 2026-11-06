@@ -1271,3 +1271,78 @@ export async function readSchedulerRuns(
   );
   return r.ok ? { ok: true, value: parseSchedulerRuns(r.value) } : r;
 }
+
+// --- Splunk licence capacity ------------------------------------------------------------------
+// The licensed daily volume of this Splunk, a different thing from a customer's approved allowance. Only stacks in the
+// active licence group count. A role without access, or a Splunk that reads its licence elsewhere, gives a typed failure.
+
+export interface LicenceCapacity {
+  quotaBytes: number | null;
+  usedBytes: number | null;
+  stacks: string[];
+}
+
+interface Entry {
+  name?: string;
+  content?: Record<string, unknown>;
+}
+const entries = (body: unknown): Entry[] => {
+  const e = (body as { entry?: unknown })?.entry;
+  return Array.isArray(e) ? (e as Entry[]) : [];
+};
+const bytes = (v: unknown): number | null => {
+  const n = typeof v === "string" && v.trim() ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+};
+
+export function parseLicenceCapacity(
+  groups: unknown,
+  stacks: unknown,
+  pools: unknown,
+): LicenceCapacity | null {
+  const active = entries(groups).find(
+    (g) => g.content?.is_active === true || g.content?.is_active === "1",
+  );
+  const ids = active?.content?.stack_ids;
+  if (!Array.isArray(ids) || !ids.length) return null;
+  const names = ids.map(String);
+  const inUse = entries(stacks).filter((x) => names.includes(x.name ?? ""));
+  if (!inUse.length) return null;
+  const quotas = inUse.map((x) => bytes(x.content?.quota));
+  const used = entries(pools)
+    .filter((x) => names.includes(String(x.content?.stack_id ?? "")))
+    .map((x) => bytes(x.content?.used_bytes));
+  return {
+    quotaBytes: quotas.every((q) => q !== null)
+      ? quotas.reduce<number>((a, b) => a + b!, 0)
+      : null,
+    usedBytes:
+      used.length && used.every((u) => u !== null)
+        ? used.reduce<number>((a, b) => a + b!, 0)
+        : null,
+    stacks: names,
+  };
+}
+
+export async function readLicenceCapacity(
+  t: SplunkTarget,
+): Promise<Result<LicenceCapacity>> {
+  const get = (path: string) =>
+    requestJson(t, `/services/licenser/${path}?output_mode=json&count=0`, {
+      bearer: t.token ?? undefined,
+    });
+  const groups = await get("groups");
+  if (!groups.ok) return groups;
+  const stacks = await get("stacks");
+  if (!stacks.ok) return stacks;
+  const pools = await get("pools");
+  if (!pools.ok) return pools;
+  const parsed = parseLicenceCapacity(groups.value, stacks.value, pools.value);
+  return parsed
+    ? { ok: true, value: parsed }
+    : {
+        ok: false,
+        kind: "bad_response",
+        detail: "No active licence stack in the answer from licenser.",
+      };
+}

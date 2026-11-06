@@ -26,15 +26,18 @@ import { duration, firstSentence, readResult, siemVerdict } from "../facts";
 import type { UsageWhy } from "./Why";
 import { SourceTable } from "../console/SourceTable";
 import { INFRA_TABS } from "./Infrastructure";
+import { INGESTION_TABS } from "./ingestion-tabs";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
 
 export const TELEMETRY_TABS = [
   { label: "Sources", to: "/telemetry" },
+  { label: "Matrix", to: "/telemetry/matrix" },
+  { label: "History", to: "/telemetry/history" },
   { label: "Volume & Quality", to: "/telemetry/volume" },
-  { label: "Ingestion & Licensing", to: "/telemetry/licence" },
   { label: "Delivery Verification", to: "/telemetry/delivery" },
   { label: "Coverage", to: "/telemetry/coverage" },
+  { label: "Blind Spots", to: "/telemetry/blindspots" },
 ];
 
 interface Row {
@@ -1162,12 +1165,12 @@ export function TelemetryLicence() {
   return (
     <>
       <Topbar
-        crumbs={["Telemetry", "Ingestion & licence"]}
-        tabs={TELEMETRY_TABS}
+        crumbs={["Ingestion & Licensing", "Customer detail"]}
+        tabs={INGESTION_TABS}
       />
       <PageHead
-        title="Ingestion & Licensing"
-        sub="Is each customer inside their approved daily volume — and is the number trustworthy?"
+        title="Customer detail"
+        sub="One customer's allowance, 30-day history, and what makes up today's use."
       />
       <LicenceNote />
       {!scope && <LicenceSummary />}
@@ -1642,7 +1645,7 @@ export function TelemetrySiem() {
   return (
     <>
       <Topbar
-        crumbs={["SIEM & Infrastructure", "Splunk health"]}
+        crumbs={["Splunk Operations", "Splunk health"]}
         tabs={INFRA_TABS}
       />
       <PageHead

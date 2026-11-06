@@ -23,6 +23,8 @@ import { LogsController } from "./assurance/logs.controller";
 import { DeliveryController } from "./assurance/delivery.controller";
 import { KpisController } from "./assurance/kpis.controller";
 import { ConsoleController } from "./assurance/console.controller";
+import { TopologyController } from "./assurance/topology.controller";
+import { WorkspacesController } from "./assurance/workspaces.controller";
 
 @Module({
   controllers: [
@@ -42,6 +44,8 @@ import { ConsoleController } from "./assurance/console.controller";
     DeliveryController,
     KpisController,
     ConsoleController,
+    TopologyController,
+    WorkspacesController,
     ReportsController,
     SearchController,
     LogsController,

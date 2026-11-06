@@ -1,6 +1,7 @@
 # OpsX future architecture
 
-**Status:** agreed direction, 2026-11-06. **Nothing here beyond Splunk is built or approved for building.**
+**Status:** direction updated 2026-11-06. AWS Operations is now its own workspace, on the shared assurance model. The
+design is in `docs/AWS_OPERATIONS_DESIGN.md`. **No AWS connector is built, and none starts until that design is approved.**
 
 The priority stays the same: make OpsX excellent at automatically checking each customer's dedicated Splunk,
 detecting hidden failures, supporting investigations and reducing SOC Engineering workload. AWS details below come
@@ -16,8 +17,8 @@ Approved expectation → Evidence → Result → Issue → Investigation → Ver
        Splunk (today) · AWS read-only (future) · Collector and VPN (future, when evidence exists)
 ```
 
-AWS and the geographic map improve Infrastructure Assurance, investigations, topology and reports. They add no
-separate AWS application, issues, workflow or management functions. OpsX never changes an AWS resource.
+AWS Operations has its own main tab, because knowing what exists in AWS is a different job from running Splunk. It still
+adds no separate issue engine, health definition, inventory or workflow. OpsX never changes an AWS resource.
 
 ## Customers and environments
 
@@ -92,7 +93,7 @@ These are typed links, not a single parent-child tree. A failure follows only th
 
 ## Geographic map
 
-A view inside Infrastructure, not a separate product. For each Region or site it shows registered servers, Splunk
+A view inside AWS Operations, Accounts & Regions. For each Region or site it shows registered servers, Splunk
 environments, health, last evidence time, affected customers, open issues and possible impact, with links to the
 topology and the issue. Resources appear only when known. It needs real AWS evidence first.
 

@@ -7,9 +7,10 @@ Work on `rebuild/v2`. Commit and push only on "push it".
 Splunk. Not a SIEM, security incident tool, CRM, contract, GRC, ITSM or cloud management tool. Test for any feature: does it
 directly help a SOC Engineer monitor, detect, understand, investigate, prevent or verify an operational problem?
 
-**Navigation:** Overview · Issues & Investigations · Customers · Telemetry · SIEM & Infrastructure · Reports · Setup.
-Playbooks and Known Problems live inside investigations. Topology inside customers and infrastructure. KPIs inside
-Reports. Coverage inside Telemetry. Change Approval from a problem, with a reviewer queue. Baselines in Setup.
+**Navigation (updated 2026-11-06):** Operations: Overview, Issues & Investigations, Customers. Monitoring: Telemetry,
+Ingestion & Licensing, Splunk Operations, AWS Operations. Engineering: Topology & Dependencies, Reports & KPIs.
+Configuration: Setup & Administration. Each tab is a view of the one assurance model, not a separate engine. See
+`docs/progress/2026-11-06-engineering-workspaces.md`.
 
 **Global header:** customer selector, time window, last successful check, integration visibility, refresh. Customer
 scope stays across pages. Dark and light. Works on small screens.
@@ -24,9 +25,9 @@ open the exact issue or resource.
 | Issues | Filters (customer, severity, state, area, active/recovering/resolved, time, assignee), situations group alarms, every alarm reachable |
 | Investigation | Summary with expected vs measured, evidence, automated findings, facts/hypotheses/ruled out, impact topology, timeline, known problems, linked change request, recovery checks, export, chart marking the problem start |
 | Customers | Portfolio (Splunk, attention, telemetry, SIEM, ingestion, situations, last check). Workspace tabs: Overview, Telemetry, SIEM & Infrastructure, Topology, Technical Evidence, Monitoring Setup |
-| Telemetry | Tabs: Sources, Volume & Quality, Ingestion & Licensing, Delivery Verification, Coverage. Filters, search, source detail with partial visibility, thresholds, gaps. Allowance kept apart from the Splunk licence limit. Event time vs received |
-| SIEM & Infrastructure | Tabs: Environments, Server Performance, Splunk Diagnostics, Scheduled Searches, Topology. Integration Unavailable, never "Splunk down" without evidence |
-| Topology | Two modes: Log Flow and Resource Dependencies. Node detail: type, state, last evidence, connections, issues, relationship source. Highlights from an issue. Recorded means health not monitored. No live AWS or region map |
+| Telemetry | Tabs: Sources, Matrix, History, Volume & Quality, Delivery Verification, Coverage, Blind Spots. Filters, search, source detail with partial visibility, thresholds, gaps. Allowance kept apart from the Splunk licence limit. Event time vs received |
+| Splunk Operations | Tabs: Environments, Server Performance, Splunk Diagnostics, Scheduled Searches, Forwarders. Integration Unavailable, never "Splunk down" without evidence |
+| Topology & Dependencies | Tabs: Fleet, Customer Architecture, Resource Relationships, Impact View. Node detail: type, state, last evidence, connections, issues, relationship source. Highlights from an issue. Recorded means health not monitored |
 | Reports | Host Not Reporting, Ingestion & Licensing, Operational Health, Investigation Evidence, Monitoring Coverage, KPIs with formula and limits. Time filters, CSV, print |
 | Setup | Connections, Technical Baselines, Notifications, Administration, Lab. Flow: Register Customer → Connect Splunk → Discover → Review Expectations → Begin Assurance. No agreements |
 
@@ -45,9 +46,8 @@ working links, kept depth, build and test results, list of changes and limits, s
 ## Limits still open
 
 - Everything was checked on test data in a temporary copy, not on the real Splunk.
-- Splunk's licence limit isn't read. Approved allowance and measured usage are shown, and the page says so.
+- Splunk's licence capacity is now read, but never tested on a real Splunk. Which Splunk capability it needs is unconfirmed.
 - Scheduled Searches shows each search's state, without a run-by-run history chart.
 - Volume & Quality shows index-level checks only. Contributors by host and sourcetype are on Ingestion & Licensing.
-- The dependency map for all customers doesn't show recorded stages or node issues yet. The customer Topology does.
-- Saved searches aren't drawn on the topology.
+- Scheduled searches are on the topology as resources, but which index each one reads isn't recorded.
 - Report filters are 7 or 30 days. Investigation reports are exported from the investigation page.

@@ -6,6 +6,7 @@ import {
   readHostMetrics,
   readPipelineStats,
   readLatest,
+  readLicenceCapacity,
   readLicenceUsage,
   readSavedSearches,
   readSchedulerRuns,
@@ -737,6 +738,18 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
             }),
       },
       "index=_introspection component=Hostwide / Partitions (last 30 min)",
+      null,
+    );
+    // The licensed volume of this Splunk, kept apart from any customer's allowance.
+    const capacity = await readLicenceCapacity(conn.target);
+    await saveFact(
+      id,
+      "license_capacity",
+      "licenser",
+      capacity.ok
+        ? { ...capacity.value }
+        : { error: `${capacity.kind.replace("_", " ")}: ${capacity.detail}` },
+      "GET /services/licenser/groups, stacks, pools",
       null,
     );
     await trackIssue(

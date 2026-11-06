@@ -14,6 +14,8 @@ import { KeyValues, Section, Topbar, toneOf } from "../kit";
 import { Heading, Panel, Pill, since } from "../console/ui";
 import { TimeChart } from "../console/TimeChart";
 import { CauseMap } from "./IssueWhy";
+import { ImpactPanel } from "./Topology";
+import { EvidenceTimeline } from "../console/EvidenceTimeline";
 import { downloadCsv } from "./Reports";
 import { firstSentence } from "../facts";
 import { ago } from "./Baseline";
@@ -466,12 +468,9 @@ export function SituationDetail() {
         detail: "",
       })),
     ]);
-  const focus = r?.issue.subject?.includes("/")
-    ? `&focus=h:${r.issue.subject.split("|")[0]}`
-    : "";
   const topologyLink = s.customer_id
-    ? `/customers/${s.customer_id}?tab=topology${focus}`
-    : "/siem/topology";
+    ? `/topology/impact?customer=${s.customer_id}${rootId ? `&issue=${rootId}` : ""}`
+    : "/topology";
   const changeLink = `/changes/new?${new URLSearchParams({ issueId: rootId ?? "", title: s.title, ...(s.customer_id ? { customerId: s.customer_id } : {}) })}`;
   return (
     <>
@@ -618,6 +617,10 @@ export function SituationDetail() {
         </Panel>
       )}
       {r?.map ? <CauseMap m={r.map} /> : <Chain s={s} />}
+      {rootId && <EvidenceTimeline issueId={rootId} />}
+      {s.customer_id && rootId && !s.closed_at && (
+        <ImpactPanel customerId={s.customer_id} issue={rootId} compact />
+      )}
       {a.potential?.total ? (
         <p className="small muted">
           {a.potential.total} more possibly affected: {a.potential.why}

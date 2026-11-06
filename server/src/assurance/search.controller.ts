@@ -13,7 +13,7 @@ const SOURCE_KINDS = [
 ];
 
 export interface Hit {
-  type: "customer" | "server" | "issue" | "change" | "source";
+  type: "customer" | "server" | "issue" | "change" | "source" | "resource";
   id: string;
   title: string;
   sub: string;
@@ -90,6 +90,35 @@ export class SearchController {
       [like, LIMIT, SOURCE_KINDS],
     );
 
+    // Anything discovered or recorded: opens the resource in its technical context.
+    const resources = await query<{
+      key: string;
+      name: string;
+      kind: string;
+      customer_id: string | null;
+      customer: string | null;
+    }>(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (k.id, f.kind, f.res)
+           (CASE f.kind WHEN 'index_activity' THEN 'index:' WHEN 'host_activity' THEN 'host:' ELSE 'forwarder:' END) || k.id || ':' || f.res AS key,
+           f.res AS name, replace(f.kind, '_activity', '') AS kind, k.customer_id, c.name AS customer
+         FROM (SELECT connection_id, kind, CASE WHEN kind = 'host_activity' THEN substr(subject, strpos(subject, '/') + 1) ELSE subject END AS res
+               FROM discovered_facts WHERE kind IN ('index_activity', 'host_activity', 'forwarder')) f
+         JOIN connections k ON k.id = f.connection_id LEFT JOIN customers c ON c.id = k.customer_id
+         WHERE f.res ILIKE $1
+         UNION ALL
+         SELECT 'logtype:' || k.id || ':' || f.subject, substr(f.subject, strpos(f.subject, '|') + 1), 'log type',
+           k.customer_id, c.name
+         FROM discovered_facts f JOIN connections k ON k.id = f.connection_id LEFT JOIN customers c ON c.id = k.customer_id
+         WHERE f.kind = 'logtype_pattern' AND f.subject ILIKE $1
+         UNION ALL
+         SELECT 'm:' || n.id, n.name, replace(n.kind, '_', ' '), n.customer_id, c.name
+         FROM topology_nodes n LEFT JOIN customers c ON c.id = n.customer_id
+         WHERE n.name ILIKE $1 OR n.address ILIKE $1
+       ) r ORDER BY lower(r.name) LIMIT $2`,
+      [like, LIMIT * 2],
+    );
+
     const KIND: Record<string, string> = {
       telemetry_index: "index",
       telemetry_host: "host",
@@ -127,6 +156,16 @@ export class SearchController {
           title: r.title,
           sub: `CR-${r.number} · ${r.status.replace("_", " ")} · ${r.customer ?? "shared"}`,
           to: `/changes?id=${r.id}`,
+          condition: null,
+        })),
+        ...resources.map((r) => ({
+          type: "resource" as const,
+          id: r.key,
+          title: r.name,
+          sub: `${r.kind} · ${r.customer ?? "shared"}`,
+          to: r.customer_id
+            ? `/topology/relationships?customer=${r.customer_id}&node=${encodeURIComponent(r.key)}`
+            : "/topology",
           condition: null,
         })),
         ...sources.map((s) => ({

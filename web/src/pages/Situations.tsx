@@ -21,6 +21,7 @@ import { ago } from "./Baseline";
 export const ISSUE_TABS = [
   { label: "Problems", to: "/issues" },
   { label: "Situations & maintenance", to: "/issues/situations" },
+  { label: "What Changed", to: "/issues/changed" },
   { label: "Change approvals", to: "/changes" },
   { label: "Playbooks", to: "/playbooks" },
 ];

@@ -5,6 +5,7 @@ import {
   CheckSquare,
   CornerDownLeft,
   FileText,
+  Network,
   Radio,
   Search,
   Server,
@@ -24,7 +25,14 @@ export interface PageLink {
   group: string;
 }
 interface Hit {
-  type: "page" | "customer" | "server" | "issue" | "change" | "source";
+  type:
+    | "page"
+    | "customer"
+    | "server"
+    | "issue"
+    | "change"
+    | "source"
+    | "resource";
   id: string;
   title: string;
   sub: string;
@@ -39,12 +47,14 @@ const ICON: Record<Hit["type"], ReactNode> = {
   issue: <AlertTriangle size={15} />,
   change: <CheckSquare size={15} />,
   source: <Radio size={15} />,
+  resource: <Network size={15} />,
 };
 const HEAD: Record<Hit["type"], string> = {
   customer: "Customers",
   issue: "Open issues",
   server: "Splunk servers",
   source: "Watched sources",
+  resource: "Resources",
   change: "Changes",
   page: "Pages",
 };

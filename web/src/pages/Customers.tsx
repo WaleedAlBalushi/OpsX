@@ -10,7 +10,10 @@ import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Baseline } from "./Baseline";
-import { AssuranceProfile, CustomerTopology } from "./CustomerViews";
+import { AssuranceProfile } from "./CustomerViews";
+import { CustomerTopologyTab } from "./Topology";
+import { IngestionOverview } from "./Ingestion";
+import { AwsCustomerNote } from "./AwsOperations";
 import { Topbar, TopbarOff, Verdict } from "../kit";
 import { Panel, Pill, since } from "../console/ui";
 import { Environments } from "./Environments";
@@ -327,7 +330,9 @@ export function CustomerDetail() {
   const TABS = [
     ["profile", "Overview"],
     ["telemetry", "Telemetry"],
-    ["siem", "SIEM & Infrastructure"],
+    ["ingestion", "Ingestion"],
+    ["siem", "Splunk Operations"],
+    ["aws", "AWS"],
     ["topology", "Topology"],
     ["evidence", "Technical Evidence"],
     ["setup", "Monitoring Setup"],
@@ -466,7 +471,13 @@ export function CustomerDetail() {
           <Infrastructure />
         </TopbarOff.Provider>
       )}
-      {tab === "topology" && <CustomerTopology customerId={id} />}
+      {tab === "ingestion" && (
+        <TopbarOff.Provider value={true}>
+          <IngestionOverview customerId={id} />
+        </TopbarOff.Provider>
+      )}
+      {tab === "aws" && <AwsCustomerNote />}
+      {tab === "topology" && <CustomerTopologyTab customerId={id} />}
       {tab === "evidence" && (
         <>
           <div className="cx-actions">

@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  Delete,
   Get,
   NotFoundException,
   Param,
@@ -16,7 +15,6 @@ import { AuthedRequest, Roles } from "../auth/guard";
 import { oneOf, req as reqText, text, uuid } from "../validate";
 
 const STATUSES = ["onboarding", "shadow", "live", "paused"] as const;
-const DEPENDENCY_KINDS = ["collector", "vpn", "network", "other"] as const;
 
 // The customer's day starts at midnight in this zone (used by daily allowances).
 function validTimeZone(zone: string): string {
@@ -129,61 +127,6 @@ export class CustomersController {
         status: { from: current.status, to: status },
         timezone: { from: current.timezone, to: timezone },
       },
-      clientIp(req),
-    );
-    return { ok: true };
-  }
-
-  // Parts of the log path Splunk can't see. Recorded by a person, never monitored until an integration exists.
-  @Post(":id/dependencies")
-  @Roles("admin", "soc_lead", "engineer")
-  async addDependency(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    if (!(await one("SELECT 1 FROM customers WHERE id = $1", [uuid(id)])))
-      throw new NotFoundException();
-    const row = await one<{ id: string }>(
-      `INSERT INTO recorded_dependencies (customer_id, kind, name, note, position, created_by)
-       VALUES ($1, $2, $3, $4,
-         (SELECT COALESCE(max(position), 0) + 1 FROM recorded_dependencies WHERE customer_id = $1), $5)
-       RETURNING id`,
-      [
-        id,
-        oneOf(body, "kind", DEPENDENCY_KINDS, "collector"),
-        reqText(body, "name", 120),
-        text(body, "note", { optional: true, max: 500 }),
-        req.auth.user.id,
-      ],
-    );
-    await audit(
-      req.auth.user,
-      "customer.dependency_recorded",
-      { type: "customer", id },
-      { dependencyId: row!.id },
-      clientIp(req),
-    );
-    return row;
-  }
-
-  @Delete(":id/dependencies/:dependencyId")
-  @Roles("admin", "soc_lead", "engineer")
-  async removeDependency(
-    @Param("id") id: string,
-    @Param("dependencyId") dependencyId: string,
-    @Req() req: AuthedRequest,
-  ) {
-    const row = await one(
-      "DELETE FROM recorded_dependencies WHERE id = $1 AND customer_id = $2 RETURNING id",
-      [uuid(dependencyId), uuid(id)],
-    );
-    if (!row) throw new NotFoundException();
-    await audit(
-      req.auth.user,
-      "customer.dependency_removed",
-      { type: "customer", id },
-      { dependencyId },
       clientIp(req),
     );
     return { ok: true };

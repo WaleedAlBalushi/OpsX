@@ -42,7 +42,7 @@ interface Row {
 const areaOf = (k: string | null | undefined) =>
   k?.startsWith("telemetry") || k === "ingestion_allowance"
     ? "Telemetry"
-    : "SIEM & Infrastructure";
+    : "Splunk Operations";
 
 export function Issues() {
   const { scope, hours, tick } = useScope();
@@ -219,7 +219,7 @@ export function Issues() {
           >
             <option value="">All areas</option>
             <option>Telemetry</option>
-            <option>SIEM & Infrastructure</option>
+            <option>Splunk Operations</option>
           </select>
           <select
             aria-label="Assigned engineer"
