@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-08 (latest work: Workflow Studio U1 lists and loops, U2 expressions, Transform and Parse text; universal actions proposed in docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md)_
+_Last updated: 2026-11-08 (latest work: Workflow Studio U1 lists and loops, U2 expressions, Transform and Parse text, U3 servers & access; universal actions proposed in docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md)_
 
 ## 1. Why OpsX exists
 
@@ -100,6 +100,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 
 | Date | Milestone | Commit |
 |---|---|---|
+| 2026-11-08 | **Workflow Studio U3, servers & access:** SSH and AWS SSM execution connections (own credentials, never monitoring ones), servers (by hand or from AWS instances / Splunk hosts), bindings (one server or a rule, admin only), access rules that say why a server can't be reached, `server` targets and "Run commands" filter, Servers & access page | [note](progress/2026-11-08-workflow-studio-u3-access.md) |
 | 2026-11-08 | **Workflow Studio U2, data:** computed `{{= }}` expressions in every field (JSONata, time- and depth-limited), Transform node, Parse text node (JSON, lines, key = value, table, patterns with named groups) in a killable worker | [note](progress/2026-11-08-workflow-studio-u2-data.md) |
 | 2026-11-08 | **Workflow Studio U1, lists and loops:** Select targets (by type, customer, name, Region, state, tag and what the target can do; targets that can't are listed with the reason), For each (concurrency, continue or stop on a failing item) and Collect (every item's result in one list); each item checkpointed on its own; a run with some failed items is Partly failed; run history and canvas per item | [note](progress/2026-11-08-workflow-studio-u1-loops.md) |
 | 2026-10-26 → 28 | Foundation (login, MFA, roles, audit, encrypted secrets), setup (customers, packages, connections, Connection Doctor), Splunk read-only connector, discovery, approved baseline, checks every 5 min, issues with verified recovery, playbooks, change approval, lab scenarios, Slack notifications | — |
@@ -260,6 +261,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-08 | Workflow Studio universal actions decided: typed commands checked against an admin allow-list plus catalog actions (no shell); SSH and AWS SSM both in U4; a SOC lead or admin (not the author) approves actions, allow-list rules and integration packages; sandboxed Code node after U4. |
 | 2026-11-08 | Workflow Studio becomes a general automation platform: generic nodes run operations defined as data (actions, integration packages) through purpose-bound connections, under a policy (docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md, U1–U7). Monitoring access is never execution access; no free shell. Owner asked to start; U1 built first. Open: typed commands vs catalog only, SSH or SSM first, approvers, code node. |
 | 2026-11-07 | Workflow Studio Phase 1 milestones 1–2 built: engine + separate runner + Studio UI; custom Splunk searches checked by Splunk's parser at every subsearch level. |
 | 2026-11-07 | Direction: Operational Control Platform with three classes (diagnostic, internal, external change). ADR-0009 proposed; monitoring core stays read-only; external changes need ADR-0010. |

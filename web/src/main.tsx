@@ -1,5 +1,6 @@
 import { SourceDetail } from "./pages/SourceDetail";
 import { WorkflowStudio } from "./pages/WorkflowStudio";
+import { ServersAccess } from "./pages/ServersAccess";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
@@ -42,7 +43,11 @@ import { Connections } from "./pages/Connections";
 import { Integrations, Notifications, Onboarding } from "./pages/Setup";
 import { Account, Audit, Platform, Users } from "./pages/Admin";
 import { Pending } from "./pages/Pending";
-import { BlindSpots, ReportingHistory, SourceMatrix } from "./pages/TelemetryViews";
+import {
+  BlindSpots,
+  ReportingHistory,
+  SourceMatrix,
+} from "./pages/TelemetryViews";
 import { IngestionCapacity, IngestionOverview } from "./pages/Ingestion";
 import { WhatChanged } from "./pages/WhatChanged";
 import { Forwarders } from "./pages/Forwarders";
@@ -123,8 +128,12 @@ function Routed() {
         <Route path="/ingestion" element={<IngestionOverview />} />
         <Route path="/ingestion/detail" element={<TelemetryLicence />} />
         <Route path="/ingestion/capacity" element={<IngestionCapacity />} />
-        <Route path="/telemetry/source/:customerId/:type/:name" element={<SourceDetail />} />
+        <Route
+          path="/telemetry/source/:customerId/:type/:name"
+          element={<SourceDetail />}
+        />
         <Route path="/workflows" element={<WorkflowStudio />} />
+        <Route path="/workflows/servers" element={<ServersAccess />} />
         <Route path="/workflows/:id" element={<WorkflowStudio />} />
         <Route path="/telemetry/matrix" element={<SourceMatrix />} />
         <Route path="/telemetry/history" element={<ReportingHistory />} />

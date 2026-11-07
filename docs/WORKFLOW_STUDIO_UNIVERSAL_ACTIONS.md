@@ -1,7 +1,7 @@
 # Workflow Studio: universal actions (proposal, 2026-11-07)
 
 Status: **in progress.** Extends `docs/WORKFLOW_STUDIO_DESIGN.md` and ADR-0009. The owner asked to start on 2026-11-08;
-**U1 and U2 are built** (see §6, §7). The decisions in §5 are still open; U3 onwards waits for them.
+**U1, U2 and U3 are built** (see §6–§8). The decisions in §5 were taken on 2026-11-08.
 
 Goal (owner, 2026-11-07): an engineer creates a workflow, defines what it does, chooses where it runs and runs it
 with authorized capabilities, **without a developer hard-coding each operation**. Example: run `uptime` on 15
@@ -145,13 +145,13 @@ stay code connectors.
 Docs per step: this file, `WORKFLOW_STUDIO_DESIGN.md`, a new ADR (next free number; ADR-0010 stays reserved for
 external changes), `docs/ROADMAP.md`, a progress note, and the Splunk / SSH / SSM setup runbooks.
 
-## 5. Open decisions for the owner
+## 5. Decisions (owner, 2026-11-08)
 
-1. **Ad-hoc commands**: allow engineers to type commands that pass the allow-list (tier 2), or catalog-only first?
-2. **First adapter**: SSH (works anywhere, fully testable locally) before SSM (lab-native, needs `ssm:SendCommand`
-   on a separate IAM role)?
-3. **Who approves** new actions, allow-list rules and integration packages: SOC lead and admin, or admin only?
-4. **Code node**: after U2 (expressions + Transform cover most cases), or not at all for now?
+1. **Commands**: typed commands that pass the admin allow-list (tier 2) **and** catalog actions. No shell.
+2. **Adapters**: **SSH and AWS SSM both**, behind the one adapter interface, in U4 (U5 merges into U4).
+3. **Approvers**: a **SOC lead or an admin** approves actions, allow-list rules and integration packages (never
+   the author of the change).
+4. **Code node**: **yes, after U4** (sandboxed JavaScript, no network or files, memory and time limits).
 
 ## 6. U1 as built (2026-11-08)
 
@@ -198,3 +198,26 @@ external changes), `docs/ROADMAP.md`, a progress note, and the Splunk / SSH / SS
 - Editor: ƒ marks fields that accept references and expressions, one line explains both, multi-line help, JSONata
   fields as code boxes, canvas summaries for both nodes.
 - Not built: a live "try it" preview of an expression against the last run (later).
+
+## 8. U3 as built (2026-11-08)
+
+- **Execution connection kinds** `ssh` and `aws_ssm` (migration `202611151000_execution_kinds.sql`), created by an
+  admin in Setup › Connections. They have no host (one credential, many servers; `connections.host` may be empty only
+  for these kinds). SSH: dedicated low-privilege user + private key (sealed). SSM: Region, account ID, optional role to
+  assume and external ID, optional OpsX SSM document; no secret (`connections.settings`).
+- **Their check** says "comes with the adapters in U4" (status partial). **Execution needs status `ok`** (every step
+  passed), stricter than reads (which accept partial). So no server is reachable until U4's check passes.
+- **Servers** (`servers` table): name, address (SSH), EC2 instance ID (SSM), OS, customer, environment, tags, Splunk
+  host name, where it came from. Added by a SOC lead or admin by hand or from what OpsX knows (AWS instances, Splunk
+  hosts not yet added). Removing a server removes its own bindings.
+- **Bindings** (`execution_bindings`): an execution connection reaches one server or a rule (customer, environment,
+  OS, name contains, tag; at least one condition, never "every server"). Admin only, audited. Only SSH / SSM
+  connections can be bound: a Splunk token or the AWS read role is refused.
+- **Access rules** (`server/src/execution/access.ts`, pure): explicit binding first, then rules by priority; a route
+  can't be used when the binding is off, the connection belongs to another customer, its check hasn't fully passed,
+  SSH has no address, or SSM has no EC2 link; each says why.
+- **Workflows**: new target type `server`; Select targets has "Run commands" and Environment; a server target carries
+  its routes. Reaching a server is not permission to run anything (U4: allow-list, actions).
+- **Page**: Workflow Studio › **Servers & access** (`/workflows/servers`): servers with "Can run commands" and why,
+  a drawer per server with every way to reach it, the bindings table (admins switch off / remove), add servers and
+  add binding drawers.

@@ -25,6 +25,8 @@ re-implements the home page. This table is the rule to check against before addi
 | Which logs are stored where | Topology › Telemetry Flow | none | — |
 | What a failure could reach | Topology › Impact | investigation Impact view (same component) | Impact |
 | What relies on a resource | Topology › Dependencies | topology inspector | Dependencies |
+| Custom workflows, runs | Workflow Studio (`/workflows`) | none | — |
+| Servers workflows can run commands on, and how they are reached | Workflow Studio › Servers & access (`/workflows/servers`) | Setup › Connections (SSH / SSM connections only) | Servers & access |
 | AWS resources | AWS Operations | customer AWS tab (not connected note) | AWS Operations |
 | Proof for a period | Reports | investigation print, customer Evidence tab | Reports |
 | KPIs | Reports › KPIs | none | — |

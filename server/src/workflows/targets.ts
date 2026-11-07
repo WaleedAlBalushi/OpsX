@@ -1,4 +1,5 @@
 import { query } from "../db";
+import { serversWithAccess } from "../execution/inventory";
 import type { TargetFilter, TargetRef, TargetSpec } from "./types";
 
 // Target & capability registry, Phase 1: a read model over what OpsX already knows. No second inventory.
@@ -10,6 +11,7 @@ export const TARGET_TYPES = [
   { type: "host", label: "Hosts (monitored sources)" },
   { type: "index", label: "Indexes" },
   { type: "aws_instance", label: "AWS EC2 instances" },
+  { type: "server", label: "Servers (to run commands on)" },
 ] as const;
 export type TargetType = (typeof TARGET_TYPES)[number]["type"];
 
@@ -131,6 +133,31 @@ export async function listTargets(type: TargetType): Promise<Target[]> {
       capabilities: [OPSX, splunkCap(conns, r.customer_id)],
     }));
   }
+  if (type === "server")
+    // Servers registered for execution (U3). "exec.command" = an execution connection can reach it now; what may
+    // run there is decided per command (U4).
+    return (await serversWithAccess()).map((v) => ({
+      key: v.id,
+      type,
+      name: v.name,
+      customerId: v.customer_id,
+      customerName: v.customer_name,
+      attrs: {
+        address: v.address,
+        os: v.os,
+        environment: v.environment,
+        tags: v.tags,
+        awsInstanceId: v.aws_instance_id,
+        splunkHost: v.splunk_host,
+        routes: v.routes.map((r) => ({
+          connectionId: r.connectionId,
+          connection: r.connectionName,
+          kind: r.kind,
+          usable: r.usable,
+        })),
+      },
+      capabilities: [OPSX, v.capability],
+    }));
   // aws_instance
   const rows = await query<{
     id: string;
@@ -193,6 +220,8 @@ async function customerNames() {
 
 function matches(t: Target, w: TargetFilter): boolean {
   if (w.customerId && t.customerId !== w.customerId) return false;
+  if (w.environment && t.attrs.environment !== w.environment) return false;
+  if (w.os && t.attrs.os !== w.os) return false;
   if (w.region && t.attrs.region !== w.region) return false;
   if (w.state && t.attrs.state !== w.state) return false;
   if (

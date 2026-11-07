@@ -15,11 +15,72 @@ import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { open, seal } from "../security/secretbox";
 import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
-import { peerCertificate, runDoctor, summarize } from "./doctor";
+import { peerCertificate, runDoctor, summarize, type Check } from "./doctor";
 import { postSlack, slackUrl } from "../notify";
 
-const KINDS = ["splunk", "aws", "slack", "email", "http"] as const;
-const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k.host, k.port, k.use_tls, k.username,
+const KINDS = [
+  "splunk",
+  "aws",
+  "slack",
+  "email",
+  "http",
+  "ssh",
+  "aws_ssm",
+] as const;
+// Execution connections (Workflow Studio U3): a credential for many servers, so no host. Their own kinds, so a
+// monitoring credential can never be used to run commands.
+const EXEC = new Set<string>(["ssh", "aws_ssm"]);
+
+function kindSettings(
+  kind: string,
+  body: Record<string, unknown>,
+): Record<string, string> {
+  if (kind !== "aws_ssm") return {};
+  const s = (body?.settings ?? {}) as Record<string, unknown>;
+  const str = (k: string, re: RegExp, msg: string, optional = false) => {
+    const v = s[k];
+    if ((v === undefined || v === "") && optional) return undefined;
+    if (typeof v !== "string" || !re.test(v))
+      throw new BadRequestException(msg);
+    return v;
+  };
+  const out: Record<string, string | undefined> = {
+    region: str(
+      "region",
+      /^[a-z]{2}(-[a-z]+)+-\d$/,
+      "settings.region looks like eu-north-1.",
+    ),
+    accountId: str(
+      "accountId",
+      /^\d{12}$/,
+      "settings.accountId is the 12-digit AWS account ID.",
+    ),
+    // Optional: a separate role only for SSM. Empty = OpsX's own instance role (default credential chain).
+    roleArn: str(
+      "roleArn",
+      /^arn:aws:iam::\d{12}:role\/[\w+=,.@\/-]{1,64}$/,
+      "settings.roleArn isn't an IAM role ARN.",
+      true,
+    ),
+    externalId: str(
+      "externalId",
+      /^[\w+=,.@:\/-]{2,1224}$/,
+      "settings.externalId isn't valid.",
+      true,
+    ),
+    // OpsX's own SSM document that runs only allow-listed commands (U4).
+    document: str(
+      "document",
+      /^[\w.-]{3,128}$/,
+      "settings.document isn't a valid SSM document name.",
+      true,
+    ),
+  };
+  return Object.fromEntries(
+    Object.entries(out).filter(([, v]) => v !== undefined),
+  ) as Record<string, string>;
+}
+const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k.host, k.port, k.use_tls, k.username, k.settings,
   (k.secret_id IS NOT NULL) AS has_secret, k.tls_fingerprint, k.status, k.last_test_at, k.last_test_result, k.created_at,
   (SELECT row_to_json(d) FROM (SELECT status, started_at, finished_at, steps FROM discovery_runs
      WHERE connection_id = k.id ORDER BY started_at DESC LIMIT 1) d) AS last_discovery,
@@ -42,15 +103,21 @@ export class ConnectionsController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const host = reqText(body, "host", 253);
-    if (!/^[A-Za-z0-9.-]+$|^[0-9a-fA-F:]+$/.test(host))
+    const kind = oneOf(body, "kind", KINDS);
+    const exec = EXEC.has(kind);
+    const host = exec ? null : reqText(body, "host", 253);
+    if (host && !/^[A-Za-z0-9.-]+$|^[0-9a-fA-F:]+$/.test(host))
       throw new BadRequestException(
         "Host must be a hostname or IP address (no URL).",
       );
     const customerId = text(body, "customerId", { optional: true, max: 36 });
     const secret =
       typeof body?.secret === "string" && body.secret ? body.secret : null;
-    if (secret && secret.length > 4000)
+    if (kind === "aws_ssm" && secret)
+      throw new BadRequestException(
+        "An SSM connection has no secret: it uses OpsX's instance role or a role to assume.",
+      );
+    if (secret && secret.length > (kind === "ssh" ? 16000 : 4000))
       throw new BadRequestException("Secret is too long.");
     try {
       const row = await tx(async (c) => {
@@ -63,17 +130,22 @@ export class ConnectionsController {
             ).rows[0].id
           : null;
         const { rows } = await c.query<{ id: string }>(
-          `INSERT INTO connections (name, kind, customer_id, host, port, use_tls, username, secret_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+          `INSERT INTO connections (name, kind, customer_id, host, port, use_tls, username, secret_id, settings)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
           [
             reqText(body, "name", 120),
-            oneOf(body, "kind", KINDS),
+            kind,
             customerId ? uuid(customerId) : null,
             host,
-            int(body, "port", 1, 65535),
-            bool(body, "useTls", true),
+            kind === "aws_ssm"
+              ? 443
+              : kind === "ssh" && body?.port === undefined
+                ? 22
+                : int(body, "port", 1, 65535),
+            exec ? false : bool(body, "useTls", true),
             text(body, "username", { optional: true, max: 200 }),
             secretId,
+            JSON.stringify(kindSettings(kind, body)),
           ],
         );
         return rows[0];
@@ -82,7 +154,7 @@ export class ConnectionsController {
         req.auth.user,
         "connection.created",
         { type: "connection", id: row.id },
-        { kind: body.kind, host, hasSecret: !!secret },
+        { kind, host, hasSecret: !!secret },
         clientIp(req),
       );
       return row;
@@ -172,15 +244,24 @@ export class ConnectionsController {
       [uuid(id)],
     );
     if (!conn) throw new NotFoundException();
-    const checks = await runDoctor({
-      host: conn.host,
-      port: conn.port,
-      useTls: conn.use_tls,
-      kind: conn.kind,
-      username: conn.username,
-      secret: conn.ciphertext ? open(conn.ciphertext) : null,
-      tlsFingerprint: conn.tls_fingerprint,
-    });
+    const checks: Check[] = EXEC.has(conn.kind)
+      ? [
+          {
+            name: "Execution check",
+            state: "skip",
+            detail:
+              "The SSH / SSM check (sign-in, host key, one harmless test command) comes with the adapters in U4. Until every step passes, no workflow can use this connection.",
+          },
+        ]
+      : await runDoctor({
+          host: conn.host,
+          port: conn.port,
+          useTls: conn.use_tls,
+          kind: conn.kind,
+          username: conn.username,
+          secret: conn.ciphertext ? open(conn.ciphertext) : null,
+          tlsFingerprint: conn.tls_fingerprint,
+        });
     const status = summarize(checks);
     await query(
       "UPDATE connections SET status = $2, last_test_at = NOW(), last_test_result = $3, updated_at = NOW() WHERE id = $1",
@@ -214,6 +295,10 @@ export class ConnectionsController {
       [uuid(id)],
     );
     if (!conn) throw new NotFoundException();
+    if (!conn.host)
+      throw new BadRequestException(
+        "This connection has no certificate to trust.",
+      );
     if (!conn.use_tls)
       throw new BadRequestException("This connection does not use TLS.");
     let current: string;

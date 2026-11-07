@@ -37,6 +37,7 @@ import {
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Topbar } from "../kit";
+import { STUDIO_TABS } from "./ServersAccess";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
 import { Tag } from "../console/deck";
@@ -126,6 +127,7 @@ export function WorkflowStudio() {
   return (
     <>
       <Topbar
+        tabs={STUDIO_TABS("workflows")}
         crumbs={[
           "Workflow Studio",
           ...(id

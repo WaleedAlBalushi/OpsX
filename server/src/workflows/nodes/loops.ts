@@ -14,6 +14,7 @@ async function select(c: NodeContext) {
   const customer = text(c.config.customer).toLowerCase();
   const name = text(c.config.nameContains).toLowerCase();
   const region = text(c.config.region);
+  const environment = text(c.config.environment);
   const state = text(c.config.state);
   const tagKey = text(c.config.tagKey);
   const tagValue = text(c.config.tagValue);
@@ -32,6 +33,7 @@ async function select(c: NodeContext) {
       return false;
     if (name && !t.name.toLowerCase().includes(name)) return false;
     if (region && t.attrs.region !== region) return false;
+    if (environment && t.attrs.environment !== environment) return false;
     if (state && t.attrs.state !== state) return false;
     if (tagKey) {
       const tags = (t.attrs.tags ?? {}) as Record<string, string>;
@@ -70,7 +72,7 @@ async function select(c: NodeContext) {
     evidence: {
       read: "OpsX's own inventory (no external system)",
       type,
-      filter: { customer, nameContains: name, region, state, tagKey, tagValue },
+      filter: { customer, nameContains: name, environment, region, state, tagKey, tagValue },
       capability: capability || "any",
     },
   };
@@ -107,6 +109,12 @@ export const selectTargets: NodeType = {
       expressions: true,
     },
     {
+      key: "environment",
+      label: "Environment",
+      kind: "text",
+      help: "Servers only, e.g. production, lab",
+    },
+    {
       key: "region",
       label: "Region",
       kind: "text",
@@ -130,6 +138,7 @@ export const selectTargets: NodeType = {
         { value: "splunk.search", label: "Search Splunk" },
         { value: "aws.read", label: "Be read from AWS" },
         { value: "opsx.read", label: "Be read from OpsX" },
+        { value: "exec.command", label: "Run commands (an execution connection reaches it)" },
       ],
       help: "Targets that can't are listed in the output with the reason.",
     },

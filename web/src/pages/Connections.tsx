@@ -20,7 +20,7 @@ interface Connection {
   kind: string;
   customer_id: string | null;
   customer_name: string | null;
-  host: string;
+  host: string | null;
   port: number;
   use_tls: boolean;
   username: string | null;
@@ -43,11 +43,15 @@ interface Connection {
 
 const KINDS = [
   { key: "splunk", label: "Splunk (REST)", port: 8089 },
-  { key: "aws", label: "AWS (CloudWatch / SSM)", port: 443 },
+  { key: "aws", label: "AWS (read-only: EC2, CloudWatch)", port: 443 },
   { key: "slack", label: "Slack", port: 443 },
   { key: "email", label: "Email (SMTP)", port: 587 },
   { key: "http", label: "Other HTTP service", port: 443 },
+  // Execution connections (Workflow Studio): their own credentials, separate from monitoring.
+  { key: "ssh", label: "SSH (run allowed commands)", port: 22 },
+  { key: "aws_ssm", label: "AWS SSM (run allowed commands)", port: 443 },
 ];
+const EXEC_KINDS = new Set(["ssh", "aws_ssm"]);
 
 export function Doctor({
   checks,
@@ -119,16 +123,34 @@ function NewConnection({
     username: "",
     secret: "",
     customerId: "",
+    region: "",
+    accountId: "",
+    roleArn: "",
+    externalId: "",
+    document: "",
   });
+  const exec = EXEC_KINDS.has(f.kind);
+  const ssm = f.kind === "aws_ssm";
   const [error, setError] = useState<unknown>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
+      const { region, accountId, roleArn, externalId, document, ...base } = f;
       await api.post("/connections", {
-        ...f,
+        ...base,
+        host: exec ? undefined : f.host,
         customerId: f.customerId || undefined,
         username: f.username || undefined,
         secret: f.secret || undefined,
+        settings: ssm
+          ? {
+              region,
+              accountId,
+              roleArn: roleArn || undefined,
+              externalId: externalId || undefined,
+              document: document || undefined,
+            }
+          : undefined,
       });
       onDone();
     } catch (err) {
@@ -168,25 +190,89 @@ function NewConnection({
             required
           />
         </label>
-        <label className="field">
-          Host <span className="hint">hostname or IP, no URL</span>
-          <input
-            value={f.host}
-            onChange={(e) => setF({ ...f, host: e.target.value })}
-            required
-          />
-        </label>
-        <label className="field">
-          Port
-          <input
-            type="number"
-            min={1}
-            max={65535}
-            value={f.port}
-            onChange={(e) => setF({ ...f, port: Number(e.target.value) })}
-            required
-          />
-        </label>
+        {exec && (
+          <p className="hint" style={{ gridColumn: "1 / -1" }}>
+            Reaches many servers, so it has no host: you choose which servers it
+            reaches in Workflow Studio › Servers &amp; access. It can only run
+            allow-listed commands, never a shell, and only after its check
+            passes.
+          </p>
+        )}
+        {!exec && (
+          <label className="field">
+            Host <span className="hint">hostname or IP, no URL</span>
+            <input
+              value={f.host}
+              onChange={(e) => setF({ ...f, host: e.target.value })}
+              required
+            />
+          </label>
+        )}
+        {ssm && (
+          <>
+            <label className="field">
+              Region
+              <input
+                value={f.region}
+                placeholder="eu-north-1"
+                onChange={(e) => setF({ ...f, region: e.target.value })}
+                required
+              />
+            </label>
+            <label className="field">
+              AWS account ID
+              <input
+                value={f.accountId}
+                placeholder="12 digits"
+                onChange={(e) => setF({ ...f, accountId: e.target.value })}
+                required
+              />
+            </label>
+            <label className="field">
+              Role to assume{" "}
+              <span className="hint">
+                optional; a separate SSM-only role. Empty = OpsX's instance role
+              </span>
+              <input
+                value={f.roleArn}
+                placeholder="arn:aws:iam::123456789012:role/OpsX-SSM"
+                onChange={(e) => setF({ ...f, roleArn: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              External ID <span className="hint">optional</span>
+              <input
+                value={f.externalId}
+                onChange={(e) => setF({ ...f, externalId: e.target.value })}
+                autoComplete="off"
+              />
+            </label>
+            <label className="field">
+              SSM document{" "}
+              <span className="hint">
+                optional; OpsX's own document that runs only allowed commands
+              </span>
+              <input
+                value={f.document}
+                placeholder="OpsX-Diagnostic"
+                onChange={(e) => setF({ ...f, document: e.target.value })}
+              />
+            </label>
+          </>
+        )}
+        {!ssm && (
+          <label className="field">
+            Port
+            <input
+              type="number"
+              min={1}
+              max={65535}
+              value={f.port}
+              onChange={(e) => setF({ ...f, port: Number(e.target.value) })}
+              required
+            />
+          </label>
+        )}
         <label className="field">
           Customer <span className="hint">empty = shared</span>
           <select
@@ -201,36 +287,64 @@ function NewConnection({
             ))}
           </select>
         </label>
-        <label className="field">
-          Username <span className="hint">read-only account</span>
-          <input
-            value={f.username}
-            onChange={(e) => setF({ ...f, username: e.target.value })}
-            autoComplete="off"
-          />
-        </label>
-        <label className="field">
-          {f.kind === "slack" ? "Webhook URL" : "Password / token"}{" "}
-          <span className="hint">
-            {f.kind === "slack"
-              ? "https://hooks.slack.com/… — host hooks.slack.com, port 443; stored encrypted"
-              : "stored encrypted, never shown again"}
-          </span>
-          <input
-            type="password"
-            value={f.secret}
-            onChange={(e) => setF({ ...f, secret: e.target.value })}
-            autoComplete="new-password"
-          />
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={f.useTls}
-            onChange={(e) => setF({ ...f, useTls: e.target.checked })}
-          />{" "}
-          Use TLS
-        </label>
+        {!ssm && (
+          <label className="field">
+            Username{" "}
+            <span className="hint">
+              {f.kind === "ssh"
+                ? "a dedicated low-privilege user, e.g. opsx-diag"
+                : "read-only account"}
+            </span>
+            <input
+              value={f.username}
+              onChange={(e) => setF({ ...f, username: e.target.value })}
+              autoComplete="off"
+            />
+          </label>
+        )}
+        {f.kind === "ssh" && (
+          <label className="field" style={{ gridColumn: "1 / -1" }}>
+            Private key{" "}
+            <span className="hint">
+              OpenSSH or PEM; stored encrypted, never shown again
+            </span>
+            <textarea
+              className="mono"
+              rows={4}
+              value={f.secret}
+              onChange={(e) => setF({ ...f, secret: e.target.value })}
+              spellCheck={false}
+              autoComplete="off"
+              required
+            />
+          </label>
+        )}
+        {!exec && (
+          <label className="field">
+            {f.kind === "slack" ? "Webhook URL" : "Password / token"}{" "}
+            <span className="hint">
+              {f.kind === "slack"
+                ? "https://hooks.slack.com/… — host hooks.slack.com, port 443; stored encrypted"
+                : "stored encrypted, never shown again"}
+            </span>
+            <input
+              type="password"
+              value={f.secret}
+              onChange={(e) => setF({ ...f, secret: e.target.value })}
+              autoComplete="new-password"
+            />
+          </label>
+        )}
+        {!exec && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={f.useTls}
+              onChange={(e) => setF({ ...f, useTls: e.target.checked })}
+            />{" "}
+            Use TLS
+          </label>
+        )}
       </div>
       <ErrorNote error={error} />
       <div>
@@ -395,7 +509,11 @@ export function Connections() {
               <p className="muted small">
                 {KINDS.find((x) => x.key === k.kind)?.label ?? k.kind} ·{" "}
                 <span className="mono">
-                  {k.host}:{k.port}
+                  {k.host
+                    ? `${k.host}:${k.port}`
+                    : k.kind === "ssh"
+                      ? `servers chosen in Servers & access · port ${k.port}`
+                      : "servers chosen in Servers & access"}
                 </span>{" "}
                 ·{" "}
                 {k.use_tls

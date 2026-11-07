@@ -117,6 +117,8 @@ export type TargetSpec =
 
 export interface TargetFilter {
   customerId?: string;
+  environment?: string;
+  os?: string;
   region?: string;
   state?: string;
   nameContains?: string;
