@@ -114,7 +114,7 @@ test("durations", () => {
 test("siem: a red IOWait is not on the data path", () => {
   assert.equal(
     siemVerdict("broken", [{ name: "Resource Usage › IOWait", health: "red" }]),
-    "IOWait red · not on the data path",
+    "IOWait red · not on the data path, no effect on data shown",
   );
   assert.equal(
     siemVerdict("degraded", [{ name: "Data Forwarding › TCPOutAutoLB", health: "yellow" }]),

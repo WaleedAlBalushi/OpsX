@@ -367,7 +367,7 @@ const state = (splunk: string | null) =>
   splunk === "healthy"
     ? "is healthy"
     : splunk === "off-path"
-      ? "has a problem that cannot stop data arriving"
+      ? "has a health warning, with no effect on the data path shown"
       : "health is not known";
 
 export function concludeSilent(input: {
@@ -663,7 +663,7 @@ async function sourceSilent(
               ? "warn"
               : "skip",
       detail: health
-        ? `${health.value.explanation} (read ${ago(health.observed_at)})${splunk !== "healthy" && !splunkOnPath ? " Not on the data path: it cannot stop data arriving." : ""}`
+        ? `${health.value.explanation} (read ${ago(health.observed_at)})${splunk !== "healthy" && !splunkOnPath ? " Not on the data path. No effect on data arriving has been shown." : ""}`
         : "Health report not read yet.",
       ...(splunk && splunk !== "healthy" && !splunkOnPath
         ? { offPath: true }

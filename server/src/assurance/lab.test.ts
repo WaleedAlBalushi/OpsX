@@ -128,7 +128,7 @@ describe("playbooks", () => {
         splunkOnPath: false,
       }),
     ).toMatch(
-      /^The whole feed into opsx_lab stopped .* while Splunk has a problem that cannot stop data arriving/,
+      /^The whole feed into opsx_lab stopped .* while Splunk has a health warning, with no effect on the data path shown/,
     );
   });
   it("low disk is named as the likely cause", () => {

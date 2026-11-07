@@ -7,7 +7,9 @@ import {
   bucketMinutes,
   dayProjection,
   ingestionSignal,
+  interruptions,
   matrixCell,
+  RECOVERY_WINDOW_MINUTES,
   workerGaps,
 } from "./workspaces";
 
@@ -146,12 +148,25 @@ export class WorkspacesController {
     const sorted = [...items.values()].sort(
       (a, b) => b.bad - a.bad || a.subject.localeCompare(b.subject),
     );
+    // Interruptions from the raw results, not the squares: when each one started, when it ended, how long it lasted.
+    const shown = sorted.slice(0, HISTORY_ROWS);
+    const raw = shown.length
+      ? await query<{ id: string; at: string; condition: string }>(
+          `SELECT baseline_item_id AS id, evaluated_at AS at, condition::text AS condition FROM assurance_results
+           WHERE baseline_item_id = ANY($1) AND evaluated_at > NOW() - make_interval(hours => $2) ORDER BY evaluated_at`,
+          [shown.map((r) => r.id), hours],
+        )
+      : [];
+    const episodes = shown.flatMap((r) =>
+      interruptions(raw.filter((x) => x.id === r.id)).map((e) => ({ ...e, id: r.id, subject: r.subject, kind: r.kind, state: e.kind })),
+    );
     return {
       hours,
       minutes,
       buckets,
       total: sorted.length,
-      rows: sorted.slice(0, HISTORY_ROWS),
+      rows: shown,
+      episodes: episodes.sort((a, b) => new Date(b.from).getTime() - new Date(a.from).getTime()),
     };
   }
 
@@ -524,8 +539,19 @@ export class WorkspacesController {
       events,
       before: await period(new Date(started.getTime() - 2 * hour), started),
       after: i.closed_at
-        ? await period(new Date(i.closed_at), new Date(new Date(i.closed_at).getTime() + 2 * hour))
+        ? await period(new Date(i.closed_at), new Date(Math.min(Date.now(), new Date(i.closed_at).getTime() + RECOVERY_WINDOW_MINUTES * 60_000)))
         : null,
+      afterMinutes: i.closed_at
+        ? Math.round(Math.min(RECOVERY_WINDOW_MINUTES, (Date.now() - new Date(i.closed_at).getTime()) / 60_000))
+        : null,
+      // The last checks up to closing: these are the ones that verified recovery.
+      verifiedBy: i.baseline_item_id && i.closed_at
+        ? await query<{ at: string; condition: string }>(
+            `SELECT evaluated_at AS at, condition::text AS condition FROM assurance_results
+             WHERE baseline_item_id = $1 AND evaluated_at <= $2 ORDER BY evaluated_at DESC LIMIT 12`,
+            [i.baseline_item_id, i.closed_at],
+          )
+        : [],
       awsConnected: (aws?.n ?? 0) > 0,
     };
   }

@@ -246,15 +246,34 @@ function SourcePanel({
   );
 }
 
-const WORD: Record<string, string> = { broken: "Not reporting", degraded: "Late", unknown: "Unknown", healthy: "Reporting" };
+const WORD: Record<string, string> = { broken: "Not reporting", degraded: "Late", unknown: "Cannot evaluate", healthy: "Reporting" };
+
+// What an engineer asks first: is it reporting, has it stopped, is a log type missing, or can't OpsX tell.
+export const CATEGORY = {
+  reporting: "Reporting correctly",
+  not_reporting: "Not reporting",
+  missing: "Missing expected log types",
+  unknown: "Cannot evaluate",
+} as const;
+export type Category = keyof typeof CATEGORY;
+export const categoryOf = (r: SourceRow): Category => {
+  const st = stateOf(r);
+  if (st === "unknown") return "unknown";
+  if (st === "healthy") return "reporting";
+  return r.kind === "telemetry_logtype" || r.kind === "telemetry_sourcetype" ? "missing" : "not_reporting";
+};
 const rank = (r: SourceRow) => ORDER.indexOf(stateOf(r));
 
 export function SourceTable({
   rows,
   onEdit,
+  category,
+  onCategory,
 }: {
   rows: SourceRow[];
   onEdit?: (id: string) => void;
+  category?: string;
+  onCategory?: (c: string) => void;
 }) {
   const learned = useLoad(() => api.get<LearnedType[]>("/telemetry/log-types"));
   const [sel, setSel] = useState<string | null>(null);
@@ -300,8 +319,10 @@ export function SourceTable({
         searchLabel="Search host, index or log type"
         quick={{
           label: "Condition",
-          get: stateOf,
-          options: ORDER.map((value) => ({ value, label: WORD[value]! })),
+          get: categoryOf,
+          options: (Object.keys(CATEGORY) as Category[]).map((value) => ({ value, label: CATEGORY[value] })),
+          value: category,
+          onChange: onCategory,
         }}
         filters={[
           { key: "type", label: "Type", get: (r) => TYPE[r.kind]! },

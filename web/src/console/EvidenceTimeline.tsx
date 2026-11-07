@@ -22,6 +22,8 @@ interface Evidence {
   events: Array<{ at: string; what: string; to: string }>;
   before: { total: number; healthy: number; actual: string | null } | null;
   after: { total: number; healthy: number; actual: string | null } | null;
+  afterMinutes: number | null;
+  verifiedBy: Array<{ at: string; condition: string }>;
   awsConnected: boolean;
 }
 
@@ -121,10 +123,12 @@ export function EvidenceLanes({ issueId }: { issueId: string }) {
   );
 }
 
-export function BeforeAfter({ issueId }: { issueId: string }) {
+export function BeforeAfter({ issueId, needed }: { issueId: string; needed: number }) {
   const { data: e, error } = useEvidence(issueId);
   if (error) return <ErrorNote error={error} />;
   if (!e) return null;
+  const streak = e.verifiedBy.slice(0, needed);
+  const healthy = streak.filter((x) => x.condition === "healthy").length;
   return (
     <Block title="Before and after" note="The same check around the problem">
       <dl className="inv-facts">
@@ -132,11 +136,33 @@ export function BeforeAfter({ issueId }: { issueId: string }) {
           <dt>2 hours before it started</dt>
           <dd>{share(e.before)}</dd>
         </div>
+        {e.ended && (
+          <div>
+            <dt>Checks that verified recovery</dt>
+            <dd>
+              {healthy} of the last {streak.length} checks before closing were healthy
+              {streak.length ? `, ${clock(streak[streak.length - 1]!.at)} to ${clock(streak[0]!.at)}` : ""}
+            </dd>
+          </div>
+        )}
         <div>
-          <dt>{e.ended ? "2 hours after recovery" : "After recovery"}</dt>
-          <dd>{e.ended ? share(e.after) : "Not recovered yet"}</dd>
+          <dt>Since recovery</dt>
+          <dd>
+            {!e.ended
+              ? "Not recovered yet"
+              : e.after?.total
+                ? share(e.after)
+                : `No checks yet in the ${e.afterMinutes ?? 0} minutes since it closed. The next scheduled check adds one.`}
+          </dd>
         </div>
       </dl>
+      {e.ended && e.after && e.after.total > e.after.healthy && (
+        <p className="small" style={{ margin: 0 }}>
+          {e.after.total - e.after.healthy} check{e.after.total - e.after.healthy > 1 ? "s" : ""} after recovery weren't healthy.
+          Recovery was verified at the time it closed. If the condition fails again, OpsX opens a new problem rather than
+          reopening this one.
+        </p>
+      )}
     </Block>
   );
 }

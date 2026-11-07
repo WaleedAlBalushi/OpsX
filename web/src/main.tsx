@@ -22,6 +22,7 @@ import { Infrastructure, ServerWhy } from "./pages/Infrastructure";
 import {
   CustomerArchitecture,
   FleetTopology,
+  TelemetryFlow,
   ImpactView,
   ResourceRelationships,
 } from "./pages/Topology";
@@ -31,7 +32,6 @@ import { Playbooks } from "./pages/Playbooks";
 import { ChangeNew, Changes } from "./pages/Changes";
 import { Lab } from "./pages/Lab";
 import { CustomerDetail, Customers } from "./pages/Customers";
-import { Coverage } from "./pages/Coverage";
 import { VolumeQuality } from "./pages/VolumeQuality";
 import { Baselines } from "./pages/Baselines";
 import { Environments } from "./pages/Environments";
@@ -111,11 +111,11 @@ function Routed() {
         <Route path="/customers/:id" element={<CustomerDetail />} />
         <Route
           path="/coverage"
-          element={<Navigate to="/telemetry/coverage" replace />}
+          element={<Navigate to="/telemetry/blindspots" replace />}
         />
         <Route
           path="/packages/*"
-          element={<Navigate to="/telemetry/coverage" replace />}
+          element={<Navigate to="/telemetry/blindspots" replace />}
         />
         <Route path="/telemetry" element={<TelemetrySources />} />
         <Route path="/ingestion" element={<IngestionOverview />} />
@@ -137,7 +137,10 @@ function Routed() {
           element={<Navigate to="/splunk" replace />}
         />
         <Route path="/telemetry/volume" element={<VolumeQuality />} />
-        <Route path="/telemetry/coverage" element={<Coverage />} />
+        <Route
+          path="/telemetry/coverage"
+          element={<Navigate to="/telemetry/blindspots" replace />}
+        />
         <Route path="/telemetry/delivery" element={<Delivery />} />
         <Route path="/splunk" element={<Environments />} />
         <Route path="/splunk/performance" element={<Infrastructure />} />
@@ -170,6 +173,7 @@ function Routed() {
           element={<ResourceRelationships />}
         />
         <Route path="/topology/impact" element={<ImpactView />} />
+        <Route path="/topology/flow" element={<TelemetryFlow />} />
         <Route
           path="/infrastructure"
           element={<Navigate to="/splunk/performance" replace />}

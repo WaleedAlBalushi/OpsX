@@ -1007,12 +1007,11 @@ export class ChartsController {
     );
     const health = facts.find((f) => f.kind === "health_report") ?? null;
     const metrics = facts.find((f) => f.kind === "host_metrics") ?? null;
-    const history = await cached(`res:${conn.id}:${hours}`, 5 * 60_000, () =>
-      readResourceHistory(conn.target, hours),
-    );
-    const processes = await cached(`proc:${conn.id}`, 2 * 60_000, () =>
-      readTopProcesses(conn.target),
-    );
+    // Both live reads at once: an unreachable Splunk then costs one timeout, not two.
+    const [history, processes] = await Promise.all([
+      cached(`res:${conn.id}:${hours}`, 5 * 60_000, () => readResourceHistory(conn.target, hours)),
+      cached(`proc:${conn.id}`, 2 * 60_000, () => readTopProcesses(conn.target)),
+    ]);
     // Disk: which indexes take the space (from index settings read by discovery).
     const indexes = await query<{
       subject: string;

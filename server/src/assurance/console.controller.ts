@@ -23,7 +23,32 @@ interface Host {
   cpuPercent?: number | null;
   memUsedMb?: number | null;
   memTotalMb?: number | null;
-  partitions?: Array<{ mount: string; availableMb?: number | null }>;
+  partitions?: Array<{ mount: string; availableMb?: number | null; capacityMb?: number | null }>;
+}
+
+// The numbers an environment card shows: the busiest host's CPU and memory, and its fullest partition.
+export function resourcesOf(hosts: Host[] | null) {
+  if (!hosts?.length) return null;
+  const pct = (a?: number | null, b?: number | null) =>
+    a != null && b ? Math.round((a / b) * 1000) / 10 : null;
+  const parts = hosts.flatMap((h) =>
+    (h.partitions ?? []).map((p) => ({
+      mount: p.mount,
+      freeMb: p.availableMb ?? null,
+      usedPercent: pct(
+        p.capacityMb != null && p.availableMb != null ? p.capacityMb - p.availableMb : null,
+        p.capacityMb,
+      ),
+    })),
+  );
+  const fullest = [...parts].sort((a, b) => (b.usedPercent ?? -1) - (a.usedPercent ?? -1))[0] ?? null;
+  const cpu = hosts.map((h) => h.cpuPercent).filter((v): v is number => v != null);
+  const mem = hosts.map((h) => pct(h.memUsedMb, h.memTotalMb)).filter((v): v is number => v != null);
+  return {
+    cpuPercent: cpu.length ? Math.max(...cpu) : null,
+    memPercent: mem.length ? Math.max(...mem) : null,
+    disk: fullest,
+  };
 }
 
 // Server resources as Splunk records them. Unknown without a fresh reading, never Healthy.
@@ -139,7 +164,9 @@ export class ConsoleController {
           ? k.health_note
           : "Integration unavailable: no fresh reading from this Splunk",
         lastRead: k.health_at,
+        metricsAt: k.metrics_at,
         infrastructure: infra,
+        resources: fresh(k.metrics_at) ? resourcesOf(k.hosts) : null,
       };
     });
 

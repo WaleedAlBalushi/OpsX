@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
 import { Activity } from "lucide-react";
 import { api } from "../api";
-import { Heading, Panel, Pill } from "../console/ui";
+import { Block } from "../console/ds";
+import { Heading, Pill } from "../console/ui";
 import { TimeChart } from "../console/TimeChart";
-import { Topbar } from "../kit";
+import { Bars, Topbar } from "../kit";
 import { useScope } from "../scope";
 import { Empty, ErrorNote, Loading, useLoad } from "../ui";
 import { TELEMETRY_TABS } from "./Telemetry";
@@ -60,45 +61,48 @@ export function VolumeQuality() {
           <Link to="/connections/baselines">Technical baselines</Link>.
         </Empty>
       )}
-      {volume.map((i) => (
-        <Panel
-          key={i.id}
-          title={`Volume · ${i.subject}`}
-          sub={`${i.customer} · events in the last full hour · recorded by the hourly check`}
-          actions={<Pill state={i.stale ? "unknown" : i.condition} />}
-        >
-          <TimeChart
-            label={`Hourly events for ${i.subject}, with the normal volume`}
-            unit="events"
-            series={[
-              {
-                name: "Events",
-                points: i.history.map((h) => ({
-                  t: new Date(h.at).getTime(),
-                  v: num(h.detail?.count),
-                })),
-              },
-              {
-                name: "Normal",
-                tone: "info",
-                dashed: true,
-                points: i.history.map((h) => ({
-                  t: new Date(h.at).getTime(),
-                  v: num(h.detail?.normal),
-                })),
-              },
-            ]}
-          />
-          <p className="small muted">{i.explanation ?? i.actual}</p>
-        </Panel>
-      ))}
+      {volume.map((i) => {
+        const pts = i.history.map((h) => ({ t: new Date(h.at).getTime(), count: num(h.detail?.count), normal: num(h.detail?.normal) }));
+        const normals = pts.map((p) => p.normal).filter((v): v is number => v !== null);
+        const low = pts.filter((p) => p.count !== null && p.normal && p.count < p.normal * 0.5).length;
+        const measured = pts.filter((p) => p.count !== null).length;
+        const hour = (t: number) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        return (
+          <Block
+            key={i.id}
+            title={`${i.subject} · ${low ? `below normal in ${low} of ${measured} hours` : measured ? "volume within its normal range" : "no measured hours yet"}`}
+            note={`${i.customer} · events per hour, from the hourly check · last ${span}`}
+            actions={<Pill state={i.stale ? "unknown" : i.condition} />}
+          >
+            <div className="ds-group-card" style={{ padding: "10px 14px" }}>
+              <Bars
+                points={pts.map((p) => ({
+                  label: hour(p.t),
+                  value: p.count,
+                  tone: p.count === null ? undefined : p.normal && p.count < p.normal * 0.5 ? "warn" : "info",
+                  tip: p.normal ? `normal for this hour about ${Math.round(p.normal).toLocaleString("en-US")}` : "no normal learned yet",
+                }))}
+                unit="events"
+                height={150}
+                band={normals.length ? { low: Math.min(...normals), high: Math.max(...normals), label: "normal range in this period" } : undefined}
+                axis={pts.length ? [hour(pts[0]!.t), hour(pts[pts.length - 1]!.t)] : undefined}
+                ariaLabel={`Events per hour for ${i.subject}`}
+              />
+              <p className="small muted" style={{ margin: "6px 0 0" }}>
+                Orange: under half of the normal for that hour. Gap: no measurement that hour. {i.explanation ?? i.actual}
+              </p>
+            </div>
+          </Block>
+        );
+      })}
       {quality.map((i) => (
-        <Panel
+        <Block
           key={i.id}
-          title={`Delay and data quality · ${i.subject}`}
-          sub={`${i.customer} · minutes between event time and indexed time`}
+          title={`${i.subject} · indexing delay`}
+          note={`${i.customer} · minutes between an event's own time and when Splunk indexed it, 95th percentile`}
           actions={<Pill state={i.stale ? "unknown" : i.condition} />}
         >
+          <div className="ds-group-card" style={{ padding: "10px 14px" }}>
           <TimeChart
             label={`Indexing delay for ${i.subject}`}
             unit="min"
@@ -114,7 +118,8 @@ export function VolumeQuality() {
             ]}
           />
           <p className="small muted">{i.explanation ?? i.actual}</p>
-        </Panel>
+          </div>
+        </Block>
       ))}
     </>
   );

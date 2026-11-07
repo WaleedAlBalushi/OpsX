@@ -553,7 +553,7 @@ export function explainCause(input: {
           ]
         : [];
   const ruled = input.ruledOut.length
-    ? [`Checked and fine: ${input.ruledOut.join(" · ")}.`]
+    ? [`Checked, nothing found: ${input.ruledOut.join(" · ")}.`]
     : [];
   const others = members.length - 1;
   switch (level) {
@@ -618,10 +618,11 @@ export function explainCause(input: {
         };
       if (root.kind === null && !serverOnDataPath(root))
         return {
-          cause: `a health warning on ${splunk} off the data path${root.notGreen?.length ? ` (${root.notGreen.slice(0, 2).join(", ")})` : ""} — it cannot stop data arriving`,
+          cause: `a health warning reported by ${splunk}${root.notGreen?.length ? ` (${root.notGreen.slice(0, 2).join(", ")})` : ""}, with no effect on data arriving shown`,
           evidence: [root.explanation],
           unknown: [
             "Whether it slows searches or indexing (Splunk's own health report only gives its colour).",
+            "Whether it affects data arriving. Current evidence doesn't show an effect, which isn't proof there is none.",
           ],
         };
       return {
@@ -675,7 +676,7 @@ export function explainCause(input: {
             ? input.ruledOut.filter((r) => !/missing on other hosts/i.test(r))
             : input.ruledOut;
         const ruledLine = ruledNow.length
-          ? [`Checked and fine: ${ruledNow.join(" · ")}.`]
+          ? [`Checked, nothing found: ${ruledNow.join(" · ")}.`]
           : [];
         return {
           cause:

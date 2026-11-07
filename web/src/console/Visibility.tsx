@@ -56,13 +56,13 @@ export function Visibility({
       "Can't be evaluated now",
       c.cannot_evaluate,
       "var(--dim)",
-      "/telemetry/coverage",
+      "/telemetry/blindspots",
     ],
     [
       "Approved, no working check",
       c.no_check,
       "var(--warn)",
-      "/telemetry/coverage",
+      "/telemetry/blindspots",
     ],
     [
       "Waiting for approval",
@@ -74,7 +74,7 @@ export function Visibility({
       "Discovered, no decision",
       c.undecided,
       "var(--muted-fg)",
-      "/telemetry/coverage",
+      "/telemetry/blindspots",
       [
         u.patterned && `${u.patterned} with a pattern`,
         u.eventDriven && `${u.eventDriven} event-driven`,

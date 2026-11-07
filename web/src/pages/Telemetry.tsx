@@ -24,10 +24,10 @@ import {
 import { ago } from "./Baseline";
 import { duration, firstSentence, readResult, siemVerdict } from "../facts";
 import type { UsageWhy } from "./Why";
-import { SourceTable } from "../console/SourceTable";
+import { CATEGORY, categoryOf, SourceTable, type Category } from "../console/SourceTable";
 import { INFRA_TABS } from "./Infrastructure";
 import { INGESTION_TABS } from "./ingestion-tabs";
-import { Disclosure, Hint, Skeleton, useView, ViewTabs } from "../console/ds";
+import { Disclosure, Hint, Skeleton, SummaryCards, useView, ViewTabs } from "../console/ds";
 import { Heading } from "../console/ui";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
@@ -38,7 +38,6 @@ export const TELEMETRY_TABS = [
   { label: "History", to: "/telemetry/history" },
   { label: "Volume & Quality", to: "/telemetry/volume" },
   { label: "Delivery Verification", to: "/telemetry/delivery" },
-  { label: "Coverage", to: "/telemetry/coverage" },
   { label: "Blind Spots", to: "/telemetry/blindspots" },
 ];
 
@@ -740,6 +739,7 @@ export function TelemetrySources() {
   const error = all.error;
   const data = all.data?.filter((r) => inScope(r.customer_id, true));
   const [view, setView] = useView(["sources", "logtypes", "quality"] as const);
+  const [category, setCategory] = useState("");
   const [editing, setEditing] = useState<Row | null>(null);
   const logTypes = (data ?? []).filter((r) => r.kind === "telemetry_logtype");
   const gaps = (data ?? [])
@@ -768,6 +768,7 @@ export function TelemetrySources() {
     (r) => r.condition === "broken" || r.condition === "degraded",
   ).length;
   const tz = sources[0]?.timezone;
+  const monitored = (data ?? []).filter((r) => ["telemetry_index", "telemetry_host", "telemetry_sourcetype", "telemetry_logtype", "telemetry_forwarder"].includes(r.kind));
   const headline =
     n("broken")
       ? `${n("broken")} of ${watched.length} not reporting`
@@ -827,10 +828,25 @@ export function TelemetrySources() {
             ]}
           />
           {view === "sources" && (
-            <SourceTable
-              rows={data}
-              onEdit={(id) => setEditing(data.find((r) => r.id === id) ?? null)}
-            />
+            <>
+              <SummaryCards
+                label="Source condition"
+                value={category}
+                onChange={setCategory}
+                items={(Object.keys(CATEGORY) as Category[]).map((k) => ({
+                  key: k,
+                  label: CATEGORY[k],
+                  count: monitored.filter((r) => categoryOf(r) === k).length,
+                  tone: k === "reporting" ? undefined : k === "unknown" ? "unk" : "bad",
+                }))}
+              />
+              <SourceTable
+                rows={data}
+                category={category}
+                onCategory={setCategory}
+                onEdit={(id) => setEditing(data.find((r) => r.id === id) ?? null)}
+              />
+            </>
           )}
           {view === "logtypes" && <ExpectedLogTypes rows={logTypes} onEdit={setEditing} />}
         </>
@@ -1606,11 +1622,11 @@ export function ScheduledSearches() {
   );
 }
 
-export function TelemetrySiem() {
+export function TelemetrySiem({ only }: { only?: string } = {}) {
   const inScope = useInScope();
   const all = useLoad(() => api.get<Siem[]>("/infrastructure"));
   const error = all.error;
-  const data = all.data?.filter((s) => inScope(s.customer_id));
+  const data = all.data?.filter((s) => (only ? s.id === only : inScope(s.customer_id)));
   const cond = (s: Siem) =>
     fresh(s.health_at) ? (s.health?.condition ?? "unknown") : "unknown";
   const reachable = (s: Siem) =>
@@ -1638,10 +1654,12 @@ export function TelemetrySiem() {
         crumbs={["Splunk Operations", "Splunk health"]}
         tabs={INFRA_TABS}
       />
-      <PageHead
-        title="SIEM health"
-        sub="Are our SIEMs able to receive, index and search — separately from any one customer?"
-      />
+      {!only && (
+        <PageHead
+          title="SIEM health"
+          sub="Are our SIEMs able to receive, index and search, separately from any one customer?"
+        />
+      )}
       <ErrorNote error={error} />
       {!data && !error && <Loading />}
       {data && (
@@ -1691,7 +1709,7 @@ export function TelemetrySiem() {
                         !onPathBad.includes(x),
                     ).length,
                   ),
-                  note: "e.g. IOWait · cannot stop data",
+                  note: "e.g. IOWait · no effect on data shown",
                 },
                 {
                   label: "Forwarders connected",

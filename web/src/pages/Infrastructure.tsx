@@ -3,10 +3,13 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Server } from "lucide-react";
 import { siemVerdict } from "../facts";
+import { Disclosure } from "../console/ds";
+import { TelemetrySiem } from "./Telemetry";
 import { api } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
 import {
+  TopbarOff,
   Bars,
   KeyValues,
   Progress,
@@ -675,6 +678,11 @@ export function ServerWhy() {
         server/health/splunkd. The 5 GB line is Splunk's default minFreeSpace,
         not read from this server.
       </p>
+      <Disclosure title="Splunk health detail" note="Features not green, queues and forwarders for this environment">
+        <TopbarOff.Provider value={true}>
+          <TelemetrySiem only={id} />
+        </TopbarOff.Provider>
+      </Disclosure>
     </>
   );
 }

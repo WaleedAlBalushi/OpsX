@@ -444,5 +444,5 @@ export function siemVerdict(
     `${f.name.split("›").pop()!.trim()} ${f.health}`;
   return path.length
     ? `On the data path: ${path.map(short).join(", ")}`
-    : `${bad.map(short).join(", ")} · not on the data path`;
+    : `${bad.map(short).join(", ")} · not on the data path, no effect on data shown`;
 }

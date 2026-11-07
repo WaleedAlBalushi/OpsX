@@ -23,13 +23,18 @@ in `docs/UX_REVIEW.md`.
 | Empty, loading | `EmptyState`, `Skeleton` | Empty says the next step. Loading has the shape of what is coming |
 | First-use help | `Hint` | Only source approval, investigation and topology editing. Dismissed for good |
 | Diagram | `topology/Canvas` with `fill` | The diagram owns the screen. Inspector opens only on selection |
+| Summary that filters | `SummaryCards` | The count and the way in are the same thing. Use above a large table |
+| An automated finding | `Finding` | Result word (Warning observed, Evidence supports, Not observed, Cannot determine, Check failed), the evidence, then the query folded |
+| Ranked contributors | `RankBars` | Say what the entries are (hosts, sourcetypes, indexes) |
+| A word that needs explaining | `Term` with `TERMS` from `meaning.ts` | Shown on hover and focus. Never "Ruled out" for "not found" |
+| A Splunk health message | `healthMeaning` / `healthMeaningOf` in `meaning.ts` | Plain sentence first, Splunk's own wording after |
 | Charts | `console/TimeChart` | Pass `W={480}` in a drawer |
 
 **Look:** lines only inside tables. Colour goes on status, data and the one primary action. Corner 6 px. Sizes 11, 13, 14, 16,
 20, 22. Spacing 4, 8, 12, 16, 24, 32. Monospace is for code, queries and log lines only. Motion only explains a change:
 under 250 ms, none on keyboard actions, reduced for `prefers-reduced-motion`.
 
-**Page rules:** one page, one question. Nothing appears twice on a page. Problems first. A page should fit one screen
+**Page rules:** meaning before raw information. Each capability has one home (`docs/INFORMATION_ARCHITECTURE.md`). One page, one question. Nothing appears twice on a page. Problems first. A page should fit one screen
 before its depth is opened. The customer and time window are global (`useScope()`). Wrap a page in `TopbarOff` to show it
 inside a tab.
 

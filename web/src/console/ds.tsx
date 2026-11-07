@@ -345,6 +345,9 @@ export function DataTable<T>({
     get: (row: T) => string;
     options: Array<{ value: string; label: string }>;
     initial?: string;
+    // Controlled from outside (summary cards). The inline buttons are then hidden.
+    value?: string;
+    onChange?: (v: string) => void;
   };
   groupBy?: { label: string; get: (row: T) => string };
   pageSize?: number;
@@ -354,7 +357,9 @@ export function DataTable<T>({
 }) {
   const [text, setText] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
-  const [q, setQ] = useState(quick?.initial ?? "");
+  const [ownQ, setOwnQ] = useState(quick?.initial ?? "");
+  const q = quick?.onChange ? (quick.value ?? "") : ownQ;
+  const setQ = quick?.onChange ?? setOwnQ;
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [all, setAll] = useState(false);
   const [grouped, setGrouped] = useState(false);
@@ -421,7 +426,7 @@ export function DataTable<T>({
     <div className="ds-table">
       {hasBar && (
         <div className="ds-bar">
-          {quick && (
+          {quick && !quick.onChange && (
             <span className="ds-quick" role="group" aria-label={quick.label}>
               {[{ value: "", label: "All" }, ...quick.options].map((o) => {
                 const n = o.value
@@ -590,5 +595,135 @@ export function DataTable<T>({
         </button>
       )}
     </div>
+  );
+}
+
+// --- A term with its meaning on hover or focus. For words a new engineer may not know. ----------------------------------
+export function Term({ children, means }: { children: ReactNode; means: string }) {
+  const id = useId();
+  return (
+    <span className="ds-term">
+      <button type="button" aria-describedby={id}>
+        {children}
+      </button>
+      <span role="tooltip" id={id}>
+        {means}
+      </span>
+    </span>
+  );
+}
+
+// --- Summary cards that are also the filter. The count and the way in are the same thing. -------------------------------
+export function SummaryCards({
+  items,
+  value,
+  onChange,
+  label,
+}: {
+  items: Array<{ key: string; label: string; count: number; tone?: "ok" | "warn" | "bad" | "unk"; note?: string }>;
+  value?: string;
+  onChange?: (key: string) => void;
+  label: string;
+}) {
+  return (
+    <div className="ds-cards" role="group" aria-label={label}>
+      {items.map((i) => {
+        const on = value === i.key;
+        const body = (
+          <>
+            <span className="ds-card-label">{i.label}</span>
+            <span className={`ds-card-value${i.count && i.tone ? ` cx-${i.tone}` : ""}`}>{i.count}</span>
+            {i.note && <span className="ds-card-note">{i.note}</span>}
+          </>
+        );
+        return onChange ? (
+          <button key={i.key} type="button" className={`ds-card${on ? " on" : ""}`} aria-pressed={on} onClick={() => onChange(on ? "" : i.key)}>
+            {body}
+          </button>
+        ) : (
+          <div key={i.key} className="ds-card">
+            {body}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// --- One automated finding: what was checked, what it showed, and the evidence, all visible. Only the query folds. -------
+export type FindingResult = "warning" | "supports" | "not_observed" | "cannot" | "failed";
+export const FINDING_WORD: Record<FindingResult, string> = {
+  warning: "Warning observed",
+  supports: "Evidence supports",
+  not_observed: "Not observed",
+  cannot: "Cannot determine",
+  failed: "Check failed",
+};
+const FINDING_TONE: Record<FindingResult, string> = {
+  warning: "warn",
+  supports: "bad",
+  not_observed: "ok",
+  cannot: "unk",
+  failed: "unk",
+};
+
+export function Finding({
+  result,
+  title,
+  children,
+  meta,
+  detail,
+}: {
+  result: FindingResult;
+  title: ReactNode;
+  children?: ReactNode;
+  meta?: ReactNode;
+  detail?: ReactNode;
+}) {
+  return (
+    <article className={`ds-finding t-${FINDING_TONE[result]}`}>
+      <header>
+        <span className={`ds-result t-${FINDING_TONE[result]}`}>{FINDING_WORD[result]}</span>
+        <strong>{title}</strong>
+      </header>
+      {children && <div className="ds-finding-body">{children}</div>}
+      {meta && <div className="ds-finding-meta">{meta}</div>}
+      {detail && (
+        <details className="ds-finding-raw">
+          <summary>Query and raw result</summary>
+          {detail}
+        </details>
+      )}
+    </article>
+  );
+}
+
+// --- Ranked contributors with a bar each, so the biggest is obvious at a glance. -----------------------------------------
+export function RankBars({
+  items,
+  kind,
+  unit = "MiB",
+}: {
+  items: Array<{ name: string; value: number; share: number; note?: string }>;
+  kind: string;
+  unit?: string;
+}) {
+  if (!items.length) return <p className="small muted" style={{ margin: 0 }}>No {kind.toLowerCase()} reported.</p>;
+  const top = Math.max(...items.map((i) => i.share), 1);
+  return (
+    <ol className="ds-rank" aria-label={kind}>
+      {items.map((i) => (
+        <li key={i.name}>
+          <span className="ds-rank-name" title={i.name}>{i.name}</span>
+          <span className="ds-rank-bar" aria-hidden="true">
+            <i style={{ width: `${(i.share / top) * 100}%` }} />
+          </span>
+          <span className="ds-rank-value">
+            {i.value} {unit} · {i.share}%
+          </span>
+          {i.note && <span className="ds-rank-note">{i.note}</span>}
+        </li>
+      ))}
+    </ol>
   );
 }

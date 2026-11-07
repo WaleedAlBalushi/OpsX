@@ -91,3 +91,38 @@ export function workerGaps(
   }
   return gaps;
 }
+
+export const RECOVERY_WINDOW_MINUTES = 120;
+
+type Run = { from: string; to: string | null; minutes: number; kind: "failed" | "unknown"; worst: string };
+
+// Runs of results that weren't healthy, in time order. A run still going has no end. Unknown runs stay apart from
+// failures: they mean OpsX couldn't tell, not that the source stopped.
+export function interruptions(
+  results: Array<{ at: string | Date; condition: string }>,
+  now = new Date(),
+): Run[] {
+  const out: Run[] = [];
+  let run: { from: Date; kind: "failed" | "unknown"; worst: string } | null = null;
+  const close = (end: Date | null) => {
+    if (!run) return;
+    const stop = end ?? now;
+    out.push({
+      from: run.from.toISOString(),
+      to: end ? end.toISOString() : null,
+      minutes: Math.max(0, Math.round((stop.getTime() - run.from.getTime()) / 60_000)),
+      kind: run.kind,
+      worst: run.worst,
+    });
+    run = null;
+  };
+  for (const r of results) {
+    const at = new Date(r.at);
+    const kind = r.condition === "healthy" ? null : r.condition === "unknown" ? "unknown" : "failed";
+    if (run && kind !== run.kind) close(at);
+    if (kind && !run) run = { from: at, kind, worst: r.condition };
+    if (run && r.condition === "broken") run.worst = "broken";
+  }
+  close(null);
+  return out;
+}

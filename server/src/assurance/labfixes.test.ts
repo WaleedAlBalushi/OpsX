@@ -56,7 +56,7 @@ describe("one host and the log type that stopped with it", () => {
 });
 
 describe("a Splunk health warning off the data path", () => {
-  it("says it cannot stop data arriving", () => {
+  it("names the warning without claiming an effect either way", () => {
     const a = run([
       m({
         kind: null,
@@ -67,7 +67,7 @@ describe("a Splunk health warning off the data path", () => {
       }),
     ]);
     expect(a.cause).toMatch(
-      /off the data path \(IOWait\) — it cannot stop data arriving/,
+      /reported by .*\(IOWait\), with no effect on data arriving shown/,
     );
     expect(a.cause).not.toMatch(/on the data path$/);
   });

@@ -172,7 +172,17 @@ function RowDrawer({ r, onClose }: { r: Row; onClose: () => void }) {
 
 const SIGNAL_ORDER = { high: 0, low: 1, normal: 2, learning: 3 };
 
-export function IngestionOverview({ customerId }: { customerId?: string }) {
+// Whether this allowance needs anything from the engineer, in one sentence.
+function actionOf(r: Row): { text: string; tone?: "bad" | "warn" } {
+  if ((r.percent ?? 0) >= 100) return { text: "Over the allowance today. Review the top contributors.", tone: "bad" };
+  if (r.projection && r.projection.value > r.allowedMib) return { text: "May pass the allowance today at the current pace.", tone: "warn" };
+  if (r.signal === "high") return { text: "Unusually high volume compared with a normal day.", tone: "warn" };
+  if (r.signal === "low") return { text: "Unusually low volume. Check whether sources stopped.", tone: "warn" };
+  if (r.usedMib === null) return { text: "Today's use isn't measured yet." };
+  return { text: "No action needed." };
+}
+
+export function IngestionOverview({ customerId, embedded }: { customerId?: string; embedded?: boolean }) {
   const { scope } = useScope();
   const only = customerId ?? scope;
   const { data, error } = useLoad(
@@ -180,6 +190,7 @@ export function IngestionOverview({ customerId }: { customerId?: string }) {
     [only],
   );
   const [sel, setSel] = useState<string | null>(null);
+  const [layout, setLayout] = useState<"cards" | "table">("cards");
   const close = useCallback(() => setSel(null), []);
   const rows = [...(data?.allowances ?? [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
   const over = rows.filter((r) => (r.percent ?? 0) >= 100).length;
@@ -211,14 +222,50 @@ export function IngestionOverview({ customerId }: { customerId?: string }) {
   return (
     <>
       <Topbar crumbs={["Ingestion & Licensing", "All Customers"]} tabs={INGESTION_TABS} />
+      {embedded ? (
+        <h2 className="ds-embed-title">Ingestion today</h2>
+      ) : (
       <Heading
         title={over ? `${over} over allowance today` : passing ? `${passing} may pass their allowance today` : abnormal ? `${abnormal} with unusual volume` : data ? "Ingestion within limits" : "Ingestion & Licensing"}
         sub="Customer allowance is what was approved. Splunk licence capacity is what Splunk may index. They're separate limits."
+        actions={
+          rows.length > 0 && rows.length <= 9 && (
+            <span className="ds-quick" role="group" aria-label="Layout">
+              {(["cards", "table"] as const).map((m) => (
+                <button key={m} type="button" className={layout === m ? "on" : undefined} aria-pressed={layout === m} onClick={() => setLayout(m)}>
+                  {m === "cards" ? "Cards" : "Table"}
+                </button>
+              ))}
+            </span>
+          )
+        }
       />
+      )}
       <ErrorNote error={error} />
       {!data && !error && <Skeleton />}
       {data && (
         <>
+          {rows.length > 0 && rows.length <= 9 && layout === "cards" ? (
+            <div className="ds-envs">
+              {rows.map((r) => (
+                <button key={r.id} type="button" className="ds-env" onClick={() => setSel(r.id)}>
+                  <h3>{r.customer} <span className="muted" style={{ fontWeight: 400 }}>· {r.index}</span></h3>
+                  <span className={`ds-env-meaning${actionOf(r).tone ? ` tone-${actionOf(r).tone}` : ""}`}>{actionOf(r).text}</span>
+                  {r.usedMib !== null && (
+                    <LimitBar value={r.usedMib} limit={r.allowedMib} direction="max" label={`${mib(r.usedMib)} of ${mib(r.allowedMib)}`} compact tone={(r.percent ?? 0) >= 100 ? "bad" : (r.percent ?? 0) >= 80 ? "warn" : "info"} />
+                  )}
+                  <dl>
+                    <dt>Today</dt>
+                    <dd>{r.usedMib === null ? "Not measured" : `${mib(r.usedMib)} of ${mib(r.allowedMib)} · ${Math.round(r.percent ?? 0)}%`}</dd>
+                    <dt>End of day</dt>
+                    <dd>{r.projection ? `≈ ${mib(r.projection.value)}, ${r.projection.confidence} confidence` : "Too early to estimate"}</dd>
+                    <dt>Against normal</dt>
+                    <dd>{SIGNAL[r.signal]}{r.normal !== null ? ` · median ${mib(r.normal)}` : ""}</dd>
+                  </dl>
+                </button>
+              ))}
+            </div>
+          ) : (
           <DataTable
             rows={rows}
             columns={columns}
@@ -235,10 +282,6 @@ export function IngestionOverview({ customerId }: { customerId?: string }) {
               </EmptyState>
             }
           />
-          {only && rows[0] && (
-            <Block title={`${rows[0].index} trend and contributors`}>
-              <RowDetail r={rows[0]} />
-            </Block>
           )}
           <Disclosure title="Splunk licence capacity" note={`${data.capacity.filter((k) => k.quotaBytes !== null).length} of ${data.capacity.length} read`}>
             <CapacityPanel capacity={data.capacity} />
@@ -333,10 +376,10 @@ export function IngestionCapacity() {
           <Panel title="Daily allowance" sub="At the current pace. Needs 4 hours of today">
             {passing.length === 0 && <p className="muted small" style={{ margin: 0 }}>No allowance is on course to be passed today.</p>}
             {passing.map((r) => (
-              <div key={r.id} className="tp-row small">
-                <strong>{r.customer} · {r.index}</strong>
-                <span className="muted">
-                  {mib(r.projection!.value)} against {mib(r.allowedMib)} · estimate, {r.projection!.confidence} confidence
+              <div key={r.id} className="stack" style={{ gap: 2 }}>
+                <span>At the current measured pace, <strong>{r.customer}</strong> may exceed today's approved allowance for {r.index}.</span>
+                <span className="small muted">
+                  Estimate {mib(r.projection!.value)} against {mib(r.allowedMib)}, {r.projection!.confidence} confidence, from {Math.floor(r.hoursElapsed)} hours of today. Based on the pace so far, not on history.
                 </span>
               </div>
             ))}
@@ -350,9 +393,9 @@ export function IngestionCapacity() {
               </p>
             )}
             {licence.map((k) => (
-              <div key={k.id} className="tp-row small">
-                <strong>{k.name}</strong>
-                <span className="muted">{gib(k.usedBytes!)} of {gib(k.quotaBytes!)} today</span>
+              <div key={k.id} className="stack" style={{ gap: 2 }}>
+                <span><strong>{k.name}</strong> has used {Math.round((k.usedBytes! / k.quotaBytes!) * 100)}% of its licensed daily volume.</span>
+                <span className="small muted">{gib(k.usedBytes!)} of {gib(k.quotaBytes!)} today, read from Splunk's licenser.</span>
               </div>
             ))}
           </Panel>
@@ -365,8 +408,8 @@ export function IngestionCapacity() {
                 <span className="muted">
                   {e.note ??
                     (e.days !== null
-                      ? `About ${Math.round(e.days)} days · ${e.mount} · ${e.free?.toFixed(1)} GB free · estimate from ${e.points} points`
-                      : `No estimate: no clear falling trend in ${e.points} points · ${e.free?.toFixed(1)} GB free on ${e.mount}`)}
+                      ? `At the measured trend, free space on ${e.mount} reaches Splunk's floor in about ${Math.round(e.days)} days (${e.free?.toFixed(1)} GB free now, from ${e.points} points).`
+                      : `No warning: free space on ${e.mount} isn't clearly falling (${e.free?.toFixed(1)} GB free, ${e.points} points). Free space alone says nothing about disk performance.`)}
                 </span>
               </div>
             ))}

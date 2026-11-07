@@ -4,6 +4,7 @@ import {
   dayProjection,
   ingestionSignal,
   matrixCell,
+  interruptions,
   workerGaps,
 } from "./workspaces";
 
@@ -72,4 +73,32 @@ describe("workerGaps", () => {
 
 it("buckets widen with the window", () => {
   expect([6, 24, 168].map(bucketMinutes)).toEqual([30, 60, 360]);
+});
+
+describe("interruptions", () => {
+  const at = (m: number) => new Date(Date.UTC(2026, 0, 1, 9, m)).toISOString();
+  it("finds when a source stopped and when it resumed", () => {
+    const r = interruptions([
+      { at: at(0), condition: "healthy" },
+      { at: at(20), condition: "degraded" },
+      { at: at(30), condition: "broken" },
+      { at: at(65), condition: "healthy" },
+    ]);
+    expect(r).toEqual([{ from: at(20), to: at(65), minutes: 45, kind: "failed", worst: "broken" }]);
+  });
+  it("keeps unknown apart from a failure", () => {
+    const r = interruptions([
+      { at: at(0), condition: "unknown" },
+      { at: at(10), condition: "broken" },
+      { at: at(20), condition: "healthy" },
+    ]);
+    expect(r.map((x) => x.kind)).toEqual(["unknown", "failed"]);
+  });
+  it("leaves a run still going without an end, timed to now", () => {
+    const r = interruptions([{ at: at(0), condition: "healthy" }, { at: at(5), condition: "broken" }], new Date(at(35)));
+    expect(r[0]).toMatchObject({ to: null, minutes: 30 });
+  });
+  it("nothing to report when all healthy", () => {
+    expect(interruptions([{ at: at(0), condition: "healthy" }])).toEqual([]);
+  });
 });

@@ -13,13 +13,12 @@ import { Baseline } from "./Baseline";
 import { AssuranceProfile } from "./CustomerViews";
 import { CustomerTopologyTab } from "./Topology";
 import { IngestionOverview } from "./Ingestion";
+import { CustomerTelemetry } from "./CustomerTelemetry";
 import { AwsCustomerNote } from "./AwsOperations";
 import { Topbar, TopbarOff, Verdict } from "../kit";
 import { Panel, Pill, since } from "../console/ui";
 import { Environments } from "./Environments";
-import { Infrastructure } from "./Infrastructure";
 import { GapDoc, type GapCustomer } from "./Reports";
-import { TelemetrySources } from "./Telemetry";
 import { useScope } from "../scope";
 import {
   typing,
@@ -401,19 +400,16 @@ export function CustomerDetail() {
       />
       <ErrorNote error={error} />
       {tab === "profile" && <AssuranceProfile customerId={id} />}
-      {tab === "telemetry" && (
-        <TopbarOff.Provider value={true}>
-          <TelemetrySources />
-        </TopbarOff.Provider>
-      )}
+      {tab === "telemetry" && <CustomerTelemetry customerId={id} />}
       {tab === "siem" && (
         <TopbarOff.Provider value={true}>
-          <Environments />
+          <Environments embedded />
         </TopbarOff.Provider>
       )}
       {tab === "ingestion" && (
         <TopbarOff.Provider value={true}>
-          <IngestionOverview customerId={id} />
+          <IngestionOverview customerId={id} embedded />
+          <Link className="small" to="/ingestion/detail">Full analysis in Ingestion & Licensing</Link>
         </TopbarOff.Provider>
       )}
       {tab === "aws" && <AwsCustomerNote />}

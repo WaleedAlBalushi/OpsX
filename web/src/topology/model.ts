@@ -115,6 +115,7 @@ const ROW_H = 80;
 
 // Left to right in the direction data travels. Hosting resources sit under Splunk.
 const COLUMN: Record<string, number> = {
+  // Telemetry flow reads left to right too: sources, index, Splunk.
   site: 0,
   device: 0,
   firewall: 1,
@@ -151,13 +152,16 @@ export interface Point {
 }
 
 // First position for anything with no saved place. Each column is centred, so a small environment reads as a line.
+const FLOW_COLUMN: Record<string, number> = { group: 0, host: 0, forwarder: 1, index: 2, splunk: 3 };
+
 export function autoLayout(
   nodes: Array<Pick<TopoNode, "key" | "kind">>,
   fleet = false,
+  flow = false,
 ): Map<string, Point> {
   const columns = new Map<number, Array<Pick<TopoNode, "key" | "kind">>>();
   for (const n of nodes) {
-    const col = fleet ? (FLEET_COLUMN[n.kind] ?? 1) : (COLUMN[n.kind] ?? 3);
+    const col = flow ? (FLOW_COLUMN[n.kind] ?? 1) : fleet ? (FLEET_COLUMN[n.kind] ?? 1) : (COLUMN[n.kind] ?? 3);
     columns.set(col, [...(columns.get(col) ?? []), n]);
   }
   // Empty columns take no space, so a simple environment isn't stretched across the canvas.
@@ -319,7 +323,7 @@ export function architectureView(graph: Graph, expanded: boolean): View {
         key: `${key}>${splunk}`,
         from: key,
         to: splunk,
-        relation: "sends_to",
+        relation: "received_by",
         evidence: "observed",
         note: null,
         recordId: null,
@@ -345,7 +349,7 @@ export function architectureView(graph: Graph, expanded: boolean): View {
         key: `${key}>${splunk}`,
         from: key,
         to: splunk,
-        relation: "sends_to",
+        relation: "received_by",
         evidence: "observed",
         note: null,
         recordId: null,
@@ -360,11 +364,43 @@ export function architectureView(graph: Graph, expanded: boolean): View {
           ...l,
           key: `${l.from}>${splunk}`,
           to: splunk,
-          relation: "sends_to",
+          relation: "received_by",
         });
       continue;
     }
     if (here.has(l.from) && here.has(l.to)) add(l);
+  }
+  return { nodes, links };
+}
+
+export const LOGICAL = new Set(["received_by", "reports_to", "stored_in", "sends", "stores", "stored_on"]);
+
+// Telemetry flow: which sources' logs are stored where. A logical view of the data, not a network path. Hosts fold into
+// one box per index until the engineer opens that index.
+export function flowView(graph: Graph, open: Set<string>): View {
+  const keep = new Set(["splunk", "index", "forwarder"]);
+  const hostIndex = new Map<string, string[]>();
+  for (const l of graph.links)
+    if (l.relation === "reports_to") hostIndex.set(l.from, [...(hostIndex.get(l.from) ?? []), l.to]);
+  const nodes: TopoNode[] = graph.nodes.filter((n) => keep.has(n.kind));
+  const links: TopoLink[] = graph.links
+    .filter((l) => (l.relation === "stores" || (l.relation === "sends_to" && l.evidence === "observed")) && nodes.some((n) => n.key === l.from) && nodes.some((n) => n.key === l.to))
+    .map((l) => (l.relation === "stores" ? { ...l, key: `${l.to}>${l.from}`, from: l.to, to: l.from, relation: "stored_on" } : l));
+  const byIndex = new Map<string, TopoNode[]>();
+  for (const h of graph.nodes.filter((n) => n.kind === "host"))
+    for (const ix of hostIndex.get(h.key) ?? []) byIndex.set(ix, [...(byIndex.get(ix) ?? []), h]);
+  for (const [ix, hosts] of byIndex) {
+    if (open.has(ix) && hosts.length <= EXPAND_MAX) {
+      for (const h of hosts) {
+        if (!nodes.includes(h)) nodes.push(h);
+        links.push({ key: `${h.key}>${ix}`, from: h.key, to: ix, relation: "reports_to", evidence: h.evidence, note: null, recordId: null });
+      }
+      continue;
+    }
+    const key = `group:${ix}`;
+    const index = graph.nodes.find((n) => n.key === ix);
+    nodes.push(groupNode(key, `${hosts.length} host${hosts.length === 1 ? "" : "s"}`, `logs stored in ${index?.name ?? "an index"}`, hosts, index?.customerId ?? null));
+    links.push({ key: `${key}>${ix}`, from: key, to: ix, relation: "reports_to", evidence: "observed", note: null, recordId: null });
   }
   return { nodes, links };
 }

@@ -404,7 +404,7 @@ describe("situations · analysis", () => {
     expect(a.evidence).toEqual([
       "3 sources stopped within 2 min of each other.",
       "Splunk 01 reports itself healthy (its own health report).",
-      "Checked and fine: Splunk health.",
+      "Checked, nothing found: Splunk health.",
     ]);
     expect(a.unknown).toEqual([
       "The network between the sources and Splunk.",

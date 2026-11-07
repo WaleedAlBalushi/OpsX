@@ -6,9 +6,9 @@ import { useInScope, useScope } from "../scope";
 import { useSearchParams } from "react-router-dom";
 import { Block, EmptyState } from "../console/ds";
 import { Heading } from "../console/ui";
-import { Topbar, TopbarOff, FactStrip } from "../kit";
+import { Bars, Topbar, TopbarOff, FactStrip } from "../kit";
+import { Link } from "react-router-dom";
 import { Coverage } from "./Coverage";
-import { TelemetryLicence } from "./Telemetry";
 import { KpiSummary, type Kpis as KpiData } from "./Kpis";
 
 // Reports. Primary question: "What did we deliver to this customer on this day, and what proves it?"
@@ -563,8 +563,9 @@ interface GapReport {
 
 // "Which sources stopped, when, for how long, and is recovery proven?"
 export type GapCustomer = Customer;
-export function GapDoc({ customer }: { customer: Customer }) {
-  const [days, setDays] = useState(7);
+export function GapDoc({ customer, period }: { customer: Customer; period?: number }) {
+  const [own, setDays] = useState(7);
+  const days = period ?? own;
   const { data, error } = useLoad(
     () =>
       api.get<GapReport>(
@@ -589,6 +590,7 @@ export function GapDoc({ customer }: { customer: Customer }) {
       sub={`Times in ${data.timeZone} · from OpsX records`}
       csv={() => downloadCsv(`${customer.name}-gaps-${days}d.csv`, data.rows)}
     >
+      {period === undefined && (
       <div className="row no-print" style={{ gap: 8 }}>
         {[7, 30].map((d) => (
           <button
@@ -600,6 +602,7 @@ export function GapDoc({ customer }: { customer: Customer }) {
           </button>
         ))}
       </div>
+      )}
       <FactStrip
         facts={[
           { label: "Sources with a gap", value: String(data.sources) },
@@ -670,10 +673,10 @@ interface OpsReport {
   }>;
 }
 
-function OperationsDoc({ customer }: { customer: Customer }) {
+function OperationsDoc({ customer, period = 7 }: { customer: Customer; period?: number }) {
   const { data, error } = useLoad(
-    () => api.get<OpsReport>(`/reports/operations?customerId=${customer.id}`),
-    [customer.id],
+    () => api.get<OpsReport>(`/reports/operations?customerId=${customer.id}&days=${period}`),
+    [customer.id, period],
   );
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
@@ -737,50 +740,79 @@ export const REPORT_TABS = [
 
 type ReportKey = "service" | "gaps" | "operations" | "daily" | "ingestion" | "coverage" | "hosts" | "evidence";
 
-const CATALOG: Array<{ group: string; items: Array<{ key: ReportKey; title: string; sub: string; customer?: boolean }> }> = [
-  {
-    group: "Customer reports",
-    items: [
-      { key: "service", title: "Monthly service report", sub: "Customer-facing summary of the month", customer: true },
-      { key: "gaps", title: "Host not reporting", sub: "Which sources stopped, 7 or 30 days", customer: true },
-      { key: "operations", title: "Operational health", sub: "Splunk problems and verified recoveries", customer: true },
-      { key: "daily", title: "Daily report", sub: "One customer day, internal", customer: true },
-    ],
-  },
-  {
-    group: "Across customers",
-    items: [
-      { key: "ingestion", title: "Ingestion & licensing", sub: "Daily use, limits and contributors" },
-      { key: "coverage", title: "Monitoring coverage", sub: "What OpsX could and couldn't verify" },
-      { key: "hosts", title: "Daily host report", sub: "All customers, today" },
-    ],
-  },
-  {
-    group: "Audit",
-    items: [{ key: "evidence", title: "Change evidence pack", sub: "Request, decision trail and proof for one change" }],
-  },
+
+const CATALOG: Array<{ key: ReportKey; title: string; sub: string; group: string; customer?: boolean; period?: boolean }> = [
+  { key: "gaps", group: "Telemetry", title: "Host not reporting", sub: "Which sources stopped, when, and for how long", customer: true, period: true },
+  { key: "ingestion", group: "Ingestion", title: "Ingestion & licensing", sub: "Daily use against each allowance, last 30 days" },
+  { key: "operations", group: "Splunk", title: "Operational health", sub: "Splunk problems, unknown periods and verified recoveries", customer: true, period: true },
+  { key: "coverage", group: "Monitoring", title: "Monitoring coverage", sub: "What OpsX could and couldn't verify" },
+  { key: "evidence", group: "Audit", title: "Investigation evidence", sub: "One investigation or one change, with its proof" },
+  { key: "service", group: "Customer", title: "Monthly service report", sub: "Customer-facing summary of the month", customer: true },
+  { key: "daily", group: "Internal", title: "Daily report", sub: "One customer day", customer: true },
+  { key: "hosts", group: "Internal", title: "Daily host report", sub: "All customers, today" },
 ];
+
+interface FleetDays {
+  allowances: Array<{ id: string; customer: string; index: string; allowedMib: number; days: Array<{ day: string; mib: number | null }> }>;
+}
+
+// Ingestion over a period, as a report: one row per day and allowance. The live analysis stays in Ingestion & Licensing.
+function IngestionDoc() {
+  const { scope } = useScope();
+  const { data, error } = useLoad(() => api.get<FleetDays>(`/ingestion/fleet${scope ? `?customerId=${scope}` : ""}`), [scope]);
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  const rows = data.allowances.flatMap((a) =>
+    a.days.map((d) => ({ customer: a.customer, index: a.index, day: d.day, usedMib: d.mib, allowanceMib: a.allowedMib, over: d.mib !== null && d.mib > a.allowedMib })),
+  );
+  return (
+    <Doc
+      kicker="INGESTION & LICENSING"
+      title="Daily use against approved allowances, last 30 days"
+      sub="From OpsX's allowance checks. A day without a check is reported as not measured, never as zero."
+      csv={() => downloadCsv("ingestion-30d.csv", rows)}
+    >
+      {data.allowances.map((a) => {
+        const over = a.days.filter((d) => d.mib !== null && d.mib > a.allowedMib).length;
+        const missing = a.days.filter((d) => d.mib === null).length;
+        return (
+          <section key={a.id} className="stack" style={{ gap: 6 }}>
+            <h3 style={{ fontSize: 15 }}>{a.customer} · {a.index}</h3>
+            <p className="small" style={{ margin: 0 }}>
+              {over ? `Over the allowance on ${over} day${over > 1 ? "s" : ""}.` : "Within the allowance every measured day."} {missing ? `${missing} day${missing > 1 ? "s" : ""} not measured.` : ""}
+            </p>
+            <Bars
+              points={a.days.map((d) => ({ label: d.day, value: d.mib, tone: d.mib !== null && d.mib > a.allowedMib ? "bad" : "info" }))}
+              unit="MiB"
+              height={110}
+              lines={[{ value: a.allowedMib, label: "allowance", tone: "bad" }]}
+              axis={a.days.length ? [a.days[0]!.day, a.days[a.days.length - 1]!.day] : undefined}
+              ariaLabel={`Daily use of ${a.index}`}
+            />
+          </section>
+        );
+      })}
+      {!data.allowances.length && <p className="muted small">No allowance approved.</p>}
+    </Doc>
+  );
+}
 
 export function Reports() {
   const customers = useLoad(() => api.get<Customer[]>("/customers"));
   const changes = useLoad(() =>
-    api.get<{
-      requests: Array<{
-        id: string;
-        number: number;
-        title: string;
-        stage: string;
-        customer_id: string | null;
-      }>;
-    }>("/changes"),
+    api.get<{ requests: Array<{ id: string; number: number; title: string; stage: string; customer_id: string | null }> }>("/changes"),
+  );
+  const situations = useLoad(() =>
+    api.get<{ situations: Array<{ id: string; title: string; customer_id: string | null }>; resolved: Array<{ id: string; title: string; customer_id: string | null }> }>("/situations"),
   );
   const [params, setParams] = useSearchParams();
   const inScope = useInScope();
   const { scope } = useScope();
   const list = (customers.data ?? []).filter((c) => inScope(c.id, true));
   const requests = (changes.data?.requests ?? []).filter((r) => inScope(r.customer_id));
+  const investigations = [...(situations.data?.situations ?? []), ...(situations.data?.resolved ?? [])].filter((x) => inScope(x.customer_id)).slice(0, 30);
   const key = params.get("report") as ReportKey | null;
-  const entry = CATALOG.flatMap((g) => g.items).find((i) => i.key === key);
+  const entry = CATALOG.find((i) => i.key === key);
   const set = (p: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(p)) {
@@ -790,8 +822,10 @@ export function Reports() {
     setParams(next, { replace: true });
   };
   const customer = list.find((c) => c.id === (params.get("customer") ?? scope)) ?? (list.length === 1 ? list[0] : undefined);
-  const change = params.get("change");
-  const ready = entry && (!entry.customer || customer) && (entry.key !== "evidence" || change);
+  const period = Number(params.get("days")) === 30 ? 30 : 7;
+  const proof = params.get("change");
+  const ready = entry && (!entry.customer || customer) && (entry.key !== "evidence" || proof);
+  const field = { font: "inherit", fontSize: 13.5 };
   return (
     <>
       <Topbar crumbs={["Reports & KPIs", entry?.title ?? "Choose a report"]} tabs={REPORT_TABS} />
@@ -799,23 +833,23 @@ export function Reports() {
       {!customers.data && !customers.error && <Loading />}
       {!entry && customers.data && (
         <>
-          <Heading title="Reports" sub="Proof for customers, managers and auditors, built from recorded evidence. Choose what you need." />
+          <Heading title="Reports" sub="Choose a report, then its customer and period. Every report says what was measured and what wasn't available." />
           {list.length === 0 ? (
             <EmptyState title="No customers yet">Reports are built from check results. Add a customer and approve its baseline first.</EmptyState>
           ) : (
-            <div className="rp-catalog">
-              {CATALOG.map((g) => (
-                <Block key={g.group} title={g.group}>
-                  <div className="ds-group-card">
-                    {g.items.map((i) => (
-                      <button key={i.key} type="button" className="rp-item" onClick={() => set({ report: i.key })}>
-                        <strong>{i.title}</strong>
-                        <span>{i.sub}</span>
-                      </button>
-                    ))}
-                  </div>
-                </Block>
+            <div className="rp-cards">
+              {CATALOG.map((i) => (
+                <button key={i.key} type="button" className="rp-card" onClick={() => set({ report: i.key })}>
+                  <strong>{i.title}</strong>
+                  <span>{i.sub}</span>
+                  <small className="rp-group">{i.group}</small>
+                </button>
               ))}
+              <Link className="rp-card" to="/reports/kpis">
+                <strong>KPIs</strong>
+                <span>Detection and recovery times, with each formula and its limits</span>
+                <small className="rp-group">Performance</small>
+              </Link>
             </div>
           )}
         </>
@@ -828,36 +862,59 @@ export function Reports() {
             </button>
             <strong>{entry.title}</strong>
             {entry.customer && (
-              <select aria-label="Customer" value={customer?.id ?? ""} onChange={(e) => set({ customer: e.target.value })}>
+              <select aria-label="Customer" style={field} value={customer?.id ?? ""} onChange={(e) => set({ customer: e.target.value })}>
                 <option value="" disabled>Choose a customer</option>
-                {list.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
+                {list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             )}
-            {entry.key === "evidence" && (
-              <select aria-label="Change" value={change ?? ""} onChange={(e) => set({ change: e.target.value })}>
-                <option value="" disabled>{requests.length ? "Choose a change" : "No changes recorded"}</option>
-                {requests.map((r) => (
-                  <option key={r.id} value={r.id}>CHG-{String(r.number).padStart(3, "0")} · {r.title}</option>
+            {entry.period && (
+              <span className="ds-quick" role="group" aria-label="Period">
+                {[7, 30].map((d) => (
+                  <button key={d} type="button" className={period === d ? "on" : undefined} aria-pressed={period === d} onClick={() => set({ days: String(d) })}>
+                    {d} days
+                  </button>
                 ))}
+              </span>
+            )}
+            {entry.key === "evidence" && (
+              <select aria-label="Investigation or change" style={field} value={proof ?? ""} onChange={(e) => set({ change: e.target.value })}>
+                <option value="" disabled>Choose an investigation or change</option>
+                {investigations.length > 0 && (
+                  <optgroup label="Investigations">
+                    {investigations.map((x) => <option key={x.id} value={`s:${x.id}`}>{x.title}</option>)}
+                  </optgroup>
+                )}
+                {requests.length > 0 && (
+                  <optgroup label="Changes">
+                    {requests.map((r) => <option key={r.id} value={r.id}>CHG-{String(r.number).padStart(3, "0")} · {r.title}</option>)}
+                  </optgroup>
+                )}
               </select>
             )}
           </div>
-          {!ready && <EmptyState title={entry.key === "evidence" ? "Choose a change to build its evidence pack" : "Choose a customer to build this report"} />}
+          {!ready && <EmptyState title={entry.key === "evidence" ? "Choose an investigation or a change" : "Choose a customer to build this report"} />}
           {ready && (
             <div className="rp-doc">
               {entry.key === "service" && customer && <ServiceDoc customer={customer} />}
               {entry.key === "daily" && customer && <DailyReport customer={customer} />}
-              {entry.key === "gaps" && customer && <GapDoc customer={customer} />}
-              {entry.key === "operations" && customer && <OperationsDoc customer={customer} />}
-              {(entry.key === "ingestion" || entry.key === "coverage") && (
+              {entry.key === "gaps" && customer && <GapDoc customer={customer} period={period} />}
+              {entry.key === "operations" && customer && <OperationsDoc customer={customer} period={period} />}
+              {entry.key === "ingestion" && <IngestionDoc />}
+              {entry.key === "coverage" && (
                 <TopbarOff.Provider value={true}>
-                  <div className="stack">{entry.key === "ingestion" ? <TelemetryLicence /> : <Coverage />}</div>
+                  <div className="stack"><Coverage /></div>
                 </TopbarOff.Provider>
               )}
               {entry.key === "hosts" && <HostDoc />}
-              {entry.key === "evidence" && change && <EvidenceDoc id={change} />}
+              {entry.key === "evidence" && proof && !proof.startsWith("s:") && <EvidenceDoc id={proof} />}
+              {entry.key === "evidence" && proof?.startsWith("s:") && (
+                <EmptyState
+                  title="The investigation is its own evidence"
+                  action={<Link className="btn btn-primary btn-sm" to={`/issues/situations/${proof.slice(2)}?print=1`}>Open it ready to print</Link>}
+                >
+                  It prints every step: what happened, evidence, findings, impact and recovery. CSV export is in its menu.
+                </EmptyState>
+              )}
             </div>
           )}
         </>

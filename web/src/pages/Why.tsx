@@ -1,4 +1,5 @@
 import { Bars } from "../kit";
+import { RankBars } from "../console/ds";
 // What makes up today's usage for an allowance (licence page every day, and the issue page), compared with the same time yesterday,
 // and when it arrived. All values are measured from Splunk's licence usage log — nothing is projected.
 
@@ -21,26 +22,18 @@ const HOUR = 3_600_000;
 
 function Top({ title, list }: { title: string; list: Contributor[] }) {
   return (
-    <table className="small">
-      <thead>
-        <tr>
-          <th>{title}</th>
-          <th>Today</th>
-          <th>Share</th>
-          <th>Same time yesterday</th>
-        </tr>
-      </thead>
-      <tbody>
-        {list.map((c) => (
-          <tr key={c.name}>
-            <td className="mono">{c.name}</td>
-            <td>{c.todayMib} MiB</td>
-            <td>{c.sharePercent}%</td>
-            <td className="muted">{c.yesterdayMib} MiB</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="stack" style={{ gap: 6 }}>
+      <h3 className="tp-h">{title}, today</h3>
+      <RankBars
+        kind={title}
+        items={list.map((c) => ({
+          name: c.name,
+          value: c.todayMib,
+          share: c.sharePercent,
+          note: `same time yesterday ${c.yesterdayMib} MiB`,
+        }))}
+      />
+    </div>
   );
 }
 
@@ -121,10 +114,10 @@ export function UsageWhyView({
       <p className="small">{why.summary}</p>
       <Hours hours={why.hours} approvedMib={approvedMib} timeZone={timeZone} />
       <div className="flush-table" style={{ margin: 0 }}>
-        <Top title="Sourcetype" list={why.sourcetypes} />
+        <Top title="Sourcetypes (log types)" list={why.sourcetypes} />
       </div>
       <div className="flush-table" style={{ margin: 0 }}>
-        <Top title="Host" list={why.hosts} />
+        <Top title="Hosts" list={why.hosts} />
       </div>
       <p className="small muted">
         Source: Splunk's licence usage log on the customer's Splunk. Same window

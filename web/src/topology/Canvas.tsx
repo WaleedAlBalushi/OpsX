@@ -31,6 +31,7 @@ export interface CanvasLink {
   label: string;
   evidence: Evidence;
   hot?: boolean;
+  logical?: boolean; // Seen in the data, not a recorded path.
 }
 
 const STATE: Record<string, { icon: string; word: string; tone: string }> = {
@@ -243,7 +244,7 @@ export function Canvas({
             const near =
               l.hot || l.from === selected || l.to === selected || l.from === hover || l.to === hover;
             return (
-              <g key={l.key} className={`tp-link${near ? " hot" : ""}${l.evidence === "configured" ? " configured" : ""}`}>
+              <g key={l.key} className={`tp-link${near ? " hot" : ""}${l.evidence === "configured" ? " configured" : ""}${l.logical ? " logical" : ""}`}>
                 <path d={d} markerEnd="url(#tp-arrow)">
                   <title>{l.label}</title>
                 </path>
@@ -326,6 +327,7 @@ export function CanvasLegend() {
       <span><i className="tp-swatch monitored" /> Monitored · live check</span>
       <span><i className="tp-swatch observed" /> Observed · seen, no check</span>
       <span><i className="tp-swatch configured" /> Configured · recorded by a person, health unknown</span>
+      <span>··· Logical: logs arrive here, the path isn't recorded</span>
       <span>✓ Healthy · ! Degraded · ✕ Broken · ? Unknown · – Not checked</span>
     </div>
     </details>

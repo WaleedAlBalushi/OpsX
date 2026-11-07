@@ -39,7 +39,7 @@ describe("slack notifications", () => {
         "Probable root cause: Forwarder connected · uf-01 (forwarder), first seen 09:41 UTC.",
         "Effects: Host keeps sending · h1 · Host keeps sending · h2",
         "Impact: 2 sources blind for 37 min (alarm since 09:51 UTC).",
-        "Ruled out: Splunk health",
+        "Not observed: Splunk health",
         "Change at the time: CR-0042 Firewall upgrade",
       ].join("\n"),
     );

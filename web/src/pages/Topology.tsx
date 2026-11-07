@@ -13,6 +13,8 @@ import { NodeForm, NodePanel, useCanEdit } from "../topology/NodePanel";
 
 import {
   architectureView,
+  flowView,
+  LOGICAL,
   EXPAND_MAX,
   autoLayout,
   KIND_LABEL,
@@ -55,10 +57,11 @@ function Inspector({
 // /api/topology, so the workspace, customer views and investigations can never disagree.
 
 export const TOPOLOGY_TABS = [
-  { label: "Fleet Topology", to: "/topology" },
-  { label: "Customer Architecture", to: "/topology/architecture" },
-  { label: "Resource Relationships", to: "/topology/relationships" },
-  { label: "Impact View", to: "/topology/impact" },
+  { label: "Fleet", to: "/topology" },
+  { label: "Architecture", to: "/topology/architecture" },
+  { label: "Telemetry Flow", to: "/topology/flow" },
+  { label: "Impact", to: "/topology/impact" },
+  { label: "Dependencies", to: "/topology/relationships" },
 ];
 
 const toCanvas = (n: TopoNode, mark?: CanvasNode["mark"]): CanvasNode => ({
@@ -135,8 +138,9 @@ function linkLabels(links: TopoLink[], v: Vocabulary | null): CanvasLink[] {
     key: l.key,
     from: l.from,
     to: l.to,
-    label: relationLabel(v, l.relation),
+    label: l.relation === "received_by" ? "logs arrive in" : l.relation === "stored_on" ? "stored on" : relationLabel(v, l.relation),
     evidence: l.evidence,
+    logical: LOGICAL.has(l.relation),
   }));
 }
 
@@ -307,7 +311,7 @@ export function FleetTopology() {
   return (
     <>
       <Topbar crumbs={["Topology & Dependencies", "Fleet"]} tabs={TOPOLOGY_TABS} />
-      <h1 className="tp-title">Fleet Topology</h1>
+      <h1 className="tp-title">Every monitored environment</h1>
       <ErrorNote error={error ?? draft.err ?? connect.err} />
       {!data && !error && <Loading />}
       {data && (
@@ -553,9 +557,9 @@ export function CustomerArchitecture() {
   const [id, set] = useCustomer();
   return (
     <>
-      <Topbar crumbs={["Topology & Dependencies", "Customer Architecture"]} tabs={TOPOLOGY_TABS} />
+      <Topbar crumbs={["Topology & Dependencies", "Architecture"]} tabs={TOPOLOGY_TABS} />
       <div className="tp-titlebar">
-        <h1 className="tp-title">Customer Architecture</h1>
+        <h1 className="tp-title">How is this environment connected?</h1>
         {id && <CustomerSelect id={id} onChange={set} />}
       </div>
       <Hint id="topology">
@@ -623,10 +627,10 @@ export function ResourceRelationships() {
   const name = (k: string) => data?.nodes.find((n) => n.key === k)?.name ?? k;
   return (
     <>
-      <Topbar crumbs={["Topology & Dependencies", "Resource Relationships"]} tabs={TOPOLOGY_TABS} />
+      <Topbar crumbs={["Topology & Dependencies", "Dependencies"]} tabs={TOPOLOGY_TABS} />
       <Heading
-        title="Resource Relationships"
-        sub="Typed links between resources, not one fixed hierarchy. Choose a resource to see what connects to it."
+        title="Dependencies"
+        sub="What relies on a resource, and what it relies on. Choose one on the left."
         actions={id ? <CustomerSelect id={id} onChange={set} /> : undefined}
       />
       <ErrorNote error={error} />
@@ -887,7 +891,7 @@ export function ImpactView() {
   };
   return (
     <>
-      <Topbar crumbs={["Topology & Dependencies", "Impact View"]} tabs={TOPOLOGY_TABS} />
+      <Topbar crumbs={["Topology & Dependencies", "Impact"]} tabs={TOPOLOGY_TABS} />
       <Heading
         title="Impact View"
         sub="Which resources have a confirmed problem, and which may be affected. A suspected dependency failure is never shown as the root cause."
@@ -931,3 +935,69 @@ export function CustomerTopologyTab({ customerId }: { customerId: string }) {
   );
 }
 
+
+// Telemetry flow: which sources' logs end up in which index and Splunk. Logical, from Splunk's own data.
+export function TelemetryFlow() {
+  const [id, set] = useCustomer();
+  const { data, error } = useLoad(() => (id ? api.get<Graph>(`/topology/customers/${id}`) : Promise.resolve(null)), [id]);
+  const vocabulary = useLoad(loadVocabulary).data;
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [sel, setSel] = useState<string | null>(null);
+  const view = useMemo(() => (data ? flowView(data, open) : { nodes: [], links: [] }), [data, open]);
+  const finder = useFinder(view.nodes);
+  const positions = useMemo(() => autoLayout(view.nodes, false, true), [view.nodes]);
+  const node = view.nodes.find((n) => n.key === sel) ?? data?.nodes.find((n) => n.key === sel);
+  const pick = (key: string | null) => {
+    if (key?.startsWith("group:")) {
+      setOpen(new Set(open).add(key.slice(6)));
+      setSel(null);
+      return;
+    }
+    setSel(key);
+  };
+  return (
+    <>
+      <Topbar crumbs={["Topology & Dependencies", "Telemetry Flow"]} tabs={TOPOLOGY_TABS} />
+      <div className="tp-titlebar">
+        <h1 className="tp-title">Which sources' logs are stored where?</h1>
+        {id && <CustomerSelect id={id} onChange={set} />}
+      </div>
+      <p className="tp-status">
+        A logical view from Splunk's own data. It isn't a network path. Recorded paths are in Architecture. Select a group to show its hosts.
+      </p>
+      <ErrorNote error={error} />
+      {!id && <NeedCustomer onPick={set} />}
+      {id && !data && !error && <Loading />}
+      {data && (
+        <div className="tp-layout">
+          <div className="tp-stage">
+            <div className="tp-toolbar">
+              {finder.bar}
+              {open.size > 0 && (
+                <button type="button" className="btn btn-sm" onClick={() => setOpen(new Set())}>
+                  Fold all hosts
+                </button>
+              )}
+            </div>
+            <Canvas
+              label="Telemetry flow: hosts, indexes and Splunk"
+              nodes={view.nodes.map((n) => toCanvas(n, finder.active && !finder.fits(n) ? "dim" : undefined))}
+              links={linkLabels(view.links, vocabulary)}
+              positions={positions}
+              selected={sel}
+              onSelect={pick}
+              center={finder.first}
+              fill
+            />
+            <CanvasLegend />
+          </div>
+          {node && (
+            <Inspector title={node.name} onClose={() => setSel(null)}>
+              <NodePanel node={node} graph={data} vocabulary={vocabulary} customerId={id} onSelect={setSel} />
+            </Inspector>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

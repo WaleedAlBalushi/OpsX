@@ -84,7 +84,7 @@ export function formatSituation(
       : []),
     ...(a.impact ?? []).slice(0, 2).map((x) => `Impact: ${x}`),
     ...(a.ruledOut?.length
-      ? [`Ruled out: ${a.ruledOut.map((r) => r.name).join(" · ")}`]
+      ? [`Not observed: ${a.ruledOut.map((r) => r.name).join(" · ")}`]
       : []),
     ...(a.unknown?.length ? [`Still unknown: ${a.unknown.join(" ")}`] : []),
     ...(a.changes?.length

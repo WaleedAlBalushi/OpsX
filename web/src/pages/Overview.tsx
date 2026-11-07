@@ -77,6 +77,46 @@ const clock = (iso: string) =>
     minute: "2-digit",
   });
 
+// Short ingestion warning. Ingestion & Licensing owns the analysis; this only says whether to go there.
+function IngestionWatch() {
+  const { scope } = useScope();
+  const { data } = useLoad(
+    () =>
+      api.get<{ allowances: Array<{ id: string; customer: string; index: string; percent: number | null; allowedMib: number; projection: { value: number } | null; signal: string }> }>(
+        `/ingestion/fleet${scope ? `?customerId=${scope}` : ""}`,
+      ),
+    [scope],
+  );
+  const flagged = (data?.allowances ?? [])
+    .map((a) => ({
+      ...a,
+      why:
+        (a.percent ?? 0) >= 100
+          ? "over the allowance"
+          : a.projection && a.projection.value > a.allowedMib
+            ? "may pass it today"
+            : (a.percent ?? 0) >= 80
+              ? `${Math.round(a.percent!)}% used`
+              : a.signal === "high" || a.signal === "low"
+                ? `unusually ${a.signal}`
+                : null,
+    }))
+    .filter((a) => a.why);
+  if (!flagged.length) return null;
+  return (
+    <Block title="Ingestion" actions={<Link to="/ingestion">Open</Link>}>
+      <ul className="ov-activity">
+        {flagged.slice(0, 3).map((a) => (
+          <li key={a.id}>
+            <Link to="/ingestion">{a.customer} · {a.index}</Link>
+            <small>{a.why}</small>
+          </li>
+        ))}
+      </ul>
+    </Block>
+  );
+}
+
 // First use: the four steps that take OpsX from empty to checking, each marked done from real state.
 function FirstRun() {
   const { rows } = usePortfolio();
@@ -242,6 +282,7 @@ export function Overview() {
             </div>
             <div className="ds-rail">
               <Visibility compact />
+              <IngestionWatch />
               <Block title="Recent changes" note={`Last ${span}`} actions={<Link to="/issues/changed">Full history</Link>}>
                 {data.activity.length === 0 ? (
                   <p className="small muted" style={{ margin: 0 }}>Nothing changed in this period.</p>

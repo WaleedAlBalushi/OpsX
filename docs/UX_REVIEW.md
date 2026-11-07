@@ -67,3 +67,27 @@ used this with a stopwatch.
 - Printing an investigation shows every step, but that wasn't checked on paper.
 - Keyboard use was built in (tabs, table rows, drawer, canvas nodes) but only spot-checked, and no screen reader was tried.
 - Contrast was judged by eye, not measured with a tool.
+
+## Second pass: meaning first (2026-11-07)
+
+Requested: show meaning before raw information, give each capability one home, keep essential evidence visible, and
+pick the visual by the question.
+
+| Area | Change |
+|---|---|
+| Wording | Splunk health messages get a plain sentence first ("Splunk reported a storage I/O performance warning"). "Cannot stop data arriving" became "no effect on data arriving shown". "Ruled out" became "Not observed", in the app, Slack messages and investigations |
+| Investigation | Short view names, each with its question. Understand shows four areas: what happened, what supports it, what remains unknown, what to check next. Findings are cards with a result word and their full evidence. Only the query folds |
+| Recovery | Stage meanings shown. "N of M consecutive healthy checks. K more needed." Verified is said to mean monitoring recovered, not that the cause is gone. Before and after now shows the checks that verified recovery, so it can't disagree with the verdict |
+| Telemetry | Sources open with four counted cards that are also the filter. Matrix: focus cards, index and role filters, column details, blank kept apart from not expected, a detail drawer. History opens with one sentence per interruption, with start, recovery and duration, read from raw results. Volume is bars per hour against the normal range. Blind Spots explains the term, groups by cause, and gives the fix for each |
+| Ingestion | Cards with an action sentence for a small fleet, a table for a large one. Contributors are ranked bars, labelled as hosts or sourcetypes. Capacity warnings are sentences with estimate, confidence and why |
+| Splunk Operations | Environment cards with meaning, connection, Splunk health, CPU, memory and disk. A table for large fleets. Each server page holds its own health detail |
+| Topology | Views named for their question. New Telemetry Flow (logical, not a network path). Links seen in data but not recorded are dotted and labelled "logs arrive in" |
+| Reports | A catalog of cards. Customer and period are chosen in one bar. The ingestion report is a period report, no longer the live page. Investigation evidence can be picked from the report list |
+| Duplication | See `INFORMATION_ARCHITECTURE.md`. Seven duplicates removed |
+
+Tasks after this pass, in a browser on test data: all six completed with every expected element seen. Clicks: 1, 1, 2, 2,
+2, 3. The server page took 33 seconds on the test stack because its Splunk is unreachable. It now makes its two live reads
+in parallel.
+
+Still not done: real-data validation, structured redesign of Splunk Diagnostics, Scheduled Searches and AWS screens,
+matrix grouping (filtering only), contributors by index, and measured contrast.
