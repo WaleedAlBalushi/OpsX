@@ -27,6 +27,7 @@ import {
   ServersController,
 } from "./execution/servers.controller";
 import { CommandRulesController } from "./execution/rules.controller";
+import { IntegrationPackagesController } from "./execution/packages.controller";
 import {
   WorkflowRunsController,
   WorkflowsController,
@@ -56,6 +57,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     ServersController,
     ExecutionBindingsController,
     CommandRulesController,
+    IntegrationPackagesController,
     WorkflowsController,
     WorkflowRunsController,
     KpisController,

@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-08 (latest work: Workflow Studio U1 lists and loops, U2 expressions, Transform and Parse text, U3 servers & access, U4 remote commands; universal actions proposed in docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md)_
+_Last updated: 2026-11-08 (latest work: Workflow Studio U1 lists and loops, U2 expressions, Transform and Parse text, U3 servers & access, U4 remote commands, U6 HTTP and integration packages; universal actions proposed in docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md)_
 
 ## 1. Why OpsX exists
 
@@ -100,6 +100,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 
 | Date | Milestone | Commit |
 |---|---|---|
+| 2026-11-08 | **Workflow Studio U6, HTTP and integration packages:** HTTP API connections (sign-in, private addresses only when allowed), HTTP request node (GET / HEAD, path only, metadata and loopback never, no redirects), integration packages as JSON (reads only; POST only when declared read-only), approved by someone other than the importer, each operation a node; API integrations page | [note](progress/2026-11-08-workflow-studio-u6-http.md) |
 | 2026-11-08 | **Workflow Studio U4, remote commands:** typed commands checked against approved rules (no shell), SSH (pinned host keys) and AWS SSM (OpsX's own document, own role) adapters, per-server access check, Remote command node, off switch and limits, every command audited; Allowed commands page; setup runbook | [note](progress/2026-11-08-workflow-studio-u4-commands.md) |
 | 2026-11-08 | **Workflow Studio U3, servers & access:** SSH and AWS SSM execution connections (own credentials, never monitoring ones), servers (by hand or from AWS instances / Splunk hosts), bindings (one server or a rule, admin only), access rules that say why a server can't be reached, `server` targets and "Run commands" filter, Servers & access page | [note](progress/2026-11-08-workflow-studio-u3-access.md) |
 | 2026-11-08 | **Workflow Studio U2, data:** computed `{{= }}` expressions in every field (JSONata, time- and depth-limited), Transform node, Parse text node (JSON, lines, key = value, table, patterns with named groups) in a killable worker | [note](progress/2026-11-08-workflow-studio-u2-data.md) |

@@ -2,6 +2,7 @@ import { SourceDetail } from "./pages/SourceDetail";
 import { WorkflowStudio } from "./pages/WorkflowStudio";
 import { ServersAccess } from "./pages/ServersAccess";
 import { AllowedCommands } from "./pages/AllowedCommands";
+import { ApiIntegrations } from "./pages/ApiIntegrations";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
@@ -136,6 +137,7 @@ function Routed() {
         <Route path="/workflows" element={<WorkflowStudio />} />
         <Route path="/workflows/servers" element={<ServersAccess />} />
         <Route path="/workflows/commands" element={<AllowedCommands />} />
+        <Route path="/workflows/integrations" element={<ApiIntegrations />} />
         <Route path="/workflows/:id" element={<WorkflowStudio />} />
         <Route path="/telemetry/matrix" element={<SourceMatrix />} />
         <Route path="/telemetry/history" element={<ReportingHistory />} />

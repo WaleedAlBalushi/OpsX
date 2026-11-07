@@ -1,7 +1,7 @@
 # Workflow Studio: universal actions (proposal, 2026-11-07)
 
 Status: **in progress.** Extends `docs/WORKFLOW_STUDIO_DESIGN.md` and ADR-0009. The owner asked to start on 2026-11-08;
-**U1–U4 are built** (see §6–§9). The decisions in §5 were taken on 2026-11-08.
+**U1–U4 and U6 are built** (see §6–§10). The decisions in §5 were taken on 2026-11-08.
 
 Goal (owner, 2026-11-07): an engineer creates a workflow, defines what it does, chooses where it runs and runs it
 with authorized capabilities, **without a developer hard-coding each operation**. Example: run `uptime` on 15
@@ -251,3 +251,29 @@ external changes), `docs/ROADMAP.md`, a progress note, and the Splunk / SSH / SS
   document and to instances tagged `opsx-diagnostics = enabled`).
 - Not built: Windows commands; an SSH forced-command wrapper on the server; SSM validated only by code review and unit
   shape (no AWS here): the lab check is the owner's step.
+
+## 10. U6 as built (2026-11-08)
+
+- **HTTP API connections** (kind `http`, Setup › Connections): host, port, TLS (pin like Splunk), sign-in (bearer,
+  API key header, user + password, none; secret sealed), base path, health path, **allow a private address** (admin;
+  for internal APIs), and optionally the **integration package** whose operations alone may use its credentials.
+  Doctor: address allowed, certificate, one GET of the health path (401 / 403 = wrong or weak credentials).
+- **Guards** (`server/src/execution/http-api.ts`): a workflow gives a path, never a URL (`//`, `scheme://` and `..`
+  before `?` refused; a URL inside a query value is just a value); the address is resolved once, checked and used
+  for the connection (no DNS rebinding); loopback, link-local / cloud metadata (169.254.169.254, fd00:ec2::254),
+  unspecified and multicast are always refused, private ranges only when allowed; certificate checked before any
+  credential is sent; redirects never followed; `Authorization`, `Cookie`, `Host` can't be set by a workflow;
+  timeout, response size (`maxOutputBytes`) and request body (64 KB) limited. Every call audited (`http.request`:
+  connection, method, path, status, body hash, run).
+- **HTTP request node** (`http.request`): GET or HEAD, path / query / headers with references and `{{= }}`; output
+  status, ok, JSON or text body, a few headers. A connection reserved for a package can't be used here.
+- **Integration packages** (`integration_packages`, `server/src/execution/integrations.ts`): a JSON manifest (key,
+  name, version, sign-in, base / health path, operations with method, path with `{param}`, typed parameters in path /
+  query / body with pattern, enum, min / max, a body template, a JSONata `output`). Validated on check, import and
+  again at approval; every problem named. GET / HEAD are reads; **only a POST may be declared read-only**
+  (search APIs); PUT, PATCH, DELETE are refused (ADR-0009). Path values must be one plain segment. An admin imports;
+  a SOC lead or admin who didn't import it approves (database check too); approving a version replaces the previous
+  one. Page: Workflow Studio › **API integrations**.
+- **Each approved operation is its own palette entry** (category = package name) that runs as
+  `integration.action@1` with a preset (package, operation) and its parameters as fields; adding a new system needs
+  no code, no restart.

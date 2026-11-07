@@ -10,7 +10,9 @@ import { Tag } from "../console/deck";
 // which execution connection? Reaching a server is not permission to run anything: what may run is decided per
 // command (allow-list, actions, roles). Data comes only from /api/servers and /api/execution-bindings.
 
-export const STUDIO_TABS = (on: "workflows" | "servers" | "commands") => [
+export const STUDIO_TABS = (
+  on: "workflows" | "servers" | "commands" | "integrations",
+) => [
   { label: "Workflows", to: "/workflows", active: on === "workflows" },
   {
     label: "Servers & access",
@@ -21,6 +23,11 @@ export const STUDIO_TABS = (on: "workflows" | "servers" | "commands") => [
     label: "Allowed commands",
     to: "/workflows/commands",
     active: on === "commands",
+  },
+  {
+    label: "API integrations",
+    to: "/workflows/integrations",
+    active: on === "integrations",
   },
 ];
 

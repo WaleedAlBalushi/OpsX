@@ -18,6 +18,8 @@ import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
 import { peerCertificate, runDoctor, summarize, type Check } from "./doctor";
 import { postSlack, slackUrl } from "../notify";
 import { execDoctor } from "../execution/run";
+import { pathProblem } from "../execution/http-api";
+import { apiDoctor } from "../execution/api";
 
 const KINDS = [
   "splunk",
@@ -32,10 +34,52 @@ const KINDS = [
 // monitoring credential can never be used to run commands.
 const EXEC = new Set<string>(["ssh", "aws_ssm"]);
 
+function httpSettings(body: Record<string, unknown>): Record<string, unknown> {
+  const s = (body?.settings ?? {}) as Record<string, unknown>;
+  const auth = String(s.auth ?? "none");
+  if (!["none", "bearer", "basic", "header"].includes(auth))
+    throw new BadRequestException(
+      "settings.auth is none, bearer, basic or header.",
+    );
+  const out: Record<string, unknown> = {
+    auth,
+    allowPrivate: s.allowPrivate === true,
+  };
+  if (auth === "header") {
+    if (
+      typeof s.authHeader !== "string" ||
+      !/^[A-Za-z0-9-]{1,64}$/.test(s.authHeader)
+    )
+      throw new BadRequestException(
+        "settings.authHeader is the header name, e.g. X-API-Key.",
+      );
+    out.authHeader = s.authHeader;
+  }
+  for (const k of ["basePath", "healthPath"] as const)
+    if (s[k]) {
+      const bad = pathProblem(String(s[k]));
+      if (bad) throw new BadRequestException(`settings.${k}: ${bad}`);
+      out[k] = String(s[k]);
+    }
+  // Which integration package may use this connection's credentials; empty = only the HTTP request node.
+  if (s.integration) {
+    if (
+      typeof s.integration !== "string" ||
+      !/^[a-z][a-z0-9_-]{1,40}$/.test(s.integration)
+    )
+      throw new BadRequestException(
+        "settings.integration is a package key, e.g. acme-fw.",
+      );
+    out.integration = s.integration;
+  }
+  return out;
+}
+
 function kindSettings(
   kind: string,
   body: Record<string, unknown>,
-): Record<string, string> {
+): Record<string, unknown> {
+  if (kind === "http") return httpSettings(body);
   if (kind !== "aws_ssm") return {};
   const s = (body?.settings ?? {}) as Record<string, unknown>;
   const str = (k: string, re: RegExp, msg: string, optional = false) => {
@@ -247,15 +291,17 @@ export class ConnectionsController {
     if (!conn) throw new NotFoundException();
     const checks: Check[] = EXEC.has(conn.kind)
       ? await execDoctor(id)
-      : await runDoctor({
-          host: conn.host,
-          port: conn.port,
-          useTls: conn.use_tls,
-          kind: conn.kind,
-          username: conn.username,
-          secret: conn.ciphertext ? open(conn.ciphertext) : null,
-          tlsFingerprint: conn.tls_fingerprint,
-        });
+      : conn.kind === "http"
+        ? await apiDoctor(id)
+        : await runDoctor({
+            host: conn.host,
+            port: conn.port,
+            useTls: conn.use_tls,
+            kind: conn.kind,
+            username: conn.username,
+            secret: conn.ciphertext ? open(conn.ciphertext) : null,
+            tlsFingerprint: conn.tls_fingerprint,
+          });
     const status = summarize(checks);
     await query(
       "UPDATE connections SET status = $2, last_test_at = NOW(), last_test_result = $3, updated_at = NOW() WHERE id = $1",

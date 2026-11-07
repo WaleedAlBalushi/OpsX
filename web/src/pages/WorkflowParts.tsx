@@ -43,6 +43,24 @@ export interface CatalogNode {
   ports: string[];
   targets: string[];
   retrySafe: boolean;
+  // An integration package operation: every one runs as integration.action@1 with this preset.
+  preset?: { package: string; operation: string };
+}
+// One palette entry: a node type, or one operation of an approved integration package.
+export const entryId = (n: CatalogNode) =>
+  n.preset ? `${n.key}|${n.preset.package}|${n.preset.operation}` : n.key;
+export function metaOf(
+  catalog: { nodes: CatalogNode[] },
+  node: { type: string; config?: Record<string, unknown> },
+): CatalogNode | undefined {
+  if (node.type.startsWith("integration.action@"))
+    return catalog.nodes.find(
+      (n) =>
+        n.key === node.type &&
+        n.preset?.package === node.config?.package &&
+        n.preset?.operation === node.config?.operation,
+    );
+  return catalog.nodes.find((n) => n.key === node.type);
 }
 export interface Catalog {
   nodes: CatalogNode[];
@@ -220,6 +238,13 @@ export function summaryOf(n: WfNode): string {
       .slice(0, 70);
   if (n.type.startsWith("data.parse"))
     return `${String(c.mode ?? "lines")}${c.pattern ? ` · ${String(c.pattern)}` : ""}`.slice(
+      0,
+      70,
+    );
+  if (n.type.startsWith("http.request"))
+    return `${String(c.method ?? "GET")} ${String(c.path ?? "")}`.slice(0, 70);
+  if (n.type.startsWith("integration.action"))
+    return `${String(c.package ?? "")} › ${String(c.operation ?? "")}`.slice(
       0,
       70,
     );

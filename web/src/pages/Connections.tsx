@@ -46,7 +46,7 @@ const KINDS = [
   { key: "aws", label: "AWS (read-only: EC2, CloudWatch)", port: 443 },
   { key: "slack", label: "Slack", port: 443 },
   { key: "email", label: "Email (SMTP)", port: 587 },
-  { key: "http", label: "Other HTTP service", port: 443 },
+  { key: "http", label: "HTTP API (workflows read it)", port: 443 },
   // Execution connections (Workflow Studio): their own credentials, separate from monitoring.
   { key: "ssh", label: "SSH (run allowed commands)", port: 22 },
   { key: "aws_ssm", label: "AWS SSM (run allowed commands)", port: 443 },
@@ -128,29 +128,58 @@ function NewConnection({
     roleArn: "",
     externalId: "",
     document: "",
+    auth: "bearer",
+    authHeader: "",
+    basePath: "",
+    healthPath: "",
+    integration: "",
+    allowPrivate: false,
   });
+  const isApi = f.kind === "http";
   const exec = EXEC_KINDS.has(f.kind);
   const ssm = f.kind === "aws_ssm";
   const [error, setError] = useState<unknown>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      const { region, accountId, roleArn, externalId, document, ...base } = f;
+      const {
+        region,
+        accountId,
+        roleArn,
+        externalId,
+        document,
+        auth,
+        authHeader,
+        basePath,
+        healthPath,
+        integration,
+        allowPrivate,
+        ...base
+      } = f;
       await api.post("/connections", {
         ...base,
         host: exec ? undefined : f.host,
         customerId: f.customerId || undefined,
         username: f.username || undefined,
         secret: f.secret || undefined,
-        settings: ssm
+        settings: isApi
           ? {
-              region,
-              accountId,
-              roleArn: roleArn || undefined,
-              externalId: externalId || undefined,
-              document: document || undefined,
+              auth: f.auth,
+              authHeader: f.auth === "header" ? f.authHeader : undefined,
+              basePath: f.basePath || undefined,
+              healthPath: f.healthPath || undefined,
+              integration: f.integration || undefined,
+              allowPrivate: f.allowPrivate,
             }
-          : undefined,
+          : ssm
+            ? {
+                region,
+                accountId,
+                roleArn: roleArn || undefined,
+                externalId: externalId || undefined,
+                document: document || undefined,
+              }
+            : undefined,
       });
       onDone();
     } catch (err) {
@@ -207,6 +236,70 @@ function NewConnection({
               required
             />
           </label>
+        )}
+        {isApi && (
+          <>
+            <label className="field">
+              Sign-in
+              <select
+                value={f.auth}
+                onChange={(e) => setF({ ...f, auth: e.target.value })}
+              >
+                <option value="bearer">Bearer token</option>
+                <option value="header">API key in a header</option>
+                <option value="basic">User and password</option>
+                <option value="none">None</option>
+              </select>
+            </label>
+            {f.auth === "header" && (
+              <label className="field">
+                Header name
+                <input
+                  value={f.authHeader}
+                  placeholder="X-API-Key"
+                  onChange={(e) => setF({ ...f, authHeader: e.target.value })}
+                  required
+                />
+              </label>
+            )}
+            <label className="field">
+              Base path <span className="hint">optional, e.g. /api/v2</span>
+              <input
+                value={f.basePath}
+                onChange={(e) => setF({ ...f, basePath: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              Health path{" "}
+              <span className="hint">
+                a GET the Doctor may call, e.g. /status
+              </span>
+              <input
+                value={f.healthPath}
+                onChange={(e) => setF({ ...f, healthPath: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              For integration package{" "}
+              <span className="hint">
+                optional package key; then only that package uses it
+              </span>
+              <input
+                value={f.integration}
+                placeholder="acme-fw"
+                onChange={(e) => setF({ ...f, integration: e.target.value })}
+              />
+            </label>
+            <label className="check" style={{ gridColumn: "1 / -1" }}>
+              <input
+                type="checkbox"
+                checked={f.allowPrivate}
+                onChange={(e) => setF({ ...f, allowPrivate: e.target.checked })}
+              />{" "}
+              Allow a private address (an internal API). Loopback and cloud
+              metadata addresses are never allowed.
+            </label>
+          </>
         )}
         {ssm && (
           <>

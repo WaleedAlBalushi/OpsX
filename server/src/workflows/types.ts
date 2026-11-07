@@ -74,6 +74,7 @@ export interface NodeType {
     | "Triggers"
     | "Targets & loops"
     | "Servers"
+    | "Integrations"
     | "Logic & data"
     | "OpsX"
     | "Splunk"

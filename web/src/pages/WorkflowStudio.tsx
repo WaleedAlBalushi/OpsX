@@ -52,6 +52,8 @@ import {
   TargetEditor,
   type Catalog,
   type CatalogNode,
+  entryId,
+  metaOf,
   type Definition,
   type Param,
   type RFNode,
@@ -411,7 +413,6 @@ function layered(
 }
 
 function toFlow(def: Definition, catalog: Catalog) {
-  const meta = (t: string) => catalog.nodes.find((n) => n.key === t);
   const auto = layered(def);
   const nodes: RFNode[] = def.nodes.map((n, i) => ({
     id: n.id,
@@ -419,7 +420,7 @@ function toFlow(def: Definition, catalog: Catalog) {
     position: def.layout?.[n.id]
       ? { x: def.layout[n.id]![0], y: def.layout[n.id]![1] }
       : { x: auto[n.id]?.[0] ?? 60 + i * 250, y: auto[n.id]?.[1] ?? 160 },
-    data: { node: n, meta: meta(n.type) },
+    data: { node: n, meta: metaOf(catalog, n) },
   }));
   const edges: Edge[] = def.edges.map((e, i) => ({
     id: `e${i}-${e.from}-${e.port ?? "out"}-${e.to}`,
@@ -661,10 +662,10 @@ function Editor({
 
   const add = (m: CatalogNode, at?: { x: number; y: number }) => {
     const base =
-      m.type
-        .split(".")
-        .pop()!
-        .replace(/[^A-Za-z0-9]/g, "") || "node";
+      (m.preset?.operation ?? m.type.split(".").pop()!).replace(
+        /[^A-Za-z0-9]/g,
+        "",
+      ) || "node";
     let nid = base;
     for (let i = 2; nodes.some((n) => n.id === nid); i++) nid = `${base}${i}`;
     const box = wrap.current?.getBoundingClientRect();
@@ -691,11 +692,14 @@ function Editor({
             x: (box?.left ?? 0) + (box?.width ?? 800) / 2,
             y: (box?.top ?? 0) + (box?.height ?? 500) / 2,
           }));
-    const config = Object.fromEntries(
-      m.fields
-        .filter((f) => f.default !== undefined)
-        .map((f) => [f.key, f.default]),
-    );
+    const config = {
+      ...Object.fromEntries(
+        m.fields
+          .filter((f) => f.default !== undefined)
+          .map((f) => [f.key, f.default]),
+      ),
+      ...(m.preset ?? {}),
+    };
     setNodes((ns) => [
       ...ns.map((n) => ({ ...n, selected: false })),
       {
@@ -728,7 +732,7 @@ function Editor({
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     const key = e.dataTransfer.getData("application/opsx-node");
-    const m = catalog.nodes.find((n) => n.key === key);
+    const m = catalog.nodes.find((n) => entryId(n) === key);
     if (m) add(m, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
   };
   const updateNode = (nid: string, patch: Partial<WfNode>) => {
@@ -908,13 +912,16 @@ function Editor({
                     <span className="dk-label">{c}</span>
                     {list.map((n) => (
                       <button
-                        key={n.key}
+                        key={entryId(n)}
                         type="button"
                         draggable
                         className={`wf-pal c-${n.class}`}
                         title={n.description}
                         onDragStart={(e) =>
-                          e.dataTransfer.setData("application/opsx-node", n.key)
+                          e.dataTransfer.setData(
+                            "application/opsx-node",
+                            entryId(n),
+                          )
                         }
                         onClick={() => add(n)}
                       >

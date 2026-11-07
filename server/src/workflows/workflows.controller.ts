@@ -15,6 +15,7 @@ import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { oneOf, text, uuid } from "../validate";
+import { approvedPackages } from "../execution/api";
 import { loadSettings } from "./engine";
 import { emptyDefinition, normalize, validate } from "./graph";
 import { registerAll } from "./nodes";
@@ -90,11 +91,43 @@ export class WorkflowsController {
   @Get("catalog")
   async catalog() {
     const conns = await query(
-      "SELECT id, name, kind, customer_id, status FROM connections WHERE kind IN ('splunk', 'slack', 'aws', 'ssh', 'aws_ssm') ORDER BY name",
+      "SELECT id, name, kind, customer_id, status FROM connections WHERE kind IN ('splunk', 'slack', 'aws', 'ssh', 'aws_ssm', 'http') ORDER BY name",
     );
     const { enabled, remoteCommands, limits } = await loadSettings();
+    // Every operation of an approved integration package is its own entry; they all run as integration.action@1.
+    const ops = (await approvedPackages()).flatMap((p) =>
+      p.manifest.operations.map((o) => ({
+        key: "integration.action@1",
+        type: "integration.action",
+        version: 1,
+        title: o.title,
+        category: p.name,
+        class: "diagnostic",
+        description: o.description || `${o.method} ${o.path} (${p.key} ${p.version})`,
+        fields: [
+          { key: "connection", label: "Connection", kind: "connection", connectionKind: "http", required: true, help: `An HTTP connection set up for ${p.key}.` },
+          ...(o.params ?? []).map((q) => ({
+            key: `param_${q.name}`,
+            label: q.name,
+            kind: q.type === "number" ? "number" : q.type === "boolean" ? "boolean" : q.enum ? "select" : "expression",
+            required: !!q.required,
+            expressions: q.type === "string" && !q.enum,
+            options: q.enum?.map((v) => ({ value: v, label: v })),
+            min: q.min,
+            max: q.max,
+            help: [q.description, q.pattern && `pattern ${q.pattern}`, `in ${q.in}`].filter(Boolean).join(" · "),
+          })),
+          { key: "timeoutSec", label: "Timeout (s)", kind: "number", default: 30, min: 1, max: 120 },
+          { key: "failOnStatus", label: "Fail the step when the status isn't 2xx", kind: "boolean", default: true },
+        ],
+        ports: ["out"],
+        targets: [],
+        retrySafe: true,
+        preset: { package: p.key, operation: o.key },
+      })),
+    );
     return {
-      nodes: catalog(),
+      nodes: [...catalog().filter((n) => n.type !== "integration.action"), ...ops],
       targetTypes: TARGET_TYPES,
       connections: conns,
       enabled,
