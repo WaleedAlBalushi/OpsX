@@ -108,6 +108,7 @@ export class ViewsController {
          b.log_role, b.log_pattern, r.condition, r.evidence, r.actual, r.explanation, r.detail, r.evaluated_at,
          r.evaluated_at < NOW() - make_interval(mins => $2) AS stale,
          EXISTS (SELECT 1 FROM maintenance_windows m WHERE m.customer_id = b.customer_id
+                 AND (m.baseline_item_ids IS NULL OR b.id = ANY(m.baseline_item_ids))
                  AND m.starts_at <= NOW() AND m.ends_at > NOW()) AS maintenance,
          (SELECT i.id FROM issues i WHERE i.baseline_item_id = b.id AND i.closed_at IS NULL LIMIT 1) AS issue_id
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id

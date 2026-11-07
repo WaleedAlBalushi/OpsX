@@ -8,18 +8,36 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
+  Query,
   Req,
 } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { int, oneOf, req as reqText, text, uuid } from "../validate";
+import { listTargets, type TargetType } from "../workflows/targets";
+import {
+  LABEL,
+  legacyStage,
+  nextStatus,
+  NOTE_REQUIRED,
+  noteRequired,
+  sectionOf,
+  whoProblem,
+  type Action,
+  type Status,
+} from "./change-lifecycle";
 
-// Change Approval. An engineer picks the asset and writes the plan; OpsX writes the evidence report (why, impact,
-// during the window, proof). Another person approves, which opens a maintenance window. OpsX never executes the
-// change; it verifies recovery with fresh evidence afterwards.
+// Change Management (docs/CHANGE_MANAGEMENT_PLAN.md). An engineer describes the change, picks the affected resources
+// from what OpsX knows and sends it; another person decides. Approval never executes anything and never mutes alerts
+// by itself: muting is an explicit choice, limited to chosen checks and the approved window. The person who did the
+// work records it; OpsX verifies only what it can check.
 
 const TYPES = [
+  "Planned maintenance",
+  "Upgrade",
+  "Repair",
   "Restart service",
   "Configuration change",
   "Grow disk",
@@ -146,9 +164,274 @@ type Stage =
   | "closed"
   | "rejected";
 
+const TARGET_KINDS = [
+  "customer",
+  "splunk_environment",
+  "host",
+  "index",
+  "aws_instance",
+  "server",
+  "service",
+] as const;
+type TargetKind = (typeof TARGET_KINDS)[number];
+
+interface TargetIn {
+  kind: TargetKind;
+  ref: string;
+  name: string;
+  customerId: string | null;
+  customerName: string | null;
+  state: string | null;
+  detail: Record<string, unknown>;
+}
+
+const isLead = (role: string) => role === "admin" || role === "soc_lead";
+
+// Resources OpsX knows, for one target kind (reuses the Workflow Studio target registry; services from the catalog).
+async function knownTargets(kind: TargetKind): Promise<TargetIn[]> {
+  if (kind === "service") {
+    const rows = await query<{
+      id: string;
+      name: string;
+      category: string | null;
+    }>(
+      `SELECT DISTINCT ON (family_id) id, name, category FROM catalog_services WHERE status = 'active'
+       ORDER BY family_id, version DESC`,
+    );
+    return rows.map((r) => ({
+      kind,
+      ref: r.id,
+      name: r.name,
+      customerId: null,
+      customerName: null,
+      state: null,
+      detail: { category: r.category },
+    }));
+  }
+  const rows = await listTargets(kind as TargetType);
+  return rows.map((t) => ({
+    kind,
+    ref: t.key,
+    name: t.name,
+    customerId: t.customerId,
+    customerName: t.customerName,
+    state: (t.attrs.condition ?? t.attrs.state ?? t.attrs.status ?? null) as
+      string | null,
+    detail: Object.fromEntries(
+      Object.entries({
+        environment: t.attrs.environment,
+        region: t.attrs.region,
+        address: t.attrs.address,
+        indexes: t.attrs.indexes,
+      }).filter(([, v]) => v !== undefined && v !== null),
+    ),
+  }));
+}
+
+// Checks (approved expectations) that belong to the chosen targets: what alert muting can be limited to.
+async function checksFor(
+  targets: Array<Pick<TargetIn, "kind" | "ref" | "customerId" | "name">>,
+) {
+  const out = new Map<
+    string,
+    {
+      id: string;
+      customer_id: string;
+      customer: string;
+      kind: string;
+      subject: string;
+      condition: string | null;
+    }
+  >();
+  for (const t of targets) {
+    let where = "";
+    let args: unknown[] = [];
+    if (t.kind === "customer") [where, args] = ["b.customer_id = $1", [t.ref]];
+    else if (t.kind === "splunk_environment")
+      [where, args] = [
+        "b.customer_id = (SELECT customer_id FROM connections WHERE id::text = $1)",
+        [t.ref],
+      ];
+    else if (t.kind === "host" || t.kind === "server") {
+      const host =
+        t.kind === "host"
+          ? t.ref.split("|").slice(1).join("|")
+          : ((
+              await one<{ h: string | null }>(
+                "SELECT COALESCE(splunk_host, name) AS h FROM servers WHERE id::text = $1",
+                [t.ref],
+              )
+            )?.h ?? "");
+      const cust = t.kind === "host" ? t.ref.split("|")[0] : t.customerId;
+      if (!host || !cust) continue;
+      [where, args] = [
+        "b.customer_id::text = $1 AND (b.subject = $2 OR b.subject LIKE '%/' || $2 OR b.subject LIKE '%/' || $2 || '/%' OR b.subject LIKE $2 || '/%')",
+        [cust, host],
+      ];
+    } else if (t.kind === "index") {
+      const [cust, ...rest] = t.ref.split("|");
+      const index = rest.join("|");
+      [where, args] = [
+        "b.customer_id::text = $1 AND (b.subject = $2 OR b.subject LIKE $2 || '/%')",
+        [cust, index],
+      ];
+    } else continue;
+    const rows = await query<{
+      id: string;
+      customer_id: string;
+      customer: string;
+      kind: string;
+      subject: string;
+      condition: string | null;
+    }>(
+      `SELECT b.id, b.customer_id, c.name AS customer, b.kind, b.subject,
+         (SELECT r.condition::text FROM assurance_results r WHERE r.baseline_item_id = b.id ORDER BY r.evaluated_at DESC LIMIT 1) AS condition
+       FROM baseline_items b JOIN customers c ON c.id = b.customer_id
+       WHERE b.status = 'approved' AND ${where} ORDER BY b.kind, b.subject LIMIT 500`,
+      args,
+    );
+    for (const r of rows) out.set(r.id, r);
+  }
+  return [...out.values()];
+}
+
+function targetsIn(body: Record<string, unknown>): TargetIn[] {
+  const raw = body?.targets;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 50)
+    throw new BadRequestException("targets: a list of at most 50 resources.");
+  return raw.map((t, i) => {
+    const o = (t ?? {}) as Record<string, unknown>;
+    if (!TARGET_KINDS.includes(o.kind as TargetKind))
+      throw new BadRequestException(`targets[${i}].kind isn't valid.`);
+    const ref = String(o.ref ?? "");
+    const name = String(o.name ?? "");
+    if (!ref || ref.length > 300 || !name || name.length > 200)
+      throw new BadRequestException(`targets[${i}] needs ref and name.`);
+    const cid = o.customerId ? String(o.customerId) : null;
+    return {
+      kind: o.kind as TargetKind,
+      ref,
+      name,
+      customerId: cid ? uuid(cid) : null,
+      customerName: o.customerName
+        ? String(o.customerName).slice(0, 120)
+        : null,
+      state: o.state ? String(o.state).slice(0, 40) : null,
+      detail:
+        o.detail && typeof o.detail === "object" && !Array.isArray(o.detail)
+          ? (o.detail as Record<string, unknown>)
+          : {},
+    };
+  });
+}
+
+function dateIn(body: Record<string, unknown>, key: string): Date | null {
+  const v = text(body, key, { optional: true, max: 40 });
+  if (!v) return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime()))
+    throw new BadRequestException(`${key} must be a date and time.`);
+  return d;
+}
+
+// The editable fields of a request (create, edit of a draft or a returned request).
+async function fields(body: Record<string, unknown>) {
+  const windowStart = dateIn(body, "windowStart");
+  let windowEnd = dateIn(body, "windowEnd");
+  const minutes = body?.windowMinutes
+    ? int(body, "windowMinutes", 5, 4320)
+    : null;
+  if (windowStart && !windowEnd && minutes)
+    windowEnd = new Date(windowStart.getTime() + minutes * 60_000);
+  if (windowStart && windowEnd && windowEnd <= windowStart)
+    throw new BadRequestException("The window must end after it starts.");
+  if (
+    windowStart &&
+    windowEnd &&
+    windowEnd.getTime() - windowStart.getTime() > 14 * 86_400_000
+  )
+    throw new BadRequestException("A maintenance window is at most 14 days.");
+  const items = Array.isArray(body?.suppressItems)
+    ? (body.suppressItems as unknown[])
+        .slice(0, 500)
+        .map((x) => uuid(String(x)))
+    : [];
+  const approverId = text(body, "approverId", { optional: true, max: 36 });
+  const customerId = text(body, "customerId", { optional: true, max: 36 });
+  return {
+    title: text(body, "title", { optional: true, max: 200 }),
+    reason: text(body, "reason", { optional: true, max: 4000 }),
+    whatChanges: text(body, "whatChanges", { optional: true, max: 4000 }),
+    impact: text(body, "impact", { optional: true, max: 4000 }),
+    verificationPlan: text(body, "verificationPlan", {
+      optional: true,
+      max: 4000,
+    }),
+    steps: text(body, "steps", { optional: true, max: 4000 }),
+    rollback: text(body, "rollback", { optional: true, max: 4000 }),
+    environment: text(body, "environment", { optional: true, max: 60 }) ?? "",
+    changeType: body?.changeType ? oneOf(body, "changeType", TYPES) : null,
+    risk: body?.risk ? oneOf(body, "risk", RISKS) : null,
+    windowStart,
+    windowEnd,
+    windowMinutes:
+      windowStart && windowEnd
+        ? Math.round((windowEnd.getTime() - windowStart.getTime()) / 60_000)
+        : minutes,
+    suppress: body?.suppressAlerts === true,
+    items,
+    approverId: approverId ? uuid(approverId) : null,
+    customerId: customerId ? uuid(customerId) : null,
+    issueId: body?.issueId ? uuid(reqText(body, "issueId", 36)) : null,
+  };
+}
+
+// What a request needs before a manager can decide it.
+function submitProblems(r: {
+  title: string | null;
+  reason: string | null;
+  what_changes: string | null;
+  change_type: string | null;
+  risk: string | null;
+  targets: number;
+  suppress_alerts: boolean;
+  suppress_items: string[];
+}): string[] {
+  const p: string[] = [];
+  if (!r.title) p.push("a title");
+  if (!r.reason || r.reason === "See OpsX report") p.push("why it is needed");
+  if (!r.what_changes) p.push("what will change");
+  if (!r.change_type) p.push("the type of change");
+  if (!r.risk) p.push("the risk");
+  if (!r.targets) p.push("at least one affected resource");
+  if (r.suppress_alerts && !r.suppress_items.length)
+    p.push("the checks whose alerts are muted (or turn muting off)");
+  return p;
+}
+
+interface Row {
+  id: string;
+  number: number;
+  status: Status;
+  title: string;
+  reason: string;
+  requested_by: string | null;
+  customer_id: string | null;
+  window_start: string | null;
+  window_end: string | null;
+  suppress_alerts: boolean;
+  suppress_items: string[];
+  maintenance_id: string | null;
+  version: number;
+  what_changes: string | null;
+  change_type: string | null;
+  risk: string | null;
+}
+
 @Controller("changes")
 export class ChangesController {
-  // What can be changed: SIEM servers (connections) and customers (packages, allowances), with their state now.
+  // Old form's assets (kept), plus the target kinds and approvers the new form uses.
   @Get("assets")
   async assets() {
     const conns = await query(
@@ -166,18 +449,62 @@ export class ChangesController {
        FROM customers c ORDER BY c.name`,
     );
     const approvers = await query(
-      "SELECT id, name, role FROM users WHERE NOT disabled AND role IN ('soc_lead', 'admin') ORDER BY name",
+      "SELECT id, name, email, role FROM users WHERE NOT disabled AND role IN ('soc_lead', 'admin') ORDER BY name",
     );
-    return { assets: [...conns, ...customers], types: TYPES, approvers };
+    return {
+      assets: [...conns, ...customers],
+      types: TYPES,
+      risks: RISKS,
+      approvers,
+      targetKinds: [
+        { kind: "customer", label: "Customer (all of it)" },
+        { kind: "splunk_environment", label: "Splunk environment" },
+        { kind: "server", label: "Server" },
+        { kind: "host", label: "Host (sends logs)" },
+        { kind: "index", label: "Index" },
+        { kind: "aws_instance", label: "AWS EC2 instance" },
+        { kind: "service", label: "Catalog service" },
+      ],
+    };
   }
 
+  @Get("targets")
+  async targets(@Query("kind") kind?: string) {
+    if (!TARGET_KINDS.includes(kind as TargetKind))
+      throw new BadRequestException("kind isn't valid.");
+    return knownTargets(kind as TargetKind);
+  }
+
+  @Post("checks")
+  @Roles("admin", "soc_lead", "engineer")
+  async checks(@Body() body: Record<string, unknown>) {
+    return checksFor(targetsIn(body));
+  }
+
+  // OpsX's own report for an asset (old form) or the first customer / Splunk target (new form).
   @Post("preview")
   @Roles("admin", "soc_lead", "engineer")
   async preview(@Body() body: Record<string, unknown>) {
-    const kind = oneOf(body, "assetKind", ["connection", "customer"] as const);
-    const assetId = uuid(reqText(body, "assetId", 36));
     const issueId = text(body, "issueId", { optional: true, max: 36 });
     const minutes = body?.windowMinutes ? Number(body.windowMinutes) : null;
+    let kind: "connection" | "customer" | null = body?.assetKind
+      ? oneOf(body, "assetKind", ["connection", "customer"] as const)
+      : null;
+    let assetId = kind ? uuid(reqText(body, "assetId", 36)) : null;
+    if (!kind) {
+      const t = targetsIn(body);
+      const k =
+        t.find((x) => x.kind === "splunk_environment") ??
+        t.find((x) => x.kind === "customer");
+      const anyCustomer = t.find((x) => x.customerId)?.customerId ?? null;
+      if (k)
+        [kind, assetId] = [
+          k.kind === "customer" ? "customer" : "connection",
+          k.ref,
+        ];
+      else if (anyCustomer) [kind, assetId] = ["customer", anyCustomer];
+    }
+    if (!kind || !assetId) return null;
     return (
       await buildReport(
         kind,
@@ -189,282 +516,322 @@ export class ChangesController {
   }
 
   @Get()
-  async list() {
-    const rows = await query<
-      Record<string, unknown> & {
-        status: string;
-        window_start: string | null;
-        window_minutes: number | null;
-        issue_id: string | null;
-        issue_closed_at: string | null;
-        issue_streak: number | null;
-      }
-    >(
-      `SELECT r.*, c.name AS customer_name, i.title AS issue_title, i.closed_at AS issue_closed_at, i.healthy_streak AS issue_streak, i.situation_id,
-         ru.name AS requested_by_name, du.name AS decided_by_name, xu.name AS done_by_name, au.name AS approver_name
+  async list(@Query() q: Record<string, string>) {
+    const st = q.status && /^[a-z_]{2,30}$/.test(q.status) ? q.status : null;
+    const text = q.q?.trim().slice(0, 100) || null;
+    const rows = await query<Row & Record<string, unknown>>(
+      `SELECT r.*, r.status::text AS status, c.name AS customer_name, i.title AS issue_title, i.closed_at AS issue_closed_at,
+         i.healthy_streak AS issue_streak, i.situation_id,
+         ru.name AS requested_by_name, du.name AS decided_by_name, xu.name AS done_by_name, au.name AS approver_name,
+         COALESCE((SELECT json_agg(json_build_object('kind', t.kind, 'name', t.name, 'customer', t.customer_name) ORDER BY t.picked_at)
+                   FROM change_targets t WHERE t.change_id = r.id), '[]') AS targets
        FROM change_requests r LEFT JOIN customers c ON c.id = r.customer_id LEFT JOIN issues i ON i.id = r.issue_id
        LEFT JOIN users ru ON ru.id = r.requested_by LEFT JOIN users du ON du.id = r.decided_by
        LEFT JOIN users xu ON xu.id = r.done_by LEFT JOIN users au ON au.id = r.approver_id
-       ORDER BY r.requested_at DESC LIMIT 200`,
+       WHERE ($1::text IS NULL OR r.status::text = $1)
+         AND ($2::text IS NULL OR r.title ILIKE '%' || $2 || '%' OR r.reason ILIKE '%' || $2 || '%' OR ('CHG-' || lpad(r.number::text, 3, '0')) ILIKE '%' || $2 || '%'
+              OR EXISTS (SELECT 1 FROM change_targets t WHERE t.change_id = r.id AND t.name ILIKE '%' || $2 || '%'))
+       ORDER BY COALESCE(r.updated_at, r.requested_at) DESC LIMIT 500`,
+      [st, text],
     );
-    const now = Date.now();
-    const requests = rows.map((r) => {
-      const start = r.window_start ? new Date(r.window_start).getTime() : null;
-      const end =
-        start !== null ? start + (r.window_minutes ?? 0) * 60_000 : null;
-      const stage: Stage =
-        r.status === "requested"
-          ? "waiting"
-          : r.status === "changes_requested"
-            ? "changes_requested"
-            : r.status === "rejected"
-              ? "rejected"
-              : r.status === "approved"
-                ? start !== null && end !== null && now >= start && now <= end
-                  ? "window"
-                  : "scheduled"
-                : r.issue_id && !r.issue_closed_at
-                  ? "verifying"
-                  : "closed";
-      return {
-        ...r,
-        stage,
-        verified: r.status === "done" && !!r.issue_id && !!r.issue_closed_at,
-      };
-    });
-    const baseline = await query(
-      `SELECT b.id, b.customer_id, c.name AS customer_name, b.kind, b.subject, b.expected_value::float8 AS value, b.unit,
-         (SELECT a.expected_value::float8 FROM baseline_items a
-           WHERE a.customer_id = b.customer_id AND a.kind = b.kind AND a.subject = b.subject AND a.status = 'approved') AS approved_value
-       FROM baseline_items b JOIN customers c ON c.id = b.customer_id
-       WHERE b.status = 'proposed' ORDER BY lower(c.name), b.kind, b.subject`,
-    );
-    const decisions = await query(
-      `SELECT at, actor_label, action, detail FROM audit_log
-       WHERE action IN ('baseline.approved', 'baseline.ignored', 'baseline.manual') ORDER BY at DESC LIMIT 30`,
-    );
-    return { requests, baseline, decisions };
+    const requests = rows.map((r) => ({
+      ...r,
+      label: LABEL[r.status] ?? r.status,
+      section: sectionOf(r.status),
+      stage: legacyStage(r.status, r.window_start, r.window_end),
+      verified: r.status === "verified",
+    }));
+    return { requests };
   }
 
+  @Get(":id")
+  async get(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const r = await one<Row & Record<string, unknown>>(
+      `SELECT r.*, r.status::text AS status, c.name AS customer_name, i.title AS issue_title, i.closed_at AS issue_closed_at,
+         i.opened_at AS issue_opened_at, i.condition::text AS issue_condition,
+         ru.name AS requested_by_name, du.name AS decided_by_name, xu.name AS done_by_name, au.name AS approver_name,
+         cu.name AS cancelled_by_name, lu.name AS closed_by_name,
+         (SELECT row_to_json(m) FROM (SELECT id, starts_at, ends_at, baseline_item_ids FROM maintenance_windows WHERE id = r.maintenance_id) m) AS maintenance
+       FROM change_requests r LEFT JOIN customers c ON c.id = r.customer_id LEFT JOIN issues i ON i.id = r.issue_id
+       LEFT JOIN users ru ON ru.id = r.requested_by LEFT JOIN users du ON du.id = r.decided_by
+       LEFT JOIN users xu ON xu.id = r.done_by LEFT JOIN users au ON au.id = r.approver_id
+       LEFT JOIN users cu ON cu.id = r.cancelled_by LEFT JOIN users lu ON lu.id = r.closed_by
+       WHERE r.id = $1`,
+      [uuid(id)],
+    );
+    if (!r) throw new NotFoundException();
+    const [targets, events, checks] = await Promise.all([
+      query(
+        "SELECT kind, ref, name, customer_id, customer_name, state, detail, picked_at FROM change_targets WHERE change_id = $1 ORDER BY picked_at",
+        [id],
+      ),
+      query(
+        "SELECT id, at, actor_label, kind, from_status, to_status, note, detail FROM change_events WHERE change_id = $1 ORDER BY at, id",
+        [id],
+      ),
+      r.suppress_items?.length
+        ? query(
+            "SELECT b.id, b.kind, b.subject, c.name AS customer FROM baseline_items b JOIN customers c ON c.id = b.customer_id WHERE b.id = ANY($1)",
+            [r.suppress_items],
+          )
+        : Promise.resolve([]),
+    ]);
+    const me = { id: req.auth.user.id, role: req.auth.user.role };
+    const allowed = (
+      [
+        "edit",
+        "submit",
+        "approve",
+        "reject",
+        "return",
+        "resubmit",
+        "schedule",
+        "implement",
+        "reimplement",
+        "cancel",
+        "close",
+      ] as Action[]
+    ).filter(
+      (a) =>
+        nextStatus(a, r.status, !!r.window_start) &&
+        !whoProblem(a, me, r.requested_by),
+    );
+    return {
+      ...r,
+      label: LABEL[r.status] ?? r.status,
+      section: sectionOf(r.status),
+      stage: legacyStage(r.status, r.window_start, r.window_end),
+      targets,
+      events,
+      suppressChecks: checks,
+      allowed,
+    };
+  }
+
+  // Create: a draft (saved as is) or submitted at once (checked first). The old form's body still works.
   @Post()
   @Roles("admin", "soc_lead", "engineer")
   async request(
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const reason = text(body, "reason", { optional: true, max: 2000 });
-    const issueId = text(body, "issueId", { optional: true, max: 36 });
-    const assetKind = body?.assetKind
+    const f = await fields(body);
+    const legacyKind = body?.assetKind
       ? oneOf(body, "assetKind", ["connection", "customer"] as const)
       : null;
-    const assetId = assetKind ? uuid(reqText(body, "assetId", 36)) : null;
-    const changeType = body?.changeType
-      ? oneOf(body, "changeType", TYPES)
-      : null;
-    const risk = body?.risk ? oneOf(body, "risk", RISKS) : null;
-    const windowMinutes = body?.windowMinutes
-      ? int(body, "windowMinutes", 5, 4320)
-      : null;
-    const windowStart = text(body, "windowStart", { optional: true, max: 40 });
-    if (windowStart && Number.isNaN(Date.parse(windowStart)))
-      throw new BadRequestException("windowStart must be a date and time.");
-    const approverId = text(body, "approverId", { optional: true, max: 36 });
+    const legacyId = legacyKind ? uuid(reqText(body, "assetId", 36)) : null;
     const built =
-      assetKind && assetId
-        ? await buildReport(
-            assetKind,
-            assetId,
-            issueId ? uuid(issueId) : null,
-            windowMinutes,
-          )
+      legacyKind && legacyId
+        ? await buildReport(legacyKind, legacyId, f.issueId, f.windowMinutes)
         : null;
+    const targets = targetsIn(body);
+    if (built && legacyKind && legacyId)
+      targets.push({
+        kind: legacyKind === "customer" ? "customer" : "splunk_environment",
+        ref: legacyId,
+        name: built.assetName,
+        customerId: legacyKind === "customer" ? legacyId : null,
+        customerName: null,
+        state: null,
+        detail: {},
+      });
+    const draft = body?.draft === true;
     const title =
-      text(body, "title", { optional: true, max: 200 }) ??
-      (changeType && built ? `${changeType} · ${built.assetName}` : null);
-    if (!title)
-      throw new BadRequestException(
-        "title is required (or choose an asset and a change type).",
-      );
-    if (!reason && !built) throw new BadRequestException("reason is required.");
-    const customerId =
-      text(body, "customerId", { optional: true, max: 36 }) ??
-      (assetKind === "customer"
-        ? assetId
-        : assetKind === "connection"
-          ? ((
-              await one<{ customer_id: string | null }>(
-                "SELECT customer_id FROM connections WHERE id = $1",
-                [assetId],
-              )
-            )?.customer_id ?? null)
-          : null);
-    const row = await one<{ id: string; number: number }>(
-      `INSERT INTO change_requests (title, reason, customer_id, issue_id, requested_by, asset_kind, asset_id, asset_name, change_type, risk,
-         window_start, window_minutes, approver_id, steps, rollback, report)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id, number`,
-      [
+      f.title ??
+      (f.changeType && built ? `${f.changeType} · ${built.assetName}` : null);
+    if (!draft && !title) throw new BadRequestException("title is required.");
+    // Old callers (reason only) keep working; the new form submits a complete request.
+    const fullForm = body?.targets !== undefined;
+    if (!draft && fullForm) {
+      const missing = submitProblems({
         title,
-        reason ?? "See OpsX report",
-        customerId ? uuid(customerId) : null,
-        issueId ? uuid(issueId) : null,
-        req.auth.user.id,
-        assetKind,
-        assetId,
-        built?.assetName ?? null,
-        changeType,
-        risk,
-        windowStart ? new Date(windowStart) : null,
-        windowMinutes,
-        approverId ? uuid(approverId) : null,
-        text(body, "steps", { optional: true, max: 4000 }),
-        text(body, "rollback", { optional: true, max: 4000 }),
-        built ? JSON.stringify(built.report) : null,
-      ],
-    );
+        reason: f.reason,
+        what_changes: f.whatChanges,
+        change_type: f.changeType,
+        risk: f.risk,
+        targets: targets.length,
+        suppress_alerts: f.suppress,
+        suppress_items: f.items,
+      });
+      if (missing.length)
+        throw new BadRequestException(
+          `Before it can be submitted, add ${missing.join(", ")}.`,
+        );
+    } else if (!draft && !f.reason && !built)
+      throw new BadRequestException("reason is required.");
+    const customerId =
+      f.customerId ??
+      targets.find((t) => t.kind === "customer")?.ref ??
+      targets.find((t) => t.customerId)?.customerId ??
+      (legacyKind === "connection"
+        ? ((
+            await one<{ customer_id: string | null }>(
+              "SELECT customer_id FROM connections WHERE id = $1",
+              [legacyId],
+            )
+          )?.customer_id ?? null)
+        : null);
+    const status: Status = draft ? "draft" : "requested";
+    const row = await tx(async (db) => {
+      const r = (
+        await db.query<{ id: string; number: number }>(
+          `INSERT INTO change_requests (title, reason, customer_id, issue_id, requested_by, asset_kind, asset_id, asset_name, change_type, risk,
+             window_start, window_end, window_minutes, approver_id, steps, rollback, report, status, environment, what_changes, impact,
+             verification_plan, suppress_alerts, suppress_items, submitted_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::change_status, $19, $20, $21, $22, $23, $24,
+             CASE WHEN $18::text = 'requested' THEN NOW() END) RETURNING id, number`,
+          [
+            title ?? "Untitled change",
+            f.reason ?? (built ? "See OpsX report" : ""),
+            customerId,
+            f.issueId,
+            req.auth.user.id,
+            legacyKind,
+            legacyId,
+            built?.assetName ?? null,
+            f.changeType,
+            f.risk,
+            f.windowStart,
+            f.windowEnd,
+            f.windowMinutes,
+            f.approverId,
+            f.steps,
+            f.rollback,
+            built ? JSON.stringify(built.report) : null,
+            status,
+            f.environment,
+            f.whatChanges,
+            f.impact,
+            f.verificationPlan,
+            f.suppress,
+            f.items,
+          ],
+        )
+      ).rows[0]!;
+      for (const t of targets)
+        await db.query(
+          `INSERT INTO change_targets (change_id, kind, ref, name, customer_id, customer_name, state, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT DO NOTHING`,
+          [
+            r.id,
+            t.kind,
+            t.ref,
+            t.name,
+            t.customerId,
+            t.customerName,
+            t.state,
+            JSON.stringify(t.detail),
+          ],
+        );
+      await db.query(
+        "INSERT INTO change_events (change_id, actor_id, actor_label, kind, to_status, note) VALUES ($1, $2, $3, 'status', $4, $5)",
+        [
+          r.id,
+          req.auth.user.id,
+          req.auth.user.name,
+          status,
+          draft ? "Saved as draft." : "Submitted for approval.",
+        ],
+      );
+      return r;
+    });
     await audit(
       req.auth.user,
-      "change.requested",
-      { type: "change_request", id: row!.id },
-      { title, number: row!.number },
+      draft ? "change.drafted" : "change.requested",
+      { type: "change_request", id: row.id },
+      { title, number: row.number, targets: targets.length },
       clientIp(req),
     );
     return row;
   }
 
-  @Post(":id/approve")
-  @Roles("admin", "soc_lead")
-  approve(
+  // Edit a draft or a request returned for changes (only its author). Each edit is a new version.
+  @Put(":id")
+  @Roles("admin", "soc_lead", "engineer")
+  async edit(
     @Param("id") id: string,
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    return this.decide(
-      id,
-      "approved",
-      text(body, "note", { optional: true, max: 2000 }),
-      req,
-    );
-  }
-
-  @Post(":id/reject")
-  @Roles("admin", "soc_lead")
-  reject(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    return this.decide(id, "rejected", reqText(body, "note", 2000), req);
-  }
-
-  @Post(":id/request-changes")
-  @Roles("admin", "soc_lead")
-  requestChanges(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    return this.decide(
-      id,
-      "changes_requested",
-      reqText(body, "note", 2000),
-      req,
-    );
-  }
-
-  // Separation of duties: the requester never decides their own request.
-  private async decide(
-    id: string,
-    to: "approved" | "rejected" | "changes_requested",
-    note: string | null,
-    req: AuthedRequest,
-  ) {
-    const result = await tx(async (db) => {
+    const f = await fields(body);
+    const targets = body?.targets !== undefined ? targetsIn(body) : null;
+    await tx(async (db) => {
       const r = (
-        await db.query<{
-          status: string;
-          requested_by: string | null;
-          number: number;
-          title: string;
-          asset_kind: string | null;
-          asset_id: string | null;
-          window_start: Date | null;
-          window_minutes: number | null;
-        }>(
-          "SELECT status, requested_by, number, title, asset_kind, asset_id, window_start, window_minutes FROM change_requests WHERE id = $1 FOR UPDATE",
+        await db.query<Row>(
+          "SELECT *, status::text AS status FROM change_requests WHERE id = $1 FOR UPDATE",
           [uuid(id)],
         )
       ).rows[0];
       if (!r) throw new NotFoundException();
-      if (r.status !== "requested")
-        throw new ConflictException("Only a waiting request can be decided.");
-      if (r.requested_by === req.auth.user.id)
-        throw new ForbiddenException("You cannot decide your own request.");
-      let maintenanceId: string | null = null;
-      // Approval opens the maintenance window: alerts pause for the asset, evidence keeps being recorded.
-      if (to === "approved" && r.asset_kind && r.asset_id && r.window_minutes) {
-        const start = r.window_start ?? new Date();
-        maintenanceId = (
-          await db.query<{ id: string }>(
-            `INSERT INTO maintenance_windows (customer_id, connection_id, reason, starts_at, ends_at, created_by)
-             VALUES ($1, $2, $3, $4::timestamptz, $4::timestamptz + make_interval(mins => $5::int), $6) RETURNING id`,
+      if (!nextStatus("edit", r.status))
+        throw new ConflictException(
+          `A ${LABEL[r.status]?.toLowerCase()} request can't be edited.`,
+        );
+      const who = whoProblem(
+        "edit",
+        { id: req.auth.user.id, role: req.auth.user.role },
+        r.requested_by,
+      );
+      if (who) throw new ForbiddenException(who);
+      await db.query(
+        `UPDATE change_requests SET title = COALESCE($2, title), reason = COALESCE($3, reason), what_changes = $4, impact = $5,
+           verification_plan = $6, steps = $7, rollback = $8, environment = $9, change_type = $10, risk = $11, window_start = $12,
+           window_end = $13, window_minutes = $14, suppress_alerts = $15, suppress_items = $16, approver_id = $17,
+           customer_id = COALESCE($18, customer_id), issue_id = COALESCE($19, issue_id), version = version + 1, updated_at = NOW()
+         WHERE id = $1`,
+        [
+          id,
+          f.title,
+          f.reason,
+          f.whatChanges,
+          f.impact,
+          f.verificationPlan,
+          f.steps,
+          f.rollback,
+          f.environment,
+          f.changeType,
+          f.risk,
+          f.windowStart,
+          f.windowEnd,
+          f.windowMinutes,
+          f.suppress,
+          f.items,
+          f.approverId,
+          f.customerId,
+          f.issueId,
+        ],
+      );
+      if (targets) {
+        await db.query("DELETE FROM change_targets WHERE change_id = $1", [id]);
+        for (const t of targets)
+          await db.query(
+            `INSERT INTO change_targets (change_id, kind, ref, name, customer_id, customer_name, state, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT DO NOTHING`,
             [
-              r.asset_kind === "customer" ? r.asset_id : null,
-              r.asset_kind === "connection" ? r.asset_id : null,
-              `CHG-${String(r.number).padStart(3, "0")} ${r.title}`,
-              start,
-              r.window_minutes,
-              req.auth.user.id,
+              id,
+              t.kind,
+              t.ref,
+              t.name,
+              t.customerId,
+              t.customerName,
+              t.state,
+              JSON.stringify(t.detail),
             ],
-          )
-        ).rows[0].id;
+          );
       }
       await db.query(
-        "UPDATE change_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4, maintenance_id = COALESCE($5, maintenance_id) WHERE id = $1",
-        [id, to, req.auth.user.id, note, maintenanceId],
+        "INSERT INTO change_events (change_id, actor_id, actor_label, kind, note) VALUES ($1, $2, $3, 'edit', $4)",
+        [
+          id,
+          req.auth.user.id,
+          req.auth.user.name,
+          `Edited (version ${r.version + 1}).`,
+        ],
       );
-      return { maintenanceId };
     });
     await audit(
       req.auth.user,
-      `change.${to}`,
-      { type: "change_request", id },
-      { note, maintenance: result.maintenanceId },
-      clientIp(req),
-    );
-    return { ok: true };
-  }
-
-  // After "request changes": the requester updates the plan and sends it again.
-  @Post(":id/resubmit")
-  @Roles("admin", "soc_lead", "engineer")
-  async resubmit(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    const r = await one<{ status: string; requested_by: string | null }>(
-      "SELECT status, requested_by FROM change_requests WHERE id = $1",
-      [uuid(id)],
-    );
-    if (!r) throw new NotFoundException();
-    if (r.status !== "changes_requested")
-      throw new ConflictException(
-        "Only a request sent back for changes can be resubmitted.",
-      );
-    if (r.requested_by !== req.auth.user.id)
-      throw new ForbiddenException("Only the requester can resubmit.");
-    await query(
-      `UPDATE change_requests SET status = 'requested', steps = COALESCE($2, steps), rollback = COALESCE($3, rollback),
-         decided_by = NULL, decided_at = NULL WHERE id = $1`,
-      [
-        id,
-        text(body, "steps", { optional: true, max: 4000 }),
-        text(body, "rollback", { optional: true, max: 4000 }),
-      ],
-    );
-    await audit(
-      req.auth.user,
-      "change.resubmitted",
+      "change.edited",
       { type: "change_request", id },
       {},
       clientIp(req),
@@ -472,35 +839,273 @@ export class ChangesController {
     return { ok: true };
   }
 
-  // OpsX does not carry out the change; the person who did it records what was done. Recovery is then verified.
-  @Post(":id/done")
+  @Post(":id/comment")
   @Roles("admin", "soc_lead", "engineer")
-  async done(
+  async comment(
     @Param("id") id: string,
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const note = reqText(body, "note", 2000);
-    const r = await one<{ status: string }>(
-      "SELECT status FROM change_requests WHERE id = $1",
-      [uuid(id)],
-    );
-    if (!r) throw new NotFoundException();
-    if (r.status !== "approved")
-      throw new ConflictException(
-        "Only an approved request can be marked done.",
-      );
+    const note = reqText(body, "note", 4000);
+    if (!(await one("SELECT 1 FROM change_requests WHERE id = $1", [uuid(id)])))
+      throw new NotFoundException();
     await query(
-      "UPDATE change_requests SET status = 'done', done_by = $2, done_at = NOW(), done_note = $3 WHERE id = $1",
-      [id, req.auth.user.id, note],
+      "INSERT INTO change_events (change_id, actor_id, actor_label, kind, note) VALUES ($1, $2, $3, 'comment', $4)",
+      [id, req.auth.user.id, req.auth.user.name, note],
     );
     await audit(
       req.auth.user,
-      "change.done",
+      "change.commented",
       { type: "change_request", id },
-      { note },
+      {},
       clientIp(req),
     );
     return { ok: true };
   }
+
+  // Every lifecycle action. Old endpoint names stay as aliases (request-changes → return, done → implement).
+  @Post(":id/:action")
+  @Roles("admin", "soc_lead", "engineer")
+  async act(
+    @Param("id") id: string,
+    @Param("action") raw: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const alias: Record<string, Action> = {
+      "request-changes": "return",
+      done: "implement",
+      submit: "submit",
+      approve: "approve",
+      reject: "reject",
+      return: "return",
+      resubmit: "resubmit",
+      schedule: "schedule",
+      implement: "implement",
+      reimplement: "reimplement",
+      cancel: "cancel",
+      close: "close",
+    };
+    const action = alias[raw];
+    if (!action) throw new NotFoundException();
+    return transition(
+      uuid(id),
+      action,
+      body ?? {},
+      {
+        id: req.auth.user.id,
+        name: req.auth.user.name,
+        role: req.auth.user.role,
+      },
+      clientIp(req),
+      req.auth.user,
+    );
+  }
+}
+
+// One transition, in one transaction with the row locked: status, version, who, notes, side effects, event, audit.
+// Every channel (screen, email, Slack) ends here, so two decisions can never both win.
+export async function transition(
+  id: string,
+  action: Action,
+  body: Record<string, unknown>,
+  actor: { id: string; name: string; role: string },
+  ip: string | undefined,
+  auditUser: Parameters<typeof audit>[0],
+  channel = "opsx",
+) {
+  const note = text(body, "note", { optional: true, max: 4000 });
+  const out = await tx(async (db) => {
+    const r = (
+      await db.query<Row>(
+        "SELECT *, status::text AS status FROM change_requests WHERE id = $1 FOR UPDATE",
+        [id],
+      )
+    ).rows[0];
+    if (!r) throw new NotFoundException();
+    if (body?.version !== undefined && Number(body.version) !== r.version)
+      throw new ConflictException(
+        "This request changed since you opened it; look at the new version first.",
+      );
+    let windowStart = r.window_start ? new Date(r.window_start) : null;
+    let windowEnd = r.window_end ? new Date(r.window_end) : null;
+    if (action === "schedule") {
+      windowStart = dateIn(body, "windowStart");
+      windowEnd = dateIn(body, "windowEnd");
+      if (!windowStart || !windowEnd)
+        throw new BadRequestException("Give the window's start and end.");
+      if (windowEnd <= windowStart)
+        throw new BadRequestException("The window must end after it starts.");
+    }
+    const to = nextStatus(action, r.status, !!windowStart);
+    if (!to) {
+      const decided =
+        ["approve", "reject", "return"].includes(action) &&
+        r.status !== "requested";
+      throw new ConflictException(
+        decided
+          ? `Already decided: this request is ${LABEL[r.status]?.toLowerCase()}.`
+          : `Not possible: the request is ${LABEL[r.status]?.toLowerCase()}.`,
+      );
+    }
+    const who = whoProblem(action, actor, r.requested_by);
+    if (who) throw new ForbiddenException(who);
+    if (noteRequired(action, r.status) && !note)
+      throw new BadRequestException(NOTE_REQUIRED[action] ?? "Add a note.");
+    if (action === "submit" || action === "resubmit") {
+      const n = Number(
+        (
+          await db.query<{ n: number }>(
+            "SELECT count(*)::int AS n FROM change_targets WHERE change_id = $1",
+            [id],
+          )
+        ).rows[0]!.n,
+      );
+      const missing = submitProblems({ ...r, targets: n });
+      if (missing.length)
+        throw new BadRequestException(
+          `Before it can be submitted, add ${missing.join(", ")}.`,
+        );
+    }
+    if (
+      (action === "implement" || action === "reimplement") &&
+      windowStart &&
+      Date.now() < windowStart.getTime() - 5 * 60_000
+    )
+      throw new ConflictException(
+        `The approved window starts ${windowStart.toISOString()}; reschedule it first.`,
+      );
+    const set: string[] = ["status = $2", "updated_at = NOW()"];
+    const args: unknown[] = [id, to];
+    const add = (col: string, v: unknown) => {
+      args.push(v);
+      set.push(`${col} = $${args.length}`);
+    };
+    if (action === "submit" || action === "resubmit") {
+      add("submitted_at", new Date());
+      add("decided_by", null);
+      add("decided_at", null);
+    }
+    if (action === "approve" || action === "reject" || action === "return") {
+      add("decided_by", actor.id);
+      add("decided_at", new Date());
+      add("decision_note", note);
+    }
+    if (action === "schedule") {
+      add("window_start", windowStart);
+      add("window_end", windowEnd);
+      add(
+        "window_minutes",
+        Math.round((windowEnd!.getTime() - windowStart!.getTime()) / 60_000),
+      );
+    }
+    if (action === "implement" || action === "reimplement") {
+      add("done_by", actor.id);
+      add("done_at", dateIn(body, "finishedAt") ?? new Date());
+      add("implemented_start", dateIn(body, "startedAt"));
+      add("done_note", note);
+      add(
+        "result",
+        body?.result
+          ? oneOf(body, "result", ["success", "partial", "failed"] as const)
+          : "success",
+      );
+      add("deviation", text(body, "deviation", { optional: true, max: 4000 }));
+    }
+    if (action === "cancel") {
+      add("cancelled_by", actor.id);
+      add("cancelled_at", new Date());
+      add("cancel_note", note);
+    }
+    if (action === "close") {
+      add("closed_by", actor.id);
+      add("closed_at", new Date());
+      add("close_note", note);
+    }
+    // Alert muting: only when the requester chose it, only for the chosen checks, only inside the approved window.
+    let maintenanceId = r.maintenance_id;
+    if (
+      (to === "scheduled" || to === "approved") &&
+      r.suppress_alerts &&
+      r.suppress_items.length &&
+      windowStart &&
+      windowEnd
+    ) {
+      const cust =
+        r.customer_id ??
+        (
+          await db.query<{ c: string }>(
+            "SELECT customer_id AS c FROM baseline_items WHERE id = $1",
+            [r.suppress_items[0]],
+          )
+        ).rows[0]?.c ??
+        null;
+      if (cust) {
+        if (maintenanceId)
+          await db.query(
+            "UPDATE maintenance_windows SET starts_at = $2, ends_at = $3, baseline_item_ids = $4 WHERE id = $1",
+            [maintenanceId, windowStart, windowEnd, r.suppress_items],
+          );
+        else
+          maintenanceId = (
+            await db.query<{ id: string }>(
+              `INSERT INTO maintenance_windows (customer_id, reason, starts_at, ends_at, created_by, baseline_item_ids, change_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+              [
+                cust,
+                `CHG-${String(r.number).padStart(3, "0")} ${r.title}`,
+                windowStart,
+                windowEnd,
+                actor.id,
+                r.suppress_items,
+                id,
+              ],
+            )
+          ).rows[0]!.id;
+        add("maintenance_id", maintenanceId);
+      }
+    }
+    if (to === "cancelled" && maintenanceId) {
+      await db.query(
+        "DELETE FROM maintenance_windows WHERE id = $1 AND starts_at > NOW()",
+        [maintenanceId],
+      );
+      await db.query(
+        "UPDATE maintenance_windows SET ends_at = NOW() WHERE id = $1 AND ends_at > NOW()",
+        [maintenanceId],
+      );
+    }
+    await db.query(
+      `UPDATE change_requests SET ${set.join(", ")} WHERE id = $1`,
+      args,
+    );
+    await db.query(
+      `INSERT INTO change_events (change_id, actor_id, actor_label, kind, from_status, to_status, note, detail)
+       VALUES ($1, $2, $3, 'status', $4, $5, $6, $7)`,
+      [
+        id,
+        actor.id,
+        actor.name,
+        r.status,
+        to,
+        note,
+        JSON.stringify({
+          action,
+          channel,
+          ...(maintenanceId && maintenanceId !== r.maintenance_id
+            ? { maintenance: maintenanceId }
+            : {}),
+        }),
+      ],
+    );
+    return { from: r.status, to, number: r.number };
+  });
+  await audit(
+    auditUser,
+    `change.${action}`,
+    { type: "change_request", id },
+    { from: out.from, to: out.to, note, channel },
+    ip,
+  );
+  return { ok: true, status: out.to, label: LABEL[out.to] };
 }

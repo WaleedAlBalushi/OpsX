@@ -56,6 +56,7 @@ milestone, not only the AWS ones.
 
 | # | Where OpsX runs | What it reads |
 |---|---|---|
+| 2026-11-08 | **Change Management C1 + C2:** own navigation tab, full lifecycle, several targets from OpsX's inventory, timeline, scoped optional alert muting, old requests migrated | [note](progress/2026-11-08-change-management-c1-c2.md) |
 | A | The user's AWS lab | Splunk on EC2 in the same account |
 | B | Beyon's AWS account | Splunk in the same account |
 | C | A central Beyon account | Splunks in other accounts and Regions |

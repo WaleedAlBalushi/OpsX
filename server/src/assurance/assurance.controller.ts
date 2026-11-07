@@ -241,6 +241,21 @@ export class AssuranceController {
   }
 
   // Telemetry checks (reporting levels, volume, data quality, forwarders) waiting for approval — all customers or one.
+  // Approved expectations whose configured value changed (e.g. an allowance): the approved value stays until someone
+  // decides. Moved here from Change Approval (Change Management C1): it is a baseline decision, not a change request.
+  @Get("baseline/changed")
+  async changedExpectations() {
+    return query(
+      `SELECT b.id, b.customer_id, c.name AS customer_name, b.kind, b.subject, b.expected_value::float8 AS value, b.unit,
+         (SELECT a.expected_value::float8 FROM baseline_items a
+           WHERE a.customer_id = b.customer_id AND a.kind = b.kind AND a.subject = b.subject AND a.status = 'approved') AS approved_value
+       FROM baseline_items b JOIN customers c ON c.id = b.customer_id
+       WHERE b.status = 'proposed' AND EXISTS (SELECT 1 FROM baseline_items a
+           WHERE a.customer_id = b.customer_id AND a.kind = b.kind AND a.subject = b.subject AND a.status = 'approved')
+       ORDER BY lower(c.name), b.kind, b.subject`,
+    );
+  }
+
   @Get("baseline/visibility")
   visibilityProposals(@Query("customerId") customerId?: string) {
     return query(

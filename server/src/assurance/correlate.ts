@@ -167,7 +167,7 @@ async function analysisFor(
     }>(
       `SELECT number, title, status::text AS status,
          COALESCE(window_start, done_at, decided_at) AS at FROM change_requests
-       WHERE status IN ('approved', 'done')
+       WHERE status IN ('approved', 'scheduled', 'implemented', 'verified', 'verification_failed', 'closed', 'done')
          AND (customer_id = $1 OR (asset_kind = 'connection' AND asset_id = $2))
          AND COALESCE(window_start, done_at, decided_at)
              BETWEEN $3::timestamptz - make_interval(hours => $4) AND $3::timestamptz + make_interval(hours => $4)

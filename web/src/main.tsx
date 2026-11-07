@@ -35,7 +35,9 @@ import {
 import { Reports } from "./pages/Reports";
 import { SplunkLogs } from "./pages/SplunkLogs";
 import { Playbooks } from "./pages/Playbooks";
-import { ChangeNew, Changes } from "./pages/Changes";
+import { ChangeManagement } from "./pages/ChangeManagement";
+import { ChangeForm } from "./pages/ChangeForm";
+import { ChangeDetail } from "./pages/ChangeDetail";
 import { Lab } from "./pages/Lab";
 import { CustomerDetail, Customers } from "./pages/Customers";
 import { VolumeQuality } from "./pages/VolumeQuality";
@@ -211,8 +213,21 @@ function Routed() {
         <Route path="/reports/kpis" element={<Kpis />} />
         <Route path="/kpis" element={<Navigate to="/reports/kpis" replace />} />
         <Route path="/playbooks" element={<Playbooks />} />
-        <Route path="/changes" element={<Changes />} />
-        <Route path="/changes/new" element={<ChangeNew />} />
+        <Route
+          path="/changes"
+          element={<ChangeManagement section="pending" />}
+        />
+        <Route
+          path="/changes/scheduled"
+          element={<ChangeManagement section="scheduled" />}
+        />
+        <Route
+          path="/changes/history"
+          element={<ChangeManagement section="history" />}
+        />
+        <Route path="/changes/new" element={<ChangeForm />} />
+        <Route path="/changes/:id" element={<ChangeDetail />} />
+        <Route path="/changes/:id/edit" element={<ChangeForm />} />
         <Route path="/lab" element={<Lab />} />
         <Route path="/connections" element={<Onboarding />} />
         <Route path="/connections/integrations" element={<Integrations />} />

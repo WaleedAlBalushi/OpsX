@@ -131,11 +131,18 @@ export async function notifySituation(
     [situationId],
   );
   if (!s || (s.customer_id && s.customer_status !== "live")) return false;
+  // A window without a check list covers its customer / connection (older windows). A window from a change covers only
+  // its chosen checks: the situation is muted only when every open alarm in it belongs to those checks.
   const muted = await one(
     `SELECT 1 FROM maintenance_windows m
      WHERE m.starts_at <= NOW() AND m.ends_at > NOW()
-       AND (m.customer_id = $1 OR m.connection_id = $2) LIMIT 1`,
-    [s.customer_id, s.connection_id],
+       AND ((m.baseline_item_ids IS NULL AND (m.customer_id = $1 OR m.connection_id = $2))
+         OR (m.baseline_item_ids IS NOT NULL
+             AND EXISTS (SELECT 1 FROM issues i WHERE i.situation_id = $3 AND i.closed_at IS NULL)
+             AND NOT EXISTS (SELECT 1 FROM issues i WHERE i.situation_id = $3 AND i.closed_at IS NULL
+                             AND (i.baseline_item_id IS NULL OR NOT i.baseline_item_id = ANY(m.baseline_item_ids)))))
+     LIMIT 1`,
+    [s.customer_id, s.connection_id, situationId],
   );
   if (muted) return false;
   const hooks = await webhooks();

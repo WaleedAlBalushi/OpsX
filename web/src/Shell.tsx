@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
+  ClipboardCheck,
   Workflow,
   AlertTriangle,
   Cloud,
@@ -50,6 +51,12 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         counter: "issues",
       },
       { label: "Customers", to: "/customers", icon: <Users size={16} /> },
+      {
+        label: "Change Management",
+        to: "/changes",
+        icon: <ClipboardCheck size={16} />,
+        counter: "changes",
+      },
     ],
   },
   {
@@ -106,7 +113,11 @@ const PAGES: PageLink[] = [
   ),
   { label: "Situations", to: "/issues/situations", group: "Issues" },
   { label: "What changed", to: "/issues/changed", group: "Issues" },
-  { label: "Host and log type matrix", to: "/telemetry/matrix", group: "Telemetry" },
+  {
+    label: "Host and log type matrix",
+    to: "/telemetry/matrix",
+    group: "Telemetry",
+  },
   { label: "Reporting history", to: "/telemetry/history", group: "Telemetry" },
   { label: "Blind spots", to: "/telemetry/blindspots", group: "Telemetry" },
   {
@@ -126,7 +137,16 @@ const PAGES: PageLink[] = [
     to: "/splunk/diagnostics",
     group: "Splunk Operations",
   },
-  { label: "New change request", to: "/changes/new", group: "Change Approval" },
+  {
+    label: "New change request",
+    to: "/changes/new",
+    group: "Change Management",
+  },
+  {
+    label: "Change history",
+    to: "/changes/history",
+    group: "Change Management",
+  },
   {
     label: "Integrations",
     to: "/connections/integrations",
@@ -205,7 +225,7 @@ function CustomerLinks() {
 const TITLES: Record<string, string> = {
   customers: "Customers",
   playbooks: "Issues & Investigations / Playbooks",
-  changes: "Issues & Investigations / Change Approval",
+  changes: "Change Management",
   reports: "Reports & KPIs",
   connections: "Setup & Administration / Connections",
   lab: "Setup & Administration / Lab & Scenarios",
