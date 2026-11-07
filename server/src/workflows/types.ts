@@ -14,7 +14,8 @@ export type FieldKind =
   | "select"
   | "connection"
   | "expression"
-  | "jsonata";
+  | "jsonata"
+  | "code";
 
 // A form field the editor renders for a node's configuration. Values may contain {{ expressions }} where allowed.
 export interface Field {

@@ -190,9 +190,11 @@ export class WorkflowsController {
     const enabled = body?.enabled === undefined ? true : body.enabled === true;
     const remoteCommands =
       body?.remoteCommands === undefined ? true : body.remoteCommands === true;
+    const codeNodes =
+      body?.codeNodes === undefined ? true : body.codeNodes === true;
     await query(
-      "UPDATE workflow_settings SET enabled = $1, limits = $2, remote_commands = $4, updated_by = $3, updated_at = NOW() WHERE id = 1",
-      [enabled, JSON.stringify(limits), req.auth.user.id, remoteCommands],
+      "UPDATE workflow_settings SET enabled = $1, limits = $2, remote_commands = $4, code_nodes = $5, updated_by = $3, updated_at = NOW() WHERE id = 1",
+      [enabled, JSON.stringify(limits), req.auth.user.id, remoteCommands, codeNodes],
     );
     if (!enabled)
       await query(
@@ -202,7 +204,7 @@ export class WorkflowsController {
       req.auth.user,
       enabled ? "workflows.settings" : "workflows.disabled_all",
       { type: "workflow_settings" },
-      { enabled, remoteCommands, limits },
+      { enabled, remoteCommands, codeNodes, limits },
       clientIp(req),
     );
     return loadSettings();

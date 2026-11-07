@@ -1087,12 +1087,17 @@ function FieldInput({
       </select>
     );
   }
-  if (f.kind === "textarea" || f.kind === "spl" || f.kind === "jsonata")
+  if (
+    f.kind === "textarea" ||
+    f.kind === "spl" ||
+    f.kind === "jsonata" ||
+    f.kind === "code"
+  )
     return (
       <textarea
         disabled={disabled}
         className={f.kind === "textarea" ? undefined : "mono"}
-        rows={f.kind === "textarea" ? 4 : 6}
+        rows={f.kind === "textarea" ? 4 : f.kind === "code" ? 12 : 6}
         spellCheck={false}
         value={String(v)}
         onChange={(e) => onChange(e.target.value)}

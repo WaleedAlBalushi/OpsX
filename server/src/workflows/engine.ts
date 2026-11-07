@@ -19,18 +19,21 @@ import {
 export async function loadSettings(): Promise<{
   enabled: boolean;
   remoteCommands: boolean;
+  codeNodes: boolean;
   limits: Limits;
 }> {
   const s = await one<{
     enabled: boolean;
     remote_commands: boolean;
+    code_nodes: boolean;
     limits: Partial<Limits>;
   }>(
-    "SELECT enabled, remote_commands, limits FROM workflow_settings WHERE id = 1",
+    "SELECT enabled, remote_commands, code_nodes, limits FROM workflow_settings WHERE id = 1",
   );
   return {
     enabled: s?.enabled ?? true,
     remoteCommands: s?.remote_commands ?? true,
+    codeNodes: s?.code_nodes ?? true,
     limits: { ...DEFAULT_LIMITS, ...(s?.limits ?? {}) },
   };
 }

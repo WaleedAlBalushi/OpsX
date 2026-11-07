@@ -5,6 +5,7 @@ import { DATA_NODES } from "./data";
 import { EXEC_NODES } from "./exec";
 import { HTTP_NODES } from "./http";
 import { APPROVAL_NODES } from "./approval";
+import { CODE_NODES } from "./code";
 import { LOOP_NODES } from "./loops";
 import { OPSX_NODES } from "./opsx";
 import { SPLUNK_NODES } from "./splunk";
@@ -19,6 +20,7 @@ export function registerAll() {
     ...LOOP_NODES,
     ...CORE.slice(1, 4),
     ...DATA_NODES,
+    ...CODE_NODES,
     ...APPROVAL_NODES,
     ...CORE.slice(4),
     ...OPSX_NODES,

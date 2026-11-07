@@ -176,6 +176,12 @@ The monitoring core and System Playbooks stay strictly read-only and independent
 - No per-customer user scoping yet (every signed-in user sees every customer).
 - `main` still the old line; merge only on "merge it".
 
+### Done after this handoff (2026-11-08)
+Workflow Studio became a general automation platform (`docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md`): loops (U1),
+expressions / Transform / Parse text (U2), servers & access (U3), remote commands over SSH and SSM with an allow-list
+(U4), HTTP requests and integration packages (U6), policies and approvals (U7), sandboxed Code node. SSM is built but
+not yet run against AWS (owner's lab step, `docs/runbooks/remote-commands.md`).
+
 ### Next phases
 - **Workflow Studio Phase 2**: schedules (cron + time zone, published version), webhooks, OpsX event triggers
   (outbox), switch, loop, parallel, wait, sub-workflows, error branches, reports.

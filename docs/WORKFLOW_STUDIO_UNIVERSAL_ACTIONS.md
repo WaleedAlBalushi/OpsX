@@ -1,7 +1,7 @@
 # Workflow Studio: universal actions (proposal, 2026-11-07)
 
 Status: **in progress.** Extends `docs/WORKFLOW_STUDIO_DESIGN.md` and ADR-0009. The owner asked to start on 2026-11-08;
-**U1–U4, U6 and U7 are built** (see §6–§11). The decisions in §5 were taken on 2026-11-08.
+**U1–U4, U6, U7 and the Code node are built** (see §6–§12): the plan is complete. The decisions in §5 were taken on 2026-11-08.
 
 Goal (owner, 2026-11-07): an engineer creates a workflow, defines what it does, chooses where it runs and runs it
 with authorized capabilities, **without a developer hard-coding each operation**. Example: run `uptime` on 15
@@ -295,3 +295,16 @@ external changes), `docs/ROADMAP.md`, a progress note, and the Splunk / SSH / SS
 - **Approvals & activity** page (`/workflows/activity`): what waits (grouped per run, Approve / Reject, all at once),
   recently decided, and every remote command and API call of the last 7 days from the audit log with its workflow,
   run and who started it.
+
+## 12. Code node as built (2026-11-08)
+
+- **Code** (`data.code`, logic): a JavaScript function body that reads `input` (default: the previous step's output)
+  and returns the step's output; `log(...)` adds up to 50 lines to the step's evidence.
+- **Sandbox** (`server/src/workflows/code.ts`): a fresh **QuickJS** engine (WebAssembly,
+  `quickjs-emscripten-core` 0.32.0 + `@jitl/quickjs-wasmfile-release-sync` 0.32.0, pinned, MIT) inside a fresh
+  **worker thread** per run. No Node inside QuickJS: no `require`, `process`, files, network or timers. Limits: time
+  (default 1 s, at most 5 s; QuickJS interrupts at the deadline, the worker is terminated 1.5 s later as a backstop),
+  32 MB QuickJS memory plus the worker's own heap limit, 256 KB stack, code 20,000 characters, input and result 1 MB
+  each (JSON). An engine crash (checked: very deep recursion aborts QuickJS) ends only that worker.
+- Admin switch `code_nodes` (`PUT /api/workflows/settings` `codeNodes: false`); a dry run doesn't execute code.
+- Cost: about 0.3 s per Code step (worker start + engine load), measured on the throwaway stack.

@@ -22,7 +22,8 @@ export interface Field {
     | "select"
     | "connection"
     | "expression"
-    | "jsonata";
+    | "jsonata"
+    | "code";
   required?: boolean;
   expressions?: boolean; // accepts {{ references }} and {{= expressions }}
   default?: unknown;
@@ -252,6 +253,10 @@ export function summaryOf(n: WfNode): string {
       0,
       70,
     );
+  if (n.type.startsWith("data.code"))
+    return String(c.code ?? "")
+      .replace(/\s+/g, " ")
+      .slice(0, 70);
   if (n.type.startsWith("http.request"))
     return `${String(c.method ?? "GET")} ${String(c.path ?? "")}`.slice(0, 70);
   if (n.type.startsWith("integration.action"))
