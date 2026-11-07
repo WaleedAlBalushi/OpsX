@@ -73,6 +73,7 @@ export interface NodeType {
   category:
     | "Triggers"
     | "Targets & loops"
+    | "Servers"
     | "Logic & data"
     | "OpsX"
     | "Splunk"
@@ -153,6 +154,9 @@ export interface Limits {
   splunkMaxSeconds: number;
   splunkMaxWindowHours: number;
   retentionDays: number;
+  execTimeoutSec: number; // one remote command, at most
+  execMaxOutputBytes: number; // stdout + stderr kept per command
+  execConcurrency: number; // remote commands at once in the runner (one per server always)
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -167,4 +171,7 @@ export const DEFAULT_LIMITS: Limits = {
   splunkMaxSeconds: 60,
   splunkMaxWindowHours: 24,
   retentionDays: 90,
+  execTimeoutSec: 60,
+  execMaxOutputBytes: 64 * 1024,
+  execConcurrency: 10,
 };

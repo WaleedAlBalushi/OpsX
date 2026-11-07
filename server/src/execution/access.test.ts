@@ -7,6 +7,7 @@ import {
   type Binding,
   type ExecConnection,
   type ServerRow,
+  checkKey,
 } from "./access";
 
 const A = "11111111-1111-1111-1111-111111111111";
@@ -52,6 +53,20 @@ const bind = (x: Partial<Binding>): Binding => ({
   ...x,
 });
 
+const passed = (pairs: Array<[string, string]>) =>
+  new Map(
+    pairs.map(([sv, k]) => [
+      checkKey(sv, k),
+      {
+        status: "ok" as const,
+        detail: "",
+        host_key: "SHA256:x",
+        offered_host_key: null,
+        checked_at: "2026-11-08T10:00:00Z",
+      },
+    ]),
+  );
+
 describe("execution access", () => {
   it("never accepts a rule without a condition", () => {
     expect(selectorProblem({})).toMatch(/at least one condition/);
@@ -72,6 +87,7 @@ describe("execution access", () => {
         bind({ server_id: "s1" }),
       ],
       [ssh, ssm],
+      passed([["s1", "k1"]]),
     );
     expect(r.map((x) => x.connectionId)).toEqual(["k1", "k2"]);
     expect(r[0]!.explicit).toBe(true);
@@ -79,7 +95,9 @@ describe("execution access", () => {
     expect(r[1]!.usable).toBe(false);
     expect(execCapability(r)).toMatchObject({
       available: true,
-      why: expect.stringMatching(/Aster SSH \(SSH, set for this server\)/),
+      why: expect.stringMatching(
+        /Aster SSH \(SSH, set for this server; checked 2026-11-08 10:00/,
+      ),
     });
   });
   it("says why a server can't be reached", () => {
@@ -123,8 +141,52 @@ describe("execution access", () => {
             }),
           ],
           [ssm],
+          passed([["s2", "k2"]]),
         ),
       ).available,
     ).toBe(true);
+  });
+  it("needs the server's own passed check, and says what is missing", () => {
+    const b = [bind({ server_id: "s1" })];
+    const r0 = routesFor(web, b, [ssh]);
+    expect(r0[0]).toMatchObject({
+      usable: false,
+      checkable: true,
+      why: expect.stringMatching(/not checked on this server yet/),
+    });
+    const trust = new Map([
+      [
+        checkKey("s1", "k1"),
+        {
+          status: "needs_trust" as const,
+          detail: "",
+          host_key: null,
+          offered_host_key: "SHA256:abc",
+          checked_at: "2026-11-08T10:00:00Z",
+        },
+      ],
+    ]);
+    expect(routesFor(web, b, [ssh], trust)[0]!.why).toMatch(
+      /SHA256:abc\) waits for an admin/,
+    );
+    const failed = new Map([
+      [
+        checkKey("s1", "k1"),
+        {
+          status: "failed" as const,
+          detail: "Permission denied (publickey).",
+          host_key: "SHA256:abc",
+          offered_host_key: null,
+          checked_at: "2026-11-08T10:00:00Z",
+        },
+      ],
+    ]);
+    expect(routesFor(web, b, [ssh], failed)[0]!.why).toMatch(
+      /last access check failed: Permission denied/,
+    );
+    // A check passed through one connection never counts for another one.
+    expect(routesFor(web, b, [ssh], passed([["s1", "k2"]]))[0]!.usable).toBe(
+      false,
+    );
   });
 });

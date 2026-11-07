@@ -54,6 +54,9 @@ export interface Route {
   explicit: boolean;
   usable: boolean;
   why: string;
+  // Everything but the server's own check is in place, so the check can be run.
+  checkable: boolean;
+  check: AccessCheck | null;
 }
 
 export interface Capability {
@@ -94,10 +97,21 @@ export function selectorMatches(s: Selector, v: ServerRow): boolean {
 }
 
 // Every way a server could be reached, best first: explicit bindings, then rules by priority (lower first).
+export interface AccessCheck {
+  status: "ok" | "failed" | "needs_trust";
+  detail: string;
+  host_key: string | null;
+  offered_host_key: string | null;
+  checked_at: string;
+}
+export const checkKey = (serverId: string, connectionId: string) =>
+  `${serverId}|${connectionId}`;
+
 export function routesFor(
   v: ServerRow,
   bindings: Binding[],
   conns: ExecConnection[],
+  checks: Map<string, AccessCheck> = new Map(),
 ): Route[] {
   const byId = new Map(conns.map((c) => [c.id, c]));
   const out: Route[] = [];
@@ -115,7 +129,8 @@ export function routesFor(
   for (const b of mine) {
     const k = byId.get(b.connection_id);
     if (!k) continue;
-    const route = (usable: boolean, why: string): Route => ({
+    const check = checks.get(checkKey(v.id, k.id)) ?? null;
+    const route = (usable: boolean, why: string, checkable = false): Route => ({
       bindingId: b.id,
       connectionId: k.id,
       connectionName: k.name,
@@ -123,6 +138,8 @@ export function routesFor(
       explicit: !!b.server_id,
       usable,
       why,
+      checkable: usable || checkable,
+      check,
     });
     if (!b.enabled)
       out.push(route(false, `${k.name}: this binding is switched off.`));
@@ -146,11 +163,36 @@ export function routesFor(
       out.push(
         route(false, `${k.name}: the server isn't linked to an EC2 instance.`),
       );
+    // Everything is in place; the server itself must still have passed its own check through this connection.
+    else if (!check)
+      out.push(
+        route(
+          false,
+          `${k.name}: not checked on this server yet. A SOC lead or admin presses Check access.`,
+          true,
+        ),
+      );
+    else if (check.status === "needs_trust")
+      out.push(
+        route(
+          false,
+          `${k.name}: ${check.detail || `the server's host key (${check.offered_host_key}) waits for an admin to trust it.`}`,
+          true,
+        ),
+      );
+    else if (check.status !== "ok")
+      out.push(
+        route(
+          false,
+          `${k.name}: the last access check failed: ${check.detail}`,
+          true,
+        ),
+      );
     else
       out.push(
         route(
           true,
-          `Through ${k.name} (${KIND_WORD[k.kind]}, ${b.server_id ? "set for this server" : "by rule"}).`,
+          `Through ${k.name} (${KIND_WORD[k.kind]}, ${b.server_id ? "set for this server" : "by rule"}; checked ${check.checked_at.slice(0, 16).replace("T", " ")} UTC).`,
         ),
       );
   }

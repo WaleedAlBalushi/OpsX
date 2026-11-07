@@ -21,12 +21,13 @@ export type AwsAuth =
   | { mode: "assume_role"; roleArn: string; externalId: string | null };
 
 // Every AWS call is bounded: it never holds up the worker or a page for long.
-const HTTP = { connectionTimeout: 3_000, requestTimeout: 10_000 };
-const ATTEMPTS = 2;
+export const HTTP = { connectionTimeout: 3_000, requestTimeout: 10_000 };
+export const ATTEMPTS = 2;
 
-function assumeRole(
+export function assumeRole(
   auth: Extract<AwsAuth, { mode: "assume_role" }>,
   region: string,
+  sessionName = "opsx-readonly",
 ): AwsCredentialIdentityProvider {
   let cached: AwsCredentialIdentity | null = null;
   return async () => {
@@ -40,7 +41,7 @@ function assumeRole(
     const out = await sts.send(
       new AssumeRoleCommand({
         RoleArn: auth.roleArn,
-        RoleSessionName: "opsx-readonly",
+        RoleSessionName: sessionName,
         DurationSeconds: 900,
         ...(auth.externalId ? { ExternalId: auth.externalId } : {}),
       }),

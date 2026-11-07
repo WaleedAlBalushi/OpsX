@@ -27,6 +27,7 @@ re-implements the home page. This table is the rule to check against before addi
 | What relies on a resource | Topology › Dependencies | topology inspector | Dependencies |
 | Custom workflows, runs | Workflow Studio (`/workflows`) | none | — |
 | Servers workflows can run commands on, and how they are reached | Workflow Studio › Servers & access (`/workflows/servers`) | Setup › Connections (SSH / SSM connections only) | Servers & access |
+| Which commands workflows may run on servers | Workflow Studio › Allowed commands (`/workflows/commands`) | none | — |
 | AWS resources | AWS Operations | customer AWS tab (not connected note) | AWS Operations |
 | Proof for a period | Reports | investigation print, customer Evidence tab | Reports |
 | KPIs | Reports › KPIs | none | — |

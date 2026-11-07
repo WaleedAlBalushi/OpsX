@@ -90,14 +90,15 @@ export class WorkflowsController {
   @Get("catalog")
   async catalog() {
     const conns = await query(
-      "SELECT id, name, kind, customer_id, status FROM connections WHERE kind IN ('splunk', 'slack', 'aws') ORDER BY name",
+      "SELECT id, name, kind, customer_id, status FROM connections WHERE kind IN ('splunk', 'slack', 'aws', 'ssh', 'aws_ssm') ORDER BY name",
     );
-    const { enabled, limits } = await loadSettings();
+    const { enabled, remoteCommands, limits } = await loadSettings();
     return {
       nodes: catalog(),
       targetTypes: TARGET_TYPES,
       connections: conns,
       enabled,
+      remoteCommands,
       limits,
     };
   }
@@ -140,6 +141,9 @@ export class WorkflowsController {
       splunkMaxSeconds: [5, 300],
       splunkMaxWindowHours: [1, 720],
       retentionDays: [7, 365],
+      execTimeoutSec: [5, 120],
+      execMaxOutputBytes: [1024, 512 * 1024],
+      execConcurrency: [1, 50],
     };
     for (const k of Object.keys(DEFAULT_LIMITS) as Array<keyof Limits>) {
       if (raw[k] === undefined) continue;
@@ -150,9 +154,11 @@ export class WorkflowsController {
       limits[k] = v;
     }
     const enabled = body?.enabled === undefined ? true : body.enabled === true;
+    const remoteCommands =
+      body?.remoteCommands === undefined ? true : body.remoteCommands === true;
     await query(
-      "UPDATE workflow_settings SET enabled = $1, limits = $2, updated_by = $3, updated_at = NOW() WHERE id = 1",
-      [enabled, JSON.stringify(limits), req.auth.user.id],
+      "UPDATE workflow_settings SET enabled = $1, limits = $2, remote_commands = $4, updated_by = $3, updated_at = NOW() WHERE id = 1",
+      [enabled, JSON.stringify(limits), req.auth.user.id, remoteCommands],
     );
     if (!enabled)
       await query(
@@ -162,7 +168,7 @@ export class WorkflowsController {
       req.auth.user,
       enabled ? "workflows.settings" : "workflows.disabled_all",
       { type: "workflow_settings" },
-      { enabled, limits },
+      { enabled, remoteCommands, limits },
       clientIp(req),
     );
     return loadSettings();

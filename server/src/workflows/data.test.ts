@@ -97,13 +97,14 @@ describe("parse text", () => {
     expect(
       (
         await parseText({
-          text: "cpu=4\nname: web01\n__proto__=x",
+          text: "cpu=4\nname: web01\n__proto__=x\nPRETTY_NAME=\"Alpine Linux v3.20\"",
           mode: "keyvalue",
         })
       ).value,
     ).toEqual({
       cpu: 4,
       name: "web01",
+      PRETTY_NAME: "Alpine Linux v3.20",
     });
     expect(
       (

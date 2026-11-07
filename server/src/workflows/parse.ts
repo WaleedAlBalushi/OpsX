@@ -35,7 +35,7 @@ function run() {
       const o = {};
       for (const l of lines) {
         const m = /^\\s*([^=:]+?)\\s*[=:]\\s*(.*?)\\s*$/.exec(l);
-        if (m && !BAD.has(m[1])) o[m[1]] = num(m[2]);
+        if (m && !BAD.has(m[1])) o[m[1]] = num(m[2].replace(/^(["'])(.*)\\1$/, "$2"));
       }
       return o;
     }

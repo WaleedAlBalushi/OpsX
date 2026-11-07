@@ -10,12 +10,17 @@ import { Tag } from "../console/deck";
 // which execution connection? Reaching a server is not permission to run anything: what may run is decided per
 // command (allow-list, actions, roles). Data comes only from /api/servers and /api/execution-bindings.
 
-export const STUDIO_TABS = (on: "workflows" | "servers") => [
+export const STUDIO_TABS = (on: "workflows" | "servers" | "commands") => [
   { label: "Workflows", to: "/workflows", active: on === "workflows" },
   {
     label: "Servers & access",
     to: "/workflows/servers",
     active: on === "servers",
+  },
+  {
+    label: "Allowed commands",
+    to: "/workflows/commands",
+    active: on === "commands",
   },
 ];
 
@@ -27,6 +32,14 @@ interface Route {
   explicit: boolean;
   usable: boolean;
   why: string;
+  checkable: boolean;
+  check: {
+    status: "ok" | "failed" | "needs_trust";
+    detail: string;
+    host_key: string | null;
+    offered_host_key: string | null;
+    checked_at: string;
+  } | null;
 }
 interface Server {
   id: string;
@@ -286,6 +299,7 @@ export function ServersAccess() {
         <ServerDrawer
           s={sel}
           lead={lead}
+          admin={admin}
           customers={customers.data ?? []}
           onClose={() => setOpen(null)}
           onChange={reload}
@@ -458,12 +472,14 @@ function Bindings({
 function ServerDrawer({
   s,
   lead,
+  admin,
   customers,
   onClose,
   onChange,
 }: {
   s: Server;
   lead: boolean;
+  admin: boolean;
   customers: Array<{ id: string; name: string }>;
   onClose: () => void;
   onChange: () => void;
@@ -532,14 +548,16 @@ function ServerDrawer({
             {s.routes.length === 0 ? (
               <p className="muted small">No binding applies to this server.</p>
             ) : (
-              <ol className="dk-lines">
+              <ol className="sa-routes">
                 {s.routes.map((r) => (
-                  <li key={r.bindingId}>
-                    <Tag tone={r.usable ? "ok" : "unk"}>
-                      {r.usable ? "Works" : "Can't"}
-                    </Tag>{" "}
-                    {r.why}
-                  </li>
+                  <RouteLine
+                    key={r.bindingId}
+                    s={s}
+                    r={r}
+                    lead={lead}
+                    admin={admin}
+                    onChange={onChange}
+                  />
                 ))}
               </ol>
             )}
@@ -982,5 +1000,98 @@ function AddBinding({
         </div>
       </form>
     </Drawer>
+  );
+}
+
+// One way to reach a server, with its own check: Check access (SOC lead, admin), and trusting the SSH host key the
+// server presented (admin), which pins it and checks again.
+function RouteLine({
+  s,
+  r,
+  lead,
+  admin,
+  onChange,
+}: {
+  s: Server;
+  r: Route;
+  lead: boolean;
+  admin: boolean;
+  onChange: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const act = async (path: string, body: Record<string, unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(path, body);
+      onChange();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const offered =
+    r.check?.status === "needs_trust" ? r.check.offered_host_key : null;
+  return (
+    <li>
+      <div
+        className="row"
+        style={{ gap: 8, alignItems: "baseline", flexWrap: "wrap" }}
+      >
+        <Tag
+          tone={r.usable ? "ok" : r.check?.status === "failed" ? "bad" : "unk"}
+        >
+          {r.usable ? "Works" : "Can't"}
+        </Tag>
+        <span>{r.why}</span>
+      </div>
+      {r.check?.status === "ok" && (
+        <p className="muted small">{r.check.detail}</p>
+      )}
+      {offered && (
+        <p className="small">
+          Host key presented: <span className="mono">{offered}</span>. Compare
+          it with the server (
+          <span className="mono">
+            ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+          </span>
+          ) before trusting it.
+        </p>
+      )}
+      <div className="row" style={{ gap: 6 }}>
+        {lead && r.checkable && (
+          <button
+            className="btn btn-sm"
+            disabled={busy}
+            onClick={() =>
+              act(`/servers/${s.id}/check`, { connectionId: r.connectionId })
+            }
+          >
+            {busy
+              ? "Checking…"
+              : r.check
+                ? "Check access again"
+                : "Check access"}
+          </button>
+        )}
+        {admin && offered && (
+          <button
+            className="btn btn-sm"
+            disabled={busy}
+            onClick={() =>
+              act(`/servers/${s.id}/trust-host-key`, {
+                connectionId: r.connectionId,
+                fingerprint: offered,
+              })
+            }
+          >
+            Trust this host key
+          </button>
+        )}
+      </div>
+      <ErrorNote error={error} />
+    </li>
   );
 }

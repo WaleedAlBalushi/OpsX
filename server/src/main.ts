@@ -22,8 +22,15 @@ import { SearchController } from "./assurance/search.controller";
 import { LogsController } from "./assurance/logs.controller";
 import { DeliveryController } from "./assurance/delivery.controller";
 import { AwsController } from "./aws/aws.controller";
-import { ExecutionBindingsController, ServersController } from "./execution/servers.controller";
-import { WorkflowRunsController, WorkflowsController } from "./workflows/workflows.controller";
+import {
+  ExecutionBindingsController,
+  ServersController,
+} from "./execution/servers.controller";
+import { CommandRulesController } from "./execution/rules.controller";
+import {
+  WorkflowRunsController,
+  WorkflowsController,
+} from "./workflows/workflows.controller";
 import { KpisController } from "./assurance/kpis.controller";
 import { ConsoleController } from "./assurance/console.controller";
 import { TopologyController } from "./assurance/topology.controller";
@@ -48,6 +55,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     AwsController,
     ServersController,
     ExecutionBindingsController,
+    CommandRulesController,
     WorkflowsController,
     WorkflowRunsController,
     KpisController,

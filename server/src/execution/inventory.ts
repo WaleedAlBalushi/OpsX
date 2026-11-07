@@ -1,5 +1,7 @@
 import { query } from "../db";
 import {
+  checkKey,
+  type AccessCheck,
   EXEC_KINDS,
   execCapability,
   routesFor,
@@ -37,7 +39,7 @@ export async function bindings(): Promise<Binding[]> {
 }
 
 export async function serversWithAccess(id?: string): Promise<ServerView[]> {
-  const [rows, bs, conns] = await Promise.all([
+  const [rows, bs, conns, cs] = await Promise.all([
     query<Omit<ServerView, "routes" | "capability">>(
       `SELECT s.id, s.name, s.address, s.os, s.customer_id, c.name AS customer_name, s.environment, s.tags,
          s.aws_instance_id, s.splunk_host, s.source, s.created_at, s.updated_at
@@ -48,9 +50,15 @@ export async function serversWithAccess(id?: string): Promise<ServerView[]> {
     ),
     bindings(),
     execConnections(),
+    query<AccessCheck & { server_id: string; connection_id: string }>(
+      "SELECT server_id, connection_id, status, detail, host_key, offered_host_key, checked_at::text AS checked_at FROM server_access_checks",
+    ),
   ]);
+  const checks = new Map(
+    cs.map((c) => [checkKey(c.server_id, c.connection_id), c]),
+  );
   return rows.map((s) => {
-    const routes = routesFor(s, bs, conns);
+    const routes = routesFor(s, bs, conns, checks);
     return { ...s, routes, capability: execCapability(routes) };
   });
 }

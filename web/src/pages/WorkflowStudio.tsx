@@ -1056,7 +1056,11 @@ function FieldInput({
       </select>
     );
   if (f.kind === "connection") {
-    const list = catalog.connections.filter((c) => c.kind === f.connectionKind);
+    const list = catalog.connections.filter((c) =>
+      f.connectionKind === "exec"
+        ? c.kind === "ssh" || c.kind === "aws_ssm"
+        : c.kind === f.connectionKind,
+    );
     return (
       <select
         disabled={disabled}

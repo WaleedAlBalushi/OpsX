@@ -17,6 +17,7 @@ import { open, seal } from "../security/secretbox";
 import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
 import { peerCertificate, runDoctor, summarize, type Check } from "./doctor";
 import { postSlack, slackUrl } from "../notify";
+import { execDoctor } from "../execution/run";
 
 const KINDS = [
   "splunk",
@@ -245,14 +246,7 @@ export class ConnectionsController {
     );
     if (!conn) throw new NotFoundException();
     const checks: Check[] = EXEC.has(conn.kind)
-      ? [
-          {
-            name: "Execution check",
-            state: "skip",
-            detail:
-              "The SSH / SSM check (sign-in, host key, one harmless test command) comes with the adapters in U4. Until every step passes, no workflow can use this connection.",
-          },
-        ]
+      ? await execDoctor(id)
       : await runDoctor({
           host: conn.host,
           port: conn.port,

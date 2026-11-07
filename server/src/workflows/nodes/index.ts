@@ -2,6 +2,7 @@ import { register } from "../registry";
 import { AWS_NODES } from "./aws";
 import { CORE } from "./core";
 import { DATA_NODES } from "./data";
+import { EXEC_NODES } from "./exec";
 import { LOOP_NODES } from "./loops";
 import { OPSX_NODES } from "./opsx";
 import { SPLUNK_NODES } from "./splunk";
@@ -20,6 +21,7 @@ export function registerAll() {
     ...OPSX_NODES,
     ...SPLUNK_NODES,
     ...AWS_NODES,
+    ...EXEC_NODES,
   ])
     register(n);
 }

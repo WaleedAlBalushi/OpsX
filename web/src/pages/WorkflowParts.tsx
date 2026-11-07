@@ -223,6 +223,8 @@ export function summaryOf(n: WfNode): string {
       0,
       70,
     );
+  if (n.type.startsWith("exec.command"))
+    return String(c.command ?? "no command yet").slice(0, 70);
   if (n.type.startsWith("logic.foreach"))
     return `each of ${String(c.list ?? "?")}`.slice(0, 70);
   if (n.type.startsWith("targets.select"))

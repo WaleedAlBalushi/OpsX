@@ -1,7 +1,7 @@
 # Workflow Studio: universal actions (proposal, 2026-11-07)
 
 Status: **in progress.** Extends `docs/WORKFLOW_STUDIO_DESIGN.md` and ADR-0009. The owner asked to start on 2026-11-08;
-**U1, U2 and U3 are built** (see §6–§8). The decisions in §5 were taken on 2026-11-08.
+**U1–U4 are built** (see §6–§9). The decisions in §5 were taken on 2026-11-08.
 
 Goal (owner, 2026-11-07): an engineer creates a workflow, defines what it does, chooses where it runs and runs it
 with authorized capabilities, **without a developer hard-coding each operation**. Example: run `uptime` on 15
@@ -221,3 +221,33 @@ external changes), `docs/ROADMAP.md`, a progress note, and the Splunk / SSH / SS
 - **Page**: Workflow Studio › **Servers & access** (`/workflows/servers`): servers with "Can run commands" and why,
   a drawer per server with every way to reach it, the bindings table (admins switch off / remove), add servers and
   add binding drawers.
+
+## 9. U4 as built (2026-11-08)
+
+- **Allowed commands** (`command_rules`, `server/src/execution/commands.ts`): patterns with literal words and
+  placeholders `<name>` (one safe word, never starting with "-"), `<name:a-b>` (whole number range),
+  `<name:/folder/>` (path under a folder, no ".."). The first word is a literal program. A typed command is split by
+  OpsX; any shell character (`; & | $ \` < > ( ) { } [ ] * ? ~ ! # \ " ' ^ %`, new lines) is refused, not escaped.
+  Engineers propose, a SOC lead or admin who isn't the author approves (database check too); approved rules are
+  disabled, never deleted. "Would this command be allowed?" shows the matching rule or why none matches.
+- **Adapters** (`server/src/execution/adapters.ts`, one interface): **SSH** (`ssh2` 1.17.0, pinned): pinned host keys
+  only (OpenSSH `SHA256:` fingerprint), no input, output capped, timeout; **AWS SSM** (`@aws-sdk/client-ssm`
+  3.1156.0): `SendCommand` with OpsX's own document `OpsX-Diagnostic` (runs as `opsx-diag`, SSM refuses parameters
+  with shell characters), polled with `GetCommandInvocation`; own role, separate from the read role. Arguments are
+  single-quoted for the remote side (they can't contain quotes).
+- **Checks**: SSH connection = user + readable private key; SSM connection = identity, the document is OpsX's,
+  managed instances listable. **Each server is checked on its own** (`server_access_checks`): SSH shows the host key
+  and waits for an admin to trust it, then signs in and runs `uname -s`; SSM: agent online, Linux, `uname -s` through
+  the document. A route works only with a passed check for that server and connection. A changed host key (at a check
+  or in a run) closes that way in until an admin trusts the new key.
+- **Remote command node** (`exec.command`, category Servers, class diagnostic, never retried after a restart):
+  command (references and `{{= }}` allowed; the result must still match a rule), through (auto or one connection),
+  timeout, fail on non-zero exit. Output: stdout, stderr, exit code, rule, way in, duration, output hash. Dry run:
+  allowed and reachable, nothing sent. One command per server at a time.
+- **Switches and limits**: `remote_commands` (admin) stops every remote command; `execTimeoutSec` (≤ 120),
+  `execMaxOutputBytes`, `execConcurrency`. **Audit**: every command (`exec.command`: server, command, rule,
+  connection, exit code, output hash, run), every check, trust and rule change.
+- Setup: `docs/runbooks/remote-commands.md` (opsx-diag user, SSH key options, SSM document, IAM policy limited to the
+  document and to instances tagged `opsx-diagnostics = enabled`).
+- Not built: Windows commands; an SSH forced-command wrapper on the server; SSM validated only by code review and unit
+  shape (no AWS here): the lab check is the owner's step.

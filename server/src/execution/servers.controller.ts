@@ -16,6 +16,7 @@ import { AuthedRequest, Roles } from "../auth/guard";
 import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
 import { selectorProblem, type Selector } from "./access";
 import { execConnections, serversWithAccess } from "./inventory";
+import { checkAccess, trustHostKey } from "./run";
 
 // Servers & access (Workflow Studio U3). Servers are registered by a SOC lead or admin; which execution connection
 // reaches them (bindings) is set by an admin, like connections themselves. Every change is audited.
@@ -204,6 +205,66 @@ export class ServersController {
       clientIp(req),
     );
     return { ok: true };
+  }
+
+  // Checks one server through one of its routes: SSH host key + sign-in, or SSM agent online; then `uname -s`.
+  @Post(":id/check")
+  @Roles(...LEAD)
+  async check(
+    @Param("id") id: string,
+    @Body() body: B,
+    @Req() req: AuthedRequest,
+  ) {
+    const [v] = await serversWithAccess(uuid(id));
+    if (!v) throw new NotFoundException();
+    const connectionId = uuid(reqText(body, "connectionId", 36));
+    const route = v.routes.find((r) => r.connectionId === connectionId);
+    if (!route)
+      throw new BadRequestException(
+        "No binding lets this connection reach this server.",
+      );
+    if (!route.checkable) throw new BadRequestException(route.why);
+    const r = await checkAccess(v, route);
+    await audit(
+      req.auth.user,
+      "server.access_checked",
+      { type: "server", id },
+      { connection: route.connectionName, status: r.status },
+      clientIp(req),
+    );
+    return r;
+  }
+
+  // An admin trusts the SSH host key the server presented at its last check, then OpsX checks again with it pinned.
+  @Post(":id/trust-host-key")
+  @Roles("admin")
+  async trust(
+    @Param("id") id: string,
+    @Body() body: B,
+    @Req() req: AuthedRequest,
+  ) {
+    const [v] = await serversWithAccess(uuid(id));
+    if (!v) throw new NotFoundException();
+    const connectionId = uuid(reqText(body, "connectionId", 36));
+    const fp = reqText(body, "fingerprint", 80);
+    if (!/^SHA256:[A-Za-z0-9+/]{43}$/.test(fp))
+      throw new BadRequestException(
+        "fingerprint looks like SHA256:… (43 characters).",
+      );
+    if (!(await trustHostKey(v.id, connectionId, fp, req.auth.user.id)))
+      throw new BadRequestException(
+        "That isn't the key the server presented at its last check. Check access again.",
+      );
+    await audit(
+      req.auth.user,
+      "server.host_key_trusted",
+      { type: "server", id },
+      { connectionId, fingerprint: fp },
+      clientIp(req),
+    );
+    const [again] = await serversWithAccess(v.id);
+    const route = again!.routes.find((r) => r.connectionId === connectionId)!;
+    return checkAccess(again!, route);
   }
 
   @Delete(":id")

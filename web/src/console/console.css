@@ -999,3 +999,6 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .wf-palette { top: 52px; max-height: calc(100% - 64px); }
 .wf-runs { height: 280px; }
 @media (max-width: 800px) { .wf-canvas-tools { position: static; margin: 8px; } }
+.sa-routes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.sa-routes > li { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in oklab, var(--fg) 3%, var(--card)); }
+.sa-rules td .mono { word-break: break-word; }
