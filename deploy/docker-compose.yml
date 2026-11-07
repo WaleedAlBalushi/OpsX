@@ -64,6 +64,24 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Workflow Studio runner (ADR-0009): its own container, so custom workflows never share the assurance worker's
+  # process, queue or limits. Stopping it never affects monitoring.
+  workflow-runner:
+    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    command: ["node", "dist/workflow-runner.js"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment: *server-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
   web:
     build: ../web
     image: opsx-web:${OPSX_VERSION:-2.0.0-dev}

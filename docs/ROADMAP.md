@@ -256,6 +256,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-07 | Workflow Studio Phase 1 milestones 1–2 built: engine + separate runner + Studio UI; custom Splunk searches checked by Splunk's parser at every subsearch level. |
 | 2026-11-07 | Direction: Operational Control Platform with three classes (diagnostic, internal, external change). ADR-0009 proposed; monitoring core stays read-only; external changes need ADR-0010. |
 | 2026-11-07 | Workflow Studio proposed (docs/WORKFLOW_STUDIO_DESIGN.md): own graph engine on Postgres, React Flow editor, separate runner; waiting for approval, ADR-0009 needed before write actions. |
 | 2026-11-07 | AWS Stage 4a built (doctor, EC2, EBS, CloudWatch CPU/network) with instance-role credentials; Stockholm validation pending. |

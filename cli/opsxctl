@@ -73,7 +73,7 @@ cmd_doctor() {
     bad "No .env — run opsxctl init"
     exit 1
   fi
-  for svc in db api worker web; do
+  for svc in db api worker workflow-runner web; do
     state=$(compose ps --format '{{.State}}' "$svc" 2>/dev/null | head -1)
     [ "$state" = running ] && ok "Container $svc running" || bad "Container $svc is ${state:-not created}"
   done
@@ -114,7 +114,7 @@ opsxctl — operate OpsX
   stop             stop all services (data is kept)
   restart          restart all services
   status           show containers
-  logs [service]   follow logs (db, migrate, api, worker, web)
+  logs [service]   follow logs (db, migrate, api, worker, workflow-runner, web)
   doctor           check containers, health, secrets file, disk and clock
   aws-check REGION [ACCOUNT]  read-only AWS check from the OpsX container (credentials, permissions, EC2, EBS, CloudWatch)
   backup           write a database backup to deploy/backups/

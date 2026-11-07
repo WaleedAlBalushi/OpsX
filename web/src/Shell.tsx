@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
+  Workflow,
   AlertTriangle,
   Cloud,
   FileText,
@@ -71,6 +72,11 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         label: "Topology & Dependencies",
         to: "/topology",
         icon: <Network size={16} />,
+      },
+      {
+        label: "Workflow Studio",
+        to: "/workflows",
+        icon: <Workflow size={16} />,
       },
       {
         label: "Reports & KPIs",

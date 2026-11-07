@@ -1,4 +1,5 @@
 import { SourceDetail } from "./pages/SourceDetail";
+import { WorkflowStudio } from "./pages/WorkflowStudio";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
@@ -123,6 +124,8 @@ function Routed() {
         <Route path="/ingestion/detail" element={<TelemetryLicence />} />
         <Route path="/ingestion/capacity" element={<IngestionCapacity />} />
         <Route path="/telemetry/source/:customerId/:type/:name" element={<SourceDetail />} />
+        <Route path="/workflows" element={<WorkflowStudio />} />
+        <Route path="/workflows/:id" element={<WorkflowStudio />} />
         <Route path="/telemetry/matrix" element={<SourceMatrix />} />
         <Route path="/telemetry/history" element={<ReportingHistory />} />
         <Route path="/telemetry/blindspots" element={<BlindSpots />} />

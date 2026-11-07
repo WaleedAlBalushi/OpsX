@@ -87,6 +87,8 @@ export function search(
   earliest: string,
   latest = "now",
   limits?: Limits,
+  // Extra job parameters Splunk enforces itself (max_count, max_time, count). Workflow searches always set them.
+  extra?: Record<string, string>,
 ): Promise<Result<unknown>> {
   return requestJson(t, "/services/search/jobs", {
     bearer: t.token ?? undefined,
@@ -98,6 +100,7 @@ export function search(
       earliest_time: earliest,
       latest_time: latest,
       count: "0",
+      ...(extra ?? {}),
     },
   });
 }
