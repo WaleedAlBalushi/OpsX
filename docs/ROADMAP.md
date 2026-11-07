@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-08 (latest work: Workflow Studio U1 lists and loops; universal actions proposed in docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md)_
+_Last updated: 2026-11-08 (latest work: Workflow Studio U1 lists and loops, U2 expressions, Transform and Parse text; universal actions proposed in docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md)_
 
 ## 1. Why OpsX exists
 
@@ -100,6 +100,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 
 | Date | Milestone | Commit |
 |---|---|---|
+| 2026-11-08 | **Workflow Studio U2, data:** computed `{{= }}` expressions in every field (JSONata, time- and depth-limited), Transform node, Parse text node (JSON, lines, key = value, table, patterns with named groups) in a killable worker | [note](progress/2026-11-08-workflow-studio-u2-data.md) |
 | 2026-11-08 | **Workflow Studio U1, lists and loops:** Select targets (by type, customer, name, Region, state, tag and what the target can do; targets that can't are listed with the reason), For each (concurrency, continue or stop on a failing item) and Collect (every item's result in one list); each item checkpointed on its own; a run with some failed items is Partly failed; run history and canvas per item | [note](progress/2026-11-08-workflow-studio-u1-loops.md) |
 | 2026-10-26 → 28 | Foundation (login, MFA, roles, audit, encrypted secrets), setup (customers, packages, connections, Connection Doctor), Splunk read-only connector, discovery, approved baseline, checks every 5 min, issues with verified recovery, playbooks, change approval, lab scenarios, Slack notifications | — |
 | 2026-10-28 | Every OpsX Platform canvas page built on real data; verified on a real Splunk | `5194fb9` |

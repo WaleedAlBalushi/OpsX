@@ -1,7 +1,7 @@
 # Workflow Studio: universal actions (proposal, 2026-11-07)
 
 Status: **in progress.** Extends `docs/WORKFLOW_STUDIO_DESIGN.md` and ADR-0009. The owner asked to start on 2026-11-08;
-**U1 is built** (see §6). The decisions in §5 are still open; U3 onwards waits for them.
+**U1 and U2 are built** (see §6, §7). The decisions in §5 are still open; U3 onwards waits for them.
 
 Goal (owner, 2026-11-07): an engineer creates a workflow, defines what it does, chooses where it runs and runs it
 with authorized capabilities, **without a developer hard-coding each operation**. Example: run `uptime` on 15
@@ -176,3 +176,25 @@ external changes), `docs/ROADMAP.md`, a progress note, and the Splunk / SSH / SS
   "N of M items without a failure".
 - Not built in U1: a For each inside a For each, node-level "run on a list" without a loop, resume after a runner
   restart in the middle of a loop is designed but was not tested.
+
+## 7. U2 as built (2026-11-08)
+
+- **Computed expressions** in every field: `{{= expression }}`, evaluated with **JSONata 2.2.2** (MIT, no
+  dependencies, pinned). A whole-field expression keeps its type; inside text it is interpolated (there it can't
+  contain `}}`). References and expressions are filled in **one pass over the original text**, so a value that comes
+  out of one is never read again as a reference or expression. Reads the same scope as references (params, target,
+  input, item, loop, run, `nodes.<id>.output`); inside `[ ]` paths start at each item, `$$` is the top.
+- **Limits**: each evaluation stops after 1,000 ms or nesting deeper than 500 (JSONata's evaluate entry / exit
+  hooks); JSONata has no access to files, network, process or JavaScript objects (`constructor`, `__proto__` read
+  nothing). Syntax errors are shown on the node when saving; a failing expression fails its step (a dry run shows it
+  as written).
+- **Transform** (`data.transform`): one JSONata expression, written as is (`raw` field); its result is the output.
+  A dry run evaluates it too (pure).
+- **Parse text** (`data.parse`): JSON, lines, key = value, table (first line = columns), pattern first match,
+  pattern every line; named groups become fields; numbers become numbers (optional). Runs in a **worker thread**
+  with 64 MB memory, stopped after 2 s, text capped at 512 KB, pattern at 500 characters, so a pattern that
+  backtracks without end (`^(a+)+$`) can't block the runner. Keys `__proto__` / `constructor` / `prototype` are
+  dropped.
+- Editor: ƒ marks fields that accept references and expressions, one line explains both, multi-line help, JSONata
+  fields as code boxes, canvas summaries for both nodes.
+- Not built: a live "try it" preview of an expression against the last run (later).

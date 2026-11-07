@@ -21,8 +21,10 @@ export interface Field {
     | "boolean"
     | "select"
     | "connection"
-    | "expression";
+    | "expression"
+    | "jsonata";
   required?: boolean;
+  expressions?: boolean; // accepts {{ references }} and {{= expressions }}
   default?: unknown;
   options?: Array<{ value: string; label: string }>;
   connectionKind?: string;
@@ -212,6 +214,15 @@ export function summaryOf(n: WfNode): string {
     return String(c.title ?? "").slice(0, 70);
   if (n.type.startsWith("data.filter"))
     return `${String(c.field ?? "?")} ${String(c.op ?? "")} ${String(c.value ?? "")}`;
+  if (n.type.startsWith("data.transform"))
+    return String(c.expression ?? "")
+      .replace(/\s+/g, " ")
+      .slice(0, 70);
+  if (n.type.startsWith("data.parse"))
+    return `${String(c.mode ?? "lines")}${c.pattern ? ` · ${String(c.pattern)}` : ""}`.slice(
+      0,
+      70,
+    );
   if (n.type.startsWith("logic.foreach"))
     return `each of ${String(c.list ?? "?")}`.slice(0, 70);
   if (n.type.startsWith("targets.select"))

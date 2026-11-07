@@ -13,7 +13,8 @@ export type FieldKind =
   | "boolean"
   | "select"
   | "connection"
-  | "expression";
+  | "expression"
+  | "jsonata";
 
 // A form field the editor renders for a node's configuration. Values may contain {{ expressions }} where allowed.
 export interface Field {
@@ -26,6 +27,8 @@ export interface Field {
   connectionKind?: string;
   help?: string;
   expressions?: boolean;
+  // Passed to the node exactly as written (no references or expressions filled in), e.g. a Transform's expression.
+  raw?: boolean;
   min?: number;
   max?: number;
 }
@@ -45,6 +48,8 @@ export interface NodeContext {
   mode: RunMode;
   config: Record<string, unknown>; // already resolved: expressions replaced by values
   input: unknown; // output of the active predecessor(s)
+  // Everything a reference or expression can read: params, target, input, item, loop, run, nodes.<id>.output.
+  scope: Record<string, unknown>;
   target: TargetRef | null;
   params: Record<string, unknown>;
   runId: string;

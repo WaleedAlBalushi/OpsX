@@ -1,4 +1,4 @@
-import { refsIn } from "./expressions";
+import { calcsIn, checkCalc, refsIn } from "./expressions";
 import { nodeType } from "./registry";
 import type { Definition, WfEdge, WfNode } from "./types";
 
@@ -67,6 +67,14 @@ export function validate(d: Definition): Problem[] {
       )
         p.push({ node: n.id, message: `${f.label} is required.` });
     for (const e of t.validate?.(cfg) ?? []) p.push({ node: n.id, message: e });
+    for (const [k, v] of Object.entries(cfg)) {
+      const f = t.fields.find((x) => x.key === k);
+      if (f?.raw) continue;
+      for (const c of calcsIn(v)) {
+        const bad = checkCalc(c);
+        if (bad) p.push({ node: n.id, message: `${f?.label ?? k}: ${bad}` });
+      }
+    }
     for (const v of Object.values(cfg))
       for (const r of refsIn(v)) {
         const m = /^nodes\.([\w-]+)/.exec(r);

@@ -1,5 +1,5 @@
 import { one, query } from "../db";
-import { resolve } from "./expressions";
+import { resolve, resolveAll } from "./expressions";
 import { loops, order } from "./graph";
 import { nodeType } from "./registry";
 import {
@@ -289,27 +289,45 @@ async function runNodes(
         ]),
       ),
     };
-    const config = resolve(
-      {
-        ...Object.fromEntries(
-          t.fields
-            .filter((x) => x.default !== undefined)
-            .map((x) => [x.key, x.default]),
-        ),
-        ...(n.config ?? {}),
-      },
-      scope,
-    ) as Record<string, unknown>;
+    // Settings are filled in from references and computed expressions. "raw" fields (e.g. a Transform's own
+    // expression) are passed to the node as written. A failing expression fails this step, never the whole run.
+    const merged: Record<string, unknown> = {
+      ...Object.fromEntries(
+        t.fields
+          .filter((x) => x.default !== undefined)
+          .map((x) => [x.key, x.default]),
+      ),
+      ...(n.config ?? {}),
+    };
+    const raw = new Set(t.fields.filter((x) => x.raw).map((x) => x.key));
+    let config: Record<string, unknown> = {};
+    let configError: string | null = null;
+    try {
+      for (const [k, v] of Object.entries(merged))
+        config[k] = raw.has(k) ? v : await resolveAll(v, scope);
+    } catch (e) {
+      // A dry run has no real data yet, so an expression that can't run then is shown as written.
+      if (f.run.mode === "dry_run")
+        config = Object.fromEntries(
+          Object.entries(merged).map(([k, v]) => [
+            k,
+            raw.has(k) ? v : resolve(v, scope),
+          ]),
+        );
+      else configError = errText(e);
+    }
     await query(
       `INSERT INTO workflow_steps (run_id, node_id, target_key, item_key, item_label, node_type, class, status) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running')
        ON CONFLICT (run_id, node_id, target_key, item_key) DO UPDATE SET status = 'running', started_at = NOW()`,
       [f.run.id, id, f.key, f.itemKey, f.itemLabel, n.type, t.class],
     );
-    const tries = 1 + (t.retrySafe ? Math.min(3, n.retries ?? 0) : 0);
+    const tries = configError
+      ? 0
+      : 1 + (t.retrySafe ? Math.min(3, n.retries ?? 0) : 0);
     const timeoutMs =
       Math.min(600, n.timeoutSec ?? f.limits.nodeTimeoutSec) * 1000;
     let res: NodeResult | null = null;
-    let error: string | null = null;
+    let error: string | null = configError;
     let attempt = 0;
     for (; attempt < tries && !res; attempt++) {
       try {
@@ -318,6 +336,7 @@ async function runNodes(
             mode: f.run.mode,
             config,
             input,
+            scope,
             target: f.target,
             params: f.run.params,
             runId: f.run.id,
@@ -353,7 +372,7 @@ async function runNodes(
         { error },
         null,
         error,
-        attempt,
+        Math.max(1, attempt),
       );
       if (l) await skipLoop("Its For each failed before running any item.");
       if (!cont) return false;

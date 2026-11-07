@@ -1074,12 +1074,12 @@ function FieldInput({
       </select>
     );
   }
-  if (f.kind === "textarea" || f.kind === "spl")
+  if (f.kind === "textarea" || f.kind === "spl" || f.kind === "jsonata")
     return (
       <textarea
         disabled={disabled}
-        className={f.kind === "spl" ? "mono" : undefined}
-        rows={f.kind === "spl" ? 6 : 4}
+        className={f.kind === "textarea" ? undefined : "mono"}
+        rows={f.kind === "textarea" ? 4 : 6}
         spellCheck={false}
         value={String(v)}
         onChange={(e) => onChange(e.target.value)}
@@ -1182,10 +1182,28 @@ function NodeInspector({
         ID
         <input value={node.id} disabled className="mono" />
       </label>
+      {meta.fields.some((f) => f.expressions) && (
+        <p className="dk-note wf-help">
+          In fields marked ƒ:{" "}
+          <span className="mono">{"{{ nodes.id.output.x }}"}</span> reads a
+          value,{" "}
+          <span className="mono">{"{{= $count(nodes.id.output.items) }}"}</span>{" "}
+          computes one (JSONata).
+        </p>
+      )}
       {meta.fields.map((f) => (
         <label key={f.key}>
           {f.label}
           {f.required ? " *" : ""}
+          {f.expressions && (
+            <span
+              className="wf-fx"
+              title="Accepts {{ references }} and {{= expressions }}"
+            >
+              {" "}
+              ƒ
+            </span>
+          )}
           <FieldInput
             f={f}
             catalog={catalog}
@@ -1195,7 +1213,7 @@ function NodeInspector({
               onChange({ config: { ...(node.config ?? {}), [f.key]: v } })
             }
           />
-          {f.help && <span className="dk-note">{f.help}</span>}
+          {f.help && <span className="dk-note wf-help">{f.help}</span>}
         </label>
       ))}
       {meta.class !== "trigger" && (
