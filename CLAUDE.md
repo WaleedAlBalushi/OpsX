@@ -69,7 +69,7 @@ If two skills fit, use the OpsX one first.
 
 ## Commands
 ```bash
-cli/opsxctl init | start | stop | status | logs <svc> | doctor | backup
+cli/opsxctl init | start | stop | status | logs <svc> | doctor | aws-check | backup
 cd server && npm run build && npm test     # API + worker, unit tests
 cd web && npm run build                    # web app (tsc + vite)
 deploy/smoke-test.sh                       # end-to-end on a throwaway stack
@@ -100,7 +100,9 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | Estimates (ingestion, disk) | — | `forecast.ts`, `pages/LicenceView.tsx`, `Infrastructure.tsx` |
 | Topology, impact, recorded components | `assurance/topology-model.ts` (rules), `topology.ts` (graph), `topology.controller.ts` | `pages/Topology.tsx`, `topology/` |
 | Matrix, history, blind spots, what changed, ingestion fleet, investigation evidence | `assurance/workspaces.ts` (rules), `workspaces.controller.ts` | `pages/TelemetryViews.tsx`, `Ingestion.tsx`, `WhatChanged.tsx`, `Forwarders.tsx`, `console/EvidenceTimeline.tsx` |
-| AWS Operations (design only, no connector) | — | `pages/AwsOperations.tsx`, `docs/AWS_OPERATIONS_DESIGN.md` |
+| AWS Operations (Stage 4a: doctor, EC2, EBS, CloudWatch) | `aws/` (`client.ts` auth, `reads.ts`, `doctor.ts`, `inventory.ts`, `aws.controller.ts`, `selftest.ts`) | `pages/AwsOperations.tsx`, `docs/AWS_OPERATIONS_DESIGN.md` |
+| Workflow Studio (engine, nodes, safe SPL, runner) | `workflows/` (`engine.ts`, `graph.ts`, `registry.ts`, `targets.ts`, `spl.ts`, `nodes/*`, `workflows.controller.ts`), `workflow-runner.ts` | `pages/WorkflowStudio.tsx`, `WorkflowParts.tsx`, `docs/WORKFLOW_STUDIO_DESIGN.md` |
+| Source detail (one host / index / sourcetype) | `assurance/charts.controller.ts` (`telemetry/sources/...`) | `pages/SourceDetail.tsx`, `console/SourceCards.tsx` |
 | Overview | `assurance/console.controller.ts`, `states.ts` | `pages/Overview.tsx`, `console/Visibility.tsx` |
 | Design system: table, drawer, tabs, disclosure, hints, findings, plain meanings; dashboard cards and charts | — | `console/ds.tsx`, `console/deck.tsx`, `meaning.ts`, `console/ui.tsx`, `console/TimeChart.tsx`, end of `console/console.css` |
 | Source table and detail | `charts.controller.ts` (`telemetry/source`) | `console/SourceTable.tsx` |
@@ -130,7 +132,9 @@ After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, 
 - `docs/ASSURANCE_CHECKS.md` — what each check means and how status is decided
 - `docs/FRONTEND_REBUILD.md` — frontend requirements, batch status and open limits
 - `docs/FUTURE_ARCHITECTURE.md` — agreed future architecture
-- `docs/AWS_OPERATIONS_DESIGN.md` — AWS Operations design, waiting for approval
+- `docs/AWS_OPERATIONS_DESIGN.md` — AWS Operations design; Stage 4a built and validated on the Stockholm lab
+- `docs/WORKFLOW_STUDIO_DESIGN.md` — Workflow Studio architecture (ADR-0009); Phase 1 built
+- `docs/ai-handoff/HANDOFF.md` — **full handoff: repo, platform, status, rules, skills, test kit**
 - `docs/runbooks/` — how to run OpsX and set up Splunk
 - `docs/decisions/` — architecture decisions (ADRs)
 - v1 is not in the tree any more: it is in git tag `v1-prototype`

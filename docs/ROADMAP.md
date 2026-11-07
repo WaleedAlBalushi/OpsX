@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-06 (engineering workspaces: Topology, Ingestion, Splunk Operations, AWS design; see progress/2026-11-06-engineering-workspaces.md)_
+_Last updated: 2026-11-08 (handoff written: docs/ai-handoff/HANDOFF.md; latest work: Workflow Studio Phase 1, AWS Stage 4a)_
 
 ## 1. Why OpsX exists
 
@@ -34,8 +34,10 @@ What OpsX is **not**: a SIEM, a ticketing tool, or an auto-fix engine. It is sel
 1. **Real data only.**
    - **Missing:** a missing value is a gap; it is never 0 and never Healthy.
    - **Not integrated yet:** shown as "not configured", with the next step.
-2. **Read-only.** OpsX never changes a customer system. Anything that would (server commands, restarts) needs
-   a security design and the user's approval first.
+2. **No changes to customer systems (ADR-0009).** Monitoring is strictly read-only. Workflow Studio may run
+   diagnostic operations (reads, searches, later approved diagnostic commands) and internal OpsX operations, with
+   limits and audit. External changes (restart, reconfigure, deploy, delete) are disabled until ADR-0010 and a
+   security review.
 3. **Condition and evidence are separate.**
    - **Condition:** Healthy / Degraded / Broken / Unknown.
    - **Evidence:** fresh, stale, failed, not configured.
