@@ -121,7 +121,6 @@ export const setNode: NodeType = {
   },
 };
 
-
 export const filterNode: NodeType = {
   type: "data.filter",
   version: 1,

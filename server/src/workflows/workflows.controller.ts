@@ -544,7 +544,7 @@ export class WorkflowRunsController {
     );
     if (!r) throw new NotFoundException();
     const steps = await query(
-      "SELECT node_id, target_key, node_type, class, status, port, attempt, output, evidence, error, started_at, finished_at FROM workflow_steps WHERE run_id = $1 ORDER BY started_at",
+      "SELECT node_id, target_key, item_key, item_label, node_type, class, status, port, attempt, output, evidence, error, started_at, finished_at FROM workflow_steps WHERE run_id = $1 ORDER BY started_at, item_key",
       [id],
     );
     const findings = await query(

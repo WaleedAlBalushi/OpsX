@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compare, resolve } from "./expressions";
-import { normalize, order, validate } from "./graph";
+import { loops, normalize, order, validate } from "./graph";
 import { registerAll } from "./nodes";
 import { register } from "./registry";
 import { checkSpl, hasMacro, subsearches, windowHours } from "./spl";
@@ -83,7 +83,7 @@ describe("graph", () => {
     expect(msgs).toContain("Unknown node type nope@1");
     expect(msgs).toContain('unknown node "ghost"');
     expect(msgs).toContain('Unknown output "maybe"');
-    expect(msgs).toContain("loop");
+    expect(msgs).toContain("form a circle");
   });
   it("needs exactly one trigger", () => {
     expect(validate(normalize({ nodes: [] })).map((p) => p.message)).toContain(
@@ -199,5 +199,88 @@ describe("safe Splunk searches", () => {
     expect(windowHours("-7d@d", "-1d")).toBe(144);
     expect(windowHours("2026-01-01", "now")).toBeNull();
     expect(windowHours("now", "-1h")).toBeNull();
+  });
+});
+
+describe("for each loops", () => {
+  const loopDef = (extra: { nodes?: object[]; edges?: object[] } = {}) =>
+    normalize({
+      targets: { mode: "none" },
+      nodes: [
+        { id: "t", type: "trigger.manual@1" },
+        { id: "sel", type: "targets.select@1", config: { type: "aws_instance" } },
+        { id: "each", type: "logic.foreach@1", config: { list: "{{ nodes.sel.output.targets }}" } },
+        { id: "cpu", type: "aws.cloudwatch@1", config: { metric: "cpu" } },
+        { id: "hi", type: "logic.if@1", config: { left: "{{ nodes.cpu.output.max }}", op: ">", right: "80" } },
+        { id: "res", type: "output.result@1", config: { status: "warn", message: "{{ item.name }} {{ loop.index }}" } },
+        { id: "all", type: "logic.collect@1" },
+        { id: "end", type: "output.result@1", config: { status: "ok", message: "{{ nodes.all.output.failed }}" } },
+        ...(extra.nodes ?? []),
+      ],
+      edges: [
+        { from: "t", to: "sel" },
+        { from: "sel", to: "each" },
+        { from: "each", port: "each", to: "cpu" },
+        { from: "cpu", to: "hi" },
+        { from: "hi", port: "true", to: "res" },
+        { from: "res", to: "all" },
+        { from: "hi", port: "false", to: "all" },
+        { from: "all", to: "end" },
+        ...(extra.edges ?? []),
+      ],
+    });
+  it("accepts a loop and finds its body and Collect", () => {
+    const d = loopDef();
+    expect(validate(d)).toEqual([]);
+    expect(loops(d).get("each")).toEqual({ body: ["cpu", "hi", "res"], collect: "all" });
+  });
+  it("needs a Collect and at least one step", () => {
+    const d = normalize({
+      nodes: [
+        { id: "t", type: "trigger.manual@1" },
+        { id: "each", type: "logic.foreach@1", config: { list: "{{ params.x }}" } },
+        { id: "all", type: "logic.collect@1" },
+      ],
+      params: [{ name: "x", type: "string" }],
+      edges: [{ from: "t", to: "each" }, { from: "each", port: "each", to: "all" }],
+    });
+    expect(validate(d).map((p) => p.message)).toContain("Add at least one step between For each and Collect.");
+    const noCollect = normalize({
+      nodes: [
+        { id: "t", type: "trigger.manual@1" },
+        { id: "each", type: "logic.foreach@1", config: { list: "{{ params.x }}" } },
+        { id: "r", type: "output.result@1", config: { status: "ok" } },
+      ],
+      params: [{ name: "x", type: "string" }],
+      edges: [{ from: "t", to: "each" }, { from: "each", port: "each", to: "r" }],
+    });
+    expect(validate(noCollect).map((p) => p.message)).toContain(
+      "Add a Collect node where the steps of this For each end.",
+    );
+  });
+  it("refuses a path into the body from outside, items outside a loop and nested loops", () => {
+    const d = loopDef({
+      nodes: [
+        { id: "side", type: "data.set@1", config: { values: "a = {{ item.name }}" } },
+        { id: "inner", type: "logic.foreach@1", config: { list: "{{ item.x }}" } },
+      ],
+      edges: [
+        { from: "sel", to: "hi" },
+        { from: "t", to: "side" },
+        { from: "cpu", to: "inner" },
+        { from: "inner", port: "each", to: "res" },
+      ],
+    });
+    const msgs = validate(d).map((p) => `${p.node}: ${p.message}`);
+    expect(msgs).toContain("hi: A step inside a For each can only be reached from that For each.");
+    expect(msgs).toContain("side: {{ item.name }} only exists inside a For each.");
+    expect(msgs).toContain("inner: A For each inside a For each isn't supported yet.");
+  });
+  it("refuses a Collect without a For each", () => {
+    const d = normalize({
+      nodes: [{ id: "t", type: "trigger.manual@1" }, { id: "all", type: "logic.collect@1" }],
+      edges: [{ from: "t", to: "all" }],
+    });
+    expect(validate(d).map((p) => p.message)).toContain("A Collect needs a For each before it.");
   });
 });

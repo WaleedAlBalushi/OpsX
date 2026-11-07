@@ -101,7 +101,7 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | Topology, impact, recorded components | `assurance/topology-model.ts` (rules), `topology.ts` (graph), `topology.controller.ts` | `pages/Topology.tsx`, `topology/` |
 | Matrix, history, blind spots, what changed, ingestion fleet, investigation evidence | `assurance/workspaces.ts` (rules), `workspaces.controller.ts` | `pages/TelemetryViews.tsx`, `Ingestion.tsx`, `WhatChanged.tsx`, `Forwarders.tsx`, `console/EvidenceTimeline.tsx` |
 | AWS Operations (Stage 4a: doctor, EC2, EBS, CloudWatch) | `aws/` (`client.ts` auth, `reads.ts`, `doctor.ts`, `inventory.ts`, `aws.controller.ts`, `selftest.ts`) | `pages/AwsOperations.tsx`, `docs/AWS_OPERATIONS_DESIGN.md` |
-| Workflow Studio (engine, nodes, safe SPL, runner) | `workflows/` (`engine.ts`, `graph.ts`, `registry.ts`, `targets.ts`, `spl.ts`, `nodes/*`, `workflows.controller.ts`), `workflow-runner.ts` | `pages/WorkflowStudio.tsx`, `WorkflowParts.tsx`, `docs/WORKFLOW_STUDIO_DESIGN.md` |
+| Workflow Studio (engine, nodes, safe SPL, runner) | `workflows/` (`engine.ts`, `graph.ts`, `registry.ts`, `targets.ts`, `spl.ts`, `nodes/*` (`nodes/loops.ts`: Select targets, For each, Collect), `workflows.controller.ts`), `workflow-runner.ts` | `pages/WorkflowStudio.tsx`, `WorkflowParts.tsx`, `docs/WORKFLOW_STUDIO_DESIGN.md`, `docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md` |
 | Source detail (one host / index / sourcetype) | `assurance/charts.controller.ts` (`telemetry/sources/...`) | `pages/SourceDetail.tsx`, `console/SourceCards.tsx` |
 | Overview | `assurance/console.controller.ts`, `states.ts` | `pages/Overview.tsx`, `console/Visibility.tsx` |
 | Design system: table, drawer, tabs, disclosure, hints, findings, plain meanings; dashboard cards and charts | — | `console/ds.tsx`, `console/deck.tsx`, `meaning.ts`, `console/ui.tsx`, `console/TimeChart.tsx`, end of `console/console.css` |
@@ -134,6 +134,7 @@ After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, 
 - `docs/FUTURE_ARCHITECTURE.md` — agreed future architecture
 - `docs/AWS_OPERATIONS_DESIGN.md` — AWS Operations design; Stage 4a built and validated on the Stockholm lab
 - `docs/WORKFLOW_STUDIO_DESIGN.md` — Workflow Studio architecture (ADR-0009); Phase 1 built
+- `docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md` — universal actions, connections, multi-target (U1–U7); U1 built
 - `docs/ai-handoff/HANDOFF.md` — **full handoff: repo, platform, status, rules, skills, test kit**
 - `docs/runbooks/` — how to run OpsX and set up Splunk
 - `docs/decisions/` — architecture decisions (ADRs)

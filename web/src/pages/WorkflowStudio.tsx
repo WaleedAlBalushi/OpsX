@@ -55,6 +55,7 @@ import {
   type Param,
   type RFNode,
   type RunDetail,
+  type Step,
   type WfNode,
 } from "./WorkflowParts";
 
@@ -384,14 +385,26 @@ function Library({
 
 // Layered layout: column = longest path from the trigger, row = order within the column. Used for nodes without a
 // saved position and by "Tidy layout".
-function layered(def: Pick<Definition, "nodes" | "edges">): Record<string, [number, number]> {
+function layered(
+  def: Pick<Definition, "nodes" | "edges">,
+): Record<string, [number, number]> {
   const level = new Map<string, number>(def.nodes.map((n) => [n.id, 0]));
   for (let pass = 0; pass < def.nodes.length; pass++)
-    for (const e of def.edges) if ((level.get(e.to) ?? 0) < (level.get(e.from) ?? 0) + 1) level.set(e.to, (level.get(e.from) ?? 0) + 1);
+    for (const e of def.edges)
+      if ((level.get(e.to) ?? 0) < (level.get(e.from) ?? 0) + 1)
+        level.set(e.to, (level.get(e.from) ?? 0) + 1);
   const cols = new Map<number, string[]>();
-  for (const n of def.nodes) cols.set(level.get(n.id) ?? 0, [...(cols.get(level.get(n.id) ?? 0) ?? []), n.id]);
+  for (const n of def.nodes)
+    cols.set(level.get(n.id) ?? 0, [
+      ...(cols.get(level.get(n.id) ?? 0) ?? []),
+      n.id,
+    ]);
   const out: Record<string, [number, number]> = {};
-  for (const [c, ids] of cols) ids.forEach((id, i) => (out[id] = [80 + c * 280, 260 + (i - (ids.length - 1) / 2) * 150]));
+  for (const [c, ids] of cols)
+    ids.forEach(
+      (id, i) =>
+        (out[id] = [80 + c * 280, 260 + (i - (ids.length - 1) / 2) * 150]),
+    );
   return out;
 }
 
@@ -488,14 +501,39 @@ function Editor({
     const d = run.data;
     if (!d) return null;
     const key = runTarget ?? d.steps[0]?.target_key ?? "";
-    return new Map(
-      d.steps
-        .filter((s) => s.target_key === key)
+    const mine = d.steps.filter((s) => s.target_key === key);
+    const m = new Map<string, NonNullable<RFNode["data"]["run"]>>(
+      mine
+        .filter((s) => !s.item_key)
         .map((s) => [
           s.node_id,
           { status: s.status, port: s.port, error: s.error },
         ]),
     );
+    // A step inside a For each ran once per item: show how many items failed, and every port that was used.
+    const byNode = new Map<string, Step[]>();
+    for (const s of mine.filter((x) => x.item_key))
+      byNode.set(s.node_id, [...(byNode.get(s.node_id) ?? []), s]);
+    for (const [id, list] of byNode) {
+      const failed = list.filter((s) => s.status === "failed").length;
+      const ran = list.filter((s) => s.status === "ok").length;
+      m.set(id, {
+        status: list.some((s) => s.status === "running")
+          ? "running"
+          : failed
+            ? "failed"
+            : ran
+              ? "ok"
+              : "skipped",
+        port:
+          new Set(list.map((s) => s.port ?? "out")).size > 1
+            ? "*"
+            : (list[0]?.port ?? null),
+        error: failed ? `${failed} of ${list.length} items failed` : null,
+        note: `${list.length} item${list.length === 1 ? "" : "s"}`,
+      });
+    }
+    return m;
   }, [run.data, runTarget]);
   const problemByNode = useMemo(
     () =>
@@ -629,12 +667,28 @@ function Editor({
     for (let i = 2; nodes.some((n) => n.id === nid); i++) nid = `${base}${i}`;
     const box = wrap.current?.getBoundingClientRect();
     // Next to the selected node, else right of the rightmost one, else the middle of the view.
-    const anchor = nodes.find((n) => n.id === sel) ?? [...nodes].sort((a, b) => b.position.x - a.position.x)[0];
+    const anchor =
+      nodes.find((n) => n.id === sel) ??
+      [...nodes].sort((a, b) => b.position.x - a.position.x)[0];
     const pos =
       at ??
       (anchor
-        ? { x: anchor.position.x + 280, y: anchor.position.y + (nodes.some((n) => Math.abs(n.position.x - anchor.position.x - 280) < 40 && Math.abs(n.position.y - anchor.position.y) < 60) ? 150 : 0) }
-        : rf.screenToFlowPosition({ x: (box?.left ?? 0) + (box?.width ?? 800) / 2, y: (box?.top ?? 0) + (box?.height ?? 500) / 2 }));
+        ? {
+            x: anchor.position.x + 280,
+            y:
+              anchor.position.y +
+              (nodes.some(
+                (n) =>
+                  Math.abs(n.position.x - anchor.position.x - 280) < 40 &&
+                  Math.abs(n.position.y - anchor.position.y) < 60,
+              )
+                ? 150
+                : 0),
+          }
+        : rf.screenToFlowPosition({
+            x: (box?.left ?? 0) + (box?.width ?? 800) / 2,
+            y: (box?.top ?? 0) + (box?.height ?? 500) / 2,
+          }));
     const config = Object.fromEntries(
       m.fields
         .filter((f) => f.default !== undefined)
@@ -655,8 +709,17 @@ function Editor({
     markDirty();
   };
   const tidy = () => {
-    const pos = layered({ nodes: nodes.map((n) => n.data.node), edges: edges.map((e) => ({ from: e.source, to: e.target })) });
-    setNodes((ns) => ns.map((n) => (pos[n.id] ? { ...n, position: { x: pos[n.id]![0], y: pos[n.id]![1] } } : n)));
+    const pos = layered({
+      nodes: nodes.map((n) => n.data.node),
+      edges: edges.map((e) => ({ from: e.source, to: e.target })),
+    });
+    setNodes((ns) =>
+      ns.map((n) =>
+        pos[n.id]
+          ? { ...n, position: { x: pos[n.id]![0], y: pos[n.id]![1] } }
+          : n,
+      ),
+    );
     markDirty();
     setTimeout(() => rf.fitView({ padding: 0.15, maxZoom: 1 }), 50);
   };
@@ -794,12 +857,26 @@ function Editor({
           >
             <Background variant={BackgroundVariant.Dots} gap={22} size={1} />
             <Controls showInteractive={false} />
-            <MiniMap pannable zoomable nodeStrokeWidth={2} style={{ width: 150, height: 96 }} />
+            <MiniMap
+              pannable
+              zoomable
+              nodeStrokeWidth={2}
+              style={{ width: 150, height: 96 }}
+            />
           </ReactFlow>
           {canEdit && (
             <div className="wf-canvas-tools">
-              <button type="button" className="btn btn-sm btn-primary" aria-expanded={palette} onClick={() => setPalette(!palette)}><Plus size={14} /> Add node</button>
-              <button type="button" className="btn btn-sm" onClick={tidy}>Tidy layout</button>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                aria-expanded={palette}
+                onClick={() => setPalette(!palette)}
+              >
+                <Plus size={14} /> Add node
+              </button>
+              <button type="button" className="btn btn-sm" onClick={tidy}>
+                Tidy layout
+              </button>
             </div>
           )}
           {canEdit && palette && (
@@ -890,6 +967,7 @@ function Editor({
               run.data?.steps.find(
                 (s) =>
                   s.node_id === selected.id &&
+                  !s.item_key &&
                   s.target_key ===
                     (runTarget ?? run.data?.steps[0]?.target_key ?? ""),
               ) ?? null

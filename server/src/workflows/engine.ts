@@ -1,6 +1,6 @@
 import { one, query } from "../db";
 import { resolve } from "./expressions";
-import { order } from "./graph";
+import { loops, order } from "./graph";
 import { nodeType } from "./registry";
 import {
   DEFAULT_LIMITS,
@@ -90,129 +90,200 @@ async function withTimeout<T>(
   }
 }
 
-// One target's pass through the graph. Returns that target's result for the run summary.
-async function runBranch(
-  run: Run,
-  target: TargetRef | null,
-  limits: Limits,
-  signal: AbortSignal,
+// One pass through a list of nodes: the whole graph for a target, or a For each's body for one item. Each pass has
+// its own state, so items never see each other's outputs.
+interface Frame {
+  run: Run;
+  limits: Limits;
+  signal: AbortSignal;
+  target: TargetRef | null;
+  key: string; // target key of the branch
+  itemKey: string; // "<for each id>:<index>", "" outside a loop
+  itemLabel: string | null;
+  item: unknown;
+  loop: { index: number; count: number } | null;
+  state: Map<string, NodeState>;
+  done: Map<string, PrevStep>; // `${node}|${item}` -> step from before a restart
+  failed: number;
+  itemsFailed: number;
+  items: number;
+  result: { status: string; message: string } | null;
+}
+
+interface PrevStep {
+  node_id: string;
+  item_key: string;
+  status: string;
+  port: string | null;
+  output: unknown;
+}
+
+const isTarget = (v: unknown): v is TargetRef =>
+  !!v &&
+  typeof v === "object" &&
+  typeof (v as TargetRef).key === "string" &&
+  typeof (v as TargetRef).type === "string" &&
+  typeof (v as TargetRef).name === "string";
+
+function labelOf(item: unknown, index: number): string {
+  if (isTarget(item)) return item.name;
+  if (item && typeof item === "object") {
+    const o = item as Record<string, unknown>;
+    for (const k of ["name", "host", "key", "id"])
+      if (typeof o[k] === "string" || typeof o[k] === "number")
+        return String(o[k]).slice(0, 120);
+  }
+  if (typeof item === "string" || typeof item === "number")
+    return String(item).slice(0, 120);
+  return `#${index + 1}`;
+}
+
+async function saveStep(
+  f: Frame,
+  id: string,
+  nodeTypeKey: string,
+  cls: string,
+  status: NodeState["status"],
+  port: string | null,
+  output: unknown,
+  evidence: unknown,
+  error: string | null,
+  attempt = 1,
 ) {
-  const d = run.definition;
-  const ids = order(d) ?? [];
-  const key = target?.key ?? "";
-  const state = new Map<string, NodeState>();
-  const done = new Map(
-    (
-      await query<{
-        node_id: string;
-        status: string;
-        port: string | null;
-        output: unknown;
-      }>(
-        "SELECT node_id, status, port, output FROM workflow_steps WHERE run_id = $1 AND target_key = $2",
-        [run.id, key],
-      )
-    ).map((r) => [r.node_id, r]),
+  await query(
+    `INSERT INTO workflow_steps (run_id, node_id, target_key, item_key, item_label, node_type, class, status, port, attempt, output, evidence, error, finished_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
+     ON CONFLICT (run_id, node_id, target_key, item_key) DO UPDATE SET status = EXCLUDED.status, port = EXCLUDED.port, attempt = EXCLUDED.attempt,
+       output = EXCLUDED.output, evidence = EXCLUDED.evidence, error = EXCLUDED.error, finished_at = NOW()`,
+    [
+      f.run.id,
+      id,
+      f.key,
+      f.itemKey,
+      f.itemLabel,
+      nodeTypeKey,
+      cls,
+      status,
+      port,
+      attempt,
+      JSON.stringify(cap(output, f.limits.maxOutputBytes)),
+      evidence ? JSON.stringify(cap(evidence, 16_384)) : null,
+      error,
+    ],
   );
-  let result: { status: string; message: string } | null = null;
-  let failed = 0;
+}
+
+const liveEdges = (f: Frame, id: string) =>
+  f.run.definition.edges.filter((e) => {
+    if (e.to !== id) return false;
+    const s = f.state.get(e.from);
+    return (
+      s && s.status === "ok" && (s.port === "*" || (e.port ?? "out") === s.port)
+    );
+  });
+
+// Runs the given nodes in order. Returns false when a failing step stopped this pass.
+async function runNodes(
+  f: Frame,
+  ids: string[],
+  loopMap: ReturnType<typeof loops>,
+  skip: Set<string>,
+): Promise<boolean> {
+  const d = f.run.definition;
+  const typeOf = (id: string) =>
+    d.nodes.find((x) => x.id === id)?.type ?? "logic.collect@1";
   for (const id of ids) {
+    if (skip.has(id)) continue;
     const n = d.nodes.find((x) => x.id === id)!;
     const t = nodeType(n.type);
     if (!t) throw new Error(`Unknown node type ${n.type}.`);
     const incoming = d.edges.filter((e) => e.to === id);
-    const live = incoming.filter((e) => {
-      const s = state.get(e.from);
-      return (
-        s &&
-        s.status === "ok" &&
-        (s.port === "*" || (e.port ?? "out") === s.port)
-      );
-    });
-    const step = async (
-      status: NodeState["status"],
-      port: string | null,
-      output: unknown,
-      evidence: unknown,
-      error: string | null,
-      attempt = 1,
-    ) =>
-      query(
-        `INSERT INTO workflow_steps (run_id, node_id, target_key, node_type, class, status, port, attempt, output, evidence, error, finished_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
-         ON CONFLICT (run_id, node_id, target_key) DO UPDATE SET status = EXCLUDED.status, port = EXCLUDED.port, attempt = EXCLUDED.attempt,
-           output = EXCLUDED.output, evidence = EXCLUDED.evidence, error = EXCLUDED.error, finished_at = NOW()`,
-        [
-          run.id,
-          id,
-          key,
-          n.type,
-          t.class,
-          status,
-          port,
-          attempt,
-          JSON.stringify(cap(output, limits.maxOutputBytes)),
-          evidence ? JSON.stringify(cap(evidence, 16_384)) : null,
-          error,
-        ],
-      );
-    if (t.class !== "trigger" && live.length === 0) {
-      state.set(id, { status: "skipped", port: "out", output: null });
-      await step(
+    const live = liveEdges(f, id);
+    const l = loopMap.get(id);
+    const skipLoop = async (why: string) => {
+      if (!l?.collect) return;
+      f.state.set(l.collect, { status: "skipped", port: "out", output: null });
+      await saveStep(
+        f,
+        l.collect,
+        "logic.collect@1",
+        "logic",
         "skipped",
         null,
         null,
         null,
-        incoming.length
-          ? "Not reached: the branch before it didn't lead here."
-          : "Not connected to the trigger.",
+        why,
       );
+    };
+    if (t.class !== "trigger" && live.length === 0) {
+      f.state.set(id, { status: "skipped", port: "out", output: null });
+      const why = incoming.length
+        ? "Not reached: the branch before it didn't lead here."
+        : "Not connected to the trigger.";
+      await saveStep(f, id, n.type, t.class, "skipped", null, null, null, why);
+      await skipLoop(why);
       continue;
     }
     // Resume: a finished step from before a restart is reused, never run again.
-    const prev = done.get(id);
+    const prev = f.done.get(`${id}|${f.itemKey}`);
+    const collectDone = l?.collect
+      ? f.done.get(`${l.collect}|${f.itemKey}`)
+      : undefined;
     if (
       prev &&
       (prev.status === "ok" ||
         prev.status === "failed" ||
-        prev.status === "skipped")
+        prev.status === "skipped") &&
+      (!l || (collectDone && collectDone.status !== "running"))
     ) {
-      state.set(id, {
+      f.state.set(id, {
         status: prev.status as NodeState["status"],
         port: prev.port ?? "out",
         output: prev.output,
       });
-      if (prev.status === "failed") failed++;
+      if (l?.collect && collectDone)
+        f.state.set(l.collect, {
+          status: collectDone.status as NodeState["status"],
+          port: collectDone.port ?? "out",
+          output: collectDone.output,
+        });
+      if (prev.status === "failed") f.failed++;
       continue;
     }
     if (prev?.status === "running" && !t.retrySafe) {
-      state.set(id, { status: "failed", port: "out", output: null });
-      await step(
+      f.state.set(id, { status: "failed", port: "out", output: null });
+      await saveStep(
+        f,
+        id,
+        n.type,
+        t.class,
         "failed",
         null,
         null,
         null,
         "Interrupted by a runner restart; not repeated because this step has an effect.",
       );
-      failed++;
-      if ((n.onError ?? "stop") === "stop") break;
+      f.failed++;
+      if ((n.onError ?? "stop") === "stop") return false;
       continue;
     }
-    if (signal.aborted || (await cancelled(run.id)))
+    if (f.signal.aborted || (await cancelled(f.run.id)))
       throw new Error("cancelled");
     const input =
       t.type === "logic.merge"
         ? Object.fromEntries(
-            live.map((e) => [e.from, state.get(e.from)!.output]),
+            live.map((e) => [e.from, f.state.get(e.from)!.output]),
           )
-        : (state.get(live[0]?.from ?? "")?.output ?? null);
+        : (f.state.get(live[0]?.from ?? "")?.output ?? null);
     const scope = {
-      params: run.params,
-      target,
+      params: f.run.params,
+      target: f.target,
       input,
-      run: { id: run.id, mode: run.mode },
+      item: f.item,
+      loop: f.loop,
+      run: { id: f.run.id, mode: f.run.mode },
       nodes: Object.fromEntries(
-        [...state.entries()].map(([k, v]) => [
+        [...f.state.entries()].map(([k, v]) => [
           k,
           { output: v.output, status: v.status },
         ]),
@@ -222,41 +293,41 @@ async function runBranch(
       {
         ...Object.fromEntries(
           t.fields
-            .filter((f) => f.default !== undefined)
-            .map((f) => [f.key, f.default]),
+            .filter((x) => x.default !== undefined)
+            .map((x) => [x.key, x.default]),
         ),
         ...(n.config ?? {}),
       },
       scope,
     ) as Record<string, unknown>;
     await query(
-      `INSERT INTO workflow_steps (run_id, node_id, target_key, node_type, class, status) VALUES ($1, $2, $3, $4, $5, 'running')
-       ON CONFLICT (run_id, node_id, target_key) DO UPDATE SET status = 'running', started_at = NOW()`,
-      [run.id, id, key, n.type, t.class],
+      `INSERT INTO workflow_steps (run_id, node_id, target_key, item_key, item_label, node_type, class, status) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running')
+       ON CONFLICT (run_id, node_id, target_key, item_key) DO UPDATE SET status = 'running', started_at = NOW()`,
+      [f.run.id, id, f.key, f.itemKey, f.itemLabel, n.type, t.class],
     );
     const tries = 1 + (t.retrySafe ? Math.min(3, n.retries ?? 0) : 0);
     const timeoutMs =
-      Math.min(600, n.timeoutSec ?? limits.nodeTimeoutSec) * 1000;
+      Math.min(600, n.timeoutSec ?? f.limits.nodeTimeoutSec) * 1000;
     let res: NodeResult | null = null;
     let error: string | null = null;
     let attempt = 0;
     for (; attempt < tries && !res; attempt++) {
       try {
-        res = await withTimeout(timeoutMs, signal, (s) => {
+        res = await withTimeout(timeoutMs, f.signal, (s) => {
           const ctx = {
-            mode: run.mode,
+            mode: f.run.mode,
             config,
             input,
-            target,
-            params: run.params,
-            runId: run.id,
-            workflowId: run.workflow_id,
+            target: f.target,
+            params: f.run.params,
+            runId: f.run.id,
+            workflowId: f.run.workflow_id,
             signal: s,
-            limits,
+            limits: f.limits,
             log: () => undefined,
           };
           return Promise.resolve(
-            run.mode === "dry_run" ? t.dryRun(ctx) : t.execute(ctx),
+            f.run.mode === "dry_run" ? t.dryRun(ctx) : t.execute(ctx),
           );
         });
         error = null;
@@ -264,37 +335,254 @@ async function runBranch(
         error = errText(e);
       }
     }
-    if (res) {
-      state.set(id, {
-        status: "ok",
-        port: res.port ?? "out",
-        output: res.output,
-      });
-      await step(
-        "ok",
-        res.port ?? "out",
-        res.output,
-        res.evidence ?? null,
-        null,
-        attempt,
-      );
-      if (t.type === "output.result" && run.mode !== "dry_run")
-        result = res.output as { status: string; message: string };
-    } else {
-      failed++;
+    if (!res) {
+      f.failed++;
       const cont = (n.onError ?? "stop") === "continue";
-      state.set(id, {
+      f.state.set(id, {
         status: cont ? "ok" : "failed",
         port: "out",
         output: { error },
       });
-      await step("failed", null, { error }, null, error, attempt);
-      if (!cont) break;
+      await saveStep(
+        f,
+        id,
+        n.type,
+        t.class,
+        "failed",
+        null,
+        { error },
+        null,
+        error,
+        attempt,
+      );
+      if (l) await skipLoop("Its For each failed before running any item.");
+      if (!cont) return false;
+      continue;
     }
+    if (l) {
+      // For each: the step itself records the list size; its body runs once per item, then Collect gathers.
+      const items = (res.output as { items: unknown[] }).items;
+      const out = {
+        ...(res.output as object),
+        items: undefined,
+        count: items.length,
+      };
+      f.state.set(id, { status: "ok", port: "each", output: out });
+      await saveStep(
+        f,
+        id,
+        n.type,
+        t.class,
+        "ok",
+        "each",
+        out,
+        res.evidence ?? null,
+        null,
+        attempt,
+      );
+      const collected = await runItems(f, id, l, items, config, loopMap);
+      f.state.set(l.collect!, { status: "ok", port: "out", output: collected });
+      await saveStep(
+        f,
+        l.collect!,
+        "logic.collect@1",
+        "logic",
+        "ok",
+        "out",
+        collected,
+        null,
+        null,
+      );
+      continue;
+    }
+    f.state.set(id, {
+      status: "ok",
+      port: res.port ?? "out",
+      output: res.output,
+    });
+    await saveStep(
+      f,
+      id,
+      n.type,
+      t.class,
+      "ok",
+      res.port ?? "out",
+      res.output,
+      res.evidence ?? null,
+      null,
+      attempt,
+    );
+    if (t.type === "output.result" && f.run.mode !== "dry_run")
+      f.result = res.output as { status: string; message: string };
   }
-  return { target: key, name: target?.name ?? null, failed, result };
+  return true;
 }
 
+interface ItemResult {
+  index: number;
+  key: string | null;
+  name: string;
+  status: "ok" | "warn" | "failed" | "not_run";
+  output: unknown;
+  message: string | null;
+  error: string | null;
+}
+
+// Runs a For each's body once per item with limited parallelism. Every item is checkpointed on its own, so a
+// restarted runner skips the items that finished, and one failing item never discards the others.
+async function runItems(
+  f: Frame,
+  loopId: string,
+  l: { body: string[]; collect: string | null },
+  items: unknown[],
+  config: Record<string, unknown>,
+  loopMap: ReturnType<typeof loops>,
+) {
+  const d = f.run.definition;
+  const parallel = Math.max(
+    1,
+    Math.min(Number(config.concurrency) || 5, 50, f.limits.maxParallelTargets),
+  );
+  const stopOnError = config.onItemError === "stop";
+  const results: ItemResult[] = items.map((it, i) => ({
+    index: i,
+    key: isTarget(it) ? it.key : null,
+    name: labelOf(it, i),
+    status: "not_run",
+    output: null,
+    message: null,
+    error: null,
+  }));
+  let next = 0;
+  let stop = false;
+  const worker = async () => {
+    while (next < items.length && !stop) {
+      const i = next++;
+      const item = items[i];
+      const child: Frame = {
+        ...f,
+        target: isTarget(item) ? item : f.target,
+        itemKey: `${loopId}:${i}`,
+        itemLabel: results[i]!.name,
+        item,
+        loop: { index: i, count: items.length },
+        state: new Map(f.state),
+        failed: 0,
+        result: null,
+      };
+      child.state.set(loopId, {
+        status: "ok",
+        port: "each",
+        output: { item, index: i },
+      });
+      let error: string | null = null;
+      try {
+        await runNodes(child, l.body, loopMap, new Set());
+      } catch (e) {
+        if (errText(e) === "cancelled") throw e;
+        error = errText(e);
+        child.failed++;
+      }
+      // What reached Collect: one step's output, or several keyed by node ID.
+      const into = l.collect ? liveEdges(child, l.collect) : [];
+      const output =
+        into.length === 1
+          ? child.state.get(into[0]!.from)!.output
+          : into.length
+            ? Object.fromEntries(
+                into.map((e) => [e.from, child.state.get(e.from)!.output]),
+              )
+            : null;
+      const r = results[i]!;
+      r.output = output;
+      r.message = child.result?.message ?? null;
+      r.error =
+        error ??
+        (child.failed
+          ? (l.body
+              .map(
+                (id) =>
+                  (child.state.get(id)?.output as { error?: unknown } | null)
+                    ?.error,
+              )
+              .find((e): e is string => typeof e === "string") ??
+            "A step failed.")
+          : null);
+      r.status = child.failed
+        ? "failed"
+        : child.result?.status === "fail"
+          ? "failed"
+          : child.result?.status === "warn"
+            ? "warn"
+            : "ok";
+      if (r.status === "failed" && stopOnError) stop = true;
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(parallel, items.length) }, worker),
+  );
+  const count = (s: ItemResult["status"]) =>
+    results.filter((r) => r.status === s).length;
+  const failed = count("failed");
+  f.items += items.length;
+  f.itemsFailed += failed + count("not_run");
+  return {
+    items: results,
+    count: items.length,
+    ok: count("ok"),
+    warn: count("warn"),
+    failed,
+    notRun: count("not_run"),
+  };
+}
+
+// One target's pass through the whole graph. Returns that target's result for the run summary.
+async function runBranch(
+  run: Run,
+  target: TargetRef | null,
+  limits: Limits,
+  signal: AbortSignal,
+) {
+  const d = run.definition;
+  const ids = order(d) ?? [];
+  const key = target?.key ?? "";
+  const loopMap = loops(d);
+  const inLoop = new Set<string>();
+  for (const l of loopMap.values()) {
+    for (const b of l.body) inLoop.add(b);
+    if (l.collect) inLoop.add(l.collect);
+  }
+  const prev = await query<PrevStep>(
+    "SELECT node_id, item_key, status, port, output FROM workflow_steps WHERE run_id = $1 AND target_key = $2",
+    [run.id, key],
+  );
+  const f: Frame = {
+    run,
+    limits,
+    signal,
+    target,
+    key,
+    itemKey: "",
+    itemLabel: null,
+    item: null,
+    loop: null,
+    state: new Map(),
+    done: new Map(prev.map((r) => [`${r.node_id}|${r.item_key}`, r])),
+    failed: 0,
+    itemsFailed: 0,
+    items: 0,
+    result: null,
+  };
+  await runNodes(f, ids, loopMap, inLoop);
+  return {
+    target: key,
+    name: target?.name ?? null,
+    failed: f.failed,
+    items: f.items,
+    itemsFailed: f.itemsFailed,
+    result: f.result,
+  };
+}
 // Runs a whole run: every target branch with limited parallelism. One failed target never discards the others.
 export async function executeRun(
   runId: string,
@@ -324,6 +612,8 @@ export async function executeRun(
           target: t?.key ?? "",
           name: t?.name ?? null,
           failed: 1,
+          items: 0,
+          itemsFailed: 0,
           result: null,
           error: errText(e),
         });
@@ -344,8 +634,19 @@ export async function executeRun(
     const bad = results.filter(
       (r) => r.failed > 0 || r.result?.status === "fail",
     ).length;
+    // Items of a For each fail on their own: some failed items make the run partial, all of them failed.
+    const items = results.reduce((a, r) => a + r.items, 0);
+    const itemsFailed = results.reduce((a, r) => a + r.itemsFailed, 0);
     status =
-      bad === 0 ? "completed" : bad === results.length ? "failed" : "partial";
+      bad === results.length
+        ? "failed"
+        : bad > 0
+          ? "partial"
+          : itemsFailed === 0
+            ? "completed"
+            : itemsFailed === items
+              ? "failed"
+              : "partial";
   } catch (e) {
     error = errText(e);
     status =
@@ -357,6 +658,8 @@ export async function executeRun(
   }
   const summary = {
     targets: results.length,
+    items: results.reduce((a, r) => a + r.items, 0),
+    itemsFailed: results.reduce((a, r) => a + r.itemsFailed, 0),
     ok: results.filter(
       (r) => r.failed === 0 && (r.result?.status ?? "ok") === "ok",
     ).length,
@@ -368,6 +671,8 @@ export async function executeRun(
       target: r.target,
       name: r.name,
       failedSteps: r.failed,
+      items: r.items,
+      itemsFailed: r.itemsFailed,
       result: r.result,
       error: r.error ?? null,
     })),

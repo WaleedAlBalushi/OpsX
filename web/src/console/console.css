@@ -970,6 +970,10 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .wf-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .wf-steps summary { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; cursor: pointer; padding: 6px 8px; border-radius: 8px; background: color-mix(in oklab, var(--fg) 3%, var(--card)); font-size: 12.5px; }
 .wf-steps li.s-skipped summary { opacity: 0.6; }
+.wf-items { margin: 4px 0 6px 18px; padding-left: 10px; border-left: 2px solid color-mix(in oklab, var(--primary) 35%, transparent); display: flex; flex-direction: column; gap: 4px; }
+.wf-items > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.wf-items > ul > li > details > summary { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; cursor: pointer; padding: 5px 8px; border-radius: 8px; font-size: 12.5px; }
+.wf-items .wf-steps { margin: 4px 0 4px 12px; }
 .wf-err { color: var(--bad); font-size: 12px; flex-basis: 100%; }
 
 @media (max-width: 1200px) { .wf-studio { grid-template-columns: 220px minmax(0, 1fr); } .wf-inspector { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); } }

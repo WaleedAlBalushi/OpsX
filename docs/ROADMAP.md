@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-08 (handoff written: docs/ai-handoff/HANDOFF.md; latest work: Workflow Studio Phase 1, AWS Stage 4a)_
+_Last updated: 2026-11-08 (latest work: Workflow Studio U1 lists and loops; universal actions proposed in docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md)_
 
 ## 1. Why OpsX exists
 
@@ -100,6 +100,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 
 | Date | Milestone | Commit |
 |---|---|---|
+| 2026-11-08 | **Workflow Studio U1, lists and loops:** Select targets (by type, customer, name, Region, state, tag and what the target can do; targets that can't are listed with the reason), For each (concurrency, continue or stop on a failing item) and Collect (every item's result in one list); each item checkpointed on its own; a run with some failed items is Partly failed; run history and canvas per item | [note](progress/2026-11-08-workflow-studio-u1-loops.md) |
 | 2026-10-26 → 28 | Foundation (login, MFA, roles, audit, encrypted secrets), setup (customers, packages, connections, Connection Doctor), Splunk read-only connector, discovery, approved baseline, checks every 5 min, issues with verified recovery, playbooks, change approval, lab scenarios, Slack notifications | — |
 | 2026-10-28 | Every OpsX Platform canvas page built on real data; verified on a real Splunk | `5194fb9` |
 | 2026-10-29 | Customer navigation: Ctrl+K search, sidebar customers, portfolio cards, previous/next, Home "Needs you now" | `aa772c0` |
@@ -258,6 +259,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-08 | Workflow Studio becomes a general automation platform: generic nodes run operations defined as data (actions, integration packages) through purpose-bound connections, under a policy (docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md, U1–U7). Monitoring access is never execution access; no free shell. Owner asked to start; U1 built first. Open: typed commands vs catalog only, SSH or SSM first, approvers, code node. |
 | 2026-11-07 | Workflow Studio Phase 1 milestones 1–2 built: engine + separate runner + Studio UI; custom Splunk searches checked by Splunk's parser at every subsearch level. |
 | 2026-11-07 | Direction: Operational Control Platform with three classes (diagnostic, internal, external change). ADR-0009 proposed; monitoring core stays read-only; external changes need ADR-0010. |
 | 2026-11-07 | Workflow Studio proposed (docs/WORKFLOW_STUDIO_DESIGN.md): own graph engine on Postgres, React Flow editor, separate runner; waiting for approval, ADR-0009 needed before write actions. |

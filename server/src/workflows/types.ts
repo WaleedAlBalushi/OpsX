@@ -65,7 +65,14 @@ export interface NodeType {
   type: string; // e.g. "splunk.search"
   version: number;
   title: string;
-  category: "Triggers" | "Logic & data" | "OpsX" | "Splunk" | "AWS" | "Output";
+  category:
+    | "Triggers"
+    | "Targets & loops"
+    | "Logic & data"
+    | "OpsX"
+    | "Splunk"
+    | "AWS"
+    | "Output";
   class: NodeClass;
   description: string;
   fields: Field[];

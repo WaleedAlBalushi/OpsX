@@ -1,10 +1,18 @@
 // Phase 1 expressions: references only, never evaluated code. "{{ nodes.cpu.output.max }}" reads a value; a string
 // that is exactly one reference keeps the value's type, otherwise references are interpolated as text.
-// Roots: params, target, nodes.<id>.output, input, run.
+// Roots: params, target, nodes.<id>.output, input, run; inside a For each also item and loop (index, count).
 
 const REF = /\{\{\s*([A-Za-z_][\w-]*(?:\.[\w-]+|\[\d+\])*)\s*\}\}/g;
 const ONLY = /^\{\{\s*([A-Za-z_][\w-]*(?:\.[\w-]+|\[\d+\])*)\s*\}\}$/;
-const ROOTS = new Set(["params", "target", "nodes", "input", "run"]);
+const ROOTS = new Set([
+  "params",
+  "target",
+  "nodes",
+  "input",
+  "run",
+  "item",
+  "loop",
+]);
 
 export function refsIn(value: unknown): string[] {
   if (typeof value !== "string") return [];

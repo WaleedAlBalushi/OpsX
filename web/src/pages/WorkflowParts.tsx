@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -97,6 +97,8 @@ export interface Definition {
 export interface Step {
   node_id: string;
   target_key: string;
+  item_key: string; // "<for each id>:<index>", "" outside a loop
+  item_label: string | null;
   node_type: string;
   class: string;
   status: "running" | "ok" | "failed" | "skipped";
@@ -119,6 +121,8 @@ export interface RunRow {
   finished_at: string | null;
   summary: {
     targets: number;
+    items?: number;
+    itemsFailed?: number;
     ok: number;
     warn: number;
     failed: number;
@@ -126,6 +130,8 @@ export interface RunRow {
       target: string;
       name: string | null;
       failedSteps: number;
+      items?: number;
+      itemsFailed?: number;
       result: { status: string; message: string } | null;
       error: string | null;
     }>;
@@ -206,6 +212,19 @@ export function summaryOf(n: WfNode): string {
     return String(c.title ?? "").slice(0, 70);
   if (n.type.startsWith("data.filter"))
     return `${String(c.field ?? "?")} ${String(c.op ?? "")} ${String(c.value ?? "")}`;
+  if (n.type.startsWith("logic.foreach"))
+    return `each of ${String(c.list ?? "?")}`.slice(0, 70);
+  if (n.type.startsWith("targets.select"))
+    return [
+      c.type,
+      c.customer,
+      c.nameContains,
+      c.state,
+      c.capability && `can ${String(c.capability)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+      .slice(0, 70);
   if (n.type.startsWith("notify.slack"))
     return String(c.text ?? "").slice(0, 70);
   return "";
@@ -214,7 +233,12 @@ export function summaryOf(n: WfNode): string {
 export type RFData = {
   node: WfNode;
   meta?: CatalogNode;
-  run?: { status: string; port: string | null; error: string | null } | null;
+  run?: {
+    status: string;
+    port: string | null;
+    error: string | null;
+    note?: string; // a step inside a For each: how many items it ran for
+  } | null;
   problem?: string | null;
 };
 export type RFNode = Node<RFData, "wf">;
@@ -251,9 +275,9 @@ export const NodeView = memo(function NodeView({
           title={r.error ?? undefined}
         >
           {r.status === "ok"
-            ? `✓ ok${r.port && r.port !== "out" ? ` · ${r.port}` : ""}`
+            ? `✓ ok${r.port && r.port !== "out" && r.port !== "*" ? ` · ${r.port}` : ""}${r.note ? ` · ${r.note}` : ""}`
             : r.status === "failed"
-              ? "✕ failed"
+              ? `✕ ${r.note ? (r.error ?? "failed") : "failed"}`
               : r.status === "skipped"
                 ? "– skipped"
                 : "… running"}
@@ -769,7 +793,8 @@ export function RunsPanel({
   const branches = d?.summary?.branches ?? [];
   const keys = d ? [...new Set(d.steps.map((s) => s.target_key))] : [];
   const tgt = target ?? keys[0] ?? null;
-  const steps = (d?.steps ?? []).filter((s) => s.target_key === tgt);
+  const branchSteps = (d?.steps ?? []).filter((s) => s.target_key === tgt);
+  const steps = branchSteps.filter((s) => !s.item_key);
   const order = d?.definition.nodes.map((n) => n.id) ?? [];
   steps.sort((a, b) => order.indexOf(a.node_id) - order.indexOf(b.node_id));
   const nameOf = (k: string) =>
@@ -802,9 +827,11 @@ export function RunsPanel({
                   {RUN_WORD[r.status] ?? r.status}
                 </Tag>
                 <span className="dk-note">
-                  {r.summary
-                    ? `${r.summary.ok} ok · ${r.summary.warn} warn · ${r.summary.failed} failed`
-                    : `${r.target_count} target(s)`}{" "}
+                  {r.summary?.items
+                    ? `${r.summary.items - (r.summary.itemsFailed ?? 0)} of ${r.summary.items} items without a failure`
+                    : r.summary
+                      ? `${r.summary.ok} ok · ${r.summary.warn} warn · ${r.summary.failed} failed`
+                      : `${r.target_count} target(s)`}{" "}
                   · {sinceAgo(r.queued_at)}
                 </span>
               </button>
@@ -904,39 +931,19 @@ export function RunsPanel({
               )}
             </div>
             <ol className="wf-steps">
-              {steps.map((s) => {
-                const n = d.definition.nodes.find((x) => x.id === s.node_id);
-                return (
-                  <li key={s.node_id} className={`s-${s.status}`}>
-                    <details open={s.status === "failed"}>
-                      <summary>
-                        <Tag tone={stepTone(s.status)}>
-                          {s.status === "ok"
-                            ? "OK"
-                            : s.status === "failed"
-                              ? "Failed"
-                              : s.status === "skipped"
-                                ? "Skipped"
-                                : "Running"}
-                        </Tag>
-                        <strong>{n?.name || s.node_id}</strong>
-                        <span className="dk-note mono">
-                          {s.node_type} · {CLASS_WORD[s.class] ?? s.class}
-                          {s.port && s.port !== "out" ? ` · ${s.port}` : ""}
-                          {s.attempt > 1 ? ` · attempt ${s.attempt}` : ""}
-                        </span>
-                        {s.error && <span className="wf-err">{s.error}</span>}
-                      </summary>
-                      {s.evidence && (
-                        <pre className="wf-pre">{pretty(s.evidence)}</pre>
+              {steps.map((s) => (
+                <StepLine key={s.node_id} s={s} def={d.definition}>
+                  {s.node_type.startsWith("logic.foreach") && (
+                    <LoopItems
+                      steps={branchSteps.filter((x) =>
+                        x.item_key.startsWith(`${s.node_id}:`),
                       )}
-                      {s.output !== null && s.output !== undefined && (
-                        <pre className="wf-pre">{pretty(s.output)}</pre>
-                      )}
-                    </details>
-                  </li>
-                );
-              })}
+                      def={d.definition}
+                      order={order}
+                    />
+                  )}
+                </StepLine>
+              ))}
             </ol>
             {d.findings.length > 0 && (
               <div>
@@ -971,6 +978,120 @@ export function RunsPanel({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function StepLine({
+  s,
+  def,
+  children,
+}: {
+  s: Step;
+  def: Definition;
+  children?: ReactNode;
+}) {
+  const n = def.nodes.find((x) => x.id === s.node_id);
+  return (
+    <li className={`s-${s.status}`}>
+      <details open={s.status === "failed"}>
+        <summary>
+          <Tag tone={stepTone(s.status)}>
+            {s.status === "ok"
+              ? "OK"
+              : s.status === "failed"
+                ? "Failed"
+                : s.status === "skipped"
+                  ? "Skipped"
+                  : "Running"}
+          </Tag>
+          <strong>{n?.name || s.node_id}</strong>
+          <span className="dk-note mono">
+            {s.node_type} · {CLASS_WORD[s.class] ?? s.class}
+            {s.port && s.port !== "out" ? ` · ${s.port}` : ""}
+            {s.attempt > 1 ? ` · attempt ${s.attempt}` : ""}
+          </span>
+          {s.error && <span className="wf-err">{s.error}</span>}
+        </summary>
+        {s.evidence && <pre className="wf-pre">{pretty(s.evidence)}</pre>}
+        {s.output !== null && s.output !== undefined && (
+          <pre className="wf-pre">{pretty(s.output)}</pre>
+        )}
+      </details>
+      {children}
+    </li>
+  );
+}
+
+// The items a For each ran, each with its own steps. An item's result: failed if a step failed, otherwise what its
+// Set result said, otherwise OK (the same rule the engine uses for Collect).
+function itemTone(steps: Step[]): { tone: DeckTone; word: string } {
+  if (steps.some((x) => x.status === "running"))
+    return { tone: "info", word: "Running" };
+  if (steps.some((x) => x.status === "failed"))
+    return { tone: "bad", word: "Failed" };
+  const r = steps.find(
+    (x) => x.node_type.startsWith("output.result") && x.status === "ok",
+  )?.output as { status?: string } | null | undefined;
+  if (r?.status === "fail") return { tone: "bad", word: "Problem" };
+  if (r?.status === "warn") return { tone: "warn", word: "Warning" };
+  return { tone: "ok", word: "OK" };
+}
+
+function LoopItems({
+  steps,
+  def,
+  order,
+}: {
+  steps: Step[];
+  def: Definition;
+  order: string[];
+}) {
+  const groups = new Map<string, Step[]>();
+  for (const x of steps)
+    groups.set(x.item_key, [...(groups.get(x.item_key) ?? []), x]);
+  const keys = [...groups.keys()].sort(
+    (a, b) => Number(a.split(":").pop()) - Number(b.split(":").pop()),
+  );
+  if (!keys.length) return null;
+  const tones = keys.map((k) => itemTone(groups.get(k)!));
+  const bad = tones.filter((t) => t.tone === "bad").length;
+  return (
+    <div className="wf-items">
+      <span className="dk-note">
+        {keys.length} item{keys.length === 1 ? "" : "s"} · {keys.length - bad}{" "}
+        without a failure · {bad} failed or with a problem
+      </span>
+      <ul>
+        {keys.map((k, i) => {
+          const g = [...groups.get(k)!].sort(
+            (a, b) => order.indexOf(a.node_id) - order.indexOf(b.node_id),
+          );
+          const t = tones[i]!;
+          return (
+            <li key={k}>
+              <details open={t.tone === "bad" && bad <= 3}>
+                <summary>
+                  <Tag tone={t.tone}>{t.word}</Tag>
+                  <span className="mono">
+                    {g[0]?.item_label ?? `#${Number(k.split(":").pop()) + 1}`}
+                  </span>
+                  {g.find((x) => x.status === "failed" && x.error)?.error && (
+                    <span className="wf-err">
+                      {g.find((x) => x.status === "failed" && x.error)!.error}
+                    </span>
+                  )}
+                </summary>
+                <ol className="wf-steps">
+                  {g.map((x) => (
+                    <StepLine key={x.node_id} s={x} def={def} />
+                  ))}
+                </ol>
+              </details>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

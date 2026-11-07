@@ -1,0 +1,178 @@
+# Workflow Studio: universal actions (proposal, 2026-11-07)
+
+Status: **in progress.** Extends `docs/WORKFLOW_STUDIO_DESIGN.md` and ADR-0009. The owner asked to start on 2026-11-08;
+**U1 is built** (see §6). The decisions in §5 are still open; U3 onwards waits for them.
+
+Goal (owner, 2026-11-07): an engineer creates a workflow, defines what it does, chooses where it runs and runs it
+with authorized capabilities, **without a developer hard-coding each operation**. Example: run `uptime` on 15
+servers, see the output, status and evidence per server, and reuse the workflow tomorrow with another permitted
+command or another set of servers.
+
+---
+
+## 1. Review of Phase 1 against the goal
+
+| Area | Phase 1 today | Gap |
+|---|---|---|
+| Node library | Every node is a TypeScript module (`server/src/workflows/nodes/*`) | A new operation = new code + release |
+| Connections | `splunk` and `aws` kinds only; capability computed ad hoc in `targets.ts` | No execution, HTTP or generic connections; no "what can this resource do, through what" |
+| Resources | customers, Splunk environments, Splunk hosts/indexes (from baselines), AWS instances | No `server` resource; a Splunk host is not a reachable machine |
+| Multi-target | The **whole graph** runs once per target (`engine.ts` `runBranch`) | Can't combine results across targets ("3 of 15 servers have load > 5"), can't loop over a list produced by a node, can't fan out one node only |
+| Data | Reference-only `{{ path }}` expressions; Set values, Filter, Merge | No transformation, mapping, parsing or computed conditions |
+| Integrations | ADR-0005 universal layer exists for monitoring reads | No way to **declare** a new system's operations as data |
+
+What stays: workflow library, canvas, drafts/versions, runs and steps history, run modes, kill switch, runner
+process, safe SPL, all 14 existing nodes. Schema-1 definitions keep running unchanged.
+
+## 2. The change in one sentence
+
+Move from **"nodes are operations"** to **"nodes are generic executors; operations are data"**: a small, fixed set of
+universal node types runs **actions** that admins and engineers define as versioned records, through **connections**
+bound to **resources**, under a **policy** that decides who may run what, where.
+
+```
+ Workflow node (generic)  ──uses──▶  Action (data: typed params, template, class, parser)
+        │                                   │
+        └──runs on──▶ Resource ──bound to──▶ Connection (purpose: monitor | diagnostic-exec | http | change✗)
+                                   ▲
+                    Policy: role × action/class × connection × resource scope → allowed / approval / denied
+```
+
+Adding a new firewall, API or command means adding **records** (a connection, an integration package, an action),
+not engine code. Code is only needed for a new **adapter type** (a new transport such as WinRM), which is rare.
+
+## 3. Building blocks
+
+### 3.1 Connections with a purpose
+A connection = endpoint + sealed credentials + **purpose**. Purposes are separate grants, never inherited:
+
+| Purpose | Examples | Class it can serve |
+|---|---|---|
+| `monitor` | Splunk read token, AWS read role (existing) | 1 (reads) |
+| `exec_diagnostic` | SSH user `opsx-diag`, AWS SSM via a **separate** role limited to OpsX's SSM document | 1 |
+| `http` | API base URL + auth (bearer, basic, API-key header, OAuth client credentials), TLS pinning | 1, per declared operation |
+| `change` | — | 3, **disabled** until ADR-0010 |
+
+Monitoring access is never execution access: a `monitor` connection can't be selected by an execution node, and an
+exec connection needs its own credentials and Doctor check.
+
+### 3.2 Resources and bindings
+New resource type `server` (OS, address, tags, customer, environment), filled from AWS inventory, Splunk hosts
+(engineer confirms the match) or manual / CSV registration. A **binding** links resources to a connection, either
+explicitly or by rule ("every `aws_instance` in account X with the SSM agent online → SSM connection `lab-ssm`";
+"tag `env=lab` → SSH `lab-ssh`"). The capability resolver (replaces the ad-hoc code in `targets.ts`) answers per
+resource: which actions are available, through which connection, and why not. The editor shows this when a resource
+is selected; credentials are never entered in a workflow.
+
+### 3.3 Actions (operations as data)
+`action_definitions`, versioned like workflows:
+
+- `kind`: `command` | `http` | `splunk_search` | …; adapter-specific **template** with typed placeholders
+  (`journalctl -u {{unit}} -n {{lines}}`, `GET /api/v2/policies?name={{name}}`)
+- `params`: JSON Schema (type, enum, pattern, min / max); values are validated before rendering
+- `class` (diagnostic / internal / change), `cost`, timeout, output cap, `requiresApproval`
+- `parser`: raw text, lines, JSON, key=value, table columns, or regex with named groups → structured output
+- lifecycle: draft → reviewed → **approved** (SOC lead / admin); only approved versions run outside Test run
+
+### 3.4 Command policy (flexible, not a shell)
+Three tiers, so `uptime` needs no new node and no developer:
+
+1. **Catalog actions**: approved actions; any engineer with access to the resource.
+2. **Ad-hoc diagnostic commands**: an engineer types a command; OpsX parses it to argv and accepts it only if it
+   matches an admin-defined **allow-list rule** (binary + argument rules, e.g. `uptime`, `df -h`,
+   `systemctl status <unit>`, `journalctl -u <unit> -n ≤500`). Executed **without a shell**: no pipes, redirects,
+   `;`, `&&`, `$()`, globbing or env expansion. Unknown = refused. "Save as action" turns it into a catalog draft.
+3. **Arbitrary commands / shell**: not available. Would be class 3 work under ADR-0010 with per-run approval.
+
+The remote side is the hard boundary, like the Splunk read-only role: a dedicated low-privilege user, an SSH
+forced-command wrapper (or OpsX's own SSM document) that re-checks the allow-list, so a stolen key or a bug in OpsX
+still can't run arbitrary commands.
+
+### 3.5 Integration packages (new systems without engine changes)
+A declarative manifest (JSON/YAML), imported, reviewed and enabled by an admin:
+connection kind (fields, auth type, Doctor operation), operations (method, path, params schema, class, response
+mapping, pagination). Each enabled operation appears in the palette under the integration's name and runs through
+the generic HTTP adapter. Rules: a diagnostic operation must be a read (GET/HEAD, or a POST the admin explicitly
+declares read-only, e.g. a search API); anything else is `change` and refused today. Complex systems (Splunk, AWS)
+stay code connectors.
+
+### 3.6 Universal node types (all executable)
+
+| Node | Does |
+|---|---|
+| **Select targets** | Static list, filter (customer, type, tags, OS, Region, state, capability available), or a list from an expression; output = resource list |
+| **For each** | Runs its body per item with concurrency N, batch size, error policy (continue / stop / stop after K failures); then **collects** all results into one list |
+| **Remote command** | Catalog action or ad-hoc allowed command, on one resource or a list; per-target stdout, stderr, exit code, duration, connection, host identity |
+| **HTTP request** | Through an `http` connection only; host allow-list, SSRF guard (private / link-local / metadata blocked unless the connection allows that range), no redirect off-host |
+| **Integration action** | Any operation from an enabled integration package |
+| **Transform** | Map / filter / group / aggregate / reshape with a pure expression language |
+| **Code** (later step) | Small JavaScript in a sandbox (no network, no files, memory and time limits); class logic |
+| Existing 14 nodes | Unchanged; Splunk / AWS / OpsX nodes also accept a list of targets |
+
+### 3.7 Data model inside a run
+- Every output is JSON; lists are first-class. Action nodes given a list fan out **inside the node** and return
+  `[{ target, status, output, error }]`, so "run on 15 servers" is one node, and a following If / Transform sees all
+  15 results.
+- Expressions: keep `{{ path }}` references; add `{{= expression }}` evaluated by a pure, side-effect-free language
+  (candidate: JSONata; to verify before adopting). Used in any field, conditions and Transform.
+- The workflow-level target spec stays and becomes an implicit outer **For each**, so existing workflows behave as
+  today. Loops are ordinary nodes (For each … Collect), so the definition format did not change (still `schema: 1`).
+
+### 3.8 Execution, limits, evidence
+- Checkpoint **per node per item** (`workflow_steps` gets an item key): a restarted runner skips finished servers;
+  a command that was running when the runner died is **not** re-run automatically (marked "outcome unknown").
+- Limits (admin-configurable): max targets per run, per-node concurrency, **per-connection** and **per-resource**
+  concurrency (one command per server at a time), per-action timeout and output cap, daily budget per server, and a
+  separate **execution kill switch** next to the workflow one.
+- Policy is checked at save (warning), at run start (the resolved list shows each target's allowed / denied / needs
+  approval and why) and at every step (hard). Approval reuses change approvals; the run waits in `waiting_for_approval`.
+- Audit per execution: user, workflow version, action version, exact argv or request, connection, resource identity
+  (host key fingerprint / instance ID), exit code, output hash, duration.
+
+## 4. Implementation order (each step shippable and verified on a throwaway stack)
+
+| Step | Delivers | Why this order |
+|---|---|---|
+| **U1 Engine: lists and loops** | Schema 2, item checkpoints, Select targets, For each + collect, list-targets on existing nodes, error policies, concurrency limits | Everything else depends on it; provable with existing Splunk / AWS nodes |
+| **U2 Data** | `{{= }}` expressions, Transform node, output parsers | Needed to use results across targets |
+| **U3 Connections & resources** | Connection purposes, `server` resources, bindings, capability resolver, editor shows capabilities | Execution needs a place to come from |
+| **U4 Remote command** | Adapter interface, **SSH adapter** (pinned host key, argv, dedicated user, wrapper), command policy (allow-list + catalog), actions table, Save as action | The `uptime` × 15 case works end to end |
+| **U5 SSM adapter** | Same node through AWS SSM with a separate role and OpsX's SSM document | Lab-native; needs an IAM change on your side |
+| **U6 HTTP + integration packages** | HTTP connection, HTTP request node, SSRF guard, manifest import / review / enable, operation nodes | New systems without engine changes |
+| **U7 Governance** | Approval step, policy editor, action review screen, execution audit page | Hardens what U4–U6 opened |
+| then | Code node (sandbox), Phase 2 triggers (schedules, webhooks, events) | |
+
+Docs per step: this file, `WORKFLOW_STUDIO_DESIGN.md`, a new ADR (next free number; ADR-0010 stays reserved for
+external changes), `docs/ROADMAP.md`, a progress note, and the Splunk / SSH / SSM setup runbooks.
+
+## 5. Open decisions for the owner
+
+1. **Ad-hoc commands**: allow engineers to type commands that pass the allow-list (tier 2), or catalog-only first?
+2. **First adapter**: SSH (works anywhere, fully testable locally) before SSM (lab-native, needs `ssm:SendCommand`
+   on a separate IAM role)?
+3. **Who approves** new actions, allow-list rules and integration packages: SOC lead and admin, or admin only?
+4. **Code node**: after U2 (expressions + Transform cover most cases), or not at all for now?
+
+## 6. U1 as built (2026-11-08)
+
+- **Nodes** (`server/src/workflows/nodes/loops.ts`, category "Targets & loops"):
+  - *Select targets* (internal): target type, customer (name or ID), name contains, Region, state, tag, "only
+    targets that can" (search Splunk, be read from AWS, be read from OpsX), at most N. Output `targets`, `count`,
+    `matched`, `leftOut` (name + why), `limited`. Reads OpsX's own inventory only, so a dry run shows the real list.
+  - *For each* (logic, port `each`): list expression, at the same time (1–50, capped by the admin's parallel-targets
+    limit), when an item fails: continue with the others / start no new items. Max list size = the max-targets limit.
+  - *Collect*: ends the loop; output `items` (`index`, `key`, `name`, `status` ok / warn / failed / not_run,
+    `output`, `message`, `error`), `count`, `ok`, `warn`, `failed`, `notRun`.
+- **Body** = every node reachable from For each until its Collect (`graph.ts` `loopBody`/`loops`). Validation: exactly
+  one Collect, at least one step, nothing enters the body from outside, only body steps lead into Collect, no For
+  each inside a For each yet, `{{ item }}` / `{{ loop }}` only inside a body, no Collect without a For each.
+- **Engine** (`engine.ts`): each item runs the body with its own state; an item that is a target (key, type, name)
+  becomes the steps' `target`. Scope adds `item` and `loop.index` (0-based) / `loop.count`. Item result: failed if a
+  step failed, else its Set result, else OK. Steps are keyed by run, node, target and item
+  (`item_key = "<for each id>:<index>"`, migration `202611141000_workflow_loops.sql`), so a restarted runner skips
+  finished items and never repeats a non-retry-safe step. Run status: some items failed → Partly failed, all → Failed.
+- **UI**: run history lists the items under their For each (status, item name, the failing step's error, each item's
+  steps); the canvas shows how many items a body step ran for and how many failed; the run list says
+  "N of M items without a failure".
+- Not built in U1: a For each inside a For each, node-level "run on a list" without a loop, resume after a runner
+  restart in the middle of a loop is designed but was not tested.

@@ -112,8 +112,9 @@ export function validate(d: Definition): Problem[] {
   if (order(d) === null)
     p.push({
       message:
-        "The workflow has a loop. Phase 1 runs each node once; use a Loop node later (Phase 2).",
+        "The connections form a circle. To repeat steps, use a For each node with a Collect node.",
     });
+  else p.push(...loopProblems(d));
   const params = new Set<string>();
   for (const x of d.params) {
     if (!/^[A-Za-z_]\w{0,39}$/.test(x.name ?? ""))
@@ -121,6 +122,111 @@ export function validate(d: Definition): Problem[] {
     if (params.has(x.name))
       p.push({ message: `Parameter "${x.name}" is defined twice.` });
     params.add(x.name);
+  }
+  return p;
+}
+
+const baseType = (d: Definition, id: string) =>
+  nodeType(d.nodes.find((n) => n.id === id)?.type ?? "")?.type;
+
+// A For each's body: every node reachable from it until its Collect node (not included), in run order.
+export function loopBody(
+  d: Definition,
+  id: string,
+): { body: string[]; collects: string[] } {
+  const body = new Set<string>();
+  const collects = new Set<string>();
+  const stack = d.edges.filter((e) => e.from === id).map((e) => e.to);
+  while (stack.length) {
+    const n = stack.pop()!;
+    if (baseType(d, n) === "logic.collect") {
+      collects.add(n);
+      continue;
+    }
+    if (body.has(n) || n === id) continue;
+    body.add(n);
+    for (const e of d.edges) if (e.from === n) stack.push(e.to);
+  }
+  const ord = order(d) ?? [];
+  return { body: ord.filter((x) => body.has(x)), collects: [...collects] };
+}
+
+// Every For each with its body and Collect node. The engine and validation use the same map.
+export function loops(
+  d: Definition,
+): Map<string, { body: string[]; collect: string | null }> {
+  const out = new Map<string, { body: string[]; collect: string | null }>();
+  for (const n of d.nodes)
+    if (nodeType(n.type)?.type === "logic.foreach") {
+      const { body, collects } = loopBody(d, n.id);
+      out.set(n.id, {
+        body,
+        collect: collects.length === 1 ? collects[0]! : null,
+      });
+    }
+  return out;
+}
+
+function loopProblems(d: Definition): Problem[] {
+  const p: Problem[] = [];
+  const all = loops(d);
+  const owner = new Map<string, string>(); // collect -> for each
+  const inside = new Set<string>();
+  for (const [id, l] of all) {
+    const { collects } = loopBody(d, id);
+    if (collects.length !== 1)
+      p.push({
+        node: id,
+        message: collects.length
+          ? "The steps of a For each must end at one Collect node."
+          : "Add a Collect node where the steps of this For each end.",
+      });
+    if (l.body.length === 0)
+      p.push({
+        node: id,
+        message: "Add at least one step between For each and Collect.",
+      });
+    for (const b of l.body) {
+      inside.add(b);
+      if (baseType(d, b) === "logic.foreach")
+        p.push({
+          node: b,
+          message: "A For each inside a For each isn't supported yet.",
+        });
+      for (const e of d.edges)
+        if (e.to === b && e.from !== id && !l.body.includes(e.from))
+          p.push({
+            node: b,
+            message:
+              "A step inside a For each can only be reached from that For each.",
+          });
+    }
+    if (l.collect) {
+      if (owner.has(l.collect))
+        p.push({
+          node: l.collect,
+          message: "Two For each nodes end at the same Collect.",
+        });
+      owner.set(l.collect, id);
+      for (const e of d.edges)
+        if (e.to === l.collect && e.from !== id && !l.body.includes(e.from))
+          p.push({
+            node: l.collect,
+            message: "Only steps of its For each can lead into a Collect.",
+          });
+    }
+  }
+  for (const n of d.nodes) {
+    if (nodeType(n.type)?.type === "logic.collect" && !owner.has(n.id))
+      p.push({ node: n.id, message: "A Collect needs a For each before it." });
+    if (inside.has(n.id)) continue;
+    for (const v of Object.values(n.config ?? {}))
+      for (const r of refsIn(v))
+        if (/^(item|loop)\b/.test(r))
+          p.push({
+            node: n.id,
+            message: `{{ ${r} }} only exists inside a For each.`,
+          });
   }
   return p;
 }
