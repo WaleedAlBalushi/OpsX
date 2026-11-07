@@ -25,3 +25,4 @@ This directory records significant OpsX technical/product architecture decisions
 - `ADR-0006-self-hosted-organization-neutral-platform.md`
 - `ADR-0007-log-pipeline-assurance-first-reference-domain.md`
 - `ADR-0008-investigation-first-ui.md`
+- `ADR-0009-operational-control-capability-classes.md` (Accepted)

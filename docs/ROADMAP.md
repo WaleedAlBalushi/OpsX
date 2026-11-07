@@ -256,6 +256,8 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-07 | Direction: Operational Control Platform with three classes (diagnostic, internal, external change). ADR-0009 proposed; monitoring core stays read-only; external changes need ADR-0010. |
+| 2026-11-07 | Workflow Studio proposed (docs/WORKFLOW_STUDIO_DESIGN.md): own graph engine on Postgres, React Flow editor, separate runner; waiting for approval, ADR-0009 needed before write actions. |
 | 2026-11-07 | AWS Stage 4a built (doctor, EC2, EBS, CloudWatch CPU/network) with instance-role credentials; Stockholm validation pending. |
 | 2026-11-07 | Steps 4–6 done in one pass: Matrix/History/Volume rework, Splunk environment cards and page, Issues as cards, cross-customer ingestion comparison, topology to Source detail. |
 | 2026-11-07 | Step 3: a source = customer + host/index/sourcetype with all its expectations; Source Detail page owns the per-source view. |

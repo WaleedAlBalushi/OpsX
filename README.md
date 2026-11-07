@@ -338,7 +338,8 @@ UNKNOWN            NEVER HIDES           a known Broken result
 ```
 
 1. **Real data only.** Nothing is invented; parts that are not integrated show "not configured" with the next step.
-2. **Read-only.** OpsX never changes a customer system.
+2. **No changes to customer systems.** Monitoring is strictly read-only. Workflow Studio may run diagnostic and
+   internal operations with limits and audit; external changes are disabled (ADR-0009).
 3. **Explain, don't just colour.** Every result says what happened, what it can harm and what to do next, and
    names the query or source behind each number.
 4. **Summary first, details on demand.** Noise is folded away, never deleted.
