@@ -141,11 +141,13 @@ export interface PackageRow {
   version: string;
   name: string;
   manifest: Manifest;
+  min_role: "engineer" | "soc_lead" | "admin";
+  needs_approval: boolean;
 }
 
 export async function approvedPackages(): Promise<PackageRow[]> {
   return query<PackageRow>(
-    "SELECT id, key, version, name, manifest FROM integration_packages WHERE status = 'approved' ORDER BY lower(name)",
+    "SELECT id, key, version, name, manifest, min_role, needs_approval FROM integration_packages WHERE status = 'approved' ORDER BY lower(name)",
   );
 }
 
@@ -154,7 +156,7 @@ export async function approvedOperation(
   op: string,
 ): Promise<{ pkg: PackageRow; op: Operation } | null> {
   const p = await one<PackageRow>(
-    "SELECT id, key, version, name, manifest FROM integration_packages WHERE status = 'approved' AND key = $1",
+    "SELECT id, key, version, name, manifest, min_role, needs_approval FROM integration_packages WHERE status = 'approved' AND key = $1",
     [pkg],
   );
   const o = p?.manifest.operations.find((x) => x.key === op);

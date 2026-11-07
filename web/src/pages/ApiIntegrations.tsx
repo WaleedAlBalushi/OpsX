@@ -5,7 +5,7 @@ import { Topbar } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { EmptyState, SummaryCards } from "../console/ds";
 import { Tag } from "../console/deck";
-import { STUDIO_TABS } from "./ServersAccess";
+import { PolicyControl, STUDIO_TABS } from "./ServersAccess";
 
 // Workflow Studio › API integrations (U6). One question: which systems can workflows read through an integration
 // package, and what can each operation do? A package describes an API as data; once a SOC lead or admin who didn't
@@ -31,6 +31,8 @@ interface Pkg {
   version: string;
   name: string;
   status: "draft" | "approved" | "disabled";
+  min_role: string;
+  needs_approval: boolean;
   manifest: {
     description?: string;
     auth: string;
@@ -208,6 +210,19 @@ export function ApiIntegrations() {
                       </button>
                     )}
                   </div>
+                </div>
+                <div
+                  className="row"
+                  style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}
+                >
+                  <span className="dk-label">Who may use it</span>
+                  <PolicyControl
+                    minRole={p.min_role}
+                    needsApproval={p.needs_approval}
+                    canEdit={lead}
+                    path={`/integration-packages/${p.id}/policy`}
+                    onDone={pkgs.reload}
+                  />
                 </div>
                 <div className="flush-table">
                   <table>

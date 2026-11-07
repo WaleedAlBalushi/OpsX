@@ -148,6 +148,8 @@ export interface Rule {
   name: string;
   pattern: string;
   os: "linux" | "windows";
+  min_role?: "engineer" | "soc_lead" | "admin";
+  needs_approval?: boolean;
 }
 
 // The first approved rule the command matches, or why none does (closest rule first: same program).

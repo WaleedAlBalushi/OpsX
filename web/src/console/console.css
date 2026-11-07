@@ -1002,3 +1002,7 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .sa-routes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .sa-routes > li { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in oklab, var(--fg) 3%, var(--card)); }
 .sa-rules td .mono { word-break: break-word; }
+.wa-run { padding: 12px; border-radius: 10px; background: color-mix(in oklab, var(--warn, #d9a400) 6%, var(--card)); gap: 8px; }
+.wa-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.wa-list > li { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.wa-list .wf-pre { margin: 4px 0 0; max-height: 160px; }

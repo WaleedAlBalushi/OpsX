@@ -5,7 +5,7 @@ import { Topbar } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { EmptyState, SummaryCards } from "../console/ds";
 import { Tag } from "../console/deck";
-import { STUDIO_TABS } from "./ServersAccess";
+import { PolicyControl, STUDIO_TABS } from "./ServersAccess";
 
 // Workflow Studio › Allowed commands (U4). One question: which commands may workflows run on servers? A command runs
 // only when it matches an approved rule; it runs without a shell. Engineers propose rules, a SOC lead or admin who
@@ -18,6 +18,8 @@ interface RuleRow {
   description: string;
   os: "linux" | "windows";
   status: "draft" | "approved" | "disabled";
+  min_role: string;
+  needs_approval: boolean;
   created_by: string | null;
   created_by_name: string | null;
   approved_by_name: string | null;
@@ -115,6 +117,7 @@ export function AllowedCommands() {
                         <th>Rule</th>
                         <th>Pattern</th>
                         <th>State</th>
+                        <th>Who may use it</th>
                         <th>Proposed · approved by</th>
                         <th />
                       </tr>
@@ -138,6 +141,15 @@ export function AllowedCommands() {
                             <Tag tone={STATUS[r.status].tone}>
                               {STATUS[r.status].word}
                             </Tag>
+                          </td>
+                          <td>
+                            <PolicyControl
+                              minRole={r.min_role}
+                              needsApproval={r.needs_approval}
+                              canEdit={lead}
+                              path={`/command-rules/${r.id}/policy`}
+                              onDone={rules.reload}
+                            />
                           </td>
                           <td className="small">
                             {r.created_by_name ?? "—"}

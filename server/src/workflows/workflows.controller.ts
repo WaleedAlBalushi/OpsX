@@ -177,6 +177,7 @@ export class WorkflowsController {
       execTimeoutSec: [5, 120],
       execMaxOutputBytes: [1024, 512 * 1024],
       execConcurrency: [1, 50],
+      approvalHours: [1, 168],
     };
     for (const k of Object.keys(DEFAULT_LIMITS) as Array<keyof Limits>) {
       if (raw[k] === undefined) continue;
@@ -601,7 +602,16 @@ export class WorkflowRunsController {
       [uuid(id)],
     );
     await query(
-      "UPDATE workflow_runs SET status = 'cancelled', finished_at = NOW() WHERE id = $1 AND status = 'queued'",
+      "UPDATE workflow_runs SET status = 'cancelled', finished_at = NOW() WHERE id = $1 AND status IN ('queued', 'waiting')",
+      [id],
+    );
+    // A cancelled run's open approval requests close with it.
+    await query(
+      "UPDATE workflow_approvals SET status = 'rejected', note = 'The run was cancelled.', decided_at = NOW() WHERE run_id = $1 AND status = 'pending'",
+      [id],
+    );
+    await query(
+      "UPDATE workflow_steps SET status = 'skipped', error = 'The run was cancelled while this step waited for approval.' WHERE run_id = $1 AND status = 'waiting'",
       [id],
     );
     await audit(

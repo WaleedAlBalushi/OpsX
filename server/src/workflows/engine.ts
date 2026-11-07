@@ -1,4 +1,5 @@
 import { one, query } from "../db";
+import { requireApproval, WaitForApproval } from "./approvals";
 import { resolve, resolveAll } from "./expressions";
 import { loops, order } from "./graph";
 import { nodeType } from "./registry";
@@ -24,7 +25,9 @@ export async function loadSettings(): Promise<{
     enabled: boolean;
     remote_commands: boolean;
     limits: Partial<Limits>;
-  }>("SELECT enabled, remote_commands, limits FROM workflow_settings WHERE id = 1");
+  }>(
+    "SELECT enabled, remote_commands, limits FROM workflow_settings WHERE id = 1",
+  );
   return {
     enabled: s?.enabled ?? true,
     remoteCommands: s?.remote_commands ?? true,
@@ -40,6 +43,8 @@ interface Run {
   params: Record<string, unknown>;
   targets: TargetRef[];
   started_at: string | null;
+  started_by: string | null;
+  starter_role: string | null;
 }
 
 interface NodeState {
@@ -109,6 +114,7 @@ interface Frame {
   state: Map<string, NodeState>;
   done: Map<string, PrevStep>; // `${node}|${item}` -> step from before a restart
   failed: number;
+  waiting: number; // steps (or items) waiting for a person
   itemsFailed: number;
   items: number;
   result: { status: string; message: string } | null;
@@ -147,7 +153,7 @@ async function saveStep(
   id: string,
   nodeTypeKey: string,
   cls: string,
-  status: NodeState["status"],
+  status: NodeState["status"] | "waiting",
   port: string | null,
   output: unknown,
   evidence: unknown,
@@ -332,6 +338,7 @@ async function runNodes(
       Math.min(600, n.timeoutSec ?? f.limits.nodeTimeoutSec) * 1000;
     let res: NodeResult | null = null;
     let error: string | null = configError;
+    let wait: string | null = null;
     let attempt = 0;
     for (; attempt < tries && !res; attempt++) {
       try {
@@ -348,6 +355,20 @@ async function runNodes(
             signal: s,
             limits: f.limits,
             log: () => undefined,
+            startedBy: { id: f.run.started_by, role: f.run.starter_role },
+            approval: (reason: string, request: Record<string, unknown>) =>
+              requireApproval(
+                {
+                  runId: f.run.id,
+                  nodeId: id,
+                  targetKey: f.key,
+                  itemKey: f.itemKey,
+                  requestedBy: f.run.started_by,
+                  hours: f.limits.approvalHours,
+                },
+                reason,
+                request,
+              ),
           };
           return Promise.resolve(
             f.run.mode === "dry_run" ? t.dryRun(ctx) : t.execute(ctx),
@@ -355,8 +376,30 @@ async function runNodes(
         });
         error = null;
       } catch (e) {
+        if (e instanceof WaitForApproval) {
+          wait = e.message;
+          break;
+        }
         error = errText(e);
       }
+    }
+    if (wait) {
+      // Paused for a person: this path stops here; the run waits once everything else is done.
+      f.waiting++;
+      f.state.set(id, { status: "skipped", port: "out", output: null });
+      await saveStep(
+        f,
+        id,
+        n.type,
+        t.class,
+        "waiting",
+        null,
+        { waiting: wait },
+        null,
+        wait,
+      );
+      if (l) await skipLoop("Its For each waits for an approval.");
+      return false;
     }
     if (!res) {
       f.failed++;
@@ -403,7 +446,15 @@ async function runNodes(
         null,
         attempt,
       );
-      const collected = await runItems(f, id, l, items, config, loopMap);
+      let collected;
+      try {
+        collected = await runItems(f, id, l, items, config, loopMap);
+      } catch (e) {
+        if (!(e instanceof WaitForApproval)) throw e;
+        // Some items wait for a person: Collect waits too, the others already ran and are kept.
+        f.waiting++;
+        return false;
+      }
       f.state.set(l.collect!, { status: "ok", port: "out", output: collected });
       await saveStep(
         f,
@@ -478,6 +529,7 @@ async function runItems(
   }));
   let next = 0;
   let stop = false;
+  let waitingItems = 0;
   const worker = async () => {
     while (next < items.length && !stop) {
       const i = next++;
@@ -491,6 +543,7 @@ async function runItems(
         loop: { index: i, count: items.length },
         state: new Map(f.state),
         failed: 0,
+        waiting: 0,
         result: null,
       };
       child.state.set(loopId, {
@@ -505,6 +558,10 @@ async function runItems(
         if (errText(e) === "cancelled") throw e;
         error = errText(e);
         child.failed++;
+      }
+      if (child.waiting) {
+        waitingItems++;
+        continue;
       }
       // What reached Collect: one step's output, or several keyed by node ID.
       const into = l.collect ? liveEdges(child, l.collect) : [];
@@ -544,6 +601,10 @@ async function runItems(
   await Promise.all(
     Array.from({ length: Math.min(parallel, items.length) }, worker),
   );
+  if (waitingItems)
+    throw new WaitForApproval(
+      `${waitingItems} item${waitingItems === 1 ? "" : "s"} wait for approval.`,
+    );
   const count = (s: ItemResult["status"]) =>
     results.filter((r) => r.status === s).length;
   const failed = count("failed");
@@ -592,6 +653,7 @@ async function runBranch(
     state: new Map(),
     done: new Map(prev.map((r) => [`${r.node_id}|${r.item_key}`, r])),
     failed: 0,
+    waiting: 0,
     itemsFailed: 0,
     items: 0,
     result: null,
@@ -601,6 +663,7 @@ async function runBranch(
     target: key,
     name: target?.name ?? null,
     failed: f.failed,
+    waiting: f.waiting,
     items: f.items,
     itemsFailed: f.itemsFailed,
     result: f.result,
@@ -612,7 +675,8 @@ export async function executeRun(
   signal: AbortSignal,
 ): Promise<void> {
   const run = await one<Run>(
-    "SELECT id, workflow_id, definition, mode, params, targets, started_at FROM workflow_runs WHERE id = $1",
+    `SELECT r.id, r.workflow_id, r.definition, r.mode, r.params, r.targets, r.started_at, r.started_by, u.role::text AS starter_role
+     FROM workflow_runs r LEFT JOIN users u ON u.id = r.started_by WHERE r.id = $1`,
     [runId],
   );
   if (!run) return;
@@ -635,6 +699,7 @@ export async function executeRun(
           target: t?.key ?? "",
           name: t?.name ?? null,
           failed: 1,
+          waiting: 0,
           items: 0,
           itemsFailed: 0,
           result: null,
@@ -660,8 +725,10 @@ export async function executeRun(
     // Items of a For each fail on their own: some failed items make the run partial, all of them failed.
     const items = results.reduce((a, r) => a + r.items, 0);
     const itemsFailed = results.reduce((a, r) => a + r.itemsFailed, 0);
-    status =
-      bad === results.length
+    const waiting = results.some((r) => r.waiting > 0);
+    status = waiting
+      ? "waiting"
+      : bad === results.length
         ? "failed"
         : bad > 0
           ? "partial"
@@ -681,6 +748,7 @@ export async function executeRun(
   }
   const summary = {
     targets: results.length,
+    waiting: results.filter((r) => r.waiting > 0).length,
     items: results.reduce((a, r) => a + r.items, 0),
     itemsFailed: results.reduce((a, r) => a + r.itemsFailed, 0),
     ok: results.filter(
@@ -701,7 +769,7 @@ export async function executeRun(
     })),
   };
   await query(
-    "UPDATE workflow_runs SET status = $2, summary = $3, error = $4, finished_at = NOW() WHERE id = $1 AND status = 'running'",
+    "UPDATE workflow_runs SET status = $2, summary = $3, error = $4, finished_at = CASE WHEN $2 = 'waiting' THEN NULL ELSE NOW() END WHERE id = $1 AND status = 'running'",
     [
       runId,
       status,

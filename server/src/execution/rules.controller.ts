@@ -16,6 +16,7 @@ import { AuthedRequest, Roles } from "../auth/guard";
 import { oneOf, req as reqText, text, uuid } from "../validate";
 import { findRule, parsePattern } from "./commands";
 import { approvedRules } from "./run";
+import { setPolicy } from "../workflows/approvals.controller";
 
 // Allowed commands (Workflow Studio U4). Anyone who builds workflows proposes a rule; a SOC lead or admin who did not
 // write it approves it (decision 2026-11-08). Only approved rules let a command run. Every change is audited.
@@ -29,7 +30,7 @@ export class CommandRulesController {
   @Get()
   async list() {
     return query(
-      `SELECT r.id, r.name, r.pattern, r.description, r.os, r.status, r.created_at, r.approved_at,
+      `SELECT r.id, r.name, r.pattern, r.description, r.os, r.status, r.min_role, r.needs_approval, r.created_at, r.approved_at,
          r.created_by, cu.name AS created_by_name, au.name AS approved_by_name
        FROM command_rules r LEFT JOIN users cu ON cu.id = r.created_by LEFT JOIN users au ON au.id = r.approved_by
        ORDER BY r.status = 'approved' DESC, r.status = 'draft' DESC, lower(r.name)`,
@@ -108,6 +109,12 @@ export class CommandRulesController {
       clientIp(req),
     );
     return { ok: true };
+  }
+
+  @Post(":id/policy")
+  @Roles(...LEAD)
+  policy(@Param("id") id: string, @Body() body: B, @Req() req: AuthedRequest) {
+    return setPolicy("command_rules", id, body, req);
   }
 
   @Post(":id/disable")

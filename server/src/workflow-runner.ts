@@ -1,5 +1,6 @@
 import { hostname } from "os";
 import { pool, query } from "./db";
+import { expireApprovals } from "./workflows/approvals";
 import { executeRun, loadSettings } from "./workflows/engine";
 import { registerAll } from "./workflows/nodes";
 
@@ -56,6 +57,8 @@ async function tick() {
       "UPDATE workflow_runs SET heartbeat_at = NOW() WHERE id = ANY($1)",
       [[...active.keys()]],
     );
+  // Approvals nobody decided in time expire; their runs resume and the step fails with that reason.
+  await expireApprovals();
   while (active.size < limits.maxRuns && !stopping) {
     const id = await claim();
     if (!id) break;
@@ -65,7 +68,7 @@ async function tick() {
     lastCleanup = Date.now();
     // Retention: runs and steps go after the limit; findings stay (their run link becomes empty).
     await query(
-      "DELETE FROM workflow_runs WHERE queued_at < NOW() - make_interval(days => $1) AND status NOT IN ('queued', 'running')",
+      "DELETE FROM workflow_runs WHERE queued_at < NOW() - make_interval(days => $1) AND status NOT IN ('queued', 'running', 'waiting')",
       [limits.retentionDays],
     );
   }

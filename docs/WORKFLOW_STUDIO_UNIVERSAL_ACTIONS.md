@@ -1,7 +1,7 @@
 # Workflow Studio: universal actions (proposal, 2026-11-07)
 
 Status: **in progress.** Extends `docs/WORKFLOW_STUDIO_DESIGN.md` and ADR-0009. The owner asked to start on 2026-11-08;
-**U1–U4 and U6 are built** (see §6–§10). The decisions in §5 were taken on 2026-11-08.
+**U1–U4, U6 and U7 are built** (see §6–§11). The decisions in §5 were taken on 2026-11-08.
 
 Goal (owner, 2026-11-07): an engineer creates a workflow, defines what it does, chooses where it runs and runs it
 with authorized capabilities, **without a developer hard-coding each operation**. Example: run `uptime` on 15
@@ -277,3 +277,21 @@ external changes), `docs/ROADMAP.md`, a progress note, and the Splunk / SSH / SS
 - **Each approved operation is its own palette entry** (category = package name) that runs as
   `integration.action@1` with a preset (package, operation) and its parameters as fields; adding a new system needs
   no code, no restart.
+
+## 11. U7 as built (2026-11-08)
+
+- **Policies** on every allowed command and every integration package: who may use it (the role of the person who
+  started the run: engineers and up, SOC leads and admins, admins only) and **each use approved**. Set by a SOC lead or
+  admin on the Allowed commands and API integrations pages; audited.
+- **Approvals** (`workflow_approvals`, `server/src/workflows/approvals.ts`): a step that needs a person records a
+  request (exactly what will happen: command and server, or method, path and body) and waits; other paths and other
+  items of a For each keep running; then the run is **waiting**. A SOC lead or admin **who didn't start the run**
+  (database check too) approves or rejects (a note is required to reject), one request or all of a run at once. When
+  nothing of the run is pending, it goes back to the queue and resumes from its checkpoints, so finished steps never
+  run twice. Rejected: the step fails with who and why. Requests expire after `approvalHours` (24 h, admin limit) and
+  the step fails as expired. Cancelling a waiting run closes its requests.
+- **Wait for approval** node (`logic.approval`, internal): pauses the run with a message (references and `{{= }}`
+  allowed); output: who approved, the note, when.
+- **Approvals & activity** page (`/workflows/activity`): what waits (grouped per run, Approve / Reject, all at once),
+  recently decided, and every remote command and API call of the last 7 days from the audit log with its workflow,
+  run and who started it.

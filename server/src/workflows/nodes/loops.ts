@@ -72,7 +72,15 @@ async function select(c: NodeContext) {
     evidence: {
       read: "OpsX's own inventory (no external system)",
       type,
-      filter: { customer, nameContains: name, environment, region, state, tagKey, tagValue },
+      filter: {
+        customer,
+        nameContains: name,
+        environment,
+        region,
+        state,
+        tagKey,
+        tagValue,
+      },
       capability: capability || "any",
     },
   };
@@ -138,7 +146,10 @@ export const selectTargets: NodeType = {
         { value: "splunk.search", label: "Search Splunk" },
         { value: "aws.read", label: "Be read from AWS" },
         { value: "opsx.read", label: "Be read from OpsX" },
-        { value: "exec.command", label: "Run commands (an execution connection reaches it)" },
+        {
+          value: "exec.command",
+          label: "Run commands (an execution connection reaches it)",
+        },
       ],
       help: "Targets that can't are listed in the output with the reason.",
     },

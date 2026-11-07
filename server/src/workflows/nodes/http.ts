@@ -4,6 +4,7 @@ import { apiConnection, approvedOperation } from "../../execution/api";
 import { apiCall, headerProblem, pathProblem } from "../../execution/http-api";
 import { buildRequest } from "../../execution/integrations";
 import { evaluate } from "../expressions";
+import { ROLE_RANK, ROLE_WORD } from "../approvals";
 import type { NodeContext, NodeType } from "../types";
 
 // HTTP request and Integration action (Workflow Studio U6, class 1 diagnostic). Both call only the connection's own
@@ -235,6 +236,25 @@ async function operationRun(c: NodeContext, dry: boolean) {
     method: op.method,
     path: req.path,
   };
+  // Policy of the package: who may use it, and whether a person approves each call (U7).
+  if ((ROLE_RANK[c.startedBy.role ?? "viewer"] ?? 0) < ROLE_RANK[pkg.min_role]!)
+    throw new Error(
+      `${m.name} may only be used in runs started by ${ROLE_WORD[pkg.min_role]} or above.`,
+    );
+  if (!dry && pkg.needs_approval)
+    await c.approval(
+      `${op.method} ${req.path} on ${k.name} (${m.name} › ${op.title})`,
+      {
+        kind: "integration",
+        package: `${pkg.key}@${pkg.version}`,
+        operation: op.title,
+        method: op.method,
+        path: req.path,
+        query: req.query,
+        body: req.body,
+        connection: k.name,
+      },
+    );
   if (dry)
     return {
       output: {

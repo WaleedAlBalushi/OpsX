@@ -29,6 +29,10 @@ import {
 import { CommandRulesController } from "./execution/rules.controller";
 import { IntegrationPackagesController } from "./execution/packages.controller";
 import {
+  WorkflowActivityController,
+  WorkflowApprovalsController,
+} from "./workflows/approvals.controller";
+import {
   WorkflowRunsController,
   WorkflowsController,
 } from "./workflows/workflows.controller";
@@ -58,6 +62,8 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     ExecutionBindingsController,
     CommandRulesController,
     IntegrationPackagesController,
+    WorkflowApprovalsController,
+    WorkflowActivityController,
     WorkflowsController,
     WorkflowRunsController,
     KpisController,

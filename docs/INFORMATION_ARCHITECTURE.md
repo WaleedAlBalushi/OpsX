@@ -29,6 +29,7 @@ re-implements the home page. This table is the rule to check against before addi
 | Servers workflows can run commands on, and how they are reached | Workflow Studio › Servers & access (`/workflows/servers`) | Setup › Connections (SSH / SSM connections only) | Servers & access |
 | Which commands workflows may run on servers | Workflow Studio › Allowed commands (`/workflows/commands`) | none | — |
 | Which systems workflows read through an integration package | Workflow Studio › API integrations (`/workflows/integrations`) | Setup › Connections (HTTP API connections) | API integrations |
+| Workflow approvals and what workflows did outside OpsX | Workflow Studio › Approvals & activity (`/workflows/activity`) | a run's history (waiting steps) | Approvals & activity |
 | AWS resources | AWS Operations | customer AWS tab (not connected note) | AWS Operations |
 | Proof for a period | Reports | investigation print, customer Evidence tab | Reports |
 | KPIs | Reports › KPIs | none | — |

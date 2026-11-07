@@ -15,6 +15,7 @@ import {
 } from "./adapters";
 import type { Check } from "../setup/doctor";
 import { commandLine, findRule, type Rule } from "./commands";
+import { ROLE_RANK, ROLE_WORD } from "../workflows/approvals";
 import { serversWithAccess, type ServerView } from "./inventory";
 import type { Route } from "./access";
 
@@ -215,7 +216,7 @@ export async function trustHostKey(
 
 export async function approvedRules(): Promise<Rule[]> {
   return query<Rule>(
-    "SELECT id, name, pattern, os FROM command_rules WHERE status = 'approved' ORDER BY name",
+    "SELECT id, name, pattern, os, min_role, needs_approval FROM command_rules WHERE status = 'approved' ORDER BY name",
   );
 }
 
@@ -228,6 +229,11 @@ export interface RunRequest {
   signal: AbortSignal;
   dryRun: boolean;
   who: { runId: string; workflowId: string };
+  starterRole: string | null;
+  approval: (
+    reason: string,
+    request: Record<string, unknown>,
+  ) => Promise<{ by: string; note: string; at: string }>;
 }
 
 export async function runCommand(req: RunRequest) {
@@ -252,7 +258,27 @@ export async function runCommand(req: RunRequest) {
     rule: m.rule.name,
     via: `${route.connectionName} (${route.kind === "ssh" ? "SSH" : "AWS SSM"})`,
   };
-  if (req.dryRun) return { ...base, wouldRun: true };
+  // Policy of the rule: who may use it, and whether a person approves each use (U7).
+  const need = m.rule.min_role ?? "engineer";
+  if ((ROLE_RANK[req.starterRole ?? "viewer"] ?? 0) < ROLE_RANK[need]!)
+    throw new Error(
+      `"${m.rule.name}" may only be used in runs started by ${ROLE_WORD[need]} or above; this run was started by ${req.starterRole ? (ROLE_WORD[req.starterRole] ?? req.starterRole) : "an unknown user"}.`,
+    );
+  if (req.dryRun)
+    return { ...base, wouldRun: true, needsApproval: !!m.rule.needs_approval };
+  const approved = m.rule.needs_approval
+    ? await req.approval(
+        `Run "${base.command}" on ${server.name} (rule ${m.rule.name})`,
+        {
+          kind: "command",
+          command: base.command,
+          server: server.name,
+          rule: m.rule.name,
+          via: base.via,
+        },
+      )
+    : null;
+
   const k = await execConnection(route.connectionId);
   if (!k) throw new Error("The connection is gone.");
   const opts = {
@@ -318,6 +344,7 @@ export async function runCommand(req: RunRequest) {
   );
   return {
     ...base,
+    ...(approved && { approvedBy: approved.by, approvalNote: approved.note }),
     exitCode: r.exitCode,
     stdout: r.stdout,
     stderr: r.stderr,

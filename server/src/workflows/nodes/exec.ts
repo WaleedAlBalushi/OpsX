@@ -24,12 +24,17 @@ async function run(c: NodeContext, dry: boolean) {
   const r = await runCommand({
     serverId: c.target.key,
     command,
-    via: c.config.via && c.config.via !== "auto" ? String(c.config.via) : undefined,
+    via:
+      c.config.via && c.config.via !== "auto"
+        ? String(c.config.via)
+        : undefined,
     timeoutMs,
     maxBytes: s.limits.execMaxOutputBytes,
     signal: c.signal,
     dryRun: dry,
     who: { runId: c.runId, workflowId: c.workflowId },
+    starterRole: c.startedBy.role,
+    approval: c.approval,
   });
   if (dry)
     return {

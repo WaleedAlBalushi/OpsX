@@ -121,7 +121,7 @@ export interface Step {
   item_label: string | null;
   node_type: string;
   class: string;
-  status: "running" | "ok" | "failed" | "skipped";
+  status: "running" | "ok" | "failed" | "skipped" | "waiting";
   port: string | null;
   attempt: number;
   output: unknown;
@@ -196,12 +196,15 @@ export const runTone = (s: string): DeckTone =>
       ? "warn"
       : s === "failed" || s === "timed_out"
         ? "bad"
-        : s === "running" || s === "queued"
-          ? "info"
-          : "unk";
+        : s === "waiting"
+          ? "warn"
+          : s === "running" || s === "queued"
+            ? "info"
+            : "unk";
 export const RUN_WORD: Record<string, string> = {
   queued: "Queued",
   running: "Running",
+  waiting: "Waiting for approval",
   completed: "Completed",
   partial: "Partly failed",
   failed: "Failed",
@@ -209,7 +212,15 @@ export const RUN_WORD: Record<string, string> = {
   timed_out: "Timed out",
 };
 export const stepTone = (s: string): DeckTone =>
-  s === "ok" ? "ok" : s === "failed" ? "bad" : s === "running" ? "info" : "unk";
+  s === "ok"
+    ? "ok"
+    : s === "failed"
+      ? "bad"
+      : s === "waiting"
+        ? "warn"
+        : s === "running"
+          ? "info"
+          : "unk";
 
 // One-line summary of a node's settings, shown on the canvas.
 export function summaryOf(n: WfNode): string {
@@ -818,7 +829,9 @@ export function RunsPanel({
   );
   const live =
     detail.data &&
-    (detail.data.status === "queued" || detail.data.status === "running");
+    (detail.data.status === "queued" ||
+      detail.data.status === "running" ||
+      detail.data.status === "waiting");
   useEffect(() => {
     if (!live) return;
     const t = setInterval(() => {
@@ -1041,7 +1054,9 @@ function StepLine({
                 ? "Failed"
                 : s.status === "skipped"
                   ? "Skipped"
-                  : "Running"}
+                  : s.status === "waiting"
+                    ? "Waiting for approval"
+                    : "Running"}
           </Tag>
           <strong>{n?.name || s.node_id}</strong>
           <span className="dk-note mono">
@@ -1064,6 +1079,8 @@ function StepLine({
 // The items a For each ran, each with its own steps. An item's result: failed if a step failed, otherwise what its
 // Set result said, otherwise OK (the same rule the engine uses for Collect).
 function itemTone(steps: Step[]): { tone: DeckTone; word: string } {
+  if (steps.some((x) => x.status === "waiting"))
+    return { tone: "warn", word: "Waiting for approval" };
   if (steps.some((x) => x.status === "running"))
     return { tone: "info", word: "Running" };
   if (steps.some((x) => x.status === "failed"))

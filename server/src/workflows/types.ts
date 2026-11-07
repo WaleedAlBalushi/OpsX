@@ -57,6 +57,13 @@ export interface NodeContext {
   signal: AbortSignal;
   limits: Limits;
   log: (line: string) => void;
+  // Who started the run (role decides what policies allow), and asking a person: resolves when approved, throws
+  // when rejected or expired, and pauses the step (the run waits) while nobody has decided.
+  startedBy: { id: string | null; role: string | null };
+  approval: (
+    reason: string,
+    request: Record<string, unknown>,
+  ) => Promise<{ by: string; note: string; at: string }>;
 }
 
 export interface NodeResult {
@@ -158,6 +165,7 @@ export interface Limits {
   execTimeoutSec: number; // one remote command, at most
   execMaxOutputBytes: number; // stdout + stderr kept per command
   execConcurrency: number; // remote commands at once in the runner (one per server always)
+  approvalHours: number; // a request nobody decided expires after this
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -175,4 +183,5 @@ export const DEFAULT_LIMITS: Limits = {
   execTimeoutSec: 60,
   execMaxOutputBytes: 64 * 1024,
   execConcurrency: 10,
+  approvalHours: 24,
 };

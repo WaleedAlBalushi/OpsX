@@ -15,6 +15,7 @@ import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { uuid } from "../validate";
 import { opClass, validateManifest } from "./integrations";
+import { setPolicy } from "../workflows/approvals.controller";
 
 // Integration packages (Workflow Studio U6). An admin imports a package; a SOC lead or admin who didn't import it
 // approves it (decision 2026-11-08). Approving a version replaces the version approved before. Every change is audited.
@@ -26,7 +27,7 @@ export class IntegrationPackagesController {
   @Get()
   async list() {
     return query(
-      `SELECT p.id, p.key, p.version, p.name, p.status, p.manifest, p.created_at, p.approved_at, p.created_by,
+      `SELECT p.id, p.key, p.version, p.name, p.status, p.manifest, p.min_role, p.needs_approval, p.created_at, p.approved_at, p.created_by,
          cu.name AS created_by_name, au.name AS approved_by_name
        FROM integration_packages p LEFT JOIN users cu ON cu.id = p.created_by LEFT JOIN users au ON au.id = p.approved_by
        ORDER BY lower(p.name), p.created_at DESC`,
@@ -121,6 +122,16 @@ export class IntegrationPackagesController {
       clientIp(req),
     );
     return { ok: true };
+  }
+
+  @Post(":id/policy")
+  @Roles(...LEAD)
+  policy(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    return setPolicy("integration_packages", id, body, req);
   }
 
   @Post(":id/disable")
