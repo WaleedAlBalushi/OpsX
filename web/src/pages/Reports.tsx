@@ -837,18 +837,23 @@ export function Reports() {
           {list.length === 0 ? (
             <EmptyState title="No customers yet">Reports are built from check results. Add a customer and approve its baseline first.</EmptyState>
           ) : (
-            <div className="rp-cards">
+            <div className="dk-srcs">
               {CATALOG.map((i) => (
-                <button key={i.key} type="button" className="rp-card" onClick={() => set({ report: i.key })}>
+                <button key={i.key} type="button" className="dk-src dk-report" onClick={() => set({ report: i.key })}>
+                  <span className="dk-label">{i.group}</span>
                   <strong>{i.title}</strong>
-                  <span>{i.sub}</span>
-                  <small className="rp-group">{i.group}</small>
+                  <span className="dk-cust-line">{i.sub}</span>
+                  <span className="dk-cust-foot">
+                    <span className="dk-note">{i.customer ? "per customer" : "all customers"}{i.period ? " · 7 or 30 days" : ""}</span>
+                    <span className="btn btn-sm dk-go">Build report <span aria-hidden="true">→</span></span>
+                  </span>
                 </button>
               ))}
-              <Link className="rp-card" to="/reports/kpis">
+              <Link className="dk-src dk-report" to="/reports/kpis">
+                <span className="dk-label">Performance</span>
                 <strong>KPIs</strong>
-                <span>Detection and recovery times, with each formula and its limits</span>
-                <small className="rp-group">Performance</small>
+                <span className="dk-cust-line">Detection and recovery times, with each formula and its limits</span>
+                <span className="dk-cust-foot"><span className="dk-note">all customers</span><span className="btn btn-sm dk-go">Open KPIs <span aria-hidden="true">→</span></span></span>
               </Link>
             </div>
           )}

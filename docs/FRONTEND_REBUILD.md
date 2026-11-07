@@ -45,6 +45,7 @@ working links, kept depth, build and test results, list of changes and limits, s
 | 7 | "Signal Deck" dashboards: Overview, Customers, Customer detail, Ingestion (`console/deck.tsx`) | Built on test data; other workspaces next |
 | 7.1 | Refinement steps 1–2: customer cards, customer Telemetry / Ingestion / Splunk summaries | Checked on a temporary local Splunk; AWS lab check pending |
 | 7.2 | Refinement step 3: source cards, Source Detail page and API | Checked on a temporary local Splunk; AWS lab check pending |
+| 7.3 | Refinement steps 4–6: Matrix, History, Volume, Splunk environments, Issues cards, ingestion comparison, Topology links, Reports | Checked on a temporary local Splunk; AWS lab check pending |
 
 ## Limits still open
 

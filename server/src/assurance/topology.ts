@@ -233,19 +233,24 @@ export async function buildGraph(opts: {
     );
   };
   const indexKey = (conn: string, name: string) => `index:${conn}:${name}`;
+  // A telemetry node opens its Source detail page when OpsX knows the customer; otherwise the Sources list.
+  const sourceTo = (conn: string, type: "host" | "index" | "sourcetype", name: string, tab?: string) => {
+    const c = owner.get(conn);
+    return c ? `/telemetry/source/${c}/${type}/${encodeURIComponent(name)}${tab ? `?tab=${tab}` : ""}` : "/telemetry";
+  };
   const ensureIndex = (conn: string, name: string) =>
     nodes.get(indexKey(conn, name)) ??
     put({
       ...blank(indexKey(conn, name), "index", name),
       customerId: owner.get(conn) ?? null,
-      to: "/telemetry",
+      to: sourceTo(conn, "index", name),
     });
   const ensureHost = (conn: string, name: string) =>
     nodes.get(`host:${conn}:${name}`) ??
     put({
       ...blank(`host:${conn}:${name}`, "host", name),
       customerId: owner.get(conn) ?? null,
-      to: "/telemetry",
+      to: sourceTo(conn, "host", name),
     });
   const ensureLogType = (conn: string, subject: string) => {
     const key = `logtype:${conn}:${subject}`;
@@ -257,7 +262,7 @@ export async function buildGraph(opts: {
       ...blank(key, "logtype", name ?? value),
       customerId: owner.get(conn) ?? null,
       sub: host ?? null,
-      to: "/telemetry",
+      to: host ? sourceTo(conn, "host", host, "logtypes") : "/telemetry",
     });
     if (host) {
       ensureHost(conn, host);
@@ -297,7 +302,7 @@ export async function buildGraph(opts: {
       const n = put({
         ...blank(`forwarder:${conn}:${f.subject}`, "forwarder", f.subject),
         customerId: owner.get(conn) ?? null,
-        to: "/telemetry",
+        to: sourceTo(conn, "host", f.subject),
       });
       touch(n);
       link(n.key, `splunk:${conn}`, "sends_to");
@@ -337,7 +342,7 @@ export async function buildGraph(opts: {
       n = nodes.get(key) ?? put({
         ...blank(key, "forwarder", c.subject),
         customerId: owner.get(conn) ?? null,
-        to: "/telemetry",
+        to: sourceTo(conn, "host", c.subject),
       });
       link(key, `splunk:${conn}`, "sends_to");
     } else if (c.kind === "scheduled_search") {

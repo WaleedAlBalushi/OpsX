@@ -252,7 +252,7 @@ export function NodePanel({
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         {node.to && (
           <Link className="btn btn-sm" to={node.to}>
-            Open resource
+            Open resource details →
           </Link>
         )}
         {customerId && !synthetic && (

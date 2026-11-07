@@ -256,6 +256,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-07 | Steps 4–6 done in one pass: Matrix/History/Volume rework, Splunk environment cards and page, Issues as cards, cross-customer ingestion comparison, topology to Source detail. |
 | 2026-11-07 | Step 3: a source = customer + host/index/sourcetype with all its expectations; Source Detail page owns the per-source view. |
 | 2026-11-07 | Refinement plan approved (6 steps, push per step). Steps 1–2 done: richer customer cards, customer tabs as summaries with a button to each full view. A source = all expectations of a host/index, not one expectation. |
 | 2026-11-07 | Visual direction "Signal Deck" approved from a design canvas and built with the OpsX colours (`web/src/console/deck.tsx`): Overview, Customers, Customer detail and Ingestion first, then the other workspaces. See `progress/2026-11-07-signal-deck.md`. |

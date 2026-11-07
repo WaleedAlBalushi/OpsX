@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Server } from "lucide-react";
 import { siemVerdict } from "../facts";
-import { Disclosure } from "../console/ds";
+import { useView, ViewTabs } from "../console/ds";
+import { CustomerSplunkEnv, type Env as EnvRow } from "./Environments";
 import { TelemetrySiem } from "./Telemetry";
 import { api } from "../api";
 import { Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
@@ -455,6 +456,9 @@ export function ServerWhy() {
     [id, hours],
   );
   const [metric, setMetric] = useState<Metric>("disk");
+  const [view, setView] = useView(["overview", "performance", "health"] as const);
+  const envs = useLoad(() => api.get<{ environments: EnvRow[] }>("/console/overview"), [id]);
+  const env = envs.data?.environments.find((e) => e.id === id) ?? null;
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
   const now = data.metrics?.value.hosts[0];
@@ -495,7 +499,33 @@ export function ServerWhy() {
   const notGreen = data.health?.value.notGreen ?? [];
   return (
     <>
-      <Topbar crumbs={["Splunk Operations", "Server"]} tabs={TABS} />
+      <Topbar crumbs={["Splunk Operations", "Environments", data.name]} tabs={TABS} />
+      <div className="dk-ident" style={{ marginBottom: 12 }}>
+        <div>
+          <span className="dk-avatar lg" aria-hidden="true">S</span>
+          <div>
+            <h1>{data.name}</h1>
+            <p>Splunk environment · <span className="mono">{host ?? data.host}</span>{env?.lastRead ? ` · read ${ago(env.lastRead)}` : ""}</p>
+          </div>
+        </div>
+        <ViewTabs
+          label="Environment views"
+          value={view}
+          onChange={setView}
+          options={[
+            { key: "overview", label: "Overview" },
+            { key: "performance", label: "Performance" },
+            { key: "health", label: "Health & queues" },
+          ]}
+        />
+      </div>
+      {view === "overview" && (env ? <div className="dk-page"><CustomerSplunkEnv e={env} here /></div> : envs.error ? <ErrorNote error={envs.error} /> : <Loading />)}
+      {view === "health" && (
+        <TopbarOff.Provider value={true}>
+          <TelemetrySiem only={id} />
+        </TopbarOff.Provider>
+      )}
+      {view === "performance" && (<>
       <Verdict
         state={data.health?.value.condition ?? "unknown"}
         meta={[
@@ -678,11 +708,7 @@ export function ServerWhy() {
         server/health/splunkd. The 5 GB line is Splunk's default minFreeSpace,
         not read from this server.
       </p>
-      <Disclosure title="Splunk health detail" note="Features not green, queues and forwarders for this environment">
-        <TopbarOff.Provider value={true}>
-          <TelemetrySiem only={id} />
-        </TopbarOff.Provider>
-      </Disclosure>
+      </>)}
     </>
   );
 }

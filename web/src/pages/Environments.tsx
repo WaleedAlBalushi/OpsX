@@ -15,7 +15,7 @@ import { useState } from "react";
 // Splunk Operations · Environments. Primary question: "Is each customer's Splunk reachable and working?"
 // Lost access is "Integration unavailable", never "Splunk down": OpsX can only say what it can read.
 
-interface Env {
+export interface Env {
   id: string;
   name: string;
   customerId: string | null;
@@ -53,6 +53,10 @@ export function Environments({ embedded }: { embedded?: boolean } = {}) {
   const navigate = useNavigate();
   const list = [...(data?.environments ?? [])].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   const [mode, setMode] = useState<"cards" | "table" | null>(null);
+  const [filter, setFilter] = useState<"all" | "attention" | "unreachable">("all");
+  const [text, setText] = useState("");
+  const infra = useLoad(() => api.get<InfraRow[]>("/infrastructure"), [tick]);
+  const sched = useLoad(() => api.get<Sched>("/telemetry/scheduled-searches"), [tick]);
   const shown = mode ?? (list.length > 12 ? "table" : "cards");
   const bad = list.filter((e) => rank(e) < 4).length;
   const customer = (e: Env) => (e.customerId ? (rows?.find((r) => r.id === e.customerId)?.name ?? "Customer") : "Shared");
@@ -83,30 +87,26 @@ export function Environments({ embedded }: { embedded?: boolean } = {}) {
         </Empty>
       )}
       {list.length > 0 && shown === "cards" && (
-        <div className="ds-envs">
-          {list.map((e) => (
-            <button key={e.id} type="button" className="ds-env" onClick={() => navigate(`/infrastructure/${e.id}`)}>
-              <h3>{e.name}</h3>
-              <span className="ds-env-meaning">{meaningOf(e)}</span>
-              <dl>
-                <dt>Customer</dt>
-                <dd>{customer(e)}</dd>
-                <dt>Connection</dt>
-                <dd><Pill state={e.reachable ? "healthy" : "unknown"} label={e.reachable ? "Reachable" : "Integration unavailable"} /></dd>
-                <dt>Splunk health</dt>
-                <dd><Pill state={e.health} /></dd>
-                <dt>Resources</dt>
-                <dd>
-                  {e.resources
-                    ? `CPU ${pct(e.resources.cpuPercent)} · Memory ${pct(e.resources.memPercent)} · Disk ${pct(e.resources.disk?.usedPercent)}`
-                    : "No fresh reading"}
-                </dd>
-                <dt>Last read</dt>
-                <dd>{e.lastRead ? `${sinceAgo(e.lastRead)}` : "Never"}</dd>
-              </dl>
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="dk-head dk-tools">
+            <span className="dk-chips" role="group" aria-label="Filter">
+              {(["all", "attention", "unreachable"] as const).map((k) => (
+                <button key={k} type="button" className="dk-chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                  {k === "all" ? `All ${list.length}` : k === "attention" ? `Needs attention ${bad}` : `Unreachable ${list.filter((e) => !e.reachable).length}`}
+                </button>
+              ))}
+            </span>
+            <input className="dk-find" aria-label="Find an environment" placeholder="Find an environment or customer…" value={text} onChange={(ev) => setText(ev.target.value)} />
+          </div>
+          <div className="dk-srcs" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}>
+            {list
+              .filter((e) => filter === "all" || (filter === "attention" ? rank(e) < 4 : !e.reachable))
+              .filter((e) => !text.trim() || `${e.name} ${customer(e)}`.toLowerCase().includes(text.trim().toLowerCase()))
+              .map((e) => (
+                <EnvCard key={e.id} e={e} customer={customer(e)} info={infra.data?.find((x) => x.id === e.id) ?? null} sched={sched.data?.servers.find((x) => x.id === e.id)?.scheduler ?? null} />
+              ))}
+          </div>
+        </>
       )}
       {list.length > 0 && shown === "table" && (
         <DataTable
@@ -129,6 +129,53 @@ export function Environments({ embedded }: { embedded?: boolean } = {}) {
         />
       )}
     </>
+  );
+}
+
+interface InfraRow { id: string; health: { notGreen?: Array<{ name: string; health: string }> } | null }
+
+// One Splunk environment in the fleet: connection, Splunk's own health, the server under it, the scheduler, the
+// newest warnings and the last read. Application and server are judged apart.
+function EnvCard({ e, customer, info, sched }: { e: Env; customer: string; info: InfraRow | null; sched: Sched["servers"][number]["scheduler"] }) {
+  const app: DeckTone = !e.reachable ? "unk" : toneOfCondition(e.health);
+  const srv: DeckTone = !e.reachable || !e.resources ? "unk" : toneOfCondition(e.infrastructure.condition);
+  const tone = app === "bad" || srv === "bad" ? "bad" : app === "warn" || srv === "warn" ? "warn" : undefined;
+  const notGreen = info?.health?.notGreen ?? [];
+  const r = e.resources;
+  return (
+    <article className={`dk-src${tone ? ` t-${tone}` : ""}`} aria-label={e.name}>
+      <span className="dk-cust-top">
+        <span className="dk-src-id">
+          <strong title={e.name} style={{ fontFamily: "var(--font)", fontSize: 15, fontWeight: 600 }}>{e.name}</strong>
+          <span className="dk-note">{customer}</span>
+        </span>
+        <Tag tone={e.reachable ? "ok" : "unk"}>{e.reachable ? "Connected" : "Unavailable"}</Tag>
+      </span>
+      <span className="dk-cust-line">{meaningOf(e)}</span>
+      <span className="dk-areas">
+        <span className="dk-area"><span className="dk-area-name">Splunk application</span><Tag tone={app}>{app === "unk" ? "Unknown" : app === "ok" ? "Healthy" : app === "bad" ? "Failing" : "Warning"}</Tag></span>
+        <span className="dk-area"><span className="dk-area-name">Server under Splunk</span><Tag tone={srv}>{srv === "unk" ? "No reading" : srv === "ok" ? "Within limits" : srv === "bad" ? "Over a limit" : "Near a limit"}</Tag></span>
+      </span>
+      {r ? (
+        <span className="dk-cust-checks">
+          {([["CPU", r.cpuPercent], ["Memory", r.memPercent], [`Disk ${r.disk?.mount ?? ""}`.trim(), r.disk?.usedPercent ?? null]] as Array<[string, number | null]>).map(([n, v]) => (
+            <span key={n} className="dk-meter-row"><span>{n}</span><Meter percent={v} tone={meterTone(v)} label={n} /><span className="mono">{fixed(v)}</span></span>
+          ))}
+        </span>
+      ) : (
+        <span className="dk-note">No fresh CPU, memory or disk reading.</span>
+      )}
+      <span className="dk-cust-row"><span>Scheduled searches</span><span>{sched ? (sched.condition === "healthy" ? `keeping up · ${sched.runs} runs` : `${sched.errored} errored, ${sched.skipped} skipped`) : "no reading"}</span></span>
+      {notGreen.length > 0 && (
+        <ul className="dk-lines">
+          {notGreen.slice(0, 2).map((f) => <li key={f.name}><Tag tone={f.health === "red" ? "bad" : "warn"}>{f.health === "red" ? "Red" : "Yellow"}</Tag><span>{healthMeaning(f.name)}</span></li>)}
+        </ul>
+      )}
+      <span className="dk-cust-foot">
+        <span className="dk-note">{e.lastRead ? `Read ${sinceAgo(e.lastRead)}` : "Never read"}</span>
+        <Go to={`/infrastructure/${e.id}`}>View environment</Go>
+      </span>
+    </article>
   );
 }
 
@@ -172,7 +219,7 @@ export function CustomerSplunk({ customerId }: { customerId: string }) {
   );
 }
 
-function CustomerSplunkEnv({ e }: { e: Env }) {
+export function CustomerSplunkEnv({ e, here }: { e: Env; here?: boolean }) {
   const d = useLoad(() => api.get<EnvDetail>(`/infrastructure/${e.id}?hours=24`), [e.id]);
   const diag = useLoad(() => api.get<Diag>(`/logs/splunkd/${e.id}?range=1d`), [e.id]);
   const sched = useLoad(() => api.get<Sched>("/telemetry/scheduled-searches"), [e.id]);
@@ -201,9 +248,9 @@ function CustomerSplunkEnv({ e }: { e: Env }) {
   return (
     <>
       <Card wide tone={appTone === "bad" || srvTone === "bad" ? "bad" : appTone === "warn" || srvTone === "warn" ? "warn" : undefined}
-        title={e.name}
+        title={here ? "What OpsX reads from this Splunk" : e.name}
         tag={<Tag tone={e.reachable ? "ok" : "unk"}>{e.reachable ? "Connected" : "Integration unavailable"}</Tag>}
-        action={<Go to={`/infrastructure/${e.id}`}>View environment</Go>}>
+        action={here ? undefined : <Go to={`/infrastructure/${e.id}`}>View environment</Go>}>
         <p className="dk-sentence">{meaningOf(e)}</p>
         <div className="dk-tiles">
           <span className="dk-tile">Splunk application<Tag tone={appTone}>{!e.reachable ? "Unknown" : e.health === "healthy" ? "Healthy" : e.health === "broken" ? "Failing" : e.health === "degraded" ? "Warning" : "Unknown"}</Tag><span>{h?.actual ?? "health report not read"}</span></span>
@@ -243,7 +290,7 @@ function CustomerSplunkEnv({ e }: { e: Env }) {
               )}
             </>
           )}
-          <span className="dk-card-foot"><span className="dk-note">Read from Splunk's own introspection</span><Go to={`/infrastructure/${e.id}`}>View performance</Go></span>
+          <span className="dk-card-foot"><span className="dk-note">Read from Splunk's own introspection</span><Go to={`/infrastructure/${e.id}?view=performance`}>View performance</Go></span>
         </Card>
         <Card title="Internal diagnostics" tone={worth.some((p) => p.level === "ERROR" || p.level === "FATAL") ? "warn" : undefined}
           tag={diag.data?.totals ? <Tag tone={diag.data.totals.worth ? "warn" : "ok"}>{diag.data.totals.worth ? `${diag.data.totals.worth} worth a look` : "Nothing notable"}</Tag> : undefined}>

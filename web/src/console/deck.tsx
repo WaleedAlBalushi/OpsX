@@ -35,6 +35,15 @@ export function sizeParts(mib: number | null | undefined): [string, string] {
 export const size = (mib: number | null | undefined) =>
   sizeParts(mib).join(" ").trim();
 
+// What each state means, shown on hover of every tag: the first level is the word, this is the next.
+const MEANS: Record<DeckTone, string> = {
+  ok: "Healthy: fresh evidence shows it works as expected.",
+  warn: "Degraded or at risk: part of it is late, partial or near a limit. No full failure.",
+  bad: "Broken: evidence shows it is failing now.",
+  unk: "Unknown or not checked: OpsX has no current evidence, so it can't say. Never counted as healthy.",
+  info: "Information: a state without a verdict, such as recovering, proposed or an estimate.",
+};
+
 export function Tag({
   tone,
   children,
@@ -44,7 +53,7 @@ export function Tag({
 }) {
   const Icon = ICON[tone];
   return (
-    <span className={`dk-tag t-${tone}`}>
+    <span className={`dk-tag t-${tone}`} title={MEANS[tone]}>
       <Icon size={13} aria-hidden="true" />
       {children}
     </span>
@@ -508,8 +517,8 @@ export function Avatar({ name }: { name: string }) {
 
 export function More({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link className="dk-more" to={to}>
-      {children} →
+    <Link className="btn btn-sm dk-go" to={to}>
+      {children} <span aria-hidden="true">→</span>
     </Link>
   );
 }

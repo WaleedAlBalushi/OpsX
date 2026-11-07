@@ -401,7 +401,43 @@ export function IngestionOverview({ customerId, embedded }: { customerId?: strin
           OpsX can only compare usage once a daily allowance is approved.
         </EmptyState>
       )}
-      {data && focus && (
+      {data && focus && !only && rows.length > 1 && (
+        <div className="dk-page">
+          <Card title="Today across customers" tag={<span className="dk-note">closest to its allowance first · solid = measured, hatched = estimate to midnight</span>}>
+            <ul className="dk-compare">
+              {rows.map((r) => {
+                const risk = riskOf(r);
+                const tone = risk >= 3 ? "bad" : risk ? "warn" : "ok";
+                const cross = crossingTime(r.usedMib, r.projection?.value ?? null, r.allowedMib, r.hoursElapsed);
+                return (
+                  <li key={r.id} className={risk >= 2 ? `t-${tone}` : undefined}>
+                    <span className="dk-compare-who">
+                      <strong>{r.customer}</strong>
+                      <span className="dk-note">{r.index} · {SIGNAL[r.signal]}</span>
+                    </span>
+                    <Runway used={r.usedMib} estimate={r.projection?.value ?? null} allowance={r.allowedMib} licence={null} />
+                    <span className="dk-compare-num">
+                      <b className={tone !== "ok" ? `t-${tone}` : undefined}>{r.percent === null ? "—" : `${Math.round(r.percent)}%`}</b>
+                      <span className="dk-note">{size(r.usedMib)} of {size(r.allowedMib)}</span>
+                    </span>
+                    <span className="dk-compare-num">
+                      <b>{r.projection ? `≈ ${size(r.projection.value)}` : "—"}</b>
+                      <span className="dk-note">{r.projection ? (cross ? `passes ≈ ${cross}` : "by midnight") : "too early to estimate"}</span>
+                    </span>
+                    <Spark r={r} />
+                    <Go to={`/ingestion?customer=${r.customerId}`}>View analysis</Go>
+                  </li>
+                );
+              })}
+            </ul>
+            <Legend items={[{ tone: "info", name: "Used so far" }, { tone: "est", name: "Estimate to midnight" }, { tone: "limit", name: "Approved allowance" }]} />
+          </Card>
+          <Disclosure title="Splunk licence capacity" note={`${data.capacity.filter((k) => k.quotaBytes !== null).length} of ${data.capacity.length} read`}>
+            <CapacityPanel capacity={data.capacity} />
+          </Disclosure>
+        </div>
+      )}
+      {data && focus && (only || rows.length === 1) && (
         <div className="dk-page">
           {embedded && rows.length > 1 && (
             <span className="dk-toggle" role="group" aria-label="Allowance">

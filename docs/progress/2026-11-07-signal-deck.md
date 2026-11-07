@@ -62,3 +62,30 @@ words. Not yet checked against the AWS Splunk lab.
 
 Checked on the temporary local Splunk: a host with a stopped log type reads "The host still sends logs, but
 access_combined has stopped arriving. Visibility is partial."; a real delivery check returned Partial with its gap.
+
+## Refinement steps 4–6 (one pass)
+- **Matrix**: sized to its data (no stretching), sticky host column and headers, host names open Source detail,
+  per-host "N missing", inspector beside the grid (cell evidence, column across hosts), a key that explains every
+  square. Distinct looks: not reporting (red ✕), health log stopped (amber ✕), can't evaluate (hatched ?), approved
+  with no result (dashed –), waiting for approval (dashed •), seen not expected (dotted ·), blank = not sent.
+- **Reporting history**: summary row (interruptions, sources affected, longest gap, can't evaluate, % of periods
+  checked), one sentence per episode in what OpsX observed ("OpsX saw no … logs reach Splunk from … until …"), calm
+  summary when nothing broke, hatched = no check result, links to each source.
+- **Volume & quality**: summary row, plain sentence per check, bars coloured by meaning (below the alarm floor red,
+  above double amber with "no alarm"), median and p95 delay against the allowed line, timestamp / line-breaking /
+  old / future counts. Missing hours stay gaps.
+- **Splunk Operations**: environment cards (application vs server judged apart, CPU / memory / disk meters,
+  scheduler, newest warnings in plain words, last read) with filter and search; the environment page has Overview
+  (the same summary as the customer Splunk tab), Performance and Health & queues.
+- **Issues**: cards with probable cause marked "not confirmed" (or "confirmed by an engineer"), possible impact,
+  recovery-check progress and an Investigate button; calm empty state with recovering / resolved counts and median
+  time to verified recovery, plus a pointer to Blind Spots.
+- **Ingestion › All customers**: a comparison list (runway, %, estimate, crossing time, 30 days) instead of one
+  customer's full analysis; the full view opens per customer.
+- **Topology**: host / index / log type / forwarder nodes open their Source detail.
+- **Reports**: one grid of report cards with a Build report button.
+- Platform-wide: every "Details →" text link is a button; status tags explain Healthy / Degraded / Broken / Unknown on
+  hover.
+
+Checked on the temporary local Splunk. The comparison list needs two or more allowances, so it wasn't visible with
+the single test customer.

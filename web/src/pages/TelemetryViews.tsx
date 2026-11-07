@@ -4,9 +4,11 @@ import { api } from "../api";
 import { Topbar } from "../kit";
 import { useScope } from "../scope";
 import { ErrorNote, useLoad } from "../ui";
-import { Block, Drawer, EmptyState, Skeleton, SummaryCards, Term } from "../console/ds";
+import { Block, EmptyState, Skeleton, SummaryCards, Term } from "../console/ds";
 import { Heading, since } from "../console/ui";
 import { TERMS } from "../meaning";
+import { sourceOf, sourcePath } from "../console/SourceTable";
+import { Go, Tag } from "../console/deck";
 import { TELEMETRY_TABS } from "./Telemetry";
 import { CustomerSelect, NeedCustomer, useCustomer } from "./Topology";
 
@@ -121,81 +123,123 @@ export function SourceMatrix() {
               {data.totalHosts > data.hosts.length ? ` · the ${data.hosts.length} needing attention first of ${data.totalHosts}` : ""}
             </span>
           </div>
-          <div className="mx-wrap ds-group-card">
-            <table className="mx">
-              <thead>
-                <tr>
-                  <th className="mx-host">Host</th>
-                  {types.map((t) => (
-                    <th key={t}>
-                      <button type="button" className="mx-col" title={t} onClick={() => { setSel(null); setCol(t); }}>
-                        <span>{t}</span>
-                      </button>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {hosts.map((h) => (
-                  <tr key={h} className={lostHosts.has(h) ? "mx-bad" : undefined}>
-                    <td className="mx-host" title={h}>{h}</td>
-                    {types.map((t) => {
-                      const list = map.get(`${h}|${t}`) ?? [];
-                      const c = list.find((x) => x.state === "lost") ?? list.find((x) => x.state === "cannot_evaluate") ?? list[0];
-                      if (!c) return <td key={t} aria-label={`${h} doesn't send ${t}`} />;
-                      return (
-                        <td key={t}>
-                          <button
-                            type="button"
-                            className={`mx-cell ${c.state}${sel === c ? " on" : ""}`}
-                            aria-label={`${h}, ${t}: ${CELL[c.state].word}${c.pattern === "event_driven" ? ", event-driven" : ""}`}
-                            title={`${t}: ${CELL[c.state].word}`}
-                            onClick={() => { setCol(null); setSel(c); }}
-                          >
-                            {CELL[c.state].icon}
-                          </button>
-                        </td>
-                      );
-                    })}
+          <div className="mx-layout">
+            <div className="mx-wrap ds-group-card">
+              <table className="mx">
+                <thead>
+                  <tr>
+                    <th className="mx-host">Host</th>
+                    {types.map((t) => (
+                      <th key={t} className={col === t ? "on" : undefined}>
+                        <button type="button" className="mx-col" title={`${t}: show this log type across hosts`} onClick={() => { setSel(null); setCol(t); }}>
+                          <span>{t}</span>
+                        </button>
+                      </th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="mx-legend ds-group-card">
-            {(Object.keys(CELL) as Array<Cell["state"]>).map((s) => (
-              <span key={s}>
-                <span className={`mx-cell ${s}`}>{CELL[s].icon}</span> {CELL[s].word}
-              </span>
-            ))}
-            <span><span className="mx-cell blank" /> Not sent by this host</span>
+                </thead>
+                <tbody>
+                  {hosts.map((h) => {
+                    const mine = hostState(h);
+                    const lost = mine.filter((x) => x.state === "lost").length;
+                    return (
+                      <tr key={h} className={lost ? "mx-bad" : undefined}>
+                        <td className="mx-host" title={h}>
+                          <Link to={sourcePath(id!, "host", h)} className="mx-hostlink">{h}</Link>
+                          {lost > 0 && <span className="mx-count">{lost} missing</span>}
+                        </td>
+                        {types.map((t) => {
+                          const list = map.get(`${h}|${t}`) ?? [];
+                          const c = list.find((x) => x.state === "lost") ?? list.find((x) => x.state === "cannot_evaluate") ?? list[0];
+                          if (!c) return <td key={t} aria-label={`${h} doesn't send ${t}`}><span className="mx-cell blank" aria-hidden="true" /></td>;
+                          const required = c.role !== "health";
+                          return (
+                            <td key={t}>
+                              <button
+                                type="button"
+                                className={`mx-cell ${c.state}${c.state === "lost" && !required ? " health" : ""}${sel === c ? " on" : ""}`}
+                                aria-label={`${h}, ${t}: ${CELL[c.state].word}${c.state === "lost" ? (required ? ", security log" : ", health log") : ""}${c.pattern === "event_driven" ? ", event-driven" : ""}`}
+                                title={`${t}: ${CELL[c.state].word}`}
+                                onClick={() => { setCol(null); setSel(c); }}
+                              >
+                                {CELL[c.state].icon}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <aside className="mx-side">
+              <Inspector sel={sel} col={col} column={column} id={id!} />
+              <section className="dk-card mx-key">
+                <h2 className="dk-label">What each square means</h2>
+                <ul>
+                  {(["lost", "reporting", "cannot_evaluate", "no_check", "waiting_approval", "seen"] as const).map((k) => (
+                    <li key={k}>
+                      <span className={`mx-cell ${k}`} aria-hidden="true">{CELL[k].icon}</span>
+                      <span><strong>{CELL[k].word}</strong><small>{CELL[k].means}</small></span>
+                    </li>
+                  ))}
+                  <li>
+                    <span className="mx-cell lost health" aria-hidden="true">✕</span>
+                    <span><strong>Health log stopped</strong><small>A health (device alive) log, not a security log, stopped.</small></span>
+                  </li>
+                  <li>
+                    <span className="mx-cell blank" aria-hidden="true" />
+                    <span><strong>Blank</strong><small>This host doesn't send that log type. Not a failure.</small></span>
+                  </li>
+                </ul>
+              </section>
+            </aside>
           </div>
         </>
       )}
-      {sel && (
-        <Drawer title={`${sel.host} · ${sel.type}`} sub={`Index ${sel.index}`} onClose={close}
-          actions={<Link className="btn btn-sm" to={`/telemetry?customer=${id}`}>Open in Sources</Link>}>
-          <p style={{ margin: 0 }}><strong>{CELL[sel.state].word}.</strong> {CELL[sel.state].means}</p>
-          <dl className="inv-facts">
-            <div><dt>Latest result</dt><dd>{sel.actual ?? "—"}</dd></div>
-            <div><dt>Role</dt><dd>{sel.role ?? "not set"}</dd></div>
-            <div><dt>Reporting pattern</dt><dd>{(sel.pattern ?? "not learned yet").replace("_", " ")}</dd></div>
-          </dl>
-          {sel.pattern === "event_driven" && <p className="small muted" style={{ margin: 0 }}>{TERMS.eventDriven}</p>}
-        </Drawer>
-      )}
-      {col && (
-        <Drawer title={col} sub="Log type across hosts" onClose={close}>
-          <SummaryCards
-            label="Hosts by state"
-            items={(["lost", "cannot_evaluate", "reporting"] as const).map((k) => ({ key: k, label: CELL[k].word, count: column.filter((c) => c.state === k).length, tone: k === "lost" ? "bad" : k === "cannot_evaluate" ? "unk" : undefined }))}
-          />
-          <ul className="inv-list">
-            {column.filter((c) => PROBLEM.has(c.state)).map((c) => <li key={c.host}>{c.host}: {CELL[c.state].word}</li>)}
-          </ul>
-        </Drawer>
-      )}
     </>
+  );
+}
+
+// The selection inspector: one cell, one log type column, or a hint. Evidence first, then the way to the source.
+function Inspector({ sel, col, column, id }: { sel: Cell | null; col: string | null; column: Cell[]; id: string }) {
+  if (sel)
+    return (
+      <section className={`dk-card${sel.state === "lost" ? " t-bad" : ""}`}>
+        <span className="dk-label">{sel.host} · {sel.type}</span>
+        <p className="dk-sentence"><strong>{CELL[sel.state].word}.</strong> {CELL[sel.state].means}</p>
+        <dl className="inv-facts">
+          <div><dt>Latest result</dt><dd>{sel.actual ?? "—"}</dd></div>
+          <div><dt>Index</dt><dd>{sel.index}</dd></div>
+          <div><dt>Role</dt><dd>{sel.role === "health" ? "Health log (the device is alive)" : sel.role === "security" ? "Security log" : "not set"}</dd></div>
+          <div><dt>Reporting pattern</dt><dd>{(sel.pattern ?? "not learned yet").replace("_", " ")}</dd></div>
+        </dl>
+        {sel.pattern === "event_driven" && <p className="dk-note" style={{ margin: 0 }}>{TERMS.eventDriven}</p>}
+        <Go to={`${sourcePath(id, "host", sel.host)}?tab=logtypes`}>View source details</Go>
+      </section>
+    );
+  if (col)
+    return (
+      <section className="dk-card">
+        <span className="dk-label">{col} across hosts</span>
+        <span className="dk-facts">
+          {(["reporting", "lost", "cannot_evaluate"] as const).map((k) => (
+            <span key={k}><b className={k === "lost" && column.some((c) => c.state === k) ? "t-bad" : undefined}>{column.filter((c) => c.state === k).length}</b>{CELL[k].word}</span>
+          ))}
+        </span>
+        <ul className="dk-lines">
+          {column.filter((c) => PROBLEM.has(c.state)).map((c) => (
+            <li key={c.host}><Link to={sourcePath(id, "host", c.host)}>{c.host}</Link><span>{CELL[c.state].word}</span></li>
+          ))}
+        </ul>
+      </section>
+    );
+  return (
+    <section className="dk-card">
+      <span className="dk-label">Inspector</span>
+      <p className="dk-note" style={{ margin: 0 }}>Select a square to see its evidence, a column name for that log type across hosts, or a host name to open the host.</p>
+    </section>
   );
 }
 
@@ -234,13 +278,23 @@ function story(e: Episode) {
   const end = e.to ? (sameDay(e.from, e.to) ? hm(e.to) : clock(e.to)) : null;
   if (e.state === "unknown")
     return end
-      ? `OpsX couldn't evaluate ${what} from ${clock(e.from)} to ${end}, for ${dur(e.minutes)}.`
-      : `OpsX can't evaluate ${what} since ${clock(e.from)} (${dur(e.minutes)} so far).`;
-  const verb = e.worst === "broken" ? "stopped reporting" : "was late or partly missing";
+      ? `OpsX couldn't evaluate ${what} from ${clock(e.from)} to ${end} (${dur(e.minutes)}). Whether logs arrived then is not known.`
+      : `OpsX can't evaluate ${what} since ${clock(e.from)} (${dur(e.minutes)} so far). Whether logs arrive is not known.`;
+  if (e.worst !== "broken")
+    return end
+      ? `${what} arrived later than its usual rhythm from ${clock(e.from)} to ${end} (${dur(e.minutes)}).`
+      : `${what} has arrived later than its usual rhythm since ${clock(e.from)} (${dur(e.minutes)} so far).`;
   return end
-    ? `${what} ${verb} at ${clock(e.from)} and recovered at ${end}. The gap lasted ${dur(e.minutes)}.`
-    : `${what} ${verb} at ${clock(e.from)} and hasn't recovered (${dur(e.minutes)} so far).`;
+    ? `OpsX saw no ${what} logs reach Splunk from ${clock(e.from)} until ${end}. The gap lasted ${dur(e.minutes)}.`
+    : `OpsX has seen no ${what} logs reach Splunk since ${clock(e.from)} (${dur(e.minutes)} so far).`;
 }
+
+// Share of (source, period) squares that have any stored check result: how much of the window OpsX actually saw.
+const coverage = (h: History) => {
+  const all = h.rows.length * h.buckets.length;
+  const seen = h.rows.reduce((a, r) => a + h.buckets.filter((b) => r.cells[b]).length, 0);
+  return all ? Math.round((seen / all) * 100) : 0;
+};
 
 export function ReportingHistory() {
   const [id, set] = useCustomer();
@@ -271,21 +325,37 @@ export function ReportingHistory() {
       )}
       {data && data.total > 0 && (
         <>
-          <Block title="What happened" note="From each check's own results, not the squares below">
-            {data.episodes.length === 0 ? (
-              <p className="small muted" style={{ margin: 0 }}>Every approved source reported throughout this period.</p>
-            ) : (
-              <ol className="ds-story ds-group-card">
-                {[...failed, ...unknown].slice(0, 12).map((e) => (
-                  <li key={`${e.id}${e.from}`}>
-                    <span className={`cx-${e.state === "failed" ? (e.worst === "broken" ? "bad" : "warn") : "unk"}`} aria-hidden="true">●</span>
-                    <span>{story(e)}</span>
-                    <small>{dur(e.minutes)}</small>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Block>
+          <div className="dk-kpis">
+            <span><span className="dk-label">Interruptions</span><span className={`dk-value${failed.length ? " t-bad" : ""}`}>{failed.length}</span><span className="dk-note">{failed.filter((e) => !e.to).length} still ongoing</span></span>
+            <span><span className="dk-label">Sources affected</span><span className="dk-value">{new Set(failed.map((e) => e.id)).size}</span><span className="dk-note">of {data.total} checked</span></span>
+            <span><span className="dk-label">Longest gap</span><span className="dk-value">{failed.length ? dur(Math.max(...failed.map((e) => e.minutes))) : "—"}</span><span className="dk-note">{failed.length ? nameOf(failed.reduce((x, e) => (e.minutes > x.minutes ? e : x)).kind, failed.reduce((x, e) => (e.minutes > x.minutes ? e : x)).subject) : "no gap seen"}</span></span>
+            <span><span className="dk-label">OpsX couldn't evaluate</span><span className={`dk-value${unknown.length ? " t-warn" : ""}`}>{unknown.length}</span><span className="dk-note">periods without a usable result</span></span>
+            <span><span className="dk-label">Checked</span><span className="dk-value">{coverage(data)}%</span><span className="dk-note">of periods have a check result</span></span>
+          </div>
+          {data.episodes.length === 0 ? (
+            <div className="dk-calm">
+              <span className="dk-tag t-ok" aria-hidden="true">✓</span>
+              <span>
+                <strong>Every approved source reported within its limit for the last {span}.</strong>
+                <span className="dk-note">{data.total} sources checked. Hatched squares below are periods without a stored check result (for example before checks started): OpsX makes no claim about them.</span>
+              </span>
+            </div>
+          ) : (
+            <Block title="What OpsX observed" note="From each check's own results, newest first">
+              <ul className="dk-lines dk-story ds-group-card" style={{ padding: 12 }}>
+                {[...failed, ...unknown].sort((x, y) => y.from.localeCompare(x.from)).slice(0, 15).map((e) => {
+                  const src = sourceOf(e);
+                  return (
+                    <li key={`${e.id}${e.from}`}>
+                      <Tag tone={e.state === "unknown" ? "unk" : !e.to ? "bad" : "ok"}>{e.state === "unknown" ? "Unknown" : !e.to ? "Ongoing" : "Recovered"}</Tag>
+                      <span>{story(e)}</span>
+                      {src && id ? <Link to={sourcePath(id, src.type, src.name)}>Source →</Link> : <span />}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Block>
+          )}
           <Block
             title="Timeline"
             note={`Each square is ${data.minutes >= 60 ? `${data.minutes / 60} hour${data.minutes > 60 ? "s" : ""}` : `${data.minutes} minutes`} and shows the worst result in it`}
@@ -303,7 +373,7 @@ export function ReportingHistory() {
                 {rows.map((r) => (
                   <div key={r.id} className="hm-row">
                     <span className="hm-label" title={r.subject}>
-                      {nameOf(r.kind, r.subject)}
+                      {sourceOf(r) && id ? <Link to={sourcePath(id, sourceOf(r)!.type, sourceOf(r)!.name)}>{nameOf(r.kind, r.subject)}</Link> : nameOf(r.kind, r.subject)}
                       {r.pattern === "event_driven" ? <span className="muted"> · <Term means={TERMS.eventDriven}>event-driven</Term></span> : null}
                     </span>
                     <div className="hm-cells" style={{ gridTemplateColumns: `repeat(${data.buckets.length}, minmax(0, 1fr))` }} role="img"
@@ -322,7 +392,7 @@ export function ReportingHistory() {
             )}
           </Block>
           <div className="mx-legend ds-group-card">
-            {[["healthy", "Reporting"], ["degraded", "Late or partial"], ["broken", "Not reporting"], ["unknown", "Couldn't evaluate (integration or evidence problem)"], ["", "No check ran (OpsX wasn't checking yet, or the worker was stopped)"]].map(([c, w]) => (
+            {[["healthy", "Reporting: OpsX saw logs arrive"], ["degraded", "Late or partial"], ["broken", "No logs reached Splunk"], ["unknown", "Couldn't evaluate: no usable evidence"], ["", "No check result: OpsX wasn't checking, no claim either way"]].map(([c, w]) => (
               <span key={w}><span className={`hm-cell ${c}`} style={{ display: "inline-block", width: 14, height: 12 }} /> {w}</span>
             ))}
           </div>
