@@ -27,6 +27,7 @@ import type { UsageWhy } from "./Why";
 import { CATEGORY, categoryOf, SourceTable, type Category } from "../console/SourceTable";
 import { INFRA_TABS } from "./Infrastructure";
 import { INGESTION_TABS } from "./ingestion-tabs";
+import { SourceCards } from "../console/SourceCards";
 import { Disclosure, Hint, Skeleton, SummaryCards, useView, ViewTabs } from "../console/ds";
 import { Heading } from "../console/ui";
 
@@ -740,6 +741,7 @@ export function TelemetrySources() {
   const data = all.data?.filter((r) => inScope(r.customer_id, true));
   const [view, setView] = useView(["sources", "logtypes", "quality"] as const);
   const [category, setCategory] = useState("");
+  const [layout, setLayout] = useState<"cards" | "table" | null>(null);
   const [editing, setEditing] = useState<Row | null>(null);
   const logTypes = (data ?? []).filter((r) => r.kind === "telemetry_logtype");
   const gaps = (data ?? [])
@@ -840,12 +842,23 @@ export function TelemetrySources() {
                   tone: k === "reporting" ? undefined : k === "unknown" ? "unk" : "bad",
                 }))}
               />
-              <SourceTable
-                rows={data}
-                category={category}
-                onCategory={setCategory}
-                onEdit={(id) => setEditing(data.find((r) => r.id === id) ?? null)}
-              />
+              <span className="dk-toggle" role="group" aria-label="Layout" style={{ alignSelf: "flex-end" }}>
+                {(["cards", "table"] as const).map((k) => (
+                  <button key={k} type="button" aria-pressed={(layout ?? (monitored.length > 150 ? "table" : "cards")) === k} onClick={() => setLayout(k)}>
+                    {k === "cards" ? "Cards" : "Table"}
+                  </button>
+                ))}
+              </span>
+              {(layout ?? (monitored.length > 150 ? "table" : "cards")) === "cards" ? (
+                <SourceCards rows={(data ?? []).filter((r) => [...SILENCE, "telemetry_logtype", "telemetry_forwarder", "telemetry_volume", "telemetry_quality"].includes(r.kind) && (!category || categoryOf(r) === category))} />
+              ) : (
+                <SourceTable
+                  rows={data}
+                  category={category}
+                  onCategory={setCategory}
+                  onEdit={(id) => setEditing(data.find((r) => r.id === id) ?? null)}
+                />
+              )}
             </>
           )}
           {view === "logtypes" && <ExpectedLogTypes rows={logTypes} onEdit={setEditing} />}

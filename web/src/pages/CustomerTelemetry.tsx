@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useLoad } from "../ui";
 import { Skeleton } from "../console/ds";
-import { categoryOf, type SourceRow } from "../console/SourceTable";
+import { categoryOf, sourceOf, sourcePath, type SourceRow } from "../console/SourceTable";
 import { since, sinceAgo } from "../console/ui";
 import {
   Card,
@@ -229,9 +229,7 @@ function SourcesCard({ customerId, q }: P) {
                     {categoryOf(r) === "unknown" ? "No evidence" : "Stopped"}
                   </Tag>
                   <Link
-                    to={
-                      r.issue_id ? `/issues/${r.issue_id}` : `/telemetry?${q}`
-                    }
+                    to={sourceOf(r) ? sourcePath(customerId, sourceOf(r)!.type, sourceOf(r)!.name) : `/telemetry?${q}`}
                   >
                     {short(r.subject)}
                   </Link>
@@ -330,8 +328,7 @@ function LogTypesCard({ customerId, q }: P) {
               {lost.slice(0, 3).map((c) => (
                 <li key={`${c.host}|${c.type}`}>
                   <Tag tone="bad">Missing</Tag>
-                  <Link to={`/telemetry/matrix?${q}`}>
-                    {c.host} · {c.type}
+                  <Link to={sourcePath(customerId, "host", c.host)}>{c.host} · {c.type}
                   </Link>
                 </li>
               ))}

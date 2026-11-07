@@ -328,6 +328,180 @@ export class ChartsController {
     return { item, history, gaps, ...chart };
   }
 
+  // One monitored source as an engineer thinks of it: a host, an index or a sourcetype of one customer, with every
+  // expectation OpsX has about it (a host has its host check plus one per expected log type), their latest results,
+  // hourly history, problems, delivery verifications and related sources. Stored results only, plus one bounded,
+  // cached, read-only volume search for the source itself.
+  @Get("telemetry/sources/:customerId/:type/:name")
+  async sourceDetail(
+    @Param("customerId") customerRaw: string,
+    @Param("type") type: string,
+    @Param("name") name: string,
+    @Query("hours") hoursRaw?: string,
+  ) {
+    if (!["host", "index", "sourcetype"].includes(type)) throw new NotFoundException();
+    if (!name || name.length > 256) throw new NotFoundException();
+    const asked = Number(hoursRaw);
+    const hours = [6, 24, 168].includes(asked) ? asked : 24;
+    const customer = await one<{ id: string; name: string; timezone: string }>(
+      "SELECT id, name, timezone FROM customers WHERE id = $1",
+      [uuid(customerRaw)],
+    );
+    if (!customer) throw new NotFoundException();
+    // "value" = the part of a subject after its index: the host or sourcetype, and for a log type "host|sourcetype".
+    const value = "substring(b.subject from position('/' in b.subject) + 1)";
+    const member =
+      type === "host"
+        ? `((b.kind = 'telemetry_host' AND ${value} = $2)
+            OR (b.kind = 'telemetry_logtype' AND split_part(${value}, '|', 1) = $2)
+            OR (b.kind = 'telemetry_forwarder' AND b.subject = $2))`
+        : type === "index"
+          ? `(b.subject = $2 AND b.kind IN ('telemetry_index', 'telemetry_volume', 'telemetry_quality', 'index_retention', 'ingestion_allowance'))`
+          : `(b.kind = 'telemetry_sourcetype' AND ${value} = $2)`;
+    const items = await query<{
+      id: string;
+      kind: string;
+      subject: string;
+      status: string;
+      sensitivity: string | null;
+      log_role: string | null;
+      log_pattern: string | null;
+      value: number | null;
+      unit: string | null;
+      late_minutes: number | null;
+      condition: string | null;
+      evidence: string | null;
+      actual: string | null;
+      explanation: string | null;
+      source_time: string | null;
+      evaluated_at: string | null;
+      stale: boolean | null;
+      issue_id: string | null;
+    }>(
+      `SELECT b.id, b.kind, b.subject, b.status::text AS status, b.sensitivity, b.log_role, b.log_pattern,
+         b.expected_value::float8 AS value, b.unit, b.late_minutes::float8 AS late_minutes,
+         r.condition, r.evidence, r.actual, r.explanation, r.source_time, r.evaluated_at,
+         r.evaluated_at < NOW() - make_interval(mins => $3) AS stale,
+         (SELECT i.id FROM issues i WHERE i.baseline_item_id = b.id AND i.closed_at IS NULL LIMIT 1) AS issue_id
+       FROM baseline_items b
+       LEFT JOIN LATERAL (SELECT condition::text AS condition, evidence::text AS evidence, actual, explanation,
+                            source_time, evaluated_at FROM assurance_results
+                          WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+       WHERE b.customer_id = $1 AND b.status IN ('approved', 'proposed') AND ${member}
+       ORDER BY b.kind, b.subject`,
+      [customer.id, name, STALE_MINUTES],
+    );
+    const approved = items.filter((i) => i.status === "approved");
+    const ids = approved.map((i) => i.id);
+    const history = ids.length
+      ? await query<{ id: string; at: string; condition: string }>(
+          `SELECT baseline_item_id AS id, date_trunc('hour', evaluated_at) AS at,
+             (array_agg(condition::text ORDER BY evaluated_at DESC))[1] AS condition
+           FROM assurance_results WHERE baseline_item_id = ANY($1) AND evaluated_at > NOW() - make_interval(hours => $2)
+           GROUP BY 1, 2 ORDER BY 2`,
+          [ids, hours],
+        )
+      : [];
+    const issues = ids.length
+      ? await query(
+          `SELECT id, title, condition::text AS condition, baseline_item_id AS item_id,
+             COALESCE(problem_started_at, opened_at) AS started_at, closed_at
+           FROM issues WHERE baseline_item_id = ANY($1) ORDER BY opened_at DESC LIMIT 20`,
+          [ids],
+        )
+      : [];
+    const proofs = await query(
+      `SELECT id, number, subject, window_from, window_to, created_at, result->>'verdict' AS verdict
+       FROM delivery_checks WHERE customer_id = $1 AND kind = $2
+         AND (CASE WHEN kind = 'index' THEN subject ELSE substring(subject from position('/' in subject) + 1) END) = $3
+       ORDER BY created_at DESC LIMIT 10`,
+      [customer.id, type, name],
+    );
+    // What a delivery check can be run on: the subjects discovery saw for this source on the customer's Splunk.
+    const deliverable = await query<{ subject: string }>(
+      `SELECT DISTINCT f.subject FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+       WHERE k.customer_id = $1 AND f.kind = $2
+         AND (CASE WHEN $2 = 'index_activity' THEN f.subject ELSE substring(f.subject from position('/' in f.subject) + 1) END) = $3
+       ORDER BY 1 LIMIT 20`,
+      [customer.id, `${type}_activity`, name],
+    );
+    // Log types discovery saw on this host that nobody marked as expected: shown, never judged.
+    const seen =
+      type === "host"
+        ? await query<{ subject: string; pattern: string | null }>(
+            `SELECT DISTINCT ON (f.subject) f.subject, f.value->>'pattern' AS pattern
+             FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+             WHERE k.customer_id = $1 AND f.kind = 'logtype_pattern'
+               AND split_part(substring(f.subject from position('/' in f.subject) + 1), '|', 1) = $2
+               AND NOT EXISTS (SELECT 1 FROM baseline_items b WHERE b.customer_id = $1 AND b.kind = 'telemetry_logtype'
+                               AND b.subject = f.subject AND b.status = 'approved')
+             ORDER BY f.subject, f.observed_at DESC LIMIT 50`,
+            [customer.id, name],
+          )
+        : [];
+    // Related sources: the other side of the host / index / sourcetype relationship, as OpsX's expectations record it.
+    const indexes = [
+      ...new Set(
+        approved
+          .map((i) => indexOfItem(i.kind, i.subject))
+          .filter((x): x is string => !!x),
+      ),
+    ];
+    const related = await query<{
+      kind: string;
+      subject: string;
+      condition: string | null;
+    }>(
+      `SELECT b.kind, b.subject, r.condition::text AS condition
+       FROM baseline_items b
+       LEFT JOIN LATERAL (SELECT condition FROM assurance_results WHERE baseline_item_id = b.id
+                          ORDER BY evaluated_at DESC LIMIT 1) r ON true
+       WHERE b.customer_id = $1 AND b.status = 'approved' AND (
+         ($2 = 'host' AND b.kind = 'telemetry_index' AND b.subject = ANY($3))
+         OR ($2 = 'host' AND b.kind = 'telemetry_sourcetype' AND b.subject = ANY(
+               SELECT split_part(x.subject, '/', 1) || '/' || split_part(x.subject, '|', 2)
+               FROM baseline_items x WHERE x.customer_id = $1 AND x.kind = 'telemetry_logtype'
+                 AND split_part(substring(x.subject from position('/' in x.subject) + 1), '|', 1) = $4))
+         OR ($2 = 'index' AND b.kind IN ('telemetry_host', 'telemetry_sourcetype') AND split_part(b.subject, '/', 1) = $4)
+         OR ($2 = 'sourcetype' AND b.kind = 'telemetry_index' AND b.subject = ANY($3))
+         OR ($2 = 'sourcetype' AND b.kind = 'telemetry_host' AND b.subject = ANY(
+               SELECT split_part(x.subject, '|', 1) FROM baseline_items x WHERE x.customer_id = $1
+                 AND x.kind = 'telemetry_logtype' AND split_part(x.subject, '|', 2) = $4))
+       )
+       ORDER BY b.kind, b.subject LIMIT 200`,
+      [customer.id, type, indexes, name],
+    );
+    const connections = await query<{ id: string; name: string }>(
+      "SELECT id, name FROM connections WHERE customer_id = $1 AND kind = 'splunk' ORDER BY name",
+      [customer.id],
+    );
+    // The source's own volume: the host or sourcetype check (first index), or the index check.
+    const main =
+      approved.find((i) => i.kind === `telemetry_${type}`) ?? null;
+    const chart = main
+      ? await this.volumeOf(
+          { customer_id: customer.id, kind: main.kind, subject: main.subject },
+          `src:${main.id}`,
+          Math.min(hours, 24),
+        )
+      : { points: null };
+    return {
+      customer,
+      type,
+      name,
+      hours,
+      connections,
+      items,
+      history,
+      issues,
+      proofs,
+      deliverable: deliverable.map((d) => d.subject),
+      seen,
+      related,
+      volume: chart,
+    };
+  }
+
   private async volumeOf(
     i: { customer_id: string | null; kind: string | null; subject: string | null },
     id: string,

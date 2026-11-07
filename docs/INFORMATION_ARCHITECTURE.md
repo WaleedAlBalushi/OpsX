@@ -9,6 +9,7 @@ re-implements the home page. This table is the rule to check against before addi
 | A problem, start to recovery | Issues › investigation (`/issues/situations/:id`) | Overview row, customer row, Telemetry source drawer | the investigation |
 | One alarm's raw detail | Issues › alarm (`/issues/:id`) | investigation Evidence view | the alarm |
 | Sources and their condition | Telemetry › Sources | customer Telemetry tab (cards and problems only) | Telemetry, filtered |
+| One source: everything about a host, index or sourcetype | Telemetry › Source detail (`/telemetry/source/:customerId/:type/:name`, API `GET /api/telemetry/sources/:customerId/:type/:name`) | source cards, source drawer, customer Telemetry cards | the source detail |
 | Host by log type | Telemetry › Matrix | none | Sources |
 | When sources stopped | Telemetry › History | investigation Evidence view (aligned lanes) | History |
 | Volume and indexing delay | Telemetry › Volume & Quality | none | — |

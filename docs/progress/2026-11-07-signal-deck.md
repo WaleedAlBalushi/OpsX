@@ -46,3 +46,19 @@ Apply the same language to Telemetry, Splunk Operations, Issues, Topology, Repor
 Checked on a throwaway stack connected to a temporary local Splunk with generated test events (4 hosts, 8 log types,
 one log type deliberately stopped): OpsX opened the real problem, and Splunk's own IOWait warning showed in plain
 words. Not yet checked against the AWS Splunk lab.
+
+## Refinement step 3: source cards and Source Detail
+- A **source** is a host, an index or a sourcetype of one customer. Its identity is `customer + type + name`, never one
+  expectation: a host gathers its host check, every expected log type and its forwarder check.
+- **Telemetry › Sources** shows one card per source (Cards / Table, table by default above 150 checks), grouped by
+  condition, customer, index or source type. Host cards count expected / arriving / not arriving log types; index and
+  sourcetype cards count their own checks. Each has a 12-hour strip and **View source details**.
+- **Source detail** (`/telemetry/source/:customerId/:type/:name`) with tabs Overview, Log types (hosts), Reporting
+  history, Volume & quality, Delivery, Issues & evidence, Related. One new read-only API,
+  `GET /api/telemetry/sources/:customerId/:type/:name`: stored results only plus one cached, bounded volume search.
+- **Verify delivery** on the Delivery tab reuses `POST /api/delivery` (role-checked, at most 31 days, only sources
+  discovery saw) and lists earlier verifications of the source.
+- History wording says what OpsX observed: "no logs reached Splunk", not "the device was down".
+
+Checked on the temporary local Splunk: a host with a stopped log type reads "The host still sends logs, but
+access_combined has stopped arriving. Visibility is partial."; a real delivery check returned Partial with its gap.
