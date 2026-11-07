@@ -1,7 +1,7 @@
 # AWS Operations: design for review
 
-**Status:** for review, 2026-11-06. The workspace screens exist and show "Not connected". **No AWS connector exists. Nothing
-touches an AWS account until this design is approved.** AWS facts marked **(verified)** were checked against AWS docs on
+**Status:** Stage 4a built 2026-11-07 on `rebuild/v2` (approved; lab account in `eu-north-1`, OpsX on EC2 with the
+instance role `OpsX-EC2-Role`). Validation on the Stockholm lab pending: see "Stage 4a as built" at the end. AWS facts marked **(verified)** were checked against AWS docs on
 2026-11-06. The rest are from general knowledge and need checking when the connector is built.
 
 ## What it answers
@@ -126,3 +126,65 @@ The geographic Region view waits for real inventory. Resources appear only when 
 5. Is the CloudWatch Agent installed on the Splunk instances?
 6. May OpsX store CloudTrail fields that name people, and for how long?
 7. What monthly CloudWatch API cost is acceptable?
+
+
+## Stage 4a as built (2026-11-07)
+
+**Code:** `server/src/aws/` (`client.ts` auth and errors, `reads.ts` EC2/EBS/CloudWatch reads, `doctor.ts`, `inventory.ts`
+worker reads, `aws.controller.ts` API, `selftest.ts` CLI check), migration `202611121000_aws_inventory.sql`, page
+`web/src/pages/AwsOperations.tsx`. SDK: `@aws-sdk/client-ec2`, `client-cloudwatch`, `client-sts`, pinned 3.1156.0
+(released 2026-10-22). `npm audit` shows no finding from them (the 4 existing findings are in the web framework).
+
+**Authentication (modular):** `default_chain` uses the AWS SDK default chain: on EC2 the instance role through IMDSv2,
+elsewhere environment / profile / SSO / web identity, so on-premises needs no code change. `assume_role` starts from
+the same chain and calls `sts:AssumeRole` (external ID, 15-min session) for another account. No static keys are asked
+for; the doctor warns if it finds long-lived ones. Role ARN and external ID are sealed in `secrets`, never returned.
+
+**Containers and IMDSv2:** OpsX runs in Docker. With IMDSv2 required, a hop limit of 1 can stop containers from
+getting the role's credentials; AWS recommends 2 for containers. If the doctor's first step says "no credentials",
+raise the hop limit (an AWS change the owner makes, outside OpsX):
+`aws ec2 modify-instance-metadata-options --region eu-north-1 --instance-id i-0a828f3c47457b734 --http-put-response-hop-limit 2 --http-tokens required --http-endpoint enabled`
+
+**IAM policy for the role (read-only, 4a only):**
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OpsXStage4aReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInstances",
+        "ec2:DescribeInstanceStatus",
+        "ec2:DescribeVolumes",
+        "cloudwatch:GetMetricData",
+        "cloudwatch:ListMetrics",
+        "cloudwatch:DescribeAlarms"
+      ],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-north-1" } }
+    }
+  ]
+}
+```
+
+`sts:GetCallerIdentity` needs no permission. These Describe/List calls don't support resource-level restriction, so the
+Region condition is the boundary.
+
+**Doctor:** credentials (kind and lifetime only) → identity (`sts:GetCallerIdentity`) → account matches the registered
+ID → each Region → each permission (EC2 by DryRun, CloudWatch by the smallest read). Each missing permission names its
+fix.
+
+**Collection:** inventory (instances, volumes) every 15 min; status checks and CloudWatch `CPUUtilization`,
+`NetworkIn`, `NetworkOut`, `StatusCheckFailed` (5-min period) every 5 min; metrics kept 14 days. The AWS job runs last
+in the worker cycle with a 90 s budget and 10 s request timeouts, and only for accounts whose doctor passed. A failed
+read is recorded per Region and part; a resource is marked gone only after a complete listing.
+
+**Not in 4a:** alarms content, AWS Health, CloudTrail, VPC, issues from AWS checks, customer health. A customer is never
+shown unhealthy because AWS isn't connected.
+
+**Validate on the lab (read-only):** after `git pull && sg docker -c "cli/opsxctl start"` on the OpsX server:
+1. `sg docker -c "cli/opsxctl aws-check eu-north-1 <account-id>"`: doctor steps, instance and volume counts, latest CPU.
+2. AWS Operations › Accounts & Regions: connect the account (instance role, `eu-north-1`, account ID), run the doctor,
+   then Read now. Check EC2 & Compute, Storage & EBS and Cloud Monitoring against the AWS console.

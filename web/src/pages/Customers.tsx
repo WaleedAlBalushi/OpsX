@@ -549,7 +549,7 @@ export function CustomerDetail() {
           <IngestionOverview customerId={id} embedded />
         </TopbarOff.Provider>
       )}
-      {tab === "aws" && <AwsCustomerNote />}
+      {tab === "aws" && <AwsCustomerNote customerId={id} />}
       {tab === "topology" && <CustomerTopologyTab customerId={id} />}
       {tab === "evidence" && (
         <>

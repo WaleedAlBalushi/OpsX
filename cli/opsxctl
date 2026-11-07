@@ -116,6 +116,7 @@ opsxctl — operate OpsX
   status           show containers
   logs [service]   follow logs (db, migrate, api, worker, web)
   doctor           check containers, health, secrets file, disk and clock
+  aws-check REGION [ACCOUNT]  read-only AWS check from the OpsX container (credentials, permissions, EC2, EBS, CloudWatch)
   backup           write a database backup to deploy/backups/
   url              print the web address
 EOF
@@ -129,6 +130,7 @@ case "${1:-help}" in
   status) compose ps ;;
   logs) shift; compose logs -f --tail 100 "$@" ;;
   doctor) cmd_doctor ;;
+  aws-check) shift; compose exec -T api node dist/aws/selftest.js "$@" ;;
   backup) cmd_backup ;;
   url) web_url; echo ;;
   help|-h|--help) cmd_help ;;

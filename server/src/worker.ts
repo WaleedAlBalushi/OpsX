@@ -3,6 +3,7 @@ import { config } from "./config";
 import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
 import { runChecks, runHealthChecks } from "./assurance/runner";
+import { runAwsReads } from "./aws/inventory";
 import { correlate } from "./assurance/correlate";
 import {
   recheckBlindPeriods,
@@ -109,6 +110,13 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
         await query(
           "DELETE FROM assurance_results WHERE evaluated_at < NOW() - interval '30 days'",
         );
+    },
+  },
+  {
+    // AWS Stage 4a, last so a slow AWS read never delays the Splunk checks above. Read-only, own time budget.
+    name: "aws-reads",
+    run: async () => {
+      if (due("aws-reads", 5 * MINUTE)) await runAwsReads();
     },
   },
 ];
