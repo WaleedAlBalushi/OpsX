@@ -29,7 +29,8 @@ export function sizeParts(mib: number | null | undefined): [string, string] {
   if (mib === null || mib === undefined) return ["—", ""];
   if (mib >= 1024 * 1024) return [(mib / 1024 / 1024).toFixed(2), "TiB"];
   if (mib >= 1024) return [(mib / 1024).toFixed(mib >= 10240 ? 1 : 2), "GiB"];
-  return [String(Math.round(mib)), "MiB"];
+  if (mib > 0 && mib < 1) return [String(Math.max(1, Math.round(mib * 1024))), "KiB"];
+  return [mib < 10 ? mib.toFixed(1).replace(/\.0$/, "") : String(Math.round(mib)), "MiB"];
 }
 export const size = (mib: number | null | undefined) =>
   sizeParts(mib).join(" ").trim();
@@ -211,11 +212,11 @@ export function Runway({
       </div>
       <div className="dk-runway-scale">
         <span style={{ left: 0 }}>0</span>
-        <span style={{ left: at(allowance) }} className="mid">
+        <span style={{ left: at(allowance) }} className={allowance / top > 0.8 ? "mid end" : "mid"}>
           allowance {size(allowance)}
         </span>
         {licence ? (
-          <span style={{ left: at(licence) }} className="mid dim">
+          <span style={{ left: at(licence) }} className={licence / top > 0.8 ? "mid dim end" : "mid dim"}>
             licence {size(licence)}
           </span>
         ) : null}
@@ -510,5 +511,68 @@ export function More({ to, children }: { to: string; children: ReactNode }) {
     <Link className="dk-more" to={to}>
       {children} →
     </Link>
+  );
+}
+
+// A clear action to the full view: a styled button, not a text link.
+export function Go({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link className="btn btn-sm dk-go" to={to}>
+      {children}
+      <span aria-hidden="true">→</span>
+    </Link>
+  );
+}
+
+// A row of time slots, each with a state. Hatched = OpsX has no result for that slot (not "nothing happened").
+export type SlotState = "ok" | "warn" | "bad" | "unk" | "none";
+export function StateStrip({
+  slots,
+  label,
+}: {
+  slots: Array<{ key: string; state: SlotState; title: string }>;
+  label: string;
+}) {
+  return (
+    <span
+      className="dk-slots"
+      role="img"
+      aria-label={`${label}: ${slots.filter((s) => s.state === "bad" || s.state === "warn").length} of ${slots.length} slots with a problem, ${slots.filter((s) => s.state === "none" || s.state === "unk").length} without evidence`}
+      style={{ gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))` }}
+    >
+      {slots.map((s) => (
+        <i key={s.key} className={`s-${s.state}`} title={s.title} />
+      ))}
+    </span>
+  );
+}
+
+// Small measured bars with the source's own normal as a dashed line. A missing measurement is a gap, never zero.
+export function MiniBars({
+  points,
+  label,
+  height = 44,
+}: {
+  points: Array<{ key: string; value: number | null; normal: number | null; title: string }>;
+  label: string;
+  height?: number;
+}) {
+  const max = Math.max(1, ...points.flatMap((p) => [p.value ?? 0, p.normal ?? 0]));
+  const w = 100 / Math.max(1, points.length);
+  const y = (v: number) => height - (v / max) * (height - 2);
+  const normal = points
+    .map((p, i) => (p.normal === null ? null : `${(i + 0.5) * w},${y(p.normal)}`))
+    .filter(Boolean);
+  return (
+    <svg className="dk-mini" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" role="img" aria-label={label} style={{ height }}>
+      {points.map((p, i) =>
+        p.value === null ? null : (
+          <rect key={p.key} x={i * w + w * 0.15} width={w * 0.7} y={y(p.value)} height={height - y(p.value)} rx={0.6}>
+            <title>{p.title}</title>
+          </rect>
+        ),
+      )}
+      {normal.length > 1 && <polyline points={normal.join(" ")} vectorEffect="non-scaling-stroke" />}
+    </svg>
   );
 }

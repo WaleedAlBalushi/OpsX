@@ -256,6 +256,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-07 | Refinement plan approved (6 steps, push per step). Steps 1–2 done: richer customer cards, customer tabs as summaries with a button to each full view. A source = all expectations of a host/index, not one expectation. |
 | 2026-11-07 | Visual direction "Signal Deck" approved from a design canvas and built with the OpsX colours (`web/src/console/deck.tsx`): Overview, Customers, Customer detail and Ingestion first, then the other workspaces. See `progress/2026-11-07-signal-deck.md`. |
 | 2026-11-06 | Dedicated workspaces for Topology & Dependencies, Ingestion & Licensing, Splunk Operations and AWS Operations, on one assurance model. AWS stays read-only and needs design approval (`AWS_OPERATIONS_DESIGN.md`) before any connector. Replaces the earlier "no AWS tab" position |
 | 2026-11-06 | Frontend rebuilt in React: console shell, Overview matrix, Issues workspace, Investigation page, customer workspace, Telemetry and SIEM tabs, topology modes, reports, Technical Baselines. See `FRONTEND_REBUILD.md`. |

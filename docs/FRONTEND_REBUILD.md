@@ -43,6 +43,7 @@ working links, kept depth, build and test results, list of changes and limits, s
 | 5 | Reports, supporting workflows, Setup | Built |
 | 6 | Integration and verification, screenshots | Done on test data; real Splunk check still open |
 | 7 | "Signal Deck" dashboards: Overview, Customers, Customer detail, Ingestion (`console/deck.tsx`) | Built on test data; other workspaces next |
+| 7.1 | Refinement steps 1–2: customer cards, customer Telemetry / Ingestion / Splunk summaries | Checked on a temporary local Splunk; AWS lab check pending |
 
 ## Limits still open
 

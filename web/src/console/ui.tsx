@@ -137,3 +137,9 @@ export const since = (iso: string | null | undefined, now = Date.now()) => {
   if (m < 1440) return `${Math.floor(m / 60)} h ${m % 60} min`;
   return `${Math.floor(m / 1440)} d ${Math.floor((m % 1440) / 60)} h`;
 };
+
+// "3 min ago", or "just now" under a minute.
+export const sinceAgo = (iso: string | null | undefined, now = Date.now()) => {
+  const s = since(iso, now);
+  return s === "now" ? "just now" : s === "—" ? "—" : `${s} ago`;
+};

@@ -1,13 +1,14 @@
 import { Link, useNavigate } from "react-router-dom";
 import { Server } from "lucide-react";
 import { api } from "../api";
-import { Heading, Pill, since } from "../console/ui";
+import { Heading, Pill, since, sinceAgo } from "../console/ui";
 import { Topbar } from "../kit";
 import { usePortfolio } from "../portfolio";
 import { useScope } from "../scope";
 import { Empty, ErrorNote, Loading, useLoad } from "../ui";
+import { Card, Go, Meter, MiniBars, Tag, toneOfCondition, type DeckTone } from "../console/deck";
 import { INFRA_TABS } from "./Infrastructure";
-import { DataTable } from "../console/ds";
+import { DataTable, EmptyState, Skeleton } from "../console/ds";
 import { healthMeaning } from "../meaning";
 import { useState } from "react";
 
@@ -101,7 +102,7 @@ export function Environments({ embedded }: { embedded?: boolean } = {}) {
                     : "No fresh reading"}
                 </dd>
                 <dt>Last read</dt>
-                <dd>{e.lastRead ? `${since(e.lastRead)} ago` : "Never"}</dd>
+                <dd>{e.lastRead ? `${sinceAgo(e.lastRead)}` : "Never"}</dd>
               </dl>
             </button>
           ))}
@@ -123,10 +124,182 @@ export function Environments({ embedded }: { embedded?: boolean } = {}) {
             { key: "cpu", head: "CPU", align: "right", sort: (e) => e.resources?.cpuPercent ?? -1, cell: (e) => pct(e.resources?.cpuPercent) },
             { key: "mem", head: "Memory", align: "right", sort: (e) => e.resources?.memPercent ?? -1, cell: (e) => pct(e.resources?.memPercent) },
             { key: "disk", head: "Disk used", align: "right", sort: (e) => e.resources?.disk?.usedPercent ?? -1, cell: (e) => pct(e.resources?.disk?.usedPercent) },
-            { key: "read", head: "Last read", sort: (e) => e.lastRead ?? "", cell: (e) => (e.lastRead ? `${since(e.lastRead)} ago` : "Never") },
+            { key: "read", head: "Last read", sort: (e) => e.lastRead ?? "", cell: (e) => (e.lastRead ? `${sinceAgo(e.lastRead)}` : "Never") },
           ]}
         />
       )}
+    </>
+  );
+}
+
+// Customer · Splunk: a summary of this customer's Splunk, one card per Splunk Operations view, each with a button to
+// the full view. Splunk's own health (the application) and the server under it are judged separately.
+interface EnvDetail {
+  id: string;
+  name: string;
+  health: { value: { condition: string; explanation: string; actual?: string; features?: number; notGreen?: Array<{ name: string; health: string; reasons?: string[] }> }; observed_at: string } | null;
+  metrics: { value: { hosts: Array<{ host: string; load1m: number | null }>; queueFillPercent?: number | null }; observed_at: string } | null;
+  history: { resources: Array<{ time: string; cpuPercent: number | null; memPercent: number | null }> } | null;
+  historyError: string | null;
+  conclusion: string | null;
+  issues: Array<{ id: string; title: string; condition: string; closed_at: string | null }>;
+}
+interface Diag { error: string | null; readAt: string; totals?: { errors: number; warnings: number; worth: number; fresh: number }; patterns?: Array<{ id: string; level: string; component: string; harm: string; area: string; count: number; worth: boolean; class: string }> }
+interface Sched { servers: Array<{ id: string; scheduler: { runs: number; errored: number; skipped: number; late: number; condition: string; explanation: string } | null; observed_at: string | null }> }
+interface Fwd { connection_id: string; name: string; condition: string | null; actual: string | null }
+
+const meterTone = (v: number | null | undefined): DeckTone => (v == null ? "unk" : v >= 90 ? "bad" : v >= 75 ? "warn" : "info");
+const fixed = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v)}%`);
+
+export function CustomerSplunk({ customerId }: { customerId: string }) {
+  const { tick } = useScope();
+  const { data, error } = useLoad(() => api.get<{ environments: Env[] }>(`/console/overview?customerId=${customerId}`), [customerId, tick]);
+  const envs = data?.environments.filter((e) => e.customerId === customerId) ?? [];
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Skeleton rows={6} />;
+  if (envs.length === 0)
+    return (
+      <EmptyState title="No Splunk connected for this customer" action={<Link className="btn btn-sm" to="/connections">Connect a Splunk</Link>}>
+        OpsX reads Splunk's health, its server and its scheduled searches once a connection exists.
+      </EmptyState>
+    );
+  return (
+    <div className="dk-page">
+      {envs.map((e) => (
+        <CustomerSplunkEnv key={e.id} e={e} />
+      ))}
+    </div>
+  );
+}
+
+function CustomerSplunkEnv({ e }: { e: Env }) {
+  const d = useLoad(() => api.get<EnvDetail>(`/infrastructure/${e.id}?hours=24`), [e.id]);
+  const diag = useLoad(() => api.get<Diag>(`/logs/splunkd/${e.id}?range=1d`), [e.id]);
+  const sched = useLoad(() => api.get<Sched>("/telemetry/scheduled-searches"), [e.id]);
+  const fwd = useLoad(() => api.get<Fwd[]>(`/splunk/forwarders?customerId=${e.customerId ?? ""}`), [e.id]);
+  const h = d.data?.health?.value ?? null;
+  const notGreen = h?.notGreen ?? [];
+  const appTone: DeckTone = !e.reachable ? "unk" : toneOfCondition(e.health);
+  const srvTone: DeckTone = !e.reachable || !e.resources ? "unk" : toneOfCondition(e.infrastructure.condition);
+  const res = e.resources;
+  const cpuAll = (d.data?.history?.resources ?? []).slice(-36).map((r) => ({ key: r.time, value: r.cpuPercent, normal: null, title: `${new Date(r.time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: CPU ${r.cpuPercent ?? "not read"}%` }));
+  const s = sched.data?.servers.find((x) => x.id === e.id)?.scheduler ?? null;
+  const fwds = fwd.data?.filter((f) => f.connection_id === e.id) ?? [];
+  const fwdBad = fwds.filter((f) => f.condition && f.condition !== "healthy").length;
+  // Patterns with the same plain meaning are one line, with their counts added.
+  const worth = Object.values(
+    (diag.data?.patterns ?? []).filter((p) => p.worth).reduce<Record<string, { id: string; level: string; harm: string; count: number; components: string[] }>>((a, p) => {
+      const k = `${p.level === "WARN" ? "w" : "e"}|${p.harm}`;
+      const cur = a[k] ?? { id: p.id, level: p.level, harm: p.harm, count: 0, components: [] };
+      cur.count += p.count;
+      if (!cur.components.includes(p.component)) cur.components.push(p.component);
+      a[k] = cur;
+      return a;
+    }, {}),
+  ).sort((x, y) => y.count - x.count).slice(0, 3);
+  const open = d.data?.issues.filter((i) => !i.closed_at) ?? [];
+  return (
+    <>
+      <Card wide tone={appTone === "bad" || srvTone === "bad" ? "bad" : appTone === "warn" || srvTone === "warn" ? "warn" : undefined}
+        title={e.name}
+        tag={<Tag tone={e.reachable ? "ok" : "unk"}>{e.reachable ? "Connected" : "Integration unavailable"}</Tag>}
+        action={<Go to={`/infrastructure/${e.id}`}>View environment</Go>}>
+        <p className="dk-sentence">{meaningOf(e)}</p>
+        <div className="dk-tiles">
+          <span className="dk-tile">Splunk application<Tag tone={appTone}>{!e.reachable ? "Unknown" : e.health === "healthy" ? "Healthy" : e.health === "broken" ? "Failing" : e.health === "degraded" ? "Warning" : "Unknown"}</Tag><span>{h?.actual ?? "health report not read"}</span></span>
+          <span className="dk-tile">Server under Splunk<Tag tone={srvTone}>{srvTone === "unk" ? "No reading" : srvTone === "ok" ? "Within limits" : srvTone === "bad" ? "Over a limit" : "Near a limit"}</Tag><span>{res ? `${d.data?.metrics?.value.hosts.length ?? 1} host read` : "no fresh reading"}</span></span>
+          <span className="dk-tile">Open problems<b className={open.length ? "t-bad" : undefined}>{open.length}</b><span>on this Splunk</span></span>
+          <span className="dk-tile">Last read<b>{e.lastRead ? `${sinceAgo(e.lastRead)}` : "never"}</b><span>health every 5 min</span></span>
+        </div>
+        {notGreen.length > 0 && (
+          <ul className="dk-lines">
+            {notGreen.slice(0, 3).map((f) => (
+              <li key={f.name}><Tag tone={f.health === "red" ? "bad" : "warn"}>{f.health === "red" ? "Red" : "Yellow"}</Tag><span>{healthMeaning(f.name)}</span><span>{f.name.split(/›|>/).pop()!.trim()}</span></li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <div className="dk-grid3">
+        <Card title="Server performance" tag={<Tag tone={srvTone}>{res ? "Last reading" : "No reading"}</Tag>}>
+          {!res ? (
+            <p className="dk-note">Splunk didn't give OpsX a recent CPU, memory or disk reading for this server.</p>
+          ) : (
+            <>
+              {([
+                ["CPU", res.cpuPercent],
+                ["Memory", res.memPercent],
+                [`Disk ${res.disk?.mount ?? ""}`.trim(), res.disk?.usedPercent ?? null],
+              ] as Array<[string, number | null]>).map(([name, v]) => (
+                <span key={name} className="dk-cust-checks">
+                  <span className="dk-cust-row"><span>{name}</span><span className="mono">{fixed(v)}</span></span>
+                  <Meter percent={v} tone={meterTone(v)} label={name} />
+                </span>
+              ))}
+              {cpuAll.filter((p) => p.value !== null).length >= 6 && (
+                <>
+                  <MiniBars points={cpuAll} label="CPU over the last readings" height={36} />
+                  <span className="dk-axis"><span>CPU, recent 10-min readings</span><span>gaps = no reading</span></span>
+                </>
+              )}
+            </>
+          )}
+          <span className="dk-card-foot"><span className="dk-note">Read from Splunk's own introspection</span><Go to={`/infrastructure/${e.id}`}>View performance</Go></span>
+        </Card>
+        <Card title="Internal diagnostics" tone={worth.some((p) => p.level === "ERROR" || p.level === "FATAL") ? "warn" : undefined}
+          tag={diag.data?.totals ? <Tag tone={diag.data.totals.worth ? "warn" : "ok"}>{diag.data.totals.worth ? `${diag.data.totals.worth} worth a look` : "Nothing notable"}</Tag> : undefined}>
+          {diag.error || diag.data?.error ? <p className="dk-note">Splunk's internal log couldn't be read{diag.data?.error ? `: ${diag.data.error}` : ""}.</p> : !diag.data ? <Skeleton rows={3} /> : (
+            <>
+              <span className="dk-facts">
+                <span><b className={diag.data.totals?.errors ? "t-warn" : undefined}>{diag.data.totals?.errors ?? "—"}</b>Errors, 24 h</span>
+                <span><b>{diag.data.totals?.warnings ?? "—"}</b>Warnings, 24 h</span>
+                <span><b>{diag.data.totals?.fresh ?? "—"}</b>New today</span>
+              </span>
+              {worth.length ? (
+                <ul className="dk-lines">
+                  {worth.map((p) => <li key={p.id}><Tag tone={p.level === "WARN" ? "warn" : "bad"}>{p.level === "WARN" ? "Warning" : "Error"}</Tag><span title={p.components.join(", ")}>{p.harm}</span><span>{p.count}×</span></li>)}
+                </ul>
+              ) : <p className="dk-note">Everything Splunk logged is known background noise.</p>}
+            </>
+          )}
+          <span className="dk-card-foot"><span className="dk-note">splunkd.log, read-only</span><Go to={`/splunk/diagnostics?server=${e.id}`}>View diagnostics</Go></span>
+        </Card>
+        <Card title="Scheduled searches" tone={s && s.condition !== "healthy" ? "warn" : undefined}
+          tag={s ? <Tag tone={toneOfCondition(s.condition)}>{s.condition === "healthy" ? "Keeping up" : "Falling behind"}</Tag> : undefined}>
+          {sched.error ? <p className="dk-note">Couldn't read the scheduler.</p> : !sched.data ? <Skeleton rows={3} /> : !s ? (
+            <p className="dk-note">OpsX has no scheduler reading for this Splunk yet.</p>
+          ) : (
+            <>
+              <p className="dk-sentence">{s.explanation}</p>
+              <span className="dk-facts">
+                <span><b>{s.runs}</b>Runs</span>
+                <span><b className={s.errored ? "t-warn" : undefined}>{s.errored}</b>Errored</span>
+                <span><b className={s.skipped ? "t-warn" : undefined}>{s.skipped}</b>Skipped</span>
+              </span>
+            </>
+          )}
+          <span className="dk-card-foot"><span className="dk-note">Last scheduler window</span><Go to="/splunk/searches">View searches</Go></span>
+        </Card>
+        <Card title="Forwarders" tag={fwd.data ? <Tag tone={fwdBad ? "bad" : fwds.length ? "ok" : "unk"}>{fwds.length ? `${fwds.length - fwdBad} of ${fwds.length} connected` : "None seen"}</Tag> : undefined}>
+          {fwd.error ? <p className="dk-note">Couldn't read forwarders.</p> : !fwd.data ? <Skeleton rows={2} /> : fwds.length === 0 ? (
+            <p className="dk-note">This Splunk reports no forwarders connecting to it. Data may arrive another way, such as HEC.</p>
+          ) : (
+            <ul className="dk-lines">
+              {fwds.slice(0, 4).map((f) => <li key={f.name}><Tag tone={toneOfCondition(f.condition)}>{f.condition === "healthy" ? "Connected" : f.condition ? "Not connected" : "Unknown"}</Tag><span>{f.name}</span><span>{f.actual ?? ""}</span></li>)}
+            </ul>
+          )}
+          <span className="dk-card-foot"><span className="dk-note">As Splunk reports them</span><Go to="/splunk/forwarders">View forwarders</Go></span>
+        </Card>
+        <Card title="Recent warnings" tone={open.length ? "bad" : undefined} className="dk-span2">
+          {d.error ? <p className="dk-note">Couldn't read this environment.</p> : !d.data ? <Skeleton rows={2} /> : open.length ? (
+            <ul className="dk-lines">
+              {open.slice(0, 4).map((i) => <li key={i.id}><Tag tone={toneOfCondition(i.condition)}>Open</Tag><Link to={`/issues/${i.id}`}>{i.title}</Link></li>)}
+            </ul>
+          ) : (
+            <p className="dk-sentence">{d.data.conclusion ?? "No open problem on this Splunk."}</p>
+          )}
+          <span className="dk-card-foot"><span className="dk-note">Problems OpsX opened for this Splunk</span><Go to="/issues">View issues</Go></span>
+        </Card>
+      </div>
     </>
   );
 }

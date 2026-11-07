@@ -9,7 +9,7 @@ import { DataTable, Disclosure, Drawer, EmptyState, Skeleton, type Column } from
 import { TimeChart } from "../console/TimeChart";
 import { Heading, Panel, since } from "../console/ui";
 import { UsageWhyView, type UsageWhy } from "./Why";
-import { Card, crossingTime, DailyBars, DayCurve, Legend, Meter, Runway, size, sizeParts, Tag, Value } from "../console/deck";
+import { Card, crossingTime, Go, DailyBars, DayCurve, Legend, Meter, Runway, size, sizeParts, Tag, Value } from "../console/deck";
 import { INGESTION_TABS } from "./ingestion-tabs";
 
 // Ingestion & Licensing. Owner API: /api/ingestion/fleet. Two different limits stay apart: the allowance the customer
@@ -190,7 +190,7 @@ const signed = (n: number | null) => (n === null ? "—" : `${n > 0 ? "+" : n < 
 
 // One allowance, shown so the answer reads before the numbers: where today ends against the allowance, how sure
 // that is, how it compares with usual, and what is driving it. Contributors and hours come from Splunk's licence log.
-function FocusView({ r, licenceMib, onDetail }: { r: Row; licenceMib: number | null; onDetail: () => void }) {
+function FocusView({ r, licenceMib, onDetail, compact }: { r: Row; licenceMib: number | null; onDetail: () => void; compact?: boolean }) {
   const detail = useLoad(
     () => api.get<{ customer: { timezone: string }; allowances: Array<{ index: string; why: UsageWhy | null; whyError: string | null }> }>(`/telemetry/licence?customerId=${r.customerId}`),
     [r.customerId],
@@ -212,11 +212,13 @@ function FocusView({ r, licenceMib, onDetail }: { r: Row; licenceMib: number | n
   const [li, liUnit] = sizeParts(licenceMib);
   return (
     <>
-      <div className="dk-row">
+      <div className={compact ? "dk-row-one" : "dk-row"}>
         <Card
           tone={tone}
           title={`${r.customer} · ${r.index} — today against the allowance`}
           tag={<Tag tone={tone}>{risk >= 3 ? "Over the allowance" : risk === 2 ? (cross ? `May pass ≈ ${cross}` : "May pass today") : risk ? "Watch" : "Within allowance"}</Tag>}
+          action={compact ? <Go to={`/ingestion?customer=${r.customerId}`}>View full ingestion analysis</Go> : undefined}
+          wide={compact}
         >
           <div className="dk-big">
             <div><span className="dk-label">Used so far</span><Value value={u} unit={uUnit} /><span className="dk-note">{r.percent === null ? "not measured yet" : `${Math.round(r.percent)}% of allowance · ${Math.floor(r.hoursElapsed)} h into the day`}</span></div>
@@ -231,6 +233,7 @@ function FocusView({ r, licenceMib, onDetail }: { r: Row; licenceMib: number | n
             {w && w.sourcetypes[0] ? ` The largest part today is ${w.sourcetypes[0].name} (${w.sourcetypes[0].sharePercent}%).` : ""}
           </p>
         </Card>
+        {!compact && (
         <Card title="How the estimate is made" action={<button type="button" className="btn btn-sm" onClick={onDetail}>Full analysis</button>}>
           <span className="dk-tag t-info" style={{ alignSelf: "flex-start" }}>{r.projection ? `${r.projection.confidence[0]!.toUpperCase()}${r.projection.confidence.slice(1)} confidence` : "No estimate yet"}</span>
           <ul className="inv-list">
@@ -243,13 +246,46 @@ function FocusView({ r, licenceMib, onDetail }: { r: Row; licenceMib: number | n
             <span className="dk-tile">Last check<b>{r.evaluatedAt ? `${since(r.evaluatedAt)} ago` : "none"}</b></span>
           </div>
         </Card>
+        )}
       </div>
 
-      <div className="dk-row">
+      <div className={compact ? "dk-row even" : "dk-row"}>
         <Card title="Last 30 days" tag={<span className="dk-note">{over} day{over === 1 ? "" : "s"} over the allowance</span>}>
           <DailyBars days={r.days} allowance={r.allowedMib} today={{ used: r.usedMib, estimate: est }} />
           <Legend items={[{ tone: "info", name: "Within allowance" }, { tone: "warn", name: "Over allowance" }, { tone: "est", name: "Today, estimate" }, { tone: "limit", name: "Allowance" }]} />
         </Card>
+        {compact ? (
+        <Card
+          title="Top contributors today"
+          action={
+            <span className="dk-toggle" role="group" aria-label="Group by">
+              {(["sourcetypes", "hosts"] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k)}>{k === "sourcetypes" ? "Sourcetype" : "Host"}</button>
+              ))}
+            </span>
+          }
+        >
+          {detail.error ? <p className="dk-text">Splunk couldn't be read, so today's contributors are unavailable.</p> : !detail.data ? <Skeleton rows={5} /> : top.length === 0 ? (
+            <p className="dk-text">{why?.whyError ?? "Splunk gave no breakdown for today."}</p>
+          ) : (
+            <ul className="dk-contrib">
+              <li className="head"><span>{by === "sourcetypes" ? "Sourcetype" : "Host"}</span><span>Share of today</span><span>Today</span><span>vs yesterday</span></li>
+              {top.slice(0, compact ? 5 : 8).map((c) => {
+                const d = pctDelta(c.todayMib, c.yesterdayMib);
+                return (
+                  <li key={c.name}>
+                    <span title={c.name}>{c.name}</span>
+                    <Meter percent={c.sharePercent} tone="info" label={`${c.name} share`} />
+                    <span>{size(c.todayMib)}</span>
+                    <span className={d !== null && d > 10 ? "up" : undefined}>{c.yesterdayMib ? signed(d) : "new"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <span className="dk-note">Same time yesterday, from Splunk's licence usage log. Nothing here is projected.</span>
+        </Card>
+        ) : (
         <Card title="Compared with usual">
           <div className="dk-tiles" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
             <span className="dk-tile">Estimate vs median day<b className={vsMedian !== null && vsMedian > 10 ? "t-warn" : undefined}>{signed(vsMedian)}</b>{r.normal !== null && <span>median {size(r.normal)}</span>}</span>
@@ -257,8 +293,10 @@ function FocusView({ r, licenceMib, onDetail }: { r: Row; licenceMib: number | n
             <span className="dk-tile">Against a normal day<b className={r.signal === "high" || r.signal === "low" ? "t-warn" : undefined}>{SIGNAL[r.signal]}</b></span>
           </div>
         </Card>
+        )}
       </div>
 
+      {!compact && (
       <div className="dk-row even">
         <Card title="Today, hour by hour" tag={<span className="dk-note">running total · {detail.data?.customer.timezone ?? ""}</span>}>
           {detail.error ? <p className="dk-text">Splunk couldn't be read for today's hours, so this chart is unavailable.</p> : !detail.data ? <Skeleton rows={4} /> : w && w.hours.length ? (
@@ -301,6 +339,7 @@ function FocusView({ r, licenceMib, onDetail }: { r: Row; licenceMib: number | n
           <span className="dk-note">Same time yesterday, from Splunk's licence usage log. Nothing here is projected.</span>
         </Card>
       </div>
+      )}
     </>
   );
 }
@@ -364,8 +403,15 @@ export function IngestionOverview({ customerId, embedded }: { customerId?: strin
       )}
       {data && focus && (
         <div className="dk-page">
-          <FocusView key={focus.id} r={focus} licenceMib={licenceOf(focus)} onDetail={() => setDrawer(true)} />
-          {rows.length > 1 && (
+          {embedded && rows.length > 1 && (
+            <span className="dk-toggle" role="group" aria-label="Allowance">
+              {rows.map((x) => (
+                <button key={x.id} type="button" aria-pressed={x.id === focus.id} onClick={() => setSel(x.id)}>{x.index}</button>
+              ))}
+            </span>
+          )}
+          <FocusView key={focus.id} r={focus} licenceMib={licenceOf(focus)} onDetail={() => setDrawer(true)} compact={embedded} />
+          {rows.length > 1 && !embedded && (
             <Card title="All allowances" tag={<span className="dk-note">select one to show it above</span>}>
               <DataTable
                 rows={rows}
@@ -380,9 +426,11 @@ export function IngestionOverview({ customerId, embedded }: { customerId?: strin
               />
             </Card>
           )}
+          {!embedded && (
           <Disclosure title="Splunk licence capacity" note={`${data.capacity.filter((k) => k.quotaBytes !== null).length} of ${data.capacity.length} read`}>
             <CapacityPanel capacity={data.capacity} />
           </Disclosure>
+          )}
           {drawer && <RowDrawer r={focus} onClose={close} />}
         </div>
       )}

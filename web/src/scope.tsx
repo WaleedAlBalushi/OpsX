@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -62,6 +63,12 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
       // storage blocked: the scope still works for this visit
     }
   }, []);
+  // A link with ?customer=<id> (from a customer's summary card) opens the page scoped to that customer.
+  const { search } = useLocation();
+  const linked = new URLSearchParams(search).get("customer");
+  useEffect(() => {
+    if (linked) setScope(linked);
+  }, [linked, setScope]);
   // A remembered customer that no longer exists falls back to All.
   const customer = rows?.find((r) => r.id === raw) ?? null;
   const scope = rows ? (customer?.id ?? null) : raw;

@@ -29,3 +29,20 @@ Throwaway stack (test data), 1440 / 1024 / 390 px, dark and light: no horizontal
 
 ## Next
 Apply the same language to Telemetry, Splunk Operations, Issues, Topology, Reports, AWS.
+
+## Refinement steps 1–2 (approved plan, 2026-11-07)
+1. **Customer cards**: worst problem in one line, checks bar (pass / failing / no evidence), four areas each with its
+   own state (Telemetry, Splunk health, Splunk servers, open problems), ingestion meter, 30-day strip, last evidence and
+   an **Open customer** button. Search, condition filter and sort apply to cards and table. AWS is not on the card
+   (not monitored yet; it never affects the overall state).
+2. **Customer tabs as summaries**:
+   - Telemetry: six cards (Source reporting, Expected log types, Reporting history, Volume & quality, Delivery
+     verification, Blind spots), each read from that view's own API, each with a button to the full view.
+   - Ingestion: the allowance runway, 30 days and top contributors, with **View full ingestion analysis**.
+   - Splunk: environment band (application health and the server under it judged separately), server performance,
+     internal diagnostics (24 h, plain meaning first), scheduled searches, forwarders, recent warnings.
+   - A link with `?customer=<id>` now opens any page scoped to that customer.
+
+Checked on a throwaway stack connected to a temporary local Splunk with generated test events (4 hosts, 8 log types,
+one log type deliberately stopped): OpsX opened the real problem, and Splunk's own IOWait warning showed in plain
+words. Not yet checked against the AWS Splunk lab.

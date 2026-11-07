@@ -16,8 +16,8 @@ import { IngestionOverview } from "./Ingestion";
 import { CustomerTelemetry } from "./CustomerTelemetry";
 import { AwsCustomerNote } from "./AwsOperations";
 import { Topbar, TopbarOff, Verdict } from "../kit";
-import { Panel, Pill, since } from "../console/ui";
-import { Environments } from "./Environments";
+import { Panel, Pill, since, sinceAgo } from "../console/ui";
+import { CustomerSplunk } from "./Environments";
 import { GapDoc, type GapCustomer } from "./Reports";
 import { useScope } from "../scope";
 import {
@@ -27,7 +27,7 @@ import {
   type PortfolioRow,
 } from "../portfolio";
 import { ago } from "./Baseline";
-import { Avatar, Tag, toneOfCondition } from "../console/deck";
+import { Avatar, HealthStrip, Meter, Segments, Tag, size, toneOfCondition } from "../console/deck";
 
 // One customer as a card: who, which Splunk, the overall state, the four areas and the last evidence.
 export interface MatrixRow {
@@ -41,31 +41,93 @@ export interface MatrixRow {
   active: number;
 }
 const OVERALL_WORD: Record<string, string> = { healthy: "Healthy", degraded: "Degraded", broken: "Broken", unknown: "Unknown" };
+const AREA_WORD: Record<string, string> = { healthy: "OK", degraded: "Degraded", broken: "Failing", unknown: "No evidence" };
+
+// One area of a customer: its own state word and a one-line note. Never folded into "Healthy" just because Splunk answers.
+function Area({ name, a }: { name: string; a?: { condition: string | null; note: string } }) {
+  const c = a?.condition ?? null;
+  return (
+    <span className="dk-area" title={a?.note || undefined}>
+      <span className="dk-area-name">{name}</span>
+      <Tag tone={toneOfCondition(c)}>{c ? AREA_WORD[c] ?? c : "Not checked"}</Tag>
+    </span>
+  );
+}
+
+// The headline under the name: the worst open problem, else the first area that is not OK, else the checks that passed.
+function cardLine(m: MatrixRow, p: PortfolioRow | null): string {
+  if (p?.issues.worst) return p.issues.worst.title;
+  const bad = [m.telemetry, m.siem, m.infrastructure, m.ingestion].find((a) => a && a.condition && a.condition !== "healthy" && a.note);
+  if (bad) return bad.note;
+  if (p && p.checks.total > 0) return `All ${p.checks.total - p.checks.unknown} checks with evidence pass.`;
+  return "No checks have run yet.";
+}
+
 export function CustomerCard({ m, p }: { m: MatrixRow; p: PortfolioRow | null }) {
   const overall = p?.overall ?? null;
+  const tone = toneOfCondition(overall);
+  const lic = p?.licence ?? null;
+  const ck = p?.checks;
+  const failing = ck ? Math.max(0, ck.total - ck.healthy - ck.unknown) : 0;
+  const licTone = lic?.percent == null ? "unk" : lic.percent >= 100 ? "bad" : lic.percent >= 80 ? "warn" : "info";
   return (
-    <Link className="dk-cust" to={`/customers/${m.id}`}>
+    <article className={`dk-cust${tone === "bad" || tone === "warn" ? ` t-${tone}` : ""}`} aria-label={m.name}>
       <span className="dk-cust-top">
         <span className="dk-who">
           <Avatar name={m.name} />
           <span>
             <strong>{m.name}</strong>
-            <span className="dk-note">{m.splunk ? `Splunk ${m.splunk}` : "No Splunk connected"}</span>
+            <span className="dk-note">{m.splunk ? (/^splunk\b/i.test(m.splunk) ? m.splunk : `Splunk ${m.splunk}`) : "No Splunk connected"}</span>
           </span>
         </span>
-        <Tag tone={toneOfCondition(overall)}>{overall ? OVERALL_WORD[overall] ?? overall : "Not checked"}</Tag>
+        <Tag tone={tone}>{overall ? OVERALL_WORD[overall] ?? overall : "Not checked"}</Tag>
       </span>
-      <span className="dk-cells">
-        <span><span>Telemetry</span><Pill state={m.telemetry.condition} /></span>
-        <span><span>Splunk health</span><Pill state={m.siem.condition} /></span>
-        <span>
-          <span>Ingestion</span>
-          <span>{p?.licence?.percent != null ? `${p.licence.percent}% of allowance` : <Pill state={m.ingestion.condition} />}</span>
+      <span className="dk-cust-line">{cardLine(m, p)}</span>
+      {ck && ck.total > 0 && (
+        <span className="dk-cust-checks">
+          <span className="dk-cust-row">
+            <span>Checks</span>
+            <span className="mono">{ck.healthy} of {ck.total} pass</span>
+          </span>
+          <Segments
+            label="Checks"
+            parts={[
+              { value: ck.healthy, tone: "ok", name: "pass" },
+              { value: failing, tone: "bad", name: "failing" },
+              { value: ck.unknown, tone: "unk", name: "no evidence" },
+            ]}
+          />
         </span>
-        <span><span>Active issues</span><span className="mono">{m.active}</span></span>
+      )}
+      <span className="dk-areas">
+        <Area name="Telemetry" a={m.telemetry} />
+        <Area name="Splunk health" a={m.siem} />
+        <Area name="Splunk servers" a={m.infrastructure} />
+        <span className="dk-area">
+          <span className="dk-area-name">Open problems</span>
+          <span className={`mono dk-count${m.active ? " has" : ""}`}>{m.active}{p?.issues.broken ? <small> · {p.issues.broken} broken</small> : null}</span>
+        </span>
       </span>
-      <span className="dk-note">{p?.lastEvidence ? `Last evidence ${since(p.lastEvidence)} ago` : "No evidence yet"}</span>
-    </Link>
+      <span className="dk-cust-checks">
+        <span className="dk-cust-row">
+          <span>Ingestion today{lic ? ` · ${lic.index}` : ""}</span>
+          <span className="mono">
+            {lic ? (lic.usedMib == null ? "not read" : `${size(lic.usedMib)} of ${size(lic.approvedMib)}`) : "No allowance set"}
+          </span>
+        </span>
+        {lic && <Meter percent={lic.percent} tone={licTone} label="Ingestion of allowance" />}
+      </span>
+      {p && p.days.length > 0 && (
+        <span className="dk-cust-checks">
+          <span className="dk-cust-row"><span>Last 30 days</span><span className="dk-note">share of checks passing</span></span>
+          <HealthStrip days={p.days} label="Last 30 days" />
+        </span>
+      )}
+      <span className="dk-cust-foot">
+        <span className="dk-note">{p?.lastEvidence ? `Evidence ${sinceAgo(p.lastEvidence)}` : "No evidence yet"}</span>
+        <Link className="btn btn-sm" to={`/customers/${m.id}`}>Open customer <ChevronRight size={14} aria-hidden="true" /></Link>
+      </span>
+    </article>
   );
 }
 
@@ -220,36 +282,66 @@ export function Customers() {
   );
 }
 
-// Cards while the list is short, a table when it grows (or when asked).
+type SortKey = "worst" | "name" | "ingestion" | "evidence";
+const RANK = (c: string | null) => ["broken", "degraded", "unknown", "healthy"].indexOf(c ?? "unknown");
+
+// Cards while the list is short, a table when it grows (or when asked). Find, filter and sort apply to both.
 function Portfolio({ rows }: { rows: PortfolioRow[] }) {
   const [layout, setLayout] = useState<"cards" | "table">(rows.length > 8 ? "table" : "cards");
+  const [text, setText] = useState("");
+  const [state, setState] = useState<string>("all");
+  const [sort, setSort] = useState<SortKey>("worst");
   const { data } = useLoad(() => api.get<{ matrix: MatrixRow[] }>("/console/overview"));
-  const rank = (c: string | null) => ["broken", "degraded", "unknown", "healthy"].indexOf(c ?? "unknown");
-  const sorted = [...rows].sort((a, b) => rank(a.overall) - rank(b.overall) || a.name.localeCompare(b.name));
+  const q = text.trim().toLowerCase();
+  const matrix = (id: string) => data?.matrix.find((x) => x.id === id) ?? null;
+  const list = rows
+    .filter((r) => state === "all" || (r.overall ?? "unknown") === state)
+    .filter((r) => !q || [r.name, r.code, r.ownerTeam ?? "", matrix(r.id)?.splunk ?? ""].some((x) => x.toLowerCase().includes(q)))
+    .sort((a, b) => {
+      if (sort === "name") return a.name.localeCompare(b.name);
+      if (sort === "ingestion") return (b.licence?.percent ?? -1) - (a.licence?.percent ?? -1) || a.name.localeCompare(b.name);
+      if (sort === "evidence") return (a.lastEvidence ?? "").localeCompare(b.lastEvidence ?? "") || a.name.localeCompare(b.name);
+      return RANK(a.overall) - RANK(b.overall) || (b.issues.open - a.issues.open) || a.name.localeCompare(b.name);
+    });
   return (
     <>
-      <div className="dk-head">
-        <span className="dk-chips">
+      <div className="dk-head dk-tools">
+        <span className="dk-chips" role="group" aria-label="Filter by condition">
+          <button type="button" className="dk-chip" aria-pressed={state === "all"} onClick={() => setState("all")}>All {rows.length}</button>
           {(["broken", "degraded", "unknown", "healthy"] as const).map((k) => {
             const n = rows.filter((r) => (r.overall ?? "unknown") === k).length;
-            return n ? <Tag key={k} tone={toneOfCondition(k)}>{n} {OVERALL_WORD[k]}</Tag> : null;
+            return n ? (
+              <button key={k} type="button" className="dk-chip" aria-pressed={state === k} onClick={() => setState(state === k ? "all" : k)}>
+                <Tag tone={toneOfCondition(k)}>{n} {OVERALL_WORD[k]}</Tag>
+              </button>
+            ) : null;
           })}
-          <span className="dk-note" style={{ alignSelf: "center" }}>{rows.length} customer{rows.length === 1 ? "" : "s"}, worst first</span>
         </span>
-        <span className="dk-toggle" role="group" aria-label="Layout">
-          {(["cards", "table"] as const).map((k) => (
-            <button key={k} type="button" aria-pressed={layout === k} onClick={() => setLayout(k)}>
-              {k === "cards" ? "Cards" : "Table"}
-            </button>
-          ))}
+        <span className="dk-tools-right">
+          <input className="dk-find" aria-label="Find a customer" placeholder="Find a customer or Splunk…" value={text} onChange={(e) => setText(e.target.value)} />
+          <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+            <option value="worst">Worst first</option>
+            <option value="ingestion">Highest ingestion</option>
+            <option value="evidence">Oldest evidence</option>
+            <option value="name">Name</option>
+          </select>
+          <span className="dk-toggle" role="group" aria-label="Layout">
+            {(["cards", "table"] as const).map((k) => (
+              <button key={k} type="button" aria-pressed={layout === k} onClick={() => setLayout(k)}>
+                {k === "cards" ? "Cards" : "Table"}
+              </button>
+            ))}
+          </span>
         </span>
       </div>
-      {layout === "table" ? (
-        <PortfolioTable rows={rows} />
+      {list.length === 0 ? (
+        <p className="dk-note">No customer matches this filter.</p>
+      ) : layout === "table" ? (
+        <PortfolioTable rows={list} matrix={matrix} />
       ) : (
         <div className="dk-custs">
-          {sorted.map((r) => {
-            const m = data?.matrix.find((x) => x.id === r.id);
+          {list.map((r) => {
+            const m = matrix(r.id);
             return m ? <CustomerCard key={r.id} m={m} p={r} /> : <div key={r.id} className="dk-cust"><strong>{r.name}</strong><span className="dk-note">Reading…</span></div>;
           })}
         </div>
@@ -258,62 +350,27 @@ function Portfolio({ rows }: { rows: PortfolioRow[] }) {
   );
 }
 
-// One row per customer's dedicated Splunk, worst first. The same conditions as the Overview matrix.
-function PortfolioTable({ rows }: { rows: PortfolioRow[] }) {
-  const { data } = useLoad(() =>
-    api.get<{
-      matrix: Array<{
-        id: string;
-        splunk: string | null;
-        telemetry: { condition: string | null };
-        siem: { condition: string | null };
-        ingestion: { condition: string | null; note: string };
-        active: number;
-      }>;
-    }>("/console/overview"),
-  );
-  const [text, setText] = useState("");
-  const q = text.trim().toLowerCase();
-  const rank = (c: string | null) =>
-    ["broken", "degraded", "unknown", "healthy"].indexOf(c ?? "unknown");
-  const list = rows
-    .filter(
-      (r) =>
-        !q ||
-        [r.name, r.code, r.ownerTeam ?? ""].some((x) =>
-          x.toLowerCase().includes(q),
-        ),
-    )
-    .sort(
-      (a, b) =>
-        rank(a.overall) - rank(b.overall) || a.name.localeCompare(b.name),
-    );
+// One row per customer's dedicated Splunk, in the order chosen above. The same conditions as the cards.
+function PortfolioTable({ rows, matrix }: { rows: PortfolioRow[]; matrix: (id: string) => MatrixRow | null }) {
   return (
     <Panel flush>
-      <div className="cx-filters">
-        <input
-          aria-label="Find a customer"
-          placeholder="Find a customer…"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </div>
       <table>
         <thead>
           <tr>
             <th>Customer</th>
             <th>Splunk</th>
-            <th>Attention</th>
+            <th>Overall</th>
             <th>Telemetry</th>
-            <th>SIEM & infrastructure</th>
+            <th>Splunk health</th>
+            <th>Splunk servers</th>
             <th>Ingestion</th>
-            <th>Active</th>
-            <th>Last check</th>
+            <th>Open</th>
+            <th>Last evidence</th>
           </tr>
         </thead>
         <tbody>
-          {list.map((r) => {
-            const m = data?.matrix.find((x) => x.id === r.id);
+          {rows.map((r) => {
+            const m = matrix(r.id);
             return (
               <tr key={r.id}>
                 <td>
@@ -323,24 +380,18 @@ function PortfolioTable({ rows }: { rows: PortfolioRow[] }) {
                   <div className="small muted">{r.status}</div>
                 </td>
                 <td className="small">{m?.splunk ?? "Not connected"}</td>
+                <td><Pill state={r.overall} label={r.overall ? undefined : "Not checked"} /></td>
+                <td><Pill state={m?.telemetry.condition} /></td>
+                <td><Pill state={m?.siem.condition} /></td>
+                <td><Pill state={m?.infrastructure?.condition} /></td>
                 <td>
-                  <Pill
-                    state={r.overall}
-                    label={r.overall ? undefined : "Not checked"}
-                  />
-                </td>
-                <td>
-                  <Pill state={m?.telemetry.condition} />
-                </td>
-                <td>
-                  <Pill state={m?.siem.condition} />
-                </td>
-                <td>
-                  <Pill state={m?.ingestion.condition} />
-                  {r.licence?.percent != null && (
-                    <div className="small muted">
-                      {r.licence.percent}% of allowance
-                    </div>
+                  {r.licence?.percent != null ? (
+                    <span className="dk-tbl-meter">
+                      <Meter percent={r.licence.percent} tone={r.licence.percent >= 100 ? "bad" : r.licence.percent >= 80 ? "warn" : "info"} label="Ingestion of allowance" />
+                      <span className="mono small">{r.licence.percent}%</span>
+                    </span>
+                  ) : (
+                    <Pill state={m?.ingestion.condition} />
                   )}
                 </td>
                 <td className="mono">{m?.active ?? r.issues.open}</td>
@@ -491,14 +542,11 @@ export function CustomerDetail() {
       {tab === "profile" && <AssuranceProfile customerId={id} />}
       {tab === "telemetry" && <CustomerTelemetry customerId={id} />}
       {tab === "siem" && (
-        <TopbarOff.Provider value={true}>
-          <Environments embedded />
-        </TopbarOff.Provider>
+        <CustomerSplunk customerId={id} />
       )}
       {tab === "ingestion" && (
         <TopbarOff.Provider value={true}>
           <IngestionOverview customerId={id} embedded />
-          <Link className="small" to="/ingestion/detail">Full analysis in Ingestion & Licensing</Link>
         </TopbarOff.Provider>
       )}
       {tab === "aws" && <AwsCustomerNote />}
