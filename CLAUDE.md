@@ -102,7 +102,7 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | Matrix, history, blind spots, what changed, ingestion fleet, investigation evidence | `assurance/workspaces.ts` (rules), `workspaces.controller.ts` | `pages/TelemetryViews.tsx`, `Ingestion.tsx`, `WhatChanged.tsx`, `Forwarders.tsx`, `console/EvidenceTimeline.tsx` |
 | AWS Operations (design only, no connector) | — | `pages/AwsOperations.tsx`, `docs/AWS_OPERATIONS_DESIGN.md` |
 | Overview | `assurance/console.controller.ts`, `states.ts` | `pages/Overview.tsx`, `console/Visibility.tsx` |
-| Design system: table, drawer, tabs, disclosure, hints, findings, plain meanings | — | `console/ds.tsx`, `meaning.ts`, `console/ui.tsx`, `console/TimeChart.tsx`, end of `console/console.css` |
+| Design system: table, drawer, tabs, disclosure, hints, findings, plain meanings; dashboard cards and charts | — | `console/ds.tsx`, `console/deck.tsx`, `meaning.ts`, `console/ui.tsx`, `console/TimeChart.tsx`, end of `console/console.css` |
 | Source table and detail | `charts.controller.ts` (`telemetry/source`) | `console/SourceTable.tsx` |
 | Customers, coverage | `setup/catalog.controller.ts`, `assurance/service.controller.ts` | `pages/Customers.tsx`, `CustomerViews.tsx` |
 | Connections, doctor | `setup/connections.controller.ts`, `doctor.ts` | `pages/Connections.tsx` |

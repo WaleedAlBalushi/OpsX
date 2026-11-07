@@ -5,10 +5,11 @@ import { daysToFloor } from "../forecast";
 import { LimitBar, Topbar } from "../kit";
 import { useScope } from "../scope";
 import { ErrorNote, Loading, useLoad } from "../ui";
-import { Block, DataTable, Disclosure, Drawer, EmptyState, Skeleton, type Column } from "../console/ds";
+import { DataTable, Disclosure, Drawer, EmptyState, Skeleton, type Column } from "../console/ds";
 import { TimeChart } from "../console/TimeChart";
 import { Heading, Panel, since } from "../console/ui";
 import { UsageWhyView, type UsageWhy } from "./Why";
+import { Card, crossingTime, DailyBars, DayCurve, Legend, Meter, Runway, size, sizeParts, Tag, Value } from "../console/deck";
 import { INGESTION_TABS } from "./ingestion-tabs";
 
 // Ingestion & Licensing. Owner API: /api/ingestion/fleet. Two different limits stay apart: the allowance the customer
@@ -182,6 +183,128 @@ function actionOf(r: Row): { text: string; tone?: "bad" | "warn" } {
   return { text: "No action needed." };
 }
 
+const riskOf = (r: Row) =>
+  (r.percent ?? 0) >= 100 ? 3 : r.projection && r.projection.value > r.allowedMib ? 2 : (r.percent ?? 0) >= 80 || r.signal === "high" || r.signal === "low" ? 1 : 0;
+const pctDelta = (now: number, then: number | null) => (then ? Math.round((now / then - 1) * 100) : null);
+const signed = (n: number | null) => (n === null ? "—" : `${n > 0 ? "+" : n < 0 ? "−" : "±"}${Math.abs(n)}%`);
+
+// One allowance, shown so the answer reads before the numbers: where today ends against the allowance, how sure
+// that is, how it compares with usual, and what is driving it. Contributors and hours come from Splunk's licence log.
+function FocusView({ r, licenceMib, onDetail }: { r: Row; licenceMib: number | null; onDetail: () => void }) {
+  const detail = useLoad(
+    () => api.get<{ customer: { timezone: string }; allowances: Array<{ index: string; why: UsageWhy | null; whyError: string | null }> }>(`/telemetry/licence?customerId=${r.customerId}`),
+    [r.customerId],
+  );
+  const [by, setBy] = useState<"sourcetypes" | "hosts">("sourcetypes");
+  const why = detail.data?.allowances.find((a) => a.index === r.index);
+  const w = why?.why ?? null;
+  const est = r.projection?.value ?? null;
+  const risk = riskOf(r);
+  const tone = risk >= 3 ? "bad" : risk ? "warn" : "ok";
+  const cross = crossingTime(r.usedMib, est, r.allowedMib, r.hoursElapsed);
+  const vsMedian = est !== null && r.normal ? pctDelta(est, r.normal) : null;
+  const vsYesterday = w ? pctDelta(w.todayMib, w.yesterdayMib) : null;
+  const top = w?.[by] ?? [];
+  const over = r.days.filter((d) => d.mib !== null && d.mib > r.allowedMib).length;
+  const [u, uUnit] = sizeParts(r.usedMib);
+  const [e, eUnit] = sizeParts(est);
+  const [al, alUnit] = sizeParts(r.allowedMib);
+  const [li, liUnit] = sizeParts(licenceMib);
+  return (
+    <>
+      <div className="dk-row">
+        <Card
+          tone={tone}
+          title={`${r.customer} · ${r.index} — today against the allowance`}
+          tag={<Tag tone={tone}>{risk >= 3 ? "Over the allowance" : risk === 2 ? (cross ? `May pass ≈ ${cross}` : "May pass today") : risk ? "Watch" : "Within allowance"}</Tag>}
+        >
+          <div className="dk-big">
+            <div><span className="dk-label">Used so far</span><Value value={u} unit={uUnit} /><span className="dk-note">{r.percent === null ? "not measured yet" : `${Math.round(r.percent)}% of allowance · ${Math.floor(r.hoursElapsed)} h into the day`}</span></div>
+            <div><span className="dk-label">Estimated by midnight</span><span className={`dk-value${risk >= 2 ? " t-warn" : ""}`}>{e}<small>{eUnit}</small></span><span className="dk-note">{r.projection ? `${Math.round((est! / r.allowedMib) * 100)}% · ${r.projection.confidence} confidence` : "needs 4 hours of today"}</span></div>
+            <div><span className="dk-label">Daily allowance</span><Value value={al} unit={alUnit} /><span className="dk-note">approved in OpsX</span></div>
+            <div><span className="dk-label">Splunk licence</span><span className="dk-value" style={{ color: "var(--muted-fg)" }}>{li}<small>{liUnit}</small></span><span className="dk-note">{licenceMib ? "pool capacity, read from Splunk" : "not read from Splunk"}</span></div>
+          </div>
+          <Runway used={r.usedMib} estimate={est} allowance={r.allowedMib} licence={licenceMib} />
+          <p className="dk-text">
+            {actionOf(r).text}
+            {vsMedian !== null && Math.abs(vsMedian) >= 5 ? ` The estimate is ${Math.abs(vsMedian)}% ${vsMedian > 0 ? "above" : "below"} a median day.` : ""}
+            {w && w.sourcetypes[0] ? ` The largest part today is ${w.sourcetypes[0].name} (${w.sourcetypes[0].sharePercent}%).` : ""}
+          </p>
+        </Card>
+        <Card title="How the estimate is made" action={<button type="button" className="btn btn-sm" onClick={onDetail}>Full analysis</button>}>
+          <span className="dk-tag t-info" style={{ alignSelf: "flex-start" }}>{r.projection ? `${r.projection.confidence[0]!.toUpperCase()}${r.projection.confidence.slice(1)} confidence` : "No estimate yet"}</span>
+          <ul className="inv-list">
+            <li>Today's measured pace over {Math.floor(r.hoursElapsed)} hours, carried to midnight</li>
+            <li>Needs at least 4 hours of today; more hours, more confidence</li>
+            <li>Median day from {r.normal === null ? `history still learning (${r.needDays} more days)` : "earlier finished days"}</li>
+          </ul>
+          <div className="dk-tiles">
+            <span className="dk-tile">Passes allowance<b className={cross ? "t-warn" : undefined}>{cross ? `≈ ${cross}` : risk >= 3 ? "already" : "not today"}</b></span>
+            <span className="dk-tile">Last check<b>{r.evaluatedAt ? `${since(r.evaluatedAt)} ago` : "none"}</b></span>
+          </div>
+        </Card>
+      </div>
+
+      <div className="dk-row">
+        <Card title="Last 30 days" tag={<span className="dk-note">{over} day{over === 1 ? "" : "s"} over the allowance</span>}>
+          <DailyBars days={r.days} allowance={r.allowedMib} today={{ used: r.usedMib, estimate: est }} />
+          <Legend items={[{ tone: "info", name: "Within allowance" }, { tone: "warn", name: "Over allowance" }, { tone: "est", name: "Today, estimate" }, { tone: "limit", name: "Allowance" }]} />
+        </Card>
+        <Card title="Compared with usual">
+          <div className="dk-tiles" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+            <span className="dk-tile">Estimate vs median day<b className={vsMedian !== null && vsMedian > 10 ? "t-warn" : undefined}>{signed(vsMedian)}</b>{r.normal !== null && <span>median {size(r.normal)}</span>}</span>
+            <span className="dk-tile">So far vs same time yesterday<b className={vsYesterday !== null && vsYesterday > 10 ? "t-warn" : undefined}>{w ? signed(vsYesterday) : "—"}</b>{w && <span>{size(w.todayMib)} vs {size(w.yesterdayMib)}</span>}</span>
+            <span className="dk-tile">Against a normal day<b className={r.signal === "high" || r.signal === "low" ? "t-warn" : undefined}>{SIGNAL[r.signal]}</b></span>
+          </div>
+        </Card>
+      </div>
+
+      <div className="dk-row even">
+        <Card title="Today, hour by hour" tag={<span className="dk-note">running total · {detail.data?.customer.timezone ?? ""}</span>}>
+          {detail.error ? <p className="dk-text">Splunk couldn't be read for today's hours, so this chart is unavailable.</p> : !detail.data ? <Skeleton rows={4} /> : w && w.hours.length ? (
+            <>
+              <DayCurve hours={w.hours} allowance={r.allowedMib} estimate={est} hoursElapsed={r.hoursElapsed} timeZone={detail.data.customer.timezone} />
+              <Legend items={[{ tone: risk >= 2 ? "warn" : "info", name: "Measured" }, { tone: "est", name: "Estimate to midnight" }, { tone: "limit", name: "Allowance" }]} />
+            </>
+          ) : (
+            <p className="dk-text">{why?.whyError ?? "Splunk gave no hourly usage for today."}</p>
+          )}
+        </Card>
+        <Card
+          title="Top contributors today"
+          action={
+            <span className="dk-toggle" role="group" aria-label="Group by">
+              {(["sourcetypes", "hosts"] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k)}>{k === "sourcetypes" ? "Sourcetype" : "Host"}</button>
+              ))}
+            </span>
+          }
+        >
+          {detail.error ? <p className="dk-text">Splunk couldn't be read, so today's contributors are unavailable.</p> : !detail.data ? <Skeleton rows={5} /> : top.length === 0 ? (
+            <p className="dk-text">{why?.whyError ?? "Splunk gave no breakdown for today."}</p>
+          ) : (
+            <ul className="dk-contrib">
+              <li className="head"><span>{by === "sourcetypes" ? "Sourcetype" : "Host"}</span><span>Share of today</span><span>Today</span><span>vs yesterday</span></li>
+              {top.slice(0, 8).map((c) => {
+                const d = pctDelta(c.todayMib, c.yesterdayMib);
+                return (
+                  <li key={c.name}>
+                    <span title={c.name}>{c.name}</span>
+                    <Meter percent={c.sharePercent} tone="info" label={`${c.name} share`} />
+                    <span>{size(c.todayMib)}</span>
+                    <span className={d !== null && d > 10 ? "up" : undefined}>{c.yesterdayMib ? signed(d) : "new"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <span className="dk-note">Same time yesterday, from Splunk's licence usage log. Nothing here is projected.</span>
+        </Card>
+      </div>
+    </>
+  );
+}
+
 export function IngestionOverview({ customerId, embedded }: { customerId?: string; embedded?: boolean }) {
   const { scope } = useScope();
   const only = customerId ?? scope;
@@ -190,13 +313,17 @@ export function IngestionOverview({ customerId, embedded }: { customerId?: strin
     [only],
   );
   const [sel, setSel] = useState<string | null>(null);
-  const [layout, setLayout] = useState<"cards" | "table">("cards");
-  const close = useCallback(() => setSel(null), []);
-  const rows = [...(data?.allowances ?? [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+  const [drawer, setDrawer] = useState(false);
+  const close = useCallback(() => setDrawer(false), []);
+  const rows = [...(data?.allowances ?? [])].sort((a, b) => riskOf(b) - riskOf(a) || (b.percent ?? -1) - (a.percent ?? -1));
   const over = rows.filter((r) => (r.percent ?? 0) >= 100).length;
   const passing = rows.filter((r) => r.projection && r.projection.value > r.allowedMib && (r.percent ?? 0) < 100).length;
   const abnormal = rows.filter((r) => r.signal === "high" || r.signal === "low").length;
-  const selected = rows.find((r) => r.id === sel);
+  const focus = rows.find((r) => r.id === sel) ?? rows[0];
+  const licenceOf = (r: Row) => {
+    const k = data?.capacity.find((c) => c.customerId === r.customerId && c.quotaBytes);
+    return k?.quotaBytes ? k.quotaBytes / 1024 / 1024 : null;
+  };
   const columns: Array<Column<Row>> = [
     { key: "who", head: "Customer · index", sort: (r) => r.customer, cell: (r) => <>{r.customer}<span className="muted"> · {r.index}</span></> },
     {
@@ -222,72 +349,42 @@ export function IngestionOverview({ customerId, embedded }: { customerId?: strin
   return (
     <>
       <Topbar crumbs={["Ingestion & Licensing", "All Customers"]} tabs={INGESTION_TABS} />
-      {embedded ? (
-        <h2 className="ds-embed-title">Ingestion today</h2>
-      ) : (
-      <Heading
-        title={over ? `${over} over allowance today` : passing ? `${passing} may pass their allowance today` : abnormal ? `${abnormal} with unusual volume` : data ? "Ingestion within limits" : "Ingestion & Licensing"}
-        sub="Customer allowance is what was approved. Splunk licence capacity is what Splunk may index. They're separate limits."
-        actions={
-          rows.length > 0 && rows.length <= 9 && (
-            <span className="ds-quick" role="group" aria-label="Layout">
-              {(["cards", "table"] as const).map((m) => (
-                <button key={m} type="button" className={layout === m ? "on" : undefined} aria-pressed={layout === m} onClick={() => setLayout(m)}>
-                  {m === "cards" ? "Cards" : "Table"}
-                </button>
-              ))}
-            </span>
-          )
-        }
-      />
+      {!embedded && (
+        <Heading
+          title={over ? `${over} over allowance today` : passing ? `${passing} may pass ${passing === 1 ? "its" : "their"} allowance today` : abnormal ? `${abnormal} with unusual volume` : data ? "Ingestion within limits" : "Ingestion & Licensing"}
+          sub="How much data arrived today, where the day will end, and what is driving it. The customer allowance and the Splunk licence are separate limits."
+        />
       )}
       <ErrorNote error={error} />
       {!data && !error && <Skeleton />}
-      {data && (
-        <>
-          {rows.length > 0 && rows.length <= 9 && layout === "cards" ? (
-            <div className="ds-envs">
-              {rows.map((r) => (
-                <button key={r.id} type="button" className="ds-env" onClick={() => setSel(r.id)}>
-                  <h3>{r.customer} <span className="muted" style={{ fontWeight: 400 }}>· {r.index}</span></h3>
-                  <span className={`ds-env-meaning${actionOf(r).tone ? ` tone-${actionOf(r).tone}` : ""}`}>{actionOf(r).text}</span>
-                  {r.usedMib !== null && (
-                    <LimitBar value={r.usedMib} limit={r.allowedMib} direction="max" label={`${mib(r.usedMib)} of ${mib(r.allowedMib)}`} compact tone={(r.percent ?? 0) >= 100 ? "bad" : (r.percent ?? 0) >= 80 ? "warn" : "info"} />
-                  )}
-                  <dl>
-                    <dt>Today</dt>
-                    <dd>{r.usedMib === null ? "Not measured" : `${mib(r.usedMib)} of ${mib(r.allowedMib)} · ${Math.round(r.percent ?? 0)}%`}</dd>
-                    <dt>End of day</dt>
-                    <dd>{r.projection ? `≈ ${mib(r.projection.value)}, ${r.projection.confidence} confidence` : "Too early to estimate"}</dd>
-                    <dt>Against normal</dt>
-                    <dd>{SIGNAL[r.signal]}{r.normal !== null ? ` · median ${mib(r.normal)}` : ""}</dd>
-                  </dl>
-                </button>
-              ))}
-            </div>
-          ) : (
-          <DataTable
-            rows={rows}
-            columns={columns}
-            rowKey={(r) => r.id}
-            rowLabel={(r) => `${r.customer} ${r.index}`}
-            onRow={(r) => setSel(r.id)}
-            selected={sel}
-            search={(r) => `${r.customer} ${r.index}`}
-            searchLabel="Search customer or index"
-            pageSize={15}
-            empty={
-              <EmptyState title="No allowance approved yet" action={<Link className="btn btn-sm" to="/ingestion/detail">Add an allowance</Link>}>
-                OpsX can only compare usage once a daily allowance is approved.
-              </EmptyState>
-            }
-          />
+      {data && rows.length === 0 && (
+        <EmptyState title="No allowance approved yet" action={<Link className="btn btn-sm" to="/ingestion/detail">Add an allowance</Link>}>
+          OpsX can only compare usage once a daily allowance is approved.
+        </EmptyState>
+      )}
+      {data && focus && (
+        <div className="dk-page">
+          <FocusView key={focus.id} r={focus} licenceMib={licenceOf(focus)} onDetail={() => setDrawer(true)} />
+          {rows.length > 1 && (
+            <Card title="All allowances" tag={<span className="dk-note">select one to show it above</span>}>
+              <DataTable
+                rows={rows}
+                columns={columns}
+                rowKey={(r) => r.id}
+                rowLabel={(r) => `${r.customer} ${r.index}`}
+                onRow={(r) => setSel(r.id)}
+                selected={focus.id}
+                search={(r) => `${r.customer} ${r.index}`}
+                searchLabel="Search customer or index"
+                pageSize={15}
+              />
+            </Card>
           )}
           <Disclosure title="Splunk licence capacity" note={`${data.capacity.filter((k) => k.quotaBytes !== null).length} of ${data.capacity.length} read`}>
             <CapacityPanel capacity={data.capacity} />
           </Disclosure>
-          {selected && <RowDrawer r={selected} onClose={close} />}
-        </>
+          {drawer && <RowDrawer r={focus} onClose={close} />}
+        </div>
       )}
     </>
   );

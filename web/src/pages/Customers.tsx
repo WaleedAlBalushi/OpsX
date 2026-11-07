@@ -27,6 +27,47 @@ import {
   type PortfolioRow,
 } from "../portfolio";
 import { ago } from "./Baseline";
+import { Avatar, Tag, toneOfCondition } from "../console/deck";
+
+// One customer as a card: who, which Splunk, the overall state, the four areas and the last evidence.
+export interface MatrixRow {
+  id: string;
+  name: string;
+  splunk: string | null;
+  telemetry: { condition: string | null; note: string };
+  siem: { condition: string | null; note: string };
+  ingestion: { condition: string | null; note: string };
+  infrastructure?: { condition: string | null; note: string };
+  active: number;
+}
+const OVERALL_WORD: Record<string, string> = { healthy: "Healthy", degraded: "Degraded", broken: "Broken", unknown: "Unknown" };
+export function CustomerCard({ m, p }: { m: MatrixRow; p: PortfolioRow | null }) {
+  const overall = p?.overall ?? null;
+  return (
+    <Link className="dk-cust" to={`/customers/${m.id}`}>
+      <span className="dk-cust-top">
+        <span className="dk-who">
+          <Avatar name={m.name} />
+          <span>
+            <strong>{m.name}</strong>
+            <span className="dk-note">{m.splunk ? `Splunk ${m.splunk}` : "No Splunk connected"}</span>
+          </span>
+        </span>
+        <Tag tone={toneOfCondition(overall)}>{overall ? OVERALL_WORD[overall] ?? overall : "Not checked"}</Tag>
+      </span>
+      <span className="dk-cells">
+        <span><span>Telemetry</span><Pill state={m.telemetry.condition} /></span>
+        <span><span>Splunk health</span><Pill state={m.siem.condition} /></span>
+        <span>
+          <span>Ingestion</span>
+          <span>{p?.licence?.percent != null ? `${p.licence.percent}% of allowance` : <Pill state={m.ingestion.condition} />}</span>
+        </span>
+        <span><span>Active issues</span><span className="mono">{m.active}</span></span>
+      </span>
+      <span className="dk-note">{p?.lastEvidence ? `Last evidence ${since(p.lastEvidence)} ago` : "No evidence yet"}</span>
+    </Link>
+  );
+}
 
 interface Customer {
   id: string;
@@ -174,7 +215,45 @@ export function Customers() {
           to check.
         </Empty>
       )}
-      {rows && rows.length > 0 && <PortfolioTable rows={rows} />}
+      {rows && rows.length > 0 && <Portfolio rows={rows} />}
+    </>
+  );
+}
+
+// Cards while the list is short, a table when it grows (or when asked).
+function Portfolio({ rows }: { rows: PortfolioRow[] }) {
+  const [layout, setLayout] = useState<"cards" | "table">(rows.length > 8 ? "table" : "cards");
+  const { data } = useLoad(() => api.get<{ matrix: MatrixRow[] }>("/console/overview"));
+  const rank = (c: string | null) => ["broken", "degraded", "unknown", "healthy"].indexOf(c ?? "unknown");
+  const sorted = [...rows].sort((a, b) => rank(a.overall) - rank(b.overall) || a.name.localeCompare(b.name));
+  return (
+    <>
+      <div className="dk-head">
+        <span className="dk-chips">
+          {(["broken", "degraded", "unknown", "healthy"] as const).map((k) => {
+            const n = rows.filter((r) => (r.overall ?? "unknown") === k).length;
+            return n ? <Tag key={k} tone={toneOfCondition(k)}>{n} {OVERALL_WORD[k]}</Tag> : null;
+          })}
+          <span className="dk-note" style={{ alignSelf: "center" }}>{rows.length} customer{rows.length === 1 ? "" : "s"}, worst first</span>
+        </span>
+        <span className="dk-toggle" role="group" aria-label="Layout">
+          {(["cards", "table"] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={layout === k} onClick={() => setLayout(k)}>
+              {k === "cards" ? "Cards" : "Table"}
+            </button>
+          ))}
+        </span>
+      </div>
+      {layout === "table" ? (
+        <PortfolioTable rows={rows} />
+      ) : (
+        <div className="dk-custs">
+          {sorted.map((r) => {
+            const m = data?.matrix.find((x) => x.id === r.id);
+            return m ? <CustomerCard key={r.id} m={m} p={r} /> : <div key={r.id} className="dk-cust"><strong>{r.name}</strong><span className="dk-note">Reading…</span></div>;
+          })}
+        </div>
+      )}
     </>
   );
 }
@@ -366,11 +445,22 @@ export function CustomerDetail() {
           active: tab === key,
         }))}
       />
-      <PageHead
-        title={c.name}
-        sub={`${c.status} · ${c.owner_team ? `owner ${c.owner_team}` : "no owner team"}${openIssues ? ` · ${openIssues} open alarm${openIssues > 1 ? "s" : ""}` : ""}`}
-        actions={
-          <>
+      <div className="dk-ident" style={{ marginBottom: 4 }}>
+        <div>
+          <span className="dk-avatar lg" aria-hidden="true">{c.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}</span>
+          <div>
+            <h1>
+              {c.name}
+              <Tag tone={toneOfCondition(me?.overall)}>{me?.overall ? OVERALL_WORD[me.overall] ?? me.overall : "Not checked"}</Tag>
+            </h1>
+            <p>
+              {c.connections.filter((k) => k.kind === "splunk").map((k) => k.name).join(", ") || "No Splunk connected"} · {c.status}
+              {c.owner_team ? ` · owner ${c.owner_team}` : ""} · day starts in {c.timezone}
+              {openIssues ? ` · ${openIssues} open alarm${openIssues > 1 ? "s" : ""}` : ""}
+            </p>
+          </div>
+        </div>
+        <div className="cx-actions">
             {order.length > 1 && (
               <div
                 className="custnav"
@@ -395,9 +485,8 @@ export function CustomerDetail() {
                 </Link>
               </div>
             )}
-          </>
-        }
-      />
+        </div>
+      </div>
       <ErrorNote error={error} />
       {tab === "profile" && <AssuranceProfile customerId={id} />}
       {tab === "telemetry" && <CustomerTelemetry customerId={id} />}
