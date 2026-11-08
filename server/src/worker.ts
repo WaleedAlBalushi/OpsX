@@ -5,6 +5,7 @@ import { runDiscovery } from "./assurance/discovery";
 import { runChecks, runHealthChecks } from "./assurance/runner";
 import { runAwsReads } from "./aws/inventory";
 import { correlate } from "./assurance/correlate";
+import { applyChangeRetention, verifyChanges } from "./assurance/change-verify";
 import {
   recheckBlindPeriods,
   snapshotLastMonth,
@@ -110,6 +111,19 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
         await query(
           "DELETE FROM assurance_results WHERE evaluated_at < NOW() - interval '30 days'",
         );
+    },
+  },
+  {
+    // Change Management C4: implemented changes are verified from the evidence OpsX already records.
+    name: "change-verification",
+    run: async () => {
+      if (due("change-verification", MINUTE)) await verifyChanges();
+    },
+  },
+  {
+    name: "change-retention",
+    run: async () => {
+      if (due("change-retention", 1440 * MINUTE)) await applyChangeRetention();
     },
   },
   {

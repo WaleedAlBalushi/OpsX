@@ -55,6 +55,8 @@ interface Existing {
   suppress_alerts: boolean;
   suppress_items: string[];
   approver_id: string | null;
+  verification: Array<{ type: string; minutes?: number; hours?: number }>;
+  verify_hours: number;
   customer_id: string | null;
   issue_id: string | null;
   issue_title: string | null;
@@ -138,7 +140,7 @@ function Form({
   const [checks, setChecks] = useState<Check[] | null>(null);
   const targetKey = targets.map((t) => `${t.kind}:${t.ref}`).join(",");
   useEffect(() => {
-    if (!f.suppress || !targets.length) return setChecks(null);
+    if (!targets.length) return setChecks(null);
     let live = true;
     api
       .post<Check[]>("/changes/checks", {
@@ -150,7 +152,7 @@ function Form({
       .then((c) => {
         if (!live) return;
         setChecks(c);
-        if (!e?.suppress_items?.length && items.size === 0)
+        if (f.suppress && !e?.suppress_items?.length && items.size === 0)
           setItems(new Set(c.map((x) => x.id)));
       })
       .catch(setError);
@@ -158,6 +160,32 @@ function Form({
       live = false;
     };
   }, [f.suppress, targetKey]);
+
+  // What OpsX checks after the work (C4): only conditions OpsX can evaluate; each uses the checks of the resources.
+  const ev0 = (t: string) => (e?.verification ?? []).find((v) => v.type === t);
+  const [ver, setVer] = useState({
+    checks: e ? !!ev0("checks_healthy") : true,
+    minutes: Number(ev0("checks_healthy")?.minutes ?? 30),
+    issue: e ? !!ev0("issue_recovered") : !!params.get("issueId"),
+    noNew: !!ev0("no_new_issues"),
+    hours: Number(ev0("no_new_issues")?.hours ?? 24),
+    splunk: !!ev0("splunk_health"),
+    deadline: e?.verify_hours ?? 24,
+  });
+  const splunkTarget = targets.find((t) => t.kind === "splunk_environment");
+  const checkIds = (checks ?? []).map((c) => c.id);
+  const verification = [
+    ...(ver.checks && checkIds.length
+      ? [{ type: "checks_healthy", minutes: ver.minutes, items: checkIds }]
+      : []),
+    ...(ver.issue && issueId ? [{ type: "issue_recovered" }] : []),
+    ...(ver.noNew && checkIds.length
+      ? [{ type: "no_new_issues", hours: ver.hours, items: checkIds }]
+      : []),
+    ...(ver.splunk && splunkTarget
+      ? [{ type: "splunk_health", connectionId: splunkTarget.ref }]
+      : []),
+  ];
 
   const [report, setReport] = useState<Report | null | undefined>(undefined);
   const preview = async () => {
@@ -195,6 +223,8 @@ function Form({
     suppressAlerts: f.suppress,
     suppressItems: f.suppress ? [...items] : [],
     issueId: issueId ?? undefined,
+    verification,
+    verifyHours: ver.deadline,
     targets: targets.map((t) => ({
       kind: t.kind,
       ref: t.ref,
@@ -510,6 +540,98 @@ function Form({
                 placeholder="How you and OpsX will know it worked, e.g. host reporting again, checks healthy for 30 min."
               />
             </label>
+            <div className="field cm-verify" style={{ gridColumn: "1 / -1" }}>
+              What OpsX checks afterwards
+              <span className="hint">
+                OpsX marks the change Verified only when every chosen condition
+                is met from its own evidence; none chosen = never verified by
+                OpsX.
+              </span>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={ver.checks}
+                  onChange={(ev) =>
+                    setVer({ ...ver, checks: ev.target.checked })
+                  }
+                  disabled={!checkIds.length}
+                />{" "}
+                The checks of the affected resources ({checkIds.length}) stay
+                healthy for{" "}
+                <input
+                  type="number"
+                  min={5}
+                  max={1440}
+                  value={ver.minutes}
+                  onChange={(ev) =>
+                    setVer({ ...ver, minutes: Number(ev.target.value) })
+                  }
+                  className="cm-num"
+                />{" "}
+                min
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={ver.issue}
+                  onChange={(ev) =>
+                    setVer({ ...ver, issue: ev.target.checked })
+                  }
+                  disabled={!issueId}
+                />{" "}
+                The linked issue recovers {issueId ? "" : "(no linked issue)"}
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={ver.noNew}
+                  onChange={(ev) =>
+                    setVer({ ...ver, noNew: ev.target.checked })
+                  }
+                  disabled={!checkIds.length}
+                />{" "}
+                No new problem on those checks for{" "}
+                <input
+                  type="number"
+                  min={1}
+                  max={168}
+                  value={ver.hours}
+                  onChange={(ev) =>
+                    setVer({ ...ver, hours: Number(ev.target.value) })
+                  }
+                  className="cm-num"
+                />{" "}
+                h
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={ver.splunk}
+                  onChange={(ev) =>
+                    setVer({ ...ver, splunk: ev.target.checked })
+                  }
+                  disabled={!splunkTarget}
+                />{" "}
+                Splunk health is healthy again{" "}
+                {splunkTarget
+                  ? `(${splunkTarget.name})`
+                  : "(no Splunk environment among the resources)"}
+              </label>
+              <label className="check">
+                Deadline: verification fails if not met within{" "}
+                <input
+                  type="number"
+                  min={1}
+                  max={168}
+                  value={ver.deadline}
+                  onChange={(ev) =>
+                    setVer({ ...ver, deadline: Number(ev.target.value) })
+                  }
+                  className="cm-num"
+                />{" "}
+                h after the work
+              </label>
+            </div>
             <label className="field" style={{ gridColumn: "1 / -1" }}>
               Rollback{" "}
               <span className="hint">leave empty if not applicable</span>

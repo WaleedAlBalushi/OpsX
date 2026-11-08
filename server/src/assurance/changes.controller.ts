@@ -11,12 +11,15 @@ import {
   Put,
   Query,
   Req,
+  Res,
 } from "@nestjs/common";
+import type { Response } from "express";
 import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { int, oneOf, req as reqText, text, uuid } from "../validate";
 import { listTargets, type TargetType } from "../workflows/targets";
+import { conditionProblem } from "./change-verify";
 import {
   LABEL,
   legacyStage,
@@ -384,7 +387,42 @@ async function fields(body: Record<string, unknown>) {
     approverId: approverId ? uuid(approverId) : null,
     customerId: customerId ? uuid(customerId) : null,
     issueId: body?.issueId ? uuid(reqText(body, "issueId", 36)) : null,
+    verification: verificationIn(body),
+    verifyHours:
+      body?.verifyHours === undefined ? 24 : int(body, "verifyHours", 1, 168),
   };
+}
+
+// What OpsX checks after the work (C4). Only conditions OpsX can evaluate; each validated.
+function verificationIn(body: Record<string, unknown>): unknown[] {
+  const raw = body?.verification;
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > 6)
+    throw new BadRequestException(
+      "verification: a list of at most 6 conditions.",
+    );
+  for (const c of raw) {
+    const bad = conditionProblem(c);
+    if (bad) throw new BadRequestException(bad);
+  }
+  return raw.map((c) => {
+    const x = c as Record<string, unknown>;
+    return x.type === "checks_healthy"
+      ? {
+          type: x.type,
+          minutes: x.minutes,
+          items: (x.items as string[]).slice(0, 500),
+        }
+      : x.type === "no_new_issues"
+        ? {
+            type: x.type,
+            hours: x.hours,
+            items: (x.items as string[]).slice(0, 500),
+          }
+        : x.type === "splunk_health"
+          ? { type: x.type, connectionId: x.connectionId }
+          : { type: x.type };
+  });
 }
 
 // What a request needs before a manager can decide it.
@@ -476,6 +514,107 @@ export class ChangesController {
     return knownTargets(kind as TargetKind);
   }
 
+  // Retention (C6): change records after the change ended, execution logs. Everyone sees it; admins change it.
+  @Get("settings")
+  async settings() {
+    return one(
+      "SELECT keep_change_days, keep_log_days, updated_at FROM change_settings WHERE id = 1",
+    );
+  }
+
+  @Put("settings")
+  @Roles("admin")
+  async saveSettings(
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const keepChangeDays = int(body, "keepChangeDays", 90, 3650);
+    const keepLogDays = int(body, "keepLogDays", 30, 365);
+    await query(
+      "UPDATE change_settings SET keep_change_days = $1, keep_log_days = $2, updated_by = $3, updated_at = NOW() WHERE id = 1",
+      [keepChangeDays, keepLogDays, req.auth.user.id],
+    );
+    await audit(
+      req.auth.user,
+      "change.retention_set",
+      { type: "change_settings" },
+      { keepChangeDays, keepLogDays },
+      clientIp(req),
+    );
+    return this.settings();
+  }
+
+  // The history as CSV with the same filters as the list (C6).
+  @Get("export.csv")
+  async exportCsv(
+    @Query() q: Record<string, string>,
+    @Req() req: AuthedRequest,
+    @Res() res: Response,
+  ) {
+    const { requests } = await this.list(q);
+    const cols = [
+      "number",
+      "title",
+      "status",
+      "type",
+      "risk",
+      "customer",
+      "resources",
+      "requested_by",
+      "submitted_at",
+      "decided_by",
+      "decided_at",
+      "window_start",
+      "window_end",
+      "implemented_at",
+      "result",
+    ];
+    const cell = (v: unknown) => {
+      const t = v === null || v === undefined ? "" : v instanceof Date ? v.toISOString() : String(v);
+      // Spreadsheet formula injection: a leading = + - @ is made plain text.
+      const safe = /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
+      return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+    };
+    const lines = [cols.join(",")].concat(
+      (requests as unknown as Array<Record<string, unknown>>).map((r) =>
+        [
+          `CHG-${String(r.number).padStart(3, "0")}`,
+          r.title,
+          r.label,
+          r.change_type,
+          r.risk,
+          r.customer_name,
+          ((r.targets as Array<{ name: string }>) ?? [])
+            .map((t) => t.name)
+            .join("; "),
+          r.requested_by_name,
+          r.submitted_at,
+          r.decided_by_name,
+          r.decided_at,
+          r.window_start,
+          r.window_end,
+          r.done_at,
+          r.result,
+        ]
+          .map(cell)
+          .join(","),
+      ),
+    );
+    await audit(
+      req.auth.user,
+      "change.exported",
+      { type: "change_request" },
+      { rows: requests.length },
+      clientIp(req),
+    );
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="opsx-changes-${new Date().toISOString().slice(0, 10)}.csv"`,
+    );
+    res.end("\ufeff" + lines.join("\r\n"));
+  }
+
   @Post("checks")
   @Roles("admin", "soc_lead", "engineer")
   async checks(@Body() body: Record<string, unknown>) {
@@ -520,6 +659,9 @@ export class ChangesController {
   async list(@Query() q: Record<string, string>) {
     const st = q.status && /^[a-z_]{2,30}$/.test(q.status) ? q.status : null;
     const text = q.q?.trim().slice(0, 100) || null;
+    const from =
+      q.from && !Number.isNaN(Date.parse(q.from)) ? new Date(q.from) : null;
+    const to = q.to && !Number.isNaN(Date.parse(q.to)) ? new Date(q.to) : null;
     const rows = await query<Row & Record<string, unknown>>(
       `SELECT r.*, r.status::text AS status, c.name AS customer_name, i.title AS issue_title, i.closed_at AS issue_closed_at,
          i.healthy_streak AS issue_streak, i.situation_id,
@@ -531,9 +673,13 @@ export class ChangesController {
        LEFT JOIN users xu ON xu.id = r.done_by LEFT JOIN users au ON au.id = r.approver_id
        WHERE ($1::text IS NULL OR r.status::text = $1)
          AND ($2::text IS NULL OR r.title ILIKE '%' || $2 || '%' OR r.reason ILIKE '%' || $2 || '%' OR ('CHG-' || lpad(r.number::text, 3, '0')) ILIKE '%' || $2 || '%'
-              OR EXISTS (SELECT 1 FROM change_targets t WHERE t.change_id = r.id AND t.name ILIKE '%' || $2 || '%'))
-       ORDER BY COALESCE(r.updated_at, r.requested_at) DESC LIMIT 500`,
-      [st, text],
+              OR EXISTS (SELECT 1 FROM change_targets t WHERE t.change_id = r.id AND t.name ILIKE '%' || $2 || '%')
+              OR ru.name ILIKE '%' || $2 || '%' OR du.name ILIKE '%' || $2 || '%' OR c.name ILIKE '%' || $2 || '%'
+              OR EXISTS (SELECT 1 FROM change_events e WHERE e.change_id = r.id AND e.note ILIKE '%' || $2 || '%'))
+         AND ($3::timestamptz IS NULL OR COALESCE(r.submitted_at, r.requested_at) >= $3)
+         AND ($4::timestamptz IS NULL OR COALESCE(r.submitted_at, r.requested_at) < $4)
+       ORDER BY COALESCE(r.updated_at, r.requested_at) DESC LIMIT 2000`,
+      [st, text, from, to],
     );
     const requests = rows.map((r) => ({
       ...r,
@@ -609,6 +755,15 @@ export class ChangesController {
     };
   }
 
+  // Execution log of one change: each verification evaluation that changed something (and C5 deliveries).
+  @Get(":id/logs")
+  async logs(@Param("id") id: string) {
+    return query(
+      "SELECT at, kind, detail FROM change_logs WHERE change_id = $1 ORDER BY at DESC LIMIT 200",
+      [uuid(id)],
+    );
+  }
+
   // Create: a draft (saved as is) or submitted at once (checked first). The old form's body still works.
   @Post()
   @Roles("admin", "soc_lead", "engineer")
@@ -678,9 +833,9 @@ export class ChangesController {
         await db.query<{ id: string; number: number }>(
           `INSERT INTO change_requests (title, reason, customer_id, issue_id, requested_by, asset_kind, asset_id, asset_name, change_type, risk,
              window_start, window_end, window_minutes, approver_id, steps, rollback, report, status, environment, what_changes, impact,
-             verification_plan, suppress_alerts, suppress_items, submitted_at, full_form)
+             verification_plan, suppress_alerts, suppress_items, submitted_at, full_form, verification, verify_hours)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::change_status, $19, $20, $21, $22, $23, $24,
-             CASE WHEN $18::text = 'requested' THEN NOW() END, $25) RETURNING id, number`,
+             CASE WHEN $18::text = 'requested' THEN NOW() END, $25, $26, $27) RETURNING id, number`,
           [
             title ?? "Untitled change",
             f.reason ?? (built ? "See OpsX report" : ""),
@@ -707,6 +862,8 @@ export class ChangesController {
             f.suppress,
             f.items,
             fullForm,
+            JSON.stringify(f.verification),
+            f.verifyHours,
           ],
         )
       ).rows[0]!;
@@ -780,7 +937,7 @@ export class ChangesController {
            verification_plan = $6, steps = $7, rollback = $8, environment = $9, change_type = $10, risk = $11, window_start = $12,
            window_end = $13, window_minutes = $14, suppress_alerts = $15, suppress_items = $16, approver_id = $17,
            customer_id = COALESCE($18, customer_id), issue_id = COALESCE($19, issue_id), version = version + 1, updated_at = NOW(),
-           full_form = full_form OR $20
+           full_form = full_form OR $20, verification = $21, verify_hours = $22
          WHERE id = $1`,
         [
           id,
@@ -803,6 +960,8 @@ export class ChangesController {
           f.customerId,
           f.issueId,
           targets !== null,
+          JSON.stringify(f.verification),
+          f.verifyHours,
         ],
       );
       if (targets) {
@@ -1019,6 +1178,8 @@ export async function transition(
           : "success",
       );
       add("deviation", text(body, "deviation", { optional: true, max: 4000 }));
+      add("verification_result", null);
+      add("verified_at", null);
     }
     if (action === "cancel") {
       add("cancelled_by", actor.id);

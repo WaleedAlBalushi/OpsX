@@ -56,7 +56,22 @@ function ChangeList({ section }: { section: Section }) {
   const navigate = useNavigate();
   const inScope = useInScope();
   const [status, setStatus] = useState("");
-  const all = useLoad(() => api.get<{ requests: ChangeRow[] }>("/changes"));
+  // History: a date range on when requests were submitted (server-side), and the same filters in the CSV.
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const range = new URLSearchParams({
+    ...(section === "history" && from
+      ? { from: new Date(from).toISOString() }
+      : {}),
+    ...(section === "history" && to
+      ? { to: new Date(`${to}T23:59:59`).toISOString() }
+      : {}),
+  }).toString();
+  const all = useLoad(
+    () =>
+      api.get<{ requests: ChangeRow[] }>(`/changes${range ? `?${range}` : ""}`),
+    [range],
+  );
   const rows = useMemo(
     () => (all.data?.requests ?? []).filter((r) => inScope(r.customer_id)),
     [all.data, inScope],
@@ -122,6 +137,36 @@ function ChangeList({ section }: { section: Section }) {
             </Link>
           )}
         </div>
+        {section === "history" && (
+          <div
+            className="row cm-history-tools"
+            style={{ gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}
+          >
+            <label className="field">
+              Submitted from
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              to
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+            <a
+              className="btn"
+              href={`/api/changes/export.csv${range ? `?${range}` : ""}`}
+            >
+              Download CSV
+            </a>
+            <Retention admin={me?.role === "admin"} />
+          </div>
+        )}
         <ErrorNote error={all.error} />
         {!all.data && !all.error && <Loading />}
         {all.data && (
@@ -342,5 +387,81 @@ function ChangeList({ section }: { section: Section }) {
         )}
       </div>
     </>
+  );
+}
+
+// Retention (C6): change records are kept for a number of days after the change ended; execution logs shorter.
+function Retention({ admin }: { admin: boolean }) {
+  const st = useLoad(() =>
+    api.get<{ keep_change_days: number; keep_log_days: number }>(
+      "/changes/settings",
+    ),
+  );
+  const [edit, setEdit] = useState(false);
+  const [v, setV] = useState({ c: 365, l: 90 });
+  const [error, setError] = useState<unknown>(null);
+  if (!st.data) return null;
+  return (
+    <span className="small muted cm-retention">
+      Kept {st.data.keep_change_days} days after a change ends; execution logs{" "}
+      {st.data.keep_log_days} days. Open changes are never removed.{" "}
+      {admin && !edit && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            setV({ c: st.data!.keep_change_days, l: st.data!.keep_log_days });
+            setEdit(true);
+          }}
+        >
+          Change
+        </button>
+      )}
+      {edit && (
+        <span
+          className="row"
+          style={{ gap: 6, alignItems: "center", display: "inline-flex" }}
+        >
+          <input
+            type="number"
+            className="cm-num"
+            min={90}
+            max={3650}
+            value={v.c}
+            onChange={(e) => setV({ ...v, c: Number(e.target.value) })}
+          />{" "}
+          days · logs{" "}
+          <input
+            type="number"
+            className="cm-num"
+            min={30}
+            max={365}
+            value={v.l}
+            onChange={(e) => setV({ ...v, l: Number(e.target.value) })}
+          />{" "}
+          days
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={async () => {
+              setError(null);
+              try {
+                await api.put("/changes/settings", {
+                  keepChangeDays: v.c,
+                  keepLogDays: v.l,
+                });
+                setEdit(false);
+                st.reload();
+              } catch (e) {
+                setError(e);
+              }
+            }}
+          >
+            Save
+          </button>
+        </span>
+      )}
+      <ErrorNote error={error} />
+    </span>
   );
 }

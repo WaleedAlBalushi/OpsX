@@ -56,6 +56,8 @@ milestone, not only the AWS ones.
 
 | # | Where OpsX runs | What it reads |
 |---|---|---|
+| 2026-11-08 | **Change Management C6, history:** search across people, resources and notes, date range, CSV export, print, retention (365 days records / 90 days logs, admin-set, open changes never removed) | [note](progress/2026-11-08-change-management-c6-history.md) |
+| 2026-11-08 | **Change Management C4, verification:** after the work OpsX checks the chosen conditions (checks healthy for N min, issue recovered, no new problem for H h, Splunk healthy) and sets Verified or Verification failed with the reason; no condition = never verified | [note](progress/2026-11-08-change-management-c4-verification.md) |
 | 2026-11-08 | **Change Management C3, evidence:** past issues, past periods (what OpsX recorded then), state now, OpsX report, links and files (PDF, images, text, logs, CSV ≤ 10 MB, content-checked), all frozen with when collected and the condition then; optional | [note](progress/2026-11-08-change-management-c3-evidence.md) |
 | 2026-11-08 | **Change Management C1 + C2:** own navigation tab, full lifecycle, several targets from OpsX's inventory, timeline, scoped optional alert muting, old requests migrated | [note](progress/2026-11-08-change-management-c1-c2.md) |
 | A | The user's AWS lab | Splunk on EC2 in the same account |

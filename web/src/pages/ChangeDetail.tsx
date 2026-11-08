@@ -63,6 +63,18 @@ interface Detail {
   cancel_note: string | null;
   close_note: string | null;
   version: number;
+  verification: Array<{ type: string; minutes?: number; hours?: number }>;
+  verify_hours: number;
+  verification_result: {
+    checked_at: string;
+    outcome: string;
+    conditions: Array<{
+      type: string;
+      label: string;
+      state: "pending" | "passed" | "failed";
+      detail: string;
+    }>;
+  } | null;
   report: {
     why: string[];
     impact: string[];
@@ -183,6 +195,13 @@ export function ChangeDetail() {
               {fmt(c.submitted_at ?? c.requested_at)}
             </p>
           </div>
+          <button
+            type="button"
+            className="btn cm-print"
+            onClick={() => window.print()}
+          >
+            Print
+          </button>
           {can("edit") && (
             <Link className="btn" to={`/changes/${c.id}/edit`}>
               {c.status === "draft"
@@ -559,6 +578,8 @@ export function ChangeDetail() {
           </section>
         )}
 
+        <Verification c={c} />
+
         <ChangeEvidence
           changeId={c.id}
           canAdd={
@@ -647,6 +668,71 @@ function Timeline({
         </button>
       </div>
       <ErrorNote error={error} />
+    </section>
+  );
+}
+
+const COND_LABEL: Record<string, string> = {
+  checks_healthy: "Checks of the affected resources stay healthy",
+  issue_recovered: "The linked issue recovers",
+  no_new_issues: "No new problem on the affected resources",
+  splunk_health: "Splunk health is healthy again",
+};
+
+// What OpsX checks after the work, and what it found. Never "verified" without these conditions met.
+function Verification({ c }: { c: Detail }) {
+  const r = c.verification_result;
+  const deadline = c.done_at
+    ? new Date(
+        new Date(c.done_at).getTime() + c.verify_hours * 3600_000,
+      ).toISOString()
+    : null;
+  if (!c.verification?.length)
+    return (
+      <section className="card stack">
+        <h2>Verification by OpsX</h2>
+        <p className="small">
+          No condition was chosen, so OpsX won't mark this change verified.
+          After the work, the requester or a SOC lead closes it; it then shows
+          as closed without verification.
+        </p>
+      </section>
+    );
+  const tone = (st: string) =>
+    st === "passed" ? "ok" : st === "failed" ? "bad" : "info";
+  return (
+    <section className="card stack">
+      <h2>Verification by OpsX</h2>
+      <p className="muted small">
+        {c.status === "implemented"
+          ? `OpsX checks every minute until every condition is met${deadline ? ` or the deadline (${fmt(deadline)})` : ""}.`
+          : c.done_at
+            ? `Checked ${r ? fmt(r.checked_at) : "—"}.`
+            : `OpsX starts checking when the work is recorded (deadline ${c.verify_hours} h after it).`}
+      </p>
+      <ul className="cm-list">
+        {(
+          r?.conditions ??
+          c.verification.map((v) => ({
+            type: v.type,
+            label: COND_LABEL[v.type] ?? v.type,
+            state: "pending" as const,
+            detail: "Not checked yet.",
+          }))
+        ).map((x, i) => (
+          <li key={i}>
+            <Tag tone={tone(x.state)}>
+              {x.state === "passed"
+                ? "Met"
+                : x.state === "failed"
+                  ? "Not met"
+                  : "Waiting"}
+            </Tag>
+            <strong>{x.label}</strong>
+            <span className="muted small">{x.detail}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

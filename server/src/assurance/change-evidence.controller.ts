@@ -313,6 +313,11 @@ export class ChangeEvidenceController {
           ].includes(x.kind),
       )
       .map((x) => x.name);
+    // OpsX keeps check results for 30 days; an older period has only what issues recorded.
+    const kept =
+      from.getTime() < Date.now() - 30 * 86_400_000
+        ? " OpsX keeps check results for 30 days: before that only issues are known."
+        : "";
     return save(c, req, {
       kind: "range",
       title:
@@ -326,7 +331,7 @@ export class ChangeEvidenceController {
                   .map((b) => b.subject)
                   .join(", ")})`
               : ""
-          }, ${noData} without recorded results; ${issues.length} issue(s) in the period.${noChecks.length ? ` No OpsX checks for: ${noChecks.join(", ")}.` : ""}`
+          }, ${noData} without recorded results; ${issues.length} issue(s) in the period.${noChecks.length ? ` No OpsX checks for: ${noChecks.join(", ")}.` : ""}${kept}`
         : `OpsX has no checks for these resources, so it has no record of this period.${noChecks.length ? ` (${noChecks.join(", ")})` : ""}`,
       condition: overall,
       from,
