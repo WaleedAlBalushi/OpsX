@@ -95,7 +95,7 @@ Go straight to the file below. Search the whole repo only if the map doesn't ans
 | Licence / allowance | `assurance/investigate.ts`; capacity `connectors/splunk-reads.ts` | `pages/Ingestion.tsx`, `LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx` |
 | KPIs (a Reports tab) / charts | `assurance/kpis.ts`, `kpis.controller.ts`, `charts.controller.ts` | `pages/Kpis.tsx` |
 | Reports, reporting gaps | `assurance/reports.controller.ts` | `pages/Reports.tsx` |
-| Change approvals | `assurance/changes.controller.ts` | `pages/Changes.tsx` |
+| Change Management (requests, lifecycle, evidence, verification, email / Slack, retention) | `assurance/changes.controller.ts`, `change-lifecycle.ts`, `change-evidence.controller.ts`, `change-files.ts`, `change-verify.ts`, `change-channels.controller.ts`, `change-mail.ts` | `pages/ChangeManagement.tsx`, `ChangeForm.tsx`, `ChangeDetail.tsx`, `ChangeEvidence.tsx`, `ChangeDecide.tsx`, `ChangeShared.tsx` |
 | Lab scenarios | `assurance/lab.ts` | `pages/Lab.tsx` |
 | Estimates (ingestion, disk) | — | `forecast.ts`, `pages/LicenceView.tsx`, `Infrastructure.tsx` |
 | Topology, impact, recorded components | `assurance/topology-model.ts` (rules), `topology.ts` (graph), `topology.controller.ts` | `pages/Topology.tsx`, `topology/` |

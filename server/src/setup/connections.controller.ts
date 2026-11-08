@@ -20,6 +20,7 @@ import { postSlack, slackUrl } from "../notify";
 import { execDoctor } from "../execution/run";
 import { pathProblem } from "../execution/http-api";
 import { apiDoctor } from "../execution/api";
+import { mailConnection, mailDoctor } from "../assurance/change-mail";
 
 const KINDS = [
   "splunk",
@@ -75,11 +76,42 @@ function httpSettings(body: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+// Email sender for change approvals (C5): SMTP (host, port, security, user + sealed password) or Microsoft 365
+// (Graph sendMail with an app registration: tenant, client ID, sealed client secret, sending mailbox).
+function emailSettings(body: Record<string, unknown>): Record<string, unknown> {
+  const s = (body?.settings ?? {}) as Record<string, unknown>;
+  const provider = s.provider === "m365" ? "m365" : "smtp";
+  const from = String(s.from ?? "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from) || from.length > 254)
+    throw new BadRequestException(
+      "settings.from is the sender address, e.g. opsx@example.com.",
+    );
+  if (provider === "m365") {
+    const guid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const tenantId = String(s.tenantId ?? "");
+    if (!guid.test(tenantId) && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(tenantId))
+      throw new BadRequestException(
+        "settings.tenantId is the Microsoft 365 tenant ID or domain.",
+      );
+    if (!guid.test(String(s.clientId ?? "")))
+      throw new BadRequestException(
+        "settings.clientId is the app registration's client ID.",
+      );
+    return { provider, from, tenantId, clientId: s.clientId };
+  }
+  const security = ["starttls", "tls", "none"].includes(String(s.security))
+    ? String(s.security)
+    : "starttls";
+  return { provider, from, security };
+}
+
 function kindSettings(
   kind: string,
   body: Record<string, unknown>,
 ): Record<string, unknown> {
   if (kind === "http") return httpSettings(body);
+  if (kind === "email") return emailSettings(body);
   if (kind !== "aws_ssm") return {};
   const s = (body?.settings ?? {}) as Record<string, unknown>;
   const str = (k: string, re: RegExp, msg: string, optional = false) => {
@@ -293,15 +325,17 @@ export class ConnectionsController {
       ? await execDoctor(id)
       : conn.kind === "http"
         ? await apiDoctor(id)
-        : await runDoctor({
-            host: conn.host,
-            port: conn.port,
-            useTls: conn.use_tls,
-            kind: conn.kind,
-            username: conn.username,
-            secret: conn.ciphertext ? open(conn.ciphertext) : null,
-            tlsFingerprint: conn.tls_fingerprint,
-          });
+        : conn.kind === "email"
+          ? await mailConnection(id).then((m) => (m ? mailDoctor(m) : []))
+          : await runDoctor({
+              host: conn.host,
+              port: conn.port,
+              useTls: conn.use_tls,
+              kind: conn.kind,
+              username: conn.username,
+              secret: conn.ciphertext ? open(conn.ciphertext) : null,
+              tlsFingerprint: conn.tls_fingerprint,
+            });
     const status = summarize(checks);
     await query(
       "UPDATE connections SET status = $2, last_test_at = NOW(), last_test_result = $3, updated_at = NOW() WHERE id = $1",

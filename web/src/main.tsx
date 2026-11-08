@@ -4,9 +4,15 @@ import { ServersAccess } from "./pages/ServersAccess";
 import { AllowedCommands } from "./pages/AllowedCommands";
 import { ApiIntegrations } from "./pages/ApiIntegrations";
 import { WorkflowActivity } from "./pages/WorkflowActivity";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useNavigate,
+} from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
 import { Shell } from "./Shell";
 import {
@@ -38,6 +44,7 @@ import { Playbooks } from "./pages/Playbooks";
 import { ChangeManagement } from "./pages/ChangeManagement";
 import { ChangeForm } from "./pages/ChangeForm";
 import { ChangeDetail } from "./pages/ChangeDetail";
+import { ChangeDecide } from "./pages/ChangeDecide";
 import { Lab } from "./pages/Lab";
 import { CustomerDetail, Customers } from "./pages/Customers";
 import { VolumeQuality } from "./pages/VolumeQuality";
@@ -66,6 +73,39 @@ const STAGE_PATH = {
   enroll: "/login/enroll",
 } as const;
 
+// A link opened before signing in (e.g. a change decision from an email) is reopened after sign-in and MFA.
+// Only an in-app path is kept: it must start with one "/" (never "//" or a URL), so it can't lead off OpsX.
+const RETURN_KEY = "opsx-return";
+const safePath = (p: string | null) =>
+  p &&
+  /^\/(?!\/)[^\s\\]*$/.test(p) &&
+  !p.startsWith("/login") &&
+  !p.startsWith("/setup")
+    ? p
+    : null;
+function rememberReturn() {
+  const p = safePath(window.location.pathname + window.location.search);
+  try {
+    if (p && p !== "/") sessionStorage.setItem(RETURN_KEY, p);
+  } catch {
+    /* storage unavailable: the user lands on the home page */
+  }
+}
+function ReturnAfterLogin() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    let p: string | null = null;
+    try {
+      p = safePath(sessionStorage.getItem(RETURN_KEY));
+      sessionStorage.removeItem(RETURN_KEY);
+    } catch {
+      p = null;
+    }
+    if (p) navigate(p, { replace: true });
+  }, []);
+  return null;
+}
+
 function Routed() {
   const { me, needsSetup, ready } = useAuth();
   if (!ready)
@@ -76,6 +116,7 @@ function Routed() {
     );
 
   if (!me) {
+    rememberReturn();
     return (
       <Routes>
         <Route
@@ -113,6 +154,7 @@ function Routed() {
   const lead = admin || role === "soc_lead";
   return (
     <Shell>
+      <ReturnAfterLogin />
       <Routes>
         <Route path="/" element={<Overview />} />
         <Route path="/issues" element={<Issues />} />
@@ -228,6 +270,7 @@ function Routed() {
         <Route path="/changes/new" element={<ChangeForm />} />
         <Route path="/changes/:id" element={<ChangeDetail />} />
         <Route path="/changes/:id/edit" element={<ChangeForm />} />
+        <Route path="/changes/decide/:token" element={<ChangeDecide />} />
         <Route path="/lab" element={<Lab />} />
         <Route path="/connections" element={<Onboarding />} />
         <Route path="/connections/integrations" element={<Integrations />} />

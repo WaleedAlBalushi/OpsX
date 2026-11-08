@@ -518,7 +518,7 @@ export class ChangesController {
   @Get("settings")
   async settings() {
     return one(
-      "SELECT keep_change_days, keep_log_days, updated_at FROM change_settings WHERE id = 1",
+      "SELECT keep_change_days, keep_log_days, public_url, mail_connection_id, updated_at FROM change_settings WHERE id = 1",
     );
   }
 
@@ -530,9 +530,35 @@ export class ChangesController {
   ) {
     const keepChangeDays = int(body, "keepChangeDays", 90, 3650);
     const keepLogDays = int(body, "keepLogDays", 30, 365);
+    // C5: OpsX's address as managers reach it (links in emails), and the email sender.
+    const publicUrl =
+      body?.publicUrl === undefined
+        ? undefined
+        : text(body, "publicUrl", { optional: true, max: 200 });
+    if (publicUrl && !/^https?:\/\/[^/\s]+(\/[^\s]*)?$/.test(publicUrl))
+      throw new BadRequestException(
+        "publicUrl looks like https://opsx.example.internal",
+      );
+    const mailId =
+      body?.mailConnectionId === undefined
+        ? undefined
+        : body.mailConnectionId
+          ? uuid(String(body.mailConnectionId))
+          : null;
     await query(
-      "UPDATE change_settings SET keep_change_days = $1, keep_log_days = $2, updated_by = $3, updated_at = NOW() WHERE id = 1",
-      [keepChangeDays, keepLogDays, req.auth.user.id],
+      `UPDATE change_settings SET keep_change_days = $1, keep_log_days = $2, updated_by = $3, updated_at = NOW(),
+         public_url = CASE WHEN $4::boolean THEN $5 ELSE public_url END,
+         mail_connection_id = CASE WHEN $6::boolean THEN $7::uuid ELSE mail_connection_id END
+       WHERE id = 1`,
+      [
+        keepChangeDays,
+        keepLogDays,
+        req.auth.user.id,
+        publicUrl !== undefined,
+        publicUrl ?? null,
+        mailId !== undefined,
+        mailId ?? null,
+      ],
     );
     await audit(
       req.auth.user,
@@ -570,7 +596,12 @@ export class ChangesController {
       "result",
     ];
     const cell = (v: unknown) => {
-      const t = v === null || v === undefined ? "" : v instanceof Date ? v.toISOString() : String(v);
+      const t =
+        v === null || v === undefined
+          ? ""
+          : v instanceof Date
+            ? v.toISOString()
+            : String(v);
       // Spreadsheet formula injection: a leading = + - @ is made plain text.
       const safe = /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
       return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;

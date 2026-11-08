@@ -30,6 +30,7 @@ re-implements the home page. This table is the rule to check against before addi
 | Which commands workflows may run on servers | Workflow Studio › Allowed commands (`/workflows/commands`) | none | — |
 | Which systems workflows read through an integration package | Workflow Studio › API integrations (`/workflows/integrations`) | Setup › Connections (HTTP API connections) | API integrations |
 | Workflow approvals and what workflows did outside OpsX | Workflow Studio › Approvals & activity (`/workflows/activity`) | a run's history (waiting steps) | Approvals & activity |
+| Change requests: request, approve, implement, verify, history | Change Management (`/changes`) | issue / investigation / server pages link to a new request | Change Management |
 | AWS resources | AWS Operations | customer AWS tab (not connected note) | AWS Operations |
 | Proof for a period | Reports | investigation print, customer Evidence tab | Reports |
 | KPIs | Reports › KPIs | none | — |

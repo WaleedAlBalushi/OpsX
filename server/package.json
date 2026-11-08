@@ -21,6 +21,7 @@
     "@nestjs/platform-express": "12.4.0",
     "express": "5.3.0",
     "jsonata": "2.2.2",
+    "nodemailer": "10.2.1",
     "pg": "8.23.0",
     "quickjs-emscripten-core": "0.32.0",
     "reflect-metadata": "^0.2.2",

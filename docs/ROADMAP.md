@@ -56,6 +56,7 @@ milestone, not only the AWS ones.
 
 | # | Where OpsX runs | What it reads |
 |---|---|---|
+| 2026-11-08 | **Change Management C5, email and Slack:** approval email (SMTP or Microsoft 365) with Approve / Request changes / Reject links that open OpsX (sign-in + MFA as that approver, single-use, version-bound, 72 h), Slack summary, one central decision; Change Management plan C1–C6 complete | [note](progress/2026-11-08-change-management-c5-channels.md) |
 | 2026-11-08 | **Change Management C6, history:** search across people, resources and notes, date range, CSV export, print, retention (365 days records / 90 days logs, admin-set, open changes never removed) | [note](progress/2026-11-08-change-management-c6-history.md) |
 | 2026-11-08 | **Change Management C4, verification:** after the work OpsX checks the chosen conditions (checks healthy for N min, issue recovered, no new problem for H h, Splunk healthy) and sets Verified or Verification failed with the reason; no condition = never verified | [note](progress/2026-11-08-change-management-c4-verification.md) |
 | 2026-11-08 | **Change Management C3, evidence:** past issues, past periods (what OpsX recorded then), state now, OpsX report, links and files (PDF, images, text, logs, CSV ≤ 10 MB, content-checked), all frozen with when collected and the condition then; optional | [note](progress/2026-11-08-change-management-c3-evidence.md) |

@@ -1,6 +1,10 @@
 # Change Management: review and improvement plan (proposal, 2026-11-08)
 
-Status: **proposal, nothing changed yet.** Owner request 2026-11-08: turn Change Approval into a Change Management
+Status: **built 2026-11-08 (C1–C6)**; notes in `docs/progress/2026-11-08-change-management-*.md`. Owner decisions:
+alert muting only when chosen, scoped to checks and the window; approvers are OpsX users; attachments ≤ 10 MB; retention
+365 / 90 days; email works once OpsX has a manager-reachable HTTPS address.
+
+Original status: proposal. Owner request 2026-11-08: turn Change Approval into a Change Management
 workspace engineers really use to get their manager's authorization, for a current problem, a past problem or planned
 maintenance. Keep everything that works.
 

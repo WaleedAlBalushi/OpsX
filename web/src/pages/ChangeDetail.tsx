@@ -578,6 +578,11 @@ export function ChangeDetail() {
           </section>
         )}
 
+        {c.status === "requested" &&
+          (c.requested_by === me?.id ||
+            me?.role === "admin" ||
+            me?.role === "soc_lead") && <AskForApproval changeId={c.id} />}
+
         <Verification c={c} />
 
         <ChangeEvidence
@@ -621,6 +626,8 @@ function Timeline({
       <strong>Comment</strong>
     ) : e.kind === "evidence" ? (
       <strong>Evidence</strong>
+    ) : e.kind === "sent" ? (
+      <strong>Sent for approval</strong>
     ) : (
       <strong>Edited</strong>
     );
@@ -733,6 +740,149 @@ function Verification({ c }: { c: Detail }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+// Ask for approval outside OpsX (C5): email to a SOC lead or admin (their OpsX account), or a Slack channel. The request
+// still waits here; email links need a full OpsX sign-in as that approver.
+function AskForApproval({ changeId }: { changeId: string }) {
+  const st = useLoad(() =>
+    api.get<{
+      publicUrl: string | null;
+      mail: {
+        name: string;
+        from: string;
+        provider: string;
+        status: string | null;
+      } | null;
+      slack: Array<{ id: string; name: string }>;
+    }>("/changes/channels/status"),
+  );
+  const people = useLoad(() =>
+    api.get<{
+      approvers: Array<{
+        id: string;
+        name: string;
+        email: string;
+        role: string;
+      }>;
+    }>("/changes/assets"),
+  );
+  const [to, setTo] = useState("");
+  const [address, setAddress] = useState("");
+  const [slack, setSlack] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const send = async (
+    path: string,
+    body: Record<string, unknown>,
+    ok: string,
+  ) => {
+    setBusy(true);
+    setError(null);
+    setMsg(null);
+    try {
+      await api.post(`/changes/${changeId}/send/${path}`, body);
+      setMsg(ok);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!st.data) return null;
+  return (
+    <section className="card stack">
+      <h2>Ask for approval</h2>
+      <p className="muted small">
+        The request already waits in Pending approvals. You can also send it:
+        the email has Approve, Request changes and Reject buttons that open it
+        in OpsX; the approver signs in (password and MFA) and confirms there.
+        {!st.data.publicUrl &&
+          " OpsX's address for managers isn't set yet, so the email says to open OpsX instead of linking to it."}
+      </p>
+      {st.data.mail ? (
+        <div
+          className="row"
+          style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}
+        >
+          <select
+            aria-label="Approver"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          >
+            <option value="">Choose an approver…</option>
+            {(people.data?.approvers ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} · {a.email}
+              </option>
+            ))}
+            <option value="other">Another address…</option>
+          </select>
+          {to === "other" && (
+            <input
+              type="email"
+              placeholder="manager@example.com"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+          )}
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={busy || !to || (to === "other" && !address)}
+            onClick={() =>
+              send(
+                "email",
+                to === "other" ? { address } : { approverId: to },
+                "Email sent.",
+              )
+            }
+          >
+            Send by email
+          </button>
+          <span className="muted small">
+            from {st.data.mail.from} (
+            {st.data.mail.provider === "m365" ? "Microsoft 365" : "SMTP"})
+          </span>
+        </div>
+      ) : (
+        <p className="small">
+          No email sender yet: an admin adds one in Setup › Connections (SMTP or
+          Microsoft 365).
+        </p>
+      )}
+      {st.data.slack.length > 0 && (
+        <div
+          className="row"
+          style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}
+        >
+          <select
+            aria-label="Slack connection"
+            value={slack}
+            onChange={(e) => setSlack(e.target.value)}
+          >
+            <option value="">Choose a Slack channel…</option>
+            {st.data.slack.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.name}
+              </option>
+            ))}
+          </select>
+          <button
+            className="btn btn-sm"
+            disabled={busy || !slack}
+            onClick={() =>
+              send("slack", { connectionId: slack }, "Posted to Slack.")
+            }
+          >
+            Post to Slack
+          </button>
+        </div>
+      )}
+      {msg && <p className="small">{msg} It is in the timeline below.</p>}
+      <ErrorNote error={error} />
     </section>
   );
 }

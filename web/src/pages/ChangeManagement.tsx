@@ -390,27 +390,35 @@ function ChangeList({ section }: { section: Section }) {
   );
 }
 
-// Retention (C6): change records are kept for a number of days after the change ended; execution logs shorter.
+// Retention (C6) and OpsX's address for email links (C5). Everyone sees them; admins change them.
 function Retention({ admin }: { admin: boolean }) {
   const st = useLoad(() =>
-    api.get<{ keep_change_days: number; keep_log_days: number }>(
-      "/changes/settings",
-    ),
+    api.get<{
+      keep_change_days: number;
+      keep_log_days: number;
+      public_url: string | null;
+    }>("/changes/settings"),
   );
   const [edit, setEdit] = useState(false);
-  const [v, setV] = useState({ c: 365, l: 90 });
+  const [v, setV] = useState({ c: 365, l: 90, url: "" });
   const [error, setError] = useState<unknown>(null);
   if (!st.data) return null;
+  const d = st.data;
   return (
     <span className="small muted cm-retention">
-      Kept {st.data.keep_change_days} days after a change ends; execution logs{" "}
-      {st.data.keep_log_days} days. Open changes are never removed.{" "}
+      Kept {d.keep_change_days} days after a change ends; execution logs{" "}
+      {d.keep_log_days} days. Open changes are never removed. Email links open{" "}
+      {d.public_url ?? "no OpsX address yet (emails say to open OpsX)"}.{" "}
       {admin && !edit && (
         <button
           type="button"
           className="btn btn-sm"
           onClick={() => {
-            setV({ c: st.data!.keep_change_days, l: st.data!.keep_log_days });
+            setV({
+              c: d.keep_change_days,
+              l: d.keep_log_days,
+              url: d.public_url ?? "",
+            });
             setEdit(true);
           }}
         >
@@ -420,7 +428,12 @@ function Retention({ admin }: { admin: boolean }) {
       {edit && (
         <span
           className="row"
-          style={{ gap: 6, alignItems: "center", display: "inline-flex" }}
+          style={{
+            gap: 6,
+            alignItems: "center",
+            display: "inline-flex",
+            flexWrap: "wrap",
+          }}
         >
           <input
             type="number"
@@ -439,7 +452,12 @@ function Retention({ admin }: { admin: boolean }) {
             value={v.l}
             onChange={(e) => setV({ ...v, l: Number(e.target.value) })}
           />{" "}
-          days
+          days · OpsX address{" "}
+          <input
+            value={v.url}
+            placeholder="https://opsx.example.internal"
+            onChange={(e) => setV({ ...v, url: e.target.value })}
+          />
           <button
             type="button"
             className="btn btn-sm btn-primary"
@@ -449,6 +467,7 @@ function Retention({ admin }: { admin: boolean }) {
                 await api.put("/changes/settings", {
                   keepChangeDays: v.c,
                   keepLogDays: v.l,
+                  publicUrl: v.url,
                 });
                 setEdit(false);
                 st.reload();

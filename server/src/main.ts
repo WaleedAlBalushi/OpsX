@@ -19,6 +19,7 @@ import { SituationsController } from "./assurance/situations.controller";
 import { ServiceController } from "./assurance/service.controller";
 import { ChangesController } from "./assurance/changes.controller";
 import { ChangeEvidenceController } from "./assurance/change-evidence.controller";
+import { ChangeChannelsController } from "./assurance/change-channels.controller";
 import { ReportsController } from "./assurance/reports.controller";
 import { SearchController } from "./assurance/search.controller";
 import { LogsController } from "./assurance/logs.controller";
@@ -59,6 +60,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     ServiceController,
     ChangesController,
     ChangeEvidenceController,
+    ChangeChannelsController,
     DeliveryController,
     AwsController,
     ServersController,

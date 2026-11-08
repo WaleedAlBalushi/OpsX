@@ -45,7 +45,7 @@ const KINDS = [
   { key: "splunk", label: "Splunk (REST)", port: 8089 },
   { key: "aws", label: "AWS (read-only: EC2, CloudWatch)", port: 443 },
   { key: "slack", label: "Slack", port: 443 },
-  { key: "email", label: "Email (SMTP)", port: 587 },
+  { key: "email", label: "Email sender (SMTP or Microsoft 365)", port: 587 },
   { key: "http", label: "HTTP API (workflows read it)", port: 443 },
   // Execution connections (Workflow Studio): their own credentials, separate from monitoring.
   { key: "ssh", label: "SSH (run allowed commands)", port: 22 },
@@ -134,7 +134,14 @@ function NewConnection({
     healthPath: "",
     integration: "",
     allowPrivate: false,
+    mailProvider: "smtp",
+    mailFrom: "",
+    mailSecurity: "starttls",
+    tenantId: "",
+    clientId: "",
   });
+  const isMail = f.kind === "email";
+  const m365 = isMail && f.mailProvider === "m365";
   const isApi = f.kind === "http";
   const exec = EXEC_KINDS.has(f.kind);
   const ssm = f.kind === "aws_ssm";
@@ -154,32 +161,42 @@ function NewConnection({
         healthPath,
         integration,
         allowPrivate,
+        mailProvider,
+        mailFrom,
+        mailSecurity,
+        tenantId,
+        clientId,
         ...base
       } = f;
       await api.post("/connections", {
         ...base,
-        host: exec ? undefined : f.host,
+        host: exec ? undefined : m365 ? "graph.microsoft.com" : f.host,
+        port: m365 ? 443 : f.port,
         customerId: f.customerId || undefined,
         username: f.username || undefined,
         secret: f.secret || undefined,
-        settings: isApi
-          ? {
-              auth: f.auth,
-              authHeader: f.auth === "header" ? f.authHeader : undefined,
-              basePath: f.basePath || undefined,
-              healthPath: f.healthPath || undefined,
-              integration: f.integration || undefined,
-              allowPrivate: f.allowPrivate,
-            }
-          : ssm
+        settings: isMail
+          ? m365
+            ? { provider: "m365", from: mailFrom, tenantId, clientId }
+            : { provider: "smtp", from: mailFrom, security: mailSecurity }
+          : isApi
             ? {
-                region,
-                accountId,
-                roleArn: roleArn || undefined,
-                externalId: externalId || undefined,
-                document: document || undefined,
+                auth: f.auth,
+                authHeader: f.auth === "header" ? f.authHeader : undefined,
+                basePath: f.basePath || undefined,
+                healthPath: f.healthPath || undefined,
+                integration: f.integration || undefined,
+                allowPrivate: f.allowPrivate,
               }
-            : undefined,
+            : ssm
+              ? {
+                  region,
+                  accountId,
+                  roleArn: roleArn || undefined,
+                  externalId: externalId || undefined,
+                  document: document || undefined,
+                }
+              : undefined,
       });
       onDone();
     } catch (err) {
@@ -227,7 +244,7 @@ function NewConnection({
             passes.
           </p>
         )}
-        {!exec && (
+        {!exec && !m365 && (
           <label className="field">
             Host <span className="hint">hostname or IP, no URL</span>
             <input
@@ -236,6 +253,69 @@ function NewConnection({
               required
             />
           </label>
+        )}
+        {isMail && (
+          <>
+            <label className="field">
+              Send through
+              <select
+                value={f.mailProvider}
+                onChange={(e) => setF({ ...f, mailProvider: e.target.value })}
+              >
+                <option value="smtp">SMTP relay</option>
+                <option value="m365">Microsoft 365 (Graph)</option>
+              </select>
+            </label>
+            <label className="field">
+              Sender address
+              <input
+                type="email"
+                value={f.mailFrom}
+                placeholder="opsx@example.com"
+                onChange={(e) => setF({ ...f, mailFrom: e.target.value })}
+                required
+              />
+            </label>
+            {m365 ? (
+              <>
+                <label className="field">
+                  Tenant ID <span className="hint">or the tenant domain</span>
+                  <input
+                    value={f.tenantId}
+                    onChange={(e) => setF({ ...f, tenantId: e.target.value })}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  App (client) ID{" "}
+                  <span className="hint">
+                    app registration with Mail.Send for the sender only
+                  </span>
+                  <input
+                    value={f.clientId}
+                    onChange={(e) => setF({ ...f, clientId: e.target.value })}
+                    required
+                  />
+                </label>
+                <p className="hint" style={{ gridColumn: "1 / -1" }}>
+                  The client secret goes in the secret field below; it is stored
+                  sealed and never shown again.
+                </p>
+              </>
+            ) : (
+              <label className="field">
+                Security
+                <select
+                  value={f.mailSecurity}
+                  onChange={(e) => setF({ ...f, mailSecurity: e.target.value })}
+                >
+                  <option value="starttls">STARTTLS (port 587)</option>
+                  <option value="tls">TLS (port 465)</option>
+                  <option value="none">None (lab only)</option>
+                </select>
+              </label>
+            )}
+          </>
         )}
         {isApi && (
           <>
@@ -353,7 +433,7 @@ function NewConnection({
             </label>
           </>
         )}
-        {!ssm && (
+        {!ssm && !m365 && (
           <label className="field">
             Port
             <input
@@ -428,7 +508,7 @@ function NewConnection({
             />
           </label>
         )}
-        {!exec && (
+        {!exec && !isMail && (
           <label className="check">
             <input
               type="checkbox"
