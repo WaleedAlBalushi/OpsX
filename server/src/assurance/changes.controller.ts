@@ -427,6 +427,7 @@ interface Row {
   what_changes: string | null;
   change_type: string | null;
   risk: string | null;
+  full_form: boolean;
 }
 
 @Controller("changes")
@@ -677,9 +678,9 @@ export class ChangesController {
         await db.query<{ id: string; number: number }>(
           `INSERT INTO change_requests (title, reason, customer_id, issue_id, requested_by, asset_kind, asset_id, asset_name, change_type, risk,
              window_start, window_end, window_minutes, approver_id, steps, rollback, report, status, environment, what_changes, impact,
-             verification_plan, suppress_alerts, suppress_items, submitted_at)
+             verification_plan, suppress_alerts, suppress_items, submitted_at, full_form)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::change_status, $19, $20, $21, $22, $23, $24,
-             CASE WHEN $18::text = 'requested' THEN NOW() END) RETURNING id, number`,
+             CASE WHEN $18::text = 'requested' THEN NOW() END, $25) RETURNING id, number`,
           [
             title ?? "Untitled change",
             f.reason ?? (built ? "See OpsX report" : ""),
@@ -705,6 +706,7 @@ export class ChangesController {
             f.verificationPlan,
             f.suppress,
             f.items,
+            fullForm,
           ],
         )
       ).rows[0]!;
@@ -777,7 +779,8 @@ export class ChangesController {
         `UPDATE change_requests SET title = COALESCE($2, title), reason = COALESCE($3, reason), what_changes = $4, impact = $5,
            verification_plan = $6, steps = $7, rollback = $8, environment = $9, change_type = $10, risk = $11, window_start = $12,
            window_end = $13, window_minutes = $14, suppress_alerts = $15, suppress_items = $16, approver_id = $17,
-           customer_id = COALESCE($18, customer_id), issue_id = COALESCE($19, issue_id), version = version + 1, updated_at = NOW()
+           customer_id = COALESCE($18, customer_id), issue_id = COALESCE($19, issue_id), version = version + 1, updated_at = NOW(),
+           full_form = full_form OR $20
          WHERE id = $1`,
         [
           id,
@@ -799,6 +802,7 @@ export class ChangesController {
           f.approverId,
           f.customerId,
           f.issueId,
+          targets !== null,
         ],
       );
       if (targets) {
@@ -961,7 +965,11 @@ export async function transition(
           )
         ).rows[0]!.n,
       );
-      const missing = submitProblems({ ...r, targets: n });
+      const missing = r.full_form
+        ? submitProblems({ ...r, targets: n })
+        : !r.title || !r.reason
+          ? ["a title and why it is needed"]
+          : [];
       if (missing.length)
         throw new BadRequestException(
           `Before it can be submitted, add ${missing.join(", ")}.`,

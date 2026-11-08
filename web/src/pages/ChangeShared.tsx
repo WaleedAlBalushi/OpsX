@@ -139,7 +139,14 @@ const STEPS: Array<{ key: string; label: string; at: Status[] }> = [
   { key: "verified", label: "Verified", at: ["verified"] },
   { key: "closed", label: "Closed", at: ["closed"] },
 ];
-export function Track({ s }: { s: Status }) {
+// `verified`: whether OpsX actually verified it; a change closed without that never shows Verified as done.
+export function Track({
+  s,
+  verified = s === "verified",
+}: {
+  s: Status;
+  verified?: boolean;
+}) {
   const at = s === "cancelled" ? -1 : STEPS.findIndex((x) => x.at.includes(s));
   const branch: Partial<Record<Status, string>> = {
     changes_requested: "returned for changes",
@@ -149,17 +156,27 @@ export function Track({ s }: { s: Status }) {
   };
   return (
     <ol className="cm-track" aria-label="Lifecycle">
-      {STEPS.map((x, i) => (
-        <li
-          key={x.key}
-          className={
-            i < at ? "done" : i === at ? `now${branch[s] ? " branch" : ""}` : ""
-          }
-        >
-          <span>{x.label}</span>
-          {i === at && branch[s] && <em>{branch[s]}</em>}
-        </li>
-      ))}
+      {STEPS.map((x, i) => {
+        const skipped = x.key === "verified" && i < at && !verified;
+        return (
+          <li
+            key={x.key}
+            className={
+              skipped
+                ? "skip"
+                : i < at
+                  ? "done"
+                  : i === at
+                    ? `now${branch[s] ? " branch" : ""}`
+                    : ""
+            }
+          >
+            <span>{x.label}</span>
+            {skipped && <em>not verified</em>}
+            {i === at && branch[s] && <em>{branch[s]}</em>}
+          </li>
+        );
+      })}
       {s === "cancelled" && (
         <li className="now branch">
           <span>Cancelled</span>

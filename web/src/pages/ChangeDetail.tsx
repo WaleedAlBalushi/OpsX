@@ -188,7 +188,10 @@ export function ChangeDetail() {
             </Link>
           )}
         </div>
-        <Track s={c.status} />
+        <Track
+          s={c.status}
+          verified={c.events.some((e) => e.to_status === "verified")}
+        />
         <ErrorNote error={error} />
 
         {decide && (

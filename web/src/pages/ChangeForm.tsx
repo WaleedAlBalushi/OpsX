@@ -357,21 +357,23 @@ function Form({
                 placeholder="Who or what is affected during and after the work: users, data, alerts, other services."
               />
             </label>
-            <fieldset className="field cm-risk">
-              <legend>Risk</legend>
-              {["low", "medium", "high"].map((r) => (
-                <label key={r} className="check">
-                  <input
-                    type="radio"
-                    name="risk"
-                    value={r}
-                    checked={f.risk === r}
-                    onChange={set("risk")}
-                  />{" "}
-                  {r[0]!.toUpperCase() + r.slice(1)}
-                </label>
-              ))}
-            </fieldset>
+            <div className="field">
+              Risk
+              <div className="cm-risk" role="radiogroup" aria-label="Risk">
+                {["low", "medium", "high"].map((r) => (
+                  <label key={r}>
+                    <input
+                      type="radio"
+                      name="risk"
+                      value={r}
+                      checked={f.risk === r}
+                      onChange={set("risk")}
+                    />{" "}
+                    {r[0]!.toUpperCase() + r.slice(1)}
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
           <div>
             <button
@@ -574,7 +576,7 @@ function TargetPicker({
   targets: Target[];
   onChange: (t: Target[]) => void;
 }) {
-  const [kind, setKind] = useState("server");
+  const [kind, setKind] = useState("host");
   const [q, setQ] = useState("");
   const list = useLoad(
     () =>
