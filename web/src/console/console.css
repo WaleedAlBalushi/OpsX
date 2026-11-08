@@ -1035,3 +1035,10 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .cm-timeline > li { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; font-size: 13px; }
 .cm-timeline > li > p { grid-column: 2; margin: 0; white-space: pre-line; }
 @media (max-width: 640px) { .cm-timeline > li { grid-template-columns: 1fr; } .cm-timeline > li > p { grid-column: 1; } }
+.cm-ev { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.cm-ev > li { position: relative; padding: 10px 12px; border-radius: 10px; background: color-mix(in oklab, var(--fg) 3%, var(--card)); display: flex; flex-direction: column; gap: 4px; }
+.cm-ev > li.removed { opacity: 0.55; }
+.cm-ev > li > p { margin: 0; }
+.cm-ev-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cm-ev-more { align-self: flex-start; }
+.cm-ev-remove { position: absolute; top: 8px; right: 8px; }

@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { Module } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import type { NextFunction, Request, Response } from "express";
+import { raw } from "express";
 import { AuditController, UsersController } from "./admin/users.controller";
 import { AuthController } from "./auth/auth.controller";
 import { AuthGuard } from "./auth/guard";
@@ -17,6 +18,7 @@ import { ChartsController } from "./assurance/charts.controller";
 import { SituationsController } from "./assurance/situations.controller";
 import { ServiceController } from "./assurance/service.controller";
 import { ChangesController } from "./assurance/changes.controller";
+import { ChangeEvidenceController } from "./assurance/change-evidence.controller";
 import { ReportsController } from "./assurance/reports.controller";
 import { SearchController } from "./assurance/search.controller";
 import { LogsController } from "./assurance/logs.controller";
@@ -56,6 +58,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     SituationsController,
     ServiceController,
     ChangesController,
+    ChangeEvidenceController,
     DeliveryController,
     AwsController,
     ServersController,
@@ -98,6 +101,12 @@ async function bootstrap(): Promise<void> {
   app.getHttpAdapter().getInstance().set("trust proxy", 1);
   app.getHttpAdapter().getInstance().disable("x-powered-by");
   app.use(securityHeaders);
+  // Change attachments only: the raw file as the body, at most 10 MB (Change Management C3). Every other route keeps
+  // the default JSON body limit.
+  app.use(
+    /^\/api\/changes\/[0-9a-f-]{36}\/evidence\/file$/,
+    raw({ type: "application/octet-stream", limit: "10mb" }),
+  );
   app.setGlobalPrefix("api");
   app.enableShutdownHooks();
   await app.listen(config.port, "0.0.0.0");

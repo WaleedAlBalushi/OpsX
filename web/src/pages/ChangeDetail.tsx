@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
+import { useAuth } from "../auth";
+import { ChangeEvidence } from "./ChangeEvidence";
 import { Topbar, KeyValues } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Tag } from "../console/deck";
@@ -120,6 +122,7 @@ function Text({
 
 export function ChangeDetail() {
   const { id } = useParams();
+  const me = useAuth().me?.user;
   const d = useLoad(() => api.get<Detail>(`/changes/${id}`), [id]);
   const [error, setError] = useState<unknown>(null);
   const [note, setNote] = useState("");
@@ -556,6 +559,16 @@ export function ChangeDetail() {
           </section>
         )}
 
+        <ChangeEvidence
+          changeId={c.id}
+          canAdd={
+            me?.role !== "viewer" &&
+            !["rejected", "cancelled", "closed"].includes(c.status)
+          }
+          meId={me?.id}
+          lead={me?.role === "admin" || me?.role === "soc_lead"}
+        />
+
         <Timeline
           c={c}
           onComment={async (text) => {
@@ -585,6 +598,8 @@ function Timeline({
       </>
     ) : e.kind === "comment" ? (
       <strong>Comment</strong>
+    ) : e.kind === "evidence" ? (
+      <strong>Evidence</strong>
     ) : (
       <strong>Edited</strong>
     );

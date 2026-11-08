@@ -57,7 +57,7 @@ interface Report {
 }
 
 // The report OpsX writes from evidence it already has — nothing here is typed by the requester.
-async function buildReport(
+export async function buildReport(
   kind: "connection" | "customer",
   assetId: string,
   issueId: string | null,
@@ -229,7 +229,7 @@ async function knownTargets(kind: TargetKind): Promise<TargetIn[]> {
 }
 
 // Checks (approved expectations) that belong to the chosen targets: what alert muting can be limited to.
-async function checksFor(
+export async function checksFor(
   targets: Array<Pick<TargetIn, "kind" | "ref" | "customerId" | "name">>,
 ) {
   const out = new Map<
