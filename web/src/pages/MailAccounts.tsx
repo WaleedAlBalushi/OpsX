@@ -5,21 +5,26 @@ import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Tag } from "../console/deck";
 import { fmt } from "./ChangeShared";
 
-// Email accounts (Change Management C7). My account: connect your own Gmail or Microsoft 365 mailbox, used only when
-// you send change emails. Admin › Email sign-in: the OAuth app for each provider. The provider sends the browser back
+// Email accounts (Change Management C7). My account: add your own mailbox, used only when you send change emails:
+// with an app password (Gmail, Microsoft 365 or another SMTP server; no admin step), or by OAuth when an admin set
+// up the sign-in app. Admin › Email sign-in: the OAuth app for each provider. The provider sends the browser back
 // to /account/mail/callback, which finishes the sign-in with the signed-in OpsX session.
-// API: GET /api/account/mail, POST /api/account/mail/:provider/start, /finish, /:id/remove; /api/admin/mail-apps.
+// API: GET /api/account/mail, POST /api/account/mail/password, /:provider/start, /finish, /:id/remove;
+// /api/admin/mail-apps.
 
 type Provider = "gmail" | "m365";
-const NAME: Record<Provider, string> = {
+const NAME: Record<Provider | "smtp", string> = {
   gmail: "Gmail",
   m365: "Microsoft 365",
+  smtp: "SMTP",
 };
 interface Mine {
   available: Record<Provider, boolean>;
   accounts: Array<{
     id: string;
-    provider: Provider;
+    provider: Provider | "smtp";
+    method: "oauth" | "password";
+    smtp_host: string | null;
     address: string;
     display_name: string | null;
     status: "ok" | "reconnect";
@@ -58,9 +63,9 @@ export function MailAccountsCard({ canSend }: { canSend: boolean }) {
     <section className="card stack grow">
       <h2>Email accounts</h2>
       <p className="muted small">
-        Send change requests and notifications from your own mailbox. OpsX asks
-        only for permission to send, never to read your mail. Without one,
-        emails come from the organization's sender.
+        Send change requests and notifications from your own mailbox. OpsX only
+        sends with it, never reads your mail. Without one, emails come from the
+        organization's sender.
       </p>
       <ErrorNote error={d.error ?? error} />
       {!d.data && !d.error && <Loading />}
@@ -76,17 +81,21 @@ export function MailAccountsCard({ canSend }: { canSend: boolean }) {
               </Tag>
               <strong>{a.address}</strong>
               <span className="muted small">
-                {NAME[a.provider]} · since {fmt(a.created_at)}
+                {a.provider === "smtp"
+                  ? (a.smtp_host ?? "SMTP")
+                  : NAME[a.provider]}{" "}
+                · {a.method === "password" ? "app password" : "OAuth"} · since{" "}
+                {fmt(a.created_at)}
                 {a.last_used_at ? ` · last sent ${fmt(a.last_used_at)}` : ""}
               </span>
               {a.status !== "ok" && (
                 <>
                   <span className="small">{a.last_error}</span>
-                  {canSend && (
+                  {canSend && a.method === "oauth" && a.provider !== "smtp" && (
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => connect(a.provider)}
+                      onClick={() => connect(a.provider as Provider)}
                     >
                       Reconnect
                     </button>
@@ -104,28 +113,187 @@ export function MailAccountsCard({ canSend }: { canSend: boolean }) {
           ))}
         </ul>
       )}
-      {d.data && canSend && (
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          {(["gmail", "m365"] as Provider[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="btn"
-              disabled={busy || !d.data!.available[p]}
-              onClick={() => connect(p)}
-            >
-              Connect {NAME[p]}
-            </button>
-          ))}
-        </div>
-      )}
-      {d.data && !d.data.available.gmail && !d.data.available.m365 && (
-        <p className="muted small">
-          Not available yet: an admin sets up Google or Microsoft sign-in in
-          Admin › Email sign-in.
-        </p>
-      )}
+      {d.data && canSend && <AddWithPassword onAdded={d.reload} />}
+      {d.data &&
+        canSend &&
+        (d.data.available.gmail || d.data.available.m365) && (
+          <div
+            className="row"
+            style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}
+          >
+            <span className="muted small">
+              Or sign in instead of a password:
+            </span>
+            {(["gmail", "m365"] as Provider[])
+              .filter((p) => d.data!.available[p])
+              .map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => connect(p)}
+                >
+                  Connect {NAME[p]}
+                </button>
+              ))}
+          </div>
+        )}
     </section>
+  );
+}
+
+const HELP: Record<Provider | "smtp", string> = {
+  gmail:
+    "Turn on 2-Step Verification in your Google account, then create an app password (Google account › Security › App passwords) and paste it here. Your normal Gmail password won't work.",
+  m365: "Your Microsoft 365 password or app password. It works only if your organization allows password sign-in for sending (SMTP AUTH); Microsoft turns that off by default at the end of December 2026. If it is refused, use Connect Microsoft 365.",
+  smtp: "Any mail provider's SMTP server (public address), with your mailbox's user name and password or app password.",
+};
+
+// Add your own mailbox with an app password. OpsX signs in once to check it (no email is sent); the password is kept
+// sealed and used only when you send.
+function AddWithPassword({ onAdded }: { onAdded: () => void }) {
+  const blank = {
+    provider: "gmail" as Provider | "smtp",
+    address: "",
+    password: "",
+    host: "",
+    port: "587",
+    username: "",
+  };
+  const [f, setF] = useState(blank);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const set = (k: keyof typeof blank) => (e: { target: { value: string } }) =>
+    setF({ ...f, [k]: e.target.value });
+  if (!open)
+    return (
+      <div
+        className="row"
+        style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}
+      >
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            setOpen(true);
+            setDone(null);
+          }}
+        >
+          Add my email
+        </button>
+        {done && (
+          <span className="small">
+            <Tag tone="ok">Added</Tag> {done}
+          </span>
+        )}
+      </div>
+    );
+  return (
+    <form
+      className="stack"
+      style={{ gap: 8 }}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        try {
+          const r = await api.post<{ address: string }>(
+            "/account/mail/password",
+            {
+              provider: f.provider,
+              address: f.address,
+              password: f.password,
+              ...(f.provider === "smtp"
+                ? {
+                    host: f.host,
+                    port: Number(f.port),
+                    username: f.username || undefined,
+                  }
+                : {}),
+            },
+          );
+          setF(blank);
+          setOpen(false);
+          setDone(`${r.address} can send your change emails.`);
+          onAdded();
+        } catch (err) {
+          setError(err);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div className="form">
+        <label className="field">
+          Mail service
+          <select value={f.provider} onChange={set("provider")}>
+            <option value="gmail">Gmail</option>
+            <option value="m365">Microsoft 365 (work or school)</option>
+            <option value="smtp">Other (SMTP server)</option>
+          </select>
+        </label>
+        <label className="field">
+          Email address
+          <input
+            type="email"
+            autoComplete="email"
+            required
+            value={f.address}
+            onChange={set("address")}
+            placeholder="you@example.com"
+          />
+        </label>
+        <label className="field">
+          {f.provider === "gmail" ? "App password" : "Password or app password"}
+          <input
+            type="password"
+            autoComplete="new-password"
+            required
+            value={f.password}
+            onChange={set("password")}
+          />
+        </label>
+        {f.provider === "smtp" && (
+          <>
+            <label className="field">
+              SMTP server
+              <input
+                required
+                value={f.host}
+                onChange={set("host")}
+                placeholder="smtp.example.com"
+              />
+            </label>
+            <label className="field">
+              Port
+              <select value={f.port} onChange={set("port")}>
+                <option value="587">587 (STARTTLS)</option>
+                <option value="465">465 (TLS)</option>
+                <option value="2525">2525 (STARTTLS)</option>
+                <option value="25">25 (STARTTLS)</option>
+              </select>
+            </label>
+            <label className="field">
+              User name <span className="hint">if not the address</span>
+              <input value={f.username} onChange={set("username")} />
+            </label>
+          </>
+        )}
+      </div>
+      <p className="muted small">{HELP[f.provider]}</p>
+      <ErrorNote error={error} />
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn btn-primary" disabled={busy}>
+          {busy ? "Checking the sign-in…" : "Check and add"}
+        </button>
+        <button type="button" className="btn" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 

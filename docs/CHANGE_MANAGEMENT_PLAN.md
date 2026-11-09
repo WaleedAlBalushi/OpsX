@@ -150,6 +150,13 @@ are reused.
   is sealed; access tokens are never stored. A mailbox sends only for its owner. A refused refresh marks it
   "Reconnect". Admin › Email sign-in holds the OAuth app per provider (client id, sealed secret).
   The provider returns to the OpsX page `/account/mail/callback` (the session cookie is `SameSite=Strict`).
+- **Own mailbox without an admin** (2026-11-09, owner: "no need to admin approve"): My account › **Add my email** with an
+  app password: Gmail (`smtp.gmail.com:587`, needs 2-Step Verification and an app password), Microsoft 365
+  (`smtp.office365.com:587`, only while the tenant allows SMTP AUTH; Microsoft turns it off by default at the end of
+  December 2026, then OAuth) or another SMTP server (ports 587 / 465 / 25 / 2525). OpsX signs in once before saving (no
+  email sent), seals the password, and connects only to public addresses it resolved and checked (no loopback,
+  metadata or private address; an organization relay stays an admin connection). OAuth is offered too when an admin
+  set up the sign-in app.
 - **Email preview frame**: `/api/changes/:id/send/preview.html` is the only path with its own CSP (inline styles only,
   no scripts, sandboxed, framed only by OpsX); every other path keeps the strict policy.
 

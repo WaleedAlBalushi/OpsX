@@ -18,8 +18,12 @@ import {
   claimState,
   finishSignIn,
   oauthApp,
+  PRESETS,
   PROVIDERS,
+  smtpHint,
+  smtpTransport,
   startSignIn,
+  type PasswordProvider,
   type Provider,
 } from "./mail-oauth";
 
@@ -33,9 +37,10 @@ const provider = (p: string): Provider => {
     throw new BadRequestException("Unknown provider.");
   return p as Provider;
 };
-const NAME: Record<Provider, string> = {
+const NAME: Record<PasswordProvider, string> = {
   gmail: "Gmail",
   m365: "Microsoft 365",
+  smtp: "SMTP",
 };
 
 // The callback address on the OpsX origin the browser is using. It must also be registered in the provider's app.
@@ -54,7 +59,7 @@ export class MailAccountsController {
       "SELECT provider FROM mail_oauth_apps",
     );
     const accounts = await query(
-      "SELECT id, provider, address, display_name, status, last_error, last_used_at, created_at FROM user_mail_accounts WHERE user_id = $1 ORDER BY created_at",
+      "SELECT id, provider, method, address, display_name, status, last_error, last_used_at, created_at, smtp_host FROM user_mail_accounts WHERE user_id = $1 ORDER BY created_at",
       [req.auth.user.id],
     );
     return {
@@ -145,21 +150,129 @@ export class MailAccountsController {
     return { id: row.id, provider: s.provider, address: got.address };
   }
 
+  // Add (or update) your own mailbox with an app password. OpsX signs in to the mail server first (no email is sent)
+  // and keeps the password only if that works. No admin step.
+  @Post("account/mail/password")
+  @Roles("admin", "soc_lead", "engineer")
+  async password(
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const provider = body?.provider as PasswordProvider;
+    if (!["gmail", "m365", "smtp"].includes(provider))
+      throw new BadRequestException(
+        "Choose Gmail, Microsoft 365 or another SMTP server.",
+      );
+    const address = reqText(body, "address", 254).trim().toLowerCase();
+    if (!/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(address))
+      throw new BadRequestException("Enter the mailbox's email address.");
+    // App passwords are shown with spaces (Gmail: "abcd efgh ijkl mnop"); they are typed without.
+    const password = reqText(body, "password", 500).replace(/\s+/g, "");
+    let host: string | null = null;
+    let port: number | null = null;
+    let security: "starttls" | "tls" | null = null;
+    if (provider === "smtp") {
+      host = reqText(body, "host", 253).trim().toLowerCase();
+      if (!/^[a-z0-9.-]{1,253}$/.test(host) || !host.includes("."))
+        throw new BadRequestException(
+          "Server: a host name such as smtp.example.com.",
+        );
+      port = Number(body?.port ?? 587);
+      if (![25, 465, 587, 2525].includes(port))
+        throw new BadRequestException(
+          "Port: 587 (STARTTLS), 465 (TLS), 25 or 2525.",
+        );
+      security = body?.security === "tls" || port === 465 ? "tls" : "starttls";
+    }
+    const user =
+      text(body, "username", { optional: true, max: 254 })?.trim() || address;
+    const preset = provider === "smtp" ? null : PRESETS[provider];
+    try {
+      const t = await smtpTransport({
+        host: preset?.host ?? host!,
+        port: preset?.port ?? port!,
+        security: preset?.security ?? security!,
+        user,
+        password,
+      });
+      try {
+        await t.verify();
+      } finally {
+        t.close();
+      }
+    } catch (e) {
+      throw new BadRequestException(
+        `Sign-in failed: ${smtpHint(provider, e as Error)}`,
+      );
+    }
+    const row = await tx(async (db) => {
+      const old = (
+        await db.query<{ id: string; secret_id: string }>(
+          "SELECT id, secret_id FROM user_mail_accounts WHERE user_id = $1 AND provider = $2 AND lower(address) = $3",
+          [req.auth.user.id, provider, address],
+        )
+      ).rows[0];
+      if (old) {
+        await db.query(
+          "UPDATE secrets SET ciphertext = $2, rotated_at = NOW() WHERE id = $1",
+          [old.secret_id, seal(password)],
+        );
+        await db.query(
+          `UPDATE user_mail_accounts SET method = 'password', status = 'ok', last_error = NULL, smtp_host = $2, smtp_port = $3,
+             smtp_security = $4, smtp_user = $5 WHERE id = $1`,
+          [old.id, host, port, security, user === address ? null : user],
+        );
+        return old;
+      }
+      const sec = (
+        await db.query<{ id: string }>(
+          "INSERT INTO secrets (purpose, ciphertext) VALUES ($1, $2) RETURNING id",
+          [`mail-password-${provider}`, seal(password)],
+        )
+      ).rows[0]!;
+      return (
+        await db.query<{ id: string }>(
+          `INSERT INTO user_mail_accounts (user_id, provider, method, address, secret_id, smtp_host, smtp_port, smtp_security, smtp_user)
+           VALUES ($1, $2, 'password', $3, $4, $5, $6, $7, $8) RETURNING id`,
+          [
+            req.auth.user.id,
+            provider,
+            address,
+            sec.id,
+            host,
+            port,
+            security,
+            user === address ? null : user,
+          ],
+        )
+      ).rows[0]!;
+    });
+    await audit(
+      req.auth.user,
+      "account.mail_connected",
+      { type: "user_mail_account", id: row.id },
+      { provider, method: "password", address, host: preset?.host ?? host },
+      clientIp(req),
+    );
+    return { id: row.id, provider, address };
+  }
+
   @Post("account/mail/:id/remove")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
     const a = await one<{
       id: string;
-      provider: Provider;
+      provider: PasswordProvider;
+      method: string;
       address: string;
       secret_id: string;
       ciphertext: string;
     }>(
-      "SELECT a.id, a.provider, a.address, a.secret_id, s.ciphertext FROM user_mail_accounts a JOIN secrets s ON s.id = a.secret_id WHERE a.id = $1 AND a.user_id = $2",
+      "SELECT a.id, a.provider, a.method, a.address, a.secret_id, s.ciphertext FROM user_mail_accounts a JOIN secrets s ON s.id = a.secret_id WHERE a.id = $1 AND a.user_id = $2",
       [uuid(id), req.auth.user.id],
     );
     if (!a) throw new NotFoundException();
     // Google lets the app give the permission back; Microsoft's is removed by the user in their account settings.
-    if (a.provider === "gmail")
+    if (a.provider === "gmail" && a.method === "oauth")
       await fetch("https://oauth2.googleapis.com/revoke", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },

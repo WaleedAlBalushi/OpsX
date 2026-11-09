@@ -150,7 +150,7 @@ async function senders(userId: string) {
     ...mine.map((a) => ({
       key: `account:${a.id}`,
       kind: "account" as const,
-      label: `${a.address} (my ${a.provider === "gmail" ? "Gmail" : "Microsoft 365"})`,
+      label: `${a.address} (my ${a.provider === "gmail" ? "Gmail" : a.provider === "m365" ? "Microsoft 365" : "mailbox"})`,
       from: a.address,
       ready: a.status === "ok",
       problem:

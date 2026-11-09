@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addresses, approverProblem } from "./change-channels.controller";
-import { rawMessage } from "../account/mail-oauth";
+import { rawMessage, smtpHint, smtpTransport } from "../account/mail-oauth";
 
 describe("recipients (C7)", () => {
   it("splits, lowercases and de-duplicates addresses", () => {
@@ -59,5 +59,44 @@ describe("Gmail raw message", () => {
     expect(m).toMatch(/^Cc: b@y\.io\r$/m);
     expect(m).toContain("text/html");
     expect(m).toContain("text/plain");
+  });
+});
+
+describe("app-password mailboxes", () => {
+  const box = {
+    port: 587,
+    security: "starttls" as const,
+    user: "u",
+    password: "p",
+  };
+  it("never connects to loopback, metadata or private addresses", async () => {
+    for (const host of [
+      "127.0.0.1",
+      "169.254.169.254",
+      "10.0.0.5",
+      "192.168.1.2",
+    ])
+      await expect(smtpTransport({ ...box, host })).rejects.toThrow(
+        /never calls it|public mail services/,
+      );
+  });
+  it("turns provider refusals into actionable words", () => {
+    expect(
+      smtpHint(
+        "gmail",
+        new Error("534-5.7.9 Application-specific password required"),
+      ),
+    ).toMatch(/app password/);
+    expect(
+      smtpHint(
+        "m365",
+        new Error(
+          "550 5.7.30 Basic authentication is not supported for Client Submission",
+        ),
+      ),
+    ).toMatch(/Connect Microsoft 365/);
+    expect(smtpHint("smtp", new Error("535 Invalid login"))).toMatch(
+      /didn't accept/,
+    );
   });
 });

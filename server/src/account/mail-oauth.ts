@@ -1,4 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
+import { promises as dns } from "node:dns";
+import { isIP } from "node:net";
+import { addressProblem } from "../execution/http-api";
 import { one, query } from "../db";
 import { open, seal } from "../security/secretbox";
 
@@ -10,6 +13,8 @@ import { open, seal } from "../security/secretbox";
 // The refresh token is sealed; an access token is fetched for each send and never stored.
 
 export type Provider = "gmail" | "m365";
+// A mailbox added with an app password: Gmail, Microsoft 365 or any SMTP server.
+export type PasswordProvider = "gmail" | "m365" | "smtp";
 export const PROVIDERS: Provider[] = ["gmail", "m365"];
 
 const GMAIL_SEND = "https://www.googleapis.com/auth/gmail.send";
@@ -210,16 +215,22 @@ export async function finishSignIn(
 export interface Account {
   id: string;
   user_id: string;
-  provider: Provider;
+  provider: PasswordProvider;
+  method: "oauth" | "password";
   address: string;
   display_name: string | null;
   secret_id: string;
   ciphertext: string;
+  smtp_host: string | null;
+  smtp_port: number | null;
+  smtp_security: "starttls" | "tls" | null;
+  smtp_user: string | null;
 }
 
 export async function account(id: string): Promise<Account | null> {
   return one<Account>(
-    `SELECT a.id, a.user_id, a.provider, a.address, a.display_name, a.secret_id, s.ciphertext
+    `SELECT a.id, a.user_id, a.provider, a.method, a.address, a.display_name, a.secret_id, s.ciphertext,
+       a.smtp_host, a.smtp_port, a.smtp_security, a.smtp_user
      FROM user_mail_accounts a JOIN secrets s ON s.id = a.secret_id WHERE a.id = $1`,
     [id],
   );
@@ -228,7 +239,7 @@ export async function account(id: string): Promise<Account | null> {
 // A fresh access token for one send. Microsoft rotates refresh tokens: the new one replaces the old.
 // A refused refresh (revoked, password changed, consent removed) marks the account "reconnect".
 export async function accessToken(acc: Account): Promise<string> {
-  const a = await oauthApp(acc.provider);
+  const a = await oauthApp(acc.provider as Provider);
   if (!a)
     throw new Error(
       `${acc.provider === "gmail" ? "Google" : "Microsoft"} sign-in isn't set up in OpsX any more (Admin › Email sign-in).`,
@@ -266,14 +277,101 @@ export interface Outgoing {
   text: string;
 }
 
-// nodemailer (pinned 10.2.1) builds the RFC 5322 message for Gmail's `raw` field (stream transport, buffered).
+// nodemailer (pinned 10.2.1) builds the RFC 5322 message for Gmail's `raw` field (stream transport, buffered) and
+// sends app-password mailboxes over SMTP.
 interface StreamTransport {
-  sendMail(m: Record<string, unknown>): Promise<{ message: Buffer }>;
+  sendMail(
+    m: Record<string, unknown>,
+  ): Promise<{ message: Buffer; messageId?: string }>;
+  verify(): Promise<true>;
+  close(): void;
 }
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const nodemailer = require("nodemailer") as {
   createTransport(o: Record<string, unknown>): StreamTransport;
 };
+
+// ---- App-password mailboxes (no admin step) -----------------------------------------------------------------------
+// Gmail: 2-Step Verification on, then an app password (Google account › Security › App passwords).
+// Microsoft 365: SMTP AUTH must be allowed for the mailbox; Microsoft turns it off by default for existing tenants at
+// the end of December 2026 (an admin can turn it back on), after which OAuth is the way.
+export const PRESETS: Record<
+  "gmail" | "m365",
+  { host: string; port: number; security: "starttls" }
+> = {
+  gmail: { host: "smtp.gmail.com", port: 587, security: "starttls" },
+  m365: { host: "smtp.office365.com", port: 587, security: "starttls" },
+};
+
+export interface SmtpBox {
+  host: string;
+  port: number;
+  security: "starttls" | "tls";
+  user: string;
+  password: string;
+}
+
+// The server is resolved once and checked (never loopback, link-local / cloud metadata or a private address: a user's
+// own mailbox is a public mail service), then OpsX connects to that address, with TLS checked against the host name.
+export async function smtpTransport(b: SmtpBox): Promise<StreamTransport> {
+  let ip = b.host;
+  if (!isIP(b.host)) {
+    try {
+      ip = (await dns.lookup(b.host)).address;
+    } catch {
+      throw new Error(`Can't resolve ${b.host}.`);
+    }
+  }
+  const bad = addressProblem(ip, false);
+  if (bad)
+    throw new Error(
+      `${b.host}: ${bad.replace(/; an admin must allow.*$/, ". Personal mailboxes use public mail services; an organization relay is set up by an admin in Setup › Connections.")}`,
+    );
+  return nodemailer.createTransport({
+    host: ip,
+    port: b.port,
+    secure: b.security === "tls",
+    requireTLS: b.security === "starttls",
+    tls: { servername: b.host },
+    auth: { user: b.user, pass: b.password },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  });
+}
+
+// What a failed sign-in means, in words a user can act on.
+export function smtpHint(provider: PasswordProvider, e: Error): string {
+  const m = e.message;
+  if (
+    /5\.7\.30|basic authentication is not supported|SmtpClientAuthentication is disabled/i.test(
+      m,
+    )
+  )
+    return "Microsoft 365 refused password sign-in for sending (SMTP AUTH is off for this mailbox or tenant). Ask your Microsoft 365 admin to allow it, or use Connect Microsoft 365 (OAuth).";
+  if (/Application-specific password required|534|5\.7\.9/i.test(m))
+    return "Gmail needs an app password, not your normal password: turn on 2-Step Verification, then create one in Google account › Security › App passwords.";
+  if (
+    /535|Invalid login|Username and Password not accepted|authentication failed/i.test(
+      m,
+    )
+  )
+    return provider === "gmail"
+      ? "Gmail didn't accept the address and app password. Check both (the app password is 16 letters)."
+      : "The mail server didn't accept the user name and password.";
+  return m.slice(0, 300);
+}
+
+export function boxOf(acc: Account, password: string): SmtpBox {
+  const p = acc.provider === "smtp" ? null : PRESETS[acc.provider];
+  return {
+    host: p?.host ?? acc.smtp_host ?? "",
+    port: p?.port ?? acc.smtp_port ?? 587,
+    security: p?.security ?? acc.smtp_security ?? "starttls",
+    user: acc.smtp_user ?? acc.address,
+    password,
+  };
+}
 
 export async function rawMessage(from: string, m: Outgoing): Promise<string> {
   const t = nodemailer.createTransport({
@@ -296,6 +394,36 @@ export async function sendFromAccount(
   acc: Account,
   m: Outgoing,
 ): Promise<string> {
+  if (acc.method === "password") {
+    const t = await smtpTransport(boxOf(acc, open(acc.ciphertext)));
+    try {
+      const info = await t.sendMail({
+        from: acc.address,
+        to: m.to,
+        cc: m.cc.length ? m.cc : undefined,
+        subject: m.subject,
+        text: m.text,
+        html: m.html,
+      });
+      await query(
+        "UPDATE user_mail_accounts SET last_used_at = NOW(), status = 'ok', last_error = NULL WHERE id = $1",
+        [acc.id],
+      );
+      return info.messageId
+        ? `accepted, message ${info.messageId}`
+        : "accepted";
+    } catch (e) {
+      const hint = smtpHint(acc.provider, e as Error);
+      if ((e as { code?: string }).code === "EAUTH")
+        await query(
+          "UPDATE user_mail_accounts SET status = 'reconnect', last_error = $2 WHERE id = $1",
+          [acc.id, hint],
+        );
+      throw new Error(`${acc.address}: ${hint}`);
+    } finally {
+      t.close();
+    }
+  }
   const token = await accessToken(acc);
   let result: string;
   if (acc.provider === "gmail") {

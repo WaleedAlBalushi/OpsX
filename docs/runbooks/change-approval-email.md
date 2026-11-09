@@ -21,7 +21,16 @@ RBAC for Applications) so the app can't send as anyone else. In OpsX: tenant ID 
 secret in the secret field (sealed), sender address = the mailbox. The Doctor gets a Graph token. Not yet tested
 against a real tenant (no account in the lab): check the first email after setup.
 
-## 2b. Personal mailboxes (optional, admin: Admin › Email sign-in)
+## 2a. Own mailbox with an app password (no admin step)
+Each user: My account › Email accounts › **Add my email** › Gmail, Microsoft 365 or other SMTP › address + app
+password › Check and add. OpsX signs in once to check it and keeps the password sealed.
+- **Gmail**: Google account › Security › 2-Step Verification on › App passwords › create one, paste it (16 letters).
+- **Microsoft 365**: works only if the tenant allows SMTP AUTH for the mailbox (Microsoft disables it by default for
+  existing tenants at the end of December 2026; an admin can re-enable it). If refused (550 5.7.30), use OAuth (2b).
+- **Other SMTP**: the provider's public SMTP server and port. Private / internal relays are refused here; an admin
+  adds those as the organization sender (§2).
+
+## 2b. Personal mailboxes by OAuth (optional, admin: Admin › Email sign-in)
 Users can send from their own Gmail or Microsoft 365 mailbox (My account › Email accounts › Connect). Register one app
 per provider; the redirect URI is `<OpsX address>/account/mail/callback` (shown on the page). Providers accept plain
 http only for local addresses: use OpsX's https address.
