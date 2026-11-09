@@ -30,6 +30,13 @@ password › Check and add. OpsX signs in once to check it and keeps the passwor
 - **Other SMTP**: the provider's public SMTP server and port. Private / internal relays are refused here; an admin
   adds those as the organization sender (§2).
 
+## 2a+. Sign in with Google / Microsoft without an admin
+For services that refuse passwords (Microsoft 365 with SMTP AUTH off, Outlook.com, Workspace without app passwords):
+My account › Add my email › **Sign in with Google / Microsoft**. If OpsX has no shared app (2b), the user adds their own
+sign-in app there: client ID + secret (sealed, used only for that user), Microsoft tenant `common`, `organizations`,
+`consumers` (Outlook.com) or a tenant id; redirect URI as shown. The user's own app wins over the shared one; removing it
+makes their sign-ins use the shared app again (mailboxes connected through it must reconnect).
+
 ## 2b. Personal mailboxes by OAuth (optional, admin: Admin › Email sign-in)
 Users can send from their own Gmail or Microsoft 365 mailbox (My account › Email accounts › Connect). Register one app
 per provider; the redirect URI is `<OpsX address>/account/mail/callback` (shown on the page). Providers accept plain

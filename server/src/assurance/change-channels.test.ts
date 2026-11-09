@@ -94,7 +94,7 @@ describe("app-password mailboxes", () => {
           "550 5.7.30 Basic authentication is not supported for Client Submission",
         ),
       ),
-    ).toMatch(/Connect Microsoft 365/);
+    ).toMatch(/Sign in with Microsoft/);
     expect(smtpHint("smtp", new Error("535 Invalid login"))).toMatch(
       /didn't accept/,
     );

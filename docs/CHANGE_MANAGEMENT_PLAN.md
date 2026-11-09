@@ -157,6 +157,9 @@ are reused.
   email sent), seals the password, and connects only to public addresses it resolved and checked (no loopback,
   metadata or private address; an organization relay stays an admin connection). OAuth is offered too when an admin
   set up the sign-in app.
+- **Sign-in without an admin** (2026-11-09): for services that only accept "Sign in with Google / Microsoft", a user
+  adds their own sign-in app (client ID + sealed secret) in Add my email when OpsX has no shared one; a user's own app
+  is used before the shared app, and each mailbox remembers which app it was connected through.
 - **Email preview frame**: `/api/changes/:id/send/preview.html` is the only path with its own CSP (inline styles only,
   no scripts, sandboxed, framed only by OpsX); every other path keeps the strict policy.
 

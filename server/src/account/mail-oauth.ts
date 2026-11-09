@@ -24,16 +24,24 @@ export interface OAuthApp {
   clientId: string;
   tenant: string | null;
   secret: string;
+  // null = the shared app (Admin › Email sign-in); else the user whose own app it is.
+  ownerId: string | null;
 }
 
-export async function oauthApp(p: Provider): Promise<OAuthApp | null> {
+// The shared app (ownerId null) or one user's own app.
+export async function oauthApp(
+  p: Provider,
+  ownerId: string | null = null,
+): Promise<OAuthApp | null> {
   const a = await one<{
     client_id: string;
     tenant: string | null;
     ciphertext: string;
   }>(
-    "SELECT a.client_id, a.tenant, s.ciphertext FROM mail_oauth_apps a JOIN secrets s ON s.id = a.secret_id WHERE a.provider = $1",
-    [p],
+    ownerId
+      ? "SELECT a.client_id, a.tenant, s.ciphertext FROM user_oauth_apps a JOIN secrets s ON s.id = a.secret_id WHERE a.provider = $1 AND a.user_id = $2"
+      : "SELECT a.client_id, a.tenant, s.ciphertext FROM mail_oauth_apps a JOIN secrets s ON s.id = a.secret_id WHERE a.provider = $1",
+    ownerId ? [p, ownerId] : [p],
   );
   return a
     ? {
@@ -41,8 +49,17 @@ export async function oauthApp(p: Provider): Promise<OAuthApp | null> {
         clientId: a.client_id,
         tenant: a.tenant,
         secret: open(a.ciphertext),
+        ownerId,
       }
     : null;
+}
+
+// For a sign-in: the user's own app if they added one, else the shared app.
+export async function appFor(
+  p: Provider,
+  userId: string,
+): Promise<OAuthApp | null> {
+  return (await oauthApp(p, userId)) ?? (await oauthApp(p));
 }
 
 const msBase = (a: OAuthApp) =>
@@ -73,8 +90,8 @@ export async function startSignIn(
   const verifier = b64url(randomBytes(48));
   await query("DELETE FROM mail_oauth_states WHERE expires_at < NOW()");
   await query(
-    "INSERT INTO mail_oauth_states (state_hash, user_id, provider, verifier_enc, redirect_uri, expires_at) VALUES ($1, $2, $3, $4, $5, NOW() + interval '10 minutes')",
-    [sha(state), userId, a.provider, seal(verifier), redirectUri],
+    "INSERT INTO mail_oauth_states (state_hash, user_id, provider, verifier_enc, redirect_uri, expires_at, app_user_id) VALUES ($1, $2, $3, $4, $5, NOW() + interval '10 minutes', $6)",
+    [sha(state), userId, a.provider, seal(verifier), redirectUri, a.ownerId],
   );
   const e = endpoints(a);
   const q = new URLSearchParams({
@@ -96,15 +113,21 @@ export async function startSignIn(
 export async function claimState(
   state: string,
   userId: string,
-): Promise<{ provider: Provider; verifier: string; redirectUri: string }> {
+): Promise<{
+  provider: Provider;
+  verifier: string;
+  redirectUri: string;
+  appUserId: string | null;
+}> {
   const s = await one<{
     user_id: string;
     provider: Provider;
     verifier_enc: string;
     redirect_uri: string;
+    app_user_id: string | null;
     expired: boolean;
   }>(
-    "DELETE FROM mail_oauth_states WHERE state_hash = $1 RETURNING user_id, provider, verifier_enc, redirect_uri, expires_at < NOW() AS expired",
+    "DELETE FROM mail_oauth_states WHERE state_hash = $1 RETURNING user_id, provider, verifier_enc, redirect_uri, app_user_id, expires_at < NOW() AS expired",
     [sha(state)],
   );
   if (!s || s.user_id !== userId)
@@ -114,6 +137,7 @@ export async function claimState(
     provider: s.provider,
     verifier: open(s.verifier_enc),
     redirectUri: s.redirect_uri,
+    appUserId: s.app_user_id,
   };
 }
 
@@ -225,12 +249,13 @@ export interface Account {
   smtp_port: number | null;
   smtp_security: "starttls" | "tls" | null;
   smtp_user: string | null;
+  app_user_id: string | null;
 }
 
 export async function account(id: string): Promise<Account | null> {
   return one<Account>(
     `SELECT a.id, a.user_id, a.provider, a.method, a.address, a.display_name, a.secret_id, s.ciphertext,
-       a.smtp_host, a.smtp_port, a.smtp_security, a.smtp_user
+       a.smtp_host, a.smtp_port, a.smtp_security, a.smtp_user, a.app_user_id
      FROM user_mail_accounts a JOIN secrets s ON s.id = a.secret_id WHERE a.id = $1`,
     [id],
   );
@@ -239,10 +264,12 @@ export async function account(id: string): Promise<Account | null> {
 // A fresh access token for one send. Microsoft rotates refresh tokens: the new one replaces the old.
 // A refused refresh (revoked, password changed, consent removed) marks the account "reconnect".
 export async function accessToken(acc: Account): Promise<string> {
-  const a = await oauthApp(acc.provider as Provider);
+  const a = await oauthApp(acc.provider as Provider, acc.app_user_id);
   if (!a)
     throw new Error(
-      `${acc.provider === "gmail" ? "Google" : "Microsoft"} sign-in isn't set up in OpsX any more (Admin › Email sign-in).`,
+      acc.app_user_id
+        ? `Your ${acc.provider === "gmail" ? "Google" : "Microsoft"} sign-in app was removed (My account). Add it again and reconnect.`
+        : `${acc.provider === "gmail" ? "Google" : "Microsoft"} sign-in isn't set up in OpsX any more (Admin › Email sign-in).`,
     );
   try {
     const t = await tokenCall(a, {
@@ -348,7 +375,7 @@ export function smtpHint(provider: PasswordProvider, e: Error): string {
       m,
     )
   )
-    return "Microsoft 365 refused password sign-in for sending (SMTP AUTH is off for this mailbox or tenant). Ask your Microsoft 365 admin to allow it, or use Connect Microsoft 365 (OAuth).";
+    return "Microsoft 365 refused password sign-in for sending (SMTP AUTH is off for this mailbox or tenant). Ask your Microsoft 365 admin to allow it, or use Sign in with Microsoft (My account › Add my email).";
   if (/Application-specific password required|534|5\.7\.9/i.test(m))
     return "Gmail needs an app password, not your normal password: turn on 2-Step Verification, then create one in Google account › Security › App passwords.";
   if (

@@ -15,6 +15,7 @@ import { AuthedRequest, Roles } from "../auth/guard";
 import { open, seal } from "../security/secretbox";
 import { req as reqText, text, uuid } from "../validate";
 import {
+  appFor,
   claimState,
   finishSignIn,
   oauthApp,
@@ -58,6 +59,10 @@ export class MailAccountsController {
     const apps = await query<{ provider: Provider }>(
       "SELECT provider FROM mail_oauth_apps",
     );
+    const own = await query(
+      "SELECT provider, client_id, tenant, updated_at FROM user_oauth_apps WHERE user_id = $1 ORDER BY provider",
+      [req.auth.user.id],
+    );
     const accounts = await query(
       "SELECT id, provider, method, address, display_name, status, last_error, last_used_at, created_at, smtp_host FROM user_mail_accounts WHERE user_id = $1 ORDER BY created_at",
       [req.auth.user.id],
@@ -66,6 +71,7 @@ export class MailAccountsController {
       available: Object.fromEntries(
         PROVIDERS.map((p) => [p, apps.some((a) => a.provider === p)]),
       ),
+      ownApps: own,
       accounts,
     };
   }
@@ -73,10 +79,10 @@ export class MailAccountsController {
   @Post("account/mail/:provider/start")
   @Roles("admin", "soc_lead", "engineer")
   async start(@Param("provider") p: string, @Req() req: AuthedRequest) {
-    const a = await oauthApp(provider(p));
+    const a = await appFor(provider(p), req.auth.user.id);
     if (!a)
       throw new BadRequestException(
-        `${NAME[provider(p)]} sign-in isn't set up yet: an admin adds the app in Admin › Email sign-in.`,
+        `OpsX has no shared ${NAME[provider(p)]} sign-in app: add your own sign-in app (client ID and secret) first.`,
       );
     const uri = redirectUri(req);
     return {
@@ -99,7 +105,7 @@ export class MailAccountsController {
     } catch (e) {
       throw new BadRequestException((e as Error).message);
     }
-    const a = await oauthApp(s.provider);
+    const a = await oauthApp(s.provider, s.appUserId);
     if (!a) throw new BadRequestException("The sign-in app was removed.");
     let got;
     try {
@@ -122,8 +128,8 @@ export class MailAccountsController {
           [old.secret_id, seal(got.refresh)],
         );
         await db.query(
-          "UPDATE user_mail_accounts SET status = 'ok', last_error = NULL, display_name = $2 WHERE id = $1",
-          [old.id, got.name],
+          "UPDATE user_mail_accounts SET status = 'ok', last_error = NULL, display_name = $2, method = 'oauth', app_user_id = $3 WHERE id = $1",
+          [old.id, got.name, s.appUserId],
         );
         return old;
       }
@@ -135,8 +141,15 @@ export class MailAccountsController {
       ).rows[0]!;
       return (
         await db.query<{ id: string }>(
-          "INSERT INTO user_mail_accounts (user_id, provider, address, display_name, secret_id) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-          [req.auth.user.id, s.provider, got.address, got.name, sec.id],
+          "INSERT INTO user_mail_accounts (user_id, provider, address, display_name, secret_id, app_user_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+          [
+            req.auth.user.id,
+            s.provider,
+            got.address,
+            got.name,
+            sec.id,
+            s.appUserId,
+          ],
         )
       ).rows[0]!;
     });
@@ -292,6 +305,84 @@ export class MailAccountsController {
       "account.mail_removed",
       { type: "user_mail_account", id: a.id },
       { provider: a.provider, address: a.address },
+      clientIp(req),
+    );
+    return { ok: true };
+  }
+
+  // ---- My own sign-in app (no admin step) -------------------------------------------------------------------------
+  // Used for my sign-ins when OpsX has no shared app (or I prefer mine). Only I can use it; the secret is sealed.
+
+  @Put("account/mail-apps/:provider")
+  @Roles("admin", "soc_lead", "engineer")
+  async saveOwnApp(
+    @Param("provider") p: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const prov = provider(p);
+    const clientId = reqText(body, "clientId", 200).trim();
+    const secret = text(body, "clientSecret", { optional: true, max: 500 });
+    const tenant =
+      prov === "m365"
+        ? text(body, "tenant", { optional: true, max: 100 })?.trim() || "common"
+        : null;
+    if (tenant && !/^[A-Za-z0-9.-]{1,100}$/.test(tenant))
+      throw new BadRequestException(
+        "Tenant: a tenant id or domain, organizations, consumers (Outlook.com) or common.",
+      );
+    await tx(async (db) => {
+      const old = (
+        await db.query<{ secret_id: string }>(
+          "SELECT secret_id FROM user_oauth_apps WHERE user_id = $1 AND provider = $2",
+          [req.auth.user.id, prov],
+        )
+      ).rows[0];
+      if (!old && !secret)
+        throw new BadRequestException("Enter the client secret.");
+      let secretId = old?.secret_id;
+      if (secret && old)
+        await db.query(
+          "UPDATE secrets SET ciphertext = $2, rotated_at = NOW() WHERE id = $1",
+          [old.secret_id, seal(secret)],
+        );
+      if (secret && !old)
+        secretId = (
+          await db.query<{ id: string }>(
+            "INSERT INTO secrets (purpose, ciphertext) VALUES ($1, $2) RETURNING id",
+            [`mail-own-app-${prov}`, seal(secret)],
+          )
+        ).rows[0]!.id;
+      await db.query(
+        `INSERT INTO user_oauth_apps (user_id, provider, client_id, tenant, secret_id) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (user_id, provider) DO UPDATE SET client_id = $3, tenant = $4, updated_at = NOW()`,
+        [req.auth.user.id, prov, clientId, tenant, secretId],
+      );
+    });
+    await audit(
+      req.auth.user,
+      "account.mail_app_set",
+      { type: "user_oauth_app", id: prov },
+      { clientId, tenant, secretChanged: !!secret },
+      clientIp(req),
+    );
+    return { ok: true };
+  }
+
+  @Post("account/mail-apps/:provider/remove")
+  async removeOwnApp(@Param("provider") p: string, @Req() req: AuthedRequest) {
+    const prov = provider(p);
+    const a = await one<{ secret_id: string }>(
+      "DELETE FROM user_oauth_apps WHERE user_id = $1 AND provider = $2 RETURNING secret_id",
+      [req.auth.user.id, prov],
+    );
+    if (!a) throw new NotFoundException();
+    await query("DELETE FROM secrets WHERE id = $1", [a.secret_id]);
+    await audit(
+      req.auth.user,
+      "account.mail_app_removed",
+      { type: "user_oauth_app", id: prov },
+      {},
       clientIp(req),
     );
     return { ok: true };
