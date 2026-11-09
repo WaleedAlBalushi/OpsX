@@ -53,7 +53,8 @@ import { Environments } from "./pages/Environments";
 import { SearchesPage } from "./pages/Searches";
 import { Connections } from "./pages/Connections";
 import { Integrations, Notifications, Onboarding } from "./pages/Setup";
-import { Account, Audit, Platform, Users } from "./pages/Admin";
+import { Account, Audit, EmailSignIn, Platform, Users } from "./pages/Admin";
+import { MailCallback } from "./pages/MailAccounts";
 import { Pending } from "./pages/Pending";
 import {
   BlindSpots,
@@ -278,7 +279,9 @@ function Routed() {
         <Route path="/connections/manage" element={<Connections />} />
         <Route path="/connections/baselines" element={<Baselines />} />
         <Route path="/account" element={<Account />} />
+        <Route path="/account/mail/callback" element={<MailCallback />} />
         {admin && <Route path="/admin/users" element={<Users />} />}
+        {admin && <Route path="/admin/email" element={<EmailSignIn />} />}
         {lead && <Route path="/admin/audit" element={<Audit />} />}
         {lead && <Route path="/admin/platform" element={<Platform />} />}
         <Route path="/:area" element={<Pending />} />

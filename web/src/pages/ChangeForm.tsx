@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -10,17 +11,30 @@ import { api } from "../api";
 import { Topbar } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Tag } from "../console/deck";
+import { useAuth } from "../auth";
 import { CHANGE_TABS, KIND_WORD, ref, type Target } from "./ChangeShared";
+import { ChangeEvidence } from "./ChangeEvidence";
+import {
+  EmailPreview,
+  RecipientsEditor,
+  recipientsBody,
+  useSenders,
+  type Preview,
+  type Recipients,
+} from "./ChangeNotify";
 
 // Change Management › New change request / edit (C2). One job: describe a change well enough for a manager to decide.
-// Sections in the order an engineer thinks: what and why → where → impact and risk → when (and alerts) → how →
-// who decides. Resources come from what OpsX knows. Save as a draft any time; submitting checks what is missing.
+// Sections in the order of the process: what and why → where → evidence (current or past) → impact and risk → when
+// (and alerts) → how → approval & notifications (who decides, who is told, from which mailbox, preview). Resources
+// come from what OpsX knows. Evidence attaches to the saved draft, so a new request is saved as a draft first.
+// Submitting checks what is missing, then sends the emails if chosen.
 // API: GET /api/changes/assets, /api/changes/targets?kind, POST /api/changes/checks, /api/changes/preview,
-// POST /api/changes, PUT /api/changes/:id, POST /api/changes/:id/submit|resubmit.
+// POST /api/changes, PUT /api/changes/:id, PUT /api/changes/:id/recipients, POST /api/changes/:id/submit|resubmit,
+// POST /api/changes/:id/send/preview|now, /api/changes/:id/evidence/*.
 
 interface Assets {
   types: string[];
-  approvers: Array<{ id: string; name: string; role: string }>;
+  approvers: Array<{ id: string; name: string; role: string; email?: string }>;
   targetKinds: Array<{ kind: string; label: string }>;
 }
 interface Report {
@@ -55,6 +69,9 @@ interface Existing {
   suppress_alerts: boolean;
   suppress_items: string[];
   approver_id: string | null;
+  notify_to: string[];
+  notify_cc: string[];
+  mail_sender: string | null;
   verification: Array<{ type: string; minutes?: number; hours?: number }>;
   verify_hours: number;
   customer_id: string | null;
@@ -107,6 +124,8 @@ function Form({
 }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const me = useAuth().me?.user;
   const e = existing;
   const [f, setF] = useState({
     title: e?.title ?? params.get("title") ?? "",
@@ -122,10 +141,27 @@ function Form({
     steps: e?.steps ?? "",
     verificationPlan: e?.verification_plan ?? "",
     rollback: e?.rollback ?? "",
-    approverId: e?.approver_id ?? "",
     suppress: e?.suppress_alerts ?? false,
   });
   const issueId = e?.issue_id ?? params.get("issueId");
+  // Approval & notifications (C7).
+  const senders = useSenders();
+  const [rcp, setRcp] = useState<Recipients>({
+    approverId: e?.approver_id ?? "",
+    notifyTo: (e?.notify_to ?? []).join(", "),
+    notifyCc: (e?.notify_cc ?? []).join(", "),
+    mailSender: e?.mail_sender ?? "",
+  });
+  const [sendOnSubmit, setSendOnSubmit] = useState(true);
+  const [mail, setMail] = useState<Preview | null>(null);
+  const [stamp, setStamp] = useState(0);
+  useEffect(() => {
+    // Back from "save as draft" with an anchor: show that section.
+    if (location.hash)
+      document
+        .getElementById(location.hash.slice(1))
+        ?.scrollIntoView({ block: "start" });
+  }, [location.hash]);
   const [targets, setTargets] = useState<Target[]>(e?.targets ?? []);
   const [items, setItems] = useState<Set<string>>(
     new Set(e?.suppress_items ?? []),
@@ -219,7 +255,7 @@ function Form({
     steps: f.steps || undefined,
     verificationPlan: f.verificationPlan || undefined,
     rollback: f.rollback || undefined,
-    approverId: f.approverId || undefined,
+    approverId: rcp.approverId || undefined,
     suppressAlerts: f.suppress,
     suppressItems: f.suppress ? [...items] : [],
     issueId: issueId ?? undefined,
@@ -236,22 +272,62 @@ function Form({
     })),
     draft,
   });
-  const save = async (submit: boolean) => {
+  const anyone =
+    !!rcp.approverId || !!rcp.notifyTo.trim() || !!rcp.notifyCc.trim();
+  // Save what is on screen (a draft for a new request, an edit otherwise), then the recipients.
+  const store = async (draft: boolean): Promise<string> => {
+    let id = e?.id;
+    if (!id) id = (await api.post<{ id: string }>("/changes", body(draft))).id;
+    else await api.put(`/changes/${id}`, body(true));
+    await api.put(`/changes/${id}/recipients`, recipientsBody(rcp));
+    return id;
+  };
+  const save = async (submit: boolean, anchor = "") => {
     setBusy(true);
     setError(null);
     try {
-      if (!e) {
-        const r = await api.post<{ id: string }>("/changes", body(!submit));
-        navigate(`/changes/${r.id}`);
-      } else {
-        await api.put(`/changes/${e.id}`, body(true));
-        if (submit)
-          await api.post(
-            `/changes/${e.id}/${returned ? "resubmit" : "submit"}`,
-            {},
-          );
-        navigate(`/changes/${e.id}`);
+      const id = await store(!submit || !!e);
+      if (!submit) {
+        navigate(anchor ? `/changes/${id}/edit${anchor}` : `/changes/${id}`, {
+          replace: !e && !!anchor,
+        });
+        return;
       }
+      if (e)
+        await api.post(
+          `/changes/${id}/${returned ? "resubmit" : "submit"}`,
+          {},
+        );
+      let sent = "";
+      if (sendOnSubmit && anyone)
+        try {
+          const out = await api.post<{
+            results: Array<{ ok: boolean; error?: string }>;
+          }>(`/changes/${id}/send/now`, {});
+          const bad = out.results.filter((x) => !x.ok);
+          sent = bad.length
+            ? `Submitted; ${bad.length} email(s) failed: ${bad.map((x) => x.error).join("; ")}`
+            : `Submitted and ${out.results.length} email(s) sent.`;
+        } catch (err) {
+          sent = `Submitted, but the emails weren't sent: ${(err as Error).message}`;
+        }
+      navigate(
+        `/changes/${id}${sent ? `?notice=${encodeURIComponent(sent)}` : ""}`,
+      );
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const previewMail = async () => {
+    if (!e) return save(false, "#notify");
+    setBusy(true);
+    setError(null);
+    try {
+      const id = await store(true);
+      setMail(await api.post<Preview>(`/changes/${id}/send/preview`, {}));
+      setStamp(Date.now());
     } catch (err) {
       setError(err);
     } finally {
@@ -375,8 +451,38 @@ function Form({
           />
         </section>
 
+        {e ? (
+          <ChangeEvidence
+            changeId={e.id}
+            canAdd={me?.role !== "viewer"}
+            meId={me?.id}
+            lead={me?.role === "admin" || me?.role === "soc_lead"}
+            title="3 · Evidence (optional)"
+          />
+        ) : (
+          <section className="card stack" id="evidence">
+            <h2>3 · Evidence (optional)</h2>
+            <p className="muted small">
+              Attach a problem OpsX recorded (open, recovered or long past),
+              what OpsX saw in a past period even if everything is healthy now,
+              the state now, files or links. Each item is frozen with its dates.
+              Evidence is kept on the request, so it is saved as a draft first.
+            </p>
+            <div>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => save(false, "#evidence")}
+              >
+                Save as draft and add evidence
+              </button>
+            </div>
+          </section>
+        )}
+
         <section className="card stack">
-          <h2>3 · Impact and risk</h2>
+          <h2>4 · Impact and risk</h2>
           <div className="form">
             <label className="field" style={{ gridColumn: "1 / -1" }}>
               Expected impact
@@ -445,7 +551,7 @@ function Form({
         </section>
 
         <section className="card stack">
-          <h2>4 · When, and alerts during the window</h2>
+          <h2>5 · When, and alerts during the window</h2>
           <div className="form">
             <label className="field">
               Window start
@@ -520,7 +626,7 @@ function Form({
         </section>
 
         <section className="card stack">
-          <h2>5 · How</h2>
+          <h2>6 · How</h2>
           <div className="form">
             <label className="field" style={{ gridColumn: "1 / -1" }}>
               Execution plan
@@ -644,24 +750,45 @@ function Form({
           </div>
         </section>
 
-        <section className="card stack">
-          <h2>6 · Who decides</h2>
-          <div className="form">
-            <label className="field">
-              Approver{" "}
-              <span className="hint">
-                optional; any SOC lead or admin can decide
+        <section className="card stack" id="notify">
+          <h2>7 · Approval & notifications</h2>
+          <p className="muted small">
+            Only an OpsX SOC lead or admin, signed in with MFA, can approve.
+            People you notify receive the request to read; they get no decision
+            buttons and no approval rights.
+          </p>
+          <RecipientsEditor
+            value={rcp}
+            onChange={setRcp}
+            approvers={assets.approvers}
+            senders={senders.data ?? null}
+          />
+          <ErrorNote error={senders.error} />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={sendOnSubmit}
+              onChange={(ev) => setSendOnSubmit(ev.target.checked)}
+              disabled={!anyone}
+            />{" "}
+            Send the emails when I submit{" "}
+            {!anyone && (
+              <span className="muted small">
+                (choose an approver or add recipients)
               </span>
-              <select value={f.approverId} onChange={set("approverId")}>
-                <option value="">Any SOC lead or admin</option>
-                {assets.approvers.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({a.role === "admin" ? "admin" : "SOC lead"})
-                  </option>
-                ))}
-              </select>
-            </label>
+            )}
+          </label>
+          <div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={previewMail}
+            >
+              {e ? "Preview the emails" : "Save as draft and preview"}
+            </button>
           </div>
+          {mail && e && <EmailPreview p={mail} changeId={e.id} stamp={stamp} />}
         </section>
 
         <ErrorNote error={error} />
@@ -675,7 +802,8 @@ function Form({
             Save as draft
           </button>
           <button className="btn btn-primary" disabled={busy}>
-            {returned ? "Resubmit for approval" : "Submit for approval"}
+            {returned ? "Resubmit" : "Submit"}
+            {sendOnSubmit && anyone ? " and send" : " for approval"}
           </button>
           <Link className="btn" to={e ? `/changes/${e.id}` : "/changes"}>
             Cancel

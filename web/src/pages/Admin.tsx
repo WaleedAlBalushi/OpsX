@@ -4,7 +4,7 @@ import { useAuth } from "../auth";
 import { Badge, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Bars, Section, Topbar } from "../kit";
 
-// Admin area: Users & roles (admin) · Audit log · Platform health (admin, SOC lead).
+// Admin area: Users & roles (admin) · Audit log · Platform health (admin, SOC lead) · Email sign-in (admin).
 function AdminBar({ here }: { here: string }) {
   const role = useAuth().me?.user.role;
   const tabs = [
@@ -13,10 +13,14 @@ function AdminBar({ here }: { here: string }) {
       : []),
     { label: "Audit log", to: "/admin/audit" },
     { label: "Platform health", to: "/admin/platform" },
+    ...(role === "admin"
+      ? [{ label: "Email sign-in", to: "/admin/email" }]
+      : []),
   ];
   return <Topbar crumbs={["Admin", here]} tabs={tabs} />;
 }
 import { ChangePasswordForm } from "./AuthPages";
+import { MailAccountsCard, MailApps } from "./MailAccounts";
 
 interface User {
   id: string;
@@ -250,13 +254,7 @@ export function Users() {
                   ["Request a change, start lab scenarios", 0, 1, 1, 1],
                   ["Approve or reject a change (never your own)", 0, 0, 1, 1],
                   ["Approve the baseline, start maintenance", 0, 0, 1, 1],
-                  [
-                    "Customers, audit log, platform health",
-                    0,
-                    0,
-                    1,
-                    1,
-                  ],
+                  ["Customers, audit log, platform health", 0, 0, 1, 1],
                   ["Connections, secrets, certificates, users", 0, 0, 0, 1],
                 ] as const
               ).map(([action, ...cells]) => (
@@ -584,6 +582,18 @@ export function Account() {
           />
         </section>
       </div>
+      <div className="row">
+        <MailAccountsCard canSend={me.user.role !== "viewer"} />
+      </div>
+    </>
+  );
+}
+
+export function EmailSignIn() {
+  return (
+    <>
+      <AdminBar here="Email sign-in" />
+      <MailApps />
     </>
   );
 }

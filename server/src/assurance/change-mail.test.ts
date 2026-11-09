@@ -60,3 +60,37 @@ describe("approval email", () => {
     );
   });
 });
+
+describe("notification email (C7)", () => {
+  const withPeriod: MailChange = {
+    ...c,
+    evidence: [
+      {
+        kind: "issue",
+        title: "Issue: host stopped",
+        condition: "broken",
+        summary: "recovered",
+        period_from: "2026-11-01T10:00:00Z",
+        period_to: "2026-11-01T12:30:00Z",
+      },
+    ],
+  };
+  it("has no decision buttons or links and says who decides", () => {
+    const m = approvalEmail(withPeriod, null, "2026-11-11T00:00:00Z", {
+      page: "https://opsx.test/changes/1",
+    });
+    expect(m.subject).toMatch(/^\[OpsX\] For information: CHG-007/);
+    expect(m.html).not.toContain(">Approve</a>");
+    expect(m.html).not.toContain("/changes/decide/");
+    expect(m.html).toContain("Approval is decided in OpsX");
+    expect(m.html).toContain("https://opsx.test/changes/1");
+    expect(m.text).not.toContain("Approve:");
+  });
+  it("shows the period each evidence item covers", () => {
+    const m = approvalEmail(withPeriod, null, "2026-11-11T00:00:00Z", {
+      page: null,
+    });
+    expect(m.html).toContain("2026-11-01 10:00 UTC → 2026-11-01 12:30 UTC");
+    expect(m.text).toContain("[2026-11-01 10:00 UTC → 2026-11-01 12:30 UTC]");
+  });
+});

@@ -21,11 +21,30 @@ RBAC for Applications) so the app can't send as anyone else. In OpsX: tenant ID 
 secret in the secret field (sealed), sender address = the mailbox. The Doctor gets a Graph token. Not yet tested
 against a real tenant (no account in the lab): check the first email after setup.
 
+## 2b. Personal mailboxes (optional, admin: Admin › Email sign-in)
+Users can send from their own Gmail or Microsoft 365 mailbox (My account › Email accounts › Connect). Register one app
+per provider; the redirect URI is `<OpsX address>/account/mail/callback` (shown on the page). Providers accept plain
+http only for local addresses: use OpsX's https address.
+
+**Google**: Google Cloud console › enable the Gmail API › OAuth consent screen › OAuth client "Web application".
+Scope `https://www.googleapis.com/auth/gmail.send` (plus `openid`, `email`). `gmail.send` is a sensitive scope: an
+External app in production needs Google's verification; an Internal app (Google Workspace, own domain) does not. A
+Testing app works only for its listed test users and Google expires their permission after 7 days.
+
+**Microsoft 365**: Entra admin center › App registrations › Web platform, redirect URI as above, client secret,
+delegated permissions **Mail.Send** and **User.Read** (grant admin consent if users can't consent). Tenant: your tenant
+id or domain, or `organizations`. Not yet tested against a real tenant or Google project: send a test request after
+setup.
+
+Disconnecting a Gmail mailbox revokes OpsX's permission at Google; for Microsoft, also remove the app in the user's
+account (My Apps) if wanted.
+
 ## 3. Slack (optional)
 Any Slack connection (incoming webhook) can receive the request summary with a link to the request in OpsX. Deciding
 always happens in OpsX; Slack buttons would need OpsX reachable from the internet.
 
 ## 4. Using it
-On a submitted request: **Ask for approval** › choose the approver (or type an address that belongs to an OpsX SOC
-lead or admin) › Send by email; or Post to Slack. The send, its result and the decision (with its channel) are in the
-request's timeline, and deliveries in the execution log (kept 90 days by default).
+In the request form, section **7 · Approval & notifications**: the approver (OpsX SOC lead or admin), people to notify
+(To / CC: they read, they can't approve), the sender, **Preview the emails**, then **Submit and send**. On a submitted
+request the same section changes recipients, previews, sends again or posts to Slack. Every email and the mail
+service's answer are in **Delivery** on the request; sends and decisions (with their channel) are in the timeline.

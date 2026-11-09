@@ -151,6 +151,77 @@ function range(body: Record<string, unknown>) {
   return { from, to };
 }
 
+// An issue frozen as evidence: when it opened, was last seen and recovered, the affected check and resources, what OpsX
+// recorded for that check while it was open, the investigation and the engineers' notes, as they are now.
+async function issueEvidence(issueId: string) {
+  const i = await one<
+    Record<string, unknown> & {
+      id: string;
+      title: string;
+      condition: string;
+      explanation: string;
+      opened_at: string;
+      last_seen_at: string;
+      closed_at: string | null;
+      baseline_item_id: string | null;
+      check_subject: string | null;
+      connection: string | null;
+      customer: string | null;
+    }
+  >(
+    `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, i.explanation, i.opened_at, i.last_seen_at, i.closed_at,
+       i.baseline_item_id, i.cause, i.healthy_streak, i.detail, i.investigation, i.investigation->>'conclusion' AS hypothesis,
+       b.kind AS check_kind, b.subject AS check_subject, cu.name AS customer, k.name AS connection, k.host AS connection_host,
+       au.name AS acknowledged_by, i.acknowledged_at, su.name AS assigned_to, s.title AS situation
+     FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id LEFT JOIN customers cu ON cu.id = i.customer_id
+     LEFT JOIN connections k ON k.id = i.connection_id LEFT JOIN users au ON au.id = i.acknowledged_by
+     LEFT JOIN users su ON su.id = i.assigned_to LEFT JOIN situations s ON s.id = i.situation_id WHERE i.id = $1`,
+    [issueId],
+  );
+  if (!i) throw new NotFoundException("Unknown issue.");
+  const [notes, results] = await Promise.all([
+    query<{ at: string; author: string | null; text: string }>(
+      "SELECT n.created_at AS at, u.name AS author, n.text FROM issue_notes n LEFT JOIN users u ON u.id = n.author_id WHERE n.issue_id = $1 ORDER BY n.created_at LIMIT 50",
+      [i.id],
+    ),
+    i.baseline_item_id
+      ? one<{
+          n: number;
+          healthy: number;
+          degraded: number;
+          broken: number;
+          unknown: number;
+          first_bad: string | null;
+          last_bad: string | null;
+        }>(
+          `SELECT count(*)::int AS n, count(*) FILTER (WHERE condition = 'healthy')::int AS healthy,
+             count(*) FILTER (WHERE condition = 'degraded')::int AS degraded, count(*) FILTER (WHERE condition = 'broken')::int AS broken,
+             count(*) FILTER (WHERE condition = 'unknown')::int AS unknown,
+             min(evaluated_at) FILTER (WHERE condition <> 'healthy') AS first_bad, max(evaluated_at) FILTER (WHERE condition <> 'healthy') AS last_bad
+           FROM assurance_results WHERE baseline_item_id = $1 AND evaluated_at BETWEEN $2 AND COALESCE($3, NOW())`,
+          [i.baseline_item_id, i.opened_at, i.closed_at],
+        )
+      : Promise.resolve(null),
+  ]);
+  const resources = [
+    i.customer && `customer ${i.customer}`,
+    i.connection && `Splunk ${i.connection}`,
+    i.check_subject &&
+      `${String(i.check_kind ?? "check").replace("telemetry_", "")} ${i.check_subject}`,
+  ].filter(Boolean) as string[];
+  return {
+    kind: "issue",
+    title: `Issue: ${i.title}`,
+    summary: `${i.condition} · opened ${utc(i.opened_at)} · last seen ${utc(i.last_seen_at)} · ${i.closed_at ? `recovered ${utc(i.closed_at)}` : "still open"}${resources.length ? ` · ${resources.join(", ")}` : ""} — ${String(i.explanation).split(/(?<=\.)\s/)[0]}`,
+    condition: i.condition,
+    from: new Date(i.opened_at),
+    to: i.closed_at ? new Date(i.closed_at) : null,
+    // results: what OpsX recorded for the check while the issue was open (kept 30 days; older issues may have none).
+    snapshot: { ...i, resources, notes, results },
+    issueId: i.id,
+  };
+}
+
 @Controller("changes")
 export class ChangeEvidenceController {
   @Get(":id/evidence")
@@ -166,9 +237,14 @@ export class ChangeEvidenceController {
     );
   }
 
-  // Issues that can be attached: of the change's customer or of its resources, open or closed, last 180 days.
+  // Issues to attach, searchable: by default those of the change's customer and resources; scope=all searches every
+  // issue OpsX recorded. state = open | recovered | any. Newest first.
   @Get(":id/evidence/candidates")
-  async candidates(@Param("id") id: string, @Req() req: AuthedRequest) {
+  async candidates(
+    @Param("id") id: string,
+    @Query() q: Record<string, string>,
+    @Req() req: AuthedRequest,
+  ) {
     const c = await changeFor(id, req, false);
     const t = await targetsOf(c.id);
     const customers = [
@@ -176,16 +252,42 @@ export class ChangeEvidenceController {
         [c.customer_id, ...t.map((x) => x.customer_id)].filter(Boolean),
       ),
     ];
+    const all = q.scope === "all";
+    const state = ["open", "recovered"].includes(q.state) ? q.state : "any";
+    const search = q.q?.trim().slice(0, 100) || null;
+    const days = Math.min(Math.max(Number(q.days) || 365, 1), 3650);
     return query(
-      `SELECT i.id, i.title, i.condition::text AS condition, i.opened_at, i.closed_at, c.name AS customer
-       FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
-       WHERE (i.customer_id = ANY($1::uuid[]) OR i.connection_id::text = ANY($2::text[])) AND i.opened_at > NOW() - interval '180 days'
-       ORDER BY i.closed_at IS NOT NULL, i.opened_at DESC LIMIT 200`,
+      `SELECT i.id, i.title, i.condition::text AS condition, i.opened_at, i.last_seen_at, i.closed_at, c.name AS customer,
+         b.kind AS check_kind, b.subject AS check_subject, k.name AS connection, (i.investigation IS NOT NULL) AS investigated,
+         (SELECT count(*)::int FROM issue_notes n WHERE n.issue_id = i.id) AS notes
+       FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN baseline_items b ON b.id = i.baseline_item_id
+       LEFT JOIN connections k ON k.id = i.connection_id
+       WHERE ($1::boolean OR i.customer_id = ANY($2::uuid[]) OR i.connection_id::text = ANY($3::text[]))
+         AND ($4::text = 'any' OR ($4 = 'open' AND i.closed_at IS NULL) OR ($4 = 'recovered' AND i.closed_at IS NOT NULL))
+         AND ($5::text IS NULL OR i.title ILIKE '%' || $5 || '%' OR i.explanation ILIKE '%' || $5 || '%' OR b.subject ILIKE '%' || $5 || '%'
+              OR c.name ILIKE '%' || $5 || '%' OR k.name ILIKE '%' || $5 || '%')
+         AND i.opened_at > NOW() - make_interval(days => $6)
+       ORDER BY i.closed_at IS NOT NULL, i.opened_at DESC LIMIT 100`,
       [
+        all,
         customers,
         t.filter((x) => x.kind === "splunk_environment").map((x) => x.ref),
+        state,
+        search,
+        days,
       ],
     );
+  }
+
+  // What attaching an issue would store, shown before attaching.
+  @Get(":id/evidence/issue/:issueId")
+  async issuePreview(
+    @Param("id") id: string,
+    @Param("issueId") issueId: string,
+    @Req() req: AuthedRequest,
+  ) {
+    await changeFor(id, req, false);
+    return issueEvidence(uuid(issueId));
   }
 
   @Post(":id/evidence/issue")
@@ -196,32 +298,11 @@ export class ChangeEvidenceController {
     @Req() req: AuthedRequest,
   ) {
     const c = await changeFor(id, req, true);
-    const i = await one<
-      Record<string, unknown> & {
-        id: string;
-        title: string;
-        condition: string;
-        explanation: string;
-        opened_at: string;
-        closed_at: string | null;
-      }
-    >(
-      `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, i.explanation, i.opened_at, i.last_seen_at, i.closed_at,
-         i.investigation->>'conclusion' AS hypothesis, b.kind AS check_kind, b.subject AS check_subject, cu.name AS customer
-       FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id LEFT JOIN customers cu ON cu.id = i.customer_id WHERE i.id = $1`,
-      [uuid(reqText(body, "issueId", 36))],
+    return save(
+      c,
+      req,
+      await issueEvidence(uuid(reqText(body, "issueId", 36))),
     );
-    if (!i) throw new NotFoundException("Unknown issue.");
-    return save(c, req, {
-      kind: "issue",
-      title: `Issue: ${i.title}`,
-      summary: `${i.condition} · opened ${utc(i.opened_at)} · ${i.closed_at ? `recovered ${utc(i.closed_at)}` : "still open"} — ${String(i.explanation).split(/(?<=\.)\s/)[0]}`,
-      condition: i.condition,
-      from: new Date(i.opened_at),
-      to: i.closed_at ? new Date(i.closed_at) : null,
-      snapshot: i,
-      issueId: i.id,
-    });
   }
 
   // What OpsX recorded for the change's resources in a past period: per check, how often each condition was seen, the
@@ -318,7 +399,7 @@ export class ChangeEvidenceController {
       from.getTime() < Date.now() - 30 * 86_400_000
         ? " OpsX keeps check results for 30 days: before that only issues are known."
         : "";
-    return save(c, req, {
+    const item = {
       kind: "range",
       title:
         text(body, "title", { optional: true, max: 200 }) ??
@@ -337,7 +418,9 @@ export class ChangeEvidenceController {
       from,
       to,
       snapshot: { checks: per, issues, targets: t.map((x) => x.name) },
-    });
+    };
+    // preview: true shows what would be attached, nothing is stored.
+    return body?.preview === true ? item : save(c, req, item);
   }
 
   @Post(":id/evidence/state")

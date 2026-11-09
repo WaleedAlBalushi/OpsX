@@ -1,6 +1,6 @@
 # Change Management: review and improvement plan (proposal, 2026-11-08)
 
-Status: **built 2026-11-08 (C1–C6)**; notes in `docs/progress/2026-11-08-change-management-*.md`. Owner decisions:
+Status: **built 2026-11-08 (C1–C6), C7 2026-11-09 (§7)**; notes in `docs/progress/2026-11-08-change-management-*.md`. Owner decisions:
 alert muting only when chosen, scoped to checks and the window; approvers are OpsX users; attachments ≤ 10 MB; retention
 365 / 90 days; email works once OpsX has a manager-reachable HTTPS address.
 
@@ -118,3 +118,40 @@ infrastructure decisions (§4). Slack can come with C1 if wanted.
 4. **Attachments** stored inside OpsX (PostgreSQL, e.g. at most 10 MB per file; PDF, images, text, logs, CSV)?
 5. **Retention defaults**: 365 days for change records, 90 days for execution logs: confirm or give the policy.
 6. **Maintenance window**: keep "approval pauses alerts for the targets during the window" (today's behaviour)?
+
+## 7. C7 · One process from request to history (built 2026-11-09)
+
+Owner review 2026-11-09: evidence and email existed but only after a request was created and only for one approver.
+Now one flow: **create → resources → evidence (now or past) → work and risk → recipients → preview → submit and
+send → manager approves → implementation → verification → history.** Nothing was rebuilt; C3 evidence and C5 links
+are reused.
+
+- **Evidence in the form** (section 3). Evidence belongs to a saved request, so a new request is saved as a draft
+  first ("Save as draft and add evidence"); the same evidence panel as on the request page.
+  - Issues: search every issue OpsX recorded (title, host, index, customer, Splunk environment), this change's
+    resources or everything, open / recovered / both, last 365 days. **Preview** shows what attaching freezes: opened,
+    last seen, recovered, affected resources, check results while it was open (kept 30 days), cause, investigation
+    (conclusion and steps), engineers' notes, situation. Attaching stores that snapshot with the time it was collected.
+  - A past period: **Preview** first (nothing stored), then attach. Healthy today doesn't matter: the period's record is
+    what is frozen.
+- **Approval & notifications** (section 7; on the request page while it waits). Approver = an OpsX SOC lead or admin
+  (unchanged rules). **Notify (To) and CC**: any addresses (at most 20 each, plain addresses only); they get the
+  request to read with a link to it in OpsX (sign-in needed) and **no decision link and no rights**. **Send from**: the
+  organization sender (default) or one of the user's own mailboxes. **Preview** renders the exact emails (approver and
+  notified people) in a sandboxed frame. **Submit and send** submits, then sends: the approver's email with a fresh
+  single-use link, one notification email (approver removed from To / CC). Recipients are not request content: saving
+  them doesn't create a new version.
+- **Delivery tracking**: every email is a row (`change_messages`): version, kind, sender, from, To, CC, result from the
+  mail service or the error, sent by, and for approval emails whether the link was used or expired. "Accepted" = the
+  mail service took it; OpsX can't see inboxes; bounces go to the sender's mailbox. Kept with the change record.
+- **Personal mailboxes** (My account › Email accounts): Gmail or Microsoft 365 by OAuth 2.0 (code + PKCE, state
+  single-use, bound to the user, 10 min). Scopes: Google `gmail.send` + `openid email`; Microsoft delegated
+  `Mail.Send` + `User.Read` + `offline_access` (work / school accounts, tenant id or `organizations`). The refresh token
+  is sealed; access tokens are never stored. A mailbox sends only for its owner. A refused refresh marks it
+  "Reconnect". Admin › Email sign-in holds the OAuth app per provider (client id, sealed secret).
+  The provider returns to the OpsX page `/account/mail/callback` (the session cookie is `SameSite=Strict`).
+- **Email preview frame**: `/api/changes/:id/send/preview.html` is the only path with its own CSP (inline styles only,
+  no scripts, sandboxed, framed only by OpsX); every other path keeps the strict policy.
+
+Not verified: real Gmail and Microsoft 365 sign-in and sending (needs the owner's OAuth apps; the flow was checked up to
+the provider's sign-in page, and sending through the organization SMTP sender end to end).

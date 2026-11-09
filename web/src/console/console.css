@@ -1046,6 +1046,16 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .cm-verify { display: flex; flex-direction: column; gap: 6px; }
 .cm-history-tools .field { min-width: 160px; }
 .cm-retention { flex: 1 1 320px; }
+/* C7: issue search with preview, emails preview */
+.cm-pick-tall { max-height: 460px; }
+.cm-pick > li.cm-pick-item { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.cm-pick-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; }
+.cm-draft { padding: 10px 12px; border: 1px dashed var(--border); border-radius: 8px; background: var(--card); }
+.cm-mail { width: 100%; height: 560px; border: 1px solid var(--border); border-radius: 8px; background: #f2f4f7; }
+@media (max-width: 640px) {
+  .cm-pick-row { grid-template-columns: 1fr auto; }
+  .cm-mail { height: 440px; }
+}
 @media print {
   aside, nav, .topbar, header, .cm-actions, .cm-print, .cm-decide, button, .btn, .cm-ev-remove { display: none !important; }
   .page { padding: 0 !important; }
