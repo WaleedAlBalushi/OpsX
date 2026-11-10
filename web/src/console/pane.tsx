@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { Pill, StateIcon, toneFor } from "./ui";
+import { Skeleton } from "./ds";
+import { ErrorNote } from "../ui";
 
 // The modernized OpsX panel system (docs/UI_MODERNIZATION_PLAN.md §3), first used by the Overview.
 //  - Pane: Grafana-style panel. Header = title + quiet meta (window · bucket · unit) + one link; footer = Source line.
@@ -17,6 +19,10 @@ export function Pane({
   span = 12,
   children,
   className = "",
+  loading,
+  error,
+  empty,
+  stale,
 }: {
   title: ReactNode;
   // Window, bucket size, unit: what the reader needs to read the numbers right.
@@ -26,8 +32,13 @@ export function Pane({
   source?: ReactNode;
   // Columns of the 12-column grid.
   span?: 3 | 4 | 5 | 6 | 7 | 8 | 12;
-  children: ReactNode;
+  children?: ReactNode;
   className?: string;
+  // The same four states on every panel. Error wins, then loading, then empty; stale keeps the content and says so.
+  loading?: boolean;
+  error?: unknown;
+  empty?: { title: string; why: ReactNode; action?: ReactNode } | null;
+  stale?: ReactNode;
 }) {
   return (
     <section className={`op-pane op-span-${span} ${className}`}>
@@ -43,7 +54,22 @@ export function Pane({
           </Link>
         )}
       </header>
-      <div className="op-pane-body">{children}</div>
+      <div className="op-pane-body">
+        {stale && !error && !loading && (
+          <p className="op-stale" role="status">
+            {stale}
+          </p>
+        )}
+        {error ? (
+          <ErrorNote error={error} />
+        ) : loading ? (
+          <Skeleton rows={3} />
+        ) : empty ? (
+          <NoData title={empty.title} why={empty.why} action={empty.action} />
+        ) : (
+          children
+        )}
+      </div>
       {source && <footer className="op-source">Source: {source}</footer>}
     </section>
   );
@@ -256,6 +282,44 @@ export function StatusHistory({
           <span className="op-cell op-paused" /> OpsX wasn't checking
         </li>
       </ul>
+    </div>
+  );
+}
+
+// A numbered section of a long form, and the bar that keeps its actions in reach.
+export function FormSection({
+  title,
+  hint,
+  id,
+  children,
+}: {
+  title: ReactNode;
+  hint?: ReactNode;
+  id?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="op-form-section" id={id}>
+      <header>
+        <h2>{title}</h2>
+        {hint && <p className="op-meta">{hint}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+export function ActionBar({
+  children,
+  note,
+}: {
+  children: ReactNode;
+  note?: ReactNode;
+}) {
+  return (
+    <div className="op-actionbar">
+      {note && <span className="op-meta">{note}</span>}
+      <span className="op-actionbar-buttons">{children}</span>
     </div>
   );
 }

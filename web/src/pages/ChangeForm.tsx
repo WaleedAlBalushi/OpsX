@@ -14,6 +14,7 @@ import { Tag } from "../console/deck";
 import { useAuth } from "../auth";
 import { CHANGE_TABS, KIND_WORD, ref, type Target } from "./ChangeShared";
 import { ChangeEvidence } from "./ChangeEvidence";
+import { ActionBar } from "../console/pane";
 import {
   EmailPreview,
   RecipientsEditor,
@@ -792,7 +793,16 @@ function Form({
         </section>
 
         <ErrorNote error={error} />
-        <div className="row cm-actions" style={{ gap: 8 }}>
+        <ActionBar
+          note={
+            e
+              ? `${ref(e.number)} · ${e.status === "draft" ? "draft" : "returned for changes"}`
+              : "Not saved yet"
+          }
+        >
+          <Link className="btn" to={e ? `/changes/${e.id}` : "/changes"}>
+            Cancel
+          </Link>
           <button
             type="button"
             className="btn"
@@ -805,10 +815,7 @@ function Form({
             {returned ? "Resubmit" : "Submit"}
             {sendOnSubmit && anyone ? " and send" : " for approval"}
           </button>
-          <Link className="btn" to={e ? `/changes/${e.id}` : "/changes"}>
-            Cancel
-          </Link>
-        </div>
+        </ActionBar>
       </form>
     </>
   );

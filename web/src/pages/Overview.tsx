@@ -745,22 +745,33 @@ export function Overview() {
               }
               link={{ to: "/telemetry/history", label: "Reporting history" }}
               source="Stored OpsX check results (kept 30 days). A hatched bucket had no result; it is not counted as healthy."
+              error={hist.error}
+              loading={!h}
+              empty={
+                h && historyRows.length === 0
+                  ? {
+                      title: "No approved checks yet",
+                      why: "Approve the expectations discovery proposed; their results appear here over time.",
+                      action: (
+                        <Link
+                          className="btn btn-sm"
+                          to="/connections/baselines"
+                        >
+                          Review expectations
+                        </Link>
+                      ),
+                    }
+                  : null
+              }
+              stale={
+                h &&
+                data.lastCheck &&
+                Date.now() - new Date(data.lastCheck).getTime() > 15 * 60_000
+                  ? `OpsX's last successful check was ${ageWord(data.lastCheck)} ago: the newest buckets may be empty because OpsX isn't checking, not because nothing happened.`
+                  : null
+              }
             >
-              {hist.error ? (
-                <ErrorNote error={hist.error} />
-              ) : !h ? (
-                <Skeleton rows={3} />
-              ) : historyRows.length === 0 ? (
-                <NoData
-                  title="No approved checks yet"
-                  why="Approve the expectations discovery proposed; their results appear here over time."
-                  action={
-                    <Link className="btn btn-sm" to="/connections/baselines">
-                      Review expectations
-                    </Link>
-                  }
-                />
-              ) : (
+              {h && (
                 <>
                   <StatusHistory
                     rows={historyRows}

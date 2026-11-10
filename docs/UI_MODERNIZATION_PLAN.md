@@ -4,7 +4,7 @@ Owner request 2026-11-10: take OpsX to an enterprise-grade SOC engineering look 
 Shadcn Admin, shadcn/ui, Grafana, TailAdmin and Figma/Dribbble exploration, keeping OpsX's colours and every working
 feature. This file is the direction; `docs/UI_GUIDE.md` stays the rulebook and is updated as patterns land.
 
-Status: **proposal + Overview prototype (Phase 2)**. Phases 3–5 wait for the owner's go.
+Status: **Phase 1–2 approved and pushed 2026-11-10; Phase 3 (shell and shared components) built 2026-11-10.** Phase 4 next, one module per push.
 
 ## 1. What OpsX has today (keep)
 

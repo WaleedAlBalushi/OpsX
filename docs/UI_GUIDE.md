@@ -33,6 +33,10 @@ in `docs/UX_REVIEW.md`.
 | A KPI that opens its evidence | `Stat` | Whole card is the link. Value + unit, state pill, one context line, a `Spark` only from complete measured counts |
 | Condition over time | `StatusHistory` | One row per resource, one cell per bucket; hatched = no result, dotted = OpsX wasn't checking. Legend always shown |
 | "No data" | `NoData` | Says why when OpsX knows (not approved, not connected, nothing recorded) |
+| Panel states | `Pane` props `loading`, `error`, `empty`, `stale` | Same four everywhere: error wins, then loading, then empty; `stale` keeps the content with a note |
+| Table toolbar (Phase 3) | `DataTable` props `id`, `rowActions`; column `hideable` / `hidden` | "Columns" menu (remembered per browser by `id`), active filters as removable chips, "x of y" count, a row menu with the row's own actions |
+| A long form | `FormSection` + `ActionBar` | Numbered sections; the action bar stays at the bottom of the screen with a status note |
+| Shell (Phase 3) | `Shell.tsx`, `recent.ts` | Sidebar collapses to an icon rail (remembered); "Recent" lists the last 5 resources opened in this browser; the bell lists what waits for someone, each line opens where it is handled |
 
 **Look:** lines only inside tables. Colour goes on status, data and the one primary action. Corner 6 px. Sizes 11, 13, 14, 16,
 20, 22. Spacing 4, 8, 12, 16, 24, 32. Monospace is for code, queries and log lines only. Motion only explains a change:
