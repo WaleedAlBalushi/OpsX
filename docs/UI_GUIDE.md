@@ -29,6 +29,10 @@ in `docs/UX_REVIEW.md`.
 | A word that needs explaining | `Term` with `TERMS` from `meaning.ts` | Shown on hover and focus. Never "Ruled out" for "not found" |
 | A Splunk health message | `healthMeaning` / `healthMeaningOf` in `meaning.ts` | Plain sentence first, Splunk's own wording after |
 | Charts | `console/TimeChart` | Pass `W={480}` in a drawer |
+| A dashboard panel (2026-11-10, modernization) | `Pane` in `console/pane.tsx` on `.op-grid` (12 columns) | Title, `meta` = window · bucket · unit, one `link`, `source` footer. Pick `span` 3–12 |
+| A KPI that opens its evidence | `Stat` | Whole card is the link. Value + unit, state pill, one context line, a `Spark` only from complete measured counts |
+| Condition over time | `StatusHistory` | One row per resource, one cell per bucket; hatched = no result, dotted = OpsX wasn't checking. Legend always shown |
+| "No data" | `NoData` | Says why when OpsX knows (not approved, not connected, nothing recorded) |
 
 **Look:** lines only inside tables. Colour goes on status, data and the one primary action. Corner 6 px. Sizes 11, 13, 14, 16,
 20, 22. Spacing 4, 8, 12, 16, 24, 32. Monospace is for code, queries and log lines only. Motion only explains a change:
