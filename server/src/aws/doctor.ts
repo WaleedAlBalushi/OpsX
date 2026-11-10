@@ -10,6 +10,8 @@ import {
 } from "@aws-sdk/client-cloudwatch";
 import { GetCallerIdentityCommand } from "@aws-sdk/client-sts";
 import { classify, clientsFor, destroy, fixFor, type AwsAuth } from "./client";
+import type { AwsCollector } from "./collectors/types";
+import { makeCtx } from "./discovery";
 
 // AWS Connection Doctor. Same idea as the Splunk one: each step says what was tried, what happened and the fix.
 // Read-only: EC2 permissions are tested with DryRun (AWS answers "would have succeeded" without returning data);
@@ -92,6 +94,8 @@ export async function runAwsDoctor(input: {
   auth: AwsAuth;
   regions: string[];
   expectedAccountId: string | null;
+  // Collectors switched on: each gets one permission probe in the home Region ("Coverage" steps).
+  collectors?: AwsCollector[];
 }): Promise<AwsDoctorResult> {
   const steps: AwsStep[] = [];
   const first = input.regions[0] ?? "us-east-1";
@@ -264,5 +268,40 @@ export async function runAwsDoctor(input: {
       destroy(c);
     }
   }
+  if (input.collectors?.length && steps.some((s) => s.name === `Region ${first}` && s.state === "ok"))
+    steps.push(...(await coverageSteps(input.auth, first, input.collectors, accountId)));
   return { status: summarizeSteps(steps), accountId, identity, steps };
+}
+
+// One step per collector: can OpsX read this service? DryRun where AWS supports it, otherwise the smallest read.
+// A denied probe is a warning (that part of the account stays unknown), never a failed connection.
+export async function coverageSteps(
+  auth: AwsAuth,
+  region: string,
+  collectors: AwsCollector[],
+  accountId: string | null,
+): Promise<AwsStep[]> {
+  const out: AwsStep[] = [];
+  for (const col of collectors) {
+    const apiRegion = region;
+    const { ctx, close } = makeCtx({ id: "doctor", auth, awsAccountId: accountId }, col.scope === "global" ? "global" : region, apiRegion);
+    const name = `Coverage · ${col.title}`;
+    try {
+      await col.probe(ctx);
+      out.push({ name, state: "ok", detail: `Allowed (${col.actions.join(", ")}).` });
+    } catch (e) {
+      const c = classify(e);
+      if (c.code === "DryRunOperation") out.push({ name, state: "ok", detail: `Allowed (dry run, no data read).` });
+      else
+        out.push({
+          name,
+          state: "warn",
+          detail: `${c.code}: ${c.message}`.slice(0, 300),
+          fix: c.kind === "permission" ? `Add ${col.actions.join(", ")} to the OpsX read-only policy (Accounts & Regions › IAM policy), or switch this collector off.` : fixFor(c.kind),
+        });
+    } finally {
+      close();
+    }
+  }
+  return out;
 }

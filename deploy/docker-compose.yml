@@ -82,6 +82,24 @@ services:
           cpus: "1.0"
           memory: 512M
 
+  # AWS collector (docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §6): read-only AWS discovery in its own container, with its
+  # own CPU / memory limit and concurrency, so AWS never delays Splunk monitoring. Stopping it never affects the worker.
+  aws-collector:
+    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    command: ["node", "dist/aws-collector.js"]
+    environment:
+      <<: *server-env
+      OPSX_AWS_CONCURRENCY: ${OPSX_AWS_CONCURRENCY:-3}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
+
   web:
     build: ../web
     image: opsx-web:${OPSX_VERSION:-2.0.0-dev}

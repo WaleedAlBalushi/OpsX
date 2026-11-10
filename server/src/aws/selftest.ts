@@ -1,9 +1,11 @@
 // Read-only AWS check from inside the OpsX container, without the database: proves that the container gets the
-// instance role's temporary credentials and that each 4a permission works. Prints the doctor steps and a small
-// inventory count. Usage (on the OpsX server): cli/opsxctl aws-check eu-north-1 [expected-account-id]
+// instance role's temporary credentials and that each permission works. Prints the doctor steps, a small inventory
+// count and what every collector would discover. Usage (on the OpsX server): cli/opsxctl aws-check eu-north-1 [expected-account-id]
 import { runAwsDoctor } from "./doctor";
 import { clientsFor, destroy } from "./client";
 import { listInstances, listVolumes, listStatus, readMetrics } from "./reads";
+import { COLLECTORS } from "./collectors";
+import { failureOf, makeCtx } from "./discovery";
 
 async function main() {
   const region = process.argv[2] ?? "eu-north-1";
@@ -16,6 +18,7 @@ async function main() {
     auth,
     regions: [region],
     expectedAccountId: expected,
+    collectors: COLLECTORS,
   });
   for (const s of d.steps)
     console.log(
@@ -62,6 +65,23 @@ async function main() {
     }
   } finally {
     destroy(c);
+  }
+  // Every collector, read-only, without the database: what OpsX would discover and link in this Region.
+  console.log("Collectors (what A1 discovery would store):");
+  for (const col of COLLECTORS) {
+    const { ctx, close } = makeCtx({ id: "selftest", auth, awsAccountId: d.accountId }, col.scope === "global" ? "global" : region, region);
+    try {
+      const r = await col.collect(ctx);
+      const byType = new Map<string, number>();
+      for (const row of r.rows) byType.set(row.type, (byType.get(row.type) ?? 0) + 1);
+      const types = [...byType].map(([t, n]) => `${t} ${n}`).join(", ") || "none found";
+      console.log(`  OK   ${col.id}: ${types} · ${r.links.length} links${r.complete ? "" : " (partial)"}`);
+    } catch (e) {
+      const f = failureOf(e, col);
+      console.log(`  ${f.state.toUpperCase().slice(0, 4).padEnd(4)} ${col.id}: ${f.note ?? f.error}${f.missing ? ` · missing ${f.missing}` : ""}`);
+    } finally {
+      close();
+    }
   }
 }
 

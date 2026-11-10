@@ -57,14 +57,15 @@ check "customer created" '"id"' "$CUST"
 CID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CUST")
 check "duplicate code refused" 'HTTP400' "$(call "$JAR" POST /customers '{"name":"Other","code":"CEDAR"}')"
 check "URL as host refused" 'HTTP400' "$(call "$JAR" POST /connections '{"name":"bad","kind":"splunk","host":"http://evil","port":8089}')"
-CONN=$(call "$JAR" POST /connections "{\"name\":\"Lab DB\",\"kind\":\"http\",\"host\":\"db\",\"port\":5432,\"useTls\":false,\"secret\":\"Sup3r-S3cret-Value\",\"customerId\":\"$CID\"}")
+# An internal HTTP API on the stack network (OpsX's own health route): the admin allows private addresses on it (U6 guard).
+CONN=$(call "$JAR" POST /connections "{\"name\":\"Lab DB\",\"kind\":\"http\",\"host\":\"api\",\"port\":3100,\"useTls\":false,\"secret\":\"Sup3r-S3cret-Value\",\"customerId\":\"$CID\",\"settings\":{\"allowPrivate\":true,\"healthPath\":\"/api/health\"}}")
 KID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CONN")
 LIST=$(call "$JAR" GET /connections)
 check "secret stored" '"has_secret":true' "$LIST"
 if [[ "$LIST" == *Sup3r-S3cret-Value* ]]; then check "secret never returned" 'absent' 'present'; else check "secret never returned" 'x' 'x'; fi
 DOC=$(call "$JAR" POST "/connections/$KID/test")
-check "doctor: DNS and network checked for real" '"name":"Network","state":"ok"' "$DOC"
-check "doctor: connector steps skipped, not passed" '"status":"partial"' "$DOC"
+check "doctor: address and a real request checked" '"name":"Test request","state":"ok"' "$DOC"
+check "doctor: TLS off is a warning, not a pass" '"status":"partial"' "$DOC"
 check "certificate trust refused without TLS" 'HTTP400' "$(call "$JAR" POST "/connections/$KID/trust-certificate" '{"fingerprint":"AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA"}')"
 SPL=$(call "$JAR" POST /connections '{"name":"Fake Splunk","kind":"splunk","host":"db","port":5432,"useTls":false,"secret":"not-a-real-token"}')
 SID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$SPL")
@@ -265,7 +266,7 @@ check "done needs a note" 'HTTP400' "$(call "$JAR2" POST "/changes/$CRID/done" '
 check "requester records it as done" '"ok":true' "$(call "$JAR2" POST "/changes/$CRID/done" '{"note":"Updated customers.json on Server 02"}')"
 OWN=$(call "$JAR" POST /changes '{"title":"Own request","reason":"test"}')
 check "nobody approves their own request" 'HTTP403' "$(call "$JAR" POST "/changes/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$OWN")/approve" '{}')"
-check "change trail is listed" '"status":"done"' "$(call "$JAR" GET /changes)"
+check "change trail is listed" '"status":"implemented"' "$(call "$JAR" GET /changes)"
 LR=$(call "$JAR2" POST /lab/runs '{"scenario":"one_source_silent"}')
 check "lab run starts" '"id"' "$LR"
 check "unknown scenario refused" 'HTTP400' "$(call "$JAR2" POST /lab/runs '{"scenario":"rm -rf"}')"
@@ -285,6 +286,13 @@ check "splunk logs need sign-in" 'HTTP401' "$(curl -s -o /dev/null -w 'HTTP%{htt
 check "search needs sign-in" 'HTTP401' "$(curl -s -o /dev/null -w 'HTTP%{http_code}' "$BASE/search?q=a")"
 check "audit log records actions" 'connection.tested' "$(call "$JAR" GET /audit)"
 check "audit log is append-only" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c 'delete from audit_log' 2>&1 || true)"
+
+echo "AWS Account Intelligence (no AWS account: nothing invented)"
+check "aws collectors listed with their actions" '"actions":["ec2:DescribeSubnets"]' "$(call "$JAR" GET /aws/collectors)"
+check "aws inventory empty without an account" '"rows":[]' "$(call "$JAR" GET /aws/inventory)"
+check "aws inventory needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/inventory)"
+check "aws scope change on unknown account refused" 'HTTP404' "$(call "$JAR" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/scope '{"regionMode":"all"}')"
+check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 
 echo "Lockout"
 for _ in 1 2 3 4 5; do call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"wrong-password-x"}' >/dev/null; done

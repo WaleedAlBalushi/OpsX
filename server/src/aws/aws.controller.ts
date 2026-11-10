@@ -6,6 +6,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -15,13 +16,12 @@ import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { seal } from "../security/secretbox";
 import { oneOf, req as reqText, text, uuid } from "../validate";
+import { COLLECTORS, collector } from "./collectors";
+import { CATEGORY_LABEL } from "./collectors/types";
 import { runAwsDoctor } from "./doctor";
-import {
-  accounts,
-  authOf,
-  readInventory,
-  readStatusAndMetrics,
-} from "./inventory";
+import { GLOBAL } from "./discovery";
+import { accounts, authOf, scopeRegions } from "./inventory";
+import { policyDocument, policyLines } from "./policy";
 
 // AWS Operations, Stage 4a. Read-only towards AWS: the only writes here are OpsX's own records (account
 // registration, doctor results, stored evidence). The role ARN and external ID are encrypted and never returned.
@@ -35,7 +35,11 @@ export class AwsController {
   list() {
     return query(
       `SELECT a.id, k.name, a.auth_mode, a.regions, a.expected_account_id, a.account_id, a.identity, a.doctor, a.doctor_at,
-         a.last_read, a.created_at, k.status,
+         a.last_read, a.created_at, k.status, a.region_mode, a.excluded_regions, a.enabled_regions, a.enabled_regions_at,
+         a.collectors_off,
+         (SELECT count(*)::int FROM aws_resources r WHERE r.account_id = a.id AND r.gone_at IS NULL) AS resources,
+         (SELECT json_object_agg(state, n) FROM (SELECT state, count(*)::int AS n FROM aws_coverage c WHERE c.account_id = a.id GROUP BY state) x) AS coverage,
+         (SELECT max(last_success) FROM aws_coverage c WHERE c.account_id = a.id) AS last_success,
          COALESCE((SELECT json_agg(json_build_object('id', c.id, 'name', c.name) ORDER BY c.name)
                    FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = a.id), '[]') AS customers,
          (SELECT count(*)::int FROM aws_resources r WHERE r.account_id = a.id AND r.type = 'ec2_instance' AND r.gone_at IS NULL) AS instances,
@@ -64,8 +68,9 @@ export class AwsController {
       !regions.every((r) => REGION.test(r))
     )
       throw new BadRequestException(
-        "Give 1 to 10 Regions, such as eu-north-1.",
+        "Give 1 to 10 Regions, such as eu-north-1. The first one is the home Region.",
       );
+    const regionMode = body?.regionMode === "list" ? "list" : "all";
     const expected = text(body, "expectedAccountId", {
       optional: true,
       max: 12,
@@ -106,8 +111,8 @@ export class AwsController {
         ).rows[0];
         const a = (
           await c.query<{ id: string }>(
-            `INSERT INTO aws_accounts (connection_id, expected_account_id, auth_mode, regions) VALUES ($1, $2, $3, $4) RETURNING id`,
-            [k.id, expected || null, mode, regions],
+            `INSERT INTO aws_accounts (connection_id, expected_account_id, auth_mode, regions, region_mode) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+            [k.id, expected || null, mode, regions, regionMode],
           )
         ).rows[0];
         for (const cust of customers)
@@ -121,7 +126,7 @@ export class AwsController {
         req.auth.user,
         "aws_account.created",
         { type: "aws_account", id: row.id },
-        { mode, regions, expected, customers: customers.length },
+        { mode, regions, regionMode, expected, customers: customers.length },
         clientIp(req),
       );
       return row;
@@ -167,6 +172,7 @@ export class AwsController {
       auth: await authOf(a),
       regions: a.regions,
       expectedAccountId: expected?.expected_account_id ?? null,
+      collectors: COLLECTORS.filter((c) => !a.collectors_off.includes(c.id)),
     });
     await query(
       `UPDATE aws_accounts SET doctor = $2, doctor_at = NOW(), account_id = COALESCE($3, account_id), identity = COALESCE($4, identity), updated_at = NOW() WHERE id = $1`,
@@ -194,30 +200,168 @@ export class AwsController {
     return r;
   }
 
-  // Read now instead of waiting for the worker. Same read-only calls; refused until the doctor has passed once.
+  // Read now: asks the aws-collector to run every collector (or one) on its next cycle. Same read-only calls;
+  // refused until the doctor has passed once.
   @Post("accounts/:id/refresh")
   @Roles("admin", "soc_lead", "engineer")
-  async refresh(@Param("id") id: string) {
+  async refresh(@Param("id") id: string, @Body() body: Record<string, unknown>) {
     const [a] = await accounts(uuid(id));
     if (!a) throw new NotFoundException();
-    const ok = await one<{ status: string | null }>(
-      "SELECT k.status FROM connections k WHERE k.id = $1",
-      [a.connection_id],
-    );
-    if (!ok || !["ok", "partial"].includes(ok.status ?? ""))
+    if (!["ok", "partial"].includes(a.status ?? ""))
       throw new BadRequestException("Run the Connection Doctor first.");
-    const out: Record<string, unknown> = {};
-    for (const region of a.regions) {
-      try {
-        out[region] = {
-          ...(await readInventory(a, region)),
-          ...(await readStatusAndMetrics(a, region)),
-        };
-      } catch (e) {
-        out[region] = { error: (e as Error).name ?? "failed" };
-      }
-    }
-    return out;
+    const col = typeof body?.collector === "string" && collector(body.collector) ? body.collector : null;
+    await query(
+      "INSERT INTO aws_refresh_requests (account_id, region, collector, reason) VALUES ($1, NULL, $2, 'manual')",
+      [a.id, col],
+    );
+    if (!col)
+      await query(
+        "INSERT INTO aws_refresh_requests (account_id, region, collector, reason) VALUES ($1, NULL, 'monitoring', 'manual')",
+        [a.id],
+      );
+    return { queued: true };
+  }
+
+  // Region scope and collectors switched off. Admin only; never enables anything in AWS.
+  @Patch("accounts/:id/scope")
+  @Roles("admin")
+  async scope(@Param("id") id: string, @Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
+    const [a] = await accounts(uuid(id));
+    if (!a) throw new NotFoundException();
+    const mode = body?.regionMode === "list" ? "list" : body?.regionMode === "all" ? "all" : a.region_mode;
+    const list = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map(String))] : null);
+    const regions = list(body?.regions) ?? a.regions;
+    const excluded = list(body?.excludedRegions) ?? a.excluded_regions;
+    const off = list(body?.collectorsOff) ?? a.collectors_off;
+    if (!regions.length || regions.length > 40 || !regions.every((r) => REGION.test(r)))
+      throw new BadRequestException("Give 1 to 40 Regions; the first is the home Region.");
+    if (excluded.length > 40 || !excluded.every((r) => REGION.test(r))) throw new BadRequestException("Excluded Regions look like eu-north-1.");
+    if (!off.every((c) => collector(c))) throw new BadRequestException("Unknown collector.");
+    await query(
+      "UPDATE aws_accounts SET region_mode = $2, regions = $3, excluded_regions = $4, collectors_off = $5, updated_at = NOW() WHERE id = $1",
+      [a.id, mode, regions, excluded, off],
+    );
+    await audit(req.auth.user, "aws_account.scope_changed", { type: "aws_account", id: a.id }, { mode, regions, excluded, off }, clientIp(req));
+    return { ok: true };
+  }
+
+  // The collector catalog: what OpsX can read, per category, and the IAM actions each needs.
+  @Get("collectors")
+  collectors() {
+    return COLLECTORS.map((c) => ({
+      id: c.id,
+      title: c.title,
+      service: c.service,
+      category: c.category,
+      categoryLabel: CATEGORY_LABEL[c.category],
+      types: c.types,
+      scope: c.scope,
+      actions: c.actions,
+      intervalMin: c.intervalMin,
+    }));
+  }
+
+  // What OpsX can see in one account: every Region in scope × collector, including ones never tried.
+  @Get("accounts/:id/coverage")
+  async coverage(@Param("id") id: string) {
+    const [a] = await accounts(uuid(id));
+    if (!a) throw new NotFoundException();
+    const rows = await query(
+      `SELECT region, collector, state, count, last_attempt, last_success, duration_ms, error, missing_action, note
+       FROM aws_coverage WHERE account_id = $1`,
+      [a.id],
+    );
+    const collectorState = await one<{ heartbeat_at: string; last_cycle: unknown }>(
+      "SELECT heartbeat_at, last_cycle FROM aws_collector_state WHERE id = 'aws-collector'",
+    );
+    return {
+      regions: scopeRegions(a),
+      regionMode: a.region_mode,
+      enabledRegions: a.enabled_regions,
+      excludedRegions: a.excluded_regions,
+      collectorsOff: a.collectors_off,
+      rows,
+      collector: collectorState,
+      global: GLOBAL,
+    };
+  }
+
+  // The read-only IAM policy for exactly the collectors switched on and the Regions in scope.
+  @Get("accounts/:id/policy")
+  async policy(@Param("id") id: string) {
+    const [a] = await accounts(uuid(id));
+    if (!a) throw new NotFoundException();
+    const regions = a.region_mode === "list" || a.enabled_regions?.length ? scopeRegions(a) : null;
+    return { document: policyDocument(a.collectors_off, regions), lines: policyLines(a.collectors_off), regions };
+  }
+
+  // Resource Explorer: every discovered resource, filtered. Records Resource Explorer saw for a type OpsX models
+  // are hidden when the modelled record exists, so nothing is counted twice.
+  @Get("inventory")
+  async inventory(
+    @Query("accountId") accountId?: string,
+    @Query("category") category?: string,
+    @Query("type") type?: string,
+    @Query("region") region?: string,
+    @Query("q") q?: string,
+    @Query("gone") gone?: string,
+  ) {
+    const params = [
+      accountId ? uuid(accountId) : null,
+      category && /^[a-z]{2,20}$/.test(category) ? category : null,
+      type && /^[a-z][a-z0-9_]{1,63}$/.test(type) ? type : null,
+      region && (REGION.test(region) || region === GLOBAL) ? region : null,
+      q ? `%${q.slice(0, 80).replace(/[%_\\]/g, (m) => `\\${m}`)}%` : null,
+      gone === "1",
+    ];
+    const where = `($1::uuid IS NULL OR r.account_id = $1) AND ($2::text IS NULL OR r.category = $2) AND ($3::text IS NULL OR r.type = $3)
+       AND ($4::text IS NULL OR r.region = $4) AND ($6 OR r.gone_at IS NULL)
+       AND ($5::text IS NULL OR r.resource_id ILIKE $5 OR r.name ILIKE $5 OR r.tags::text ILIKE $5 OR r.config->>'resourceType' ILIKE $5)
+       AND NOT (r.source = 'resource_explorer' AND EXISTS (SELECT 1 FROM aws_resources m WHERE m.account_id = r.account_id
+         AND m.source = 'api' AND m.resource_id = regexp_replace(r.resource_id, '^.*[:/]', '')))`;
+    const rows = await query(
+      `SELECT r.id, r.account_id, k.name AS account, r.region, r.type, r.resource_id, r.name, r.state, r.tags, r.category,
+         r.service, r.source, r.collector, r.arn, r.observed_at, r.first_seen, r.gone_at, r.source_time,
+         CASE WHEN r.source = 'resource_explorer' THEN r.config->>'resourceType' END AS resource_type
+       FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id JOIN connections k ON k.id = a.connection_id
+       WHERE ${where}
+       ORDER BY r.gone_at IS NOT NULL, r.category, r.type, lower(COALESCE(r.name, r.resource_id)) LIMIT 1000`,
+      params,
+    );
+    const facets = await query<{ category: string; type: string; region: string; n: number }>(
+      `SELECT r.category, r.type, r.region, count(*)::int AS n FROM aws_resources r WHERE ${where} GROUP BY 1, 2, 3`,
+      params,
+    );
+    return { rows, facets, limit: 1000 };
+  }
+
+  // One resource with its configuration, links (both directions, with the evidence of each) and recent changes.
+  @Get("inventory/:rowId")
+  async item(@Param("rowId") rowId: string) {
+    const r = await one<{ account_id: string; type: string; resource_id: string; region: string }>(
+      `SELECT r.*, k.name AS account, a.account_id AS aws_account FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id
+       JOIN connections k ON k.id = a.connection_id WHERE r.id = $1`,
+      [uuid(rowId)],
+    );
+    if (!r) throw new NotFoundException();
+    const links = await query(
+      `SELECT l.from_type, l.from_id, l.relation, l.to_type, l.to_id, l.layer, l.evidence, l.observed_at, l.collector,
+         CASE WHEN l.from_id = $3 AND l.from_type = $2 THEN 'out' ELSE 'in' END AS direction,
+         o.id AS other_row, o.name AS other_name, o.state AS other_state
+       FROM aws_resource_links l
+       LEFT JOIN LATERAL (SELECT x.id, x.name, x.state FROM aws_resources x WHERE x.account_id = l.account_id AND x.gone_at IS NULL
+         AND ((l.from_id = $3 AND l.from_type = $2 AND x.type = l.to_type AND x.resource_id = l.to_id)
+           OR (NOT (l.from_id = $3 AND l.from_type = $2) AND x.type = l.from_type AND x.resource_id = l.from_id)) LIMIT 1) o ON true
+       WHERE l.account_id = $1 AND ((l.from_type = $2 AND l.from_id = $3) OR (l.to_type = $2 AND l.to_id = $3))
+       ORDER BY l.relation LIMIT 500`,
+      [r.account_id, r.type, r.resource_id],
+    );
+    const changes = await query(
+      `SELECT id, kind, at, source, fields, before, after FROM aws_resource_changes
+       WHERE account_id = $1 AND type = $2 AND resource_id = $3 ORDER BY at DESC LIMIT 50`,
+      [r.account_id, r.type, r.resource_id],
+    );
+    return { resource: r, links, changes };
   }
 
   // Every discovered resource with what was last read about it. `fresh` = read in the last 20 min.

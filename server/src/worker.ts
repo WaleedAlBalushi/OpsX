@@ -3,7 +3,6 @@ import { config } from "./config";
 import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
 import { runChecks, runHealthChecks } from "./assurance/runner";
-import { runAwsReads } from "./aws/inventory";
 import { correlate } from "./assurance/correlate";
 import { applyChangeRetention, verifyChanges } from "./assurance/change-verify";
 import {
@@ -126,13 +125,7 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
       if (due("change-retention", 1440 * MINUTE)) await applyChangeRetention();
     },
   },
-  {
-    // AWS Stage 4a, last so a slow AWS read never delays the Splunk checks above. Read-only, own time budget.
-    name: "aws-reads",
-    run: async () => {
-      if (due("aws-reads", 5 * MINUTE)) await runAwsReads();
-    },
-  },
+  // AWS reads moved to their own container (aws-collector.ts, docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §6).
 ];
 
 let stopping = false;

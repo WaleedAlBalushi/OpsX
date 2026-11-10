@@ -1,5 +1,8 @@
 # AWS Operations: design for review
 
+> **Next:** the account-wide expansion (full discovery, coverage, auto topology, cost, security and IAM) is proposed in
+> [AWS_ACCOUNT_INTELLIGENCE_PLAN.md](AWS_ACCOUNT_INTELLIGENCE_PLAN.md) (approved 2026-11-10; A1 built).
+
 **Status:** Stage 4a built 2026-11-07 on `rebuild/v2` (approved; lab account in `eu-north-1`, OpsX on EC2 with the
 instance role `OpsX-EC2-Role`). Validation on the Stockholm lab pending: see "Stage 4a as built" at the end. AWS facts marked **(verified)** were checked against AWS docs on
 2026-11-06. The rest are from general knowledge and need checking when the connector is built.

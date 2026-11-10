@@ -1,10 +1,11 @@
 import { one, query } from "../db";
 import { open } from "../security/secretbox";
 import { classify, clientsFor, destroy, type AwsAuth } from "./client";
-import { listInstances, listStatus, listVolumes, readMetrics } from "./reads";
+import { listStatus, readMetrics } from "./reads";
 
-// Stage 4a inventory: inventory every 15 min, status and metrics every 5 min (docs/AWS_OPERATIONS_DESIGN.md).
-// Read-only. A failed read is recorded per Region and never turns stored resources into "gone" or "healthy".
+// AWS account rows and the 5-minute monitoring read (EC2 status checks, CloudWatch). Inventory itself is read by the
+// collectors (aws/collectors, aws/discovery.ts) in the aws-collector process. Read-only. A failed read is recorded
+// per Region and never turns stored resources into "gone" or "healthy".
 
 export interface AccountRow {
   id: string;
@@ -12,6 +13,21 @@ export interface AccountRow {
   auth_mode: "default_chain" | "assume_role";
   regions: string[];
   ciphertext: string | null;
+  account_id: string | null;
+  region_mode: "all" | "list";
+  excluded_regions: string[];
+  enabled_regions: string[] | null;
+  enabled_regions_at: string | null;
+  collectors_off: string[];
+  status: string | null;
+}
+
+// The Regions OpsX reads for an account: every enabled Region minus the excluded ones ("all"), or the given list.
+// Until the enabled Regions are known, the registered list is used.
+export function scopeRegions(a: Pick<AccountRow, "region_mode" | "regions" | "excluded_regions" | "enabled_regions">): string[] {
+  if (a.region_mode === "all" && a.enabled_regions?.length)
+    return a.enabled_regions.filter((r) => !a.excluded_regions.includes(r));
+  return a.regions;
 }
 
 export async function authOf(a: {
@@ -35,14 +51,15 @@ export async function authOf(a: {
 
 export async function accounts(id?: string): Promise<AccountRow[]> {
   return query<AccountRow>(
-    `SELECT a.id, a.connection_id, a.auth_mode, a.regions, s.ciphertext
+    `SELECT a.id, a.connection_id, a.auth_mode, a.regions, s.ciphertext, a.account_id, a.region_mode, a.excluded_regions,
+       a.enabled_regions, a.enabled_regions_at, a.collectors_off, k.status
      FROM aws_accounts a JOIN connections k ON k.id = a.connection_id LEFT JOIN secrets s ON s.id = k.secret_id
      WHERE ($1::uuid IS NULL OR a.id = $1) ORDER BY a.created_at`,
     [id ?? null],
   );
 }
 
-async function mark(
+export async function mark(
   accountId: string,
   region: string,
   part: string,
@@ -57,85 +74,6 @@ async function mark(
       JSON.stringify({ at: new Date().toISOString(), ok, error }),
     ],
   );
-}
-
-async function upsert(
-  accountId: string,
-  region: string,
-  type: string,
-  r: {
-    id: string;
-    name: string | null;
-    state: string | null;
-    tags: object;
-    config: object;
-  },
-) {
-  await query(
-    `INSERT INTO aws_resources (account_id, region, type, resource_id, name, state, tags, config, observed_at, gone_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NULL)
-     ON CONFLICT (account_id, region, type, resource_id) DO UPDATE SET name = EXCLUDED.name, state = EXCLUDED.state,
-       tags = EXCLUDED.tags, config = EXCLUDED.config, observed_at = NOW(), gone_at = NULL`,
-    [
-      accountId,
-      region,
-      type,
-      r.id,
-      r.name,
-      r.state,
-      JSON.stringify(r.tags),
-      JSON.stringify(r.config),
-    ],
-  );
-}
-
-// Only a complete listing may say a resource is gone.
-async function markGone(
-  accountId: string,
-  region: string,
-  type: string,
-  seen: string[],
-) {
-  await query(
-    `UPDATE aws_resources SET gone_at = NOW() WHERE account_id = $1 AND region = $2 AND type = $3 AND gone_at IS NULL
-       AND NOT (resource_id = ANY($4))`,
-    [accountId, region, type, seen],
-  );
-}
-
-export async function readInventory(
-  a: AccountRow,
-  region: string,
-): Promise<{ instances: number; volumes: number }> {
-  const c = clientsFor(await authOf(a), region);
-  try {
-    const inst = await listInstances(c);
-    for (const r of inst.rows) await upsert(a.id, region, "ec2_instance", r);
-    if (inst.complete)
-      await markGone(
-        a.id,
-        region,
-        "ec2_instance",
-        inst.rows.map((r) => r.id),
-      );
-    const vols = await listVolumes(c);
-    for (const r of vols.rows) await upsert(a.id, region, "ebs_volume", r);
-    if (vols.complete)
-      await markGone(
-        a.id,
-        region,
-        "ebs_volume",
-        vols.rows.map((r) => r.id),
-      );
-    await mark(a.id, region, "inventory", true, null);
-    return { instances: inst.rows.length, volumes: vols.rows.length };
-  } catch (e) {
-    const k = classify(e);
-    await mark(a.id, region, "inventory", false, `${k.kind}: ${k.code}`);
-    throw e;
-  } finally {
-    destroy(c);
-  }
 }
 
 export async function readStatusAndMetrics(
@@ -203,33 +141,3 @@ export async function readStatusAndMetrics(
   }
 }
 
-const lastInventory = new Map<string, number>();
-
-// Worker job: every account and Region, each in its own try, under a total time budget so Splunk checks never wait.
-export async function runAwsReads(
-  now = Date.now(),
-  budgetMs = 90_000,
-): Promise<void> {
-  // Only accounts whose Connection Doctor passed (fully or partly): nothing is read before an engineer checked it.
-  const ready = new Set(
-    (await query<{ id: string }>("SELECT a.id FROM aws_accounts a JOIN connections k ON k.id = a.connection_id WHERE k.status IN ('ok', 'partial')")).map((r) => r.id),
-  );
-  const list = (await accounts()).filter((a) => ready.has(a.id));
-  const deadline = now + budgetMs;
-  for (const a of list) {
-    for (const region of a.regions) {
-      if (Date.now() > deadline) return;
-      const key = `${a.id}:${region}`;
-      try {
-        if (now - (lastInventory.get(key) ?? 0) >= 15 * 60_000 - 15_000) {
-          lastInventory.set(key, now);
-          await readInventory(a, region);
-        }
-        await readStatusAndMetrics(a, region);
-      } catch (e) {
-        console.error(`aws read ${region} failed: ${classify(e).kind}`);
-      }
-    }
-  }
-  await query("DELETE FROM aws_metrics WHERE at < NOW() - interval '14 days'");
-}

@@ -65,6 +65,27 @@ export interface AwsClients {
   sts: STSClient;
 }
 
+// Shared base config for any AWS SDK v3 client (collectors create the clients they need). AssumeRole providers are
+// cached per role and Region, so a collection cycle doesn't call STS once per collector.
+const providers = new Map<string, AwsCredentialIdentityProvider>();
+export function sdkConfig(auth: AwsAuth, region: string) {
+  let credentials: AwsCredentialIdentityProvider | undefined;
+  if (auth.mode === "assume_role") {
+    const key = `${auth.roleArn}|${auth.externalId ?? ""}|${region}`;
+    credentials = providers.get(key);
+    if (!credentials) {
+      credentials = assumeRole(auth, region, "opsx-collector");
+      providers.set(key, credentials);
+    }
+  }
+  return {
+    region,
+    requestHandler: HTTP,
+    maxAttempts: ATTEMPTS,
+    ...(credentials ? { credentials } : {}),
+  };
+}
+
 // One set of clients per account and Region. `credentials` undefined = the SDK default chain.
 export function clientsFor(auth: AwsAuth, region: string): AwsClients {
   const credentials =

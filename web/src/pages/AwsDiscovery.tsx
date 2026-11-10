@@ -1,0 +1,990 @@
+import { useMemo, useState } from "react";
+import { api } from "../api";
+import { ErrorNote, Loading, useLoad } from "../ui";
+import { sinceAgo } from "../console/ui";
+import { DataTable, Disclosure, Drawer, EmptyState } from "../console/ds";
+import { Card, Tag, type DeckTone } from "../console/deck";
+import "./aws.css";
+
+// AWS Account Intelligence A1: coverage (what OpsX can see), the generated IAM policy, and the Resource Explorer.
+// Owner APIs: /api/aws/collectors, /api/aws/accounts/:id/coverage, /policy, /scope, /api/aws/inventory.
+// Every row here was read from AWS; a permission error is shown as such, never as an empty account.
+
+export interface Collector {
+  id: string;
+  title: string;
+  service: string;
+  category: string;
+  categoryLabel: string;
+  types: string[];
+  scope: "regional" | "global";
+  actions: string[];
+  intervalMin: number;
+}
+interface CoverageRow {
+  region: string;
+  collector: string;
+  state: CovState;
+  count: number | null;
+  last_attempt: string | null;
+  last_success: string | null;
+  error: string | null;
+  missing_action: string | null;
+  note: string | null;
+}
+type CovState =
+  | "complete"
+  | "partial"
+  | "denied"
+  | "not_enabled"
+  | "not_supported"
+  | "failed"
+  | "never";
+interface Coverage {
+  regions: string[];
+  regionMode: "all" | "list";
+  enabledRegions: string[] | null;
+  excludedRegions: string[];
+  collectorsOff: string[];
+  rows: CoverageRow[];
+  collector: {
+    heartbeat_at: string;
+    last_cycle: {
+      tasks: number;
+      ok: number;
+      failed: number;
+      at: string;
+    } | null;
+  } | null;
+  global: string;
+}
+export interface AccountLite {
+  id: string;
+  name: string;
+  status: string | null;
+  regions: string[];
+}
+
+export const COV: Record<
+  CovState,
+  { word: string; tone: DeckTone; means: string }
+> = {
+  complete: {
+    word: "Complete",
+    tone: "ok",
+    means: "Read in full on the last attempt.",
+  },
+  partial: {
+    word: "Partial",
+    tone: "warn",
+    means: "Read, but the listing stopped at OpsX's page limit.",
+  },
+  denied: {
+    word: "No permission",
+    tone: "bad",
+    means: "AWS refused the read. What exists here is unknown, not empty.",
+  },
+  not_enabled: {
+    word: "Not enabled",
+    tone: "unk",
+    means:
+      "The AWS service isn't turned on in this account. OpsX never turns it on.",
+  },
+  not_supported: {
+    word: "Not available",
+    tone: "unk",
+    means: "The Region isn't enabled, or the service isn't offered there.",
+  },
+  failed: {
+    word: "Read failed",
+    tone: "bad",
+    means:
+      "The last read failed (network, throttling or an AWS error). Older data stays, marked by its age.",
+  },
+  never: {
+    word: "Not read yet",
+    tone: "unk",
+    means: "The collector hasn't run here yet.",
+  },
+};
+
+export const TYPE_LABEL: Record<string, string> = {
+  ec2_instance: "EC2 instance",
+  ebs_volume: "EBS volume",
+  ebs_snapshot: "EBS snapshot",
+  ami: "AMI",
+  network_interface: "Network interface",
+  elastic_ip: "Elastic IP",
+  security_group: "Security group",
+  network_acl: "Network ACL",
+  vpc: "VPC",
+  subnet: "Subnet",
+  route_table: "Route table",
+  internet_gateway: "Internet gateway",
+  egress_only_igw: "Egress-only internet gateway",
+  nat_gateway: "NAT gateway",
+  vpc_endpoint: "VPC endpoint",
+  vpc_peering: "VPC peering",
+  transit_gateway: "Transit gateway",
+  tgw_attachment: "Transit gateway attachment",
+  vpn_connection: "VPN connection",
+  vpn_gateway: "Virtual private gateway",
+  customer_gateway: "Customer gateway",
+  load_balancer: "Load balancer",
+  target_group: "Target group",
+  autoscaling_group: "Auto Scaling group",
+  rds_instance: "RDS instance",
+  rds_cluster: "RDS / Aurora cluster",
+  lambda_function: "Lambda function",
+  s3_bucket: "S3 bucket",
+  aws_other: "Other (Resource Explorer)",
+};
+export const typeLabel = (t: string) => TYPE_LABEL[t] ?? t.replace(/_/g, " ");
+
+const covTag = (s: CovState | undefined) => {
+  const c = COV[s ?? "never"];
+  return <Tag tone={c.tone}>{c.word}</Tag>;
+};
+
+// --- Coverage ----------------------------------------------------------------------------------------------------------
+
+export function CoveragePanel({
+  account,
+  admin,
+  onChanged,
+}: {
+  account: AccountLite;
+  admin: boolean;
+  onChanged: () => void;
+}) {
+  const cols = useLoad(() => api.get<Collector[]>("/aws/collectors"), []);
+  const cov = useLoad(
+    () => api.get<Coverage>(`/aws/accounts/${account.id}/coverage`),
+    [account.id],
+  );
+  const [showPolicy, setShowPolicy] = useState(false);
+  if (cols.error || cov.error)
+    return <ErrorNote error={cols.error ?? cov.error} />;
+  if (!cols.data || !cov.data) return <Loading />;
+  const c = cov.data;
+  const byKey = new Map(c.rows.map((r) => [`${r.region}|${r.collector}`, r]));
+  const on = cols.data.filter((x) => !c.collectorsOff.includes(x.id));
+  const cells = on.flatMap((x) =>
+    (x.scope === "global" ? [c.global] : c.regions).map(
+      (r) => byKey.get(`${r}|${x.id}`)?.state ?? "never",
+    ),
+  );
+  const counts = cells.reduce<Record<string, number>>(
+    (m, s) => ({ ...m, [s]: (m[s] ?? 0) + 1 }),
+    {},
+  );
+  const verdict: { tone: DeckTone; word: string } =
+    !cells.length || counts.never === cells.length
+      ? { tone: "unk", word: "Unknown: nothing read yet" }
+      : (counts.complete ?? 0) === cells.length
+        ? { tone: "ok", word: "Complete" }
+        : { tone: "warn", word: "Partial" };
+  const alive =
+    c.collector &&
+    Date.now() - new Date(c.collector.heartbeat_at).getTime() < 3 * 60_000;
+  const lastOk =
+    c.rows
+      .map((r) => r.last_success)
+      .filter(Boolean)
+      .sort()
+      .at(-1) ?? null;
+  const categories = [...new Set(on.map((x) => x.categoryLabel))];
+  return (
+    <div className="aws-cov">
+      <div className="dk-tiles">
+        <span className="dk-tile">
+          Picture of this account
+          <b>
+            <Tag tone={verdict.tone}>{verdict.word}</Tag>
+          </b>
+          <span>
+            {counts.complete ?? 0} of {cells.length} reads complete
+            {counts.denied ? ` · ${counts.denied} without permission` : ""}
+            {counts.not_enabled ? ` · ${counts.not_enabled} not enabled` : ""}
+            {counts.failed ? ` · ${counts.failed} failed` : ""}
+          </span>
+        </span>
+        <span className="dk-tile">
+          Regions checked
+          <b>{c.regions.join(", ")}</b>
+          <span>
+            {c.regionMode === "all"
+              ? c.enabledRegions
+                ? `All ${c.enabledRegions.length} enabled Regions${c.excludedRegions.length ? `, minus ${c.excludedRegions.length} excluded` : ""}`
+                : "All enabled Regions (not read yet: using the home Region)"
+              : "Only the listed Regions"}
+          </span>
+        </span>
+        <span className="dk-tile">
+          Last successful discovery<b>{lastOk ? sinceAgo(lastOk) : "never"}</b>
+          <span>
+            Collector{" "}
+            {alive
+              ? `running · last cycle ${c.collector?.last_cycle ? sinceAgo(c.collector.last_cycle.at) : "starting"}`
+              : c.collector
+                ? `not seen since ${sinceAgo(c.collector.heartbeat_at)}`
+                : "never started"}
+          </span>
+        </span>
+      </div>
+      {!alive && (
+        <p className="dk-note">
+          The aws-collector container isn't running, so nothing new is read.
+          Start it with <span className="mono">cli/opsxctl start</span>. Splunk
+          monitoring is not affected.
+        </p>
+      )}
+      <Disclosure
+        title="Coverage by service and Region"
+        note={`${on.length} collectors · ${categories.length} categories`}
+        open={!!counts.denied || !!counts.failed}
+      >
+        <div className="ds-scroll">
+          <table className="ds-table aws-matrix">
+            <thead>
+              <tr>
+                <th>Service</th>
+                {c.regions.map((r) => (
+                  <th key={r}>{r}</th>
+                ))}
+                <th>Global</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categories.map((cat) => (
+                <CategoryRows
+                  key={cat}
+                  cat={cat}
+                  cols={on.filter((x) => x.categoryLabel === cat)}
+                  regions={c.regions}
+                  global={c.global}
+                  byKey={byKey}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="dk-note">
+          {Object.entries(COV).map(([k, v]) => (
+            <span key={k} style={{ marginRight: 12 }}>
+              <b>{v.word}</b>: {v.means}
+            </span>
+          ))}
+        </p>
+      </Disclosure>
+      <Disclosure
+        title="Read-only IAM policy for this scope"
+        note="exactly the actions of the collectors switched on"
+      >
+        {showPolicy ? (
+          <PolicyView accountId={account.id} />
+        ) : (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setShowPolicy(true)}
+          >
+            Show policy
+          </button>
+        )}
+      </Disclosure>
+      {admin && (
+        <Disclosure
+          title="Scope: Regions and collectors"
+          note="admin only · never enables anything in AWS"
+        >
+          <ScopeEditor
+            account={account}
+            cov={c}
+            collectors={cols.data}
+            onSaved={() => {
+              cov.reload();
+              onChanged();
+            }}
+          />
+        </Disclosure>
+      )}
+    </div>
+  );
+}
+
+function CategoryRows({
+  cat,
+  cols,
+  regions,
+  global,
+  byKey,
+}: {
+  cat: string;
+  cols: Collector[];
+  regions: string[];
+  global: string;
+  byKey: Map<string, CoverageRow>;
+}) {
+  return (
+    <>
+      <tr className="aws-matrix-cat">
+        <th colSpan={regions.length + 2}>{cat}</th>
+      </tr>
+      {cols.map((x) => (
+        <tr key={x.id}>
+          <td>
+            {x.title}
+            <span className="dk-note mono" style={{ display: "block" }}>
+              every {x.intervalMin} min
+            </span>
+          </td>
+          {(x.scope === "global" ? regions.map(() => null) : regions).map(
+            (r, i) =>
+              r ? (
+                <Cell key={r} row={byKey.get(`${r}|${x.id}`)} />
+              ) : (
+                <td key={`g${i}`} className="dk-note">
+                  —
+                </td>
+              ),
+          )}
+          {x.scope === "global" ? (
+            <Cell row={byKey.get(`${global}|${x.id}`)} />
+          ) : (
+            <td className="dk-note">—</td>
+          )}
+        </tr>
+      ))}
+    </>
+  );
+}
+
+function Cell({ row }: { row: CoverageRow | undefined }) {
+  const title = row
+    ? [
+        COV[row.state].means,
+        row.missing_action ? `Missing: ${row.missing_action}` : "",
+        row.note ?? "",
+        row.error ?? "",
+        row.last_attempt ? `Tried ${sinceAgo(row.last_attempt)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : COV.never.means;
+  return (
+    <td title={title}>
+      {covTag(row?.state)}
+      {row?.count !== null &&
+      row?.count !== undefined &&
+      (row.state === "complete" || row.state === "partial") ? (
+        <span className="dk-note"> {row.count}</span>
+      ) : null}
+      {row?.missing_action && (
+        <span className="dk-note mono aws-miss">{row.missing_action}</span>
+      )}
+    </td>
+  );
+}
+
+function PolicyView({ accountId }: { accountId: string }) {
+  const p = useLoad(
+    () =>
+      api.get<{
+        document: unknown;
+        lines: Array<{ action: string; scope: string; usedBy: string[] }>;
+        regions: string[] | null;
+      }>(`/aws/accounts/${accountId}/policy`),
+    [accountId],
+  );
+  const [copied, setCopied] = useState(false);
+  if (p.error) return <ErrorNote error={p.error} />;
+  if (!p.data) return <Loading />;
+  const text = JSON.stringify(p.data.document, null, 2);
+  return (
+    <>
+      <p className="dk-note">
+        Attach this to the OpsX role (instance role or assumed role). Describe /
+        List / Get-metadata actions only: no data, object, secret or log reads.{" "}
+        {p.data.regions
+          ? `Regional reads are limited to ${p.data.regions.join(", ")}.`
+          : "Regional reads aren't limited to Regions until the enabled Regions are known."}
+      </p>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={() => {
+          void navigator.clipboard?.writeText(text).then(() => setCopied(true));
+        }}
+      >
+        {copied ? "Copied" : "Copy policy JSON"}
+      </button>
+      <pre className="aws-pre">{text}</pre>
+      <DataTable
+        rows={p.data.lines}
+        rowKey={(l) => l.action}
+        pageSize={60}
+        columns={[
+          {
+            key: "a",
+            head: "Action",
+            cell: (l) => <span className="mono">{l.action}</span>,
+            sort: (l) => l.action,
+          },
+          {
+            key: "s",
+            head: "Scope",
+            cell: (l) => (l.scope === "global" ? "Global" : "Regions in scope"),
+          },
+          { key: "u", head: "Needed for", cell: (l) => l.usedBy.join(", ") },
+        ]}
+      />
+    </>
+  );
+}
+
+function ScopeEditor({
+  account,
+  cov,
+  collectors,
+  onSaved,
+}: {
+  account: AccountLite;
+  cov: Coverage;
+  collectors: Collector[];
+  onSaved: () => void;
+}) {
+  const [mode, setMode] = useState(cov.regionMode);
+  const [regions, setRegions] = useState(account.regions.join(", "));
+  const [excluded, setExcluded] = useState<string[]>(cov.excludedRegions);
+  const [off, setOff] = useState<string[]>(cov.collectorsOff);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.patch(`/aws/accounts/${account.id}/scope`, {
+        regionMode: mode,
+        regions: regions.split(/[\s,]+/).filter(Boolean),
+        excludedRegions: excluded,
+        collectorsOff: off,
+      });
+      onSaved();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = (list: string[], v: string) =>
+    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  return (
+    <div className="dk-form aws-scope">
+      <label>
+        Regions to read
+        <select
+          value={mode}
+          onChange={(e) => setMode(e.target.value as "all" | "list")}
+        >
+          <option value="all">All Regions enabled in the account</option>
+          <option value="list">Only the Regions listed</option>
+        </select>
+      </label>
+      <label>
+        {mode === "all" ? "Home Region (first)" : "Regions (first = home)"}
+        <input value={regions} onChange={(e) => setRegions(e.target.value)} />
+      </label>
+      {mode === "all" && cov.enabledRegions && (
+        <fieldset className="aws-checks">
+          <legend>Enabled Regions: untick to exclude</legend>
+          {cov.enabledRegions.map((r) => (
+            <label key={r}>
+              <input
+                type="checkbox"
+                checked={!excluded.includes(r)}
+                onChange={() => setExcluded(toggle(excluded, r))}
+              />{" "}
+              {r}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <fieldset className="aws-checks">
+        <legend>
+          Collectors: untick to stop reading (and drop from the policy)
+        </legend>
+        {collectors.map((x) => (
+          <label key={x.id}>
+            <input
+              type="checkbox"
+              checked={!off.includes(x.id)}
+              onChange={() => setOff(toggle(off, x.id))}
+            />{" "}
+            {x.title}
+          </label>
+        ))}
+      </fieldset>
+      <button
+        type="button"
+        className="btn btn-primary btn-sm"
+        disabled={busy}
+        onClick={save}
+      >
+        {busy ? "Saving…" : "Save scope"}
+      </button>
+      <ErrorNote error={err} />
+      <span className="dk-note">
+        OpsX never enables a Region or an AWS service. Disabled Regions stay
+        disabled.
+      </span>
+    </div>
+  );
+}
+
+// --- Resource Explorer -------------------------------------------------------------------------------------------------
+
+export interface InvRow {
+  id: string;
+  account_id: string;
+  account: string;
+  region: string;
+  type: string;
+  resource_id: string;
+  name: string | null;
+  state: string | null;
+  tags: Record<string, string>;
+  category: string;
+  service: string;
+  source: "api" | "config" | "resource_explorer";
+  collector: string;
+  arn: string | null;
+  observed_at: string;
+  first_seen: string;
+  gone_at: string | null;
+  resource_type: string | null;
+}
+
+const CATS = [
+  { value: "network", label: "Networking" },
+  { value: "compute", label: "Compute" },
+  { value: "storage", label: "Storage" },
+  { value: "database", label: "Databases" },
+  { value: "other", label: "Other services" },
+];
+
+export function ResourceExplorerView({
+  accounts,
+  initialCategory,
+}: {
+  accounts: AccountLite[];
+  initialCategory?: string;
+}) {
+  const [account, setAccount] = useState("");
+  const [category, setCategory] = useState(initialCategory ?? "");
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
+  const [gone, setGone] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const inv = useLoad(
+    () =>
+      api.get<{
+        rows: InvRow[];
+        facets: Array<{
+          category: string;
+          type: string;
+          region: string;
+          n: number;
+        }>;
+        limit: number;
+      }>(
+        `/aws/inventory?${new URLSearchParams({ ...(account ? { accountId: account } : {}), ...(category ? { category } : {}), ...(query ? { q: query } : {}), ...(gone ? { gone: "1" } : {}) })}`,
+      ),
+    [account, category, query, gone],
+  );
+  const rows = inv.data?.rows ?? [];
+  const typeOptions = useMemo(
+    () =>
+      [...new Set(rows.map((r) => r.type))]
+        .sort()
+        .map((t) => ({ value: t, label: typeLabel(t) })),
+    [rows],
+  );
+  if (!accounts.length)
+    return (
+      <EmptyState title="No AWS account connected">
+        Connect an account in Accounts & Regions. OpsX lists only what it read.
+      </EmptyState>
+    );
+  return (
+    <>
+      <form
+        className="aws-filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQuery(q.trim());
+        }}
+      >
+        <select
+          value={account}
+          onChange={(e) => setAccount(e.target.value)}
+          aria-label="Account"
+        >
+          <option value="">All accounts</option>
+          {accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          aria-label="Category"
+        >
+          <option value="">All categories</option>
+          {CATS.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Name, ID, tag or type"
+          aria-label="Search AWS resources"
+        />
+        <button className="btn btn-sm">Search</button>
+        <label className="dk-note">
+          <input
+            type="checkbox"
+            checked={gone}
+            onChange={(e) => setGone(e.target.checked)}
+          />{" "}
+          include deleted
+        </label>
+      </form>
+      <ErrorNote error={inv.error} />
+      {!inv.data && !inv.error ? (
+        <Loading />
+      ) : (
+        <DataTable
+          rows={rows}
+          rowKey={(r) => r.id}
+          onRow={(r) => setOpen(r.id)}
+          selected={open}
+          pageSize={50}
+          rowLabel={(r) => `${typeLabel(r.type)} ${r.name ?? r.resource_id}`}
+          filters={[
+            {
+              key: "type",
+              label: "Type",
+              get: (r) => r.type,
+              options: typeOptions,
+            },
+            { key: "region", label: "Region", get: (r) => r.region },
+          ]}
+          groupBy={{ label: "Type", get: (r) => typeLabel(r.type) }}
+          empty={
+            <EmptyState title="Nothing found">
+              No resource matches. If the account is new, discovery may still be
+              running: check coverage in Accounts & Regions. A Region or service
+              without permission shows there, never as an empty list here.
+            </EmptyState>
+          }
+          columns={[
+            {
+              key: "name",
+              head: "Resource",
+              cell: (r) => (
+                <span>
+                  <b>{r.name ?? r.resource_id}</b>
+                  {r.name && r.name !== r.resource_id && (
+                    <span className="dk-note mono" style={{ display: "block" }}>
+                      {r.resource_id.length > 60
+                        ? `…${r.resource_id.slice(-58)}`
+                        : r.resource_id}
+                    </span>
+                  )}
+                </span>
+              ),
+              sort: (r) => (r.name ?? r.resource_id).toLowerCase(),
+            },
+            {
+              key: "type",
+              head: "Type",
+              cell: (r) =>
+                r.source === "resource_explorer"
+                  ? (r.resource_type ?? "Other")
+                  : typeLabel(r.type),
+              sort: (r) => r.type,
+            },
+            {
+              key: "region",
+              head: "Region",
+              cell: (r) => r.region,
+              sort: (r) => r.region,
+            },
+            {
+              key: "state",
+              head: "State",
+              cell: (r) =>
+                r.gone_at ? (
+                  <Tag tone="unk">Deleted {sinceAgo(r.gone_at)}</Tag>
+                ) : (
+                  (r.state ?? "—")
+                ),
+            },
+            { key: "acct", head: "Account", cell: (r) => r.account },
+            {
+              key: "seen",
+              head: "Read",
+              cell: (r) => (
+                <span title={r.observed_at}>{sinceAgo(r.observed_at)}</span>
+              ),
+              sort: (r) => r.observed_at,
+            },
+          ]}
+        />
+      )}
+      {inv.data && rows.length >= inv.data.limit && (
+        <p className="dk-note">
+          Showing the first {inv.data.limit}. Narrow with a category or search.
+        </p>
+      )}
+      {open && (
+        <ResourceDrawer
+          id={open}
+          onClose={() => setOpen(null)}
+          onOpen={setOpen}
+        />
+      )}
+    </>
+  );
+}
+
+interface Detail {
+  resource: InvRow & {
+    config: Record<string, unknown>;
+    status: Record<string, unknown> | null;
+    status_at: string | null;
+    aws_account: string | null;
+  };
+  links: Array<{
+    from_type: string;
+    from_id: string;
+    relation: string;
+    to_type: string;
+    to_id: string;
+    layer: "configured" | "measured" | "inferred";
+    evidence: { call: string; field: string; detail?: string };
+    observed_at: string;
+    direction: "in" | "out";
+    other_row: string | null;
+    other_name: string | null;
+  }>;
+  changes: Array<{
+    id: string;
+    kind: string;
+    at: string;
+    source: string;
+    fields: string[];
+    before: unknown;
+    after: unknown;
+  }>;
+}
+
+const REL: Record<string, [string, string]> = {
+  in_vpc: ["in VPC", "contains"],
+  in_subnet: ["in subnet", "contains"],
+  attached_to: ["attached to", "has attached"],
+  uses: ["uses", "used by"],
+  associated_with: ["associated with", "associated with"],
+  routes_to: ["routes to", "is a route target of"],
+  allows_from: ["allows traffic from", "is allowed into"],
+  forwards_to: ["forwards to", "receives from"],
+  targets: ["targets", "is a target of"],
+  member_of: ["member of", "has member"],
+  connects: ["connects", "connected by"],
+  created_from: ["created from", "source of"],
+};
+
+export function ResourceDrawer({
+  id,
+  onClose,
+  onOpen,
+}: {
+  id: string;
+  onClose: () => void;
+  onOpen?: (id: string) => void;
+}) {
+  const d = useLoad(() => api.get<Detail>(`/aws/inventory/${id}`), [id]);
+  const r = d.data?.resource;
+  return (
+    <Drawer
+      title={r ? (r.name ?? r.resource_id) : "Resource"}
+      sub={r ? `${typeLabel(r.type)} · ${r.region} · ${r.account}` : undefined}
+      onClose={onClose}
+    >
+      <ErrorNote error={d.error} />
+      {!d.data && !d.error && <Loading />}
+      {r && d.data && (
+        <>
+          <ul className="dk-lines">
+            <li>
+              <span>ID</span> <span className="mono">{r.resource_id}</span>
+            </li>
+            {r.arn && (
+              <li>
+                <span>ARN</span>{" "}
+                <span className="mono" style={{ wordBreak: "break-all" }}>
+                  {r.arn}
+                </span>
+              </li>
+            )}
+            <li>
+              <span>State</span>{" "}
+              {r.gone_at ? (
+                <Tag tone="unk">Deleted {sinceAgo(r.gone_at)}</Tag>
+              ) : (
+                (r.state ?? "—")
+              )}
+            </li>
+            <li>
+              <span>Evidence</span>
+              <span>
+                {r.source === "resource_explorer"
+                  ? "AWS Resource Explorer (seen, not modelled by OpsX yet)"
+                  : `AWS API, collector ${r.collector}`}{" "}
+                · read {sinceAgo(r.observed_at)} · first seen{" "}
+                {sinceAgo(r.first_seen)}
+              </span>
+            </li>
+          </ul>
+          <Card
+            title="Relationships"
+            tag={
+              <span className="dk-note">
+                {d.data.links.length} read from AWS
+              </span>
+            }
+          >
+            {d.data.links.length === 0 ? (
+              <p className="dk-note">No relationship read for this resource.</p>
+            ) : (
+              <ul className="dk-lines">
+                {d.data.links.map((l, i) => {
+                  const otherType =
+                    l.direction === "out" ? l.to_type : l.from_type;
+                  const otherId = l.direction === "out" ? l.to_id : l.from_id;
+                  const rel =
+                    REL[l.relation]?.[l.direction === "out" ? 0 : 1] ??
+                    l.relation;
+                  return (
+                    <li key={i}>
+                      <Tag tone={l.layer === "configured" ? "info" : "unk"}>
+                        {l.layer === "configured"
+                          ? "Configured"
+                          : l.layer === "inferred"
+                            ? "Suggestion"
+                            : "Measured"}
+                      </Tag>
+                      <span>
+                        {rel}{" "}
+                        {l.other_row && onOpen ? (
+                          <button
+                            type="button"
+                            className="aws-link"
+                            onClick={() => onOpen(l.other_row!)}
+                          >
+                            {typeLabel(otherType)} {l.other_name ?? otherId}
+                          </button>
+                        ) : (
+                          <span>
+                            {typeLabel(otherType)}{" "}
+                            <span className="mono">{otherId}</span>
+                            {!l.other_row && (
+                              <span className="dk-note">
+                                {" "}
+                                (not in OpsX's inventory)
+                              </span>
+                            )}
+                          </span>
+                        )}
+                        <span className="dk-note" style={{ display: "block" }}>
+                          from <span className="mono">{l.evidence.call}</span> ·{" "}
+                          {l.evidence.field}
+                          {l.evidence.detail ? ` · ${l.evidence.detail}` : ""}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+          {r.status && (
+            <Disclosure
+              title="Live status from AWS"
+              note={r.status_at ? `read ${sinceAgo(r.status_at)}` : undefined}
+            >
+              <pre className="aws-pre">{JSON.stringify(r.status, null, 2)}</pre>
+            </Disclosure>
+          )}
+          <Disclosure
+            title="Configuration as read"
+            note="secrets and data values are never read"
+          >
+            <pre className="aws-pre">{JSON.stringify(r.config, null, 2)}</pre>
+            {Object.keys(r.tags ?? {}).length > 0 && (
+              <pre className="aws-pre">{JSON.stringify(r.tags, null, 2)}</pre>
+            )}
+          </Disclosure>
+          <Disclosure
+            title="Changes OpsX observed"
+            note={`${d.data.changes.length}`}
+            open={d.data.changes.length > 0}
+          >
+            {d.data.changes.length === 0 ? (
+              <p className="dk-note">
+                No change seen since OpsX started reading this resource.
+              </p>
+            ) : (
+              <ul className="dk-lines">
+                {d.data.changes.map((c) => (
+                  <li key={c.id}>
+                    <Tag
+                      tone={
+                        c.kind === "deleted"
+                          ? "bad"
+                          : c.kind === "created"
+                            ? "ok"
+                            : "warn"
+                      }
+                    >
+                      {c.kind}
+                    </Tag>
+                    <span>
+                      {sinceAgo(c.at)} · {c.fields.join(", ") || "—"}
+                      {c.kind === "changed" && (
+                        <span className="aws-diff">
+                          <pre className="aws-pre">
+                            {JSON.stringify(c.before, null, 1)}
+                          </pre>
+                          <pre className="aws-pre">
+                            {JSON.stringify(c.after, null, 1)}
+                          </pre>
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Disclosure>
+        </>
+      )}
+    </Drawer>
+  );
+}

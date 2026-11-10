@@ -6,7 +6,8 @@ import { Topbar } from "../kit";
 import { usePortfolio } from "../portfolio";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Heading, Panel, sinceAgo } from "../console/ui";
-import { DataTable, EmptyState } from "../console/ds";
+import { DataTable, Disclosure, EmptyState, useView, ViewTabs } from "../console/ds";
+import { CoveragePanel, ResourceExplorerView } from "./AwsDiscovery";
 import { TimeChart } from "../console/TimeChart";
 import {
   Card,
@@ -24,12 +25,15 @@ import {
 
 export const AWS_TABS = [
   { label: "Overview", to: "/aws" },
+  { label: "Resource Explorer", to: "/aws/resources" },
+  { label: "Architecture & Topology", to: "/aws/topology" },
+  { label: "Cost & Budgets", to: "/aws/cost" },
+  { label: "Security & IAM", to: "/aws/security" },
+  { label: "Networking", to: "/aws/network" },
+  { label: "Infrastructure", to: "/aws/compute" },
+  { label: "Monitoring", to: "/aws/monitoring" },
+  { label: "Changes & History", to: "/aws/changes" },
   { label: "Accounts & Regions", to: "/aws/accounts" },
-  { label: "EC2 & Compute", to: "/aws/compute" },
-  { label: "Storage & EBS", to: "/aws/storage" },
-  { label: "Cloud Monitoring", to: "/aws/monitoring" },
-  { label: "VPC & Networking", to: "/aws/network" },
-  { label: "Change Timeline", to: "/aws/changes" },
 ];
 
 interface Step {
@@ -53,6 +57,11 @@ interface Account {
   customers: Array<{ id: string; name: string }>;
   instances: number;
   volumes: number;
+  resources: number;
+  region_mode: "all" | "list";
+  enabled_regions: string[] | null;
+  coverage: Record<string, number> | null;
+  last_success: string | null;
 }
 interface Status {
   instanceStatus: string | null;
@@ -90,21 +99,39 @@ const LATER: Record<
   string,
   { title: string; stage: string; question: string; needs: string[] }
 > = {
-  network: {
-    title: "VPC & Networking",
-    stage: "Stage 4b",
-    question: "How are these environments connected on the network?",
+  topology: {
+    title: "Architecture & Topology",
+    stage: "A2",
+    question: "What does the AWS architecture look like right now?",
     needs: [
-      "ec2:DescribeVpcs, DescribeSubnets, DescribeRouteTables and related Describe calls",
-      "Kept apart: Configured, Measured and Inferred",
+      "Drawn only from discovered resources and the relationships read from AWS",
+      "Configured, measured and inferred relationships kept apart",
+    ],
+  },
+  cost: {
+    title: "Cost & Budgets",
+    stage: "B1",
+    question: "What is the account costing, and are we near a budget?",
+    needs: [
+      "A separate billing connection (Cost Explorer, Budgets), AWS's own numbers with their freshness",
+      "Cost Explorer requests capped (20 a day by default, pages counted)",
+    ],
+  },
+  security: {
+    title: "Security & IAM",
+    stage: "B2",
+    question: "Which identities, policies and controls exist, and what is exposed?",
+    needs: [
+      "IAM metadata, security-service findings and configured-exposure indicators, each citing its AWS evidence",
+      "Effective access is never claimed from one policy",
     ],
   },
   changes: {
-    title: "Change Timeline",
-    stage: "Stage 5",
-    question: "What changed in AWS around the time a problem started?",
+    title: "Changes & History",
+    stage: "A3",
+    question: "What changed in AWS, when and by whom?",
     needs: [
-      "cloudtrail:LookupEvents (90 days of management events per Region)",
+      "Configuration differences between reads (recorded from A1), CloudTrail write events every 5 min (A3)",
       "A change at the same time is never shown as the cause",
     ],
   },
@@ -225,8 +252,8 @@ export function AwsPage() {
             <>
               <Heading title={later.title} sub={later.question} />
               <Panel
-                title={`Not built yet: ${later.stage}`}
-                sub="Read-only, after the result of Stage 4a and your approval"
+                title={`Being built: stage ${later.stage}`}
+                sub="Approved (docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md). Read-only. Nothing is shown until it is read from AWS."
               >
                 <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
                   {later.needs.map((n) => (
@@ -252,8 +279,25 @@ export function AwsPage() {
                 and no customer is shown unhealthy because AWS isn't connected.
               </EmptyState>
             </>
+          ) : tab === "resources" ? (
+            <>
+              <Heading
+                title="Resource Explorer"
+                sub="Every AWS resource OpsX discovered, with its configuration, relationships and the evidence each came from."
+              />
+              <ResourceExplorerView accounts={list} />
+            </>
+          ) : tab === "network" ? (
+            <>
+              <Heading
+                title="Networking"
+                sub="VPCs, subnets, route tables, gateways, security groups, network ACLs, endpoints, peering and VPN, as configured in AWS. Configured paths are not proof that traffic flows."
+              />
+              <ResourceExplorerView accounts={list} initialCategory="network" />
+            </>
           ) : tab === "compute" ? (
-            <ComputeView
+            <InfrastructureView
+              list={list}
               rows={resources.data.filter((r) => r.type === "ec2_instance")}
               volumes={resources.data.filter((r) => r.type === "ebs_volume")}
             />
@@ -274,6 +318,44 @@ export function AwsPage() {
           ) : (
             <OverviewView list={list} rows={resources.data} />
           )}
+        </>
+      )}
+    </>
+  );
+}
+
+// Infrastructure: compute and storage health from AWS (EC2 status checks, EBS), plus every compute, storage and
+// database resource discovered.
+function InfrastructureView({
+  list,
+  rows,
+  volumes,
+}: {
+  list: Account[];
+  rows: Resource[];
+  volumes: Resource[];
+}) {
+  const [view, setView] = useView(["compute", "storage", "all"] as const);
+  return (
+    <>
+      <ViewTabs
+        label="Infrastructure"
+        value={view}
+        onChange={setView}
+        options={[
+          { key: "compute", label: "EC2 & compute", note: rows.filter((r) => !r.gone_at).length },
+          { key: "storage", label: "Storage & EBS", note: volumes.filter((r) => !r.gone_at).length },
+          { key: "all", label: "All compute, storage & databases" },
+        ]}
+      />
+      {view === "compute" ? (
+        <ComputeView rows={rows} volumes={volumes} />
+      ) : view === "storage" ? (
+        <StorageView rows={volumes} instances={rows} />
+      ) : (
+        <>
+          <Heading title="Compute, storage & databases" sub="Instances, Auto Scaling, Lambda, AMIs, volumes, snapshots, S3 buckets (metadata) and RDS." />
+          <ResourceExplorerView accounts={list} />
         </>
       )}
     </>
@@ -1039,7 +1121,15 @@ function AccountsView({
                 <span>{a.identity ?? "identity not checked"}</span>
               </span>
               <span className="dk-tile">
-                Regions<b>{a.regions.join(", ")}</b>
+                Regions
+                <b>
+                  {a.region_mode === "all"
+                    ? a.enabled_regions
+                      ? `All enabled (${a.enabled_regions.length})`
+                      : "All enabled"
+                    : a.regions.join(", ")}
+                </b>
+                <span>home {a.regions[0]}</span>
               </span>
               <span className="dk-tile">
                 Customers
@@ -1051,14 +1141,15 @@ function AccountsView({
               </span>
               <span className="dk-tile">
                 Discovered
-                <b>
+                <b>{a.resources} resources</b>
+                <span>
                   {a.instances} instances · {a.volumes} volumes
-                </b>
+                </span>
               </span>
             </div>
             {a.doctor && (
               <ul className="dk-lines dk-story">
-                {a.doctor.map((s) => (
+                {a.doctor.filter((s) => !s.name.startsWith("Coverage · ")).map((s) => (
                   <li key={s.name}>
                     <Tag
                       tone={
@@ -1091,6 +1182,31 @@ function AccountsView({
                 ))}
               </ul>
             )}
+            {a.doctor?.some((s) => s.name.startsWith("Coverage · ")) && (
+              <Disclosure
+                title="Doctor: permission per service"
+                note={`${a.doctor.filter((s) => s.name.startsWith("Coverage · ") && s.state === "ok").length} of ${a.doctor.filter((s) => s.name.startsWith("Coverage · ")).length} allowed`}
+              >
+                <ul className="dk-lines">
+                  {a.doctor
+                    .filter((s) => s.name.startsWith("Coverage · "))
+                    .map((s) => (
+                      <li key={s.name}>
+                        <Tag tone={s.state === "ok" ? "ok" : "warn"}>{s.state === "ok" ? "OK" : "Missing"}</Tag>
+                        <span>
+                          <strong>{s.name.slice("Coverage · ".length)}</strong> {s.detail}
+                          {s.fix ? (
+                            <span className="dk-note" style={{ display: "block" }}>
+                              Fix: {s.fix}
+                            </span>
+                          ) : null}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              </Disclosure>
+            )}
+            <CoveragePanel account={a} admin={admin} onChanged={reload} />
             <span className="dk-cust-foot">
               <span className="dk-note">
                 {a.doctor_at
@@ -1135,8 +1251,8 @@ function AccountsView({
               </span>
             </span>
             {read && busy === null && (
-              <p className="dk-note mono" style={{ margin: 0 }}>
-                Last read: {JSON.stringify(read)}
+              <p className="dk-note" style={{ margin: 0 }}>
+                Queued: the aws-collector reads every service on its next cycle (within a minute), then the pages update.
               </p>
             )}
           </Card>
@@ -1161,6 +1277,7 @@ function NewAccount({ onDone }: { onDone: () => void }) {
     name: "",
     mode: "default_chain" as "default_chain" | "assume_role",
     regions: "eu-north-1",
+    regionMode: "all" as "all" | "list",
     expected: "",
     roleArn: "",
     externalId: "",
@@ -1177,6 +1294,7 @@ function NewAccount({ onDone }: { onDone: () => void }) {
         name: f.name,
         authMode: f.mode,
         regions: f.regions.split(/[\s,]+/).filter(Boolean),
+        regionMode: f.regionMode,
         expectedAccountId: f.expected || undefined,
         ...(f.mode === "assume_role"
           ? { roleArn: f.roleArn, externalId: f.externalId || undefined }
@@ -1218,7 +1336,17 @@ function NewAccount({ onDone }: { onDone: () => void }) {
           />
         </label>
         <label>
-          Regions
+          Regions to read
+          <select
+            value={f.regionMode}
+            onChange={(e) => setF({ ...f, regionMode: e.target.value as "all" | "list" })}
+          >
+            <option value="all">All Regions enabled in the account</option>
+            <option value="list">Only the Regions listed</option>
+          </select>
+        </label>
+        <label>
+          {f.regionMode === "all" ? "Home Region" : "Regions (first = home)"}
           <input
             required
             value={f.regions}
@@ -1292,9 +1420,11 @@ function NewAccount({ onDone }: { onDone: () => void }) {
       </form>
       <ErrorNote error={err} />
       <span className="dk-note">
-        The instance role needs only Describe / Get / List permissions. The role
-        ARN and external ID are encrypted and never shown again. Nothing is read
-        until the Connection Doctor passes.
+        The role needs only Describe / Get / List permissions: after connecting,
+        copy the exact policy from the account's coverage section. The role ARN
+        and external ID are encrypted and never shown again. Nothing is read
+        until the Connection Doctor passes. OpsX never enables a Region or an
+        AWS service.
       </span>
     </Card>
   );

@@ -1,0 +1,51 @@
+# AWS Account Intelligence: set up and check (A1 onward)
+
+Read-only. OpsX never changes anything in AWS, never enables a Region or a service, and never reads data, secrets,
+object contents or log contents. Design: [AWS_ACCOUNT_INTELLIGENCE_PLAN.md](../AWS_ACCOUNT_INTELLIGENCE_PLAN.md).
+
+## On the OpsX server (lab: Stockholm, `eu-north-1`)
+
+1. Update and start (starts the new `aws-collector` container too):
+   ```bash
+   cd ~/OpsX && git pull && sg docker -c "cli/opsxctl start"
+   ```
+2. Give the OpsX role the new read-only policy. In OpsX: **AWS Operations › Accounts & Regions**, open the account,
+   **Read-only IAM policy for this scope › Show policy › Copy policy JSON**. In the AWS console: IAM › Roles ›
+   `OpsX-EC2-Role` › the OpsX policy › Edit › JSON › paste › Save. (This is an owner change in AWS, outside OpsX.)
+3. In OpsX, on the account card: **Run Connection Doctor**. The "permission per service" list shows each collector.
+   A missing one says exactly which action to add, or switch that collector off under **Scope**.
+4. **Read now**. Within a minute the collector reads every service; refresh the page. **Coverage by service and
+   Region** shows each read: Complete, Partial, No permission, Not enabled, Not available, Read failed, Not read yet.
+5. **Resource Explorer** lists everything discovered; click a resource for its configuration, every relationship with
+   the AWS call and field it was read from, and the changes OpsX observed.
+
+Without the database (inside the container, read-only), all collectors at once:
+```bash
+sg docker -c "cli/opsxctl aws-check eu-north-1 <account-id>"
+```
+
+## Scope
+
+- **Regions:** "All Regions enabled in the account" (default for new accounts) reads every Region the account has
+  enabled (`ec2:DescribeRegions`), minus the ones an admin unticks. "Only the Regions listed" reads just those. The
+  Stockholm lab account was registered before A1 and keeps "Only the Regions listed" until an admin changes it.
+- **Collectors:** an admin can switch any collector off; it stops reading and leaves the generated policy.
+- After changing the scope, copy the policy again: its Region condition and actions follow the scope.
+
+## What each state means
+
+| State | Meaning | What to do |
+|---|---|---|
+| Complete | Read in full | — |
+| Partial | Listing stopped at OpsX's page limit; nothing missing is marked deleted | Narrow the scope if it stays partial |
+| No permission | AWS refused: what exists there is **unknown**, not empty | Add the named action, or switch the collector off |
+| Not enabled | The AWS service isn't on (e.g. no Resource Explorer index) | Optional: the owner may turn it on. OpsX never does |
+| Not available | Region not enabled, or service not offered there | — |
+| Read failed | Network, throttling or an AWS error; older data stays with its age | Check outbound HTTPS from the OpsX server |
+
+## Limits
+
+- Inventory is refreshed every 15 to 60 minutes per service (network and compute every 15). Change detection from
+  CloudTrail comes in A3; until then a change is seen at the next scheduled read.
+- Public IP addresses, VPN pre-shared keys, Lambda environment values and customer gateway addresses are never stored.
+- Collector resources: 0.5 CPU, 384 MB, 3 tasks at once (`OPSX_AWS_CONCURRENCY`, 1 to 8).

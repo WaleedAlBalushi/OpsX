@@ -1,0 +1,20 @@
+/* AWS Account Intelligence: coverage matrix, resource explorer, topology. Uses the OpsX tokens from styles.css. */
+
+.aws-cov { display: grid; gap: 12px; }
+.aws-matrix td, .aws-matrix th { white-space: nowrap; vertical-align: top; }
+.aws-matrix-cat th { text-align: left; color: var(--muted-fg); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 14px; }
+.aws-miss { display: block; color: var(--bad); }
+.aws-pre {
+  background: var(--canvas); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 8px 0;
+  font-family: var(--mono); font-size: 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+}
+.aws-scope { display: grid; gap: 10px; }
+.aws-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.aws-checks legend { color: var(--muted-fg); font-size: 12px; padding: 0 4px; }
+.aws-checks label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.aws-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.aws-filters input:not([type]), .aws-filters input[type="text"] { min-width: 220px; flex: 1; }
+.aws-link { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; text-align: left; }
+.aws-link:hover { text-decoration: underline; }
+.aws-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 640px) { .aws-diff { grid-template-columns: 1fr; } }

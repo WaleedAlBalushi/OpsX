@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-08 (latest work: Workflow Studio U1 lists and loops, U2 expressions, Transform and Parse text, U3 servers & access, U4 remote commands, U6 HTTP and integration packages, U7 governance, Code node (plan complete); universal actions proposed in docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md)_
+_Last updated: 2026-11-10 (latest work: AWS Account Intelligence A1, discovery, coverage and IAM policy)_STUDIO_UNIVERSAL_ACTIONS.md)_
 
 ## 1. Why OpsX exists
 
@@ -56,6 +56,7 @@ milestone, not only the AWS ones.
 
 | # | Where OpsX runs | What it reads |
 |---|---|---|
+| 2026-11-10 | **AWS Account Intelligence A1, discovery and coverage:** 23 read-only collectors (network, compute, storage, databases, Resource Explorer long tail) in a separate `aws-collector` container, typed relationships with their AWS evidence, configuration changes (before / after), coverage per account × Region × service (permission gaps shown as such), all enabled Regions by default, generated least-privilege IAM policy, Resource Explorer page, 10 AWS areas | [note](progress/2026-11-10-aws-a1-discovery.md) |
 | 2026-11-09 | **Change Management C7, one process:** evidence inside the request form (search every recorded issue, open or recovered, with a preview of what is frozen: dates, affected resources, check results while open, investigation, notes; past-period preview), **Approval & notifications** section (authorized approver, To / CC who only read, sender, preview of the exact emails, submit and send, delivery log); personal Gmail / Microsoft 365 mailboxes by OAuth (send-only scope) next to the organization sender | [plan §7](CHANGE_MANAGEMENT_PLAN.md) |
 | 2026-11-08 | **Change Management C5, email and Slack:** approval email (SMTP or Microsoft 365) with Approve / Request changes / Reject links that open OpsX (sign-in + MFA as that approver, single-use, version-bound, 72 h), Slack summary, one central decision; Change Management plan C1–C6 complete | [note](progress/2026-11-08-change-management-c5-channels.md) |
 | 2026-11-08 | **Change Management C6, history:** search across people, resources and notes, date range, CSV export, print, retention (365 days records / 90 days logs, admin-set, open changes never removed) | [note](progress/2026-11-08-change-management-c6-history.md) |
@@ -271,6 +272,7 @@ New ideas go here first (date, idea, source), then move into a table above when 
 
 | Date | Decision |
 |---|---|
+| 2026-11-10 | AWS Account Intelligence approved (`AWS_ACCOUNT_INTELLIGENCE_PLAN.md` §13): official AWS Architecture Icons; least-privilege policy generated from the collectors; separate `aws-collector` container; all enabled Regions by default (never enables one); Cost Explorer capped at 20 requests a day (pages counted, configurable); CloudTrail kept 90 days with actor, action, resource, time, outcome and source IP (restricted), no user agent; VPC Flow Logs deferred (architecture ready). Order A1 → A2 → A3 → B1 → B2 → C → D. |
 | 2026-11-08 | Workflow Studio universal actions decided: typed commands checked against an admin allow-list plus catalog actions (no shell); SSH and AWS SSM both in U4; a SOC lead or admin (not the author) approves actions, allow-list rules and integration packages; sandboxed Code node after U4. |
 | 2026-11-08 | Workflow Studio becomes a general automation platform: generic nodes run operations defined as data (actions, integration packages) through purpose-bound connections, under a policy (docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md, U1–U7). Monitoring access is never execution access; no free shell. Owner asked to start; U1 built first. Open: typed commands vs catalog only, SSH or SSM first, approvers, code node. |
 | 2026-11-07 | Workflow Studio Phase 1 milestones 1–2 built: engine + separate runner + Studio UI; custom Splunk searches checked by Splunk's parser at every subsearch level. |
