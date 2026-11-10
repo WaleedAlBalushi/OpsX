@@ -88,3 +88,12 @@ button.aws-g-title:hover { text-decoration: underline; }
 .aws-diff > pre::before { display: block; font-family: var(--font); font-size: 11px; color: var(--muted-fg); margin-bottom: 4px; }
 .aws-diff > pre:nth-child(1)::before { content: "Before"; }
 .aws-diff > pre:nth-child(2)::before { content: "After"; }
+
+/* Cost & Budgets (B1) */
+.aws-costbars { margin: 0; }
+.aws-costbars svg { width: 100%; height: 190px; display: block; }
+.aws-costbars-grid { stroke: var(--border); stroke-width: 1; }
+.aws-costbars-axis { font-size: 11px; fill: var(--muted-fg); font-family: var(--font); }
+.aws-costbar { fill: color-mix(in oklab, var(--primary) 30%, transparent); }
+.aws-costbar.cur { fill: var(--primary); }
+.aws-costbar.est { fill: transparent; stroke: var(--primary); stroke-width: 1.5; stroke-dasharray: 3 2; }

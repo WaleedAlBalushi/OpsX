@@ -33,6 +33,15 @@ Without the database (inside the container, read-only), all collectors at once:
 sg docker -c "cli/opsxctl aws-check eu-north-1 <account-id>"
 ```
 
+## Cost & Budgets (billing connection)
+
+1. In the billing account (for the lab, the same account), give the role the billing policy: **Cost & Budgets ›
+   Billing connection › Read-only billing policy**. Cost Explorer must be enabled in the account (Billing console).
+2. **Connect billing** (admin): name, billing account ID, instance role or a role to assume, request limit (20 a
+   day by default; each Cost Explorer request, page and doctor probe counts, $0.01 each at AWS's price).
+3. **Run billing doctor**, then **Read now**. Amounts appear within a minute. AWS updates cost data at least once a
+   day: today and yesterday are marked estimated.
+
 ## Scope
 
 - **Regions:** "All Regions enabled in the account" (default for new accounts) reads every Region the account has

@@ -10,6 +10,7 @@ import { DataTable, Disclosure, EmptyState, useView, ViewTabs } from "../console
 import { CoveragePanel, ResourceExplorerView } from "./AwsDiscovery";
 import { AwsTopologyView } from "./AwsTopology";
 import { AwsChangesView } from "./AwsChanges";
+import { AwsCostView } from "./AwsCost";
 import { TimeChart } from "../console/TimeChart";
 import {
   Card,
@@ -101,15 +102,6 @@ const LATER: Record<
   string,
   { title: string; stage: string; question: string; needs: string[] }
 > = {
-  cost: {
-    title: "Cost & Budgets",
-    stage: "B1",
-    question: "What is the account costing, and are we near a budget?",
-    needs: [
-      "A separate billing connection (Cost Explorer, Budgets), AWS's own numbers with their freshness",
-      "Cost Explorer requests capped (20 a day by default, pages counted)",
-    ],
-  },
   security: {
     title: "Security & IAM",
     stage: "B2",
@@ -270,6 +262,14 @@ export function AwsPage() {
                 sub="Generated from the resources and relationships OpsX read from AWS. Click anything for its configuration and evidence."
               />
               <AwsTopologyView accounts={list} />
+            </>
+          ) : tab === "cost" ? (
+            <>
+              <Heading
+                title="Cost & Budgets"
+                sub="What the account costs, whether a budget is close, and where money may be wasted. AWS's own billing numbers, with their freshness."
+              />
+              <AwsCostView />
             </>
           ) : tab === "changes" ? (
             <>

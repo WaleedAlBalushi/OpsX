@@ -1,6 +1,7 @@
 import { query } from "../db";
 import { classify } from "./client";
 import { pollCloudTrail } from "./cloudtrail";
+import { billings, refreshBilling, type BillingRow } from "./billing";
 import { collector, COLLECTORS } from "./collectors";
 import type { AwsCollector } from "./collectors/types";
 import {
@@ -254,6 +255,17 @@ export async function runCycle(
       "UPDATE aws_refresh_requests SET done_at = NOW() WHERE id = ANY($1)",
       [requestIds],
     );
+  // Billing (B1): one connection at a time, only when due, within each connection's daily request budget.
+  for (const b of await billings()) {
+    if (Date.now() > deadline || !billingDue(b, Date.now())) continue;
+    try {
+      await refreshBilling(b);
+      ok++;
+    } catch (e) {
+      failed++;
+      console.error(`aws billing ${b.id} failed: ${classify(e).kind}`);
+    }
+  }
   return { tasks: tasks.length, ok, failed, changes, ms: Date.now() - started };
 }
 
@@ -274,3 +286,15 @@ export async function retention(): Promise<void> {
 }
 
 export { collector, COLLECTORS };
+
+// A billing refresh is due when asked for, never tried, or its interval passed (and at least an hour since the last
+// attempt, so a used-up request budget or a failing API isn't retried every cycle).
+export function billingDue(b: Pick<BillingRow, "status" | "last_refresh" | "refresh_requested_at" | "refresh_hours" | "parts">, now: number): boolean {
+  if (b.status !== "ok" && b.status !== "partial") return false;
+  const lastAttempt = b.parts?.daily?.at ? new Date(b.parts.daily.at).getTime() : null;
+  const requested = b.refresh_requested_at ? new Date(b.refresh_requested_at).getTime() : null;
+  if (requested && (!lastAttempt || requested > lastAttempt)) return true;
+  if (!lastAttempt) return true;
+  const lastOk = b.last_refresh ? new Date(b.last_refresh).getTime() : 0;
+  return now - lastOk >= b.refresh_hours * 3_600_000 && now - lastAttempt >= 3_600_000;
+}

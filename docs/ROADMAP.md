@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-10 (latest work: AWS Account Intelligence A3, change detection and Changes & History)_STUDIO_UNIVERSAL_ACTIONS.md)_
+_Last updated: 2026-11-10 (latest work: AWS Account Intelligence B1, Cost & Budgets)_STUDIO_UNIVERSAL_ACTIONS.md)_
 
 ## 1. Why OpsX exists
 
@@ -56,6 +56,7 @@ milestone, not only the AWS ones.
 
 | # | Where OpsX runs | What it reads |
 |---|---|---|
+| 2026-11-10 | **AWS Account Intelligence B1, Cost & Budgets:** separate read-only billing connection; Cost Explorer daily / monthly cost, AWS forecast and anomalies under a hard daily request limit (20 by default, pages and doctor probe counted); AWS Budgets, Free Tier, Cost Optimization Hub; OpsX comparisons labelled (month to date vs same days last month, 7-day increases); savings from AWS plus inventory facts with no invented price; freshness shown | [note](progress/2026-11-10-aws-b1-cost.md) |
 | 2026-11-10 | **AWS Account Intelligence A3, change detection:** CloudTrail write events every 5 min (cursor, dedup, under 2 req/s) trigger targeted re-reads of the touched services; full reconciliation still catches missed events; events kept 90 days (actor, action, resource, time, outcome, source IP for admins / SOC leads, no user agent); Changes & History page links each configuration change to the API call that made it; diagram badges recent changes | [note](progress/2026-11-10-aws-a3-changes.md) |
 | 2026-11-10 | **AWS Account Intelligence A2, automatic architecture diagram:** account → Region → VPC → AZ → subnet (tier from the route table), resources placed where AWS says, configured routes / load balancing / connectivity / security edges with their evidence, inferred pairs as suggestions, measured designed in (not collected); interactive (find, layers, collapse, saved positions, click for evidence), security view, freshness line, official AWS icons | [note](progress/2026-11-10-aws-a2-topology.md) |
 | 2026-11-10 | **AWS Account Intelligence A1, discovery and coverage:** 23 read-only collectors (network, compute, storage, databases, Resource Explorer long tail) in a separate `aws-collector` container, typed relationships with their AWS evidence, configuration changes (before / after), coverage per account × Region × service (permission gaps shown as such), all enabled Regions by default, generated least-privilege IAM policy, Resource Explorer page, 10 AWS areas | [note](progress/2026-11-10-aws-a1-discovery.md) |

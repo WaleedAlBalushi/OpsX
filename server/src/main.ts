@@ -26,6 +26,7 @@ import { SearchController } from "./assurance/search.controller";
 import { LogsController } from "./assurance/logs.controller";
 import { DeliveryController } from "./assurance/delivery.controller";
 import { AwsController } from "./aws/aws.controller";
+import { AwsBillingController } from "./aws/billing.controller";
 import {
   ExecutionBindingsController,
   ServersController,
@@ -65,6 +66,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     MailAccountsController,
     DeliveryController,
     AwsController,
+    AwsBillingController,
     ServersController,
     ExecutionBindingsController,
     CommandRulesController,

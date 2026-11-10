@@ -297,6 +297,13 @@ check "aws topology of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aw
 check "aws layout save refuses a bad view name" 'HTTP400' "$(call "$JAR" POST /aws/topology/layout '{"accountId":"00000000-0000-0000-0000-000000000000","view":"../x","positions":{}}')"
 check "aws changes listed (none without an account)" '"changes":[]' "$(call "$JAR" GET '/aws/changes?hours=24')"
 check "aws changes need sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/changes)"
+check "aws billing: none connected, nothing invented" 'HTTP200' "$(call "$JAR" GET /aws/billing)"
+check "aws billing policy is read-only Cost Explorer / Budgets" '"ce:GetCostAndUsage"' "$(call "$JAR" GET /aws/billing/policy)"
+check "aws billing refuses a request limit above 500" 'HTTP400' "$(call "$JAR" POST /aws/billing '{"name":"x","authMode":"default_chain","dailyRequestCap":600}')"
+BILL=$(call "$JAR" POST /aws/billing '{"name":"Smoke billing","authMode":"default_chain"}')
+check "aws billing connection created (default limit 20)" '"id"' "$BILL"
+check "aws billing default request limit is 20" '"daily_request_cap":20' "$(call "$JAR" GET /aws/billing)"
+check "aws billing read refused before the doctor" 'HTTP400' "$(call "$JAR" POST "/aws/billing/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$BILL")/refresh")"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 
 echo "Lockout"
