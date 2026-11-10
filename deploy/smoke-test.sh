@@ -292,6 +292,9 @@ check "aws collectors listed with their actions" '"actions":["ec2:DescribeSubnet
 check "aws inventory empty without an account" '"rows":[]' "$(call "$JAR" GET /aws/inventory)"
 check "aws inventory needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/inventory)"
 check "aws scope change on unknown account refused" 'HTTP404' "$(call "$JAR" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/scope '{"regionMode":"all"}')"
+check "aws topology needs an account" 'HTTP400' "$(call "$JAR" GET /aws/topology)"
+check "aws topology of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aws/topology?accountId=00000000-0000-0000-0000-000000000000')"
+check "aws layout save refuses a bad view name" 'HTTP400' "$(call "$JAR" POST /aws/topology/layout '{"accountId":"00000000-0000-0000-0000-000000000000","view":"../x","positions":{}}')"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 
 echo "Lockout"

@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-10 (latest work: AWS Account Intelligence A1, discovery, coverage and IAM policy)_STUDIO_UNIVERSAL_ACTIONS.md)_
+_Last updated: 2026-11-10 (latest work: AWS Account Intelligence A2, automatic architecture diagram)_STUDIO_UNIVERSAL_ACTIONS.md)_
 
 ## 1. Why OpsX exists
 
@@ -56,6 +56,7 @@ milestone, not only the AWS ones.
 
 | # | Where OpsX runs | What it reads |
 |---|---|---|
+| 2026-11-10 | **AWS Account Intelligence A2, automatic architecture diagram:** account → Region → VPC → AZ → subnet (tier from the route table), resources placed where AWS says, configured routes / load balancing / connectivity / security edges with their evidence, inferred pairs as suggestions, measured designed in (not collected); interactive (find, layers, collapse, saved positions, click for evidence), security view, freshness line, official AWS icons | [note](progress/2026-11-10-aws-a2-topology.md) |
 | 2026-11-10 | **AWS Account Intelligence A1, discovery and coverage:** 23 read-only collectors (network, compute, storage, databases, Resource Explorer long tail) in a separate `aws-collector` container, typed relationships with their AWS evidence, configuration changes (before / after), coverage per account × Region × service (permission gaps shown as such), all enabled Regions by default, generated least-privilege IAM policy, Resource Explorer page, 10 AWS areas | [note](progress/2026-11-10-aws-a1-discovery.md) |
 | 2026-11-09 | **Change Management C7, one process:** evidence inside the request form (search every recorded issue, open or recovered, with a preview of what is frozen: dates, affected resources, check results while open, investigation, notes; past-period preview), **Approval & notifications** section (authorized approver, To / CC who only read, sender, preview of the exact emails, submit and send, delivery log); personal Gmail / Microsoft 365 mailboxes by OAuth (send-only scope) next to the organization sender | [plan §7](CHANGE_MANAGEMENT_PLAN.md) |
 | 2026-11-08 | **Change Management C5, email and Slack:** approval email (SMTP or Microsoft 365) with Approve / Request changes / Reject links that open OpsX (sign-in + MFA as that approver, single-use, version-bound, 72 h), Slack summary, one central decision; Change Management plan C1–C6 complete | [note](progress/2026-11-08-change-management-c5-channels.md) |

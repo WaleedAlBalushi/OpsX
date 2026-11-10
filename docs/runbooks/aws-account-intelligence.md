@@ -19,6 +19,11 @@ object contents or log contents. Design: [AWS_ACCOUNT_INTELLIGENCE_PLAN.md](../A
 5. **Resource Explorer** lists everything discovered; click a resource for its configuration, every relationship with
    the AWS call and field it was read from, and the changes OpsX observed.
 
+6. **Architecture & Topology** draws the account by itself from what was read: VPCs, AZs, public / private subnets
+   (decided from each route table), gateways, load balancers, instances with their volumes, databases, buckets.
+   Click any box or line for its AWS evidence. **Security relationships** shows which groups allow which, and rules
+   open to the internet. The line above the diagram says how old the oldest part is and which reads are missing.
+
 Without the database (inside the container, read-only), all collectors at once:
 ```bash
 sg docker -c "cli/opsxctl aws-check eu-north-1 <account-id>"

@@ -8,6 +8,7 @@ import { ErrorNote, Loading, useLoad } from "../ui";
 import { Heading, Panel, sinceAgo } from "../console/ui";
 import { DataTable, Disclosure, EmptyState, useView, ViewTabs } from "../console/ds";
 import { CoveragePanel, ResourceExplorerView } from "./AwsDiscovery";
+import { AwsTopologyView } from "./AwsTopology";
 import { TimeChart } from "../console/TimeChart";
 import {
   Card,
@@ -99,15 +100,6 @@ const LATER: Record<
   string,
   { title: string; stage: string; question: string; needs: string[] }
 > = {
-  topology: {
-    title: "Architecture & Topology",
-    stage: "A2",
-    question: "What does the AWS architecture look like right now?",
-    needs: [
-      "Drawn only from discovered resources and the relationships read from AWS",
-      "Configured, measured and inferred relationships kept apart",
-    ],
-  },
   cost: {
     title: "Cost & Budgets",
     stage: "B1",
@@ -278,6 +270,14 @@ export function AwsPage() {
                 authorized account. Splunk monitoring doesn't depend on this,
                 and no customer is shown unhealthy because AWS isn't connected.
               </EmptyState>
+            </>
+          ) : tab === "topology" ? (
+            <>
+              <Heading
+                title="Architecture & Topology"
+                sub="Generated from the resources and relationships OpsX read from AWS. Click anything for its configuration and evidence."
+              />
+              <AwsTopologyView accounts={list} />
             </>
           ) : tab === "resources" ? (
             <>

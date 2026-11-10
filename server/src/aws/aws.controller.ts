@@ -16,12 +16,26 @@ import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { seal } from "../security/secretbox";
 import { oneOf, req as reqText, text, uuid } from "../validate";
+
+// Collectors whose reads make up the architecture diagram: its freshness is the oldest of their last reads.
+const DIAGRAM_COLLECTORS = [
+  "vpc.vpcs",
+  "vpc.subnets",
+  "vpc.route_tables",
+  "vpc.internet_gateways",
+  "vpc.nat_gateways",
+  "ec2.security_groups",
+  "ec2.instances",
+  "ec2.volumes",
+  "elb.load_balancers",
+];
 import { COLLECTORS, collector } from "./collectors";
 import { CATEGORY_LABEL } from "./collectors/types";
 import { runAwsDoctor } from "./doctor";
 import { GLOBAL } from "./discovery";
 import { accounts, authOf, scopeRegions } from "./inventory";
 import { policyDocument, policyLines } from "./policy";
+import { buildTopology, type Link as TLink, type Row as TRow } from "./topology";
 
 // AWS Operations, Stage 4a. Read-only towards AWS: the only writes here are OpsX's own records (account
 // registration, doctor results, stored evidence). The role ARN and external ID are encrypted and never returned.
@@ -293,6 +307,80 @@ export class AwsController {
     if (!a) throw new NotFoundException();
     const regions = a.region_mode === "list" || a.enabled_regions?.length ? scopeRegions(a) : null;
     return { document: policyDocument(a.collectors_off, regions), lines: policyLines(a.collectors_off), regions };
+  }
+
+  // The architecture diagram: drawn only from discovered resources and the links read from AWS, with how fresh each
+  // part is and which reads are missing (a missing read means the diagram may be incomplete, never that nothing exists).
+  @Get("topology")
+  async topology(@Query("accountId") accountId?: string, @Query("region") region?: string) {
+    if (!accountId) throw new BadRequestException("accountId is required.");
+    const [a] = await accounts(uuid(accountId));
+    if (!a) throw new NotFoundException();
+    const reg = region && REGION.test(region) ? region : null;
+    const rows = await query<TRow>(
+      `SELECT id, region, type, resource_id, name, state, tags, config, status, observed_at FROM aws_resources
+       WHERE account_id = $1 AND gone_at IS NULL AND ($2::text IS NULL OR region = $2 OR region = 'global') LIMIT 20000`,
+      [a.id, reg],
+    );
+    const links = await query<TLink>(
+      `SELECT region, from_type, from_id, relation, to_type, to_id, layer, evidence FROM aws_resource_links
+       WHERE account_id = $1 AND ($2::text IS NULL OR region = $2 OR region = 'global') LIMIT 50000`,
+      [a.id, reg],
+    );
+    const cov = await query<{ region: string; collector: string; state: string; last_success: string | null; missing_action: string | null }>(
+      "SELECT region, collector, state, last_success, missing_action FROM aws_coverage WHERE account_id = $1 AND collector = ANY($2)",
+      [a.id, DIAGRAM_COLLECTORS],
+    );
+    const regions = reg ? [reg] : scopeRegions(a);
+    const freshness = regions.map((r) => {
+      const parts = DIAGRAM_COLLECTORS.map((c) => cov.find((x) => x.region === r && x.collector === c) ?? { collector: c, state: "never", last_success: null, missing_action: null });
+      const done = parts.filter((p) => p.last_success).map((p) => p.last_success!).sort();
+      return {
+        region: r,
+        oldest: done.length === parts.length ? done[0] : null,
+        newest: done.at(-1) ?? null,
+        gaps: parts.filter((p) => p.state !== "complete").map((p) => ({ collector: p.collector, state: p.state, missing: p.missing_action })),
+      };
+    });
+    const collectorState = await one<{ heartbeat_at: string }>("SELECT heartbeat_at FROM aws_collector_state WHERE id = 'aws-collector'");
+    const layouts = await query<{ view: string; positions: Record<string, [number, number]> }>(
+      "SELECT view, positions FROM aws_topology_layouts WHERE account_id = $1",
+      [a.id],
+    );
+    return {
+      ...buildTopology(rows, links),
+      regionsInScope: regions,
+      freshness,
+      collectorAlive: !!collectorState && Date.now() - new Date(collectorState.heartbeat_at).getTime() < 3 * 60_000,
+      measured: { available: false, why: "Measured traffic needs VPC Flow Logs, which OpsX doesn't read without a separate approval (they can cost money)." },
+      layouts: Object.fromEntries(layouts.map((l) => [l.view, l.positions])),
+    };
+  }
+
+  // A person's own arrangement of a diagram view. Positions only: discovery still decides what is drawn.
+  @Post("topology/layout")
+  @Roles("admin", "soc_lead", "engineer")
+  async saveLayout(@Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
+    const accountId = uuid(String(body?.accountId ?? ""));
+    const view = String(body?.view ?? "");
+    if (!/^[a-z0-9:_.-]{1,120}$/.test(view)) throw new BadRequestException("Bad view name.");
+    const raw = (body?.positions ?? {}) as Record<string, unknown>;
+    const entries = Object.entries(raw).slice(0, 5000);
+    const positions: Record<string, [number, number]> = {};
+    for (const [k, v] of entries) {
+      if (k.length > 300 || !Array.isArray(v) || v.length !== 2) continue;
+      const [x, y] = v.map(Number);
+      if (Number.isFinite(x) && Number.isFinite(y) && Math.abs(x!) < 1e6 && Math.abs(y!) < 1e6) positions[k] = [Math.round(x!), Math.round(y!)];
+    }
+    if (!(await one("SELECT 1 FROM aws_accounts WHERE id = $1", [accountId]))) throw new NotFoundException();
+    if (!Object.keys(positions).length) await query("DELETE FROM aws_topology_layouts WHERE account_id = $1 AND view = $2", [accountId, view]);
+    else
+      await query(
+        `INSERT INTO aws_topology_layouts (account_id, view, positions, updated_by) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (account_id, view) DO UPDATE SET positions = EXCLUDED.positions, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        [accountId, view, JSON.stringify(positions), req.auth.user.id],
+      );
+    return { ok: true, saved: Object.keys(positions).length };
   }
 
   // Resource Explorer: every discovered resource, filtered. Records Resource Explorer saw for a type OpsX models
