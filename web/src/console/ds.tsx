@@ -8,13 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import {
-  ChevronDown,
-  ChevronRight,
-  Columns3,
-  MoreHorizontal,
-  X,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, MoreHorizontal, X } from "lucide-react";
 
 // The OpsX design system: one drawer, one table, one set of view tabs, one way to fold detail. A page chooses what to
 // show. These decide how it behaves, so the same thing works the same way everywhere.
@@ -245,21 +239,7 @@ export function Hint({ id, children }: { id: string; children: ReactNode }) {
 }
 
 // --- Secondary actions in one quiet menu. -------------------------------------------------------------------------------
-export function MoreMenu({
-  children,
-  label = "More actions",
-  icon,
-  text,
-  keepOpen = false,
-}: {
-  children: ReactNode;
-  label?: string;
-  icon?: ReactNode;
-  // A visible word next to the icon (e.g. "Columns").
-  text?: string;
-  // Lists of checkboxes stay open while ticking.
-  keepOpen?: boolean;
-}) {
+export function MoreMenu({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -282,25 +262,15 @@ export function MoreMenu({
       <button
         type="button"
         className="btn btn-sm"
-        aria-label={label}
+        aria-label="More actions"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(!open);
-        }}
+        onClick={() => setOpen(!open)}
       >
-        {icon ?? <MoreHorizontal size={15} aria-hidden="true" />}
-        {text}
+        <MoreHorizontal size={15} aria-hidden="true" />
       </button>
       {open && (
-        <div
-          role="menu"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!keepOpen) setOpen(false);
-          }}
-        >
+        <div role="menu" onClick={() => setOpen(false)}>
           {children}
         </div>
       )}
@@ -337,14 +307,6 @@ export interface Column<T> {
   cell: (row: T) => ReactNode;
   sort?: (row: T) => string | number;
   align?: "right";
-  // Can be switched off in "Columns"; `hidden` = off until switched on.
-  hideable?: boolean;
-  hidden?: boolean;
-}
-export interface RowAction {
-  label: string;
-  to?: string;
-  onSelect?: () => void;
 }
 export interface Filter<T> {
   key: string;
@@ -368,8 +330,6 @@ export function DataTable<T>({
   empty,
   actions,
   rowLabel,
-  id,
-  rowActions,
 }: {
   rows: T[];
   columns: Array<Column<T>>;
@@ -394,10 +354,6 @@ export function DataTable<T>({
   empty?: ReactNode;
   actions?: ReactNode;
   rowLabel?: (row: T) => string;
-  // Remembers which columns are shown, per browser.
-  id?: string;
-  // The row's own actions, in a menu at the end of the row.
-  rowActions?: (row: T) => RowAction[];
 }) {
   const [text, setText] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
@@ -408,32 +364,6 @@ export function DataTable<T>({
   const [all, setAll] = useState(false);
   const [grouped, setGrouped] = useState(false);
   const [shut, setShut] = useState<Set<string>>(new Set());
-  const colKey = id ? `opsx-cols-${id}` : null;
-  const [off, setOff] = useState<Set<string>>(() => {
-    const dflt = new Set(columns.filter((c) => c.hidden).map((c) => c.key));
-    if (!colKey) return dflt;
-    try {
-      const v = JSON.parse(localStorage.getItem(colKey) ?? "null");
-      return Array.isArray(v) ? new Set(v as string[]) : dflt;
-    } catch {
-      return dflt;
-    }
-  });
-  const toggleCol = (k: string) => {
-    const next = new Set(off);
-    if (next.has(k)) next.delete(k);
-    else next.add(k);
-    setOff(next);
-    if (colKey)
-      try {
-        localStorage.setItem(colKey, JSON.stringify([...next]));
-      } catch {
-        // storage blocked: the choice lasts for this visit
-      }
-  };
-  const cols = columns.filter((c) => !c.hideable || !off.has(c.key));
-  const hideable = columns.filter((c) => c.hideable);
-  const active = filters.filter((f) => values[f.key]);
   const term = text.trim().toLowerCase();
   const base = useMemo(
     () =>
@@ -482,43 +412,16 @@ export function DataTable<T>({
             : undefined
         }
       >
-        {cols.map((c) => (
+        {columns.map((c) => (
           <td key={c.key} className={c.align === "right" ? "num" : undefined}>
             {c.cell(r)}
           </td>
         ))}
-        {rowActions && (
-          <td className="ds-row-actions" onClick={(e) => e.stopPropagation()}>
-            <MoreMenu label={`Actions for ${rowLabel?.(r) ?? "this row"}`}>
-              {rowActions(r).map((a) =>
-                a.to ? (
-                  <Link key={a.label} role="menuitem" to={a.to}>
-                    {a.label}
-                  </Link>
-                ) : (
-                  <button
-                    key={a.label}
-                    type="button"
-                    role="menuitem"
-                    onClick={a.onSelect}
-                  >
-                    {a.label}
-                  </button>
-                ),
-              )}
-            </MoreMenu>
-          </td>
-        )}
       </tr>
     );
   };
   const hasBar =
-    !!search ||
-    filters.length > 0 ||
-    !!quick ||
-    !!groupBy ||
-    !!actions ||
-    hideable.length > 0;
+    !!search || filters.length > 0 || !!quick || !!groupBy || !!actions;
   return (
     <div className="ds-table">
       {hasBar && (
@@ -589,63 +492,7 @@ export function DataTable<T>({
               Group by {groupBy.label}
             </label>
           )}
-          {hideable.length > 0 && (
-            <MoreMenu
-              label="Choose columns"
-              icon={<Columns3 size={14} aria-hidden="true" />}
-              text="Columns"
-              keepOpen
-            >
-              {hideable.map((c) => (
-                <label
-                  key={c.key}
-                  className="ds-check"
-                  role="menuitemcheckbox"
-                  aria-checked={!off.has(c.key)}
-                >
-                  <input
-                    type="checkbox"
-                    checked={!off.has(c.key)}
-                    onChange={() => toggleCol(c.key)}
-                  />
-                  {c.head}
-                </label>
-              ))}
-            </MoreMenu>
-          )}
-          <span className="ds-count" aria-live="polite">
-            {shown.length === rows.length
-              ? `${rows.length} ${rows.length === 1 ? "row" : "rows"}`
-              : `${shown.length} of ${rows.length}`}
-          </span>
           {actions && <span className="ds-bar-actions">{actions}</span>}
-        </div>
-      )}
-      {active.length > 0 && (
-        <div className="ds-chips" aria-label="Active filters">
-          {active.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              className="ds-chip"
-              onClick={() => setValues({ ...values, [f.key]: "" })}
-              aria-label={`Remove filter ${f.label}`}
-            >
-              {f.label}:{" "}
-              {f.options?.find((o) => o.value === values[f.key])?.label ??
-                values[f.key]}
-              <X size={12} aria-hidden="true" />
-            </button>
-          ))}
-          {active.length > 1 && (
-            <button
-              type="button"
-              className="ds-chip-clear"
-              onClick={() => setValues({})}
-            >
-              Clear filters
-            </button>
-          )}
         </div>
       )}
       {shown.length === 0 ? (
@@ -655,7 +502,7 @@ export function DataTable<T>({
           <table className={onRow ? "ds-pick" : undefined}>
             <thead>
               <tr>
-                {cols.map((c) => {
+                {columns.map((c) => {
                   const on = sort?.key === c.key;
                   return (
                     <th
@@ -687,9 +534,7 @@ export function DataTable<T>({
                               aria-hidden="true"
                               style={{
                                 transform:
-                                  sort!.dir === 1
-                                    ? "rotate(180deg)"
-                                    : undefined,
+                                  sort!.dir === 1 ? "rotate(180deg)" : undefined,
                               }}
                             />
                           )}
@@ -700,11 +545,6 @@ export function DataTable<T>({
                     </th>
                   );
                 })}
-                {rowActions && (
-                  <th className="ds-row-actions">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                )}
               </tr>
             </thead>
             {groups ? (
@@ -713,7 +553,7 @@ export function DataTable<T>({
                 return (
                   <tbody key={g}>
                     <tr className="ds-group">
-                      <td colSpan={cols.length + (rowActions ? 1 : 0)}>
+                      <td colSpan={columns.length}>
                         <button
                           type="button"
                           aria-expanded={!closed}
@@ -759,13 +599,7 @@ export function DataTable<T>({
 }
 
 // --- A term with its meaning on hover or focus. For words a new engineer may not know. ----------------------------------
-export function Term({
-  children,
-  means,
-}: {
-  children: ReactNode;
-  means: string;
-}) {
+export function Term({ children, means }: { children: ReactNode; means: string }) {
   const id = useId();
   return (
     <span className="ds-term">
@@ -786,13 +620,7 @@ export function SummaryCards({
   onChange,
   label,
 }: {
-  items: Array<{
-    key: string;
-    label: string;
-    count: number;
-    tone?: "ok" | "warn" | "bad" | "unk";
-    note?: string;
-  }>;
+  items: Array<{ key: string; label: string; count: number; tone?: "ok" | "warn" | "bad" | "unk"; note?: string }>;
   value?: string;
   onChange?: (key: string) => void;
   label: string;
@@ -804,22 +632,12 @@ export function SummaryCards({
         const body = (
           <>
             <span className="ds-card-label">{i.label}</span>
-            <span
-              className={`ds-card-value${i.count && i.tone ? ` cx-${i.tone}` : ""}`}
-            >
-              {i.count}
-            </span>
+            <span className={`ds-card-value${i.count && i.tone ? ` cx-${i.tone}` : ""}`}>{i.count}</span>
             {i.note && <span className="ds-card-note">{i.note}</span>}
           </>
         );
         return onChange ? (
-          <button
-            key={i.key}
-            type="button"
-            className={`ds-card${on ? " on" : ""}`}
-            aria-pressed={on}
-            onClick={() => onChange(on ? "" : i.key)}
-          >
+          <button key={i.key} type="button" className={`ds-card${on ? " on" : ""}`} aria-pressed={on} onClick={() => onChange(on ? "" : i.key)}>
             {body}
           </button>
         ) : (
@@ -833,8 +651,7 @@ export function SummaryCards({
 }
 
 // --- One automated finding: what was checked, what it showed, and the evidence, all visible. Only the query folds. -------
-export type FindingResult =
-  "warning" | "supports" | "not_observed" | "cannot" | "failed";
+export type FindingResult = "warning" | "supports" | "not_observed" | "cannot" | "failed";
 export const FINDING_WORD: Record<FindingResult, string> = {
   warning: "Warning observed",
   supports: "Evidence supports",
@@ -866,9 +683,7 @@ export function Finding({
   return (
     <article className={`ds-finding t-${FINDING_TONE[result]}`}>
       <header>
-        <span className={`ds-result t-${FINDING_TONE[result]}`}>
-          {FINDING_WORD[result]}
-        </span>
+        <span className={`ds-result t-${FINDING_TONE[result]}`}>{FINDING_WORD[result]}</span>
         <strong>{title}</strong>
       </header>
       {children && <div className="ds-finding-body">{children}</div>}
@@ -893,20 +708,13 @@ export function RankBars({
   kind: string;
   unit?: string;
 }) {
-  if (!items.length)
-    return (
-      <p className="small muted" style={{ margin: 0 }}>
-        No {kind.toLowerCase()} reported.
-      </p>
-    );
+  if (!items.length) return <p className="small muted" style={{ margin: 0 }}>No {kind.toLowerCase()} reported.</p>;
   const top = Math.max(...items.map((i) => i.share), 1);
   return (
     <ol className="ds-rank" aria-label={kind}>
       {items.map((i) => (
         <li key={i.name}>
-          <span className="ds-rank-name" title={i.name}>
-            {i.name}
-          </span>
+          <span className="ds-rank-name" title={i.name}>{i.name}</span>
           <span className="ds-rank-bar" aria-hidden="true">
             <i style={{ width: `${(i.share / top) * 100}%` }} />
           </span>

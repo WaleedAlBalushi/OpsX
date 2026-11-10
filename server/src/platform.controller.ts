@@ -53,11 +53,7 @@ export class PlatformController {
       (SELECT count(*) FROM change_requests WHERE status = 'requested')::int
         + (SELECT count(*) FROM baseline_items b WHERE b.status = 'proposed' AND EXISTS (
             SELECT 1 FROM baseline_items a WHERE a.customer_id = b.customer_id AND a.kind = b.kind
-              AND a.subject = b.subject AND a.status = 'approved'))::int AS changes_waiting,
-      (SELECT count(*) FROM change_requests WHERE status = 'requested')::int AS change_requests_waiting,
-      (SELECT count(*) FROM workflow_approvals WHERE status = 'pending')::int AS workflow_approvals_waiting,
-      (SELECT count(DISTINCT situation_id) FROM issues WHERE closed_at IS NULL AND situation_id IS NOT NULL)::int AS open_situations,
-      (SELECT count(*) FROM issues WHERE closed_at IS NULL AND condition = 'broken')::int AS broken_issues`);
+              AND a.subject = b.subject AND a.status = 'approved'))::int AS changes_waiting`);
     // Latest result per approved item; a result older than 15 min means checks stopped, so it counts as Unknown.
     const latest = await query<{ condition: Condition }>(
       `SELECT CASE WHEN r.evaluated_at < NOW() - interval '15 minutes' THEN 'unknown' ELSE r.condition::text END AS condition

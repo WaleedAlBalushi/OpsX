@@ -1,10 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 import {
-  Bell,
-  Clock,
-  PanelLeftClose,
-  PanelLeftOpen,
   ClipboardCheck,
   Workflow,
   AlertTriangle,
@@ -30,11 +26,9 @@ import { Palette, type PageLink } from "./Palette";
 import { PortfolioProvider, typing, usePortfolio } from "./portfolio";
 import { toneOf } from "./kit";
 import { ScopePicker, ScopeProvider, useScope, WINDOWS } from "./scope";
-import { useRecent } from "./recent";
 
-// App shell from the design canvas: sidebar (search, groups, live counters, recent resources, theme, user card; on
-// desktop it collapses to an icon rail, remembered per browser) and a top bar that each page fills with its breadcrumb
-// and area tabs (see Topbar in kit.tsx). The global bar holds scope, window, freshness, notifications and refresh.
+// App shell from the design canvas: sidebar (search, groups, live counters, theme, user card)
+// and a top bar that each page fills with its breadcrumb and area tabs (see Topbar in kit.tsx).
 
 type Counter = "issues" | "changes";
 interface Item {
@@ -239,43 +233,23 @@ const TITLES: Record<string, string> = {
   account: "My account",
 };
 
-// Open issues and waiting decisions, refreshed every minute for the sidebar badges and the notifications menu.
-interface Counts {
-  issues: number;
-  changes: number;
-  situations: number;
-  broken: number;
-  changeRequests: number;
-  workflowApprovals: number;
-  proposed: number;
-}
-const NO_COUNTS: Counts = {
-  issues: 0,
-  changes: 0,
-  situations: 0,
-  broken: 0,
-  changeRequests: 0,
-  workflowApprovals: 0,
-  proposed: 0,
-};
-function useCounters(): Counts {
-  const [c, setC] = useState<Counts>(NO_COUNTS);
+// Open issues and waiting decisions, refreshed every minute for the sidebar badges.
+function useCounters(): Record<Counter, number> {
+  const [c, setC] = useState<Record<Counter, number>>({
+    issues: 0,
+    changes: 0,
+  });
   useEffect(() => {
     let alive = true;
     const load = () =>
       api
         .get<{ counts: Record<string, number> }>("/overview")
         .then(
-          ({ counts: o }) =>
+          (o) =>
             alive &&
             setC({
-              issues: o.open_issues ?? 0,
-              changes: o.changes_waiting ?? 0,
-              situations: o.open_situations ?? 0,
-              broken: o.broken_issues ?? 0,
-              changeRequests: o.change_requests_waiting ?? 0,
-              workflowApprovals: o.workflow_approvals_waiting ?? 0,
-              proposed: o.baseline_proposed ?? 0,
+              issues: o.counts.open_issues ?? 0,
+              changes: o.counts.changes_waiting ?? 0,
             }),
         )
         .catch(() => undefined);
@@ -287,117 +261,6 @@ function useCounters(): Counts {
     };
   }, []);
   return c;
-}
-
-// What is waiting for someone, in one place. Each line opens where it is handled. Counts are OpsX's own records.
-function Notifications({ c, lead }: { c: Counts; lead: boolean }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    window.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", key);
-    };
-  }, [open]);
-  const items = [
-    {
-      n: c.situations || c.issues,
-      tone: c.broken ? "bad" : "warn",
-      text: c.situations
-        ? `${c.situations} open problem${c.situations === 1 ? "" : "s"} (${c.issues} alarm${c.issues === 1 ? "" : "s"}${c.broken ? `, ${c.broken} broken` : ""})`
-        : `${c.issues} open alarm${c.issues === 1 ? "" : "s"}`,
-      to: "/issues",
-    },
-    {
-      n: c.changeRequests,
-      tone: "warn",
-      text: `${c.changeRequests} change request${c.changeRequests === 1 ? "" : "s"} waiting for ${lead ? "a decision" : "approval"}`,
-      to: "/changes",
-    },
-    {
-      n: c.workflowApprovals,
-      tone: "warn",
-      text: `${c.workflowApprovals} workflow step${c.workflowApprovals === 1 ? "" : "s"} waiting for approval`,
-      to: "/workflows/activity",
-    },
-    {
-      n: c.proposed,
-      tone: "info",
-      text: `${c.proposed} proposed expectation${c.proposed === 1 ? "" : "s"} to review`,
-      to: "/connections/baselines",
-    },
-  ].filter((i) => i.n > 0);
-  const total = items.reduce((n, i) => n + i.n, 0);
-  return (
-    <div className="ds-menu notif" ref={ref}>
-      <button
-        type="button"
-        className="btn btn-sm"
-        aria-label={
-          total
-            ? `Notifications: ${total} waiting`
-            : "Notifications: nothing waiting"
-        }
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Bell size={14} aria-hidden="true" />
-        {total > 0 && (
-          <span className={`nb ${c.broken ? "nb-bad" : "nb-warn"}`}>
-            {total > 99 ? "99+" : total}
-          </span>
-        )}
-      </button>
-      {open && (
-        <div role="menu" className="notif-list" onClick={() => setOpen(false)}>
-          <strong>Waiting for someone</strong>
-          {items.length === 0 ? (
-            <span className="muted small">
-              Nothing waiting. New problems and requests appear here.
-            </span>
-          ) : (
-            items.map((i) => (
-              <Link key={i.to} role="menuitem" to={i.to}>
-                <span className={`op-dot t-${i.tone}`} />
-                {i.text}
-              </Link>
-            ))
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const RAIL_KEY = "opsx-nav-rail";
-function useRail(): [boolean, () => void] {
-  const [rail, setRail] = useState(() => {
-    try {
-      return localStorage.getItem(RAIL_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  return [
-    rail,
-    () =>
-      setRail((r) => {
-        try {
-          localStorage.setItem(RAIL_KEY, r ? "0" : "1");
-        } catch {
-          // storage blocked: the choice lasts for this visit
-        }
-        return !r;
-      }),
-  ];
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -444,7 +307,7 @@ function useTableLabels() {
 }
 
 // Always visible: which customer, which period, how fresh the evidence is, and whether OpsX can reach Splunk.
-function GlobalBar({ counts, lead }: { counts: Counts; lead: boolean }) {
+function GlobalBar() {
   const { rows } = usePortfolio();
   const { scope, hours, setHours, refresh, tick } = useScope();
   const [env, setEnv] = useState<{
@@ -511,7 +374,6 @@ function GlobalBar({ counts, lead }: { counts: Counts; lead: boolean }) {
         />
         Splunk reachable <b>{env ? `${env.reachable} of ${env.total}` : "—"}</b>
       </span>
-      <Notifications c={counts} lead={lead} />
       <button
         type="button"
         className="btn btn-sm"
@@ -533,8 +395,6 @@ function Frame({ children }: { children: ReactNode }) {
   // Below 1024 px the sidebar is a slide-in menu: closed by default, closed again on every page change or Esc.
   const [navOpen, setNavOpen] = useState(false);
   const counters = useCounters();
-  const recent = useRecent();
-  const [rail, toggleRail] = useRail();
   const { pathname, search } = useLocation();
   useEffect(() => setNavOpen(false), [pathname, search]);
   useTableLabels();
@@ -565,35 +425,21 @@ function Frame({ children }: { children: ReactNode }) {
     <div className="app">
       <nav
         id="main-nav"
-        className={`sidebar${navOpen ? " open" : ""}${rail ? " rail" : ""}`}
+        className={`sidebar${navOpen ? " open" : ""}`}
         aria-label="Main navigation"
       >
         <div className="brand">
           <div className="logo">Ox</div>
-          <div className="brand-name">
+          <div>
             <strong>OpsX</strong>
             <div className="muted small">SOC Engineering</div>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm rail-toggle"
-            aria-label={rail ? "Expand the menu" : "Collapse the menu to icons"}
-            title={rail ? "Expand the menu" : "Collapse the menu to icons"}
-            onClick={toggleRail}
-          >
-            {rail ? (
-              <PanelLeftOpen size={15} aria-hidden="true" />
-            ) : (
-              <PanelLeftClose size={15} aria-hidden="true" />
-            )}
-          </button>
         </div>
         <button
           type="button"
           className="side-search"
           onClick={() => setSearching(true)}
           aria-keyshortcuts="Control+K"
-          title="Search (Ctrl K)"
         >
           <Search size={14} aria-hidden="true" />
           <span>Search resources…</span>
@@ -615,11 +461,6 @@ function Frame({ children }: { children: ReactNode }) {
                       <NavLink
                         to={i.to}
                         end={i.to === "/"}
-                        title={
-                          rail
-                            ? `${i.label}${n > 0 ? ` (${n})` : ""}`
-                            : undefined
-                        }
                         className={({ isActive }) =>
                           isActive ||
                           (i.label === "Admin" && pathname.startsWith("/admin"))
@@ -638,39 +479,18 @@ function Frame({ children }: { children: ReactNode }) {
                           </span>
                         )}
                       </NavLink>
-                      {i.to === "/customers" && !rail && <CustomerLinks />}
+                      {i.to === "/customers" && <CustomerLinks />}
                     </div>
                   );
                 })}
               </div>
             );
           })}
-          {recent.length > 0 && !rail && (
-            <div className="nav-recent">
-              <div className="nav-head">Recent</div>
-              {recent.map((r) => (
-                <div key={r.path} className="nav-item">
-                  <NavLink to={r.path} title={`${r.kind} · ${r.label}`}>
-                    <Clock size={14} aria-hidden="true" />
-                    <span className="nm">{r.label}</span>
-                    <span className="nav-kind">{r.kind}</span>
-                  </NavLink>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
         <div className="side-foot">
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={toggle}
-            title={theme === "light" ? "Dark mode" : "Light mode"}
-          >
+          <button type="button" className="btn btn-sm" onClick={toggle}>
             {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
-            <span className="lbl">
-              {theme === "light" ? "Dark mode" : "Light mode"}
-            </span>
+            {theme === "light" ? "Dark mode" : "Light mode"}
           </button>
           <div className="who">
             <NavLink
@@ -724,10 +544,7 @@ function Frame({ children }: { children: ReactNode }) {
         />
       )}
       <div className="main">
-        <GlobalBar
-          counts={counters}
-          lead={me.user.role === "admin" || me.user.role === "soc_lead"}
-        />
+        <GlobalBar />
         <header className="topbar">
           <button
             type="button"

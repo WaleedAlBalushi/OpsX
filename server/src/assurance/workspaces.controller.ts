@@ -1,10 +1,4 @@
-import {
-  Controller,
-  Get,
-  NotFoundException,
-  Param,
-  Query,
-} from "@nestjs/common";
+import { Controller, Get, NotFoundException, Param, Query } from "@nestjs/common";
 import { one, query } from "../db";
 import { uuid } from "../validate";
 import { splitSource } from "./baseline";
@@ -88,15 +82,10 @@ export class WorkspacesController {
     const typeScore = new Map<string, number>();
     for (const c of cells) {
       score.set(c.host, (score.get(c.host) ?? 0) + weight(c.state) * 100 + 1);
-      typeScore.set(
-        c.type,
-        (typeScore.get(c.type) ?? 0) + weight(c.state) * 100 + 1,
-      );
+      typeScore.set(c.type, (typeScore.get(c.type) ?? 0) + weight(c.state) * 100 + 1);
     }
     const order = (m: Map<string, number>) =>
-      [...m]
-        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-        .map(([k]) => k);
+      [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
     const hosts = order(score);
     const types = order(typeScore);
     const shownHosts = new Set(hosts.slice(0, MATRIX_HOSTS));
@@ -106,115 +95,11 @@ export class WorkspacesController {
       totalTypes: types.length,
       hosts: hosts.slice(0, MATRIX_HOSTS),
       types: types.slice(0, MATRIX_TYPES),
-      cells: cells.filter(
-        (c) => shownHosts.has(c.host) && shownTypes.has(c.type),
-      ),
+      cells: cells.filter((c) => shownHosts.has(c.host) && shownTypes.has(c.type)),
     };
   }
 
   // Telemetry · History: when each source was fine, late, silent or unverifiable.
-  // Overview · assurance over time: per customer and time bucket, the worst condition OpsX recorded across its approved
-  // checks. A bucket without any result stays empty ("no evidence"), never healthy; periods when OpsX's own worker
-  // wasn't running are returned separately so the page can say "OpsX wasn't checking" instead of guessing.
-  @Get("console/overview/history")
-  async overviewHistory(
-    @Query("customerId") customerRaw?: string,
-    @Query("hours") hoursRaw?: string,
-  ) {
-    const only = customerRaw ? uuid(customerRaw) : null;
-    const hours = hoursOf(hoursRaw);
-    const minutes = bucketMinutes(hours);
-    const customers = await query<{ id: string; name: string; checks: number }>(
-      `SELECT c.id, c.name, count(b.id)::int AS checks FROM customers c
-       LEFT JOIN baseline_items b ON b.customer_id = c.id AND b.status = 'approved'
-       WHERE $1::uuid IS NULL OR c.id = $1 GROUP BY c.id, c.name ORDER BY lower(c.name)`,
-      [only],
-    );
-    const rows = await query<{
-      id: string;
-      bucket: string;
-      worst: number;
-      n: number;
-    }>(
-      `SELECT r.customer_id AS id,
-         date_bin(make_interval(mins => $3), r.evaluated_at, TIMESTAMPTZ '2026-01-01 00:00:00+00') AS bucket,
-         ${WORST} AS worst, count(*)::int AS n
-       FROM assurance_results r JOIN baseline_items b ON b.id = r.baseline_item_id AND b.status = 'approved'
-       WHERE r.evaluated_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR r.customer_id = $1)
-       GROUP BY 1, 2`,
-      [only, hours, minutes],
-    );
-    const step = minutes * 60_000;
-    const origin = Date.UTC(2026, 0, 1);
-    const end = Math.floor(Date.now() / step) * step;
-    const aligned = end - ((end - origin) % step);
-    const buckets: string[] = [];
-    for (
-      let t = aligned - ((hours * 60) / minutes - 1) * step;
-      t <= aligned;
-      t += step
-    )
-      buckets.push(new Date(t).toISOString());
-    const from = new Date(buckets[0]!);
-    // Problems opened and verified-recovered per bucket (complete counts, not the capped activity list).
-    const flow = await query<{
-      bucket: string;
-      opened: number;
-      recovered: number;
-    }>(
-      `SELECT bucket, sum(o)::int AS opened, sum(r)::int AS recovered FROM (
-         SELECT date_bin(make_interval(mins => $3), opened_at, TIMESTAMPTZ '2026-01-01 00:00:00+00') AS bucket, 1 AS o, 0 AS r
-           FROM issues WHERE opened_at >= $2 AND ($1::uuid IS NULL OR customer_id = $1)
-         UNION ALL
-         SELECT date_bin(make_interval(mins => $3), closed_at, TIMESTAMPTZ '2026-01-01 00:00:00+00'), 0, 1
-           FROM issues WHERE closed_at >= $2 AND ($1::uuid IS NULL OR customer_id = $1)
-       ) x GROUP BY bucket`,
-      [only, from, minutes],
-    );
-    const cycles = await query<{ started_at: string }>(
-      "SELECT started_at FROM worker_cycles WHERE started_at > $1 ORDER BY started_at",
-      [from],
-    );
-    const firstCheck = await one<{ at: string | null }>(
-      "SELECT min(started_at) AS at FROM worker_cycles",
-    );
-    return {
-      hours,
-      minutes,
-      buckets,
-      customers: customers.map((c) => {
-        const cells: Record<string, string> = {};
-        let bad = 0;
-        for (const r of rows.filter((x) => x.id === c.id)) {
-          cells[new Date(r.bucket).toISOString()] = CONDITION[r.worst]!;
-          if (r.worst >= 2) bad++;
-        }
-        return {
-          id: c.id,
-          name: c.name,
-          checks: c.checks,
-          cells,
-          badBuckets: bad,
-        };
-      }),
-      flow: Object.fromEntries(
-        flow.map((f) => [
-          new Date(f.bucket).toISOString(),
-          { opened: f.opened, recovered: f.recovered },
-        ]),
-      ),
-      // Before OpsX's first worker cycle there is nothing to show; after it, gaps of 15 min or more are "not checking".
-      firstCheck: firstCheck?.at ?? null,
-      workerGaps: firstCheck?.at
-        ? workerGaps(
-            cycles.map((c) => c.started_at),
-            new Date(firstCheck.at) > from ? new Date(firstCheck.at) : from,
-            new Date(),
-          )
-        : [],
-    };
-  }
-
   @Get("telemetry/history")
   async history(
     @Query("customerId") customerRaw: string,
@@ -241,24 +126,12 @@ export class WorkspacesController {
     );
     const items = new Map<
       string,
-      {
-        id: string;
-        kind: string;
-        subject: string;
-        pattern: string | null;
-        cells: Record<string, string>;
-        bad: number;
-      }
+      { id: string; kind: string; subject: string; pattern: string | null; cells: Record<string, string>; bad: number }
     >();
     for (const r of rows) {
-      const it = items.get(r.id) ?? {
-        id: r.id,
-        kind: r.kind,
-        subject: r.subject,
-        pattern: r.pattern,
-        cells: {},
-        bad: 0,
-      };
+      const it =
+        items.get(r.id) ??
+        { id: r.id, kind: r.kind, subject: r.subject, pattern: r.pattern, cells: {}, bad: 0 };
       if (r.bucket && r.worst !== null) {
         it.cells[new Date(r.bucket).toISOString()] = CONDITION[r.worst]!;
         if (r.worst >= 1) it.bad += r.worst;
@@ -270,11 +143,7 @@ export class WorkspacesController {
     const buckets: string[] = [];
     const origin = Date.UTC(2026, 0, 1);
     const aligned = end - ((end - origin) % step);
-    for (
-      let t = aligned - ((hours * 60) / minutes - 1) * step;
-      t <= aligned;
-      t += step
-    )
+    for (let t = aligned - (hours * 60 / minutes - 1) * step; t <= aligned; t += step)
       buckets.push(new Date(t).toISOString());
     const sorted = [...items.values()].sort(
       (a, b) => b.bad - a.bad || a.subject.localeCompare(b.subject),
@@ -289,13 +158,7 @@ export class WorkspacesController {
         )
       : [];
     const episodes = shown.flatMap((r) =>
-      interruptions(raw.filter((x) => x.id === r.id)).map((e) => ({
-        ...e,
-        id: r.id,
-        subject: r.subject,
-        kind: r.kind,
-        state: e.kind,
-      })),
+      interruptions(raw.filter((x) => x.id === r.id)).map((e) => ({ ...e, id: r.id, subject: r.subject, kind: r.kind, state: e.kind })),
     );
     return {
       hours,
@@ -303,9 +166,7 @@ export class WorkspacesController {
       buckets,
       total: sorted.length,
       rows: shown,
-      episodes: episodes.sort(
-        (a, b) => new Date(b.from).getTime() - new Date(a.from).getTime(),
-      ),
+      episodes: episodes.sort((a, b) => new Date(b.from).getTime() - new Date(a.from).getTime()),
     };
   }
 
@@ -331,12 +192,7 @@ export class WorkspacesController {
     );
     const ids = allowances.map((a) => a.id);
     const days = ids.length
-      ? await query<{
-          item: string;
-          day: string;
-          mib: number | null;
-          today: boolean;
-        }>(
+      ? await query<{ item: string; day: string; mib: number | null; today: boolean }>(
           `SELECT r.baseline_item_id AS item, to_char((r.evaluated_at AT TIME ZONE c.timezone)::date, 'YYYY-MM-DD') AS day,
              max((r.detail->>'usedMib')::float8) AS mib,
              (r.evaluated_at AT TIME ZONE c.timezone)::date = (NOW() AT TIME ZONE c.timezone)::date AS today
@@ -363,11 +219,7 @@ export class WorkspacesController {
       name: string;
       customer: string | null;
       customer_id: string | null;
-      value: {
-        quotaBytes?: number | null;
-        usedBytes?: number | null;
-        error?: string;
-      } | null;
+      value: { quotaBytes?: number | null; usedBytes?: number | null; error?: string } | null;
       observed_at: string | null;
     }>(
       `SELECT k.id, k.name, c.name AS customer, k.customer_id, f.value, f.observed_at
@@ -479,34 +331,13 @@ export class WorkspacesController {
       [only],
     );
     const metrics = facts.flatMap((k) => {
-      const base = {
-        connectionId: k.id,
-        connection: k.name,
-        customerId: k.customer_id,
-        customer: k.customer,
-      };
+      const base = { connectionId: k.id, connection: k.name, customerId: k.customer_id, customer: k.customer };
       return [
-        ...(k.status !== "ok"
-          ? [
-              {
-                ...base,
-                what: "Connection Doctor",
-                why: `Last result: ${k.status.replace("_", " ")}`,
-              },
-            ]
-          : []),
-        ...(!k.metrics_at
-          ? [{ ...base, what: "Server resources", why: "Never read" }]
-          : []),
-        ...(k.metrics_error
-          ? [{ ...base, what: "Server resources", why: k.metrics_error }]
-          : []),
-        ...(k.pipeline_error
-          ? [{ ...base, what: "Queues and forwarders", why: k.pipeline_error }]
-          : []),
-        ...(k.licence_error
-          ? [{ ...base, what: "Splunk licence capacity", why: k.licence_error }]
-          : []),
+        ...(k.status !== "ok" ? [{ ...base, what: "Connection Doctor", why: `Last result: ${k.status.replace("_", " ")}` }] : []),
+        ...(!k.metrics_at ? [{ ...base, what: "Server resources", why: "Never read" }] : []),
+        ...(k.metrics_error ? [{ ...base, what: "Server resources", why: k.metrics_error }] : []),
+        ...(k.pipeline_error ? [{ ...base, what: "Queues and forwarders", why: k.pipeline_error }] : []),
+        ...(k.licence_error ? [{ ...base, what: "Splunk licence capacity", why: k.licence_error }] : []),
       ];
     });
     const recorded = await query<{
@@ -530,10 +361,7 @@ export class WorkspacesController {
     const firstCheck = await one<{ at: string | null }>(
       "SELECT min(evaluated_at) AS at FROM assurance_results",
     );
-    const start =
-      firstCheck?.at && new Date(firstCheck.at) > from
-        ? new Date(firstCheck.at)
-        : from;
+    const start = firstCheck?.at && new Date(firstCheck.at) > from ? new Date(firstCheck.at) : from;
     const failed = await query<{ customer: string; at: string; items: number }>(
       `SELECT c.name AS customer, date_trunc('hour', r.evaluated_at) AS at, count(DISTINCT r.baseline_item_id)::int AS items
        FROM assurance_results r JOIN customers c ON c.id = r.customer_id
@@ -552,13 +380,7 @@ export class WorkspacesController {
       waiting: pick((i) => i.status === "proposed"),
       metrics,
       recorded,
-      workerGaps: firstCheck?.at
-        ? workerGaps(
-            cycles.map((c) => c.started_at),
-            start,
-            to,
-          )
-        : [],
+      workerGaps: firstCheck?.at ? workerGaps(cycles.map((c) => c.started_at), start, to) : [],
       integrationFailed: failed,
     };
   }
@@ -616,12 +438,7 @@ export class WorkspacesController {
     const connected = await one<{ n: number }>(
       "SELECT count(*)::int AS n FROM connections WHERE kind = 'aws'",
     );
-    return {
-      hours,
-      rows,
-      limit: CHANGED_ROWS,
-      awsConnected: (connected?.n ?? 0) > 0,
-    };
+    return { hours, rows, limit: CHANGED_ROWS, awsConnected: (connected?.n ?? 0) > 0 };
   }
 
   // Investigation: aligned evidence around a problem, and the same check before and after it.
@@ -644,14 +461,9 @@ export class WorkspacesController {
     const started = new Date(i.problem_started_at ?? i.opened_at);
     const ended = i.closed_at ? new Date(i.closed_at) : new Date();
     const hour = 3_600_000;
-    const from = new Date(
-      Math.max(started.getTime() - 2 * hour, ended.getTime() - 48 * hour),
-    );
+    const from = new Date(Math.max(started.getTime() - 2 * hour, ended.getTime() - 48 * hour));
     const to = new Date(Math.min(Date.now(), ended.getTime() + hour));
-    const minutes = Math.max(
-      5,
-      Math.ceil((to.getTime() - from.getTime()) / 60_000 / 48 / 5) * 5,
-    );
+    const minutes = Math.max(5, Math.ceil((to.getTime() - from.getTime()) / 60_000 / 48 / 5) * 5);
     const bucket = `date_bin(make_interval(mins => ${minutes}), r.evaluated_at, TIMESTAMPTZ '2026-01-01 00:00:00+00')`;
     const lane = async (where: string, params: unknown[]) =>
       (
@@ -719,10 +531,7 @@ export class WorkspacesController {
       started,
       ended: i.closed_at,
       lanes: {
-        reach: reach.map((r) => ({
-          at: r.at,
-          state: r.failed ? "unknown" : "healthy",
-        })),
+        reach: reach.map((r) => ({ at: r.at, state: r.failed ? "unknown" : "healthy" })),
         own,
         related,
       },
@@ -730,34 +539,19 @@ export class WorkspacesController {
       events,
       before: await period(new Date(started.getTime() - 2 * hour), started),
       after: i.closed_at
-        ? await period(
-            new Date(i.closed_at),
-            new Date(
-              Math.min(
-                Date.now(),
-                new Date(i.closed_at).getTime() +
-                  RECOVERY_WINDOW_MINUTES * 60_000,
-              ),
-            ),
-          )
+        ? await period(new Date(i.closed_at), new Date(Math.min(Date.now(), new Date(i.closed_at).getTime() + RECOVERY_WINDOW_MINUTES * 60_000)))
         : null,
       afterMinutes: i.closed_at
-        ? Math.round(
-            Math.min(
-              RECOVERY_WINDOW_MINUTES,
-              (Date.now() - new Date(i.closed_at).getTime()) / 60_000,
-            ),
-          )
+        ? Math.round(Math.min(RECOVERY_WINDOW_MINUTES, (Date.now() - new Date(i.closed_at).getTime()) / 60_000))
         : null,
       // The last checks up to closing: these are the ones that verified recovery.
-      verifiedBy:
-        i.baseline_item_id && i.closed_at
-          ? await query<{ at: string; condition: string }>(
-              `SELECT evaluated_at AS at, condition::text AS condition FROM assurance_results
+      verifiedBy: i.baseline_item_id && i.closed_at
+        ? await query<{ at: string; condition: string }>(
+            `SELECT evaluated_at AS at, condition::text AS condition FROM assurance_results
              WHERE baseline_item_id = $1 AND evaluated_at <= $2 ORDER BY evaluated_at DESC LIMIT 12`,
-              [i.baseline_item_id, i.closed_at],
-            )
-          : [],
+            [i.baseline_item_id, i.closed_at],
+          )
+        : [],
       awsConnected: (aws?.n ?? 0) > 0,
     };
   }

@@ -74,30 +74,16 @@ const parse = (kind: string, subject: string) => {
 // A source as an engineer thinks of it: a host, an index or a sourcetype of one customer. A host owns its host check,
 // its expected log types and its forwarder check; one expectation is never the identity of a source.
 export type SourceType = "host" | "index" | "sourcetype";
-export function sourceOf(r: {
-  kind: string;
-  subject: string;
-}): { type: SourceType; name: string } | null {
+export function sourceOf(r: { kind: string; subject: string }): { type: SourceType; name: string } | null {
   const p = parse(r.kind, r.subject);
-  if (r.kind === "telemetry_host" || r.kind === "telemetry_logtype")
-    return { type: "host", name: p.host };
-  if (r.kind === "telemetry_forwarder")
-    return { type: "host", name: r.subject };
-  if (r.kind === "telemetry_sourcetype")
-    return { type: "sourcetype", name: p.type };
-  if (
-    ["telemetry_index", "telemetry_volume", "telemetry_quality"].includes(
-      r.kind,
-    )
-  )
-    return { type: "index", name: p.index };
+  if (r.kind === "telemetry_host" || r.kind === "telemetry_logtype") return { type: "host", name: p.host };
+  if (r.kind === "telemetry_forwarder") return { type: "host", name: r.subject };
+  if (r.kind === "telemetry_sourcetype") return { type: "sourcetype", name: p.type };
+  if (["telemetry_index", "telemetry_volume", "telemetry_quality"].includes(r.kind)) return { type: "index", name: p.index };
   return null;
 }
-export const sourcePath = (
-  customerId: string,
-  type: SourceType,
-  name: string,
-) => `/telemetry/source/${customerId}/${type}/${encodeURIComponent(name)}`;
+export const sourcePath = (customerId: string, type: SourceType, name: string) =>
+  `/telemetry/source/${customerId}/${type}/${encodeURIComponent(name)}`;
 
 export interface SourceGroup {
   key: string;
@@ -120,23 +106,10 @@ export function groupSources(rows: SourceRow[]): SourceGroup[] {
     const key = `${r.customer_id}|${s.type}|${s.name}`;
     const g =
       by.get(key) ??
-      ({
-        key,
-        customerId: r.customer_id,
-        customerName: r.customer_name,
-        type: s.type,
-        name: s.name,
-        indexes: [],
-        members: [],
-        state: "healthy",
-        logTypes: { expected: 0, reporting: 0, missing: 0 },
-        main: null,
-        issueId: null,
-      } as SourceGroup);
+      ({ key, customerId: r.customer_id, customerName: r.customer_name, type: s.type, name: s.name, indexes: [], members: [], state: "healthy", logTypes: { expected: 0, reporting: 0, missing: 0 }, main: null, issueId: null } as SourceGroup);
     g.members.push(r);
     const idx = parse(r.kind, r.subject).index;
-    if (r.kind !== "telemetry_forwarder" && idx && !g.indexes.includes(idx))
-      g.indexes.push(idx);
+    if (r.kind !== "telemetry_forwarder" && idx && !g.indexes.includes(idx)) g.indexes.push(idx);
     if (r.kind === `telemetry_${s.type}` && !g.main) g.main = r;
     if (r.kind === "telemetry_logtype") {
       g.logTypes.expected++;
@@ -151,11 +124,7 @@ export function groupSources(rows: SourceRow[]): SourceGroup[] {
     const states = g.members.map(stateOf);
     g.state = ORDER.find((o) => states.includes(o)) ?? "unknown";
   }
-  return [...by.values()].sort(
-    (a, b) =>
-      ORDER.indexOf(a.state) - ORDER.indexOf(b.state) ||
-      a.name.localeCompare(b.name),
-  );
+  return [...by.values()].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
 }
 
 const stateOf = (r: SourceRow) =>
@@ -206,31 +175,17 @@ function SourcePanel({
       actions={
         <>
           {row.issue_id && (
-            <Link
-              className="btn btn-primary btn-sm"
-              to={`/issues/${row.issue_id}`}
-            >
+            <Link className="btn btn-primary btn-sm" to={`/issues/${row.issue_id}`}>
               Open the issue
             </Link>
           )}
           {onEdit && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onEdit(row.id)}
-            >
+            <button type="button" className="btn btn-sm" onClick={() => onEdit(row.id)}>
               Change limit
             </button>
           )}
           {sourceOf(row) && (
-            <Link
-              className="btn btn-sm"
-              to={sourcePath(
-                row.customer_id,
-                sourceOf(row)!.type,
-                sourceOf(row)!.name,
-              )}
-            >
+            <Link className="btn btn-sm" to={sourcePath(row.customer_id, sourceOf(row)!.type, sourceOf(row)!.name)}>
               View source details →
             </Link>
           )}
@@ -352,12 +307,7 @@ function SourcePanel({
   );
 }
 
-const WORD: Record<string, string> = {
-  broken: "Not reporting",
-  degraded: "Late",
-  unknown: "Cannot evaluate",
-  healthy: "Reporting",
-};
+const WORD: Record<string, string> = { broken: "Not reporting", degraded: "Late", unknown: "Cannot evaluate", healthy: "Reporting" };
 
 // What an engineer asks first: is it reporting, has it stopped, is a log type missing, or can't OpsX tell.
 export const CATEGORY = {
@@ -371,9 +321,7 @@ export const categoryOf = (r: SourceRow): Category => {
   const st = stateOf(r);
   if (st === "unknown") return "unknown";
   if (st === "healthy") return "reporting";
-  return r.kind === "telemetry_logtype" || r.kind === "telemetry_sourcetype"
-    ? "missing"
-    : "not_reporting";
+  return r.kind === "telemetry_logtype" || r.kind === "telemetry_sourcetype" ? "missing" : "not_reporting";
 };
 const rank = (r: SourceRow) => ORDER.indexOf(stateOf(r));
 
@@ -395,9 +343,7 @@ export function SourceTable({
     () =>
       rows
         .filter((r) => TYPE[r.kind])
-        .sort(
-          (a, b) => rank(a) - rank(b) || a.subject.localeCompare(b.subject),
-        ),
+        .sort((a, b) => rank(a) - rank(b) || a.subject.localeCompare(b.subject)),
     [rows],
   );
   const columns: Array<Column<SourceRow>> = [
@@ -415,42 +361,10 @@ export function SourceTable({
         );
       },
     },
-    {
-      key: "state",
-      head: "Condition",
-      sort: rank,
-      cell: (r) => <Pill state={stateOf(r)} label={WORD[stateOf(r)]} />,
-    },
-    {
-      key: "result",
-      head: "Last result",
-      hideable: true,
-      cell: (r) => <span className="small">{r.actual ?? "—"}</span>,
-    },
-    {
-      key: "type",
-      head: "Type",
-      hideable: true,
-      sort: (r) => TYPE[r.kind]!,
-      cell: (r) => <span className="small muted">{TYPE[r.kind]}</span>,
-    },
-    {
-      key: "index",
-      head: "Index",
-      hideable: true,
-      sort: (r) => parse(r.kind, r.subject).index,
-      cell: (r) => (
-        <span className="small muted">{parse(r.kind, r.subject).index}</span>
-      ),
-    },
-    {
-      key: "customer",
-      head: "Customer",
-      hideable: true,
-      hidden: true,
-      sort: (r) => r.customer_name,
-      cell: (r) => <span className="small muted">{r.customer_name}</span>,
-    },
+    { key: "state", head: "Condition", sort: rank, cell: (r) => <Pill state={stateOf(r)} label={WORD[stateOf(r)]} /> },
+    { key: "result", head: "Last result", cell: (r) => <span className="small">{r.actual ?? "—"}</span> },
+    { key: "type", head: "Type", sort: (r) => TYPE[r.kind]!, cell: (r) => <span className="small muted">{TYPE[r.kind]}</span> },
+    { key: "index", head: "Index", sort: (r) => parse(r.kind, r.subject).index, cell: (r) => <span className="small muted">{parse(r.kind, r.subject).index}</span> },
   ];
   const selected = list.find((r) => r.id === sel);
   return (
@@ -467,51 +381,17 @@ export function SourceTable({
         quick={{
           label: "Condition",
           get: categoryOf,
-          options: (Object.keys(CATEGORY) as Category[]).map((value) => ({
-            value,
-            label: CATEGORY[value],
-          })),
+          options: (Object.keys(CATEGORY) as Category[]).map((value) => ({ value, label: CATEGORY[value] })),
           value: category,
           onChange: onCategory,
         }}
         filters={[
           { key: "type", label: "Type", get: (r) => TYPE[r.kind]! },
-          {
-            key: "index",
-            label: "Index",
-            get: (r) => parse(r.kind, r.subject).index,
-          },
+          { key: "index", label: "Index", get: (r) => parse(r.kind, r.subject).index },
           { key: "customer", label: "Customer", get: (r) => r.customer_name },
         ]}
         groupBy={{ label: "index", get: (r) => parse(r.kind, r.subject).index }}
         pageSize={20}
-        id="telemetry-sources"
-        rowActions={(r) => {
-          const src = sourceOf(r);
-          return [
-            { label: "Show evidence here", onSelect: () => setSel(r.id) },
-            ...(src?.name
-              ? [
-                  {
-                    label: "Open the source page",
-                    to: sourcePath(r.customer_id, src.type, src.name),
-                  },
-                ]
-              : []),
-            {
-              label: "Reporting history",
-              to: `/telemetry/history?customer=${r.customer_id}`,
-            },
-            ...(onEdit
-              ? [
-                  {
-                    label: "Change reporting level",
-                    onSelect: () => onEdit(r.id),
-                  },
-                ]
-              : []),
-          ];
-        }}
       />
       {selected && (
         <SourcePanel

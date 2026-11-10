@@ -312,31 +312,15 @@ function Freshness({ a }: { a: Account }) {
 }
 
 // True once any Region of any account had a successful inventory read: before that, an empty list proves nothing.
-const inventoryRead = (list: Account[]) =>
-  list.some((a) =>
-    Object.entries(a.last_read ?? {}).some(
-      ([k, v]) => k.endsWith(":inventory") && v.ok,
-    ),
-  );
+const inventoryRead = (list: Account[]) => list.some((a) => Object.entries(a.last_read ?? {}).some(([k, v]) => k.endsWith(":inventory") && v.ok));
 
 function OverviewView({ list, rows }: { list: Account[]; rows: Resource[] }) {
   if (!inventoryRead(list))
     return (
       <>
-        <Heading
-          title="No AWS evidence read yet"
-          sub="An account is registered, but OpsX hasn't read its inventory successfully. Nothing here is a statement about the instances."
-        />
-        <EmptyState
-          title={
-            list.some((a) => a.status === "failed")
-              ? "The Connection Doctor failed"
-              : "Run the Connection Doctor"
-          }
-          action={<Go to="/aws/accounts">Accounts & Regions</Go>}
-        >
-          OpsX reads EC2, EBS and CloudWatch only after the doctor passes. Until
-          then AWS health is unknown, never healthy.
+        <Heading title="No AWS evidence read yet" sub="An account is registered, but OpsX hasn't read its inventory successfully. Nothing here is a statement about the instances." />
+        <EmptyState title={list.some((a) => a.status === "failed") ? "The Connection Doctor failed" : "Run the Connection Doctor"} action={<Go to="/aws/accounts">Accounts & Regions</Go>}>
+          OpsX reads EC2, EBS and CloudWatch only after the doctor passes. Until then AWS health is unknown, never healthy.
         </EmptyState>
       </>
     );
@@ -660,8 +644,7 @@ function ComputeView({
       </div>
       {shown.length === 0 && (
         <p className="dk-note">
-          No instance stored. Check Accounts & Regions: if the inventory read
-          failed or has not run, this says nothing about AWS.
+          No instance stored. Check Accounts & Regions: if the inventory read failed or has not run, this says nothing about AWS.
         </p>
       )}
       {pick && (
@@ -802,7 +785,6 @@ function StorageView({
         </div>
         <Card title="Volumes">
           <DataTable
-            id="aws-instances"
             rows={live}
             rowKey={(r) => r.id}
             rowLabel={(r) => r.resource_id}
