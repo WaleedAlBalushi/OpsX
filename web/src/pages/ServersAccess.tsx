@@ -221,6 +221,7 @@ export function ServersAccess() {
               </EmptyState>
             ) : (
               <DataTable
+                id="workflow-servers"
                 rows={
                   q === "yes"
                     ? list.filter((s) => s.capability.available)

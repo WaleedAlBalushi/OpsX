@@ -1210,3 +1210,81 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .op-form-section > header h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .op-actionbar { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; margin-top: 8px; background: color-mix(in oklab, var(--canvas) 92%, transparent); border-top: 1px solid var(--border); backdrop-filter: blur(4px); }
 .op-actionbar-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+/* ==== Phase 4 · one look for every module (docs/UI_MODERNIZATION_PLAN.md) ===========================================
+   The older building blocks (.card, .dk-card, .cx-panel, page headings, KPI tiles, tables, tabs) take the panel
+   rhythm of the Overview benchmark: same surface, hairline border, 8 px corners, 16 px padding, one title size,
+   quiet meta text, tabular numbers, row hover. Pages keep their markup and logic; only the look is shared. */
+.page { gap: 16px; }
+.card, .dk-card, .cx-panel { border-radius: 8px; border-color: var(--border); }
+.card { padding: 16px; }
+.dk-card { padding: 14px 16px; gap: 10px; }
+.card.flush, .cx-panel .cx-flush { padding: 0; }
+.flush-table { margin: 0 -16px; }
+.card h2, .dk-head h2, .cx-panel-head h2, .section-head h2 { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+.dk-label, .cx-metric-label, .kpi > .muted.small, .kpi2 .label { font-size: 12px; color: var(--muted-fg); text-transform: uppercase; letter-spacing: 0.06em; }
+.dk-card.t-warn, .dk-card.t-bad { background: var(--card); }
+.dk-card.t-warn { border-color: color-mix(in oklab, var(--warn) 40%, var(--border)); }
+.dk-card.t-bad { border-color: color-mix(in oklab, var(--bad) 45%, var(--border)); }
+
+/* Page titles: one size, the verdict in plain words, a quiet line under it. */
+.page-head h1, .cx-heading h1, .dk-hero h1, .op-verdict h1 { font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+.page-head p, .cx-heading p, .dk-hero p { font-size: 13px; color: var(--muted-fg); }
+
+/* Key numbers. */
+.kpi .value, .kpi2 .value, .dk-value, .cx-metric-value, .ds-card-value { font-family: var(--font); font-weight: 600; font-variant-numeric: tabular-nums; }
+.kpi .value, .kpi2 .value { font-size: 26px; }
+
+/* Tables: muted header in normal case, compact rows, hover, numbers aligned. */
+th { font-size: 12px; font-weight: 600; color: var(--muted-fg); padding: 10px 12px; white-space: nowrap; }
+td { padding: 9px 12px; font-size: 13.5px; }
+tbody tr { transition: background-color 80ms; }
+tbody tr:hover > td { background: color-mix(in oklab, var(--fg) 3%, transparent); }
+.ds-scroll { border: 1px solid var(--border); border-radius: 8px; overflow: auto; }
+.ds-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
+.card .ds-scroll, .dk-card .ds-scroll, .op-pane .ds-scroll, .cx-panel .ds-scroll { border: 0; border-radius: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Section tabs in the top bar and segmented controls: same height, quiet until active. */
+.seg { border-radius: 8px; background: color-mix(in oklab, var(--muted) 70%, transparent); }
+.seg a, .seg button { height: 28px; border-radius: 6px; font-size: 13px; }
+.seg a.active, .seg button.active { background: var(--card); box-shadow: 0 0 0 1px var(--border); }
+
+/* Forms: label above the field, hint quieter, one field height. */
+.field { font-size: 13px; font-weight: 500; color: var(--fg-2); }
+.field .hint, .hint { font-weight: 400; color: var(--muted-fg); font-size: 12px; }
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { border-radius: 6px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* Empty states and notes look the same everywhere. */
+.ds-empty, .empty { border: 1px dashed var(--border-strong); border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { tbody tr { transition: none; } }
+
+/* Issues workspace: queue | inspector. Below 1100 px the inspector follows the queue. */
+.iw { display: grid; grid-template-columns: minmax(320px, 2fr) minmax(360px, 3fr); gap: 16px; align-items: start; }
+.iw-queue { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; max-height: calc(100vh - 260px); overflow-y: auto; }
+.iw-row { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.iw-row:last-child { border-bottom: 0; }
+.iw-row:hover { background: color-mix(in oklab, var(--fg) 4%, var(--card)); }
+.iw-row.on { background: color-mix(in oklab, var(--primary) 10%, var(--card)); border-left-color: var(--primary); }
+.iw-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.iw-row-main { display: flex; flex-direction: column; min-width: 0; }
+.iw-row-main strong { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iw-row-main small { font-size: 12px; color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iw-row-end { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.iw-row-end time { font-size: 11px; color: var(--muted-fg); }
+.iw-inspector { position: sticky; top: 16px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.iw-inspector header { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.iw-inspector h2 { margin: 0; font-family: var(--font); font-size: 18px; font-weight: 600; line-height: 1.3; }
+.iw-text { margin: 0; font-size: 13.5px; color: var(--fg-2); }
+.iw-cause { padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border); background: color-mix(in oklab, var(--info) 6%, var(--card)); }
+.iw-cause p { margin: 4px 0 0; font-size: 13.5px; }
+.iw-recovery { display: flex; flex-direction: column; gap: 6px; }
+.iw-actions { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--border); padding-top: 12px; }
+@media (max-width: 1100px) { .iw { grid-template-columns: minmax(0, 1fr); } .iw-queue { max-height: none; } .iw-inspector { position: static; } }
+/* Customer, source and issue cards share the panel look too. */
+.dk-cust, .dk-src, .ds-card, .cx-metric { border-radius: 8px; border-color: var(--border); }
+.dk-cust, .dk-src { padding: 14px 16px; }
+.dk-cust.t-warn, .dk-src.t-warn { background: var(--card); border-color: color-mix(in oklab, var(--warn) 40%, var(--border)); }
+.dk-cust.t-bad, .dk-src.t-bad { background: var(--card); border-color: color-mix(in oklab, var(--bad) 45%, var(--border)); }
+.iw > * { min-width: 0; }

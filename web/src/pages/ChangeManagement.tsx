@@ -279,6 +279,7 @@ function ChangeList({ section }: { section: Section }) {
               </EmptyState>
             ) : (
               <DataTable
+                id="change-requests"
                 rows={shown}
                 rowKey={(r) => r.id}
                 onRow={(r) => navigate(`/changes/${r.id}`)}

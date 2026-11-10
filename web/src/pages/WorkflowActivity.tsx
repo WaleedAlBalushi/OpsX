@@ -321,6 +321,7 @@ export function WorkflowActivity() {
               <EmptyState title="No command or API call yet" />
             ) : (
               <DataTable
+                id="workflow-activity"
                 rows={acts}
                 rowKey={(a) => String(a.id)}
                 search={(a) =>

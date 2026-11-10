@@ -4,7 +4,7 @@ Owner request 2026-11-10: take OpsX to an enterprise-grade SOC engineering look 
 Shadcn Admin, shadcn/ui, Grafana, TailAdmin and Figma/Dribbble exploration, keeping OpsX's colours and every working
 feature. This file is the direction; `docs/UI_GUIDE.md` stays the rulebook and is updated as patterns land.
 
-Status: **Phase 1–2 approved and pushed 2026-11-10; Phase 3 (shell and shared components) built 2026-11-10.** Phase 4 next, one module per push.
+Status: **Phases 1–4 built 2026-11-10** (owner: all modules in one pass, not step by step). Phase 5 (refinement per module) continues as findings come in.
 
 ## 1. What OpsX has today (keep)
 
@@ -97,3 +97,24 @@ integration failed, never observed, outside retention).
 Density vs clarity: panels state their window/unit, but the page must still answer one question first. Data honesty:
 no component may invent a value; the history endpoint returns gaps as gaps. Effort: Phase 4 is the large part; each
 module is shippable alone.
+
+## 6. Phase 4 as built (2026-11-10)
+
+All modules in one pass. Two kinds of change:
+
+- **One look everywhere** (`console.css`, block "Phase 4 · one look for every module"): the older building blocks every
+  module still uses (`.card`, `.dk-card`, `.cx-panel`, page titles, KPI tiles, tables, tabs, forms, empty states,
+  customer / source / issue cards) take the Overview panel rhythm: same surface and hairline border, 8 px corners,
+  16 px padding, one title size, quiet uppercase labels, tabular numbers, compact rows with hover, sticky table headers,
+  focus rings. Applies to Customers, Telemetry, Ingestion, Splunk Operations, AWS, Change Management, Workflow Studio,
+  Reports, Topology, Setup and Administration without touching their logic.
+- **Structural** where the module needed another layout: **Issues & Investigations** is a two-pane workspace (queue
+  broken-first with arrow-key navigation, inspector with cause and confidence, facts, recovery verification, alarms,
+  "Open the investigation" and "Request a change"; selection in `?sel=`); every **DataTable** has the Phase 3 toolbar
+  (count, filter chips, column memory by `id`); Overview and the shell from Phases 2–3.
+
+Kept as they were (already the layout their job needs): Workflow Studio canvas, Topology canvas, Reports documents,
+customer cards (30-day trend), Change Management form and timeline.
+
+Checked on a throwaway stack with a temporary Splunk: 51 routes at 1600 px dark and 390 px light, no console errors,
+no blank page, no sideways scroll.

@@ -36,6 +36,7 @@ in `docs/UX_REVIEW.md`.
 | Panel states | `Pane` props `loading`, `error`, `empty`, `stale` | Same four everywhere: error wins, then loading, then empty; `stale` keeps the content with a note |
 | Table toolbar (Phase 3) | `DataTable` props `id`, `rowActions`; column `hideable` / `hidden` | "Columns" menu (remembered per browser by `id`), active filters as removable chips, "x of y" count, a row menu with the row's own actions |
 | A long form | `FormSection` + `ActionBar` | Numbered sections; the action bar stays at the bottom of the screen with a status note |
+| Queue + inspector (Phase 4) | `.iw` layout in `Issues.tsx` | A worklist with one selected item: queue left (keyboard ↑↓), inspector right with the next step; selection in `?sel=` |
 | Shell (Phase 3) | `Shell.tsx`, `recent.ts` | Sidebar collapses to an icon rail (remembered); "Recent" lists the last 5 resources opened in this browser; the bell lists what waits for someone, each line opens where it is handled |
 
 **Look:** lines only inside tables. Colour goes on status, data and the one primary action. Corner 6 px. Sizes 11, 13, 14, 16,
