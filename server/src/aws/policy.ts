@@ -17,9 +17,9 @@ export function policyLines(collectorsOff: string[]): PolicyLine[] {
     if (!l.usedBy.includes(by)) l.usedBy.push(by);
     map.set(action, l);
   };
-  for (const a of BASE_ACTIONS.regional)
-    add(a, "regional", "Monitoring (status checks, CloudWatch)");
-  for (const a of BASE_ACTIONS.global) add(a, "global", "Enabled Regions");
+  for (const [a, by] of BASE_ACTIONS.regional)
+    if (!(a.startsWith("cloudtrail:") && collectorsOff.includes("cloudtrail.events"))) add(a, "regional", by);
+  for (const [a, by] of BASE_ACTIONS.global) add(a, "global", by);
   for (const c of COLLECTORS)
     if (!collectorsOff.includes(c.id))
       for (const a of c.actions) add(a, c.scope, c.title);

@@ -34,12 +34,14 @@ export const COLLECTORS: AwsCollector[] = [
 export const collector = (id: string) => COLLECTORS.find((c) => c.id === id);
 
 // Reads that aren't inventory collectors but still need permission: enabled Regions, status checks, CloudWatch.
-export const BASE_ACTIONS = {
+export const BASE_ACTIONS: { regional: Array<[string, string]>; global: Array<[string, string]> } = {
   regional: [
-    "ec2:DescribeInstanceStatus",
-    "cloudwatch:GetMetricData",
-    "cloudwatch:ListMetrics",
-    "cloudwatch:DescribeAlarms",
+    ["ec2:DescribeInstanceStatus", "Monitoring (status checks, CloudWatch)"],
+    ["cloudwatch:GetMetricData", "Monitoring (status checks, CloudWatch)"],
+    ["cloudwatch:ListMetrics", "Monitoring (status checks, CloudWatch)"],
+    ["cloudwatch:DescribeAlarms", "Monitoring (status checks, CloudWatch)"],
+    // A3: write events trigger targeted re-reads (switch off with the "cloudtrail.events" collector switch).
+    ["cloudtrail:LookupEvents", "Change detection (CloudTrail event history)"],
   ],
-  global: ["ec2:DescribeRegions"],
+  global: [["ec2:DescribeRegions", "Enabled Regions"]],
 };

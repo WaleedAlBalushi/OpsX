@@ -9,6 +9,7 @@ import { Heading, Panel, sinceAgo } from "../console/ui";
 import { DataTable, Disclosure, EmptyState, useView, ViewTabs } from "../console/ds";
 import { CoveragePanel, ResourceExplorerView } from "./AwsDiscovery";
 import { AwsTopologyView } from "./AwsTopology";
+import { AwsChangesView } from "./AwsChanges";
 import { TimeChart } from "../console/TimeChart";
 import {
   Card,
@@ -116,15 +117,6 @@ const LATER: Record<
     needs: [
       "IAM metadata, security-service findings and configured-exposure indicators, each citing its AWS evidence",
       "Effective access is never claimed from one policy",
-    ],
-  },
-  changes: {
-    title: "Changes & History",
-    stage: "A3",
-    question: "What changed in AWS, when and by whom?",
-    needs: [
-      "Configuration differences between reads (recorded from A1), CloudTrail write events every 5 min (A3)",
-      "A change at the same time is never shown as the cause",
     ],
   },
 };
@@ -278,6 +270,14 @@ export function AwsPage() {
                 sub="Generated from the resources and relationships OpsX read from AWS. Click anything for its configuration and evidence."
               />
               <AwsTopologyView accounts={list} />
+            </>
+          ) : tab === "changes" ? (
+            <>
+              <Heading
+                title="Changes & History"
+                sub="What changed in AWS, when, and who called which API. Configuration differences between reads, and CloudTrail write events."
+              />
+              <AwsChangesView accounts={list} />
             </>
           ) : tab === "resources" ? (
             <>

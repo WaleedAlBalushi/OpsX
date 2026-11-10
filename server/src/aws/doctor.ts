@@ -9,7 +9,8 @@ import {
   ListMetricsCommand,
 } from "@aws-sdk/client-cloudwatch";
 import { GetCallerIdentityCommand } from "@aws-sdk/client-sts";
-import { classify, clientsFor, destroy, fixFor, type AwsAuth } from "./client";
+import { CloudTrailClient, LookupEventsCommand } from "@aws-sdk/client-cloudtrail";
+import { classify, clientsFor, destroy, fixFor, sdkConfig, type AwsAuth } from "./client";
 import type { AwsCollector } from "./collectors/types";
 import { makeCtx } from "./discovery";
 
@@ -269,7 +270,7 @@ export async function runAwsDoctor(input: {
     }
   }
   if (input.collectors?.length && steps.some((s) => s.name === `Region ${first}` && s.state === "ok"))
-    steps.push(...(await coverageSteps(input.auth, first, input.collectors, accountId)));
+    steps.push(...(await coverageSteps(input.auth, first, input.collectors, accountId)), await trailStep(input.auth, first));
   return { status: summarizeSteps(steps), accountId, identity, steps };
 }
 
@@ -304,4 +305,24 @@ export async function coverageSteps(
     }
   }
   return out;
+}
+
+// CloudTrail change detection: one event of history, the smallest read.
+async function trailStep(auth: AwsAuth, region: string): Promise<AwsStep> {
+  const ct = new CloudTrailClient(sdkConfig(auth, region));
+  const name = "Coverage · CloudTrail write events (change detection)";
+  try {
+    await ct.send(new LookupEventsCommand({ MaxResults: 1 }));
+    return { name, state: "ok", detail: "Allowed (cloudtrail:LookupEvents)." };
+  } catch (e) {
+    const c = classify(e);
+    return {
+      name,
+      state: "warn",
+      detail: `${c.code}: ${c.message}`.slice(0, 300),
+      fix: c.kind === "permission" ? "Add cloudtrail:LookupEvents to the OpsX read-only policy. Without it, changes are still found by the scheduled re-reads, only later." : fixFor(c.kind),
+    };
+  } finally {
+    ct.destroy();
+  }
 }

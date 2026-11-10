@@ -1,5 +1,6 @@
 import { query } from "../db";
 import { classify } from "./client";
+import { pollCloudTrail } from "./cloudtrail";
 import { collector, COLLECTORS } from "./collectors";
 import type { AwsCollector } from "./collectors/types";
 import {
@@ -25,7 +26,8 @@ import {
 
 export interface Task {
   account: AccountRow;
-  col: AwsCollector | null; // null = monitoring read (status checks + CloudWatch)
+  col: AwsCollector | null; // null = monitoring read (status checks + CloudWatch), or the CloudTrail poll
+  trail?: boolean;
   region: string;
   apiRegion: string;
 }
@@ -33,6 +35,8 @@ export interface Task {
 const REGIONS_EVERY_MS = 6 * 3_600_000;
 const MONITOR_EVERY_MS = 5 * 60_000;
 const lastMonitor = new Map<string, number>();
+const lastTrail = new Map<string, number>();
+const TRAIL_EVERY_MS = 5 * 60_000;
 
 // Due when never tried, its interval passed since the last attempt, or a refresh was requested for it.
 export function isDue(
@@ -168,6 +172,11 @@ export async function planCycle(
         lastMonitor.set(mk, now);
         tasks.push({ account: a, col: null, region, apiRegion: region });
       }
+      // CloudTrail write events: an accelerator for the re-reads, every 5 minutes (unless switched off).
+      if (!a.collectors_off.includes("cloudtrail.events") && now - (lastTrail.get(mk) ?? 0) >= TRAIL_EVERY_MS - 15_000) {
+        lastTrail.set(mk, now);
+        tasks.push({ account: a, col: null, trail: true, region, apiRegion: region });
+      }
     }
     for (const col of globalCollectors(a.collectors_off))
       if (
@@ -182,7 +191,7 @@ export async function planCycle(
   }
   // Monitoring and network first: they change most and feed the diagram.
   const order = (t: Task) =>
-    t.col === null ? 0 : t.col.category === "network" ? 1 : 2;
+    t.trail ? -1 : t.col === null ? 0 : t.col.category === "network" ? 1 : 2;
   tasks.sort((x, y) => order(x) - order(y));
   return {
     tasks,
@@ -226,6 +235,9 @@ export async function runCycle(
           await mark(t.account.id, t.region, "inventory", r.state === "complete" || r.state === "partial", r.error);
         if (r.state === "complete" || r.state === "partial") ok++;
         else failed++;
+      } else if (t.trail) {
+        await pollCloudTrail({ id: t.account.id, auth: account.auth, off: t.account.collectors_off }, t.region);
+        ok++;
       } else {
         await readStatusAndMetrics(t.account, t.region);
         ok++;
@@ -233,7 +245,7 @@ export async function runCycle(
     } catch (e) {
       failed++;
       console.error(
-        `aws ${t.col?.id ?? "monitoring"} ${t.region} failed: ${classify(e).kind}`,
+        `aws ${t.col?.id ?? (t.trail ? "cloudtrail" : "monitoring")} ${t.region} failed: ${classify(e).kind}`,
       );
     }
   });
@@ -257,6 +269,8 @@ export async function retention(): Promise<void> {
   await query(
     "DELETE FROM aws_refresh_requests WHERE requested_at < NOW() - interval '7 days'",
   );
+  // CloudTrail audit events: 90 days (owner decision 6).
+  await query("DELETE FROM aws_cloudtrail_events WHERE event_time < NOW() - interval '90 days'");
 }
 
 export { collector, COLLECTORS };

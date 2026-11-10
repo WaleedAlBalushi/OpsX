@@ -24,6 +24,10 @@ object contents or log contents. Design: [AWS_ACCOUNT_INTELLIGENCE_PLAN.md](../A
    Click any box or line for its AWS evidence. **Security relationships** shows which groups allow which, and rules
    open to the internet. The line above the diagram says how old the oldest part is and which reads are missing.
 
+7. **Changes & History**: every configuration change OpsX saw between two reads (before and after), and every
+   CloudTrail write event (who called which API, on what, refused or not). A change is linked to the API call made on
+   the same resource shortly before. Source IPs are shown to admins and SOC leads only. Events are kept 90 days.
+
 Without the database (inside the container, read-only), all collectors at once:
 ```bash
 sg docker -c "cli/opsxctl aws-check eu-north-1 <account-id>"
@@ -50,7 +54,8 @@ sg docker -c "cli/opsxctl aws-check eu-north-1 <account-id>"
 
 ## Limits
 
-- Inventory is refreshed every 15 to 60 minutes per service (network and compute every 15). Change detection from
-  CloudTrail comes in A3; until then a change is seen at the next scheduled read.
+- Inventory is refreshed every 15 to 60 minutes per service (network and compute every 15). CloudTrail write events
+  (every 5 minutes, delivered by AWS with a delay of minutes) make OpsX re-read the touched service sooner. Neither is
+  real time; the scheduled read always catches what CloudTrail missed.
 - Public IP addresses, VPN pre-shared keys, Lambda environment values and customer gateway addresses are never stored.
 - Collector resources: 0.5 CPU, 384 MB, 3 tasks at once (`OPSX_AWS_CONCURRENCY`, 1 to 8).

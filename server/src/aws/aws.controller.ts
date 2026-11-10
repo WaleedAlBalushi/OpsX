@@ -35,13 +35,26 @@ import { runAwsDoctor } from "./doctor";
 import { GLOBAL } from "./discovery";
 import { accounts, authOf, scopeRegions } from "./inventory";
 import { policyDocument, policyLines } from "./policy";
-import { buildTopology, type Link as TLink, type Row as TRow } from "./topology";
+import { buildTopology, markRecent, type Link as TLink, type Row as TRow } from "./topology";
 
 // AWS Operations, Stage 4a. Read-only towards AWS: the only writes here are OpsX's own records (account
 // registration, doctor results, stored evidence). The role ARN and external ID are encrypted and never returned.
 
 const REGION = /^[a-z]{2}(-gov)?-[a-z]+-\d$/;
 const ROLE_ARN = /^arn:aws[\w-]*:iam::\d{12}:role\/[\w+=,.@/-]{1,64}$/;
+
+// CloudTrail change detection (A3) isn't an inventory collector, but it reads per Region, needs a permission and can
+// be switched off, so it is listed with them.
+const TRAIL = {
+  id: "cloudtrail.events",
+  title: "CloudTrail write events (change detection)",
+  service: "cloudtrail",
+  category: "monitoring" as const,
+  types: [] as string[],
+  scope: "regional" as const,
+  actions: ["cloudtrail:LookupEvents"],
+  intervalMin: 5,
+};
 
 @Controller("aws")
 export class AwsController {
@@ -250,7 +263,7 @@ export class AwsController {
     if (!regions.length || regions.length > 40 || !regions.every((r) => REGION.test(r)))
       throw new BadRequestException("Give 1 to 40 Regions; the first is the home Region.");
     if (excluded.length > 40 || !excluded.every((r) => REGION.test(r))) throw new BadRequestException("Excluded Regions look like eu-north-1.");
-    if (!off.every((c) => collector(c))) throw new BadRequestException("Unknown collector.");
+    if (!off.every((c) => c === TRAIL.id || collector(c))) throw new BadRequestException("Unknown collector.");
     await query(
       "UPDATE aws_accounts SET region_mode = $2, regions = $3, excluded_regions = $4, collectors_off = $5, updated_at = NOW() WHERE id = $1",
       [a.id, mode, regions, excluded, off],
@@ -262,7 +275,7 @@ export class AwsController {
   // The collector catalog: what OpsX can read, per category, and the IAM actions each needs.
   @Get("collectors")
   collectors() {
-    return COLLECTORS.map((c) => ({
+    return [...COLLECTORS, TRAIL].map((c) => ({
       id: c.id,
       title: c.title,
       service: c.service,
@@ -347,8 +360,15 @@ export class AwsController {
       "SELECT view, positions FROM aws_topology_layouts WHERE account_id = $1",
       [a.id],
     );
+    const t = buildTopology(rows, links);
+    const recent = await query<{ type: string; resource_id: string; at: string }>(
+      `SELECT DISTINCT ON (type, resource_id) type, resource_id, at FROM aws_resource_changes
+       WHERE account_id = $1 AND at > NOW() - interval '24 hours' AND kind <> 'deleted' ORDER BY type, resource_id, at DESC`,
+      [a.id],
+    );
+    markRecent(t, new Map(recent.map((r) => [`${r.type}:${r.resource_id}`, r.at])));
     return {
-      ...buildTopology(rows, links),
+      ...t,
       regionsInScope: regions,
       freshness,
       collectorAlive: !!collectorState && Date.now() - new Date(collectorState.heartbeat_at).getTime() < 3 * 60_000,
@@ -381,6 +401,69 @@ export class AwsController {
         [accountId, view, JSON.stringify(positions), req.auth.user.id],
       );
     return { ok: true, saved: Object.keys(positions).length };
+  }
+
+  // Changes & History: configuration changes OpsX observed between reads, and CloudTrail write events, side by side.
+  // A change is linked to the CloudTrail events on the same resource shortly before OpsX saw it: "who called what",
+  // never "this caused an outage". Source IPs are shown to admins and SOC leads only.
+  @Get("changes")
+  async changes(
+    @Req() req: AuthedRequest,
+    @Query("accountId") accountId?: string,
+    @Query("hours") hoursRaw?: string,
+    @Query("source") source?: string,
+    @Query("q") q?: string,
+  ) {
+    const hours = [24, 168, 720, 2160].includes(Number(hoursRaw)) ? Number(hoursRaw) : 168;
+    const acct = accountId ? uuid(accountId) : null;
+    const like = q ? `%${q.slice(0, 80).replace(/[%_\\]/g, (m) => `\\${m}`)}%` : null;
+    const seeIp = ["admin", "soc_lead"].includes(req.auth.user.role);
+    const changes =
+      source === "cloudtrail"
+        ? []
+        : await query(
+            `SELECT c.id, c.account_id, k.name AS account, c.region, c.type, c.resource_id, c.name, c.kind, c.at, c.source, c.fields,
+               c.before, c.after, r.id AS row_id,
+               COALESCE((SELECT json_agg(json_build_object('eventId', e.event_id, 'eventName', e.event_name, 'actor', e.actor, 'at', e.event_time) ORDER BY e.event_time DESC)
+                 FROM (SELECT * FROM aws_cloudtrail_events e WHERE e.account_id = c.account_id AND e.outcome = 'success'
+                   AND e.event_time BETWEEN c.at - interval '2 hours' AND c.at + interval '5 minutes'
+                   AND (e.resources @> jsonb_build_array(jsonb_build_object('name', c.resource_id))
+                     OR (r.arn IS NOT NULL AND e.resources @> jsonb_build_array(jsonb_build_object('name', r.arn))))
+                   ORDER BY e.event_time DESC LIMIT 3) e), '[]') AS trail
+             FROM aws_resource_changes c JOIN aws_accounts a ON a.id = c.account_id JOIN connections k ON k.id = a.connection_id
+             LEFT JOIN aws_resources r ON r.account_id = c.account_id AND r.region = c.region AND r.type = c.type AND r.resource_id = c.resource_id
+             WHERE c.at > NOW() - make_interval(hours => $1) AND ($2::uuid IS NULL OR c.account_id = $2)
+               AND ($3::text IS NULL OR c.resource_id ILIKE $3 OR c.name ILIKE $3 OR c.type ILIKE $3)
+             ORDER BY c.at DESC LIMIT 500`,
+            [hours, acct, like],
+          );
+    const events =
+      source === "opsx"
+        ? []
+        : await query<{ source_ip: string | null }>(
+            `SELECT e.event_id, e.account_id, k.name AS account, e.region, e.event_time, e.event_name, e.event_source, e.actor, e.actor_type,
+               e.source_ip, e.outcome, e.error_code, e.resources, e.refreshed,
+               COALESCE((SELECT json_agg(json_build_object('row', r.id, 'type', r.type, 'name', COALESCE(r.name, r.resource_id)))
+                 FROM aws_resources r WHERE r.account_id = e.account_id AND r.gone_at IS NULL
+                   AND (r.resource_id IN (SELECT x->>'name' FROM jsonb_array_elements(e.resources) x)
+                     OR r.arn IN (SELECT x->>'name' FROM jsonb_array_elements(e.resources) x))), '[]') AS matched
+             FROM aws_cloudtrail_events e JOIN aws_accounts a ON a.id = e.account_id JOIN connections k ON k.id = a.connection_id
+             WHERE e.event_time > NOW() - make_interval(hours => $1) AND ($2::uuid IS NULL OR e.account_id = $2)
+               AND ($3::text IS NULL OR e.event_name ILIKE $3 OR e.actor ILIKE $3 OR e.resources::text ILIKE $3)
+             ORDER BY e.event_time DESC LIMIT 500`,
+            [hours, acct, like],
+          );
+    const trail = await query<{ region: string; state: string; last_success: string | null; missing_action: string | null }>(
+      `SELECT region, state, last_success, missing_action FROM aws_coverage WHERE collector = 'cloudtrail.events' AND ($1::uuid IS NULL OR account_id = $1)`,
+      [acct],
+    );
+    return {
+      hours,
+      changes,
+      events: events.map((e) => ({ ...e, source_ip: seeIp ? e.source_ip : null, ipHidden: !seeIp && !!e.source_ip })),
+      trail,
+      limit: 500,
+    };
   }
 
   // Resource Explorer: every discovered resource, filtered. Records Resource Explorer saw for a type OpsX models

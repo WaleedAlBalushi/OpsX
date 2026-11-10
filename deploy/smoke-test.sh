@@ -295,6 +295,8 @@ check "aws scope change on unknown account refused" 'HTTP404' "$(call "$JAR" PAT
 check "aws topology needs an account" 'HTTP400' "$(call "$JAR" GET /aws/topology)"
 check "aws topology of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aws/topology?accountId=00000000-0000-0000-0000-000000000000')"
 check "aws layout save refuses a bad view name" 'HTTP400' "$(call "$JAR" POST /aws/topology/layout '{"accountId":"00000000-0000-0000-0000-000000000000","view":"../x","positions":{}}')"
+check "aws changes listed (none without an account)" '"changes":[]' "$(call "$JAR" GET '/aws/changes?hours=24')"
+check "aws changes need sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/changes)"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 
 echo "Lockout"

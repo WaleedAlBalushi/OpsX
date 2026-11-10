@@ -859,3 +859,23 @@ export function portText(r: {
 
 const shortService = (s: string | null | undefined) =>
   s ? (s.split(".").pop() ?? s) : null;
+
+// Marks every drawn node OpsX saw change recently (A3), so a fresh change stands out on the diagram.
+export function markRecent(t: Topology, recent: Map<string, string>): void {
+  const visit = (n: TNode) => {
+    const at = recent.get(n.key);
+    if (at && !n.badges.some((b) => b.startsWith("Changed"))) n.badges.unshift("Changed in 24 h");
+    n.children.forEach(visit);
+  };
+  for (const r of t.regions) {
+    [...r.connectivity, ...r.services].forEach(visit);
+    for (const v of r.vpcs) {
+      visit(v);
+      [...v.edge, ...v.lbs, ...v.attached, ...v.securityGroups].forEach(visit);
+      for (const z of v.zones) for (const sn of z.subnets) {
+        visit(sn);
+        sn.nodes.forEach(visit);
+      }
+    }
+  }
+}
