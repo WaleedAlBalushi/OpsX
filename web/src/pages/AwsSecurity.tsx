@@ -1,0 +1,827 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../api";
+import { ErrorNote, Loading, useLoad } from "../ui";
+import { sinceAgo } from "../console/ui";
+import { DataTable, EmptyState, useView, ViewTabs } from "../console/ds";
+import { Card, Tag, type DeckTone } from "../console/deck";
+import {
+  COV,
+  ResourceDrawer,
+  typeLabel,
+  type AccountLite,
+} from "./AwsDiscovery";
+
+// Security & IAM (B2): which identities, policies and controls exist, what is configured as exposed, and what AWS's
+// own security services found. Every indicator names the AWS configuration it comes from and what it doesn't prove.
+// OpsX never claims an identity's effective access from one policy.
+
+interface Indicator {
+  id: string;
+  severity: "high" | "medium" | "low" | "info";
+  title: string;
+  resource: {
+    row: string;
+    type: string;
+    id: string;
+    name: string;
+    region: string;
+  } | null;
+  evidence: Array<{ source: string; detail: string }>;
+  limits: string;
+}
+interface Data {
+  indicators: Indicator[];
+  findings: Array<{
+    row: string;
+    type: string;
+    region: string;
+    title: string;
+    source: string;
+    severity: string;
+    resources: Array<{ type: string | null; id: string | null }>;
+    firstSeen: string | null;
+    lastSeen: string | null;
+  }>;
+  identity: {
+    account: {
+      rootMfa: boolean;
+      rootAccessKeys: boolean;
+      users: number | null;
+      roles: number | null;
+      passwordPolicy: Record<string, unknown> | null;
+    } | null;
+    users: Array<{
+      row: string;
+      name: string;
+      created: string | null;
+      groups: string[];
+      attached: Array<{ name: string }>;
+      inline: string[];
+      boundary: string | null;
+      console: boolean | null;
+      mfa: number | null;
+      keys: Array<{
+        key: string;
+        status: string;
+        created: string | null;
+      }> | null;
+      keyUse: Array<{ key: string; lastUsed: string | null }> | null;
+      passwordLastUsed: string | null;
+    }>;
+    roles: Array<{
+      row: string;
+      name: string;
+      serviceLinked: boolean;
+      trusted: string[];
+      attached: Array<{ name: string }>;
+      inline: string[];
+      boundary: string | null;
+      lastUsed: string | null;
+    }>;
+    groups: Array<{
+      row: string;
+      name: string;
+      attached: Array<{ name: string }>;
+      members: number;
+    }>;
+    policies: Array<{
+      row: string;
+      name: string;
+      arn: string;
+      attachments: number;
+      updated: string | null;
+    }>;
+  };
+  logging: {
+    trails: Array<{
+      row: string;
+      name: string;
+      region: string;
+      state: string | null;
+      multiRegion: boolean;
+      logValidation: boolean;
+      kms: boolean;
+      lastDelivery: string | null;
+    }>;
+    recorders: Array<{
+      row: string;
+      region: string;
+      state: string | null;
+      rules: number;
+      nonCompliant: string[];
+    }>;
+    keys: Array<{
+      row: string;
+      name: string;
+      region: string;
+      state: string | null;
+      rotation: boolean | null;
+    }>;
+    waf: Array<{ row: string; name: string; region: string }>;
+    buckets: Array<{
+      row: string;
+      name: string;
+      region: string;
+      publicByPolicy: boolean;
+      blockPublicAcls: boolean;
+      ignorePublicAcls: boolean;
+      blockPublicPolicy: boolean;
+      restrictPublicBuckets: boolean;
+      encryption: string | null;
+    }>;
+    encryption: {
+      volumes: number;
+      volumesUnencrypted: number;
+      databases: number;
+      databasesUnencrypted: number;
+    };
+  };
+  coverage: Array<{
+    region: string;
+    collector: string;
+    state: keyof typeof COV;
+    missing_action: string | null;
+    note: string | null;
+    last_success: string | null;
+  }>;
+  regions: string[];
+}
+
+const SEV: Record<string, [string, DeckTone]> = {
+  high: ["High", "bad"],
+  critical: ["Critical", "bad"],
+  medium: ["Medium", "warn"],
+  low: ["Low", "info"],
+  info: ["Info", "unk"],
+  informational: ["Info", "unk"],
+  unknown: ["Unknown", "unk"],
+};
+const sev = (s: string) => SEV[s.toLowerCase()] ?? SEV.unknown!;
+const SOURCES: Array<[string, string]> = [
+  ["iam.authorization", "IAM"],
+  ["iam.credentials", "IAM sign-in and keys"],
+  ["accessanalyzer.findings", "Access Analyzer"],
+  ["securityhub.findings", "Security Hub"],
+  ["guardduty.findings", "GuardDuty"],
+  ["inspector.findings", "Inspector"],
+  ["cloudtrail.trails", "CloudTrail trails"],
+  ["config.recorders", "AWS Config"],
+  ["kms.keys", "KMS"],
+  ["s3.security", "S3 settings"],
+];
+
+export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
+  const [account, setAccount] = useState(accounts[0]?.id ?? "");
+  const [view, setView] = useView([
+    "exposure",
+    "findings",
+    "identities",
+    "logging",
+  ] as const);
+  const [open, setOpen] = useState<string | null>(null);
+  const d = useLoad(
+    () =>
+      account
+        ? api.get<Data>(`/aws/security?accountId=${account}`)
+        : Promise.resolve(null),
+    [account],
+  );
+  if (!accounts.length)
+    return (
+      <EmptyState title="No AWS account connected">
+        Connect an account in Accounts & Regions.
+      </EmptyState>
+    );
+  const x = d.data;
+  return (
+    <>
+      {accounts.length > 1 && (
+        <div className="aws-filters">
+          <select
+            value={account}
+            onChange={(e) => setAccount(e.target.value)}
+            aria-label="Account"
+          >
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <ErrorNote error={d.error} />
+      {!x && !d.error && <Loading />}
+      {x && (
+        <>
+          <SourcesLine x={x} />
+          <div className="dk-tiles">
+            <span className="dk-tile">
+              Exposure indicators
+              <b>
+                {x.indicators.filter((i) => i.severity === "high").length} high
+              </b>
+              <span>
+                {x.indicators.filter((i) => i.severity === "medium").length}{" "}
+                medium ·{" "}
+                {x.indicators.filter((i) => i.severity === "low").length} low ·
+                from configuration
+              </span>
+            </span>
+            <span className="dk-tile">
+              AWS security findings
+              <b>
+                {
+                  x.findings.filter((f) =>
+                    ["HIGH", "CRITICAL"].includes(f.severity),
+                  ).length
+                }{" "}
+                high or critical
+              </b>
+              <span>{x.findings.length} active in total</span>
+            </span>
+            <span className="dk-tile">
+              Identities
+              <b>
+                {x.identity.users.length} users ·{" "}
+                {x.identity.roles.filter((r) => !r.serviceLinked).length} roles
+              </b>
+              <span>
+                {x.identity.users.filter((u) => u.console && !u.mfa).length}{" "}
+                console users without MFA
+                {x.identity.account
+                  ? ` · root MFA ${x.identity.account.rootMfa ? "on" : "off"}`
+                  : ""}
+              </span>
+            </span>
+            <span className="dk-tile">
+              Audit logging
+              <b>
+                {x.logging.trails.some(
+                  (t) => t.multiRegion && t.state === "logging",
+                )
+                  ? "Multi-Region trail logging"
+                  : x.logging.trails.length
+                    ? "No multi-Region trail"
+                    : "No trail read"}
+              </b>
+              <span>
+                {x.logging.recorders.some((r) => r.state === "recording")
+                  ? "AWS Config recording"
+                  : "AWS Config not recording or not read"}
+              </span>
+            </span>
+          </div>
+          <ViewTabs
+            label="Security view"
+            value={view}
+            onChange={setView}
+            options={[
+              { key: "exposure", label: "Exposure", note: x.indicators.length },
+              {
+                key: "findings",
+                label: "AWS findings",
+                note: x.findings.length,
+              },
+              { key: "identities", label: "Identities & policies" },
+              { key: "logging", label: "Logging & encryption" },
+            ]}
+          />
+          {view === "exposure" ? (
+            <Exposure items={x.indicators} onOpen={setOpen} />
+          ) : view === "findings" ? (
+            <Findings x={x} onOpen={setOpen} />
+          ) : view === "identities" ? (
+            <Identities x={x} onOpen={setOpen} />
+          ) : (
+            <Logging x={x} onOpen={setOpen} />
+          )}
+        </>
+      )}
+      {open && (
+        <ResourceDrawer
+          id={open}
+          onClose={() => setOpen(null)}
+          onOpen={setOpen}
+        />
+      )}
+    </>
+  );
+}
+
+// Which security sources OpsX could read: a source without permission or not enabled is named, never shown as clean.
+function SourcesLine({ x }: { x: Data }) {
+  const state = (id: string) => {
+    const rows = x.coverage.filter((c) => c.collector === id);
+    if (!rows.length) return "never" as const;
+    for (const s of [
+      "denied",
+      "failed",
+      "not_enabled",
+      "partial",
+      "not_supported",
+    ] as const)
+      if (rows.some((r) => r.state === s)) return s;
+    return rows.every((r) => r.state === "complete")
+      ? ("complete" as const)
+      : ("never" as const);
+  };
+  return (
+    <p className="aws-topo-fresh" style={{ flexWrap: "wrap" }}>
+      {SOURCES.map(([id, label]) => {
+        const s = state(id);
+        return (
+          <span
+            key={id}
+            title={COV[s].means}
+            style={{
+              display: "inline-flex",
+              gap: 4,
+              alignItems: "center",
+              marginRight: 10,
+            }}
+          >
+            <Tag tone={COV[s].tone}>{COV[s].word}</Tag> {label}
+          </span>
+        );
+      })}
+      <Link to="/aws/accounts">Coverage details</Link>
+    </p>
+  );
+}
+
+function Exposure({
+  items,
+  onOpen,
+}: {
+  items: Indicator[];
+  onOpen: (row: string) => void;
+}) {
+  if (!items.length)
+    return (
+      <EmptyState title="No indicator">
+        No rule matched what OpsX read. Sources that couldn't be read are named
+        above: they aren't counted as clean.
+      </EmptyState>
+    );
+  return (
+    <Card
+      title="Exposure and hygiene"
+      tag={
+        <span className="dk-note">
+          OpsX rules over AWS configuration · each with its evidence
+        </span>
+      }
+      wide
+    >
+      <ul className="dk-lines aws-timeline">
+        {items.map((i) => (
+          <li key={i.id}>
+            <Tag tone={sev(i.severity)[1]}>{sev(i.severity)[0]}</Tag>
+            <span>
+              <b>{i.title}</b>
+              {i.resource && (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    className="aws-link"
+                    onClick={() => onOpen(i.resource!.row)}
+                  >
+                    {typeLabel(i.resource.type)} {i.resource.name}
+                  </button>
+                  <span className="dk-note"> · {i.resource.region}</span>
+                </>
+              )}
+              <span className="dk-note" style={{ display: "block" }}>
+                {i.evidence.map((e, k) => (
+                  <span key={k} style={{ display: "block" }}>
+                    <span className="mono">{e.source}</span>: {e.detail}
+                  </span>
+                ))}
+                <em>Doesn't prove: {i.limits}</em>
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function Findings({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+  if (!x.findings.length)
+    return (
+      <EmptyState title="No active finding read">
+        Either the enabled services report nothing at medium or above, or a
+        service isn't enabled or readable (see the sources line above). OpsX
+        never enables Security Hub, GuardDuty, Inspector or Access Analyzer.
+      </EmptyState>
+    );
+  return (
+    <DataTable
+      rows={x.findings}
+      rowKey={(f) => f.row}
+      onRow={(f) => onOpen(f.row)}
+      pageSize={25}
+      quick={{
+        label: "Source",
+        get: (f) => f.source,
+        options: [...new Set(x.findings.map((f) => f.source))].map((s) => ({
+          value: s,
+          label: s,
+        })),
+      }}
+      filters={[{ key: "sev", label: "Severity", get: (f) => f.severity }]}
+      columns={[
+        {
+          key: "s",
+          head: "Severity",
+          cell: (f) => (
+            <Tag tone={sev(f.severity)[1]}>{sev(f.severity)[0]}</Tag>
+          ),
+          sort: (f) =>
+            ["CRITICAL", "HIGH", "MEDIUM", "LOW"].indexOf(f.severity),
+        },
+        {
+          key: "t",
+          head: "Finding",
+          cell: (f) => f.title,
+          sort: (f) => f.title,
+        },
+        { key: "src", head: "Source", cell: (f) => f.source },
+        {
+          key: "r",
+          head: "Resource",
+          cell: (f) => (
+            <span className="mono">
+              {f.resources
+                .map((r) => r.id)
+                .filter(Boolean)
+                .slice(0, 2)
+                .join(", ") || "—"}
+            </span>
+          ),
+        },
+        { key: "reg", head: "Region", cell: (f) => f.region },
+        {
+          key: "l",
+          head: "Last seen",
+          cell: (f) => (f.lastSeen ? sinceAgo(f.lastSeen) : "—"),
+          sort: (f) => f.lastSeen ?? "",
+        },
+      ]}
+    />
+  );
+}
+
+function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+  const [tab, setTab] = useState<"users" | "roles" | "groups" | "policies">(
+    "users",
+  );
+  const id = x.identity;
+  const keyAge = (iso: string | null) =>
+    iso ? `${Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)} d` : "—";
+  return (
+    <>
+      <p className="dk-note">
+        Attached policies are shown as written. OpsX doesn't compute effective
+        access: SCPs, permission boundaries, resource policies, session policies
+        and explicit denies all change it. Open a policy for its document.
+      </p>
+      {id.account && (
+        <div className="dk-tiles">
+          <span className="dk-tile">
+            Root user<b>MFA {id.account.rootMfa ? "on" : "off"}</b>
+            <span>
+              {id.account.rootAccessKeys ? "has access keys" : "no access keys"}
+            </span>
+          </span>
+          <span className="dk-tile">
+            Password policy
+            <b>
+              {id.account.passwordPolicy
+                ? `min ${String(id.account.passwordPolicy.minLength ?? "?")} characters`
+                : "none set"}
+            </b>
+          </span>
+        </div>
+      )}
+      <div
+        className="seg"
+        role="tablist"
+        aria-label="Identity type"
+        style={{ margin: "8px 0" }}
+      >
+        {(["users", "roles", "groups", "policies"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={tab === t ? "active" : undefined}
+            onClick={() => setTab(t)}
+          >
+            {t[0]!.toUpperCase() + t.slice(1)}{" "}
+            <span className="count">{id[t].length}</span>
+          </button>
+        ))}
+      </div>
+      {tab === "users" ? (
+        <DataTable
+          rows={id.users}
+          rowKey={(u) => u.row}
+          onRow={(u) => onOpen(u.row)}
+          columns={[
+            {
+              key: "n",
+              head: "User",
+              cell: (u) => u.name,
+              sort: (u) => u.name,
+            },
+            {
+              key: "c",
+              head: "Console",
+              cell: (u) =>
+                u.console === null ? (
+                  "—"
+                ) : u.console ? (
+                  u.mfa ? (
+                    "yes · MFA"
+                  ) : (
+                    <Tag tone="warn">yes · no MFA</Tag>
+                  )
+                ) : (
+                  "no"
+                ),
+            },
+            {
+              key: "k",
+              head: "Access keys",
+              cell: (u) =>
+                (u.keys ?? [])
+                  .filter((k) => k.status === "Active")
+                  .map(
+                    (k) =>
+                      `${k.key} (${keyAge(k.created)}, used ${(u.keyUse ?? []).find((x) => x.key === k.key)?.lastUsed ? sinceAgo((u.keyUse ?? []).find((x) => x.key === k.key)!.lastUsed!) : "never"})`,
+                  )
+                  .join("; ") || "none",
+            },
+            {
+              key: "g",
+              head: "Groups",
+              cell: (u) => (u.groups ?? []).join(", ") || "—",
+            },
+            {
+              key: "p",
+              head: "Policies attached",
+              cell: (u) =>
+                [
+                  ...(u.attached ?? []).map((p) => p.name),
+                  ...(u.inline ?? []).map((p) => `${p} (inline)`),
+                ].join(", ") || "—",
+            },
+          ]}
+        />
+      ) : tab === "roles" ? (
+        <DataTable
+          rows={id.roles}
+          rowKey={(r) => r.row}
+          onRow={(r) => onOpen(r.row)}
+          filters={[
+            {
+              key: "sl",
+              label: "Kind",
+              get: (r) => (r.serviceLinked ? "service-linked" : "role"),
+              options: [
+                { value: "role", label: "Roles" },
+                { value: "service-linked", label: "Service-linked" },
+              ],
+            },
+          ]}
+          columns={[
+            {
+              key: "n",
+              head: "Role",
+              cell: (r) => r.name,
+              sort: (r) => r.name,
+            },
+            {
+              key: "t",
+              head: "Can be assumed by (trust policy)",
+              cell: (r) => (
+                <span className="mono">
+                  {(r.trusted ?? []).slice(0, 3).join(", ") || "—"}
+                </span>
+              ),
+            },
+            {
+              key: "p",
+              head: "Policies attached",
+              cell: (r) =>
+                [
+                  ...(r.attached ?? []).map((p) => p.name),
+                  ...(r.inline ?? []).map((p) => `${p} (inline)`),
+                ].join(", ") || "—",
+            },
+            {
+              key: "l",
+              head: "Last used",
+              cell: (r) =>
+                r.lastUsed ? sinceAgo(r.lastUsed) : "never / unknown",
+              sort: (r) => r.lastUsed ?? "",
+            },
+          ]}
+        />
+      ) : tab === "groups" ? (
+        <DataTable
+          rows={id.groups}
+          rowKey={(g) => g.row}
+          onRow={(g) => onOpen(g.row)}
+          columns={[
+            { key: "n", head: "Group", cell: (g) => g.name },
+            { key: "m", head: "Users", align: "right", cell: (g) => g.members },
+            {
+              key: "p",
+              head: "Policies attached",
+              cell: (g) =>
+                (g.attached ?? []).map((p) => p.name).join(", ") || "—",
+            },
+          ]}
+        />
+      ) : (
+        <DataTable
+          rows={id.policies}
+          rowKey={(p) => p.row}
+          onRow={(p) => onOpen(p.row)}
+          columns={[
+            {
+              key: "n",
+              head: "Customer managed policy",
+              cell: (p) => p.name,
+              sort: (p) => p.name,
+            },
+            {
+              key: "a",
+              head: "Attached to",
+              align: "right",
+              cell: (p) => p.attachments,
+              sort: (p) => p.attachments,
+            },
+            {
+              key: "u",
+              head: "Updated",
+              cell: (p) => (p.updated ? sinceAgo(p.updated) : "—"),
+            },
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
+function Logging({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+  const l = x.logging;
+  return (
+    <div className="dk-page">
+      <Card title="CloudTrail trails">
+        {l.trails.length ? (
+          <ul className="dk-lines aws-timeline">
+            {l.trails.map((t) => (
+              <li key={t.row}>
+                <Tag tone={t.state === "logging" ? "ok" : "bad"}>
+                  {t.state ?? "unknown"}
+                </Tag>
+                <span>
+                  <button
+                    type="button"
+                    className="aws-link"
+                    onClick={() => onOpen(t.row)}
+                  >
+                    {t.name}
+                  </button>
+                  <span className="dk-note">
+                    {" "}
+                    ·{" "}
+                    {t.multiRegion
+                      ? "multi-Region"
+                      : `single Region (${t.region})`}{" "}
+                    · log validation {t.logValidation ? "on" : "off"} ·{" "}
+                    {t.kms ? "KMS encrypted" : "S3 default encryption"}
+                    {t.lastDelivery
+                      ? ` · last delivery ${sinceAgo(t.lastDelivery)}`
+                      : ""}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="dk-note">
+            No trail read. Event history (90 days) is still read for Changes &
+            History.
+          </p>
+        )}
+      </Card>
+      <Card title="AWS Config">
+        {l.recorders.length ? (
+          <ul className="dk-lines aws-timeline">
+            {l.recorders.map((r) => (
+              <li key={r.row}>
+                <Tag tone={r.state === "recording" ? "ok" : "warn"}>
+                  {r.state}
+                </Tag>
+                <span>
+                  {r.region} · {r.rules} rules · {r.nonCompliant.length}{" "}
+                  non-compliant
+                  {r.nonCompliant.length ? (
+                    <span className="dk-note" style={{ display: "block" }}>
+                      {r.nonCompliant.slice(0, 8).join(", ")}
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="dk-note">
+            AWS Config isn't recording or wasn't readable. OpsX never turns it
+            on (it is paid).
+          </p>
+        )}
+      </Card>
+      <Card title="Encryption at rest">
+        <ul className="dk-lines">
+          <li>
+            <span>EBS volumes</span>
+            <span>
+              {l.encryption.volumes - l.encryption.volumesUnencrypted} of{" "}
+              {l.encryption.volumes} encrypted
+            </span>
+          </li>
+          <li>
+            <span>RDS databases</span>
+            <span>
+              {l.encryption.databases - l.encryption.databasesUnencrypted} of{" "}
+              {l.encryption.databases} encrypted
+            </span>
+          </li>
+          <li>
+            <span>Customer managed KMS keys</span>
+            <span>
+              {l.keys.length} ·{" "}
+              {l.keys.filter((k) => k.rotation === false).length} without
+              automatic rotation
+            </span>
+          </li>
+          <li>
+            <span>WAF web ACLs (Regional)</span>
+            <span>{l.waf.length}</span>
+          </li>
+        </ul>
+      </Card>
+      <Card title="S3 bucket access settings" wide>
+        <DataTable
+          rows={l.buckets}
+          rowKey={(b) => b.row}
+          onRow={(b) => onOpen(b.row)}
+          empty={<p className="dk-note">No bucket settings read.</p>}
+          columns={[
+            {
+              key: "n",
+              head: "Bucket",
+              cell: (b) => b.name,
+              sort: (b) => b.name,
+            },
+            { key: "r", head: "Region", cell: (b) => b.region },
+            {
+              key: "p",
+              head: "Public by policy",
+              cell: (b) =>
+                b.publicByPolicy ? <Tag tone="bad">yes</Tag> : "no",
+            },
+            {
+              key: "b",
+              head: "Public access block",
+              cell: (b) =>
+                b.blockPublicAcls &&
+                b.ignorePublicAcls &&
+                b.blockPublicPolicy &&
+                b.restrictPublicBuckets ? (
+                  "all four on"
+                ) : (
+                  <Tag tone="warn">partly off</Tag>
+                ),
+            },
+            {
+              key: "e",
+              head: "Default encryption",
+              cell: (b) => b.encryption ?? "none read",
+            },
+          ]}
+        />
+      </Card>
+    </div>
+  );
+}

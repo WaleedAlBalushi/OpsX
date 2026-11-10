@@ -652,6 +652,12 @@ const MODELLED = new Set([
   "rds:cluster",
   "lambda:function",
   "s3:bucket",
+  "iam:user",
+  "iam:group",
+  "iam:role",
+  "iam:policy",
+  "kms:key",
+  "cloudtrail:trail",
 ]);
 
 export const resourceExplorer: AwsCollector = {

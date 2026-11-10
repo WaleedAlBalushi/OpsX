@@ -304,6 +304,9 @@ BILL=$(call "$JAR" POST /aws/billing '{"name":"Smoke billing","authMode":"defaul
 check "aws billing connection created (default limit 20)" '"id"' "$BILL"
 check "aws billing default request limit is 20" '"daily_request_cap":20' "$(call "$JAR" GET /aws/billing)"
 check "aws billing read refused before the doctor" 'HTTP400' "$(call "$JAR" POST "/aws/billing/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$BILL")/refresh")"
+check "aws security needs an account" 'HTTP400' "$(call "$JAR" GET /aws/security)"
+check "aws security of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aws/security?accountId=00000000-0000-0000-0000-000000000000')"
+check "aws collectors include identity and security reads" '"id":"iam.authorization"' "$(call "$JAR" GET /aws/collectors)"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 
 echo "Lockout"

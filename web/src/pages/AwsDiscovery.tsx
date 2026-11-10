@@ -138,6 +138,21 @@ export const TYPE_LABEL: Record<string, string> = {
   lambda_function: "Lambda function",
   s3_bucket: "S3 bucket",
   aws_other: "Other (Resource Explorer)",
+  iam_user: "IAM user",
+  iam_group: "IAM group",
+  iam_role: "IAM role",
+  iam_policy: "IAM policy",
+  iam_credentials: "IAM user sign-in",
+  iam_account: "Account settings",
+  access_analyzer_finding: "Access Analyzer finding",
+  securityhub_finding: "Security Hub finding",
+  guardduty_finding: "GuardDuty finding",
+  inspector_finding: "Inspector finding",
+  cloudtrail_trail: "CloudTrail trail",
+  config_recorder: "Config recorder",
+  kms_key: "KMS key",
+  waf_web_acl: "WAF web ACL",
+  s3_bucket_security: "S3 bucket settings",
 };
 export const typeLabel = (t: string) => TYPE_LABEL[t] ?? t.replace(/_/g, " ");
 
@@ -570,6 +585,8 @@ const CATS = [
   { value: "compute", label: "Compute" },
   { value: "storage", label: "Storage" },
   { value: "database", label: "Databases" },
+  { value: "identity", label: "Identity" },
+  { value: "security", label: "Security" },
   { value: "other", label: "Other services" },
 ];
 

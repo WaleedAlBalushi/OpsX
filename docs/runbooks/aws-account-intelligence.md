@@ -33,6 +33,13 @@ Without the database (inside the container, read-only), all collectors at once:
 sg docker -c "cli/opsxctl aws-check eu-north-1 <account-id>"
 ```
 
+## Security & IAM
+
+**Security & IAM** reads IAM (users, roles, groups, policies, MFA, masked access keys), Access Analyzer, Security
+Hub, GuardDuty, Inspector, CloudTrail trails, AWS Config, KMS, WAF and S3 bucket settings, using the same generated
+policy (copy it again after updating). A service that isn't turned on shows **Not enabled**: OpsX never enables
+it. Indicators say which configuration they come from and what they don't prove. Effective access is never claimed.
+
 ## Cost & Budgets (billing connection)
 
 1. In the billing account (for the lab, the same account), give the role the billing policy: **Cost & Budgets ›

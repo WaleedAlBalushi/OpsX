@@ -11,6 +11,7 @@ import { CoveragePanel, ResourceExplorerView } from "./AwsDiscovery";
 import { AwsTopologyView } from "./AwsTopology";
 import { AwsChangesView } from "./AwsChanges";
 import { AwsCostView } from "./AwsCost";
+import { AwsSecurityView } from "./AwsSecurity";
 import { TimeChart } from "../console/TimeChart";
 import {
   Card,
@@ -102,15 +103,6 @@ const LATER: Record<
   string,
   { title: string; stage: string; question: string; needs: string[] }
 > = {
-  security: {
-    title: "Security & IAM",
-    stage: "B2",
-    question: "Which identities, policies and controls exist, and what is exposed?",
-    needs: [
-      "IAM metadata, security-service findings and configured-exposure indicators, each citing its AWS evidence",
-      "Effective access is never claimed from one policy",
-    ],
-  },
 };
 
 const num = (v: unknown) => (typeof v === "number" ? v : null);
@@ -270,6 +262,14 @@ export function AwsPage() {
                 sub="What the account costs, whether a budget is close, and where money may be wasted. AWS's own billing numbers, with their freshness."
               />
               <AwsCostView />
+            </>
+          ) : tab === "security" ? (
+            <>
+              <Heading
+                title="Security & IAM"
+                sub="Identities and policies, configured exposure, findings from AWS security services, logging and encryption. Each item names its AWS evidence."
+              />
+              <AwsSecurityView accounts={list} />
             </>
           ) : tab === "changes" ? (
             <>

@@ -35,6 +35,7 @@ import { runAwsDoctor } from "./doctor";
 import { GLOBAL } from "./discovery";
 import { accounts, authOf, scopeRegions } from "./inventory";
 import { policyDocument, policyLines } from "./policy";
+import { indicators } from "./exposure";
 import { buildTopology, markRecent, type Link as TLink, type Row as TRow } from "./topology";
 
 // AWS Operations, Stage 4a. Read-only towards AWS: the only writes here are OpsX's own records (account
@@ -463,6 +464,83 @@ export class AwsController {
       events: events.map((e) => ({ ...e, source_ip: seeIp ? e.source_ip : null, ipHidden: !seeIp && !!e.source_ip })),
       trail,
       limit: 500,
+    };
+  }
+
+  // Security & IAM: exposure and hygiene indicators (each with its AWS evidence and its limits), findings from AWS
+  // security services, identities and their policies, logging and encryption posture, and which sources were readable.
+  @Get("security")
+  async security(@Query("accountId") accountId?: string) {
+    if (!accountId) throw new BadRequestException("accountId is required.");
+    const [a] = await accounts(uuid(accountId));
+    if (!a) throw new NotFoundException();
+    const rows = await query<TRow & { category: string }>(
+      `SELECT id, region, type, resource_id, name, state, tags, config, status, observed_at, category FROM aws_resources
+       WHERE account_id = $1 AND gone_at IS NULL AND type <> 'aws_other' LIMIT 30000`,
+      [a.id],
+    );
+    const pick = (types: string[]) => rows.filter((r) => types.includes(r.type));
+    const findings = pick(["securityhub_finding", "guardduty_finding", "inspector_finding", "access_analyzer_finding"]).map((f) => ({
+      row: f.id,
+      type: f.type,
+      region: f.region,
+      title: f.name,
+      source: f.config.source,
+      severity: String(f.config.severity ?? "").toUpperCase() || "UNKNOWN",
+      resources: f.config.resources ?? (f.config.resource ? [{ type: f.config.resourceType, id: f.config.resource }] : []),
+      firstSeen: f.config.firstSeen ?? f.config.created ?? null,
+      lastSeen: f.status?.lastSeen ?? f.status?.updated ?? null,
+    }));
+    const creds = new Map(pick(["iam_credentials"]).map((c) => [c.resource_id, c]));
+    const users = pick(["iam_user"]).map((u) => ({
+      row: u.id,
+      name: u.resource_id,
+      created: u.config.created,
+      groups: u.config.groups,
+      attached: u.config.attached,
+      inline: (u.config.inline ?? []).map((p: { name: string }) => p.name),
+      boundary: u.config.boundary,
+      console: creds.get(u.resource_id)?.config.consolePassword ?? null,
+      mfa: creds.get(u.resource_id)?.config.mfaDevices ?? null,
+      keys: creds.get(u.resource_id)?.config.keys ?? null,
+      keyUse: creds.get(u.resource_id)?.status?.keys ?? null,
+      passwordLastUsed: creds.get(u.resource_id)?.status?.passwordLastUsed ?? null,
+    }));
+    const roles = pick(["iam_role"]).map((r) => ({
+      row: r.id,
+      name: r.resource_id,
+      serviceLinked: r.config.serviceLinked,
+      trusted: r.config.trustedPrincipals,
+      attached: r.config.attached,
+      inline: (r.config.inline ?? []).map((p: { name: string }) => p.name),
+      boundary: r.config.boundary,
+      lastUsed: r.status?.lastUsed ?? null,
+    }));
+    const groups = pick(["iam_group"]).map((g) => ({ row: g.id, name: g.resource_id, attached: g.config.attached, members: users.filter((u) => (u.groups ?? []).includes(g.resource_id)).length }));
+    const policies = pick(["iam_policy"]).map((p) => ({ row: p.id, name: p.name, arn: p.resource_id, attachments: p.config.attachments, updated: p.config.updated }));
+    const cov = await query<{ region: string; collector: string; state: string; missing_action: string | null; note: string | null; last_success: string | null }>(
+      `SELECT region, collector, state, missing_action, note, last_success FROM aws_coverage WHERE account_id = $1 AND collector = ANY($2)`,
+      [a.id, COLLECTORS.filter((c) => c.category === "security" || c.category === "identity").map((c) => c.id)],
+    );
+    return {
+      indicators: indicators(rows),
+      findings,
+      identity: { account: pick(["iam_account"])[0]?.config ?? null, users, roles, groups, policies },
+      logging: {
+        trails: pick(["cloudtrail_trail"]).map((t) => ({ row: t.id, name: t.name, region: t.region, state: t.state, ...t.config, lastDelivery: t.status?.lastDelivery ?? null })),
+        recorders: pick(["config_recorder"]).map((r) => ({ row: r.id, region: r.region, state: r.state, rules: r.config.rules, nonCompliant: r.status?.nonCompliantRules ?? [] })),
+        keys: pick(["kms_key"]).filter((k) => k.config.manager === "CUSTOMER").map((k) => ({ row: k.id, name: k.name, region: k.region, state: k.state, rotation: k.config.rotation })),
+        waf: pick(["waf_web_acl"]).map((w) => ({ row: w.id, name: w.name, region: w.region })),
+        buckets: pick(["s3_bucket_security"]).map((b) => ({ row: b.id, name: b.resource_id, region: b.region, ...b.config })),
+        encryption: {
+          volumes: pick(["ebs_volume"]).length,
+          volumesUnencrypted: pick(["ebs_volume"]).filter((v) => v.config.encrypted === false).length,
+          databases: pick(["rds_instance"]).length,
+          databasesUnencrypted: pick(["rds_instance"]).filter((d) => d.config.encrypted === false).length,
+        },
+      },
+      coverage: cov,
+      regions: scopeRegions(a),
     };
   }
 

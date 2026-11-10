@@ -1,5 +1,6 @@
 import * as ec2 from "./ec2";
 import * as net from "./network";
+import * as sec from "./security";
 import * as svc from "./services";
 import type { AwsCollector } from "./types";
 
@@ -29,6 +30,17 @@ export const COLLECTORS: AwsCollector[] = [
   svc.s3Buckets,
   svc.rds,
   svc.resourceExplorer,
+  sec.iamAuthorization,
+  sec.iamCredentials,
+  sec.accessAnalyzer,
+  sec.securityHub,
+  sec.guardDuty,
+  sec.inspector,
+  sec.trails,
+  sec.configRecorders,
+  sec.kmsKeys,
+  sec.wafAcls,
+  sec.s3Security,
 ];
 
 export const collector = (id: string) => COLLECTORS.find((c) => c.id === id);
