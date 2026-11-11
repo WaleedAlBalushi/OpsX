@@ -82,6 +82,24 @@ async function costData() {
   };
 }
 
+// OpsX records an AWS resource can be linked to: server / Splunk connections (by host), the account's customers, and
+// open issues. Shared by Resource 360° and Security & IAM.
+export async function loadOpsx(accountId: string): Promise<OpsxContext> {
+  return {
+    connections: await query(
+      `SELECT k.id, k.name, k.kind::text AS kind, k.host, k.customer_id, c.name AS customer, k.status::text AS status
+       FROM connections k LEFT JOIN customers c ON c.id = k.customer_id WHERE k.kind::text NOT IN ('aws', 'aws_billing', 'slack', 'email')`,
+    ),
+    accountCustomers: await query(
+      "SELECT c.id, c.name FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = $1",
+      [accountId],
+    ),
+    issues: await query(
+      "SELECT id, title, condition::text AS condition, connection_id, customer_id, opened_at FROM issues WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 500",
+    ),
+  };
+}
+
 const SEEN_TYPES_OF = (c: AwsCategory) =>
   COLLECTORS.filter((x) => x.category === c);
 
@@ -123,19 +141,7 @@ export class AwsIntelController {
       "SELECT region, collector, state, missing_action, last_success FROM aws_coverage WHERE account_id = $1",
       [a.id],
     );
-    const ctx: OpsxContext = {
-      connections: await query(
-        `SELECT k.id, k.name, k.kind::text AS kind, k.host, k.customer_id, c.name AS customer, k.status::text AS status
-         FROM connections k LEFT JOIN customers c ON c.id = k.customer_id WHERE k.kind::text NOT IN ('aws', 'aws_billing', 'slack', 'email')`,
-      ),
-      accountCustomers: await query(
-        "SELECT c.id, c.name FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = $1",
-        [a.id],
-      ),
-      issues: await query(
-        "SELECT id, title, condition::text AS condition, connection_id, customer_id, opened_at FROM issues WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 500",
-      ),
-    };
+    const ctx = await loadOpsx(a.id);
     const x = buildResource360(t, rows, links, {
       unread: unreadFrom(cov, a.collectors_off),
       indicators: indicators(rows),

@@ -297,7 +297,7 @@ changes) without the AWS Console for normal visibility and investigation?* Colle
 | 2 | EC2 and volumes always drawn in the account → Region → VPC → AZ → subnet chain, unread network marked | Built 2026-11-11 |
 | 3 | Seven workspaces and Resource 360° (one canonical detail per resource), duplicates removed | Built 2026-11-11 (M1), with CloudWatch alarms, Overview, blast radius and OpsX connection links |
 | 4 | Cost: reconciliation of every figure (definition, scope, dates, source), usage, credits, explanations | Built 2026-11-11 (M2); per-resource cost needs an AWS setting (not read) |
-| 5 | Security & IAM: full visibility once readable; security changes and their resource impact | Not started |
+| 5 | Security & IAM: full visibility once readable; security changes and their resource impact | Built 2026-11-11 (M3); full picture needs the policy attached |
 | 6 | Global Regions map; digital twin uses (blast radius, history compare, AWS ↔ Splunk correlation) | Not started |
 
 **Seven workspaces (proposed mapping; every existing function is kept):**

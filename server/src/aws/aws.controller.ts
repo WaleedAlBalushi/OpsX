@@ -36,7 +36,18 @@ import { GLOBAL } from "./discovery";
 import { accounts, authOf, scopeRegions } from "./inventory";
 import { policyDocument, policyLines } from "./policy";
 import { indicators } from "./exposure";
-import { buildTopology, markRecent, type Link as TLink, type Row as TRow } from "./topology";
+import { loadOpsx } from "./intel.controller";
+import {
+  networkAccess,
+  SECURITY_TYPES,
+  securityChanges,
+} from "./security-changes";
+import {
+  buildTopology,
+  markRecent,
+  type Link as TLink,
+  type Row as TRow,
+} from "./topology";
 
 // AWS Operations, Stage 4a. Read-only towards AWS: the only writes here are OpsX's own records (account
 // registration, doctor results, stored evidence). The role ARN and external ID are encrypted and never returned.
@@ -232,12 +243,18 @@ export class AwsController {
   // refused until the doctor has passed once.
   @Post("accounts/:id/refresh")
   @Roles("admin", "soc_lead", "engineer")
-  async refresh(@Param("id") id: string, @Body() body: Record<string, unknown>) {
+  async refresh(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
     const [a] = await accounts(uuid(id));
     if (!a) throw new NotFoundException();
     if (!["ok", "partial"].includes(a.status ?? ""))
       throw new BadRequestException("Run the Connection Doctor first.");
-    const col = typeof body?.collector === "string" && collector(body.collector) ? body.collector : null;
+    const col =
+      typeof body?.collector === "string" && collector(body.collector)
+        ? body.collector
+        : null;
     await query(
       "INSERT INTO aws_refresh_requests (account_id, region, collector, reason) VALUES ($1, NULL, $2, 'manual')",
       [a.id, col],
@@ -253,23 +270,47 @@ export class AwsController {
   // Region scope and collectors switched off. Admin only; never enables anything in AWS.
   @Patch("accounts/:id/scope")
   @Roles("admin")
-  async scope(@Param("id") id: string, @Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
+  async scope(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
     const [a] = await accounts(uuid(id));
     if (!a) throw new NotFoundException();
-    const mode = body?.regionMode === "list" ? "list" : body?.regionMode === "all" ? "all" : a.region_mode;
-    const list = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map(String))] : null);
+    const mode =
+      body?.regionMode === "list"
+        ? "list"
+        : body?.regionMode === "all"
+          ? "all"
+          : a.region_mode;
+    const list = (v: unknown) =>
+      Array.isArray(v) ? [...new Set(v.map(String))] : null;
     const regions = list(body?.regions) ?? a.regions;
     const excluded = list(body?.excludedRegions) ?? a.excluded_regions;
     const off = list(body?.collectorsOff) ?? a.collectors_off;
-    if (!regions.length || regions.length > 40 || !regions.every((r) => REGION.test(r)))
-      throw new BadRequestException("Give 1 to 40 Regions; the first is the home Region.");
-    if (excluded.length > 40 || !excluded.every((r) => REGION.test(r))) throw new BadRequestException("Excluded Regions look like eu-north-1.");
-    if (!off.every((c) => c === TRAIL.id || collector(c))) throw new BadRequestException("Unknown collector.");
+    if (
+      !regions.length ||
+      regions.length > 40 ||
+      !regions.every((r) => REGION.test(r))
+    )
+      throw new BadRequestException(
+        "Give 1 to 40 Regions; the first is the home Region.",
+      );
+    if (excluded.length > 40 || !excluded.every((r) => REGION.test(r)))
+      throw new BadRequestException("Excluded Regions look like eu-north-1.");
+    if (!off.every((c) => c === TRAIL.id || collector(c)))
+      throw new BadRequestException("Unknown collector.");
     await query(
       "UPDATE aws_accounts SET region_mode = $2, regions = $3, excluded_regions = $4, collectors_off = $5, updated_at = NOW() WHERE id = $1",
       [a.id, mode, regions, excluded, off],
     );
-    await audit(req.auth.user, "aws_account.scope_changed", { type: "aws_account", id: a.id }, { mode, regions, excluded, off }, clientIp(req));
+    await audit(
+      req.auth.user,
+      "aws_account.scope_changed",
+      { type: "aws_account", id: a.id },
+      { mode, regions, excluded, off },
+      clientIp(req),
+    );
     return { ok: true };
   }
 
@@ -299,7 +340,10 @@ export class AwsController {
        FROM aws_coverage WHERE account_id = $1`,
       [a.id],
     );
-    const collectorState = await one<{ heartbeat_at: string; last_cycle: unknown }>(
+    const collectorState = await one<{
+      heartbeat_at: string;
+      last_cycle: unknown;
+    }>(
       "SELECT heartbeat_at, last_cycle FROM aws_collector_state WHERE id = 'aws-collector'",
     );
     return {
@@ -308,7 +352,13 @@ export class AwsController {
       enabledRegions: a.enabled_regions,
       excludedRegions: a.excluded_regions,
       collectorsOff: a.collectors_off,
-      identity: (await one<{ identity: string | null }>("SELECT identity FROM aws_accounts WHERE id = $1", [a.id]))?.identity ?? null,
+      identity:
+        (
+          await one<{ identity: string | null }>(
+            "SELECT identity FROM aws_accounts WHERE id = $1",
+            [a.id],
+          )
+        )?.identity ?? null,
       rows,
       collector: collectorState,
       global: GLOBAL,
@@ -320,14 +370,24 @@ export class AwsController {
   async policy(@Param("id") id: string) {
     const [a] = await accounts(uuid(id));
     if (!a) throw new NotFoundException();
-    const regions = a.region_mode === "list" || a.enabled_regions?.length ? scopeRegions(a) : null;
-    return { document: policyDocument(a.collectors_off, regions), lines: policyLines(a.collectors_off), regions };
+    const regions =
+      a.region_mode === "list" || a.enabled_regions?.length
+        ? scopeRegions(a)
+        : null;
+    return {
+      document: policyDocument(a.collectors_off, regions),
+      lines: policyLines(a.collectors_off),
+      regions,
+    };
   }
 
   // The architecture diagram: drawn only from discovered resources and the links read from AWS, with how fresh each
   // part is and which reads are missing (a missing read means the diagram may be incomplete, never that nothing exists).
   @Get("topology")
-  async topology(@Query("accountId") accountId?: string, @Query("region") region?: string) {
+  async topology(
+    @Query("accountId") accountId?: string,
+    @Query("region") region?: string,
+  ) {
     if (!accountId) throw new BadRequestException("accountId is required.");
     const [a] = await accounts(uuid(accountId));
     if (!a) throw new NotFoundException();
@@ -342,23 +402,51 @@ export class AwsController {
        WHERE account_id = $1 AND ($2::text IS NULL OR region = $2 OR region = 'global') LIMIT 50000`,
       [a.id, reg],
     );
-    const cov = await query<{ region: string; collector: string; state: string; last_success: string | null; missing_action: string | null }>(
+    const cov = await query<{
+      region: string;
+      collector: string;
+      state: string;
+      last_success: string | null;
+      missing_action: string | null;
+    }>(
       "SELECT region, collector, state, last_success, missing_action FROM aws_coverage WHERE account_id = $1 AND collector = ANY($2)",
       [a.id, DIAGRAM_COLLECTORS],
     );
     const regions = reg ? [reg] : scopeRegions(a);
     const freshness = regions.map((r) => {
-      const parts = DIAGRAM_COLLECTORS.map((c) => cov.find((x) => x.region === r && x.collector === c) ?? { collector: c, state: "never", last_success: null, missing_action: null });
-      const done = parts.filter((p) => p.last_success).map((p) => p.last_success!).sort();
+      const parts = DIAGRAM_COLLECTORS.map(
+        (c) =>
+          cov.find((x) => x.region === r && x.collector === c) ?? {
+            collector: c,
+            state: "never",
+            last_success: null,
+            missing_action: null,
+          },
+      );
+      const done = parts
+        .filter((p) => p.last_success)
+        .map((p) => p.last_success!)
+        .sort();
       return {
         region: r,
         oldest: done.length === parts.length ? done[0] : null,
         newest: done.at(-1) ?? null,
-        gaps: parts.filter((p) => p.state !== "complete").map((p) => ({ collector: p.collector, state: p.state, missing: p.missing_action })),
+        gaps: parts
+          .filter((p) => p.state !== "complete")
+          .map((p) => ({
+            collector: p.collector,
+            state: p.state,
+            missing: p.missing_action,
+          })),
       };
     });
-    const collectorState = await one<{ heartbeat_at: string }>("SELECT heartbeat_at FROM aws_collector_state WHERE id = 'aws-collector'");
-    const layouts = await query<{ view: string; positions: Record<string, [number, number]> }>(
+    const collectorState = await one<{ heartbeat_at: string }>(
+      "SELECT heartbeat_at FROM aws_collector_state WHERE id = 'aws-collector'",
+    );
+    const layouts = await query<{
+      view: string;
+      positions: Record<string, [number, number]>;
+    }>(
       "SELECT view, positions FROM aws_topology_layouts WHERE account_id = $1",
       [a.id],
     );
@@ -367,22 +455,40 @@ export class AwsController {
       const x = cov.find((v) => v.region === r && v.collector === c);
       const st = x?.state ?? "never";
       if (st === "complete" || st === "partial") return null;
-      if (st === "denied") return `no permission${x?.missing_action ? ` (${x.missing_action})` : ""}`;
-      return st === "failed" ? "the read failed" : st === "never" ? "not read yet" : st.replace(/_/g, " ");
+      if (st === "denied")
+        return `no permission${x?.missing_action ? ` (${x.missing_action})` : ""}`;
+      return st === "failed"
+        ? "the read failed"
+        : st === "never"
+          ? "not read yet"
+          : st.replace(/_/g, " ");
     };
     const t = buildTopology(rows, links, unread);
-    const recent = await query<{ type: string; resource_id: string; at: string }>(
+    const recent = await query<{
+      type: string;
+      resource_id: string;
+      at: string;
+    }>(
       `SELECT DISTINCT ON (type, resource_id) type, resource_id, at FROM aws_resource_changes
        WHERE account_id = $1 AND at > NOW() - interval '24 hours' AND kind <> 'deleted' ORDER BY type, resource_id, at DESC`,
       [a.id],
     );
-    markRecent(t, new Map(recent.map((r) => [`${r.type}:${r.resource_id}`, r.at])));
+    markRecent(
+      t,
+      new Map(recent.map((r) => [`${r.type}:${r.resource_id}`, r.at])),
+    );
     return {
       ...t,
       regionsInScope: regions,
       freshness,
-      collectorAlive: !!collectorState && Date.now() - new Date(collectorState.heartbeat_at).getTime() < 3 * 60_000,
-      measured: { available: false, why: "Measured traffic needs VPC Flow Logs, which OpsX doesn't read without a separate approval (they can cost money)." },
+      collectorAlive:
+        !!collectorState &&
+        Date.now() - new Date(collectorState.heartbeat_at).getTime() <
+          3 * 60_000,
+      measured: {
+        available: false,
+        why: "Measured traffic needs VPC Flow Logs, which OpsX doesn't read without a separate approval (they can cost money).",
+      },
       layouts: Object.fromEntries(layouts.map((l) => [l.view, l.positions])),
     };
   }
@@ -390,20 +496,35 @@ export class AwsController {
   // A person's own arrangement of a diagram view. Positions only: discovery still decides what is drawn.
   @Post("topology/layout")
   @Roles("admin", "soc_lead", "engineer")
-  async saveLayout(@Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
+  async saveLayout(
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
     const accountId = uuid(String(body?.accountId ?? ""));
     const view = String(body?.view ?? "");
-    if (!/^[a-z0-9:_.-]{1,120}$/.test(view)) throw new BadRequestException("Bad view name.");
+    if (!/^[a-z0-9:_.-]{1,120}$/.test(view))
+      throw new BadRequestException("Bad view name.");
     const raw = (body?.positions ?? {}) as Record<string, unknown>;
     const entries = Object.entries(raw).slice(0, 5000);
     const positions: Record<string, [number, number]> = {};
     for (const [k, v] of entries) {
       if (k.length > 300 || !Array.isArray(v) || v.length !== 2) continue;
       const [x, y] = v.map(Number);
-      if (Number.isFinite(x) && Number.isFinite(y) && Math.abs(x!) < 1e6 && Math.abs(y!) < 1e6) positions[k] = [Math.round(x!), Math.round(y!)];
+      if (
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        Math.abs(x!) < 1e6 &&
+        Math.abs(y!) < 1e6
+      )
+        positions[k] = [Math.round(x!), Math.round(y!)];
     }
-    if (!(await one("SELECT 1 FROM aws_accounts WHERE id = $1", [accountId]))) throw new NotFoundException();
-    if (!Object.keys(positions).length) await query("DELETE FROM aws_topology_layouts WHERE account_id = $1 AND view = $2", [accountId, view]);
+    if (!(await one("SELECT 1 FROM aws_accounts WHERE id = $1", [accountId])))
+      throw new NotFoundException();
+    if (!Object.keys(positions).length)
+      await query(
+        "DELETE FROM aws_topology_layouts WHERE account_id = $1 AND view = $2",
+        [accountId, view],
+      );
     else
       await query(
         `INSERT INTO aws_topology_layouts (account_id, view, positions, updated_by) VALUES ($1, $2, $3, $4)
@@ -424,9 +545,13 @@ export class AwsController {
     @Query("source") source?: string,
     @Query("q") q?: string,
   ) {
-    const hours = [24, 168, 720, 2160].includes(Number(hoursRaw)) ? Number(hoursRaw) : 168;
+    const hours = [24, 168, 720, 2160].includes(Number(hoursRaw))
+      ? Number(hoursRaw)
+      : 168;
     const acct = accountId ? uuid(accountId) : null;
-    const like = q ? `%${q.slice(0, 80).replace(/[%_\\]/g, (m) => `\\${m}`)}%` : null;
+    const like = q
+      ? `%${q.slice(0, 80).replace(/[%_\\]/g, (m) => `\\${m}`)}%`
+      : null;
     const seeIp = ["admin", "soc_lead"].includes(req.auth.user.role);
     const changes =
       source === "cloudtrail"
@@ -463,14 +588,23 @@ export class AwsController {
              ORDER BY e.event_time DESC LIMIT 500`,
             [hours, acct, like],
           );
-    const trail = await query<{ region: string; state: string; last_success: string | null; missing_action: string | null }>(
+    const trail = await query<{
+      region: string;
+      state: string;
+      last_success: string | null;
+      missing_action: string | null;
+    }>(
       `SELECT region, state, last_success, missing_action FROM aws_coverage WHERE collector = 'cloudtrail.events' AND ($1::uuid IS NULL OR account_id = $1)`,
       [acct],
     );
     return {
       hours,
       changes,
-      events: events.map((e) => ({ ...e, source_ip: seeIp ? e.source_ip : null, ipHidden: !seeIp && !!e.source_ip })),
+      events: events.map((e) => ({
+        ...e,
+        source_ip: seeIp ? e.source_ip : null,
+        ipHidden: !seeIp && !!e.source_ip,
+      })),
       trail,
       limit: 500,
     };
@@ -488,19 +622,31 @@ export class AwsController {
        WHERE account_id = $1 AND gone_at IS NULL AND type <> 'aws_other' LIMIT 30000`,
       [a.id],
     );
-    const pick = (types: string[]) => rows.filter((r) => types.includes(r.type));
-    const findings = pick(["securityhub_finding", "guardduty_finding", "inspector_finding", "access_analyzer_finding"]).map((f) => ({
+    const pick = (types: string[]) =>
+      rows.filter((r) => types.includes(r.type));
+    const findings = pick([
+      "securityhub_finding",
+      "guardduty_finding",
+      "inspector_finding",
+      "access_analyzer_finding",
+    ]).map((f) => ({
       row: f.id,
       type: f.type,
       region: f.region,
       title: f.name,
       source: f.config.source,
       severity: String(f.config.severity ?? "").toUpperCase() || "UNKNOWN",
-      resources: f.config.resources ?? (f.config.resource ? [{ type: f.config.resourceType, id: f.config.resource }] : []),
+      resources:
+        f.config.resources ??
+        (f.config.resource
+          ? [{ type: f.config.resourceType, id: f.config.resource }]
+          : []),
       firstSeen: f.config.firstSeen ?? f.config.created ?? null,
       lastSeen: f.status?.lastSeen ?? f.status?.updated ?? null,
     }));
-    const creds = new Map(pick(["iam_credentials"]).map((c) => [c.resource_id, c]));
+    const creds = new Map(
+      pick(["iam_credentials"]).map((c) => [c.resource_id, c]),
+    );
     const users = pick(["iam_user"]).map((u) => ({
       row: u.id,
       name: u.resource_id,
@@ -513,7 +659,8 @@ export class AwsController {
       mfa: creds.get(u.resource_id)?.config.mfaDevices ?? null,
       keys: creds.get(u.resource_id)?.config.keys ?? null,
       keyUse: creds.get(u.resource_id)?.status?.keys ?? null,
-      passwordLastUsed: creds.get(u.resource_id)?.status?.passwordLastUsed ?? null,
+      passwordLastUsed:
+        creds.get(u.resource_id)?.status?.passwordLastUsed ?? null,
     }));
     const roles = pick(["iam_role"]).map((r) => ({
       row: r.id,
@@ -525,30 +672,148 @@ export class AwsController {
       boundary: r.config.boundary,
       lastUsed: r.status?.lastUsed ?? null,
     }));
-    const groups = pick(["iam_group"]).map((g) => ({ row: g.id, name: g.resource_id, attached: g.config.attached, members: users.filter((u) => (u.groups ?? []).includes(g.resource_id)).length }));
-    const policies = pick(["iam_policy"]).map((p) => ({ row: p.id, name: p.name, arn: p.resource_id, attachments: p.config.attachments, updated: p.config.updated }));
-    const cov = await query<{ region: string; collector: string; state: string; missing_action: string | null; note: string | null; last_success: string | null }>(
+    const groups = pick(["iam_group"]).map((g) => ({
+      row: g.id,
+      name: g.resource_id,
+      attached: g.config.attached,
+      members: users.filter((u) => (u.groups ?? []).includes(g.resource_id))
+        .length,
+    }));
+    const policies = pick(["iam_policy"]).map((p) => ({
+      row: p.id,
+      name: p.name,
+      arn: p.resource_id,
+      attachments: p.config.attachments,
+      updated: p.config.updated,
+    }));
+    const cov = await query<{
+      region: string;
+      collector: string;
+      state: string;
+      missing_action: string | null;
+      note: string | null;
+      last_success: string | null;
+    }>(
       `SELECT region, collector, state, missing_action, note, last_success FROM aws_coverage WHERE account_id = $1 AND collector = ANY($2)`,
-      [a.id, COLLECTORS.map((c) => c.id)],
+      [a.id, [...COLLECTORS.map((c) => c.id), TRAIL.id]],
     );
+    // Security configuration changes (30 days) with the resources and OpsX services each one affects.
+    const links = await query<TLink>(
+      "SELECT region, from_type, from_id, relation, to_type, to_id, layer, evidence FROM aws_resource_links WHERE account_id = $1 LIMIT 60000",
+      [a.id],
+    );
+    const changeRows = await query<{
+      id: string;
+      type: string;
+      resource_id: string;
+      name: string | null;
+      kind: string;
+      at: string;
+      region: string;
+      fields: string[] | null;
+      before: unknown;
+      after: unknown;
+      row_id: string | null;
+    }>(
+      `SELECT c.id, c.type, c.resource_id, c.name, c.kind, c.at, c.region, c.fields, c.before, c.after, r.id AS row_id FROM aws_resource_changes c
+       LEFT JOIN aws_resources r ON r.account_id = c.account_id AND r.region = c.region AND r.type = c.type AND r.resource_id = c.resource_id
+       WHERE c.account_id = $1 AND c.at > NOW() - interval '30 days' AND c.type = ANY($2) ORDER BY c.at DESC LIMIT 300`,
+      [a.id, [...SECURITY_TYPES]],
+    );
+    const eventRows = await query<{
+      event_id: string;
+      event_time: string;
+      event_name: string;
+      event_source: string;
+      actor: string | null;
+      outcome: string;
+      error_code: string | null;
+      resources: Array<{ type?: string; name: string }>;
+      region: string;
+    }>(
+      `SELECT event_id, event_time, event_name, event_source, actor, outcome, error_code, resources, region FROM aws_cloudtrail_events
+       WHERE account_id = $1 AND event_time > NOW() - interval '30 days' ORDER BY event_time DESC LIMIT 3000`,
+      [a.id],
+    );
+    const changes = securityChanges({
+      changes: changeRows.map((c) => ({
+        ...c,
+        at: new Date(c.at).toISOString(),
+      })),
+      events: eventRows.map((e) => ({
+        ...e,
+        event_time: new Date(e.event_time).toISOString(),
+      })),
+      rows,
+      links,
+      opsx: await loadOpsx(a.id),
+    }).slice(0, 300);
     return {
       indicators: indicators(rows),
       findings,
-      identity: { account: pick(["iam_account"])[0]?.config ?? null, users, roles, groups, policies },
+      changes,
+      networkAccess: networkAccess(rows, links),
+      identity: {
+        account: pick(["iam_account"])[0]?.config ?? null,
+        users,
+        roles,
+        groups,
+        policies,
+      },
       logging: {
-        trails: pick(["cloudtrail_trail"]).map((t) => ({ row: t.id, name: t.name, region: t.region, state: t.state, ...t.config, lastDelivery: t.status?.lastDelivery ?? null })),
-        recorders: pick(["config_recorder"]).map((r) => ({ row: r.id, region: r.region, state: r.state, rules: r.config.rules, nonCompliant: r.status?.nonCompliantRules ?? [] })),
-        keys: pick(["kms_key"]).filter((k) => k.config.manager === "CUSTOMER").map((k) => ({ row: k.id, name: k.name, region: k.region, state: k.state, rotation: k.config.rotation })),
-        waf: pick(["waf_web_acl"]).map((w) => ({ row: w.id, name: w.name, region: w.region })),
-        buckets: pick(["s3_bucket_security"]).map((b) => ({ row: b.id, name: b.resource_id, region: b.region, ...b.config })),
+        trails: pick(["cloudtrail_trail"]).map((t) => ({
+          row: t.id,
+          name: t.name,
+          region: t.region,
+          state: t.state,
+          ...t.config,
+          lastDelivery: t.status?.lastDelivery ?? null,
+        })),
+        recorders: pick(["config_recorder"]).map((r) => ({
+          row: r.id,
+          region: r.region,
+          state: r.state,
+          rules: r.config.rules,
+          nonCompliant: r.status?.nonCompliantRules ?? [],
+        })),
+        keys: pick(["kms_key"])
+          .filter((k) => k.config.manager === "CUSTOMER")
+          .map((k) => ({
+            row: k.id,
+            name: k.name,
+            region: k.region,
+            state: k.state,
+            rotation: k.config.rotation,
+          })),
+        waf: pick(["waf_web_acl"]).map((w) => ({
+          row: w.id,
+          name: w.name,
+          region: w.region,
+        })),
+        buckets: pick(["s3_bucket_security"]).map((b) => ({
+          row: b.id,
+          name: b.resource_id,
+          region: b.region,
+          ...b.config,
+        })),
         encryption: {
           volumes: pick(["ebs_volume"]).length,
-          volumesUnencrypted: pick(["ebs_volume"]).filter((v) => v.config.encrypted === false).length,
+          volumesUnencrypted: pick(["ebs_volume"]).filter(
+            (v) => v.config.encrypted === false,
+          ).length,
           databases: pick(["rds_instance"]).length,
-          databasesUnencrypted: pick(["rds_instance"]).filter((d) => d.config.encrypted === false).length,
+          databasesUnencrypted: pick(["rds_instance"]).filter(
+            (d) => d.config.encrypted === false,
+          ).length,
         },
       },
-      coverage: cov.map((c) => ({ ...c, title: collector(c.collector)?.title ?? c.collector })),
+      coverage: cov.map((c) => ({
+        ...c,
+        title:
+          c.collector === TRAIL.id
+            ? TRAIL.title
+            : (collector(c.collector)?.title ?? c.collector),
+      })),
       regions: scopeRegions(a),
     };
   }
@@ -586,13 +851,26 @@ export class AwsController {
        ORDER BY r.gone_at IS NOT NULL, r.category, r.type, lower(COALESCE(r.name, r.resource_id)) LIMIT 1000`,
       params,
     );
-    const facets = await query<{ category: string; type: string; region: string; n: number }>(
+    const facets = await query<{
+      category: string;
+      type: string;
+      region: string;
+      n: number;
+    }>(
       `SELECT r.category, r.type, r.region, count(*)::int AS n FROM aws_resources r WHERE ${where} GROUP BY 1, 2, 3`,
       params,
     );
     // Reads that didn't complete for this filter: an empty list must never be mistaken for an empty account.
-    const inCategory = COLLECTORS.filter((c) => !params[1] || c.category === params[1]);
-    const gapRows = await query<{ account: string; region: string; collector: string; state: string; missing_action: string | null }>(
+    const inCategory = COLLECTORS.filter(
+      (c) => !params[1] || c.category === params[1],
+    );
+    const gapRows = await query<{
+      account: string;
+      region: string;
+      collector: string;
+      state: string;
+      missing_action: string | null;
+    }>(
       `SELECT k.name AS account, c.region, c.collector, c.state, c.missing_action FROM aws_coverage c
        JOIN aws_accounts a ON a.id = c.account_id JOIN connections k ON k.id = a.connection_id
        WHERE ($1::uuid IS NULL OR c.account_id = $1) AND c.state NOT IN ('complete', 'partial') AND c.collector = ANY($2)
@@ -600,14 +878,22 @@ export class AwsController {
        ORDER BY c.collector, c.region LIMIT 500`,
       [params[0], inCategory.map((c) => c.id), params[3]],
     );
-    const gaps = gapRows.map((g) => ({ ...g, title: collector(g.collector)?.title ?? g.collector }));
+    const gaps = gapRows.map((g) => ({
+      ...g,
+      title: collector(g.collector)?.title ?? g.collector,
+    }));
     return { rows, facets, limit: 1000, gaps };
   }
 
   // One resource with its configuration, links (both directions, with the evidence of each) and recent changes.
   @Get("inventory/:rowId")
   async item(@Param("rowId") rowId: string) {
-    const r = await one<{ account_id: string; type: string; resource_id: string; region: string }>(
+    const r = await one<{
+      account_id: string;
+      type: string;
+      resource_id: string;
+      region: string;
+    }>(
       `SELECT r.*, k.name AS account, a.account_id AS aws_account FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id
        JOIN connections k ON k.id = a.connection_id WHERE r.id = $1`,
       [uuid(rowId)],

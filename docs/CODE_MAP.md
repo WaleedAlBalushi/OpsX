@@ -90,7 +90,7 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Architecture diagram | `topology.ts` (builder), `aws.controller.ts` (`topology`, `topology/layout`) | `AwsTopology.tsx`, `awsLayout.ts` (layout + `ICON` map; test `awsLayout.test.ts`), `web/public/aws-icons/` |
 | Changes & CloudTrail | `cloudtrail.ts`, `aws.controller.ts` (`changes`) | `AwsChanges.tsx` |
 | Cost & Optimization | `billing.ts` (reads, `COST_METRICS`), `billing.controller.ts`, `cost-analysis.ts` (`reconcile`, `explainIncreases`, `CE_SERVICE`) | `AwsCost.tsx` (`Breakdown`, `Increases`, `Reconcile`) |
-| Security & IAM | `exposure.ts` (indicators), `aws.controller.ts` (`security`) | `AwsSecurity.tsx` |
+| Security & IAM | `exposure.ts` (indicators), `security-changes.ts` (changes + impact, network access), `aws.controller.ts` (`security`) | `AwsSecurity.tsx` (`NetworkAccess`, `SecurityChanges`) |
 | EC2 / EBS views (4a), workspace tabs | `reads.ts` | `AwsOperations.tsx` (`AWS_TABS`, `MOVED` redirects, `ResourcesWorkspace`, `ComputeView`, `StorageView`, `InstanceCharts`) |
 | CLI check | `selftest.ts` (`opsxctl aws-check`) | — |
 | Styles | — | `aws.css` |

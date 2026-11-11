@@ -138,6 +138,58 @@ interface Data {
       databasesUnencrypted: number;
     };
   };
+  changes: Array<{
+    key: string;
+    at: string;
+    source: "opsx_diff" | "cloudtrail";
+    sourceLabel: string;
+    title: string;
+    type: string;
+    resource: { row: string | null; id: string; name: string } | null;
+    region: string;
+    what: string[];
+    risk: boolean;
+    actor: string | null;
+    outcome: string;
+    affected: Array<{
+      row: string | null;
+      type: string;
+      id: string;
+      name: string;
+      how: string;
+    }>;
+    reaches: Array<{
+      name: string;
+      kind: string;
+      customer: string | null;
+      through: string;
+    }>;
+  }>;
+  networkAccess: Array<{
+    row: string;
+    id: string;
+    name: string;
+    region: string;
+    vpcId: string | null;
+    ingress: Array<{
+      protocol: string | null;
+      from: number | null;
+      to: number | null;
+      cidrs?: string[];
+      ipv6?: string[];
+      groups?: Array<{ id: string | null }>;
+      descriptions?: string[];
+    }>;
+    open: string[];
+    members: Array<{
+      row: string | null;
+      type: string;
+      id: string;
+      name: string;
+      how: string;
+    }>;
+    unused: boolean;
+  }>;
   coverage: Array<{
     region: string;
     collector: string;
@@ -199,6 +251,19 @@ const VIEW_INPUTS: Record<string, [string, string[]]> = {
   exposure: ["The indicator list", EXPOSURE_INPUTS],
   findings: ["The findings list", FINDING_INPUTS],
   identities: ["The identity lists", ["iam.authorization", "iam.credentials"]],
+  network: [
+    "The security group list",
+    ["ec2.security_groups", "vpc.network_acls", "ec2.instances"],
+  ],
+  changes: [
+    "The change list",
+    [
+      "cloudtrail.events",
+      "ec2.security_groups",
+      "iam.authorization",
+      "vpc.network_acls",
+    ],
+  ],
   logging: [
     "The logging and encryption figures",
     [
@@ -245,6 +310,8 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
     "exposure",
     "findings",
     "identities",
+    "network",
+    "changes",
     "logging",
   ] as const);
   const [open, setOpen] = useState<string | null>(null);
@@ -379,6 +446,18 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
                 note: fin!.read ? x.findings.length : fin!.blind ? "?" : 0,
               },
               { key: "identities", label: "Identities & policies" },
+              {
+                key: "network",
+                label: "Network access",
+                note: readable(sourceState(x, "ec2.security_groups"))
+                  ? x.networkAccess.length
+                  : "?",
+              },
+              {
+                key: "changes",
+                label: "Security changes",
+                note: x.changes.filter((c) => c.risk).length || undefined,
+              },
               { key: "logging", label: "Logging & encryption" },
             ]}
           />
@@ -401,6 +480,19 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
             )
           ) : view === "findings" ? (
             <Findings x={x} onOpen={setOpen} />
+          ) : view === "network" ? (
+            readable(sourceState(x, "ec2.security_groups")) ? (
+              <NetworkAccess x={x} onOpen={setOpen} />
+            ) : (
+              <EmptyState title="Network access unknown">
+                Security groups weren't read (
+                {COV[sourceState(x, "ec2.security_groups")].word.toLowerCase()}
+                ), so OpsX shows no rules rather than an empty list. It needs
+                ec2:DescribeSecurityGroups.
+              </EmptyState>
+            )
+          ) : view === "changes" ? (
+            <SecurityChanges x={x} />
           ) : view === "identities" ? (
             readable(iam) ? (
               <Identities x={x} onOpen={setOpen} />
@@ -928,5 +1020,206 @@ function Logging({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
         />
       </Card>
     </div>
+  );
+}
+
+// Every security group: who can reach it (its inbound rules) and what uses it. Rules are configuration, not traffic.
+function NetworkAccess({
+  x,
+  onOpen,
+}: {
+  x: Data;
+  onOpen: (row: string) => void;
+}) {
+  const ports = (r: Data["networkAccess"][number]["ingress"][number]) =>
+    r.protocol === "all"
+      ? "all traffic"
+      : `${String(r.protocol).toUpperCase()} ${r.from === r.to ? r.from : `${r.from}–${r.to}`}`;
+  const peers = (r: Data["networkAccess"][number]["ingress"][number]) =>
+    [
+      ...(r.cidrs ?? []),
+      ...(r.ipv6 ?? []),
+      ...(r.groups ?? []).map((g) => g.id ?? "group"),
+    ].join(", ") || "—";
+  return (
+    <DataTable
+      rows={x.networkAccess}
+      rowKey={(g) => g.row}
+      onRow={(g) => onOpen(g.row)}
+      rowLabel={(g) => g.name}
+      search={(g) =>
+        `${g.name} ${g.id} ${g.members.map((m) => m.name).join(" ")}`
+      }
+      searchLabel="Search group or member"
+      pageSize={25}
+      columns={[
+        {
+          key: "g",
+          head: "Security group",
+          cell: (g) => (
+            <>
+              <b>{g.name}</b> <span className="mono dk-note">{g.id}</span>
+              <span className="dk-note" style={{ display: "block" }}>
+                {g.region}
+                {g.vpcId ? ` · ${g.vpcId}` : ""}
+              </span>
+            </>
+          ),
+          sort: (g) => g.name,
+        },
+        {
+          key: "i",
+          head: "Inbound (who can connect)",
+          cell: (g) =>
+            g.ingress.length === 0 ? (
+              <span className="dk-note">no inbound rule</span>
+            ) : (
+              <span style={{ display: "grid", gap: 2 }}>
+                {g.ingress.slice(0, 6).map((r, i) => {
+                  const open =
+                    (r.cidrs ?? []).includes("0.0.0.0/0") ||
+                    (r.ipv6 ?? []).includes("::/0");
+                  return (
+                    <span key={i}>
+                      {open ? (
+                        <Tag tone="warn">{ports(r)} from anywhere</Tag>
+                      ) : (
+                        <span className="mono">
+                          {ports(r)} ← {peers(r)}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })}
+                {g.ingress.length > 6 && (
+                  <span className="dk-note">+{g.ingress.length - 6} more</span>
+                )}
+              </span>
+            ),
+        },
+        {
+          key: "m",
+          head: "Used by",
+          cell: (g) =>
+            g.unused ? (
+              <span className="dk-note">nothing OpsX read uses it</span>
+            ) : (
+              <span style={{ display: "grid", gap: 2 }}>
+                {g.members.slice(0, 5).map((m) => (
+                  <span key={`${m.type}${m.id}`}>
+                    {m.row ? (
+                      <Link to={`/aws/resource/${m.row}`}>{m.name}</Link>
+                    ) : (
+                      m.name
+                    )}{" "}
+                    <span className="dk-note">{typeLabel(m.type)}</span>
+                  </span>
+                ))}
+                {g.members.length > 5 && (
+                  <span className="dk-note">+{g.members.length - 5} more</span>
+                )}
+              </span>
+            ),
+          sort: (g) => g.members.length,
+        },
+      ]}
+    />
+  );
+}
+
+// Changes to access, identity, encryption and audit logging, with what each one affects. The change is AWS's (a
+// configuration difference between reads, or a CloudTrail call); the impact is OpsX analysis over relationships.
+function SecurityChanges({ x }: { x: Data }) {
+  if (!x.changes.length)
+    return (
+      <EmptyState title="No security change in 30 days">
+        No configuration difference on a security control and no
+        security-related CloudTrail write event in the last 30 days. Sources
+        that couldn't be read are named above: they aren't counted as "no
+        change".
+      </EmptyState>
+    );
+  return (
+    <Card
+      title="Security changes, newest first"
+      tag={<span className="dk-note">last 30 days</span>}
+      wide
+    >
+      <ul className="dk-lines aws-timeline">
+        {x.changes.map((c) => (
+          <li key={c.key}>
+            <Tag
+              tone={c.risk ? "bad" : c.outcome === "failed" ? "warn" : "info"}
+            >
+              {c.risk
+                ? "Weakens a control"
+                : c.source === "cloudtrail"
+                  ? c.outcome === "failed"
+                    ? "Refused call"
+                    : "API call"
+                  : "Config change"}
+            </Tag>
+            <span>
+              <b>{c.title}</b>
+              {c.resource && (
+                <>
+                  {" · "}
+                  {c.resource.row ? (
+                    <Link to={`/aws/resource/${c.resource.row}`}>
+                      {c.resource.name}
+                    </Link>
+                  ) : (
+                    c.resource.name
+                  )}{" "}
+                  <span className="dk-note">{typeLabel(c.type)}</span>
+                </>
+              )}
+              {c.actor && <span className="dk-note"> · by {c.actor}</span>}
+              {c.what.map((w) => (
+                <span key={w} className="dk-note" style={{ display: "block" }}>
+                  {w}
+                </span>
+              ))}
+              <span className="dk-note" style={{ display: "block" }}>
+                <span
+                  className={
+                    c.source === "cloudtrail"
+                      ? "aws-src aws-src-aws"
+                      : "aws-src aws-src-opsx"
+                  }
+                >
+                  {c.sourceLabel}
+                </span>
+                {c.affected.length > 0 && (
+                  <>
+                    {" "}
+                    Affects {c.affected.length}:{" "}
+                    {c.affected
+                      .slice(0, 4)
+                      .map((a) => a.name)
+                      .join(", ")}
+                    {c.affected.length > 4 ? "…" : ""}{" "}
+                    <span className="aws-src aws-src-opsx">OpsX analysis</span>
+                  </>
+                )}
+                {c.reaches.length > 0 && (
+                  <>
+                    {" "}
+                    · OpsX services behind them:{" "}
+                    {c.reaches
+                      .map(
+                        (r) =>
+                          `${r.name}${r.customer ? ` (${r.customer})` : ""}`,
+                      )
+                      .join(", ")}
+                  </>
+                )}
+              </span>
+            </span>
+            <span>{new Date(c.at).toLocaleString()}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
