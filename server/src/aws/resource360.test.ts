@@ -236,3 +236,51 @@ describe("Resource 360", () => {
     ).toBeNull();
   });
 });
+
+describe("AWS Health collector", () => {
+  const ctx = (send: (c: unknown) => Promise<unknown>) =>
+    ({
+      region: "global",
+      apiRegion: "eu-north-1",
+      awsAccountId: "1",
+      client: () => ({ send, destroy() {} }),
+    }) as never;
+  it("says Not enabled (never 'no events') when the support plan doesn't include the Health API", async () => {
+    const { healthEvents } = await import("./collectors/monitoring");
+    const err = Object.assign(new Error("needs support"), {
+      name: "SubscriptionRequiredException",
+    });
+    await expect(
+      healthEvents.collect(ctx(() => Promise.reject(err))),
+    ).rejects.toMatchObject({ name: "NotEnabled" });
+  });
+  it("stores events by Region with their scope; global events stay global", async () => {
+    const { healthEvents } = await import("./collectors/monitoring");
+    const r = await healthEvents.collect(
+      ctx(async () => ({
+        events: [
+          {
+            arn: "arn:e1",
+            service: "EC2",
+            eventTypeCode: "AWS_EC2_OPERATIONAL_ISSUE",
+            region: "eu-north-1",
+            statusCode: "open",
+            eventScopeCode: "PUBLIC",
+          },
+          {
+            arn: "arn:e2",
+            service: "IAM",
+            eventTypeCode: "AWS_IAM_OPERATIONAL_ISSUE",
+            region: "global",
+            statusCode: "closed",
+            eventScopeCode: "PUBLIC",
+          },
+        ],
+      })),
+    );
+    expect(r.rows.map((x) => [x.region, x.state, x.config.scope])).toEqual([
+      ["eu-north-1", "open", "PUBLIC"],
+      ["global", "closed", "PUBLIC"],
+    ]);
+  });
+});

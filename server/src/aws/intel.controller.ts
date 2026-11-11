@@ -17,6 +17,7 @@ import { CATEGORY_LABEL, type AwsCategory } from "./collectors/types";
 import { GLOBAL } from "./discovery";
 import { indicators } from "./exposure";
 import { accounts, scopeRegions } from "./inventory";
+import { compareSince, correlateIssues, type ChangeRow } from "./investigate";
 import { buildResource360, type OpsxContext, type Unread } from "./resource360";
 import { health, type Link, type Row } from "./topology";
 
@@ -229,6 +230,258 @@ export class AwsIntelController {
       activity: { changes, events, trailGap: trail },
       cost,
       costConnected: !!c,
+    };
+  }
+
+  // Global Accounts & Regions: per Region, three separate facts — enabled for the account (ec2:DescribeRegions),
+  // monitored by OpsX (scope), and affected by an AWS Health event — plus what OpsX read there.
+  @Get("regions")
+  async regions() {
+    const list = await accounts();
+    const names = new Map(
+      (
+        await query<{ id: string; name: string }>(
+          "SELECT a.id, k.name FROM aws_accounts a JOIN connections k ON k.id = a.connection_id",
+        )
+      ).map((x) => [x.id, x.name]),
+    );
+    const rows = await query<Row & { account_id: string; category: string }>(
+      `SELECT id, account_id, region, type, resource_id, name, state, tags, config, status, observed_at, category FROM aws_resources
+       WHERE gone_at IS NULL AND type <> 'aws_other' LIMIT 60000`,
+    );
+    const cov = await query<Cov & { account_id: string }>(
+      "SELECT account_id, region, collector, state, missing_action, last_success FROM aws_coverage",
+    );
+    const changes = await query<{
+      account_id: string;
+      region: string;
+      n: number;
+    }>(
+      "SELECT account_id, region, count(*)::int AS n FROM aws_resource_changes WHERE at > NOW() - interval '7 days' GROUP BY 1, 2",
+    );
+    const c = await costData();
+    const costRows = c
+      ? await query<{
+          key: string;
+          amount: string;
+          unit: string;
+          period: Date;
+        }>(
+          "SELECT key, amount, unit, period FROM aws_cost_points WHERE billing_id = $1 AND granularity = 'month' AND dimension = 'region' AND period = date_trunc('month', NOW())::date",
+          [c.billing.id],
+        )
+      : [];
+    const healthRows = rows.filter((r) => r.type === "health_event");
+    const healthCov = cov.filter((x) => x.collector === "health.events");
+    const per = (a: (typeof list)[number]) => {
+      const monitored = scopeRegions(a);
+      const ind = indicators(rows.filter((r) => r.account_id === a.id));
+      const regions = [
+        ...new Set([
+          ...(a.enabled_regions ?? []),
+          ...monitored,
+          ...rows.filter((r) => r.account_id === a.id).map((r) => r.region),
+        ]),
+      ].filter((r) => r !== GLOBAL);
+      return {
+        id: a.id,
+        name: names.get(a.id) ?? "",
+        awsAccount: a.account_id,
+        regionMode: a.region_mode,
+        enabledKnown: !!a.enabled_regions,
+        enabledAt: a.enabled_regions_at,
+        regions: regions.sort().map((region) => {
+          const here = rows.filter(
+            (r) => r.account_id === a.id && r.region === region,
+          );
+          // Events and findings are reports about resources, not resources.
+          const mine = here.filter(
+            (r) => r.type !== "health_event" && !/_finding$/.test(r.type),
+          );
+          const inst = mine.filter((r) => r.type === "ec2_instance");
+          const cv = cov.filter(
+            (x) => x.account_id === a.id && x.region === region,
+          );
+          const count = (st: string) => cv.filter((x) => x.state === st).length;
+          const types = new Map<string, number>();
+          for (const r of mine) types.set(r.type, (types.get(r.type) ?? 0) + 1);
+          return {
+            region,
+            enabled: a.enabled_regions
+              ? a.enabled_regions.includes(region)
+              : null,
+            monitored: monitored.includes(region),
+            excluded: a.excluded_regions.includes(region),
+            resources: mine.length,
+            types: [...types]
+              .map(([type, n]) => ({ type, n }))
+              .sort((x, y) => y.n - x.n)
+              .slice(0, 12),
+            instances: {
+              total: inst.length,
+              ok: inst.filter((r) => health(r).tone === "ok").length,
+              bad: inst.filter((r) => health(r).tone === "bad").length,
+            },
+            alarms: mine
+              .filter(
+                (r) => r.type === "cloudwatch_alarm" && r.state === "ALARM",
+              )
+              .map((r) => ({ row: r.id, name: r.name })),
+            exposureHigh: ind.filter(
+              (i) => i.severity === "high" && i.resource?.region === region,
+            ).length,
+            findings: here.filter((r) => /_finding$/.test(r.type)).length,
+            coverage: {
+              complete: count("complete") + count("partial"),
+              denied: count("denied"),
+              failed: count("failed"),
+              never: count("never"),
+              notEnabled: count("not_enabled") + count("not_supported"),
+              lastSuccess:
+                cv
+                  .map((x) => x.last_success)
+                  .filter(Boolean)
+                  .sort()
+                  .at(-1) ?? null,
+            },
+            changes7d:
+              changes.find((x) => x.account_id === a.id && x.region === region)
+                ?.n ?? 0,
+          };
+        }),
+      };
+    };
+    return {
+      accounts: list.map(per),
+      cost: c
+        ? {
+            unit: c.summary.unit,
+            byRegion: costRows.map((r) => ({
+              region: r.key,
+              amount: Number(r.amount),
+            })),
+            source:
+              "ce:GetCostAndUsage · MONTHLY · grouped by REGION · this month",
+            lastRefresh: c.billing.lastRefresh,
+          }
+        : null,
+      health: {
+        readable: healthCov.some(
+          (x) => x.state === "complete" || x.state === "partial",
+        ),
+        state: healthCov[0]?.state ?? "never",
+        note: healthCov.some((x) => x.state === "not_enabled")
+          ? "The AWS Health API needs a Business, Enterprise On-Ramp or Enterprise support plan."
+          : null,
+        events: healthRows.map((e) => ({
+          row: e.id,
+          region: e.region,
+          service: e.config.service,
+          code: e.name,
+          status: e.state,
+          scope: e.config.scope,
+          category: e.config.category,
+          start: e.config.start,
+          end: e.config.end,
+        })),
+      },
+    };
+  }
+
+  // What's different since a time: resources added, removed and modified, from the changes OpsX observed.
+  @Get("compare")
+  async compare(
+    @Query("accountId") accountId?: string,
+    @Query("hours") hoursRaw?: string,
+  ) {
+    if (!accountId) throw new BadRequestException("accountId is required.");
+    const [a] = await accounts(uuid(accountId));
+    if (!a) throw new NotFoundException();
+    const hours = [24, 168, 720, 2160].includes(Number(hoursRaw))
+      ? Number(hoursRaw)
+      : 168;
+    const changes = await query<ChangeRow & { at: Date | string }>(
+      `SELECT c.type, c.resource_id, c.name, c.kind, c.at, c.region, c.fields, c.before, c.after, r.id AS row_id FROM aws_resource_changes c
+       LEFT JOIN aws_resources r ON r.account_id = c.account_id AND r.region = c.region AND r.type = c.type AND r.resource_id = c.resource_id
+       WHERE c.account_id = $1 AND c.at > NOW() - make_interval(hours => $2) ORDER BY c.at LIMIT 5000`,
+      [a.id, hours],
+    );
+    const firstRead = await one<{ at: string | null }>(
+      "SELECT min(first_seen) AS at FROM aws_resources WHERE account_id = $1",
+      [a.id],
+    );
+    return {
+      hours,
+      since: new Date(Date.now() - hours * 3_600_000).toISOString(),
+      historyFrom: firstRead?.at ?? null,
+      ...compareSince(
+        changes.map((c) => ({ ...c, at: new Date(c.at).toISOString() })),
+      ),
+    };
+  }
+
+  // OpsX issues (open, or opened in the last 7 days) on connections that point at an EC2 instance, with the AWS
+  // evidence near the time each opened. Correlation by relationship and time only.
+  @Get("correlations")
+  async correlations(@Query("accountId") accountId?: string) {
+    if (!accountId) throw new BadRequestException("accountId is required.");
+    const [a] = await accounts(uuid(accountId));
+    if (!a) throw new NotFoundException();
+    const rows = await query<Row>(
+      "SELECT id, region, type, resource_id, name, state, tags, config, status, observed_at FROM aws_resources WHERE account_id = $1 AND gone_at IS NULL LIMIT 30000",
+      [a.id],
+    );
+    const links = await query<Link>(
+      "SELECT region, from_type, from_id, relation, to_type, to_id, layer, evidence FROM aws_resource_links WHERE account_id = $1 LIMIT 60000",
+      [a.id],
+    );
+    const issues = await query<{
+      id: string;
+      title: string;
+      condition: string;
+      connection_id: string | null;
+      customer: string | null;
+      opened_at: Date | string;
+      closed_at: Date | string | null;
+    }>(
+      `SELECT i.id, i.title, i.condition::text AS condition, i.connection_id, c.name AS customer, i.opened_at, i.closed_at FROM issues i
+       LEFT JOIN customers c ON c.id = i.customer_id WHERE i.connection_id IS NOT NULL AND (i.closed_at IS NULL OR i.opened_at > NOW() - interval '7 days')
+       ORDER BY i.opened_at DESC LIMIT 200`,
+    );
+    const changes = await query<ChangeRow & { at: Date | string }>(
+      `SELECT c.type, c.resource_id, c.name, c.kind, c.at, c.region, c.fields, NULL AS before, NULL AS after, r.id AS row_id FROM aws_resource_changes c
+       LEFT JOIN aws_resources r ON r.account_id = c.account_id AND r.region = c.region AND r.type = c.type AND r.resource_id = c.resource_id
+       WHERE c.account_id = $1 AND c.at > NOW() - interval '30 days' LIMIT 5000`,
+      [a.id],
+    );
+    const events = await query<{
+      event_id: string;
+      event_time: Date | string;
+      event_name: string;
+      actor: string | null;
+      outcome: string;
+      resources: Array<{ name: string }>;
+      region: string;
+    }>(
+      "SELECT event_id, event_time, event_name, actor, outcome, resources, region FROM aws_cloudtrail_events WHERE account_id = $1 AND event_time > NOW() - interval '30 days' LIMIT 10000",
+      [a.id],
+    );
+    const iso = (d: Date | string | null) =>
+      d === null ? null : new Date(d).toISOString();
+    return {
+      items: correlateIssues({
+        issues: issues.map((i) => ({
+          ...i,
+          opened_at: iso(i.opened_at)!,
+          closed_at: iso(i.closed_at),
+        })),
+        rows,
+        links,
+        opsx: await loadOpsx(a.id),
+        changes: changes.map((c) => ({ ...c, at: iso(c.at)! })),
+        events: events.map((e) => ({ ...e, event_time: iso(e.event_time)! })),
+      }),
+      window: { beforeMinutes: 120, afterMinutes: 15 },
     };
   }
 
@@ -475,7 +728,7 @@ export class AwsIntelController {
         title: `${counts.denied} reads refused by AWS`,
         detail: "Those parts of the account are unknown, not empty.",
         source: "OpsX coverage",
-        link: "/aws/accounts",
+        link: "/aws/accounts?view=accounts",
       });
     if (healthBlock.volumesLoose)
       attention.push({

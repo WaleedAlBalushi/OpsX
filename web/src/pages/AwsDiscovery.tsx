@@ -213,7 +213,7 @@ export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
           ) : null;
         })}
         {of("denied").length > 0 && (
-          <Link to="/aws/accounts">See the permissions to add</Link>
+          <Link to="/aws/accounts?view=accounts">See the permissions to add</Link>
         )}
       </span>
     </p>

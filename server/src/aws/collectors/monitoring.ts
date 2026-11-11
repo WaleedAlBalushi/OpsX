@@ -3,7 +3,9 @@ import {
   DescribeAlarmsCommand,
   type MetricAlarm,
 } from "@aws-sdk/client-cloudwatch";
+import { DescribeEventsCommand, HealthClient } from "@aws-sdk/client-health";
 import {
+  NotEnabled,
   iso,
   paged,
   type AwsCollector,
@@ -122,5 +124,71 @@ export const alarms: AwsCollector = {
       links.push(...x.links);
     }
     return { rows, links, complete: r.complete };
+  },
+};
+
+// AWS Health: service events AWS itself publishes (outages, degradations, scheduled maintenance) for the Regions and
+// services the account uses, and events about this account's resources. Read-only (health:DescribeEvents). The AWS
+// Health API needs a Business, Enterprise On-Ramp or Enterprise support plan; without one AWS refuses with
+// SubscriptionRequiredException, which OpsX shows as "Not enabled" (never as "no events").
+const HEALTH_REGION = "us-east-1";
+const subscription = (e: unknown) => {
+  if ((e as Error)?.name === "SubscriptionRequiredException")
+    throw new NotEnabled(
+      "The AWS Health API needs a Business, Enterprise On-Ramp or Enterprise support plan.",
+    );
+  throw e;
+};
+export const healthEvents: AwsCollector = {
+  id: "health.events",
+  title: "AWS Health events",
+  service: "health",
+  category: "monitoring",
+  types: ["health_event"],
+  scope: "global",
+  actions: ["health:DescribeEvents"],
+  intervalMin: 15,
+  probe: (c) =>
+    c
+      .client(HealthClient, HEALTH_REGION)
+      .send(new DescribeEventsCommand({ maxResults: 10 }))
+      .catch(subscription),
+  async collect(c) {
+    const h = c.client(HealthClient, HEALTH_REGION);
+    const since = new Date(Date.now() - 14 * 86_400_000);
+    const r = await paged(async (t) => {
+      const o = await h
+        .send(
+          new DescribeEventsCommand({
+            maxResults: 100,
+            nextToken: t,
+            filter: { lastUpdatedTimes: [{ from: since }] },
+          }),
+        )
+        .catch(subscription);
+      return { items: o.events ?? [], next: o.nextToken };
+    }, 5);
+    const rows: ResourceRow[] = r.items
+      .filter((e) => e.arn)
+      .map((e) => ({
+        type: "health_event",
+        id: e.arn!,
+        arn: e.arn ?? null,
+        name: e.eventTypeCode ?? e.arn!,
+        state: e.statusCode ?? null,
+        region: e.region && e.region !== "global" ? e.region : "global",
+        tags: {},
+        config: {
+          service: e.service ?? null,
+          category: e.eventTypeCategory ?? null,
+          // PUBLIC: an AWS service event in the Region; ACCOUNT_SPECIFIC: about this account's resources.
+          scope: e.eventScopeCode ?? null,
+          zone: e.availabilityZone ?? null,
+          start: iso(e.startTime),
+          end: iso(e.endTime),
+        },
+        status: { updated: iso(e.lastUpdatedTime) },
+      }));
+    return { rows, links: [], complete: r.complete };
   },
 };

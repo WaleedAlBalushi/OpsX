@@ -167,7 +167,7 @@ export function AwsOverview({
       {x && (
         <div className="dk-page">
           <div className="dk-kpis">
-            <Link to="/aws/accounts">
+            <Link to="/aws/accounts?view=accounts">
               <span className="dk-label">Visibility</span>
               <span className={`dk-value${blind ? " t-warn" : ""}`}>
                 {complete} / {cov!.total}

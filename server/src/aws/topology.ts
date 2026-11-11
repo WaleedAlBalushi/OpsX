@@ -1008,11 +1008,15 @@ const shortService = (s: string | null | undefined) =>
   s ? (s.split(".").pop() ?? s) : null;
 
 // Marks every drawn node OpsX saw change recently (A3), so a fresh change stands out on the diagram.
-export function markRecent(t: Topology, recent: Map<string, string>): void {
+export function markRecent(
+  t: Topology,
+  recent: Map<string, string>,
+  window = "24 h",
+): void {
   const visit = (n: TNode) => {
     const at = recent.get(n.key);
     if (at && !n.badges.some((b) => b.startsWith("Changed")))
-      n.badges.unshift("Changed in 24 h");
+      n.badges.unshift(`Changed in ${window}`);
     n.children.forEach(visit);
   };
   for (const r of t.regions) {

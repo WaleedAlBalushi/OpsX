@@ -20,8 +20,9 @@ import {
   type Gap,
 } from "./AwsDiscovery";
 import { AwsOverview } from "./AwsOverview";
+import { AwsRegionsView } from "./AwsRegions";
 import { AwsTopologyView } from "./AwsTopology";
-import { AwsChangesView } from "./AwsChanges";
+import { ActivityWorkspace } from "./AwsInvestigate";
 import { AwsCostView } from "./AwsCost";
 import { AwsSecurityView } from "./AwsSecurity";
 import { TimeChart } from "../console/TimeChart";
@@ -244,7 +245,7 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
               </Panel>
             </>
           ) : tab === "accounts" ? (
-            <AccountsView list={list} reload={reload} />
+            <GlobalWorkspace list={list} reload={reload} />
           ) : list.length === 0 ? (
             <>
               <Heading
@@ -253,7 +254,11 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
               />
               <EmptyState
                 title="No AWS account connected"
-                action={<Go to="/aws/accounts">Connect an AWS account</Go>}
+                action={
+                  <Go to="/aws/accounts?view=accounts">
+                    Connect an AWS account
+                  </Go>
+                }
               >
                 OpsX shows no AWS numbers until it has read them from an
                 authorized account. Splunk monitoring doesn't depend on this,
@@ -290,7 +295,7 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
                 title="Activity & Investigations"
                 sub="What changed in AWS, when, and who called which API: configuration differences between reads, and CloudTrail write events. Open a resource for its own timeline."
               />
-              <AwsChangesView accounts={list} />
+              <ActivityWorkspace accounts={list} />
             </>
           ) : tab === "resources" ? (
             <ResourcesWorkspace list={list} rows={resources.data} />
@@ -796,6 +801,40 @@ function StorageView({
   );
 }
 
+// Global Accounts & Regions: where the accounts are (map of Regions) and how OpsX reads them (accounts, Doctor,
+// coverage, permissions, scope).
+function GlobalWorkspace({
+  list,
+  reload,
+}: {
+  list: Account[];
+  reload: () => void;
+}) {
+  const [view, setView] = useView(["regions", "accounts"] as const);
+  return (
+    <>
+      <Heading
+        title="Global Accounts & Regions"
+        sub="Where your AWS accounts run and how OpsX reads them. For every Region: enabled in the account, monitored by OpsX, and affected by an AWS service event, shown separately. Read-only."
+      />
+      <ViewTabs
+        label="Global view"
+        value={list.length ? view : "accounts"}
+        onChange={setView}
+        options={[
+          { key: "regions", label: "Regions map" },
+          { key: "accounts", label: "Accounts & access", note: list.length },
+        ]}
+      />
+      {view === "regions" && list.length ? (
+        <AwsRegionsView />
+      ) : (
+        <AccountsView list={list} reload={reload} />
+      )}
+    </>
+  );
+}
+
 function AccountsView({
   list,
   reload,
@@ -833,10 +872,6 @@ function AccountsView({
   };
   return (
     <>
-      <Heading
-        title="Global Accounts & Regions"
-        sub="Each AWS account OpsX may read, how it signs in, and the Doctor result. Read-only: OpsX never changes anything in AWS."
-      />
       <ErrorNote error={err} />
       <div className="dk-page">
         {list.map((a) => (
@@ -1218,7 +1253,7 @@ export function AwsCustomerNote({ customerId }: { customerId?: string }) {
     return (
       <EmptyState
         title="AWS: not connected for this customer"
-        action={<Go to="/aws/accounts">AWS accounts</Go>}
+        action={<Go to="/aws/accounts?view=accounts">AWS accounts</Go>}
       >
         No AWS account is linked to this customer. That doesn't make the
         customer unhealthy: OpsX simply has no AWS evidence for it.

@@ -387,8 +387,12 @@ export class AwsController {
   async topology(
     @Query("accountId") accountId?: string,
     @Query("region") region?: string,
+    @Query("changed") changedRaw?: string,
   ) {
     if (!accountId) throw new BadRequestException("accountId is required.");
+    const changed = [24, 168, 720].includes(Number(changedRaw))
+      ? Number(changedRaw)
+      : 24;
     const [a] = await accounts(uuid(accountId));
     if (!a) throw new NotFoundException();
     const reg = region && REGION.test(region) ? region : null;
@@ -470,12 +474,13 @@ export class AwsController {
       at: string;
     }>(
       `SELECT DISTINCT ON (type, resource_id) type, resource_id, at FROM aws_resource_changes
-       WHERE account_id = $1 AND at > NOW() - interval '24 hours' AND kind <> 'deleted' ORDER BY type, resource_id, at DESC`,
-      [a.id],
+       WHERE account_id = $1 AND at > NOW() - make_interval(hours => $2) AND kind <> 'deleted' ORDER BY type, resource_id, at DESC`,
+      [a.id, changed],
     );
     markRecent(
       t,
       new Map(recent.map((r) => [`${r.type}:${r.resource_id}`, r.at])),
+      changed === 24 ? "24 h" : `${changed / 24} d`,
     );
     return {
       ...t,

@@ -298,15 +298,21 @@ type Layers = {
 
 export function AwsTopologyView({ accounts }: { accounts: AccountLite[] }) {
   const [account, setAccount] = useState(accounts[0]?.id ?? "");
-  const [region, setRegion] = useState("");
+  const [region, setRegion] = useState(
+    () => new URLSearchParams(window.location.search).get("region") ?? "",
+  );
+  // History: mark what changed in the last day, week or month (from the changes OpsX observed).
+  const [changed, setChanged] = useState(
+    () => new URLSearchParams(window.location.search).get("changed") ?? "24",
+  );
   const t = useLoad(
     () =>
       account
         ? api.get<TopologyData>(
-            `/aws/topology?${new URLSearchParams({ accountId: account, ...(region ? { region } : {}) })}`,
+            `/aws/topology?${new URLSearchParams({ accountId: account, changed, ...(region ? { region } : {}) })}`,
           )
         : Promise.resolve(null),
-    [account, region],
+    [account, region, changed],
   );
   if (!accounts.length)
     return (
@@ -342,6 +348,16 @@ export function AwsTopologyView({ accounts }: { accounts: AccountLite[] }) {
             </option>
           ))}
         </select>
+        <select
+          value={changed}
+          onChange={(e) => setChanged(e.target.value)}
+          aria-label="Mark changes"
+        >
+          <option value="24">Mark changes of the last day</option>
+          <option value="168">Mark changes of the last 7 days</option>
+          <option value="720">Mark changes of the last 30 days</option>
+        </select>
+        <Link to="/aws/activity?view=compare">What's different since…</Link>
       </div>
       <ErrorNote error={t.error} />
       {!t.data && !t.error && <Loading />}
@@ -658,7 +674,7 @@ function Diagram({
           {gaps.length > 0 && (
             <>
               {" "}
-              <Link to="/aws/accounts">
+              <Link to="/aws/accounts?view=accounts">
                 {gaps.length} read{gaps.length === 1 ? "" : "s"} incomplete
               </Link>
               : the diagram may be missing{" "}
@@ -676,9 +692,9 @@ function Diagram({
       {nothing ? (
         <EmptyState title="Nothing to draw yet">
           OpsX hasn't read any network resource for this scope. Check coverage
-          in <Link to="/aws/accounts">Accounts & Regions</Link>: a Region or
-          service without permission shows there. The diagram never shows sample
-          resources.
+          in <Link to="/aws/accounts?view=accounts">Accounts & Regions</Link>: a
+          Region or service without permission shows there. The diagram never
+          shows sample resources.
         </EmptyState>
       ) : (
         <div

@@ -32,6 +32,7 @@ export const COLLECTORS: AwsCollector[] = [
   svc.rds,
   svc.resourceExplorer,
   mon.alarms,
+  mon.healthEvents,
   sec.iamAuthorization,
   sec.iamCredentials,
   sec.accessAnalyzer,

@@ -312,6 +312,8 @@ check "aws overview needs an account" 'HTTP400' "$(call "$JAR" GET /aws/overview
 check "aws overview of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aws/overview?accountId=00000000-0000-0000-0000-000000000000')"
 check "aws resource 360 of unknown resource is 404" 'HTTP404' "$(call "$JAR" GET /aws/resource360/00000000-0000-0000-0000-000000000000)"
 check "aws resource 360 needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/resource360/00000000-0000-0000-0000-000000000000)"
+check "aws regions view lists accounts and AWS Health state" '"health":{' "$(call "$JAR" GET /aws/regions)"
+check "aws collectors include AWS Health events" '"id":"health.events"' "$(call "$JAR" GET /aws/collectors)"
 check "aws collectors include CloudWatch alarms" '"id":"cloudwatch.alarms"' "$(call "$JAR" GET /aws/collectors)"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 

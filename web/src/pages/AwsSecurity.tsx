@@ -541,7 +541,7 @@ function SourcesLine({ x }: { x: Data }) {
           </span>
         );
       })}
-      <Link to="/aws/accounts">Coverage details</Link>
+      <Link to="/aws/accounts?view=accounts">Coverage details</Link>
     </p>
   );
 }

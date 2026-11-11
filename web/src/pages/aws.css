@@ -111,3 +111,24 @@ button.aws-g-title:hover { text-decoration: underline; }
 .aws-wrap { word-break: break-all; }
 .aws-sg { margin-bottom: 14px; }
 .aws-sg p { margin: 0 0 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.aws-map { width: 100%; height: auto; display: block; background: color-mix(in oklab, var(--info) 4%, var(--card)); border-radius: 8px; }
+.aws-map-land { fill: color-mix(in oklab, var(--fg) 10%, var(--card)); stroke: color-mix(in oklab, var(--fg) 18%, transparent); stroke-width: 0.5; }
+.aws-map-pt { cursor: pointer; outline: none; }
+.aws-map-pt text { font-size: 11px; fill: var(--fg); text-anchor: middle; font-family: var(--mono); paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.aws-map-dot { fill: var(--muted-fg); stroke: var(--card); stroke-width: 1.5; }
+.aws-map-pt.mon .aws-map-dot { fill: var(--primary); }
+.aws-map-pt.en .aws-map-dot { fill: var(--card); stroke: var(--primary); stroke-width: 2; }
+.aws-map-pt.off .aws-map-dot { fill: color-mix(in oklab, var(--muted-fg) 45%, transparent); stroke: none; }
+.aws-map-pt.unk .aws-map-dot { fill: var(--card); stroke: var(--muted-fg); stroke-dasharray: 2 2; }
+.aws-map-dot.bad { stroke: var(--bad); stroke-width: 3; }
+.aws-map-event { fill: none; stroke: var(--warn); stroke-width: 2.5; stroke-dasharray: 4 3; }
+.aws-map-pt.on .aws-map-dot, .aws-map-pt:focus-visible .aws-map-dot { stroke: var(--fg); stroke-width: 3; }
+.aws-map-key { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: middle; box-sizing: border-box; }
+.aws-map-key.mon { background: var(--primary); }
+.aws-map-key.en { border: 2px solid var(--primary); }
+.aws-map-key.off { background: color-mix(in oklab, var(--muted-fg) 45%, transparent); width: 8px; height: 8px; }
+.aws-map-key.unk { border: 1.5px dashed var(--muted-fg); }
+.aws-map-key.ev { border: 2px dashed var(--warn); }
+.aws-map-key.bad { border: 3px solid var(--bad); }
+.aws-region-acct { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.aws-region-acct p { margin: 0 0 6px; }

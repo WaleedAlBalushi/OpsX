@@ -471,7 +471,7 @@ function Body({ x }: { x: R360 }) {
           <span>
             Not read for this resource: {x.gaps.map((g) => g.part).join(", ")}.
             Shown as unknown, never filled in.{" "}
-            <Link to="/aws/accounts">Permissions to add</Link>
+            <Link to="/aws/accounts?view=accounts">Permissions to add</Link>
           </span>
         </p>
       )}

@@ -4,7 +4,7 @@ The living plan for OpsX v2. **Update it with every milestone, new idea or decis
 work). Build phases and the definition of done stay in [PLAN.md](PLAN.md); how pages are built is in
 [UI_GUIDE.md](UI_GUIDE.md); milestone details are in [progress/](progress/).
 
-_Last updated: 2026-11-10 (latest work: AWS Account Intelligence B2, Security & IAM)_STUDIO_UNIVERSAL_ACTIONS.md)_
+_Last updated: 2026-11-11 (latest work: AWS redesign M1–M5: workspaces, Resource 360°, cost reconciliation, security changes, Regions map, investigations)_STUDIO_UNIVERSAL_ACTIONS.md)_
 
 ## 1. Why OpsX exists
 
@@ -56,6 +56,7 @@ milestone, not only the AWS ones.
 
 | # | Where OpsX runs | What it reads |
 |---|---|---|
+| 2026-11-11 | **AWS redesign M1–M5** (owner feedback, plan §14): seven workspaces; Resource 360° (one page per resource, every fact labelled AWS / OpsX / inferred / unknown, blast radius, links to OpsX Splunk connections, customers and issues); Overview; CloudWatch alarms and AWS Health reads; cost reconciliation, usage types, cost types, increases explained (fixed the month forecast counting today twice); security changes with resource impact and network access; Regions world map (enabled / monitored / AWS event kept apart); issues ↔ AWS evidence, what's different since, diagram history. Exact missing permissions and no misleading zeros (P1), EC2 and volumes always drawn (P2). Not yet validated on the Stockholm account. |
 | 2026-11-10 | **AWS Account Intelligence B2, Security & IAM:** 11 read-only collectors (IAM users / groups / roles / policies, sign-in / MFA / masked access keys, Access Analyzer, Security Hub, GuardDuty, Inspector, CloudTrail trails, Config, KMS, WAF, S3 settings); exposure and hygiene indicators each with AWS evidence and what they don't prove (reachability needs address + route + NACL + security group); effective access never claimed; services not enabled shown as such | [note](progress/2026-11-10-aws-b2-security.md) |
 | 2026-11-10 | **AWS Account Intelligence B1, Cost & Budgets:** separate read-only billing connection; Cost Explorer daily / monthly cost, AWS forecast and anomalies under a hard daily request limit (20 by default, pages and doctor probe counted); AWS Budgets, Free Tier, Cost Optimization Hub; OpsX comparisons labelled (month to date vs same days last month, 7-day increases); savings from AWS plus inventory facts with no invented price; freshness shown | [note](progress/2026-11-10-aws-b1-cost.md) |
 | 2026-11-10 | **AWS Account Intelligence A3, change detection:** CloudTrail write events every 5 min (cursor, dedup, under 2 req/s) trigger targeted re-reads of the touched services; full reconciliation still catches missed events; events kept 90 days (actor, action, resource, time, outcome, source IP for admins / SOC leads, no user agent); Changes & History page links each configuration change to the API call that made it; diagram badges recent changes | [note](progress/2026-11-10-aws-a3-changes.md) |

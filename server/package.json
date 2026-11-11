@@ -23,6 +23,7 @@
     "@aws-sdk/client-elastic-load-balancing-v2": "3.1156.0",
     "@aws-sdk/client-freetier": "3.1156.0",
     "@aws-sdk/client-guardduty": "3.1156.0",
+    "@aws-sdk/client-health": "3.1156.0",
     "@aws-sdk/client-iam": "3.1156.0",
     "@aws-sdk/client-inspector2": "3.1156.0",
     "@aws-sdk/client-kms": "3.1156.0",

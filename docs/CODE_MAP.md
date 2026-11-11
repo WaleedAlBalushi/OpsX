@@ -85,10 +85,12 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | IAM policy generator | `policy.ts` | `AwsDiscovery.tsx` (`PolicyView`) |
 | Doctor | `doctor.ts` | `AwsOperations.tsx` |
 | Overview, Resource 360° (one page per resource, sources labelled, blast radius, OpsX links) | `intel.controller.ts` (`overview`, `resource360`, `unreadFrom`), `resource360.ts` (builder, `dependencyOf`, `opsxMatches`) | `AwsOverview.tsx`, `AwsResource360.tsx` (`Src` source chip) |
-| CloudWatch alarms | `collectors/monitoring.ts` | `AwsOperations.tsx` (`AlarmsView`) |
+| CloudWatch alarms, AWS Health events | `collectors/monitoring.ts` (`alarms`, `healthEvents`) | `AwsOperations.tsx` (`AlarmsView`) |
+| Regions map (Global Accounts & Regions) | `intel.controller.ts` (`regions`) | `AwsRegions.tsx` (map, Region panel), `awsRegions.ts` (Region locations), `AwsOperations.tsx` (`GlobalWorkspace`) |
 | Coverage, Resource Explorer, resource drawer, type labels | `aws.controller.ts` (`coverage`, `inventory`) | `AwsDiscovery.tsx` (`TYPE_LABEL`, `CoveragePanel`, `MissingPermissions`, `ReadGaps` (unread notice reused by other pages), `ResourceExplorerView`, `ResourceDrawer`) |
 | Architecture diagram | `topology.ts` (builder), `aws.controller.ts` (`topology`, `topology/layout`) | `AwsTopology.tsx`, `awsLayout.ts` (layout + `ICON` map; test `awsLayout.test.ts`), `web/public/aws-icons/` |
-| Changes & CloudTrail | `cloudtrail.ts`, `aws.controller.ts` (`changes`) | `AwsChanges.tsx` |
+| Changes & CloudTrail | `cloudtrail.ts`, `aws.controller.ts` (`changes`) | `AwsChanges.tsx` (timeline) |
+| Activity & Investigations (issues ↔ AWS evidence, what's different since) | `investigate.ts` (`correlateIssues`, `compareSince`), `intel.controller.ts` (`correlations`, `compare`) | `AwsInvestigate.tsx` (`ActivityWorkspace`) |
 | Cost & Optimization | `billing.ts` (reads, `COST_METRICS`), `billing.controller.ts`, `cost-analysis.ts` (`reconcile`, `explainIncreases`, `CE_SERVICE`) | `AwsCost.tsx` (`Breakdown`, `Increases`, `Reconcile`) |
 | Security & IAM | `exposure.ts` (indicators), `security-changes.ts` (changes + impact, network access), `aws.controller.ts` (`security`) | `AwsSecurity.tsx` (`NetworkAccess`, `SecurityChanges`) |
 | EC2 / EBS views (4a), workspace tabs | `reads.ts` | `AwsOperations.tsx` (`AWS_TABS`, `MOVED` redirects, `ResourcesWorkspace`, `ComputeView`, `StorageView`, `InstanceCharts`) |
