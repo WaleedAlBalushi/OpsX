@@ -65,6 +65,7 @@ import { IngestionCapacity, IngestionOverview } from "./pages/Ingestion";
 import { WhatChanged } from "./pages/WhatChanged";
 import { Forwarders } from "./pages/Forwarders";
 import { AwsPage } from "./pages/AwsOperations";
+import { AwsResource360Page } from "./pages/AwsResource360";
 import "./styles.css";
 import "./console/console.css";
 
@@ -193,6 +194,7 @@ function Routed() {
         <Route path="/splunk/forwarders" element={<Forwarders />} />
         <Route path="/aws" element={<AwsPage />} />
         <Route path="/aws/:tab" element={<AwsPage />} />
+        <Route path="/aws/resource/:rowId" element={<AwsResource360Page />} />
         <Route
           path="/telemetry/licence"
           element={<Navigate to="/ingestion/detail" replace />}

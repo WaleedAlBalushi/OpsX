@@ -622,6 +622,7 @@ export const s3Buckets: AwsCollector = {
 // Resource Explorer: every resource type AWS indexes, including ones OpsX has no collector for yet. Those are kept as
 // "seen, not modelled" (type aws_other). Types OpsX models are skipped here, so they aren't counted twice.
 const MODELLED = new Set([
+  "cloudwatch:alarm",
   "ec2:instance",
   "ec2:volume",
   "ec2:snapshot",

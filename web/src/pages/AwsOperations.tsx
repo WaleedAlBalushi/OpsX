@@ -1,44 +1,53 @@
 import { useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Topbar } from "../kit";
 import { usePortfolio } from "../portfolio";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Heading, Panel, sinceAgo } from "../console/ui";
-import { DataTable, Disclosure, EmptyState, useView, ViewTabs } from "../console/ds";
-import { CoveragePanel, ResourceExplorerView } from "./AwsDiscovery";
+import {
+  DataTable,
+  Disclosure,
+  EmptyState,
+  useView,
+  ViewTabs,
+} from "../console/ds";
+import {
+  CoveragePanel,
+  ReadGaps,
+  ResourceExplorerView,
+  type Gap,
+} from "./AwsDiscovery";
+import { AwsOverview } from "./AwsOverview";
 import { AwsTopologyView } from "./AwsTopology";
 import { AwsChangesView } from "./AwsChanges";
 import { AwsCostView } from "./AwsCost";
 import { AwsSecurityView } from "./AwsSecurity";
 import { TimeChart } from "../console/TimeChart";
-import {
-  Card,
-  Go,
-  Legend,
-  Meter,
-  Segments,
-  Tag,
-  type DeckTone,
-} from "../console/deck";
+import { Card, Go, Meter, Tag, type DeckTone } from "../console/deck";
 
 // AWS Operations, Stage 4a: what exists in the authorized AWS accounts and what AWS itself reports about it.
 // Read-only: OpsX never changes anything in AWS. Every number here was read from AWS by OpsX; nothing is sampled.
 // Owner APIs: /api/aws/accounts, /api/aws/resources, /api/aws/metrics. Design: docs/AWS_OPERATIONS_DESIGN.md.
 
+// Seven workspaces (plan §14). Old tab URLs redirect to where their content now lives.
 export const AWS_TABS = [
   { label: "Overview", to: "/aws" },
-  { label: "Resource Explorer", to: "/aws/resources" },
+  { label: "Resources & Infrastructure", to: "/aws/resources" },
   { label: "Architecture & Topology", to: "/aws/topology" },
-  { label: "Cost & Budgets", to: "/aws/cost" },
   { label: "Security & IAM", to: "/aws/security" },
-  { label: "Networking", to: "/aws/network" },
-  { label: "Infrastructure", to: "/aws/compute" },
-  { label: "Monitoring", to: "/aws/monitoring" },
-  { label: "Changes & History", to: "/aws/changes" },
-  { label: "Accounts & Regions", to: "/aws/accounts" },
+  { label: "Cost & Optimization", to: "/aws/cost" },
+  { label: "Activity & Investigations", to: "/aws/activity" },
+  { label: "Global Accounts & Regions", to: "/aws/accounts" },
 ];
+const MOVED: Record<string, string> = {
+  network: "/aws/resources?category=network",
+  compute: "/aws/resources?view=compute",
+  storage: "/aws/resources?view=storage",
+  monitoring: "/aws/resources?view=alarms",
+  changes: "/aws/activity",
+};
 
 interface Step {
   name: string;
@@ -102,8 +111,7 @@ interface Resource {
 const LATER: Record<
   string,
   { title: string; stage: string; question: string; needs: string[] }
-> = {
-};
+> = {};
 
 const num = (v: unknown) => (typeof v === "number" ? v : null);
 const str = (v: unknown) => (typeof v === "string" ? v : null);
@@ -203,6 +211,11 @@ function useAws() {
 
 export function AwsPage() {
   const { tab } = useParams();
+  if (tab && MOVED[tab]) return <Navigate to={MOVED[tab]} replace />;
+  return <AwsWorkspace tab={tab} />;
+}
+
+function AwsWorkspace({ tab }: { tab: string | undefined }) {
   const later = tab ? LATER[tab] : undefined;
   const { accounts, resources, reload } = useAws();
   const label =
@@ -258,8 +271,8 @@ export function AwsPage() {
           ) : tab === "cost" ? (
             <>
               <Heading
-                title="Cost & Budgets"
-                sub="What the account costs, whether a budget is close, and where money may be wasted. AWS's own billing numbers, with their freshness."
+                title="Cost & Optimization"
+                sub="What the account costs, where the money goes, whether a budget is close, and where money may be wasted. AWS's own billing numbers, with their freshness."
               />
               <AwsCostView />
             </>
@@ -271,52 +284,18 @@ export function AwsPage() {
               />
               <AwsSecurityView accounts={list} />
             </>
-          ) : tab === "changes" ? (
+          ) : tab === "activity" ? (
             <>
               <Heading
-                title="Changes & History"
-                sub="What changed in AWS, when, and who called which API. Configuration differences between reads, and CloudTrail write events."
+                title="Activity & Investigations"
+                sub="What changed in AWS, when, and who called which API: configuration differences between reads, and CloudTrail write events. Open a resource for its own timeline."
               />
               <AwsChangesView accounts={list} />
             </>
           ) : tab === "resources" ? (
-            <>
-              <Heading
-                title="Resource Explorer"
-                sub="Every AWS resource OpsX discovered, with its configuration, relationships and the evidence each came from."
-              />
-              <ResourceExplorerView accounts={list} />
-            </>
-          ) : tab === "network" ? (
-            <>
-              <Heading
-                title="Networking"
-                sub="VPCs, subnets, route tables, gateways, security groups, network ACLs, endpoints, peering and VPN, as configured in AWS. Configured paths are not proof that traffic flows."
-              />
-              <ResourceExplorerView accounts={list} initialCategory="network" />
-            </>
-          ) : tab === "compute" ? (
-            <InfrastructureView
-              list={list}
-              rows={resources.data.filter((r) => r.type === "ec2_instance")}
-              volumes={resources.data.filter((r) => r.type === "ebs_volume")}
-            />
-          ) : tab === "storage" ? (
-            <StorageView
-              rows={resources.data.filter((r) => r.type === "ebs_volume")}
-              instances={resources.data.filter(
-                (r) => r.type === "ec2_instance",
-              )}
-            />
-          ) : tab === "monitoring" ? (
-            <MonitoringView
-              list={list}
-              rows={resources.data.filter(
-                (r) => r.type === "ec2_instance" && !r.gone_at,
-              )}
-            />
+            <ResourcesWorkspace list={list} rows={resources.data} />
           ) : (
-            <OverviewView list={list} rows={resources.data} />
+            <AwsOverview list={list} />
           )}
         </>
       )}
@@ -324,223 +303,152 @@ export function AwsPage() {
   );
 }
 
-// Infrastructure: compute and storage health from AWS (EC2 status checks, EBS), plus every compute, storage and
-// database resource discovered.
-function InfrastructureView({
+// Resources & Infrastructure: every discovered resource (with Networking as a category), and the health views of
+// compute, storage and CloudWatch alarms. Each resource opens its Resource 360° page; nothing is shown twice.
+function ResourcesWorkspace({
   list,
   rows,
-  volumes,
 }: {
   list: Account[];
   rows: Resource[];
-  volumes: Resource[];
 }) {
-  const [view, setView] = useView(["compute", "storage", "all"] as const);
-  return (
-    <>
-      <ViewTabs
-        label="Infrastructure"
-        value={view}
-        onChange={setView}
-        options={[
-          { key: "compute", label: "EC2 & compute", note: rows.filter((r) => !r.gone_at).length },
-          { key: "storage", label: "Storage & EBS", note: volumes.filter((r) => !r.gone_at).length },
-          { key: "all", label: "All compute, storage & databases" },
-        ]}
-      />
-      {view === "compute" ? (
-        <ComputeView rows={rows} volumes={volumes} />
-      ) : view === "storage" ? (
-        <StorageView rows={volumes} instances={rows} />
-      ) : (
-        <>
-          <Heading title="Compute, storage & databases" sub="Instances, Auto Scaling, Lambda, AMIs, volumes, snapshots, S3 buckets (metadata) and RDS." />
-          <ResourceExplorerView accounts={list} />
-        </>
-      )}
-    </>
-  );
-}
-
-// Per account and Region: when each part was last read and whether it worked.
-function Freshness({ a }: { a: Account }) {
-  return (
-    <ul className="dk-lines">
-      {a.regions.flatMap((region) =>
-        (["inventory", "status", "metrics"] as const).map((part) => {
-          const r = a.last_read?.[`${region}:${part}`];
-          return (
-            <li key={`${region}${part}`}>
-              <Tag tone={!r ? "unk" : r.ok ? "ok" : "bad"}>
-                {!r ? "Not read yet" : r.ok ? "Read" : "Failed"}
-              </Tag>
-              <span>
-                {region} ·{" "}
-                {part === "inventory"
-                  ? "EC2 and EBS inventory (15 min)"
-                  : part === "status"
-                    ? "Status checks (5 min)"
-                    : "CloudWatch metrics (5 min)"}
-              </span>
-              <span>
-                {r ? `${sinceAgo(r.at)}${r.error ? ` · ${r.error}` : ""}` : ""}
-              </span>
-            </li>
-          );
-        }),
-      )}
-    </ul>
-  );
-}
-
-// True once any Region of any account had a successful inventory read: before that, an empty list proves nothing.
-const inventoryRead = (list: Account[]) => list.some((a) => Object.entries(a.last_read ?? {}).some(([k, v]) => k.endsWith(":inventory") && v.ok));
-
-function OverviewView({ list, rows }: { list: Account[]; rows: Resource[] }) {
-  if (!inventoryRead(list))
-    return (
-      <>
-        <Heading title="No AWS evidence read yet" sub="An account is registered, but OpsX hasn't read its inventory successfully. Nothing here is a statement about the instances." />
-        <EmptyState title={list.some((a) => a.status === "failed") ? "The Connection Doctor failed" : "Run the Connection Doctor"} action={<Go to="/aws/accounts">Accounts & Regions</Go>}>
-          OpsX reads EC2, EBS and CloudWatch only after the doctor passes. Until then AWS health is unknown, never healthy.
-        </EmptyState>
-      </>
-    );
-  const inst = rows.filter((r) => r.type === "ec2_instance" && !r.gone_at);
-  const vols = rows.filter((r) => r.type === "ebs_volume" && !r.gone_at);
-  const views = inst.map(instanceView);
-  const failing = views.filter((v) => v.tone === "bad").length;
-  const old = views.filter((v) => v.tone === "unk").length;
-  const running = inst.filter((r) => r.state === "running").length;
-  const loose = vols.filter((v) => v.state === "available").length;
-  const regions = [...new Set(list.flatMap((a) => a.regions))];
+  const [view, setView] = useView([
+    "inventory",
+    "compute",
+    "storage",
+    "alarms",
+  ] as const);
+  const params = new URLSearchParams(window.location.search);
+  const inst = rows.filter((r) => r.type === "ec2_instance");
+  const vols = rows.filter((r) => r.type === "ebs_volume");
   return (
     <>
       <Heading
-        title={
-          failing
-            ? `${failing} instance${failing === 1 ? "" : "s"} with a failing AWS status check`
-            : old
-              ? `${old} instance${old === 1 ? "" : "s"} without current AWS evidence`
-              : `${running} of ${inst.length} instances running, status checks passing`
-        }
-        sub="As AWS reports it: instance state and status checks, volumes and CloudWatch metrics. An EC2 status check says nothing about whether Splunk works."
+        title="Resources & Infrastructure"
+        sub="Everything OpsX discovered in AWS, and how compute and storage are doing as AWS reports it. Open any resource for its full Resource 360° view."
       />
-      <div className="dk-page">
-        <div className="dk-kpis">
-          <span>
-            <span className="dk-label">Accounts</span>
-            <span className="dk-value">{list.length}</span>
-            <span className="dk-note">{regions.join(", ")}</span>
-          </span>
-          <span>
-            <span className="dk-label">EC2 instances</span>
-            <span className="dk-value">{inst.length}</span>
-            <span className="dk-note">{running} running</span>
-          </span>
-          <span>
-            <span className="dk-label">Failing status checks</span>
-            <span className={`dk-value${failing ? " t-bad" : ""}`}>
-              {failing}
-            </span>
-            <span className="dk-note">instance or system check</span>
-          </span>
-          <span>
-            <span className="dk-label">EBS volumes</span>
-            <span className="dk-value">{vols.length}</span>
-            <span className="dk-note">{loose} not attached</span>
-          </span>
-          <span>
-            <span className="dk-label">Evidence</span>
-            <span className={`dk-value${old ? " t-warn" : ""}`}>
-              {old ? `${old} old` : "current"}
-            </span>
-            <span className="dk-note">read in the last 20 min</span>
-          </span>
-        </div>
-        <div className="dk-row">
-          <Card
-            title="Instances"
-            action={<Go to="/aws/compute">EC2 & Compute</Go>}
-          >
-            <Segments
-              label="Instances"
-              parts={[
-                {
-                  value: views.filter((v) => v.tone === "ok").length,
-                  tone: "ok",
-                  name: "running, checks passed",
-                },
-                { value: failing, tone: "bad", name: "status check failing" },
-                {
-                  value: views.filter((v) => v.tone === "info").length,
-                  tone: "info",
-                  name: "stopped or starting",
-                },
-                { value: old, tone: "unk", name: "no current evidence" },
-              ]}
-            />
-            <Legend
-              items={[
-                { tone: "ok", name: "Running, checks passed" },
-                { tone: "bad", name: "Check failing" },
-                { tone: "info", name: "Stopped or starting" },
-                { tone: "unk", name: "No current evidence" },
-              ]}
-            />
-            <ul className="dk-lines">
-              {inst.slice(0, 8).map((r) => {
-                const v = instanceView(r);
-                const cpu = r.latest?.cpu?.value;
-                return (
-                  <li key={r.id}>
-                    <Tag tone={v.tone}>{v.word}</Tag>
-                    <Link to={`/aws/compute?id=${r.resource_id}`}>
-                      {r.name ?? r.resource_id}
-                    </Link>
-                    <span>
-                      {cpu !== undefined
-                        ? `CPU ${cpu.toFixed(1)}%`
-                        : "no CPU point"}{" "}
-                      · {str(r.config.instanceType) ?? ""}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
-          <Card
-            title="Evidence collection"
-            action={<Go to="/aws/accounts">Accounts & Regions</Go>}
-          >
-            {list.map((a) => (
-              <div key={a.id} className="dk-cust-checks">
-                <span className="dk-cust-row">
-                  <span>
-                    <strong style={{ color: "var(--fg)" }}>{a.name}</strong> ·{" "}
-                    {a.account_id ?? "account not confirmed"}
-                  </span>
-                  <span>
-                    {a.doctor_at
-                      ? `doctor ${sinceAgo(a.doctor_at)}`
-                      : "doctor not run"}
-                  </span>
-                </span>
-                <Freshness a={a} />
-              </div>
-            ))}
-            <span className="dk-note">
-              Memory and disk space inside the instance need the CloudWatch
-              Agent and aren't read in Stage 4a.
-            </span>
-          </Card>
-        </div>
-      </div>
+      <ViewTabs
+        label="Resources view"
+        value={view}
+        onChange={setView}
+        options={[
+          { key: "inventory", label: "All resources" },
+          {
+            key: "compute",
+            label: "Compute health",
+            note: inst.filter((r) => !r.gone_at).length,
+          },
+          {
+            key: "storage",
+            label: "Storage",
+            note: vols.filter((r) => !r.gone_at).length,
+          },
+          { key: "alarms", label: "CloudWatch alarms" },
+        ]}
+      />
+      {view === "inventory" ? (
+        <ResourceExplorerView
+          accounts={list}
+          initialCategory={params.get("category") ?? undefined}
+        />
+      ) : view === "compute" ? (
+        <ComputeView rows={inst} volumes={vols} />
+      ) : view === "storage" ? (
+        <StorageView rows={vols} instances={inst} />
+      ) : (
+        <AlarmsView accounts={list} />
+      )}
     </>
   );
 }
 
-function InstanceCharts({ r }: { r: Resource }) {
+// CloudWatch alarms as AWS evaluates them, worst first. Unread Regions are named above the list.
+function AlarmsView({ accounts }: { accounts: Account[] }) {
+  const nav = useNavigate();
+  const d = useLoad(
+    () =>
+      api.get<{
+        rows: Array<{
+          id: string;
+          name: string | null;
+          resource_id: string;
+          state: string | null;
+          region: string;
+          account: string;
+        }>;
+        gaps: Gap[];
+      }>("/aws/inventory?type=cloudwatch_alarm"),
+    [],
+  );
+  if (!accounts.length) return null;
+  const order: Record<string, number> = {
+    ALARM: 0,
+    INSUFFICIENT_DATA: 1,
+    OK: 2,
+  };
+  return (
+    <>
+      <ErrorNote error={d.error} />
+      {d.data && (
+        <ReadGaps
+          gaps={d.data.gaps.filter((g) => g.collector === "cloudwatch.alarms")}
+          what="The alarm list"
+        />
+      )}
+      {!d.data && !d.error ? (
+        <Loading />
+      ) : (
+        <DataTable
+          rows={[...(d.data?.rows ?? [])].sort(
+            (a, b) => (order[a.state ?? ""] ?? 3) - (order[b.state ?? ""] ?? 3),
+          )}
+          rowKey={(r) => r.id}
+          onRow={(r) => nav(`/aws/resource/${r.id}`)}
+          rowLabel={(r) => r.resource_id}
+          empty={
+            <EmptyState title="No CloudWatch alarm read">
+              Either no alarm is defined, or alarms couldn't be read (named
+              above). OpsX never creates alarms.
+            </EmptyState>
+          }
+          columns={[
+            {
+              key: "s",
+              head: "State",
+              cell: (r) => (
+                <Tag
+                  tone={
+                    r.state === "ALARM"
+                      ? "bad"
+                      : r.state === "OK"
+                        ? "ok"
+                        : "unk"
+                  }
+                >
+                  {r.state ?? "?"}
+                </Tag>
+              ),
+            },
+            {
+              key: "n",
+              head: "Alarm",
+              cell: (r) => r.name ?? r.resource_id,
+              sort: (r) => r.resource_id,
+            },
+            { key: "r", head: "Region", cell: (r) => r.region },
+            { key: "a", head: "Account", cell: (r) => r.account },
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
+export function InstanceCharts({
+  r,
+}: {
+  r: Pick<Resource, "id" | "account_id" | "region" | "resource_id">;
+}) {
   const [hours, setHours] = useState(24);
   const { data, error } = useLoad(
     () =>
@@ -628,16 +536,14 @@ function ComputeView({
   rows: Resource[];
   volumes: Resource[];
 }) {
-  const params = new URLSearchParams(window.location.search);
-  const [sel, setSel] = useState<string | null>(params.get("id"));
   const shown = rows.filter((r) => !r.gone_at);
-  const pick = rows.find((r) => r.resource_id === sel) ?? null;
   return (
     <>
-      <Heading
-        title="EC2 & Compute"
-        sub="Each instance as AWS reports it, with CPU and network from CloudWatch. Select one for its charts and volumes."
-      />
+      <p className="dk-note">
+        Each instance as AWS reports it, with CPU from CloudWatch. Open one for
+        its Resource 360° view (network, storage, role, alarms, metrics, cost,
+        activity and dependencies).
+      </p>
       <div
         className="dk-srcs"
         style={{ gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))" }}
@@ -650,7 +556,7 @@ function ComputeView({
           return (
             <article
               key={r.id}
-              className={`dk-src${v.tone === "bad" ? " t-bad" : ""}${pick?.id === r.id ? " on" : ""}`}
+              className={`dk-src${v.tone === "bad" ? " t-bad" : ""}`}
             >
               <span className="dk-cust-top">
                 <span className="dk-src-id">
@@ -712,13 +618,9 @@ function ComputeView({
                   Read {sinceAgo(r.observed_at)}
                   {r.status_at ? ` · checks ${sinceAgo(r.status_at)}` : ""}
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-sm dk-go"
-                  onClick={() => setSel(r.resource_id)}
-                >
-                  Show metrics <span aria-hidden="true">→</span>
-                </button>
+                <Link className="btn btn-sm dk-go" to={`/aws/resource/${r.id}`}>
+                  Resource 360° <span aria-hidden="true">→</span>
+                </Link>
               </span>
             </article>
           );
@@ -726,94 +628,9 @@ function ComputeView({
       </div>
       {shown.length === 0 && (
         <p className="dk-note">
-          No instance stored. Check Accounts & Regions: if the inventory read failed or has not run, this says nothing about AWS.
+          No instance stored. Check Accounts & Regions: if the inventory read
+          failed or has not run, this says nothing about AWS.
         </p>
-      )}
-      {pick && (
-        <Card
-          title={`${pick.name ?? pick.resource_id} · CloudWatch`}
-          tag={
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setSel(null)}
-            >
-              Close
-            </button>
-          }
-        >
-          <div className="dk-row">
-            <div>
-              <InstanceCharts r={pick} />
-            </div>
-            <div
-              className="dk-tiles"
-              style={{
-                gridTemplateColumns: "minmax(0, 1fr)",
-                alignContent: "start",
-              }}
-            >
-              <span className="dk-tile">
-                Status checks
-                <b>
-                  {pick.status
-                    ? `${pick.status.instanceStatus ?? "—"} / ${pick.status.systemStatus ?? "—"}`
-                    : "not read"}
-                </b>
-                <span>instance / system</span>
-              </span>
-              <span className="dk-tile">
-                VPC · subnet
-                <b className="mono" style={{ fontSize: 13 }}>
-                  {str(pick.config.vpcId) ?? "—"} ·{" "}
-                  {str(pick.config.subnetId) ?? "—"}
-                </b>
-              </span>
-              <span className="dk-tile">
-                Private IP
-                <b className="mono" style={{ fontSize: 13 }}>
-                  {str(pick.config.privateIp) ?? "—"}
-                </b>
-                <span>
-                  {pick.config.hasPublicIp
-                    ? "also has a public address"
-                    : "no public address"}
-                </span>
-              </span>
-              <span className="dk-tile">
-                Detailed monitoring<b>{str(pick.config.monitoring) ?? "—"}</b>
-                <span>disabled = 5-min metrics</span>
-              </span>
-              <span className="dk-tile">
-                Volumes
-                <b>
-                  {(
-                    (pick.config.volumes as Array<{
-                      volumeId: string;
-                      device: string | null;
-                    }>) ?? []
-                  )
-                    .map((v) => {
-                      const vol = volumes.find(
-                        (x) => x.resource_id === v.volumeId,
-                      );
-                      return `${v.device ?? ""} ${vol ? `${num(vol.config.sizeGiB) ?? "?"} GiB ${str(vol.config.volumeType) ?? ""}` : v.volumeId}`;
-                    })
-                    .join(" · ") || "none"}
-                </b>
-              </span>
-              {(pick.status?.events ?? []).length > 0 && (
-                <span className="dk-tile">
-                  Scheduled AWS events
-                  <b className="t-warn">
-                    {pick.status!.events.map((e) => e.code).join(", ")}
-                  </b>
-                  <span>{pick.status!.events[0]?.description ?? ""}</span>
-                </span>
-              )}
-            </div>
-          </div>
-        </Card>
       )}
     </>
   );
@@ -829,13 +646,15 @@ function StorageView({
   const live = rows.filter((r) => !r.gone_at);
   const name = (id: string) =>
     instances.find((i) => i.resource_id === id)?.name ?? id;
+  const instanceRow = (id: string) =>
+    instances.find((i) => i.resource_id === id)?.id ?? null;
   const total = live.reduce((a, r) => a + (num(r.config.sizeGiB) ?? 0), 0);
   return (
     <>
-      <Heading
-        title="Storage & EBS"
-        sub="Volumes, size, type and what they're attached to, as AWS reports them. Space used inside the filesystem needs the CloudWatch Agent."
-      />
+      <p className="dk-note">
+        Volumes, size, type and what they're attached to, as AWS reports them.
+        Space used inside the filesystem needs the CloudWatch Agent.
+      </p>
       <div className="dk-page">
         <div className="dk-kpis">
           <span>
@@ -936,7 +755,11 @@ function StorageView({
                   ).map((a) => (
                     <Link
                       key={a.instanceId}
-                      to={`/aws/compute?id=${a.instanceId}`}
+                      to={
+                        instanceRow(a.instanceId)
+                          ? `/aws/resource/${instanceRow(a.instanceId)}`
+                          : "/aws/resources?view=compute"
+                      }
                     >
                       {name(a.instanceId)} {a.device ?? ""}
                     </Link>
@@ -968,66 +791,6 @@ function StorageView({
             ]}
           />
         </Card>
-      </div>
-    </>
-  );
-}
-
-function MonitoringView({ list, rows }: { list: Account[]; rows: Resource[] }) {
-  const running = rows.filter((r) => r.state === "running");
-  return (
-    <>
-      <Heading
-        title="Cloud Monitoring"
-        sub="What OpsX reads from CloudWatch and when. CPU and network per instance; memory and filesystem need the CloudWatch Agent."
-      />
-      <div className="dk-page">
-        <div className="dk-row">
-          <Card title="Evidence collection per Region">
-            {list.map((a) => (
-              <div key={a.id}>
-                <strong>{a.name}</strong>
-                <Freshness a={a} />
-              </div>
-            ))}
-          </Card>
-          <Card title="What is and isn't read">
-            <ul className="dk-lines">
-              <li>
-                <Tag tone="ok">Read</Tag>
-                <span>
-                  CPUUtilization, NetworkIn, NetworkOut, StatusCheckFailed
-                  (AWS/EC2, 5-min period)
-                </span>
-              </li>
-              <li>
-                <Tag tone="unk">Not read</Tag>
-                <span>
-                  Memory and filesystem use: need the CloudWatch Agent
-                </span>
-              </li>
-              <li>
-                <Tag tone="unk">Not read</Tag>
-                <span>
-                  CloudWatch alarms and AWS Health: Stage 5 (alarms permission
-                  is only tested by the doctor)
-                </span>
-              </li>
-            </ul>
-          </Card>
-        </div>
-        {running.map((r) => (
-          <Card
-            key={r.id}
-            title={`${r.name ?? r.resource_id} · ${r.region}`}
-            tag={<span className="dk-note mono">{r.resource_id}</span>}
-          >
-            <InstanceCharts r={r} />
-          </Card>
-        ))}
-        {running.length === 0 && (
-          <p className="dk-note">No running instance, so no metrics to show.</p>
-        )}
       </div>
     </>
   );
@@ -1071,7 +834,7 @@ function AccountsView({
   return (
     <>
       <Heading
-        title="Accounts & Regions"
+        title="Global Accounts & Regions"
         sub="Each AWS account OpsX may read, how it signs in, and the Doctor result. Read-only: OpsX never changes anything in AWS."
       />
       <ErrorNote error={err} />
@@ -1149,37 +912,42 @@ function AccountsView({
             </div>
             {a.doctor && (
               <ul className="dk-lines dk-story">
-                {a.doctor.filter((s) => !s.name.startsWith("Coverage · ")).map((s) => (
-                  <li key={s.name}>
-                    <Tag
-                      tone={
-                        s.state === "ok"
-                          ? "ok"
+                {a.doctor
+                  .filter((s) => !s.name.startsWith("Coverage · "))
+                  .map((s) => (
+                    <li key={s.name}>
+                      <Tag
+                        tone={
+                          s.state === "ok"
+                            ? "ok"
+                            : s.state === "warn"
+                              ? "warn"
+                              : s.state === "fail"
+                                ? "bad"
+                                : "unk"
+                        }
+                      >
+                        {s.state === "ok"
+                          ? "OK"
                           : s.state === "warn"
-                            ? "warn"
+                            ? "Missing"
                             : s.state === "fail"
-                              ? "bad"
-                              : "unk"
-                      }
-                    >
-                      {s.state === "ok"
-                        ? "OK"
-                        : s.state === "warn"
-                          ? "Missing"
-                          : s.state === "fail"
-                            ? "Failed"
-                            : "Skipped"}
-                    </Tag>
-                    <span>
-                      <strong>{s.name}</strong> {s.detail}
-                      {s.fix ? (
-                        <span className="dk-note" style={{ display: "block" }}>
-                          Fix: {s.fix}
-                        </span>
-                      ) : null}
-                    </span>
-                  </li>
-                ))}
+                              ? "Failed"
+                              : "Skipped"}
+                      </Tag>
+                      <span>
+                        <strong>{s.name}</strong> {s.detail}
+                        {s.fix ? (
+                          <span
+                            className="dk-note"
+                            style={{ display: "block" }}
+                          >
+                            Fix: {s.fix}
+                          </span>
+                        ) : null}
+                      </span>
+                    </li>
+                  ))}
               </ul>
             )}
             {a.doctor?.some((s) => s.name.startsWith("Coverage · ")) && (
@@ -1192,11 +960,17 @@ function AccountsView({
                     .filter((s) => s.name.startsWith("Coverage · "))
                     .map((s) => (
                       <li key={s.name}>
-                        <Tag tone={s.state === "ok" ? "ok" : "warn"}>{s.state === "ok" ? "OK" : "Missing"}</Tag>
+                        <Tag tone={s.state === "ok" ? "ok" : "warn"}>
+                          {s.state === "ok" ? "OK" : "Missing"}
+                        </Tag>
                         <span>
-                          <strong>{s.name.slice("Coverage · ".length)}</strong> {s.detail}
+                          <strong>{s.name.slice("Coverage · ".length)}</strong>{" "}
+                          {s.detail}
                           {s.fix ? (
-                            <span className="dk-note" style={{ display: "block" }}>
+                            <span
+                              className="dk-note"
+                              style={{ display: "block" }}
+                            >
                               Fix: {s.fix}
                             </span>
                           ) : null}
@@ -1252,7 +1026,8 @@ function AccountsView({
             </span>
             {read && busy === null && (
               <p className="dk-note" style={{ margin: 0 }}>
-                Queued: the aws-collector reads every service on its next cycle (within a minute), then the pages update.
+                Queued: the aws-collector reads every service on its next cycle
+                (within a minute), then the pages update.
               </p>
             )}
           </Card>
@@ -1339,7 +1114,9 @@ function NewAccount({ onDone }: { onDone: () => void }) {
           Regions to read
           <select
             value={f.regionMode}
-            onChange={(e) => setF({ ...f, regionMode: e.target.value as "all" | "list" })}
+            onChange={(e) =>
+              setF({ ...f, regionMode: e.target.value as "all" | "list" })
+            }
           >
             <option value="all">All Regions enabled in the account</option>
             <option value="list">Only the Regions listed</option>
@@ -1475,7 +1252,7 @@ export function AwsCustomerNote({ customerId }: { customerId?: string }) {
           </li>
         ))}
       </ul>
-      <Go to="/aws/compute">EC2 & Compute</Go>
+      <Go to="/aws/resources?view=compute">Compute health</Go>
     </Card>
   );
 }

@@ -1,4 +1,5 @@
 import * as ec2 from "./ec2";
+import * as mon from "./monitoring";
 import * as net from "./network";
 import * as sec from "./security";
 import * as svc from "./services";
@@ -30,6 +31,7 @@ export const COLLECTORS: AwsCollector[] = [
   svc.s3Buckets,
   svc.rds,
   svc.resourceExplorer,
+  mon.alarms,
   sec.iamAuthorization,
   sec.iamCredentials,
   sec.accessAnalyzer,

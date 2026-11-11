@@ -103,6 +103,7 @@ const BY_NAME: Array<[RegExp, RegExp, string[]]> = [
   [/^rds\./, /./, ["rds.databases"]],
   [/^lambda\./, /./, ["lambda.functions"]],
   [/^s3\./, /^(Create|Delete)Bucket$/, ["s3.buckets"]],
+  [/^monitoring\./, /Alarm/, ["cloudwatch.alarms"]],
 ];
 const BY_ID: Array<[RegExp, string]> = [
   [/^i-/, "ec2.instances"],

@@ -308,6 +308,11 @@ check "aws billing read refused before the doctor" 'HTTP400' "$(call "$JAR" POST
 check "aws security needs an account" 'HTTP400' "$(call "$JAR" GET /aws/security)"
 check "aws security of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aws/security?accountId=00000000-0000-0000-0000-000000000000')"
 check "aws collectors include identity and security reads" '"id":"iam.authorization"' "$(call "$JAR" GET /aws/collectors)"
+check "aws overview needs an account" 'HTTP400' "$(call "$JAR" GET /aws/overview)"
+check "aws overview of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aws/overview?accountId=00000000-0000-0000-0000-000000000000')"
+check "aws resource 360 of unknown resource is 404" 'HTTP404' "$(call "$JAR" GET /aws/resource360/00000000-0000-0000-0000-000000000000)"
+check "aws resource 360 needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/resource360/00000000-0000-0000-0000-000000000000)"
+check "aws collectors include CloudWatch alarms" '"id":"cloudwatch.alarms"' "$(call "$JAR" GET /aws/collectors)"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 
 echo "Lockout"

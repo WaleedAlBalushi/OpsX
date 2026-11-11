@@ -295,7 +295,7 @@ changes) without the AWS Console for normal visibility and investigation?* Colle
 |---|---|---|
 | 1 | Missing IAM permissions reported exactly; denied never shown as zero; coverage trustworthy | Built 2026-11-11; Stockholm re-check waits for the owner to attach the policy |
 | 2 | EC2 and volumes always drawn in the account → Region → VPC → AZ → subnet chain, unread network marked | Built 2026-11-11 |
-| 3 | Seven workspaces and Resource 360° (one canonical detail per resource), duplicates removed | Design proposed, waiting for agreement |
+| 3 | Seven workspaces and Resource 360° (one canonical detail per resource), duplicates removed | Built 2026-11-11 (M1), with CloudWatch alarms, Overview, blast radius and OpsX connection links |
 | 4 | Cost: reconciliation of every figure (definition, scope, dates, source), usage, credits, explanations | Not started |
 | 5 | Security & IAM: full visibility once readable; security changes and their resource impact | Not started |
 | 6 | Global Regions map; digital twin uses (blast radius, history compare, AWS ↔ Splunk correlation) | Not started |

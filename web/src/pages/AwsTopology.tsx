@@ -382,7 +382,11 @@ function Diagram({
     security: true,
     inferred: false,
   });
-  const [q, setQ] = useState("");
+  // "Show in diagram" from Resource 360° opens the diagram with that resource searched (highlighted).
+  const [q, setQ] = useState(() => {
+    const f = new URLSearchParams(window.location.search).get("focus");
+    return f ? f.slice(f.indexOf(":") + 1) : "";
+  });
   const [open, setOpen] = useState<string | null>(null);
   const [edge, setEdge] = useState<TEdge | null>(null);
   const viewKey = `${view}:${region || "all"}`;

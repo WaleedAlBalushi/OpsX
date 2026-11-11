@@ -55,6 +55,7 @@ export const AWS_RELATIONS = {
   member_of: { label: "member of", carries: "none" },
   connects: { label: "connects", carries: "depends" },
   created_from: { label: "created from", carries: "none" },
+  monitors: { label: "monitors", carries: "none" },
 } as const;
 export type AwsRelation = keyof typeof AWS_RELATIONS;
 

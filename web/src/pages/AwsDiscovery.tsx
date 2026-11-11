@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
@@ -155,6 +155,7 @@ export const TYPE_LABEL: Record<string, string> = {
   kms_key: "KMS key",
   waf_web_acl: "WAF web ACL",
   s3_bucket_security: "S3 bucket settings",
+  cloudwatch_alarm: "CloudWatch alarm",
 };
 export const typeLabel = (t: string) => TYPE_LABEL[t] ?? t.replace(/_/g, " ");
 
@@ -825,6 +826,7 @@ const CATS = [
   { value: "database", label: "Databases" },
   { value: "identity", label: "Identity" },
   { value: "security", label: "Security" },
+  { value: "monitoring", label: "Monitoring" },
   { value: "other", label: "Other services" },
 ];
 
@@ -835,6 +837,7 @@ export function ResourceExplorerView({
   accounts: AccountLite[];
   initialCategory?: string;
 }) {
+  const nav = useNavigate();
   const [account, setAccount] = useState("");
   const [category, setCategory] = useState(initialCategory ?? "");
   const [q, setQ] = useState("");
@@ -938,7 +941,7 @@ export function ResourceExplorerView({
         <DataTable
           rows={rows}
           rowKey={(r) => r.id}
-          onRow={(r) => setOpen(r.id)}
+          onRow={(r) => nav(`/aws/resource/${r.id}`)}
           selected={open}
           pageSize={50}
           rowLabel={(r) => `${typeLabel(r.type)} ${r.name ?? r.resource_id}`}
@@ -1097,6 +1100,11 @@ export function ResourceDrawer({
       {!d.data && !d.error && <Loading />}
       {r && d.data && (
         <>
+          <p>
+            <Link className="btn btn-sm" to={`/aws/resource/${id}`}>
+              Open Resource 360° <span aria-hidden="true">→</span>
+            </Link>
+          </p>
           <ul className="dk-lines">
             <li>
               <span>ID</span> <span className="mono">{r.resource_id}</span>

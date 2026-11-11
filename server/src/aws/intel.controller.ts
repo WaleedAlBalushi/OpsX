@@ -1,0 +1,547 @@
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Query,
+  Req,
+} from "@nestjs/common";
+import { one, query } from "../db";
+import type { AuthedRequest } from "../auth/guard";
+import { uuid } from "../validate";
+import { billings, summarize, type DayRow } from "./billing";
+import { COLLECTORS, collector } from "./collectors";
+import { CATEGORY_LABEL, type AwsCategory } from "./collectors/types";
+import { GLOBAL } from "./discovery";
+import { indicators } from "./exposure";
+import { accounts, scopeRegions } from "./inventory";
+import { buildResource360, type OpsxContext, type Unread } from "./resource360";
+import { health, type Link, type Row } from "./topology";
+
+// AWS intelligence views built on the discovered graph (plan §14): the account Overview and Resource 360°.
+// Read-only. Every figure is either read from AWS, OpsX analysis that names its rule, or "unknown" with the reason.
+
+interface Cov {
+  region: string;
+  collector: string;
+  state: string;
+  missing_action: string | null;
+  last_success: string | null;
+}
+export function unreadFrom(cov: Cov[], off: string[] = []): Unread {
+  return (region, c) => {
+    if (off.includes(c)) return "switched off in OpsX";
+    const x = cov.find((v) => v.region === region && v.collector === c);
+    const st = x?.state ?? "never";
+    if (st === "complete" || st === "partial") return null;
+    if (st === "denied")
+      return `no permission${x?.missing_action ? ` (${x.missing_action})` : ""}`;
+    return st === "failed"
+      ? "the read failed"
+      : st === "never"
+        ? "not read yet"
+        : st.replace(/_/g, " ");
+  };
+}
+
+// Cost Explorer service names that bill each resource type. Only matched against what AWS returned: no price guessed.
+const CE_SERVICE: Record<string, string[]> = {
+  ec2_instance: ["Amazon Elastic Compute Cloud - Compute"],
+  ebs_volume: ["EC2 - Other"],
+  ebs_snapshot: ["EC2 - Other"],
+  elastic_ip: ["EC2 - Other", "Amazon Virtual Private Cloud"],
+  nat_gateway: ["EC2 - Other"],
+  load_balancer: ["Amazon Elastic Load Balancing"],
+  rds_instance: ["Amazon Relational Database Service"],
+  rds_cluster: ["Amazon Relational Database Service"],
+  s3_bucket: ["Amazon Simple Storage Service"],
+  lambda_function: ["AWS Lambda"],
+  cloudwatch_alarm: ["AmazonCloudWatch"],
+  vpc_endpoint: ["Amazon Virtual Private Cloud"],
+  vpn_connection: ["Amazon Virtual Private Cloud"],
+  kms_key: ["AWS Key Management Service"],
+};
+
+async function costData() {
+  const [b] = await billings();
+  if (!b) return null;
+  const days = (
+    await query<DayRow & { period: Date | string; amount: string | number }>(
+      "SELECT period, key, amount, unit, estimated FROM aws_cost_points WHERE billing_id = $1 AND granularity = 'day' AND dimension = 'service' ORDER BY period",
+      [b.id],
+    )
+  ).map((d) => ({
+    ...d,
+    period:
+      typeof d.period === "string"
+        ? d.period.slice(0, 10)
+        : new Date(d.period).toISOString().slice(0, 10),
+    amount: Number(d.amount),
+  }));
+  const data = Object.fromEntries(
+    (
+      await query<{ part: string; data: any; read_at: string }>(
+        "SELECT part, data, read_at FROM aws_billing_data WHERE billing_id = $1",
+        [b.id],
+      )
+    ).map((d) => [d.part, { data: d.data, read_at: d.read_at }]),
+  );
+  return {
+    billing: {
+      id: b.id,
+      name: b.name,
+      account: b.account_id,
+      lastRefresh: b.last_refresh,
+    },
+    summary: summarize(days),
+    data,
+  };
+}
+
+const SEEN_TYPES_OF = (c: AwsCategory) =>
+  COLLECTORS.filter((x) => x.category === c);
+
+@Controller("aws")
+export class AwsIntelController {
+  // Resource 360°: one resource with everything OpsX knows about it, each part labelled by its source.
+  @Get("resource360/:rowId")
+  async resource360(@Param("rowId") rowId: string, @Req() req: AuthedRequest) {
+    const t = await one<
+      Row & {
+        account_id: string;
+        arn: string | null;
+        first_seen: string;
+        gone_at: string | null;
+        source: string;
+        collector: string;
+        category: string;
+      }
+    >("SELECT * FROM aws_resources WHERE id = $1", [uuid(rowId)]);
+    if (!t) throw new NotFoundException();
+    const [a] = await accounts(t.account_id);
+    if (!a) throw new NotFoundException();
+    const meta = await one<{ name: string; identity: string | null }>(
+      "SELECT k.name, a.identity FROM aws_accounts a JOIN connections k ON k.id = a.connection_id WHERE a.id = $1",
+      [a.id],
+    );
+    const rows = await query<Row>(
+      `SELECT id, region, type, resource_id, name, state, tags, config, status, observed_at FROM aws_resources
+       WHERE account_id = $1 AND gone_at IS NULL AND (region = $2 OR region = 'global') LIMIT 30000`,
+      [a.id, t.region],
+    );
+    if (t.gone_at) rows.push(t);
+    const links = await query<Link>(
+      `SELECT region, from_type, from_id, relation, to_type, to_id, layer, evidence FROM aws_resource_links
+       WHERE account_id = $1 AND (region = $2 OR region = 'global') LIMIT 60000`,
+      [a.id, t.region],
+    );
+    const cov = await query<Cov>(
+      "SELECT region, collector, state, missing_action, last_success FROM aws_coverage WHERE account_id = $1",
+      [a.id],
+    );
+    const ctx: OpsxContext = {
+      connections: await query(
+        `SELECT k.id, k.name, k.kind::text AS kind, k.host, k.customer_id, c.name AS customer, k.status::text AS status
+         FROM connections k LEFT JOIN customers c ON c.id = k.customer_id WHERE k.kind::text NOT IN ('aws', 'aws_billing', 'slack', 'email')`,
+      ),
+      accountCustomers: await query(
+        "SELECT c.id, c.name FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = $1",
+        [a.id],
+      ),
+      issues: await query(
+        "SELECT id, title, condition::text AS condition, connection_id, customer_id, opened_at FROM issues WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 500",
+      ),
+    };
+    const x = buildResource360(t, rows, links, {
+      unread: unreadFrom(cov, a.collectors_off),
+      indicators: indicators(rows),
+      opsx: ctx,
+    });
+
+    // Activity: configuration changes OpsX saw, and CloudTrail write events naming this resource (ID or ARN).
+    const changes = await query(
+      "SELECT id, kind, at, source, fields, before, after FROM aws_resource_changes WHERE account_id = $1 AND type = $2 AND resource_id = $3 ORDER BY at DESC LIMIT 100",
+      [a.id, t.type, t.resource_id],
+    );
+    const seeIp = ["admin", "soc_lead"].includes(req.auth.user.role);
+    const events = (
+      await query<{ source_ip: string | null }>(
+        `SELECT event_id, region, event_time, event_name, event_source, actor, actor_type, source_ip, outcome, error_code FROM aws_cloudtrail_events
+         WHERE account_id = $1 AND (resources @> jsonb_build_array(jsonb_build_object('name', $2::text))
+           OR ($3::text IS NOT NULL AND resources @> jsonb_build_array(jsonb_build_object('name', $3::text))))
+         ORDER BY event_time DESC LIMIT 100`,
+        [a.id, t.resource_id, t.arn],
+      )
+    ).map((e) => ({
+      ...e,
+      source_ip: seeIp
+        ? e.source_ip
+        : e.source_ip
+          ? "hidden (admin / SOC lead only)"
+          : null,
+    }));
+    const trail = unreadFrom(cov)(t.region, "cloudtrail.events");
+
+    // Cost: AWS reports cost by service, Region and account here. Resource-level cost isn't read (it needs a separate
+    // Cost Explorer setting in the billing account), so only the service line and AWS's own recommendations for this
+    // resource are shown, each labelled.
+    const c = await costData();
+    const services = CE_SERVICE[t.type] ?? [];
+    const cost = c
+      ? {
+          unit: c.summary.unit,
+          services: c.summary.services.filter((s) =>
+            services.includes(s.service),
+          ),
+          window: c.summary.window,
+          lastRefresh: c.billing.lastRefresh,
+          recommendations: (
+            (c.data.recommendations?.data ?? []) as Array<{
+              resourceId: string | null;
+            }>
+          ).filter(
+            (r) =>
+              r.resourceId &&
+              (r.resourceId === t.resource_id ||
+                r.resourceId === t.arn ||
+                r.resourceId.endsWith(`/${t.resource_id}`)),
+          ),
+          resourceLevel: {
+            kind: "unknown",
+            why: "AWS gives cost per resource only with Cost Explorer's resource-level data setting (in the billing account). OpsX doesn't read it, so the cost of this one resource isn't shown or estimated.",
+          },
+          serviceSource: {
+            kind: "aws",
+            call: "ce:GetCostAndUsage",
+            field: "DAILY, grouped by SERVICE",
+          },
+        }
+      : null;
+
+    return {
+      ...x,
+      account: {
+        id: a.id,
+        name: meta?.name ?? "",
+        awsAccount: a.account_id,
+        identity: meta?.identity ?? null,
+      },
+      arn: t.arn,
+      category: t.category,
+      categoryLabel: CATEGORY_LABEL[t.category as AwsCategory] ?? t.category,
+      firstSeen: t.first_seen,
+      goneAt: t.gone_at,
+      collector: {
+        id: t.collector,
+        title: collector(t.collector)?.title ?? t.collector,
+        source: t.source,
+      },
+      activity: { changes, events, trailGap: trail },
+      cost,
+      costConnected: !!c,
+    };
+  }
+
+  // Overview: is this account OK, what does it cost, what needs attention? Built from the last reads; every count
+  // states whether the reads behind it are complete.
+  @Get("overview")
+  async overview(@Query("accountId") accountId?: string) {
+    if (!accountId) throw new BadRequestException("accountId is required.");
+    const [a] = await accounts(uuid(accountId));
+    if (!a) throw new NotFoundException();
+    const meta = await one<{ name: string; identity: string | null }>(
+      "SELECT k.name, a.identity FROM aws_accounts a JOIN connections k ON k.id = a.connection_id WHERE a.id = $1",
+      [a.id],
+    );
+    const regions = scopeRegions(a);
+    const rows = await query<Row & { category: string }>(
+      `SELECT id, region, type, resource_id, name, state, tags, config, status, observed_at, category FROM aws_resources
+       WHERE account_id = $1 AND gone_at IS NULL LIMIT 30000`,
+      [a.id],
+    );
+    const cov = await query<Cov>(
+      "SELECT region, collector, state, missing_action, last_success FROM aws_coverage WHERE account_id = $1",
+      [a.id],
+    );
+    const unread = unreadFrom(cov, a.collectors_off);
+    const on = COLLECTORS.filter((c) => !a.collectors_off.includes(c.id));
+    const cells = on.flatMap((c) =>
+      (c.scope === "global" ? [GLOBAL] : regions).map((r) => ({
+        c,
+        r,
+        why: unread(r, c.id),
+      })),
+    );
+    const state = (r: string, c: string) =>
+      cov.find((x) => x.region === r && x.collector === c)?.state ?? "never";
+    const counts: Record<string, number> = {};
+    for (const x of cells) {
+      const s = state(x.r, x.c.id);
+      counts[s] = (counts[s] ?? 0) + 1;
+    }
+    const collectorState = await one<{ heartbeat_at: string }>(
+      "SELECT heartbeat_at FROM aws_collector_state WHERE id = 'aws-collector'",
+    );
+
+    // Inventory by category: a count is "complete" only when every read of that category succeeded.
+    const cats = (Object.keys(CATEGORY_LABEL) as AwsCategory[]).filter((k) =>
+      SEEN_TYPES_OF(k).some((c) => on.includes(c)),
+    );
+    const inventory = cats.map((k) => {
+      const mine = cells.filter((x) => x.c.category === k);
+      const missing = mine.filter(
+        (x) => x.why && !/not enabled|not supported|not available/.test(x.why),
+      );
+      return {
+        category: k,
+        label: CATEGORY_LABEL[k],
+        count: rows.filter((r) => r.category === k).length,
+        complete: missing.length === 0,
+        readable: mine.length - missing.length,
+        reads: mine.length,
+        missing: [...new Set(missing.map((x) => x.c.title))],
+      };
+    });
+
+    // Health as AWS reports it.
+    const inst = rows.filter((r) => r.type === "ec2_instance");
+    const alarms = rows.filter((r) => r.type === "cloudwatch_alarm");
+    const tone = (r: Row) => health(r).tone;
+    const healthBlock = {
+      instances: {
+        total: inst.length,
+        ok: inst.filter((r) => tone(r) === "ok").length,
+        bad: inst.filter((r) => tone(r) === "bad").length,
+        other: inst.filter((r) => !["ok", "bad"].includes(tone(r))).length,
+        readable: !unread(regions[0] ?? "", "ec2.instances"),
+      },
+      alarms: {
+        readable: regions.some((r) => !unread(r, "cloudwatch.alarms")),
+        total: alarms.length,
+        inAlarm: alarms
+          .filter((x) => x.state === "ALARM")
+          .map((x) => ({
+            row: x.id,
+            name: x.name,
+            region: x.region,
+            reason: x.status?.reason ?? null,
+            since: x.status?.since ?? null,
+          })),
+        insufficient: alarms.filter((x) => x.state === "INSUFFICIENT_DATA")
+          .length,
+      },
+      volumesLoose: rows.filter(
+        (r) => r.type === "ebs_volume" && r.state === "available",
+      ).length,
+    };
+
+    // Security headline.
+    const ind = indicators(rows);
+    const findings = rows.filter((r) =>
+      [
+        "securityhub_finding",
+        "guardduty_finding",
+        "inspector_finding",
+        "access_analyzer_finding",
+      ].includes(r.type),
+    );
+    const secInputs = [
+      "ec2.security_groups",
+      "iam.authorization",
+      "iam.credentials",
+      "s3.security",
+      "cloudtrail.trails",
+    ];
+    const findingInputs = [
+      "securityhub.findings",
+      "guardduty.findings",
+      "inspector.findings",
+      "accessanalyzer.findings",
+    ];
+    const readableOf = (ids: string[]) =>
+      ids.filter((id) => cells.some((x) => x.c.id === id && !x.why)).length;
+    const security = {
+      indicators: {
+        high: ind.filter((i) => i.severity === "high").length,
+        medium: ind.filter((i) => i.severity === "medium").length,
+        readable: readableOf(secInputs),
+        inputs: secInputs.length,
+        top: ind.filter((i) => i.severity === "high").slice(0, 5),
+      },
+      findings: {
+        total: findings.length,
+        highCritical: findings.filter((f) =>
+          ["HIGH", "CRITICAL"].includes(
+            String(f.config.severity ?? "").toUpperCase(),
+          ),
+        ).length,
+        readable: readableOf(findingInputs),
+        inputs: findingInputs.length,
+      },
+    };
+
+    // Changes in the last 24 hours.
+    const changes = await query(
+      `SELECT c.id, c.type, c.resource_id, c.name, c.kind, c.at, c.region, r.id AS row_id FROM aws_resource_changes c
+       LEFT JOIN aws_resources r ON r.account_id = c.account_id AND r.region = c.region AND r.type = c.type AND r.resource_id = c.resource_id
+       WHERE c.account_id = $1 AND c.at > NOW() - interval '24 hours' ORDER BY c.at DESC LIMIT 8`,
+      [a.id],
+    );
+    const changeCounts = await one<{
+      changes: number;
+      events: number;
+      failed: number;
+    }>(
+      `SELECT (SELECT count(*)::int FROM aws_resource_changes WHERE account_id = $1 AND at > NOW() - interval '24 hours') AS changes,
+         (SELECT count(*)::int FROM aws_cloudtrail_events WHERE account_id = $1 AND event_time > NOW() - interval '24 hours') AS events,
+         (SELECT count(*)::int FROM aws_cloudtrail_events WHERE account_id = $1 AND event_time > NOW() - interval '24 hours' AND outcome = 'failed') AS failed`,
+      [a.id],
+    );
+
+    // Cost headline (billing connection), as AWS reported it.
+    const c = await costData();
+    const budgets = (c?.data.budgets?.data ?? []) as Array<{
+      name: string;
+      limit: number | null;
+      actual: number | null;
+      forecast: number | null;
+      unit: string | null;
+    }>;
+    const cost = c
+      ? {
+          unit: c.summary.unit,
+          mtd: c.summary.mtd,
+          prevSame: c.summary.prevSame,
+          forecast: c.data.forecast?.data ?? null,
+          budgets: budgets.slice(0, 3),
+          top: c.summary.services.slice(0, 5),
+          increases: c.summary.increases.slice(0, 3),
+          lastRefresh: c.billing.lastRefresh,
+          window: c.summary.window,
+        }
+      : null;
+
+    // What needs attention: OpsX analysis over the facts above. Each item names where it comes from.
+    const attention: Array<{
+      tone: "bad" | "warn" | "unk";
+      title: string;
+      detail: string;
+      source: string;
+      link: string;
+    }> = [];
+    for (const r of inst.filter((x) => tone(x) === "bad"))
+      attention.push({
+        tone: "bad",
+        title: `${r.name || r.resource_id}: ${health(r).word}`,
+        detail: "EC2 status check",
+        source: "AWS · ec2:DescribeInstanceStatus",
+        link: `/aws/resource/${r.id}`,
+      });
+    for (const al of healthBlock.alarms.inAlarm)
+      attention.push({
+        tone: "bad",
+        title: `Alarm ${al.name} is in ALARM`,
+        detail: al.reason ?? "",
+        source: "AWS · cloudwatch:DescribeAlarms",
+        link: `/aws/resource/${al.row}`,
+      });
+    for (const i of security.indicators.top)
+      attention.push({
+        tone: "warn",
+        title: i.title,
+        detail: i.resource ? `${i.resource.name} · ${i.resource.region}` : "",
+        source: "OpsX rule over AWS configuration",
+        link: i.resource ? `/aws/resource/${i.resource.row}` : "/aws/security",
+      });
+    if (security.findings.highCritical)
+      attention.push({
+        tone: "warn",
+        title: `${security.findings.highCritical} high or critical AWS security findings`,
+        detail: "Security Hub, GuardDuty, Inspector, Access Analyzer",
+        source: "AWS security services",
+        link: "/aws/security?view=findings",
+      });
+    for (const b of budgets.filter(
+      (x) => x.limit && x.actual !== null && x.actual >= 0.8 * x.limit,
+    ))
+      attention.push({
+        tone: b.actual! >= b.limit! ? "bad" : "warn",
+        title: `Budget ${b.name}: ${Math.round((100 * b.actual!) / b.limit!)}% used`,
+        detail: `${b.actual} of ${b.limit} ${b.unit ?? ""}`,
+        source: "AWS Budgets",
+        link: "/aws/cost",
+      });
+    for (const s of cost?.increases ?? [])
+      attention.push({
+        tone: "warn",
+        title: `${s.service} cost up`,
+        detail: `last 7 days ${s.last7.toFixed(2)} vs ${s.prev7.toFixed(2)} ${cost!.unit}`,
+        source: "OpsX comparison of AWS daily cost",
+        link: "/aws/cost",
+      });
+    if (counts.denied)
+      attention.push({
+        tone: "unk",
+        title: `${counts.denied} reads refused by AWS`,
+        detail: "Those parts of the account are unknown, not empty.",
+        source: "OpsX coverage",
+        link: "/aws/accounts",
+      });
+    if (healthBlock.volumesLoose)
+      attention.push({
+        tone: "warn",
+        title: `${healthBlock.volumesLoose} volume${healthBlock.volumesLoose === 1 ? "" : "s"} not attached`,
+        detail: "Billed while unused",
+        source: "AWS · ec2:DescribeVolumes",
+        link: "/aws/resources?category=storage",
+      });
+
+    // Per Region: what is there (for the Regions view).
+    const byRegion = [...new Set([...regions, ...rows.map((r) => r.region)])]
+      .filter((r) => r !== GLOBAL)
+      .sort()
+      .map((r) => ({
+        region: r,
+        inScope: regions.includes(r),
+        resources: rows.filter((x) => x.region === r).length,
+        instances: inst.filter((x) => x.region === r).length,
+      }));
+
+    return {
+      account: {
+        id: a.id,
+        name: meta?.name ?? "",
+        awsAccount: a.account_id,
+        identity: meta?.identity ?? null,
+        regions,
+        regionMode: a.region_mode,
+      },
+      coverage: {
+        counts,
+        total: cells.length,
+        lastSuccess:
+          cov
+            .map((x) => x.last_success)
+            .filter(Boolean)
+            .sort()
+            .at(-1) ?? null,
+        collectorAlive:
+          !!collectorState &&
+          Date.now() - new Date(collectorState.heartbeat_at).getTime() <
+            3 * 60_000,
+      },
+      inventory,
+      health: healthBlock,
+      security,
+      changes: {
+        recent: changes,
+        ...changeCounts,
+        trailReadable: regions.some((r) => !unread(r, "cloudtrail.events")),
+      },
+      cost,
+      attention,
+      byRegion,
+    };
+  }
+}

@@ -33,7 +33,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | `/splunk/diagnostics` | `SplunkLogs.tsx` | `assurance/logs.controller.ts`, `splunkd-patterns.ts`, `connectors/splunkd-log.ts` |
 | `/splunk/searches` | `Searches.tsx` | `assurance/views.controller.ts` (`telemetry/scheduled-searches`), `cron.ts` |
 | `/splunk/forwarders` | `Forwarders.tsx` | `assurance/workspaces.controller.ts` |
-| `/aws`, `/aws/:tab` | `AwsOperations.tsx` (+ files in §4) | `aws/aws.controller.ts`, `aws/billing.controller.ts` |
+| `/aws`, `/aws/:tab`, `/aws/resource/:rowId` | `AwsOperations.tsx`, `AwsResource360.tsx` (+ files in §4) | `aws/aws.controller.ts`, `aws/billing.controller.ts` |
 | `/topology`, `/topology/impact`, `/topology/flow` | `Topology.tsx`, `topology/Canvas.tsx` (drawing), `topology/NodePanel.tsx`, `topology/model.ts` | `assurance/topology-model.ts`, `topology.ts`, `topology.controller.ts` |
 | `/workflows[/:id]` | `WorkflowStudio.tsx`, `WorkflowParts.tsx` | `workflows/` (§3) |
 | `/workflows/servers`, `/commands`, `/integrations`, `/activity` | `ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx`, `WorkflowActivity.tsx` | `execution/` (§3) |
@@ -84,12 +84,14 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Scheduler (collector process) | `scheduler.ts`, process `../aws-collector.ts` | — |
 | IAM policy generator | `policy.ts` | `AwsDiscovery.tsx` (`PolicyView`) |
 | Doctor | `doctor.ts` | `AwsOperations.tsx` |
+| Overview, Resource 360° (one page per resource, sources labelled, blast radius, OpsX links) | `intel.controller.ts` (`overview`, `resource360`, `unreadFrom`), `resource360.ts` (builder, `dependencyOf`, `opsxMatches`) | `AwsOverview.tsx`, `AwsResource360.tsx` (`Src` source chip) |
+| CloudWatch alarms | `collectors/monitoring.ts` | `AwsOperations.tsx` (`AlarmsView`) |
 | Coverage, Resource Explorer, resource drawer, type labels | `aws.controller.ts` (`coverage`, `inventory`) | `AwsDiscovery.tsx` (`TYPE_LABEL`, `CoveragePanel`, `MissingPermissions`, `ReadGaps` (unread notice reused by other pages), `ResourceExplorerView`, `ResourceDrawer`) |
 | Architecture diagram | `topology.ts` (builder), `aws.controller.ts` (`topology`, `topology/layout`) | `AwsTopology.tsx`, `awsLayout.ts` (layout + `ICON` map; test `awsLayout.test.ts`), `web/public/aws-icons/` |
 | Changes & CloudTrail | `cloudtrail.ts`, `aws.controller.ts` (`changes`) | `AwsChanges.tsx` |
 | Cost & Budgets | `billing.ts`, `billing.controller.ts` | `AwsCost.tsx` |
 | Security & IAM | `exposure.ts` (indicators), `aws.controller.ts` (`security`) | `AwsSecurity.tsx` |
-| EC2 / EBS views (4a) | `reads.ts` | `AwsOperations.tsx` (`ComputeView`, `StorageView`, `MonitoringView`) |
+| EC2 / EBS views (4a), workspace tabs | `reads.ts` | `AwsOperations.tsx` (`AWS_TABS`, `MOVED` redirects, `ResourcesWorkspace`, `ComputeView`, `StorageView`, `InstanceCharts`) |
 | CLI check | `selftest.ts` (`opsxctl aws-check`) | — |
 | Styles | — | `aws.css` |
 
