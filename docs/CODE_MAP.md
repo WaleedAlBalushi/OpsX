@@ -1,0 +1,159 @@
+# OpsX code map
+
+Where every part of OpsX lives, and the exact files to touch for common changes, in small steps. **Read this
+before searching the repo.** Update it in the same commit whenever a file is added, moved or renamed (the checker at
+the end lists unmapped files).
+
+Paths: server files are under `server/src/`, web files under `web/src/` unless written in full.
+
+## 1. Find anything in 3 steps
+
+1. **From a URL** → the page file (table §2).
+2. **From the page** → its owner API: each page's header comment says `Owner API: GET /api/...`; `api.ts` calls it.
+3. **From the API path** → the controller: `@Controller("x")` + `@Get("y")` = `/api/x/y`. Search the controller list
+   in `main.ts` (`grep -n '@Controller("aws' server/src -r`).
+
+## 2. URL → page → main server file
+
+| URL | Web page (`web/src/pages/`) | Server (`server/src/`) |
+|---|---|---|
+| `/` | `Overview.tsx`, `console/Visibility.tsx` | `assurance/console.controller.ts`, `states.ts` |
+| `/issues`, `/issues/:id` | `Issues.tsx`, `IssueWhy.tsx`, `Investigation.tsx` (playbook run) | `assurance/work.controller.ts`, `playbooks.ts`, `investigate.ts` |
+| `/issues/situations[/:id]` | `Situations.tsx`, `SituationDetail.tsx` | `assurance/situations.ts`, `correlate.ts`, `situations.controller.ts` |
+| `/issues/changed` | `WhatChanged.tsx`, `console/EvidenceTimeline.tsx` | `assurance/workspaces.controller.ts` |
+| `/customers[/:id]` | `Customers.tsx` (`CustomerDetail`), `CustomerViews.tsx`, `CustomerTelemetry.tsx` | `setup/catalog.controller.ts`, `assurance/service.controller.ts` |
+| `/telemetry` | `Telemetry.tsx` (`TelemetrySources`), `console/SourceTable.tsx`, `console/SourceCards.tsx` | `assurance/views.controller.ts`, `charts.controller.ts` |
+| `/telemetry/matrix`, `/history`, `/blindspots` | `TelemetryViews.tsx` | `assurance/workspaces.ts`, `workspaces.controller.ts` |
+| `/telemetry/volume` | `VolumeQuality.tsx` | `assurance/console.controller.ts` (`console/volume-quality`) |
+| `/telemetry/delivery` | `Delivery.tsx` | `assurance/delivery.ts`, `delivery.controller.ts` |
+| `/telemetry/sources/...` (source detail) | `SourceDetail.tsx` | `assurance/charts.controller.ts` |
+| `/ingestion`, `/ingestion/detail`, `/ingestion/capacity` | `Ingestion.tsx`, `Telemetry.tsx` (`TelemetryLicence`), `LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx`, `ingestion-tabs.ts` | `assurance/investigate.ts`, `connectors/splunk-reads.ts` |
+| `/splunk` | `Environments.tsx` | `setup/connections.controller.ts`, `assurance/views.controller.ts` |
+| `/splunk/performance`, `/infrastructure/:id` | `Infrastructure.tsx` (`ServerWhy`), helpers `web/src/facts.ts`, `web/src/forecast.ts` (estimates) | `assurance/views.controller.ts` |
+| `/splunk/diagnostics` | `SplunkLogs.tsx` | `assurance/logs.controller.ts`, `splunkd-patterns.ts`, `connectors/splunkd-log.ts` |
+| `/splunk/searches` | `Searches.tsx` | `assurance/views.controller.ts` (`telemetry/scheduled-searches`), `cron.ts` |
+| `/splunk/forwarders` | `Forwarders.tsx` | `assurance/workspaces.controller.ts` |
+| `/aws`, `/aws/:tab` | `AwsOperations.tsx` (+ files in §4) | `aws/aws.controller.ts`, `aws/billing.controller.ts` |
+| `/topology`, `/topology/impact`, `/topology/flow` | `Topology.tsx`, `topology/Canvas.tsx` (drawing), `topology/NodePanel.tsx`, `topology/model.ts` | `assurance/topology-model.ts`, `topology.ts`, `topology.controller.ts` |
+| `/workflows[/:id]` | `WorkflowStudio.tsx`, `WorkflowParts.tsx` | `workflows/` (§3) |
+| `/workflows/servers`, `/commands`, `/integrations`, `/activity` | `ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx`, `WorkflowActivity.tsx` | `execution/` (§3) |
+| `/changes`, `/changes/new`, `/changes/:id[/edit]`, `/changes/decide/:token` | `ChangeManagement.tsx`, `ChangeForm.tsx`, `ChangeDetail.tsx`, `ChangeEvidence.tsx`, `ChangeNotify.tsx`, `ChangeDecide.tsx`, `ChangeShared.tsx` | `assurance/changes.controller.ts` (§3) |
+| `/reports`, `/reports/kpis` | `Reports.tsx` (uses `Coverage.tsx`), `Kpis.tsx` | `assurance/reports.controller.ts`, `kpis.ts`, `kpis.controller.ts` |
+| `/playbooks` | `Playbooks.tsx` | `assurance/playbooks.ts` |
+| `/lab` | `Lab.tsx` | `assurance/lab.ts` |
+| `/connections`, `/integrations`, `/notifications` | `Setup.tsx` (`Onboarding`, `Integrations`, `Notifications`) | `setup/connections.controller.ts`, `notify.ts` |
+| `/connections/manage` | `Connections.tsx` | `setup/connections.controller.ts` |
+| `/connections/baselines` | `Baselines.tsx`, `Baseline.tsx`, `LevelEditor.tsx` | `assurance/baseline.ts`, `discovery.ts` |
+| `/account`, `/account/mail/callback` | `Admin.tsx` (`Account`), `MailAccounts.tsx` | `account/mail-accounts.controller.ts`, `mail-oauth.ts` |
+| `/admin/users`, `/email`, `/audit`, `/platform` | `Admin.tsx` | `admin/users.controller.ts`, `audit.ts`, `platform.controller.ts` |
+| `/login...` | `AuthPages.tsx` | `auth/` |
+| any other `/:area` | `Pending.tsx` (not found) | — |
+| Ctrl+K search | `Palette.tsx` | `assurance/search.controller.ts` |
+
+Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
+
+## 3. Features: every file involved
+
+| Feature | Server | Web | Tests / migrations / docs |
+|---|---|---|---|
+| Check results, status rules | `assurance/checks.ts` (rules), `runner.ts` (runs them), `states.ts`, `assurance.controller.ts` | — | `checks.test.ts`, `states.test.ts`; `docs/ASSURANCE_CHECKS.md` |
+| Expected baseline, log-type learning | `assurance/baseline.ts`, `discovery.ts` | `Baselines.tsx`, `Baseline.tsx`, `LevelEditor.tsx` | `baseline.test.ts`, `logtypes.test.ts` |
+| Splunk reads (SPL), client | `connectors/splunk-reads.ts`, `connectors/splunk.ts`, shared HTTP + failure kinds `connectors/http.ts` | — | `docs/runbooks/splunk-setup.md` |
+| Blind spots, data path, splunkd log | `connectors/blindspots.ts`, `assurance/pipeline.ts`, `connectors/splunkd-log.ts`, `assurance/splunkd-patterns.ts` | `SplunkLogs.tsx`, `TelemetryViews.tsx` | `blindspots.test.ts`, `splunkd-patterns.test.ts` |
+| Known problems | `assurance/known.ts` | `Known.tsx` | `known.test.ts` |
+| Change Management | `assurance/changes.controller.ts`, `change-lifecycle.ts`, `change-evidence.controller.ts`, `change-files.ts`, `change-verify.ts`, `change-channels.controller.ts`, `change-mail.ts` | `Change*.tsx` (7 files) | `change-*.test.ts`; `docs/CHANGE_MANAGEMENT_PLAN.md`, `docs/runbooks/change-approval-email.md` |
+| Workflow Studio | `workflows/engine.ts`, `graph.ts`, `registry.ts`, `targets.ts`, `spl.ts` (safe SPL), `expressions.ts`, `parse.ts`, `code.ts` (sandbox), `approvals.ts`, `approvals.controller.ts`, `workflows.controller.ts`, `nodes/` one file per node family (`core.ts`, `loops.ts`, `data.ts`, `code.ts`, `approval.ts`, `opsx.ts`, `splunk.ts`, `aws.ts`, `exec.ts`, `http.ts`; registered in `nodes/index.ts`); process `workflow-runner.ts` | `WorkflowStudio.tsx`, `WorkflowParts.tsx`, `WorkflowActivity.tsx` | `docs/WORKFLOW_STUDIO_DESIGN.md`, `WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md`, ADR-0009 |
+| Servers & remote commands | `execution/access.ts`, `inventory.ts`, `servers.controller.ts`, `commands.ts` (allow-list), `rules.controller.ts`, `adapters.ts` (SSH / SSM), `run.ts`, `http-api.ts`, `integrations.ts`, `api.ts`, `packages.controller.ts` | `ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx` | `docs/runbooks/remote-commands.md` |
+| Topology (Splunk side) | `assurance/topology-model.ts`, `topology.ts`, `topology.controller.ts` | `Topology.tsx`, `topology/` | `topology-model.test.ts` |
+| Connections and doctor | `setup/connections.controller.ts` (kinds list `KINDS`), `connectors/` | `Connections.tsx`, `Setup.tsx` | DB enum `connection_kind` (see recipe 5.6) |
+| Login, users, MFA, audit | `auth/auth.controller.ts`, `auth/guard.ts` (`@Roles`, `@Public`, CSRF header), `auth/session.ts`, `admin/users.controller.ts`, `security/secretbox.ts` (encrypted secrets), `security/totp.ts`, `security/password.ts`, `security/proof-signing.ts`, `audit.ts` | `AuthPages.tsx`, `Admin.tsx`, `auth.tsx` | — |
+| Personal mailboxes | `account/mail-oauth.ts`, `mail-accounts.controller.ts` | `MailAccounts.tsx` | — |
+| Slack / email messages | `notify.ts` | — | `notify.test.ts` |
+| Background jobs | `worker.ts` (jobs and timing) | — | — |
+| App core | `main.ts` (controllers), `config.ts` (env), `db.ts` (`query`, `one`, `tx`), `validate.ts` (body checks), `migrate.ts` | `main.tsx` (routes), `Shell.tsx` (menu), `api.ts`, `auth.tsx`, `scope.tsx` (customer scope), `portfolio.tsx` (customers, shared), `Palette.tsx` (Ctrl+K) | — |
+| Design system | — | `console/ds.tsx` (table, drawer, tabs, disclosure), `console/deck.tsx` (cards, tags, meters, charts), `console/ui.tsx`, `console/TimeChart.tsx`, `meaning.ts`, `kit.tsx`, `ui.tsx`, `styles.css` (colour tokens), `console/console.css` | `docs/UI_GUIDE.md` |
+
+## 4. AWS Operations (largest module)
+
+| Part | Server (`server/src/aws/`) | Web (`web/src/pages/`) |
+|---|---|---|
+| Credentials, errors | `client.ts` (`sdkConfig`, `classify`, `fixFor`) | — |
+| Accounts, Region scope, 5-min status / metrics | `inventory.ts` (`accounts`, `scopeRegions`, `readStatusAndMetrics`) | `AwsOperations.tsx` (Accounts view) |
+| Collectors (one module per service family) | `collectors/types.ts`, `ec2.ts`, `network.ts`, `services.ts` (ELB, ASG, RDS, Lambda, S3, Resource Explorer + its skip list `MODELLED`), `security.ts` (IAM, findings, trails, Config, KMS, WAF, S3 settings), registry `collectors/index.ts` (+ `BASE_ACTIONS`) | — |
+| Discovery engine (store, diff, links, coverage) | `discovery.ts` | — |
+| Scheduler (collector process) | `scheduler.ts`, process `../aws-collector.ts` | — |
+| IAM policy generator | `policy.ts` | `AwsDiscovery.tsx` (`PolicyView`) |
+| Doctor | `doctor.ts` | `AwsOperations.tsx` |
+| Coverage, Resource Explorer, resource drawer, type labels | `aws.controller.ts` (`coverage`, `inventory`) | `AwsDiscovery.tsx` (`TYPE_LABEL`, `CoveragePanel`, `ResourceExplorerView`, `ResourceDrawer`) |
+| Architecture diagram | `topology.ts` (builder), `aws.controller.ts` (`topology`, `topology/layout`) | `AwsTopology.tsx`, `awsLayout.ts` (layout + `ICON` map), `web/public/aws-icons/` |
+| Changes & CloudTrail | `cloudtrail.ts`, `aws.controller.ts` (`changes`) | `AwsChanges.tsx` |
+| Cost & Budgets | `billing.ts`, `billing.controller.ts` | `AwsCost.tsx` |
+| Security & IAM | `exposure.ts` (indicators), `aws.controller.ts` (`security`) | `AwsSecurity.tsx` |
+| EC2 / EBS views (4a) | `reads.ts` | `AwsOperations.tsx` (`ComputeView`, `StorageView`, `MonitoringView`) |
+| CLI check | `selftest.ts` (`opsxctl aws-check`) | — |
+| Styles | — | `aws.css` |
+
+Migrations: `202611121000_aws_inventory`, `…281000_aws_discovery`, `…291000_aws_topology_layouts`,
+`…301000_aws_cloudtrail`, `202612011000_aws_billing`. Docs: `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`,
+`docs/runbooks/aws-account-intelligence.md`, notes `docs/progress/2026-11-10-aws-*.md`.
+
+## 5. Recipes (small steps, exact files)
+
+### 5.1 Add an AWS service (new collector)
+1. `aws/collectors/<family>.ts`: one `AwsCollector` (id, types, actions (Describe/List/Get only), scope, interval,
+   `probe`, `collect` returning rows + links with evidence). Never store secrets or data values.
+2. Register it in `aws/collectors/index.ts`.
+3. If Resource Explorer also sees that type: add it to `MODELLED` in `collectors/services.ts`.
+4. Web label: `TYPE_LABEL` in `pages/AwsDiscovery.tsx`; diagram icon: `ICON` in `pages/awsLayout.ts` + SVG in
+   `web/public/aws-icons/` (official package only); placement in `aws/topology.ts` only if it belongs on the diagram.
+5. CloudTrail mapping: `BY_NAME` / `BY_ID` in `aws/cloudtrail.ts`.
+6. Test with a fake client in `aws/discovery.test.ts` (the registry test checks actions are read-only).
+7. The policy, doctor and coverage pick it up automatically.
+Skills: `opsx-connector`, `anti-hallucination` (check the SDK types in `node_modules/@aws-sdk/client-*/dist-types`).
+
+### 5.2 Add or change an assurance check
+1. Rule in `assurance/checks.ts` (pure) + test in `checks.test.ts`. 2. Run order in `runner.ts` if new.
+3. Meaning in `docs/ASSURANCE_CHECKS.md`. Skill: `opsx-assurance-check`.
+
+### 5.3 Add an API route
+1. Method on the owning controller (or a new `*.controller.ts`, then add it to `main.ts`).
+2. `@Roles(...)` for writes; validate input with `validate.ts`; audit writes with `audit.ts`.
+3. Smoke check in `deploy/smoke-test.sh`. Skill: `code-patterns` only if no repo pattern fits.
+
+### 5.4 Add a page or a tab
+1. Page in `web/src/pages/`, route in `main.tsx`, menu in `Shell.tsx` (or a tab list such as `AWS_TABS`).
+2. Build from `console/ds.tsx` / `console/deck.tsx`; states: empty, loading, error, stale, not connected.
+3. One question per page (`docs/UI_GUIDE.md`, `docs/INFORMATION_ARCHITECTURE.md`). Skill: `opsx-ui-page`, then
+   `break-ui` once the page exists.
+
+### 5.5 Database change
+New file `server/migrations/<latest + 1>_name.sql` (never edit an applied one). Skill: `opsx-migration`.
+
+### 5.6 New connection kind
+1. Migration: `ALTER TYPE connection_kind ADD VALUE IF NOT EXISTS '<kind>';` (it is a Postgres enum: forgetting it
+   gives a 500 on insert). 2. `KINDS` in `setup/connections.controller.ts` if people create it there.
+3. Label in `web/src/pages/Connections.tsx`.
+
+### 5.7 New Workflow Studio node
+1. Node in the right `workflows/nodes/<family>.ts` (implements `NodeType` from `workflows/types.ts`).
+2. Register in `workflows/nodes/index.ts`. 3. Class per ADR-0009 (`change` is not allowed).
+
+### 5.8 Background job
+Add it to the jobs list in `worker.ts` with `due(name, interval)`. AWS work goes in `aws/scheduler.ts`, never the
+worker.
+
+### 5.9 After every change
+1. `cd server && npm run build && npm test`; `cd web && npm run build`.
+2. One `deploy/smoke-test.sh` at the end of a milestone. 3. Progress note in `docs/progress/`, status row in
+   `docs/ROADMAP.md`, this map if files moved. 4. `ponytail-review` / `code-review` before a push.
+
+## 6. Pitfalls already met
+- A formatter rewrites files after each write: re-read before an exact-text edit, or edit with `Edit`.
+- `connection_kind` is a DB enum (recipe 5.6).
+- `timeout` returns 124 even when the process exits cleanly: use `--preserve-status`.
+- Test data only on throwaway stacks; headless Chromium runs in a `node:22-alpine` container (`apk add chromium`).
+
+## 7. Keep this map true
+```bash
+cd ~/OpsX-v2 && for f in $(git ls-files 'server/src/*.ts' 'web/src/*.ts' 'web/src/*.tsx' | grep -v '\.test\.ts$'); do grep -q "$(basename "$f")" docs/CODE_MAP.md || echo "not in map: $f"; done
+```

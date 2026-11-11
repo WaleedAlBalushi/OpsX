@@ -81,7 +81,7 @@ deploy/smoke-test.sh                       # end-to-end on a throwaway stack
 ```
 Server conventions: every route is denied unless `@Public()`; writes need header `X-OpsX-Request: 1`; roles with
 `@Roles()` (viewer, engineer, soc_lead, admin). A milestone is done only with its docs (`docs/progress/`,
-`docs/ROADMAP.md`, `docs/ASSURANCE_CHECKS.md`). The code map ("Where to change things") is in `CLAUDE.md`.
+`docs/ROADMAP.md`, `docs/ASSURANCE_CHECKS.md`). The code map is `docs/CODE_MAP.md` (quick index in `CLAUDE.md`).
 
 ---
 

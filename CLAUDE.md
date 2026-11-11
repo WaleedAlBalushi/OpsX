@@ -65,7 +65,7 @@ delivering what we promised — and what evidence proves it?"**
 | `opsx-install-cli` | `install.sh` or `opsxctl` work |
 | `opsx-release` | Versioning, images, upgrade/rollback |
 
-If two skills fit, use the OpsX one first.
+If two skills fit, use the OpsX one first. Each recipe in `docs/CODE_MAP.md` §5 names the skill for that step.
 
 ## Commands
 ```bash
@@ -79,50 +79,32 @@ deploy/smoke-test.sh                       # end-to-end on a throwaway stack
 - A milestone is not done until its docs are written (`docs/progress/`, `docs/runbooks/`).
 
 ## Where to change things (read this before searching)
-Go straight to the file below. Search the whole repo only if the map doesn't answer it, and fix the map when a file moves.
+**Full map: [`docs/CODE_MAP.md`](docs/CODE_MAP.md)**: URL → page → API → server file, every feature with its
+tests / migrations / docs, and step-by-step recipes (new AWS collector, check, API route, page, migration, connection
+kind, workflow node, background job). Open it first; search the repo only if it doesn't answer, and update it in the
+same commit when a file is added or moved (its §7 command lists unmapped files).
 
-| To change… | Server (`server/src/`) | Web (`web/src/`) |
+Quick index (server `server/src/`, web `web/src/`):
+
+| Area | Server | Web |
 |---|---|---|
-| A check's result / status rule | `assurance/checks.ts`, run by `assurance/runner.ts` | — |
-| What is expected, log-type learning | `assurance/baseline.ts`, `assurance/discovery.ts` | `pages/Baseline.tsx`, `LevelEditor.tsx` |
-| Splunk searches (SPL) | `connectors/splunk-reads.ts`; client `connectors/splunk.ts` | — |
-| Blind spots / data path / splunkd log | `connectors/blindspots.ts`, `assurance/pipeline.ts`, `connectors/splunkd-log.ts` | `pages/SplunkLogs.tsx` |
-| Grouping, causes, investigation | `assurance/situations.ts`, `correlate.ts`, `situations.controller.ts` | `pages/SituationDetail.tsx` (Investigation), `Situations.tsx` |
-| Seen before / known problems | `assurance/known.ts` | `pages/Known.tsx` |
-| Issues and their steps | `assurance/work.controller.ts`, `playbooks.ts` | `pages/Issues.tsx`, `IssueWhy.tsx`, `Playbooks.tsx` |
-| Telemetry, scheduled searches | `assurance/views.controller.ts` | `pages/Telemetry.tsx`, `facts.ts` |
-| Delivery check | `assurance/delivery.ts`, `delivery.controller.ts` | `pages/Delivery.tsx` |
-| Licence / allowance | `assurance/investigate.ts`; capacity `connectors/splunk-reads.ts` | `pages/Ingestion.tsx`, `LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx` |
-| KPIs (a Reports tab) / charts | `assurance/kpis.ts`, `kpis.controller.ts`, `charts.controller.ts` | `pages/Kpis.tsx` |
-| Reports, reporting gaps | `assurance/reports.controller.ts` | `pages/Reports.tsx` |
-| Change Management (requests, lifecycle, evidence, verification, recipients, email / Slack, retention) | `assurance/changes.controller.ts`, `change-lifecycle.ts`, `change-evidence.controller.ts`, `change-files.ts`, `change-verify.ts`, `change-channels.controller.ts`, `change-mail.ts` | `pages/ChangeManagement.tsx`, `ChangeForm.tsx`, `ChangeDetail.tsx`, `ChangeEvidence.tsx`, `ChangeNotify.tsx`, `ChangeDecide.tsx`, `ChangeShared.tsx` |
-| Personal mailboxes (Gmail / Microsoft 365 OAuth) and Admin › Email sign-in | `account/mail-oauth.ts`, `account/mail-accounts.controller.ts` | `pages/MailAccounts.tsx` (card in `Admin.tsx` › Account) |
-| Lab scenarios | `assurance/lab.ts` | `pages/Lab.tsx` |
-| Estimates (ingestion, disk) | — | `forecast.ts`, `pages/LicenceView.tsx`, `Infrastructure.tsx` |
-| Topology, impact, recorded components | `assurance/topology-model.ts` (rules), `topology.ts` (graph), `topology.controller.ts` | `pages/Topology.tsx`, `topology/` |
-| Matrix, history, blind spots, what changed, ingestion fleet, investigation evidence | `assurance/workspaces.ts` (rules), `workspaces.controller.ts` | `pages/TelemetryViews.tsx`, `Ingestion.tsx`, `WhatChanged.tsx`, `Forwarders.tsx`, `console/EvidenceTimeline.tsx` |
-| AWS Operations (4a + Account Intelligence: collectors, coverage, policy, inventory) | `aws/` (`client.ts` auth, `collectors/*` one module per service + `collectors/index.ts` registry, `discovery.ts` engine, `scheduler.ts`, `policy.ts`, `inventory.ts` accounts + status/metrics, `reads.ts`, `doctor.ts`, `aws.controller.ts`, `selftest.ts`), process `aws-collector.ts` | `pages/AwsOperations.tsx` (areas), `AwsDiscovery.tsx` (coverage, Resource Explorer), `AwsTopology.tsx` + `awsLayout.ts` (diagram; builder `aws/topology.ts`), `AwsChanges.tsx` (changes; `aws/cloudtrail.ts`), `AwsCost.tsx` (cost; `aws/billing.ts`, `aws/billing.controller.ts`), `AwsSecurity.tsx` (security; `aws/exposure.ts`, `collectors/security.ts`), `public/aws-icons/`, `aws.css`, `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`, `docs/runbooks/aws-account-intelligence.md` |
-| Workflow Studio (engine, nodes, safe SPL, runner) | `workflows/` (`engine.ts`, `graph.ts`, `registry.ts`, `targets.ts`, `spl.ts`, `nodes/*` (`nodes/loops.ts`: Select targets, For each, Collect; `nodes/data.ts`: Transform, Parse text), `expressions.ts` (references, `{{= }}` JSONata), `parse.ts` (parser worker), `workflows.controller.ts`), `workflow-runner.ts` | `pages/WorkflowStudio.tsx`, `WorkflowParts.tsx`, `docs/WORKFLOW_STUDIO_DESIGN.md`, `docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md` |
-| Servers & access, remote commands (execution connections, servers, bindings, allowed commands, SSH / SSM) | `execution/` (`access.ts` rules, `inventory.ts`, `servers.controller.ts`, `commands.ts` allow-list, `rules.controller.ts`, `adapters.ts` SSH / SSM, `run.ts`, `http-api.ts` HTTP guards, `integrations.ts` packages, `api.ts`, `packages.controller.ts`), nodes `workflows/nodes/exec.ts`, `http.ts`, `approval.ts`, `code.ts` (sandbox `workflows/code.ts`); approvals `workflows/approvals.ts`, `approvals.controller.ts`; connection kinds `ssh`/`aws_ssm` in `setup/connections.controller.ts` | `pages/ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx`, `WorkflowActivity.tsx`, `Connections.tsx`, `docs/runbooks/remote-commands.md` |
-| Source detail (one host / index / sourcetype) | `assurance/charts.controller.ts` (`telemetry/sources/...`) | `pages/SourceDetail.tsx`, `console/SourceCards.tsx` |
-| Overview | `assurance/console.controller.ts`, `states.ts` | `pages/Overview.tsx`, `console/Visibility.tsx` |
-| Design system: table, drawer, tabs, disclosure, hints, findings, plain meanings; dashboard cards and charts | — | `console/ds.tsx`, `console/deck.tsx`, `meaning.ts`, `console/ui.tsx`, `console/TimeChart.tsx`, end of `console/console.css` |
-| Source table and detail | `charts.controller.ts` (`telemetry/source`) | `console/SourceTable.tsx` |
-| Customers, coverage | `setup/catalog.controller.ts`, `assurance/service.controller.ts` | `pages/Customers.tsx`, `CustomerViews.tsx` |
-| Connections, doctor | `setup/connections.controller.ts`, `doctor.ts` | `pages/Connections.tsx` |
-| Login, users, audit | `auth/`, `admin/users.controller.ts`, `audit.ts` | `pages/AuthPages.tsx`, `Admin.tsx` |
-| Secrets, MFA, signing | `security/` | — |
-| Slack messages | `notify.ts` | — |
-| Background jobs and their timing | `worker.ts` | — |
-| A new API route | add the controller to `main.ts` | call it through `api.ts` |
-| A new page or route | — | `main.tsx`, menu in `Shell.tsx` |
-| Shared UI, colours | — | `kit.tsx`, `ui.tsx`, `styles.css` |
-| Database | new file in `server/migrations/`, latest number + 1 | — |
+| Checks and status | `assurance/checks.ts`, `runner.ts`, `states.ts` | — |
+| Baselines | `assurance/baseline.ts`, `discovery.ts` | `pages/Baselines.tsx` |
+| Splunk reads | `connectors/splunk-reads.ts`, `splunk.ts` | — |
+| Issues, investigations | `assurance/work.controller.ts`, `situations.ts` | `pages/Issues.tsx`, `SituationDetail.tsx` |
+| Telemetry, ingestion | `assurance/views.controller.ts`, `workspaces.ts` | `pages/Telemetry.tsx`, `Ingestion.tsx` |
+| Change Management | `assurance/changes.controller.ts`, `change-*.ts` | `pages/Change*.tsx` |
+| AWS Operations | `aws/` (registry `collectors/index.ts`, engine `discovery.ts`) | `pages/Aws*.tsx`, `awsLayout.ts` |
+| Workflow Studio, commands | `workflows/`, `execution/` | `pages/WorkflowStudio.tsx`, `ServersAccess.tsx` |
+| Connections, auth, admin | `setup/connections.controller.ts`, `auth/`, `admin/` | `pages/Connections.tsx`, `Admin.tsx` |
+| Routes, menu, API, UI kit | `main.ts` (controllers) | `main.tsx`, `Shell.tsx`, `api.ts`, `console/ds.tsx`, `console/deck.tsx` |
+| Database | `server/migrations/` (latest number + 1) | — |
+| Jobs | `worker.ts`; AWS in `aws/scheduler.ts` | — |
 
-Other: tests sit next to the code (`*.test.ts`); end-to-end `deploy/smoke-test.sh`; install and run `cli/opsxctl`, `deploy/docker-compose.yml`.
-After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, check rules in `docs/ASSURANCE_CHECKS.md`.
+After a change: progress note in `docs/progress/`, status in `docs/ROADMAP.md`, `docs/CODE_MAP.md` if files moved.
 
 ## Key docs
+- `docs/CODE_MAP.md` — **where every file lives and the exact files for common changes**
 - `AGENTS.md` — shared rules for all AI tools
 - `docs/PLAN.md` — build plan and phases
 - `docs/REUSE.md` — what we keep from v1
