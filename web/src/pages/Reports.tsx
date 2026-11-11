@@ -738,7 +738,7 @@ export const REPORT_TABS = [
   { label: "KPIs", to: "/reports/kpis" },
 ];
 
-type ReportKey = "service" | "gaps" | "operations" | "daily" | "ingestion" | "coverage" | "hosts" | "evidence";
+type ReportKey = "service" | "gaps" | "operations" | "daily" | "ingestion" | "coverage" | "hosts" | "evidence" | "aws";
 
 
 const CATALOG: Array<{ key: ReportKey; title: string; sub: string; group: string; customer?: boolean; period?: boolean }> = [
@@ -746,6 +746,7 @@ const CATALOG: Array<{ key: ReportKey; title: string; sub: string; group: string
   { key: "ingestion", group: "Ingestion", title: "Ingestion & licensing", sub: "Daily use against each allowance, last 30 days" },
   { key: "operations", group: "Splunk", title: "Operational health", sub: "Splunk problems, unknown periods and verified recoveries", customer: true, period: true },
   { key: "coverage", group: "Monitoring", title: "Monitoring coverage", sub: "What OpsX could and couldn't verify" },
+  { key: "aws", group: "AWS", title: "AWS accounts", sub: "Coverage, inventory, monthly cost, findings, changes and AWS issues" },
   { key: "evidence", group: "Audit", title: "Investigation evidence", sub: "One investigation or one change, with its proof" },
   { key: "service", group: "Customer", title: "Monthly service report", sub: "Customer-facing summary of the month", customer: true },
   { key: "daily", group: "Internal", title: "Daily report", sub: "One customer day", customer: true },
@@ -793,6 +794,132 @@ function IngestionDoc() {
         );
       })}
       {!data.allowances.length && <p className="muted small">No allowance approved.</p>}
+    </Doc>
+  );
+}
+
+interface AwsReport {
+  days: number;
+  accounts: Array<{
+    id: string;
+    name: string;
+    accountId: string | null;
+    regions: string[];
+    coverage: Array<{ state: string; n: number; missing: string[] }>;
+    inventory: Array<{ category: string | null; type: string; n: number }>;
+    findings: Array<{ type: string; severity: string | null; n: number }>;
+    changes: Array<{ kind: string; source: string; n: number }>;
+    issues: Array<{ title: string; condition: string; opened_at: string; closed_at: string | null }>;
+  }>;
+  cost: Array<{ billing: string; period: string; key: string; amount: number; unit: string; estimated: boolean }>;
+  budgetIssues: Array<{ title: string; condition: string; opened_at: string; closed_at: string | null }>;
+}
+
+const money = (n: number, unit: string) => `${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
+
+// AWS accounts over a period. Every number is an AWS read (or a count of them); what OpsX couldn't read is listed
+// first, so a short list is never mistaken for a complete account.
+function AwsDoc() {
+  const [days, setDays] = useState(30);
+  const { data, error } = useLoad(() => api.get<AwsReport>(`/reports/aws?days=${days}`), [days]);
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  const months = [...new Set(data.cost.map((c) => c.period))];
+  const parts = [...new Set(data.cost.map((c) => c.key))];
+  return (
+    <Doc
+      kicker="AWS ACCOUNTS"
+      title={`AWS accounts, last ${data.days} days`}
+      sub="From OpsX's read-only AWS collection. Coverage first: a type OpsX couldn't read isn't counted as zero."
+      footer="Inventory, findings and changes: OpsX's AWS discovery (AWS APIs and CloudTrail). Cost: AWS Cost Explorer by record type, as AWS reported it."
+      csv={() =>
+        downloadCsv(
+          `aws-${data.days}d.csv`,
+          data.accounts.flatMap((a) => a.inventory.map((i) => ({ account: a.name, category: i.category ?? "", type: i.type, count: i.n }))),
+        )
+      }
+    >
+      <div className="row" style={{ gap: 6 }}>
+        {[7, 30, 90].map((d) => (
+          <button key={d} type="button" className={`btn btn-sm${d === days ? " btn-primary" : ""}`} onClick={() => setDays(d)}>
+            {d} days
+          </button>
+        ))}
+      </div>
+      {data.accounts.length === 0 && <p className="muted small">No AWS account connected.</p>}
+      {data.accounts.map((a) => {
+        const unread = a.coverage.filter((c) => c.state !== "complete");
+        return (
+          <section key={a.id} className="stack" style={{ gap: 8 }}>
+            <h3 style={{ fontSize: 15 }}>
+              {a.name} {a.accountId ? `· ${a.accountId}` : ""} · {a.regions.join(", ")}
+            </h3>
+            <p className="small" style={{ margin: 0 }}>
+              <strong>Coverage.</strong>{" "}
+              {a.coverage.map((c) => `${c.n} ${c.state.replace("_", " ")}`).join(" · ") || "never read"}
+              {unread.some((c) => c.missing.length) &&
+                ` · missing permissions: ${[...new Set(unread.flatMap((c) => c.missing))].join(", ")}`}
+            </p>
+            <div className="flush-table">
+              <table>
+                <thead>
+                  <tr><th>Category</th><th>Type</th><th className="num">Resources</th></tr>
+                </thead>
+                <tbody>
+                  {a.inventory.map((i) => (
+                    <tr key={i.type}><td>{i.category ?? "—"}</td><td>{i.type.replace(/_/g, " ")}</td><td className="num">{i.n}</td></tr>
+                  ))}
+                  {!a.inventory.length && <tr><td colSpan={3} className="muted">Nothing read yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <p className="small" style={{ margin: 0 }}>
+              <strong>Active findings.</strong>{" "}
+              {a.findings.length ? a.findings.map((f) => `${f.n} ${f.severity ?? "unrated"} (${f.type.replace("_finding", "").replace(/_/g, " ")})`).join(" · ") : "none read (a security service that isn't enabled can't report any)"}
+            </p>
+            <p className="small" style={{ margin: 0 }}>
+              <strong>Configuration changes.</strong>{" "}
+              {a.changes.length ? a.changes.map((c) => `${c.n} ${c.kind} (${c.source.replace("_", " ")})`).join(" · ") : "none recorded"}
+            </p>
+            <p className="small" style={{ margin: 0 }}>
+              <strong>AWS issues.</strong>{" "}
+              {a.issues.length
+                ? `${a.issues.length} (${a.issues.filter((i) => !i.closed_at).length} open): ${a.issues.slice(0, 5).map((i) => i.title).join("; ")}`
+                : "none in the period"}
+            </p>
+          </section>
+        );
+      })}
+      <section className="stack" style={{ gap: 8 }}>
+        <h3 style={{ fontSize: 15 }}>Monthly cost by record type</h3>
+        {data.cost.length === 0 ? (
+          <p className="muted small">No billing connection, or Cost Explorer hasn't been read yet.</p>
+        ) : (
+          <div className="flush-table">
+            <table>
+              <thead>
+                <tr><th>Record type</th>{months.map((m) => <th key={m} className="num">{m.slice(0, 7)}</th>)}</tr>
+              </thead>
+              <tbody>
+                {parts.map((k) => (
+                  <tr key={k}>
+                    <td>{k}</td>
+                    {months.map((m) => {
+                      const c = data.cost.find((x) => x.period === m && x.key === k);
+                      return <td key={m} className="num">{c ? `${money(c.amount, c.unit)}${c.estimated ? " (estimated)" : ""}` : "—"}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data.budgetIssues.length > 0 && (
+          <p className="small" style={{ margin: 0 }}>
+            <strong>Budgets reached.</strong> {data.budgetIssues.map((b) => b.title).join("; ")}
+          </p>
+        )}
+      </section>
     </Doc>
   );
 }
@@ -905,6 +1032,7 @@ export function Reports() {
               {entry.key === "gaps" && customer && <GapDoc customer={customer} period={period} />}
               {entry.key === "operations" && customer && <OperationsDoc customer={customer} period={period} />}
               {entry.key === "ingestion" && <IngestionDoc />}
+              {entry.key === "aws" && <AwsDoc />}
               {entry.key === "coverage" && (
                 <TopbarOff.Provider value={true}>
                   <div className="stack"><Coverage /></div>

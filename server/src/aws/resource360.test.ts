@@ -3,6 +3,7 @@ import { alarmRow } from "./collectors/monitoring";
 import {
   buildResource360,
   dependencyOf,
+  splunkHostOf,
   type OpsxContext,
 } from "./resource360";
 import type { Link, Row } from "./topology";
@@ -282,5 +283,48 @@ describe("AWS Health collector", () => {
       ["eu-north-1", "open", "PUBLIC"],
       ["global", "closed", "PUBLIC"],
     ]);
+  });
+});
+
+describe("memory and disk from Splunk's own host readings", () => {
+  const conn = { id: "k1", kind: "splunk" };
+  const host = (name: string) => ({
+    host: name,
+    time: "2026-11-11T08:00:00Z",
+    cpuPercent: 12,
+    memUsedMb: 6000,
+    memTotalMb: 8000,
+    load1m: 0.4,
+    partitions: [
+      { mount: "/opt/splunk", capacityMb: 100_000, availableMb: 25_000 },
+    ],
+  });
+  const ctx = (hosts: ReturnType<typeof host>[]): OpsxContext => ({
+    connections: [],
+    accountCustomers: [],
+    issues: [],
+    hostMetrics: { k1: { observedAt: "2026-11-11T08:00:00Z", hosts } },
+  });
+  it("uses the only host a Splunk reports", () => {
+    expect(splunkHostOf(inst, conn, ctx([host("anything")]))?.rule).toBe(
+      "the only host this Splunk reports",
+    );
+  });
+  it("among several hosts, picks the one named like the instance's default EC2 hostname", () => {
+    const r = splunkHostOf(
+      inst,
+      conn,
+      ctx([
+        host("ip-10-0-1-5.eu-north-1.compute.internal"),
+        host("ip-10-0-9-9"),
+      ]),
+    );
+    expect(r?.host.host).toBe("ip-10-0-1-5.eu-north-1.compute.internal");
+  });
+  it("shows nothing when it can't tell which host is this instance, or for a non-Splunk connection", () => {
+    expect(splunkHostOf(inst, conn, ctx([host("a"), host("b")]))).toBeNull();
+    expect(
+      splunkHostOf(inst, { id: "k1", kind: "ssh" }, ctx([host("a")])),
+    ).toBeNull();
   });
 });

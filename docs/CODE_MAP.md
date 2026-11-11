@@ -94,6 +94,9 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Cost & Optimization | `billing.ts` (reads, `COST_METRICS`), `billing.controller.ts`, `cost-analysis.ts` (`reconcile`, `explainIncreases`, `CE_SERVICE`) | `AwsCost.tsx` (`Breakdown`, `Increases`, `Reconcile`) |
 | Security & IAM | `exposure.ts` (indicators), `security-changes.ts` (changes + impact, network access), `aws.controller.ts` (`security`) | `AwsSecurity.tsx` (`NetworkAccess`, `SecurityChanges`) |
 | EC2 / EBS views (4a), workspace tabs | `reads.ts` | `AwsOperations.tsx` (`AWS_TABS`, `MOVED` redirects, `ResourcesWorkspace`, `ComputeView`, `StorageView`, `InstanceCharts`) |
+| Stage C services (ECS, EKS, DynamoDB, EFS, Backup, Route 53, CloudFront, API Gateway) | `collectors/apps.ts` | labels in `AwsDiscovery.tsx` (`TYPE_LABEL`) |
+| AWS conditions → OpsX issues (worker job `aws-checks`) | `aws-checks.ts` (`awsIssues` rules, `runAwsChecks`), uses `assurance/runner.ts` `trackIssue` | Issues page (area "AWS Operations") |
+| AWS report | `assurance/reports.controller.ts` (`aws`) | `Reports.tsx` (`AwsDoc`) |
 | CLI check | `selftest.ts` (`opsxctl aws-check`) | — |
 | Styles | — | `aws.css` |
 

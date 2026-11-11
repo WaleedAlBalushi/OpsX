@@ -46,9 +46,11 @@ interface Row {
 }
 
 const areaOf = (k: string | null | undefined) =>
-  k?.startsWith("telemetry") || k === "ingestion_allowance"
-    ? "Telemetry"
-    : "Splunk Operations";
+  k === "aws"
+    ? "AWS Operations"
+    : k?.startsWith("telemetry") || k === "ingestion_allowance"
+      ? "Telemetry"
+      : "Splunk Operations";
 
 // Median minutes from opening to verified recovery, for problems that closed in the window.
 function medianRecovery(rows: Row[], cutoff: number): string | null {

@@ -173,6 +173,7 @@ const TARGET_KINDS = [
   "host",
   "index",
   "aws_instance",
+  "aws_resource",
   "server",
   "service",
 ] as const;
@@ -192,6 +193,41 @@ const isLead = (role: string) => role === "admin" || role === "soc_lead";
 
 // Resources OpsX knows, for one target kind (reuses the Workflow Studio target registry; services from the catalog).
 async function knownTargets(kind: TargetKind): Promise<TargetIn[]> {
+  // Any AWS resource OpsX discovered (Stage D): one row per resource, the account's only customer when there is one.
+  if (kind === "aws_resource") {
+    const rows = await query<{
+      id: string;
+      type: string;
+      resource_id: string;
+      name: string | null;
+      state: string | null;
+      region: string;
+      account: string;
+      customer_id: string | null;
+      customer_name: string | null;
+    }>(
+      `SELECT r.id, r.type, r.resource_id, r.name, r.state, r.region, COALESCE(a.account_id, k.name) AS account,
+         (SELECT CASE WHEN count(*) = 1 THEN min(ac.customer_id::text) END FROM aws_account_customers ac WHERE ac.account_id = a.id) AS customer_id,
+         (SELECT CASE WHEN count(*) = 1 THEN min(c.name) END FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = a.id) AS customer_name
+       FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id JOIN connections k ON k.id = a.connection_id
+       WHERE r.gone_at IS NULL AND r.type NOT LIKE '%_finding' AND r.type NOT IN ('health_event', 'iam_credentials', 'aws_other')
+       ORDER BY r.type, COALESCE(r.name, r.resource_id) LIMIT 1000`,
+    );
+    return rows.map((r) => ({
+      kind,
+      ref: r.id,
+      name: `${r.name ?? r.resource_id} (${r.type.replace(/_/g, " ")})`,
+      customerId: r.customer_id,
+      customerName: r.customer_name,
+      state: r.state,
+      detail: {
+        type: r.type,
+        resourceId: r.resource_id,
+        region: r.region,
+        account: r.account,
+      },
+    }));
+  }
   if (kind === "service") {
     const rows = await query<{
       id: string;
@@ -502,6 +538,7 @@ export class ChangesController {
         { kind: "host", label: "Host (sends logs)" },
         { kind: "index", label: "Index" },
         { kind: "aws_instance", label: "AWS EC2 instance" },
+        { kind: "aws_resource", label: "AWS resource (any type)" },
         { kind: "service", label: "Catalog service" },
       ],
     };

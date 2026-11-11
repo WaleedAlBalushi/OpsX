@@ -98,6 +98,25 @@ export async function loadOpsx(accountId: string): Promise<OpsxContext> {
     issues: await query(
       "SELECT id, title, condition::text AS condition, connection_id, customer_id, opened_at FROM issues WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 500",
     ),
+    hostMetrics: Object.fromEntries(
+      (
+        await query<{
+          connection_id: string;
+          value: { hosts?: unknown };
+          observed_at: string;
+        }>(
+          "SELECT connection_id, value, observed_at FROM discovered_facts WHERE kind = 'host_metrics' AND observed_at > NOW() - interval '1 hour'",
+        )
+      ).map((f) => [
+        f.connection_id,
+        {
+          observedAt: f.observed_at,
+          hosts: Array.isArray(f.value?.hosts)
+            ? (f.value.hosts as never[])
+            : [],
+        },
+      ]),
+    ),
   };
 }
 

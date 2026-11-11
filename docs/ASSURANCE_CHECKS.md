@@ -120,6 +120,20 @@ Every check result keeps one **issue** current (`issues` table, `GET /api/issues
   situation, not 48 alarms;
 - an empty list is only called "all clear" when checks ran in the last 15 minutes.
 
+## AWS conditions (worker job `aws-checks`, `server/src/aws/aws-checks.ts`)
+
+Only what AWS itself reports, from OpsX's stored AWS reads; same issue engine and verified-recovery rule.
+
+| Condition | Result | No verdict when |
+|---|---|---|
+| EC2 instance or system status check `impaired` | Broken | not running, reading older than 20 min, initializing / insufficient data |
+| CloudWatch alarm in `ALARM` (the alarm's own threshold) | Degraded | `INSUFFICIENT_DATA` |
+| Active HIGH / CRITICAL finding (Security Hub, GuardDuty, Inspector, Access Analyzer) | Degraded / Broken | resolved, archived, suppressed |
+| Budget actual spend ≥ limit (AWS Budgets) | Degraded | no limit or spend, read older than 48 h |
+| EC2 inventory unreadable in a Region (denied, failing, no success for 3 h) | Unknown, evidence `integration_failed` ("AWS evidence unavailable", never "resource down") | — |
+
+Customer: the AWS account's only customer, otherwise shared. A condition AWS no longer reports recovers like any other.
+
 ## Situations (correlation and probable root cause)
 Every worker cycle (after the checks) `correlate.ts` puts every open issue into a **situation**: one probable root
 cause and the alarms that follow from it. Rules in `situations.ts`, explicit and tested, no AI:

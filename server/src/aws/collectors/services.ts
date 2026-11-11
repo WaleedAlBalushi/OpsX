@@ -659,6 +659,18 @@ const MODELLED = new Set([
   "iam:policy",
   "kms:key",
   "cloudtrail:trail",
+  // Stage C collectors (apps.ts)
+  "ecs:cluster",
+  "ecs:service",
+  "eks:cluster",
+  "dynamodb:table",
+  "elasticfilesystem:file-system",
+  "backup:backup-vault",
+  "backup:backup-plan",
+  "route53:hostedzone",
+  "cloudfront:distribution",
+  "apigateway:restapis",
+  "apigateway:apis",
 ]);
 
 export const resourceExplorer: AwsCollector = {

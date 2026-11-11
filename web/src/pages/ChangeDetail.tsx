@@ -528,7 +528,13 @@ export function ChangeDetail() {
                   <span className="muted small">
                     {KIND_WORD[t.kind] ?? t.kind}
                   </span>{" "}
-                  <strong>{t.name}</strong>
+                  <strong>
+                    {t.kind === "aws_resource" && t.ref ? (
+                      <Link to={`/aws/resource/${t.ref}`}>{t.name}</Link>
+                    ) : (
+                      t.name
+                    )}
+                  </strong>
                   {t.customer_name && (
                     <span className="muted small"> · {t.customer_name}</span>
                   )}

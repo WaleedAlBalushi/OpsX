@@ -217,7 +217,7 @@ export class AssuranceController {
   async issues() {
     const cols = `i.id, i.title, i.condition, i.evidence, i.explanation, i.detail, i.investigation, i.healthy_streak, ${RECOVERY_NEEDED_SQL} AS recovery_needed, i.acknowledged_at, i.opened_at, i.last_seen_at, i.closed_at,
       i.customer_id, c.name AS customer_name, c.status AS customer_status, k.name AS connection_name,
-      b.kind, b.subject, b.expected_value::float8 AS expected_value, b.late_minutes::float8 AS late_minutes, i.situation_id,
+      COALESCE(b.kind, CASE WHEN i.key LIKE 'aws:%' THEN 'aws' END) AS kind, b.subject, b.expected_value::float8 AS expected_value, b.late_minutes::float8 AS late_minutes, i.situation_id,
       i.last_seen_at < NOW() - make_interval(mins => ${RESULT_STALE_MINUTES}) AS check_stale`;
     const from = `FROM issues i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN connections k ON k.id = i.connection_id
       LEFT JOIN baseline_items b ON b.id = i.baseline_item_id`;

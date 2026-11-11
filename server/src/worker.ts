@@ -2,6 +2,7 @@ import { hostname } from "os";
 import { config } from "./config";
 import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
+import { runAwsChecks } from "./aws/aws-checks";
 import { runChecks, runHealthChecks } from "./assurance/runner";
 import { correlate } from "./assurance/correlate";
 import { applyChangeRetention, verifyChanges } from "./assurance/change-verify";
@@ -56,6 +57,14 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     run: async () => {
       if (due("silence-checks", MINUTE - 5_000))
         await runChecks(new Date(), "silence");
+    },
+  },
+  {
+    // AWS conditions AWS itself reports (status impaired, alarm in ALARM, high finding, budget reached, account
+    // unreadable) as OpsX issues. Reads OpsX's stored AWS records only; the aws-collector process keeps them current.
+    name: "aws-checks",
+    run: async () => {
+      if (due("aws-checks", 5 * MINUTE)) await runAwsChecks();
     },
   },
   {

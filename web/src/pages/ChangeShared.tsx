@@ -104,6 +104,7 @@ export const KIND_WORD: Record<string, string> = {
   host: "Host",
   index: "Index",
   aws_instance: "EC2 instance",
+  aws_resource: "AWS resource",
   service: "Service",
 };
 

@@ -281,7 +281,12 @@ export class ReportsController {
        ORDER BY started_at DESC LIMIT 500`,
       [
         customerId,
-        ["telemetry_host", "telemetry_index", "telemetry_sourcetype", "telemetry_logtype"],
+        [
+          "telemetry_host",
+          "telemetry_index",
+          "telemetry_sourcetype",
+          "telemetry_logtype",
+        ],
         days,
       ],
     );
@@ -341,6 +346,107 @@ export class ReportsController {
       verified: rows.filter((r) => r.verified).length,
       open: rows.filter((r) => !r.closed_at).length,
       rows,
+    };
+  }
+
+  // AWS accounts over a period (Stage D): coverage, inventory, monthly cost by record type, active findings,
+  // configuration changes and AWS issues. Every figure is an AWS read or an OpsX count of AWS reads, said as such.
+  @Get("aws")
+  async aws(@Query("days") daysRaw?: string) {
+    const days = [7, 30, 90].includes(Number(daysRaw)) ? Number(daysRaw) : 30;
+    const accounts = await query<{
+      id: string;
+      name: string;
+      account_id: string | null;
+      regions: string[];
+    }>(
+      `SELECT a.id, k.name, a.account_id, a.regions FROM aws_accounts a JOIN connections k ON k.id = a.connection_id ORDER BY k.name`,
+    );
+    const out = [];
+    for (const a of accounts) {
+      const [coverage, inventory, findings, changes, issues] =
+        await Promise.all([
+          query<{ state: string; n: number; missing: string[] }>(
+            `SELECT state, count(*)::int AS n, COALESCE(array_agg(DISTINCT missing_action) FILTER (WHERE missing_action IS NOT NULL), '{}') AS missing
+           FROM aws_coverage WHERE account_id = $1 GROUP BY state ORDER BY n DESC`,
+            [a.id],
+          ),
+          query<{ category: string | null; type: string; n: number }>(
+            `SELECT category, type, count(*)::int AS n FROM aws_resources WHERE account_id = $1 AND gone_at IS NULL
+             AND type NOT LIKE '%_finding' GROUP BY category, type ORDER BY category, n DESC`,
+            [a.id],
+          ),
+          query<{ type: string; severity: string; n: number }>(
+            `SELECT type, upper(config->>'severity') AS severity, count(*)::int AS n FROM aws_resources
+           WHERE account_id = $1 AND gone_at IS NULL AND type LIKE '%_finding'
+             AND upper(COALESCE(state, '')) NOT IN ('RESOLVED', 'ARCHIVED', 'SUPPRESSED', 'CLOSED')
+           GROUP BY 1, 2 ORDER BY 1, 2`,
+            [a.id],
+          ),
+          query<{ kind: string; source: string; n: number }>(
+            `SELECT kind, source, count(*)::int AS n FROM aws_resource_changes
+           WHERE account_id = $1 AND at > NOW() - make_interval(days => $2) GROUP BY 1, 2 ORDER BY 1, 2`,
+            [a.id, days],
+          ),
+          query<{
+            title: string;
+            condition: string;
+            opened_at: string;
+            closed_at: string | null;
+          }>(
+            `SELECT title, condition::text AS condition, opened_at, closed_at FROM issues
+           WHERE key LIKE 'aws:%' AND key NOT LIKE 'aws:budget:%' AND strpos(key, $1::text) > 0
+             AND COALESCE(closed_at, NOW()) > NOW() - make_interval(days => $2)
+           ORDER BY opened_at DESC LIMIT 200`,
+            [a.id, days],
+          ),
+        ]);
+      out.push({
+        id: a.id,
+        name: a.name,
+        accountId: a.account_id,
+        regions: a.regions,
+        coverage,
+        inventory,
+        findings,
+        changes,
+        issues,
+      });
+    }
+    // Cost lives with the billing connection (usually the payer account), so it is reported once, not per account.
+    const months = Math.max(1, Math.ceil(days / 30));
+    const cost = await query<{
+      billing: string;
+      period: string;
+      key: string;
+      amount: number;
+      unit: string;
+      estimated: boolean;
+    }>(
+      `SELECT k.name AS billing, p.period::text AS period, p.key, p.amount::float8 AS amount, p.unit, p.estimated
+       FROM aws_cost_points p JOIN aws_billing b ON b.id = p.billing_id JOIN connections k ON k.id = b.connection_id
+       WHERE p.granularity = 'month' AND p.dimension = 'record_type'
+         AND p.period >= (date_trunc('month', NOW()) - make_interval(months => $1))::date
+       ORDER BY k.name, p.period, p.key`,
+      [months],
+    );
+    return {
+      kind: "aws",
+      title: `AWS accounts · last ${days} days`,
+      days,
+      accounts: out,
+      cost,
+      budgetIssues: await query<{
+        title: string;
+        condition: string;
+        opened_at: string;
+        closed_at: string | null;
+      }>(
+        `SELECT title, condition::text AS condition, opened_at, closed_at FROM issues
+         WHERE key LIKE 'aws:budget:%' AND COALESCE(closed_at, NOW()) > NOW() - make_interval(days => $1)
+         ORDER BY opened_at DESC LIMIT 50`,
+        [days],
+      ),
     };
   }
 

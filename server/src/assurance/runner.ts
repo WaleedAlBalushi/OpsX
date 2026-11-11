@@ -456,7 +456,7 @@ async function evaluateForwarderItem(
 // A new issue (or one that gets worse) is investigated by its playbook. Issues that share one cause (same
 // customer, condition and explanation) reuse the first one's investigation. Slack hears about situations, not
 // single issues: correlate.ts groups them after the checks and notifies once per situation.
-async function trackIssue(
+export async function trackIssue(
   key: string,
   ref: {
     customerId: string | null;
@@ -468,6 +468,8 @@ async function trackIssue(
   },
   result: CheckResult,
   now: Date,
+  // AWS issues (aws/aws-checks.ts) have no Splunk playbook: they carry their AWS evidence in `detail`.
+  opts: { investigate?: boolean } = {},
 ): Promise<void> {
   if (result.condition === "healthy") {
     // Recovering until RECOVERY_CHECKS Healthy results in a row; only then is the recovery verified and closed.
@@ -517,6 +519,7 @@ async function trackIssue(
     ((row.previous !== "broken" && result.condition === "broken") ||
       (row.previous_late === true && result.detail.late !== true));
   if (!row.inserted && !worse) return;
+  if (opts.investigate === false) return;
   const sibling = row.inserted
     ? await one<{ investigation: unknown }>(
         `SELECT investigation FROM issues

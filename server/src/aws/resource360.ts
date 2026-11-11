@@ -13,6 +13,8 @@ export type Source =
   | { kind: "aws"; call: string; field?: string; at?: string }
   | { kind: "opsx"; rule: string }
   | { kind: "inferred"; why: string }
+  // Another monitored system's own reading (Splunk introspection on its own server), never presented as AWS.
+  | { kind: "splunk"; call: string; at?: string }
   | { kind: "unknown"; why: string; needs?: string };
 
 export type Unread = (region: string, collector: string) => string | null;
@@ -129,6 +131,59 @@ export interface OpsxContext {
     customer_id: string | null;
     opened_at: string;
   }>;
+  // Splunk's own host readings per Splunk connection (discovered_facts "host_metrics").
+  hostMetrics?: Record<string, { observedAt: string; hosts: SplunkHost[] }>;
+}
+
+export interface SplunkHost {
+  host: string;
+  time: string | null;
+  cpuPercent: number | null;
+  memUsedMb: number | null;
+  memTotalMb: number | null;
+  load1m: number | null;
+  partitions: Array<{
+    mount: string;
+    capacityMb: number | null;
+    availableMb: number | null;
+  }>;
+}
+
+// Memory and disk for an instance that is a Splunk server: CloudWatch has neither without an agent, Splunk reports
+// both for its own host. The host is chosen only when it is unambiguous: Splunk reports one host, or one host's name
+// is this instance's private DNS name or Name tag. Otherwise nothing is shown.
+export function splunkHostOf(
+  r: Row,
+  conn: { id: string; kind: string },
+  ctx: OpsxContext,
+): { host: SplunkHost; rule: string; observedAt: string } | null {
+  if (conn.kind !== "splunk") return null;
+  const m = ctx.hostMetrics?.[conn.id];
+  if (!m?.hosts.length) return null;
+  if (m.hosts.length === 1)
+    return {
+      host: m.hosts[0]!,
+      rule: "the only host this Splunk reports",
+      observedAt: m.observedAt,
+    };
+  // EC2's default hostname is "ip-" + the private IP with dashes (the IP-name format); the Name tag and ID also count.
+  const ipName =
+    typeof r.config.privateIp === "string"
+      ? `ip-${r.config.privateIp.replace(/\./g, "-")}`
+      : null;
+  const names = [ipName, r.name, r.resource_id]
+    .filter((x): x is string => typeof x === "string" && !!x)
+    .map((x) => x.toLowerCase().split(".")[0]!);
+  const hit = m.hosts.filter((h) =>
+    names.includes(h.host.toLowerCase().split(".")[0]!),
+  );
+  return hit.length === 1
+    ? {
+        host: hit[0]!,
+        rule: `Splunk host name ${hit[0]!.host} = this instance's name or default EC2 hostname`,
+        observedAt: m.observedAt,
+      }
+    : null;
 }
 
 // An OpsX connection points at this instance when its host is the instance's private IP or ID (ec2:DescribeInstances).
@@ -582,10 +637,41 @@ export function buildResource360(
     ...reached,
   ];
   const connIds = new Set(conns.map((c) => c.connection.id));
+  const reading = ctx
+    ? (direct.map((m) => splunkHostOf(r, m.connection, ctx)).find((x) => x) ??
+      null)
+    : null;
   const opsx = ctx
     ? {
         accountCustomers: ctx.accountCustomers,
         connections: conns,
+        // Memory and disk as Splunk reports them for this server (see splunkHostOf).
+        splunkHost: reading
+          ? {
+              ...reading.host,
+              memPercent:
+                reading.host.memUsedMb != null && reading.host.memTotalMb
+                  ? Math.round(
+                      (reading.host.memUsedMb / reading.host.memTotalMb) * 100,
+                    )
+                  : null,
+              partitions: reading.host.partitions.map((p) => ({
+                ...p,
+                usedPercent:
+                  p.capacityMb && p.availableMb != null
+                    ? Math.round(
+                        ((p.capacityMb - p.availableMb) / p.capacityMb) * 100,
+                      )
+                    : null,
+              })),
+              matched: reading.rule,
+              source: {
+                kind: "splunk",
+                call: "index=_introspection component=Hostwide / Partitions (last 30 min)",
+                at: reading.observedAt,
+              } as Source,
+            }
+          : null,
         issues: ctx.issues.filter(
           (i) => i.connection_id && connIds.has(i.connection_id),
         ),

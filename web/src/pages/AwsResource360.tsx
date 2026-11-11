@@ -24,6 +24,7 @@ export type Source =
   | { kind: "aws"; call: string; field?: string; at?: string }
   | { kind: "opsx"; rule: string }
   | { kind: "inferred"; why: string }
+  | { kind: "splunk"; call: string; at?: string }
   | { kind: "unknown"; why: string; needs?: string };
 
 interface Ref {
@@ -211,6 +212,19 @@ interface R360 {
       opened_at: string;
     }>;
     source: Source;
+    // Memory and disk as Splunk reports them for its own server (CloudWatch has neither without an agent).
+    splunkHost: null | {
+      host: string;
+      time: string | null;
+      cpuPercent: number | null;
+      memPercent: number | null;
+      memUsedMb: number | null;
+      memTotalMb: number | null;
+      load1m: number | null;
+      partitions: Array<{ mount: string; capacityMb: number | null; availableMb: number | null; usedPercent: number | null }>;
+      matched: string;
+      source: Source;
+    };
   };
   gaps: Array<{ part: string; source: Source }>;
   activity: {
@@ -269,6 +283,15 @@ export function Src({ s }: { s: Source | null | undefined }) {
     return (
       <span className="aws-src aws-src-opsx" title={s.rule}>
         OpsX analysis
+      </span>
+    );
+  if (s.kind === "splunk")
+    return (
+      <span
+        className="aws-src aws-src-opsx"
+        title={`Reported by Splunk on its own server: ${s.call}${s.at ? ` · ${new Date(s.at).toLocaleString()}` : ""}`}
+      >
+        Splunk-reported
       </span>
     );
   if (s.kind === "inferred")
@@ -566,6 +589,37 @@ function Summary({ x }: { x: R360 }) {
             </pre>
           </Disclosure>
         </Card>
+        {x.opsx?.splunkHost && (
+          <Card title="Memory and disk" tag={<Src s={x.opsx.splunkHost.source} />}>
+            <p className="dk-note">
+              CloudWatch has no memory or disk use without an agent. This instance runs Splunk, which reports its own host
+              ({x.opsx.splunkHost.host}; matched because {x.opsx.splunkHost.matched})
+              {x.opsx.splunkHost.time ? `, read ${new Date(x.opsx.splunkHost.time).toLocaleString()}` : ""}.
+            </p>
+            <ul className="dk-lines">
+              <li>
+                <span>CPU</span>
+                <span className="mono">{x.opsx.splunkHost.cpuPercent != null ? `${Math.round(x.opsx.splunkHost.cpuPercent)}%` : "—"}</span>
+              </li>
+              <li>
+                <span>Memory</span>
+                <span className="mono">
+                  {x.opsx.splunkHost.memPercent != null
+                    ? `${x.opsx.splunkHost.memPercent}% of ${Math.round((x.opsx.splunkHost.memTotalMb ?? 0) / 1024)} GiB`
+                    : "—"}
+                </span>
+              </li>
+              {x.opsx.splunkHost.partitions.map((p) => (
+                <li key={p.mount}>
+                  <span>Disk {p.mount}</span>
+                  <span className="mono">
+                    {p.usedPercent != null ? `${p.usedPercent}% of ${Math.round((p.capacityMb ?? 0) / 1024)} GiB` : "—"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
         <Card title="In OpsX" tag={<Src s={x.opsx?.source} />}>
           {!x.opsx?.connections.length && !x.opsx?.accountCustomers.length ? (
             <p className="dk-note">

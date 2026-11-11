@@ -1,3 +1,4 @@
+import * as apps from "./apps";
 import * as ec2 from "./ec2";
 import * as mon from "./monitoring";
 import * as net from "./network";
@@ -30,6 +31,14 @@ export const COLLECTORS: AwsCollector[] = [
   ec2.snapshots,
   svc.s3Buckets,
   svc.rds,
+  apps.ecs,
+  apps.eks,
+  apps.dynamodb,
+  apps.efs,
+  apps.backup,
+  apps.route53,
+  apps.cloudfront,
+  apps.apiGateway,
   svc.resourceExplorer,
   mon.alarms,
   mon.healthEvents,

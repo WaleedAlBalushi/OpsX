@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COLLECTORS } from "./collectors";
+import * as apps from "./collectors/apps";
 import { routeTarget, vpn, subnets } from "./collectors/network";
 import { instances, rulesOf, securityGroups } from "./collectors/ec2";
 import {
@@ -53,6 +54,8 @@ describe("registry", () => {
     expect(new Set(types).size).toBe(types.length);
     for (const c of COLLECTORS)
       for (const a of c.actions) {
+        // API Gateway's IAM actions are HTTP verbs: apigateway:GET is its only read action (no POST/PUT/PATCH/DELETE).
+        if (a === "apigateway:GET") continue;
         expect(a).toMatch(/^[a-z0-9-]+:(Describe|List|Get)[A-Za-z]+$/);
         expect(FORBIDDEN.some((f) => f.test(a))).toBe(false);
       }
@@ -406,5 +409,129 @@ describe("collectors", () => {
         ctx({ ListIndexesCommand: () => ({ Indexes: [] }) }),
       ),
     ).rejects.toThrow(/no index/);
+  });
+});
+
+describe("Stage C collectors (apps.ts)", () => {
+  it("ECS services link to their cluster, subnets, security groups and target groups", async () => {
+    const r = await apps.ecs.collect(
+      ctx({
+        ListClustersCommand: () => ({
+          clusterArns: ["arn:aws:ecs:eu-north-1:1:cluster/web"],
+        }),
+        DescribeClustersCommand: () => ({
+          clusters: [
+            {
+              clusterArn: "arn:aws:ecs:eu-north-1:1:cluster/web",
+              clusterName: "web",
+              status: "ACTIVE",
+              runningTasksCount: 2,
+              tags: [{ key: "Customer", value: "aster" }],
+            },
+          ],
+        }),
+        ListServicesCommand: () => ({
+          serviceArns: ["arn:aws:ecs:eu-north-1:1:service/web/api"],
+        }),
+        DescribeServicesCommand: () => ({
+          services: [
+            {
+              serviceArn: "arn:aws:ecs:eu-north-1:1:service/web/api",
+              serviceName: "api",
+              status: "ACTIVE",
+              desiredCount: 2,
+              runningCount: 1,
+              networkConfiguration: {
+                awsvpcConfiguration: {
+                  subnets: ["subnet-1"],
+                  securityGroups: ["sg-1"],
+                },
+              },
+              loadBalancers: [
+                {
+                  targetGroupArn:
+                    "arn:aws:elasticloadbalancing:eu-north-1:1:targetgroup/api-tg/abc",
+                },
+              ],
+            },
+          ],
+        }),
+      }),
+    );
+    expect(r.rows.map((x) => `${x.type}:${x.id}`)).toEqual([
+      "ecs_cluster:web",
+      "ecs_service:web/api",
+    ]);
+    expect(r.rows[0]!.tags).toEqual({ Customer: "aster" });
+    expect(
+      r.links.map((l) => `${l.fromType}>${l.relation}>${l.toType}:${l.toId}`),
+    ).toEqual([
+      "ecs_service>member_of>ecs_cluster:web",
+      "ecs_service>in_subnet>subnet:subnet-1",
+      "ecs_service>uses>security_group:sg-1",
+      "target_group>targets>ecs_service:web/api",
+    ]);
+    expect(r.complete).toBe(true);
+  });
+
+  it("a CloudFront origin naming a bucket is an inferred link; other origins aren't linked", async () => {
+    const r = await apps.cloudfront.collect(
+      ctx({
+        ListDistributionsCommand: () => ({
+          DistributionList: {
+            IsTruncated: false,
+            Items: [
+              {
+                Id: "E1",
+                DomainName: "d1.cloudfront.net",
+                Status: "Deployed",
+                Enabled: true,
+                Origins: {
+                  Quantity: 2,
+                  Items: [
+                    {
+                      Id: "a",
+                      DomainName: "site-assets.s3.eu-north-1.amazonaws.com",
+                    },
+                    { Id: "b", DomainName: "api.example.com" },
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    expect(r.rows[0]!.config.origins).toEqual([
+      "site-assets.s3.eu-north-1.amazonaws.com",
+      "api.example.com",
+    ]);
+    expect(r.links).toHaveLength(1);
+    expect(r.links[0]).toMatchObject({
+      toType: "s3_bucket",
+      toId: "site-assets",
+      layer: "inferred",
+    });
+  });
+
+  it("Route 53 stops at the page limit and says the listing is incomplete", async () => {
+    let n = 0;
+    const r = await apps.route53.collect(
+      ctx({
+        ListHostedZonesCommand: () => ({
+          HostedZones: [
+            {
+              Id: `/hostedzone/Z${n++}`,
+              Name: "example.com.",
+              Config: { PrivateZone: false },
+            },
+          ],
+          IsTruncated: true,
+          NextMarker: "more",
+        }),
+      }),
+    );
+    expect(r.rows[0]!.id).toBe("Z0");
+    expect(r.complete).toBe(false);
   });
 });
