@@ -41,8 +41,9 @@ type Rule = {
   to: number | null;
   cidrs: string[];
   ipv6: string[];
-  groups?: string[];
-  description?: string | null;
+  prefixLists?: string[];
+  groups?: Array<{ id: string | null; account: string | null }>;
+  descriptions?: string[];
 };
 interface R360 {
   resource: Ref & {
@@ -308,8 +309,12 @@ const portText = (r: {
     ? "all traffic"
     : `${(r.protocol ?? "").toUpperCase()} ${r.from === r.to ? r.from : `${r.from}–${r.to}`}`;
 const peers = (r: Rule) =>
-  [...(r.cidrs ?? []), ...(r.ipv6 ?? []), ...(r.groups ?? [])].join(", ") ||
-  "—";
+  [
+    ...(r.cidrs ?? []),
+    ...(r.ipv6 ?? []),
+    ...(r.prefixLists ?? []),
+    ...(r.groups ?? []).map((g) => g.id ?? "group"),
+  ].join(", ") || "—";
 const open = (r: Rule) =>
   (r.cidrs ?? []).includes("0.0.0.0/0") || (r.ipv6 ?? []).includes("::/0");
 const money = (v: number, unit: string) => `${v.toFixed(2)} ${unit}`;
@@ -795,7 +800,7 @@ function Network({ x }: { x: R360 }) {
                   {
                     key: "s",
                     head: "Description",
-                    cell: (x) => x.description ?? "",
+                    cell: (x) => (x.descriptions ?? []).join("; "),
                   },
                 ]}
               />

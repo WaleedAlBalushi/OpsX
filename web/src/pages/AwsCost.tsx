@@ -3,7 +3,14 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
-import { DataTable, Disclosure, EmptyState } from "../console/ds";
+import { Link } from "react-router-dom";
+import {
+  DataTable,
+  Disclosure,
+  EmptyState,
+  useView,
+  ViewTabs,
+} from "../console/ds";
 import { Card, Meter, Tag, type DeckTone } from "../console/deck";
 
 // Cost & Budgets (B1): what the account costs, whether a budget is close, and where money may be wasted. Every amount
@@ -74,6 +81,69 @@ interface Cost {
     estimated: boolean;
   }>;
   data: Record<string, { data: any; read_at: string }>;
+  reconcile: {
+    figures: Array<{
+      id: string;
+      label: string;
+      value: number | null;
+      unit: string;
+      definition: string;
+      scope: string;
+      period: string;
+      source: string;
+      readAt: string | null;
+      kind: "aws" | "opsx";
+    }>;
+    differences: Array<{
+      between: [string, string];
+      amount: number;
+      explained: Array<{ part: string; amount: number; why: string }>;
+      remainder: number;
+      note: string;
+    }>;
+    components: {
+      credits: number;
+      refunds: number;
+      tax: number;
+      discounts: number;
+    };
+  };
+  usage: Array<{
+    period: string;
+    key: string;
+    amount: number;
+    unit: string;
+    estimated: boolean;
+    costs: Record<string, number> | null;
+    quantity: number | null;
+    quantityUnit: string | null;
+  }>;
+  explanations: Array<{
+    service: string;
+    last7: number;
+    prev7: number;
+    awsAnomalies: Array<{
+      start: string | null;
+      impact: number | null;
+      causes: Array<{ usageType: string | null; region: string | null }>;
+    }>;
+    topUsage: Array<{
+      usageType: string;
+      amount: number;
+      quantity: number | null;
+      unit: string | null;
+    }>;
+    changesNear: Array<{
+      type: string;
+      resource_id: string;
+      name: string | null;
+      kind: string;
+      at: string;
+      row_id: string | null;
+      fields: string[] | null;
+    }>;
+    verdict: string;
+  }>;
   idle: Array<{
     id: string;
     type: string;
@@ -153,6 +223,12 @@ export function AwsCostView() {
 }
 
 function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
+  const [view, setView] = useView([
+    "summary",
+    "breakdown",
+    "increases",
+    "reconcile",
+  ] as const);
   const c = useLoad(
     () => api.get<Cost>(`/aws/billing/${b.id}/cost`),
     [b.id, b.last_refresh],
@@ -170,6 +246,9 @@ function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
   if (!c.data) return <Loading />;
   const { summary: s, data, billing } = c.data;
   const u = s.unit;
+  const monthTotal = c.data.reconcile.figures.find(
+    (f) => f.id === "month_total",
+  );
   const forecast = data.forecast?.data as
     | { amount: number; low: number | null; high: number | null; unit: string }
     | undefined;
@@ -270,15 +349,11 @@ function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
               </span>
             </span>
             <span className="dk-tile">
-              Forecast for the month (AWS)
-              <b>
-                {forecast && Number.isFinite(forecast.amount)
-                  ? money(s.mtd + forecast.amount, u)
-                  : "—"}
-              </b>
+              Expected month total
+              <b>{monthTotal ? money(monthTotal.value, u) : "—"}</b>
               <span>
-                {forecast && Number.isFinite(forecast.amount)
-                  ? `month to date + AWS's forecast for the rest (${money(forecast.amount, u)}${forecast.low !== null && forecast.high !== null ? `, 80% range ${money(forecast.low, u)}–${money(forecast.high, u)}` : ""})`
+                {forecast && Number.isFinite(forecast.amount) && monthTotal
+                  ? `OpsX sum: days before today + AWS's forecast from today (${money(forecast.amount, u)}${forecast.low !== null && forecast.high !== null ? `, 80% range ${money(forecast.low, u)}–${money(forecast.high, u)}` : ""})`
                   : parts.forecast
                     ? PART_WORD[parts.forecast.state][0]
                     : "not read"}
@@ -308,290 +383,339 @@ function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
               </span>
             </span>
           </div>
-          <Card
-            title="Daily cost"
-            tag={
-              <span className="dk-note">
-                AWS Cost Explorer · unblended · {u}
-              </span>
-            }
-            wide
-          >
-            <CostBars days={s.daily} unit={u} thisMonth={s.window.thisMonth} />
-          </Card>
-          <div className="dk-page">
-            {budgets.length > 0 && (
+          <ViewTabs
+            label="Cost view"
+            value={view}
+            onChange={setView}
+            options={[
+              { key: "summary", label: "Summary" },
+              { key: "breakdown", label: "Where the money goes" },
+              {
+                key: "increases",
+                label: "Increases explained",
+                note: c.data.explanations.length || undefined,
+              },
+              {
+                key: "reconcile",
+                label: "Reconcile the figures",
+                note: c.data.reconcile.differences.length || undefined,
+              },
+            ]}
+          />
+          {view === "breakdown" ? (
+            <Breakdown c={c.data} />
+          ) : view === "increases" ? (
+            <Increases c={c.data} />
+          ) : view === "reconcile" ? (
+            <Reconcile c={c.data} />
+          ) : (
+            <>
               <Card
-                title="Budgets"
-                tag={<span className="dk-note">AWS Budgets</span>}
+                title="Daily cost"
+                tag={
+                  <span className="dk-note">
+                    AWS Cost Explorer · unblended · {u}
+                  </span>
+                }
+                wide
               >
-                <ul className="dk-lines aws-timeline">
-                  {budgets.map((x) => {
-                    const used = x.limit
-                      ? ((x.actual ?? 0) / x.limit) * 100
-                      : null;
-                    const fc =
-                      x.limit && x.forecast !== null
-                        ? (x.forecast / x.limit) * 100
-                        : null;
-                    const tone: DeckTone =
-                      used === null
-                        ? "unk"
-                        : used >= 100
-                          ? "bad"
-                          : used >= 80 || (fc ?? 0) >= 100
-                            ? "warn"
-                            : "ok";
-                    return (
-                      <li key={x.name} style={{ display: "block" }}>
-                        <span
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: 8,
-                          }}
-                        >
-                          <b>{x.name}</b>
-                          <span className="dk-note">
-                            {money(x.actual, x.unit ?? u)} of{" "}
-                            {money(x.limit, x.unit ?? u)} ·{" "}
-                            {x.timeUnit?.toLowerCase()} {x.type?.toLowerCase()}
-                          </span>
-                        </span>
-                        <Meter
-                          percent={used}
-                          tone={tone}
-                          label={`${x.name} used`}
-                        />
-                        <span className="dk-note">
-                          {used !== null
-                            ? `${Math.round(used)}% used`
-                            : "no limit"}
-                          {fc !== null
-                            ? ` · AWS forecasts ${Math.round(fc)}% by the end of the period`
-                            : ""}{" "}
-                          ·{" "}
-                          {money((x.limit ?? 0) - (x.actual ?? 0), x.unit ?? u)}{" "}
-                          left
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <CostBars
+                  days={s.daily}
+                  unit={u}
+                  thisMonth={s.window.thisMonth}
+                />
               </Card>
-            )}
-            <Card
-              title="By service, this month"
-              tag={<span className="dk-note">vs the same days last month</span>}
-            >
-              <DataTable
-                rows={s.services}
-                rowKey={(r) => r.service}
-                pageSize={12}
-                columns={[
-                  {
-                    key: "s",
-                    head: "Service",
-                    cell: (r) => r.service,
-                    sort: (r) => r.service,
-                  },
-                  {
-                    key: "m",
-                    head: "Month to date",
-                    align: "right",
-                    cell: (r) => money(r.mtd, u),
-                    sort: (r) => r.mtd,
-                  },
-                  {
-                    key: "p",
-                    head: "Same days last month",
-                    align: "right",
-                    cell: (r) => money(r.prevSame, u),
-                    sort: (r) => r.prevSame,
-                  },
-                  {
-                    key: "c",
-                    head: "Change",
-                    align: "right",
-                    cell: (r) => pct(r.mtd, r.prevSame),
-                  },
-                ]}
-              />
-            </Card>
-            <Card
-              title="Unexpected increases"
-              tag={
-                <span className="dk-note">
-                  AWS anomalies and OpsX comparisons
-                </span>
-              }
-            >
-              {anomalies.length === 0 && s.increases.length === 0 ? (
-                <p className="dk-note">
-                  No anomaly reported by AWS Cost Anomaly Detection
-                  {parts.anomalies && parts.anomalies.state !== "ok"
-                    ? ` (${PART_WORD[parts.anomalies.state][0].toLowerCase()})`
-                    : ""}
-                  , and no service whose last 7 days clearly grew against the 7
-                  before.
-                </p>
-              ) : (
-                <ul className="dk-lines aws-timeline">
-                  {anomalies.map((a) => (
-                    <li key={a.id}>
-                      <Tag tone="warn">AWS anomaly</Tag>
-                      <span>
-                        {a.causes[0]?.service ?? a.dimension ?? "Spend"} ·{" "}
-                        {money(a.impact, u)} above expected · from {a.start}
-                        {a.end ? ` to ${a.end}` : " (ongoing)"}
-                        {a.causes.length > 0 && (
-                          <span
-                            className="dk-note"
-                            style={{ display: "block" }}
-                          >
-                            {a.causes
-                              .map((r) =>
-                                [r.service, r.region, r.usageType]
-                                  .filter(Boolean)
-                                  .join(" · "),
-                              )
-                              .join("; ")}
+              <div className="dk-page">
+                {budgets.length > 0 && (
+                  <Card
+                    title="Budgets"
+                    tag={<span className="dk-note">AWS Budgets</span>}
+                  >
+                    <ul className="dk-lines aws-timeline">
+                      {budgets.map((x) => {
+                        const used = x.limit
+                          ? ((x.actual ?? 0) / x.limit) * 100
+                          : null;
+                        const fc =
+                          x.limit && x.forecast !== null
+                            ? (x.forecast / x.limit) * 100
+                            : null;
+                        const tone: DeckTone =
+                          used === null
+                            ? "unk"
+                            : used >= 100
+                              ? "bad"
+                              : used >= 80 || (fc ?? 0) >= 100
+                                ? "warn"
+                                : "ok";
+                        return (
+                          <li key={x.name} style={{ display: "block" }}>
+                            <span
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                gap: 8,
+                              }}
+                            >
+                              <b>{x.name}</b>
+                              <span className="dk-note">
+                                {money(x.actual, x.unit ?? u)} of{" "}
+                                {money(x.limit, x.unit ?? u)} ·{" "}
+                                {x.timeUnit?.toLowerCase()}{" "}
+                                {x.type?.toLowerCase()}
+                              </span>
+                            </span>
+                            <Meter
+                              percent={used}
+                              tone={tone}
+                              label={`${x.name} used`}
+                            />
+                            <span className="dk-note">
+                              {used !== null
+                                ? `${Math.round(used)}% used`
+                                : "no limit"}
+                              {fc !== null
+                                ? ` · AWS forecasts ${Math.round(fc)}% by the end of the period`
+                                : ""}{" "}
+                              ·{" "}
+                              {money(
+                                (x.limit ?? 0) - (x.actual ?? 0),
+                                x.unit ?? u,
+                              )}{" "}
+                              left
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </Card>
+                )}
+                <Card
+                  title="By service, this month"
+                  tag={
+                    <span className="dk-note">vs the same days last month</span>
+                  }
+                >
+                  <DataTable
+                    rows={s.services}
+                    rowKey={(r) => r.service}
+                    pageSize={12}
+                    columns={[
+                      {
+                        key: "s",
+                        head: "Service",
+                        cell: (r) => r.service,
+                        sort: (r) => r.service,
+                      },
+                      {
+                        key: "m",
+                        head: "Month to date",
+                        align: "right",
+                        cell: (r) => money(r.mtd, u),
+                        sort: (r) => r.mtd,
+                      },
+                      {
+                        key: "p",
+                        head: "Same days last month",
+                        align: "right",
+                        cell: (r) => money(r.prevSame, u),
+                        sort: (r) => r.prevSame,
+                      },
+                      {
+                        key: "c",
+                        head: "Change",
+                        align: "right",
+                        cell: (r) => pct(r.mtd, r.prevSame),
+                      },
+                    ]}
+                  />
+                </Card>
+                <Card
+                  title="Unexpected increases"
+                  tag={
+                    <span className="dk-note">
+                      AWS anomalies and OpsX comparisons
+                    </span>
+                  }
+                >
+                  {anomalies.length === 0 && s.increases.length === 0 ? (
+                    <p className="dk-note">
+                      No anomaly reported by AWS Cost Anomaly Detection
+                      {parts.anomalies && parts.anomalies.state !== "ok"
+                        ? ` (${PART_WORD[parts.anomalies.state][0].toLowerCase()})`
+                        : ""}
+                      , and no service whose last 7 days clearly grew against
+                      the 7 before.
+                    </p>
+                  ) : (
+                    <ul className="dk-lines aws-timeline">
+                      {anomalies.map((a) => (
+                        <li key={a.id}>
+                          <Tag tone="warn">AWS anomaly</Tag>
+                          <span>
+                            {a.causes[0]?.service ?? a.dimension ?? "Spend"} ·{" "}
+                            {money(a.impact, u)} above expected · from {a.start}
+                            {a.end ? ` to ${a.end}` : " (ongoing)"}
+                            {a.causes.length > 0 && (
+                              <span
+                                className="dk-note"
+                                style={{ display: "block" }}
+                              >
+                                {a.causes
+                                  .map((r) =>
+                                    [r.service, r.region, r.usageType]
+                                      .filter(Boolean)
+                                      .join(" · "),
+                                  )
+                                  .join("; ")}
+                              </span>
+                            )}
                           </span>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                  {s.increases.map((x) => (
-                    <li key={x.service}>
-                      <Tag tone="info">OpsX comparison</Tag>
-                      <span>
-                        {x.service}: {money(x.last7, u)} in the last 7 days,{" "}
-                        {money(x.prev7, u)} the 7 before (
-                        {x.change !== null
-                          ? `+${Math.round(x.change * 100)}%`
-                          : "new"}
-                        )
-                        <span className="dk-note" style={{ display: "block" }}>
-                          Compared from AWS's daily numbers; the newest days are
-                          still estimated. It says where spend grew, not why.
-                        </span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-            <Card
-              title="Possible savings"
-              tag={
-                <span className="dk-note">
-                  AWS Cost Optimization Hub · OpsX inventory facts
-                </span>
-              }
-            >
-              {recs.length > 0 && (
-                <ul className="dk-lines aws-timeline">
-                  {recs.slice(0, 15).map((r) => (
-                    <li key={r.id ?? r.resourceId ?? Math.random()}>
-                      <Tag tone="info">AWS</Tag>
-                      <span>
-                        {r.action ?? "Optimize"} {r.current ?? ""}{" "}
-                        <span className="mono">{r.resourceId}</span> ·{" "}
-                        {r.region} · AWS estimates{" "}
-                        {money(r.savings, r.currency ?? u)} a month
-                        {r.summary ? (
-                          <span
-                            className="dk-note"
-                            style={{ display: "block" }}
-                          >
-                            {r.summary}
-                            {r.effort
-                              ? ` · effort ${r.effort.toLowerCase()}`
-                              : ""}
+                        </li>
+                      ))}
+                      {s.increases.map((x) => (
+                        <li key={x.service}>
+                          <Tag tone="info">OpsX comparison</Tag>
+                          <span>
+                            {x.service}: {money(x.last7, u)} in the last 7 days,{" "}
+                            {money(x.prev7, u)} the 7 before (
+                            {x.change !== null
+                              ? `+${Math.round(x.change * 100)}%`
+                              : "new"}
+                            )
+                            <span
+                              className="dk-note"
+                              style={{ display: "block" }}
+                            >
+                              Compared from AWS's daily numbers; the newest days
+                              are still estimated. It says where spend grew, not
+                              why.
+                            </span>
                           </span>
-                        ) : null}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {recs.length === 0 && (
-                <p className="dk-note">
-                  {parts.recommendations?.state === "not_enabled"
-                    ? "Cost Optimization Hub isn't enabled for this account (no additional charge to enable; OpsX never enables it)."
-                    : parts.recommendations?.state === "ok"
-                      ? "AWS has no savings recommendation for this account."
-                      : parts.recommendations
-                        ? `AWS recommendations: ${PART_WORD[parts.recommendations.state][0].toLowerCase()}.`
-                        : "AWS recommendations not read yet."}
-                </p>
-              )}
-              {c.data.idle.length > 0 && (
-                <ul className="dk-lines aws-timeline">
-                  {c.data.idle.map((r) => (
-                    <li key={r.id}>
-                      <Tag tone="unk">Inventory</Tag>
-                      <span>
-                        {r.why}:{" "}
-                        <span className="mono">{r.name ?? r.resource_id}</span>{" "}
-                        · {r.region} · {r.account}
-                        <span className="dk-note" style={{ display: "block" }}>
-                          A fact from OpsX's inventory, usually still billed.
-                          OpsX doesn't estimate its price.
-                        </span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-            <MonthsCard months={c.data.months} unit={u} />
-            {free.length > 0 && (
-              <Card
-                title="Free Tier"
-                tag={<span className="dk-note">AWS Free Tier usage</span>}
-              >
-                <ul className="dk-lines aws-timeline">
-                  {free.slice(0, 20).map((f, i) => {
-                    const used = f.limit
-                      ? ((f.actual ?? 0) / f.limit) * 100
-                      : null;
-                    const fc =
-                      f.limit && f.forecast !== null
-                        ? (f.forecast / f.limit) * 100
-                        : null;
-                    return (
-                      <li key={i} style={{ display: "block" }}>
-                        <span
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: 8,
-                          }}
-                        >
-                          <b>{f.service}</b>
-                          <span className="dk-note">
-                            {f.actual ?? "—"} of {f.limit ?? "—"} {f.unit ?? ""}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+                <Card
+                  title="Possible savings"
+                  tag={
+                    <span className="dk-note">
+                      AWS Cost Optimization Hub · OpsX inventory facts
+                    </span>
+                  }
+                >
+                  {recs.length > 0 && (
+                    <ul className="dk-lines aws-timeline">
+                      {recs.slice(0, 15).map((r) => (
+                        <li key={r.id ?? r.resourceId ?? Math.random()}>
+                          <Tag tone="info">AWS</Tag>
+                          <span>
+                            {r.action ?? "Optimize"} {r.current ?? ""}{" "}
+                            <span className="mono">{r.resourceId}</span> ·{" "}
+                            {r.region} · AWS estimates{" "}
+                            {money(r.savings, r.currency ?? u)} a month
+                            {r.summary ? (
+                              <span
+                                className="dk-note"
+                                style={{ display: "block" }}
+                              >
+                                {r.summary}
+                                {r.effort
+                                  ? ` · effort ${r.effort.toLowerCase()}`
+                                  : ""}
+                              </span>
+                            ) : null}
                           </span>
-                        </span>
-                        <Meter
-                          percent={used}
-                          tone={(fc ?? 0) >= 100 ? "warn" : "info"}
-                          label={`${f.service} Free Tier used`}
-                        />
-                        <span className="dk-note">
-                          {f.description ?? f.usageType}
-                          {fc !== null
-                            ? ` · AWS forecasts ${Math.round(fc)}% this month`
-                            : ""}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Card>
-            )}
-          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {recs.length === 0 && (
+                    <p className="dk-note">
+                      {parts.recommendations?.state === "not_enabled"
+                        ? "Cost Optimization Hub isn't enabled for this account (no additional charge to enable; OpsX never enables it)."
+                        : parts.recommendations?.state === "ok"
+                          ? "AWS has no savings recommendation for this account."
+                          : parts.recommendations
+                            ? `AWS recommendations: ${PART_WORD[parts.recommendations.state][0].toLowerCase()}.`
+                            : "AWS recommendations not read yet."}
+                    </p>
+                  )}
+                  {c.data.idle.length > 0 && (
+                    <ul className="dk-lines aws-timeline">
+                      {c.data.idle.map((r) => (
+                        <li key={r.id}>
+                          <Tag tone="unk">Inventory</Tag>
+                          <span>
+                            {r.why}:{" "}
+                            <span className="mono">
+                              {r.name ?? r.resource_id}
+                            </span>{" "}
+                            · {r.region} · {r.account}
+                            <span
+                              className="dk-note"
+                              style={{ display: "block" }}
+                            >
+                              A fact from OpsX's inventory, usually still
+                              billed. OpsX doesn't estimate its price.
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+                <MonthsCard months={c.data.months} unit={u} />
+                {free.length > 0 && (
+                  <Card
+                    title="Free Tier"
+                    tag={<span className="dk-note">AWS Free Tier usage</span>}
+                  >
+                    <ul className="dk-lines aws-timeline">
+                      {free.slice(0, 20).map((f, i) => {
+                        const used = f.limit
+                          ? ((f.actual ?? 0) / f.limit) * 100
+                          : null;
+                        const fc =
+                          f.limit && f.forecast !== null
+                            ? (f.forecast / f.limit) * 100
+                            : null;
+                        return (
+                          <li key={i} style={{ display: "block" }}>
+                            <span
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                gap: 8,
+                              }}
+                            >
+                              <b>{f.service}</b>
+                              <span className="dk-note">
+                                {f.actual ?? "—"} of {f.limit ?? "—"}{" "}
+                                {f.unit ?? ""}
+                              </span>
+                            </span>
+                            <Meter
+                              percent={used}
+                              tone={(fc ?? 0) >= 100 ? "warn" : "info"}
+                              label={`${f.service} Free Tier used`}
+                            />
+                            <span className="dk-note">
+                              {f.description ?? f.usageType}
+                              {fc !== null
+                                ? ` · AWS forecasts ${Math.round(fc)}% this month`
+                                : ""}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </Card>
+                )}
+              </div>
+            </>
+          )}
         </>
       )}
     </>
@@ -1123,3 +1247,361 @@ function PolicyCard() {
   );
 }
 
+// Where the money goes: each service split into its AWS usage types (billing dimensions) with the quantity AWS
+// metered, in every cost type AWS returned; plus Region and account splits.
+function Breakdown({ c }: { c: Cost }) {
+  const u = c.summary.unit;
+  const months = [...new Set(c.usage.map((x) => x.period))].sort().reverse();
+  const [month, setMonth] = useState(months[0] ?? "");
+  const rows = c.usage.filter((x) => x.period === month);
+  const services = [...new Set(rows.map((x) => x.key.split(" / ")[0]!))]
+    .map((svc) => ({
+      svc,
+      items: rows.filter((x) => x.key.startsWith(`${svc} / `)),
+    }))
+    .map((g) => ({ ...g, total: g.items.reduce((m, x) => m + x.amount, 0) }))
+    .filter((g) => Math.abs(g.total) >= 0.005)
+    .sort((a, b) => b.total - a.total);
+  const split = (dim: string) =>
+    c.months.filter(
+      (m) =>
+        m.dimension === dim &&
+        m.period === month &&
+        Math.abs(m.amount) >= 0.005,
+    );
+  if (!c.usage.length)
+    return (
+      <EmptyState title="Usage types not read yet">
+        The next billing read adds them (one Cost Explorer request, grouped by
+        service and usage type). Nothing is estimated meanwhile.
+      </EmptyState>
+    );
+  return (
+    <div className="dk-page">
+      <p className="dk-note">
+        Month{" "}
+        <select
+          value={month}
+          onChange={(e) => setMonth(e.target.value)}
+          aria-label="Month"
+        >
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {m.slice(0, 7)}
+            </option>
+          ))}
+        </select>{" "}
+        · AWS Cost Explorer, MONTHLY, grouped by service and usage type ·
+        unblended, with net and amortized where AWS returned them · a usage type
+        is AWS's billing dimension (for example instance hours, GB-month of
+        storage, data transfer). Per-resource cost isn't read (it needs Cost
+        Explorer's resource-level setting).
+      </p>
+      {services.map((g) => (
+        <Card
+          key={g.svc}
+          title={g.svc}
+          tag={<span className="mono">{money(g.total, u)}</span>}
+          wide
+        >
+          <DataTable
+            rows={g.items.filter(
+              (x) => Math.abs(x.amount) >= 0.005 || (x.quantity ?? 0) > 0,
+            )}
+            rowKey={(x) => x.key}
+            pageSize={15}
+            columns={[
+              {
+                key: "t",
+                head: "Usage type",
+                cell: (x) => (
+                  <span className="mono">{x.key.slice(g.svc.length + 3)}</span>
+                ),
+                sort: (x) => x.key,
+              },
+              {
+                key: "q",
+                head: "Quantity (AWS)",
+                cell: (x) =>
+                  x.quantity === null
+                    ? "—"
+                    : `${x.quantity.toLocaleString(undefined, { maximumFractionDigits: 3 })} ${x.quantityUnit ?? ""}`,
+              },
+              {
+                key: "a",
+                head: "Unblended",
+                cell: (x) => money(x.amount, u),
+                sort: (x) => x.amount,
+              },
+              {
+                key: "n",
+                head: "Net unblended",
+                cell: (x) => money(x.costs?.NetUnblendedCost, u),
+              },
+              {
+                key: "m",
+                head: "Amortized",
+                cell: (x) => money(x.costs?.AmortizedCost, u),
+              },
+              {
+                key: "e",
+                head: "",
+                cell: (x) =>
+                  x.estimated ? (
+                    <span className="dk-note">estimated</span>
+                  ) : null,
+              },
+            ]}
+          />
+        </Card>
+      ))}
+      <div className="dk-row even">
+        {(["region", "account", "record_type"] as const).map((dim) => (
+          <Card
+            key={dim}
+            title={
+              dim === "region"
+                ? "By Region"
+                : dim === "account"
+                  ? "By account"
+                  : "By charge type"
+            }
+          >
+            <ul className="dk-lines aws-timeline">
+              {split(dim).map((m) => (
+                <li key={m.key}>
+                  <span>{m.key}</span>
+                  <span className="mono">{money(m.amount, u)}</span>
+                </li>
+              ))}
+              {split(dim).length === 0 && (
+                <li className="dk-note">Not read for this month.</li>
+              )}
+            </ul>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Increases with the evidence near them: AWS anomaly root causes, the service's biggest usage types, and resources of
+// the types it bills that OpsX saw created or resized in the same window. Possible explanations, never proof.
+function Increases({ c }: { c: Cost }) {
+  const u = c.summary.unit;
+  if (!c.explanations.length)
+    return (
+      <EmptyState title="No clear increase">
+        No service's last 7 days grew clearly against the 7 before (AWS's daily
+        numbers). AWS anomalies, if any, are on the Summary.
+      </EmptyState>
+    );
+  return (
+    <div className="dk-page">
+      {c.explanations.map((x) => (
+        <Card
+          key={x.service}
+          title={x.service}
+          tag={
+            <span className="mono">
+              {money(x.last7, u)} vs {money(x.prev7, u)} (7 days each)
+            </span>
+          }
+          wide
+        >
+          <p className="dk-note">{x.verdict}</p>
+          <div className="dk-row even">
+            <div>
+              <h3 className="dk-label">AWS anomaly detection</h3>
+              {x.awsAnomalies.length === 0 ? (
+                <p className="dk-note">No anomaly for this service.</p>
+              ) : (
+                <ul className="dk-lines aws-timeline">
+                  {x.awsAnomalies.map((a, i) => (
+                    <li key={i}>
+                      <Tag tone="warn">AWS</Tag>
+                      <span>
+                        from {a.start} · {money(a.impact, u)} above expected
+                        <span className="dk-note" style={{ display: "block" }}>
+                          {a.causes
+                            .map((r) =>
+                              [r.usageType, r.region]
+                                .filter(Boolean)
+                                .join(" · "),
+                            )
+                            .join("; ")}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <h3 className="dk-label">Biggest usage types this month (AWS)</h3>
+              <ul className="dk-lines aws-timeline">
+                {x.topUsage.map((t) => (
+                  <li key={t.usageType}>
+                    <span className="mono">{t.usageType}</span>
+                    <span>
+                      {money(t.amount, u)}
+                      {t.quantity !== null
+                        ? ` · ${t.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${t.unit ?? ""}`
+                        : ""}
+                    </span>
+                  </li>
+                ))}
+                {x.topUsage.length === 0 && (
+                  <li className="dk-note">Usage types not read yet.</li>
+                )}
+              </ul>
+            </div>
+            <div>
+              <h3 className="dk-label">
+                Resources OpsX saw change in the window (OpsX correlation)
+              </h3>
+              {x.changesNear.length === 0 ? (
+                <p className="dk-note">
+                  None of the resource types this service bills was created,
+                  deleted or resized.
+                </p>
+              ) : (
+                <ul className="dk-lines aws-timeline">
+                  {x.changesNear.map((ch) => (
+                    <li key={`${ch.resource_id}${ch.at}`}>
+                      <Tag
+                        tone={
+                          ch.kind === "created"
+                            ? "ok"
+                            : ch.kind === "deleted"
+                              ? "bad"
+                              : "info"
+                        }
+                      >
+                        {ch.kind}
+                      </Tag>
+                      <span>
+                        {ch.row_id ? (
+                          <Link to={`/aws/resource/${ch.row_id}`}>
+                            {ch.name || ch.resource_id}
+                          </Link>
+                        ) : (
+                          ch.name || ch.resource_id
+                        )}
+                        {ch.fields?.length
+                          ? ` · ${ch.fields.slice(0, 4).join(", ")}`
+                          : ""}
+                      </span>
+                      <span>{new Date(ch.at).toLocaleDateString()}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+// Every cost figure OpsX shows, with its definition, scope, period and source, and how the differences between them
+// break down. Engineers can reconcile Month to date, the service table, charge types, budgets and the forecast.
+function Reconcile({ c }: { c: Cost }) {
+  const r = c.reconcile;
+  const label = (id: string) => r.figures.find((f) => f.id === id)?.label ?? id;
+  return (
+    <div className="dk-page">
+      <Card title="Each figure and what it means" wide>
+        <DataTable
+          rows={r.figures}
+          rowKey={(f) => f.id}
+          pageSize={30}
+          columns={[
+            { key: "l", head: "Figure", cell: (f) => <b>{f.label}</b> },
+            {
+              key: "v",
+              head: "Amount",
+              cell: (f) => (
+                <span className="mono">{money(f.value, f.unit)}</span>
+              ),
+            },
+            { key: "d", head: "Definition", cell: (f) => f.definition },
+            { key: "s", head: "Scope", cell: (f) => f.scope },
+            { key: "p", head: "Period", cell: (f) => f.period },
+            {
+              key: "o",
+              head: "Source",
+              cell: (f) => (
+                <>
+                  <Tag tone={f.kind === "aws" ? "info" : "unk"}>
+                    {f.kind === "aws" ? "AWS" : "OpsX"}
+                  </Tag>{" "}
+                  <span className="mono dk-note">{f.source}</span>
+                  {f.readAt && (
+                    <span className="dk-note">
+                      {" "}
+                      · read {sinceAgo(f.readAt)}
+                    </span>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
+      </Card>
+      <Card
+        title="Why the figures differ"
+        tag={
+          <span className="dk-note">OpsX arithmetic over AWS's numbers</span>
+        }
+        wide
+      >
+        {r.differences.length === 0 ? (
+          <p className="dk-note">The figures agree to the cent.</p>
+        ) : (
+          <ul className="dk-lines aws-timeline">
+            {r.differences.map((d) => (
+              <li key={d.between.join("|")}>
+                <Tag tone={Math.abs(d.remainder) < 0.01 ? "ok" : "warn"}>
+                  {Math.abs(d.remainder) < 0.01
+                    ? "Explained"
+                    : "Partly explained"}
+                </Tag>
+                <span>
+                  <b>
+                    {label(d.between[0])} − {label(d.between[1])} ={" "}
+                    {money(d.amount, c.summary.unit)}
+                  </b>
+                  {d.explained.map((e) => (
+                    <span
+                      key={e.part}
+                      className="dk-note"
+                      style={{ display: "block" }}
+                    >
+                      {e.part}: {money(e.amount, c.summary.unit)} · {e.why}
+                    </span>
+                  ))}
+                  {Math.abs(d.remainder) >= 0.01 && (
+                    <span className="dk-note" style={{ display: "block" }}>
+                      Not explained by cost types:{" "}
+                      {money(d.remainder, c.summary.unit)}
+                    </span>
+                  )}
+                  <span className="dk-note" style={{ display: "block" }}>
+                    {d.note}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="dk-note">
+          This month so far: credits{" "}
+          {money(r.components.credits, c.summary.unit)} · refunds{" "}
+          {money(r.components.refunds, c.summary.unit)} · tax{" "}
+          {money(r.components.tax, c.summary.unit)} · discounts{" "}
+          {money(r.components.discounts, c.summary.unit)} (AWS record types).
+        </p>
+      </Card>
+    </div>
+  );
+}

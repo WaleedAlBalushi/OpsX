@@ -118,7 +118,17 @@ export interface Point {
   amount: number;
   unit: string;
   estimated: boolean;
+  // Every cost type AWS returned for the same period and group (unblended, net unblended, amortized).
+  costs?: Record<string, number>;
+  quantity?: number | null;
+  quantityUnit?: string | null;
 }
+// Cost types read in one request (the price is per request, not per metric).
+export const COST_METRICS = [
+  "UnblendedCost",
+  "NetUnblendedCost",
+  "AmortizedCost",
+] as const;
 export function pointsOf(
   results: ResultByTime[] | undefined,
   metric = "UnblendedCost",
@@ -131,12 +141,27 @@ export function pointsOf(
       const m = g.Metrics?.[metric];
       const amount = Number(m?.Amount);
       if (!Number.isFinite(amount)) continue;
+      const costs: Record<string, number> = {};
+      for (const k of COST_METRICS) {
+        const v = Number(g.Metrics?.[k]?.Amount);
+        if (Number.isFinite(v)) costs[k] = v;
+      }
+      const q = g.Metrics?.UsageQuantity;
       out.push({
         period,
         key: (g.Keys ?? []).join(" / ") || "(none)",
         amount,
         unit: m?.Unit ?? "USD",
         estimated: !!r.Estimated,
+        ...(Object.keys(costs).length > 1 ? { costs } : {}),
+        ...(q
+          ? {
+              quantity: Number.isFinite(Number(q.Amount))
+                ? Number(q.Amount)
+                : null,
+              quantityUnit: q.Unit ?? null,
+            }
+          : {}),
       });
     }
   }
@@ -193,11 +218,13 @@ async function replacePoints(
     );
     if (points.length)
       await db.query(
-        `INSERT INTO aws_cost_points (billing_id, granularity, period, dimension, key, amount, unit, estimated)
-         SELECT $1, $2, x.period, $3, x.key, x.amount, x.unit, x.estimated
-         FROM jsonb_to_recordset($4::jsonb) AS x(period date, key text, amount numeric, unit text, estimated boolean)
+        `INSERT INTO aws_cost_points (billing_id, granularity, period, dimension, key, amount, unit, estimated, costs, quantity, quantity_unit)
+         SELECT $1, $2, x.period, $3, x.key, x.amount, x.unit, x.estimated, x.costs, x.quantity, x."quantityUnit"
+         FROM jsonb_to_recordset($4::jsonb) AS x(period date, key text, amount numeric, unit text, estimated boolean, costs jsonb,
+           quantity numeric, "quantityUnit" text)
          ON CONFLICT (billing_id, granularity, period, dimension, key) DO UPDATE SET amount = EXCLUDED.amount, unit = EXCLUDED.unit,
-           estimated = EXCLUDED.estimated, read_at = NOW()`,
+           estimated = EXCLUDED.estimated, costs = EXCLUDED.costs, quantity = EXCLUDED.quantity, quantity_unit = EXCLUDED.quantity_unit,
+           read_at = NOW()`,
         [
           billingId,
           granularity,
@@ -252,6 +279,7 @@ export async function refreshBilling(
     end: string,
     granularity: "DAILY" | "MONTHLY",
     groupBy: string,
+    secondGroup?: string,
   ) => {
     const all: ResultByTime[] = [];
     let token: string | undefined;
@@ -261,8 +289,13 @@ export async function refreshBilling(
         new GetCostAndUsageCommand({
           TimePeriod: { Start: start, End: end },
           Granularity: granularity,
-          Metrics: ["UnblendedCost"],
-          GroupBy: [{ Type: "DIMENSION", Key: groupBy }],
+          Metrics: [...COST_METRICS, ...(secondGroup ? ["UsageQuantity"] : [])],
+          GroupBy: [
+            { Type: "DIMENSION", Key: groupBy },
+            ...(secondGroup
+              ? [{ Type: "DIMENSION" as const, Key: secondGroup }]
+              : []),
+          ],
           NextPageToken: token,
         }),
       );
@@ -300,6 +333,23 @@ export async function refreshBilling(
           await costQuery(count, monthFrom, nextMonth, "MONTHLY", key),
         ),
       );
+    // Usage types per service (billing dimensions with their quantities): where the money goes inside a service.
+    await run("by_usage_type", async (count) =>
+      replacePoints(
+        b.id,
+        "month",
+        "usage_type",
+        monthFrom,
+        await costQuery(
+          count,
+          monthFrom,
+          nextMonth,
+          "MONTHLY",
+          "SERVICE",
+          "USAGE_TYPE",
+        ),
+      ),
+    );
     await run("forecast", async (count) => {
       await count();
       const o = await c.ce.send(
@@ -348,14 +398,12 @@ export async function refreshBilling(
           impact: a.Impact?.TotalImpact ?? a.Impact?.MaxImpact ?? null,
           actual: a.Impact?.TotalActualSpend ?? null,
           expected: a.Impact?.TotalExpectedSpend ?? null,
-          causes: (a.RootCauses ?? [])
-            .slice(0, 5)
-            .map((r: any) => ({
-              service: r.Service ?? null,
-              region: r.Region ?? null,
-              account: r.LinkedAccount ?? null,
-              usageType: r.UsageType ?? null,
-            })),
+          causes: (a.RootCauses ?? []).slice(0, 5).map((r: any) => ({
+            service: r.Service ?? null,
+            region: r.Region ?? null,
+            account: r.LinkedAccount ?? null,
+            usageType: r.UsageType ?? null,
+          })),
         })),
       );
     });
@@ -388,6 +436,12 @@ export async function refreshBilling(
             : null,
           start: x.TimePeriod?.Start
             ? new Date(x.TimePeriod.Start).toISOString()
+            : null,
+          // What the budget counts: its cost types and filters decide why it differs from Cost Explorer totals.
+          costTypes: x.CostTypes ?? null,
+          filters: x.CostFilters ?? null,
+          updated: x.LastUpdatedTime
+            ? new Date(x.LastUpdatedTime).toISOString()
             : null,
         })),
       );
@@ -542,10 +596,19 @@ export function summarize(days: DayRow[], now = new Date()) {
 // --- Doctor -------------------------------------------------------------------------------------------------------------
 // Credentials → identity → account → one probe per billing API. The Cost Explorer probe is a real (charged) request, so
 // it uses one unit of today's budget and says so; the others are free reads of one item.
-export async function billingDoctor(b: BillingRow, injected?: Clients & { sts?: { send(c: unknown): Promise<any> } }) {
-  const steps: Array<{ name: string; state: "ok" | "warn" | "fail" | "skip"; detail: string; fix?: string }> = [];
+export async function billingDoctor(
+  b: BillingRow,
+  injected?: Clients & { sts?: { send(c: unknown): Promise<any> } },
+) {
+  const steps: Array<{
+    name: string;
+    state: "ok" | "warn" | "fail" | "skip";
+    detail: string;
+    fix?: string;
+  }> = [];
   const auth = await billingAuth(b);
-  const { STSClient, GetCallerIdentityCommand } = await import("@aws-sdk/client-sts");
+  const { STSClient, GetCallerIdentityCommand } =
+    await import("@aws-sdk/client-sts");
   const sts = injected?.sts ?? new STSClient(sdkConfig(auth, BILLING_REGION));
   let accountId: string | null = null;
   let identity: string | null = null;
@@ -553,21 +616,45 @@ export async function billingDoctor(b: BillingRow, injected?: Clients & { sts?: 
     const me = await sts.send(new GetCallerIdentityCommand({}));
     accountId = me.Account ?? null;
     identity = me.Arn ?? null;
-    steps.push({ name: "Identity", state: "ok", detail: `Account ${accountId}.` });
+    steps.push({
+      name: "Identity",
+      state: "ok",
+      detail: `Account ${accountId}.`,
+    });
   } catch (e) {
     const k = classify(e);
-    steps.push({ name: "Identity", state: "fail", detail: `${k.code}: ${k.message}`.slice(0, 300), fix: "Check the credentials (instance role, or the role to assume)." });
+    steps.push({
+      name: "Identity",
+      state: "fail",
+      detail: `${k.code}: ${k.message}`.slice(0, 300),
+      fix: "Check the credentials (instance role, or the role to assume).",
+    });
     return { status: "failed" as const, accountId, identity, steps };
   } finally {
     if (!injected?.sts) (sts as { destroy(): void }).destroy();
   }
   if (b.expected_account_id && b.expected_account_id !== accountId) {
-    steps.push({ name: "Account", state: "fail", detail: `Credentials belong to ${accountId}, but ${b.expected_account_id} is registered.`, fix: "Use the billing account's role, or correct the account ID." });
+    steps.push({
+      name: "Account",
+      state: "fail",
+      detail: `Credentials belong to ${accountId}, but ${b.expected_account_id} is registered.`,
+      fix: "Use the billing account's role, or correct the account ID.",
+    });
     return { status: "failed" as const, accountId, identity, steps };
   }
-  steps.push({ name: "Account", state: b.expected_account_id ? "ok" : "warn", detail: b.expected_account_id ? "Matches the registered account." : `No account ID registered. Seen: ${accountId}.` });
+  steps.push({
+    name: "Account",
+    state: b.expected_account_id ? "ok" : "warn",
+    detail: b.expected_account_id
+      ? "Matches the registered account."
+      : `No account ID registered. Seen: ${accountId}.`,
+  });
   const c = injected ?? billingClients(auth);
-  const probe = async (name: string, action: string, fn: () => Promise<unknown>) => {
+  const probe = async (
+    name: string,
+    action: string,
+    fn: () => Promise<unknown>,
+  ) => {
     try {
       await fn();
       steps.push({ name, state: "ok", detail: `Allowed (${action}).` });
@@ -577,30 +664,69 @@ export async function billingDoctor(b: BillingRow, injected?: Clients & { sts?: 
         name,
         state: "warn",
         detail: f.error ?? "failed",
-        fix: f.state === "denied" ? `Add ${action} to the OpsX billing policy.` : f.state === "not_enabled" ? "The AWS feature isn't turned on for this account. OpsX never turns it on." : f.state === "cap" ? "Today's request budget is used up; try tomorrow or raise the limit." : undefined,
+        fix:
+          f.state === "denied"
+            ? `Add ${action} to the OpsX billing policy.`
+            : f.state === "not_enabled"
+              ? "The AWS feature isn't turned on for this account. OpsX never turns it on."
+              : f.state === "cap"
+                ? "Today's request budget is used up; try tomorrow or raise the limit."
+                : undefined,
       });
     }
   };
   try {
     const d = today();
-    await probe("Cost Explorer (uses 1 of today's requests)", "ce:GetCostAndUsage", async () => {
-      await takeRequest(b.id, b.daily_request_cap);
-      await c.ce.send(new GetCostAndUsageCommand({ TimePeriod: { Start: ymd(addDays(d, -1)), End: ymd(d) }, Granularity: "DAILY", Metrics: ["UnblendedCost"] }));
-    });
-    await probe("Budgets", "budgets:ViewBudget", () => c.budgets.send(new DescribeBudgetsCommand({ AccountId: accountId!, MaxResults: 1 })));
-    await probe("Free Tier", "freetier:GetFreeTierUsage", () => c.freetier.send(new GetFreeTierUsageCommand({ maxResults: 1 })));
-    await probe("Cost Optimization Hub", "cost-optimization-hub:ListRecommendations", () => c.coh.send(new ListRecommendationsCommand({ maxResults: 1 })));
+    await probe(
+      "Cost Explorer (uses 1 of today's requests)",
+      "ce:GetCostAndUsage",
+      async () => {
+        await takeRequest(b.id, b.daily_request_cap);
+        await c.ce.send(
+          new GetCostAndUsageCommand({
+            TimePeriod: { Start: ymd(addDays(d, -1)), End: ymd(d) },
+            Granularity: "DAILY",
+            Metrics: ["UnblendedCost"],
+          }),
+        );
+      },
+    );
+    await probe("Budgets", "budgets:ViewBudget", () =>
+      c.budgets.send(
+        new DescribeBudgetsCommand({ AccountId: accountId!, MaxResults: 1 }),
+      ),
+    );
+    await probe("Free Tier", "freetier:GetFreeTierUsage", () =>
+      c.freetier.send(new GetFreeTierUsageCommand({ maxResults: 1 })),
+    );
+    await probe(
+      "Cost Optimization Hub",
+      "cost-optimization-hub:ListRecommendations",
+      () => c.coh.send(new ListRecommendationsCommand({ maxResults: 1 })),
+    );
   } finally {
     if (!injected) Object.values(c).forEach((x) => x.destroy());
   }
   const ce = steps.find((s) => s.name.startsWith("Cost Explorer"));
-  const status = ce?.state === "ok" ? (steps.some((s) => s.state !== "ok") ? ("partial" as const) : ("ok" as const)) : ("failed" as const);
+  const status =
+    ce?.state === "ok"
+      ? steps.some((s) => s.state !== "ok")
+        ? ("partial" as const)
+        : ("ok" as const)
+      : ("failed" as const);
   return { status, accountId, identity, steps };
 }
 
 export function billingPolicy() {
   return {
     Version: "2012-10-17",
-    Statement: [{ Sid: "OpsXBillingReadOnly", Effect: "Allow", Action: BILLING_ACTIONS.map(([a]) => a), Resource: "*" }],
+    Statement: [
+      {
+        Sid: "OpsXBillingReadOnly",
+        Effect: "Allow",
+        Action: BILLING_ACTIONS.map(([a]) => a),
+        Resource: "*",
+      },
+    ],
   };
 }

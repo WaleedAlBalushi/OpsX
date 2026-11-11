@@ -1,3 +1,4 @@
+import { explainIncreases, reconcile } from "./cost-analysis";
 import {
   BadRequestException,
   Body,
@@ -265,7 +266,7 @@ export class AwsBillingController {
         unit: string;
         estimated: boolean;
       }>(
-        "SELECT period, dimension, key, amount, unit, estimated FROM aws_cost_points WHERE billing_id = $1 AND granularity = 'month' ORDER BY period, dimension, amount DESC",
+        "SELECT period, dimension, key, amount, unit, estimated, costs, quantity, quantity_unit FROM aws_cost_points WHERE billing_id = $1 AND granularity = 'month' AND dimension <> 'usage_type' ORDER BY period, dimension, amount DESC",
         [b.id],
       )
     ).map((m) => ({
@@ -293,7 +294,88 @@ export class AwsBillingController {
          OR (r.type = 'ec2_instance' AND r.state = 'stopped' AND jsonb_array_length(COALESCE(r.config->'volumes', '[]')) > 0))
        ORDER BY r.type, r.region LIMIT 200`,
     );
+    const summary = summarize(days);
+    // Usage types per service with their quantities (billing dimensions), as AWS reported them.
+    const usage = (
+      await query<{
+        period: Date;
+        key: string;
+        amount: string;
+        unit: string;
+        estimated: boolean;
+        costs: Record<string, number> | null;
+        quantity: string | null;
+        quantity_unit: string | null;
+      }>(
+        "SELECT period, key, amount, unit, estimated, costs, quantity, quantity_unit FROM aws_cost_points WHERE billing_id = $1 AND granularity = 'month' AND dimension = 'usage_type' ORDER BY period, amount DESC",
+        [b.id],
+      )
+    ).map((u) => ({
+      ...u,
+      period: new Date(u.period).toISOString().slice(0, 10),
+      amount: Number(u.amount),
+      quantity: u.quantity === null ? null : Number(u.quantity),
+      quantityUnit: u.quantity_unit,
+    }));
+    const parts = (b.parts ?? {}) as Record<
+      string,
+      { at: string; state: string } | undefined
+    >;
+    const okAt = (p: string) =>
+      parts[p]?.state === "ok" ? parts[p]!.at : null;
+    const thisMonth = summary.window.thisMonth;
+    const budgets = (data.budgets?.data ?? []) as Parameters<
+      typeof reconcile
+    >[0]["budgets"];
+    const recon = reconcile({
+      unit: summary.unit,
+      mtd: summary.mtd,
+      mtdBeforeToday: summary.daily
+        .filter((d) => d.day >= thisMonth && d.day < summary.window.today)
+        .reduce((m, d) => m + d.amount, 0),
+      services: summary.services,
+      window: summary.window,
+      recordTypes: months.filter(
+        (m) => m.dimension === "record_type" && m.period === thisMonth,
+      ),
+      budgets,
+      forecast:
+        (data.forecast?.data as Parameters<typeof reconcile>[0]["forecast"]) ??
+        null,
+      readAt: {
+        daily: okAt("daily"),
+        months: okAt("by_record_type"),
+        budgets: okAt("budgets"),
+        forecast: okAt("forecast"),
+      },
+    });
+    const changes = await query<{
+      type: string;
+      resource_id: string;
+      name: string | null;
+      kind: string;
+      at: string;
+      region: string;
+      row_id: string | null;
+      fields: string[] | null;
+    }>(
+      `SELECT c.type, c.resource_id, c.name, c.kind, c.at, c.region, c.fields, r.id AS row_id FROM aws_resource_changes c
+       LEFT JOIN aws_resources r ON r.account_id = c.account_id AND r.region = c.region AND r.type = c.type AND r.resource_id = c.resource_id
+       WHERE c.at > NOW() - interval '15 days' ORDER BY c.at DESC LIMIT 500`,
+    );
+    const explanations = explainIncreases({
+      increases: summary.increases,
+      window: { d14: summary.window.d14, today: summary.window.today },
+      anomalies: (data.anomalies?.data ?? []) as Parameters<
+        typeof explainIncreases
+      >[0]["anomalies"],
+      usage,
+      changes: changes.map((c) => ({ ...c, at: new Date(c.at).toISOString() })),
+    });
     return {
+      reconcile: recon,
+      usage,
+      explanations,
       billing: {
         id: b.id,
         name: b.name,
@@ -304,7 +386,7 @@ export class AwsBillingController {
         used_today: await usedToday(b.id),
         refresh_hours: b.refresh_hours,
       },
-      summary: summarize(days),
+      summary,
       months,
       data,
       idle,

@@ -357,7 +357,7 @@ export function AwsOverview({
                     AWS Cost Explorer, unblended, {x.cost.window.thisMonth} to
                     today
                     {x.cost.forecast
-                      ? ` · AWS forecast to month end ${money(x.cost.forecast.amount, x.cost.forecast.unit)}`
+                      ? ` · AWS forecast from today to month end ${money(x.cost.forecast.amount, x.cost.forecast.unit)}`
                       : ""}
                     {x.cost.lastRefresh
                       ? ` · read ${sinceAgo(x.cost.lastRefresh)}`

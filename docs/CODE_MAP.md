@@ -89,15 +89,15 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Coverage, Resource Explorer, resource drawer, type labels | `aws.controller.ts` (`coverage`, `inventory`) | `AwsDiscovery.tsx` (`TYPE_LABEL`, `CoveragePanel`, `MissingPermissions`, `ReadGaps` (unread notice reused by other pages), `ResourceExplorerView`, `ResourceDrawer`) |
 | Architecture diagram | `topology.ts` (builder), `aws.controller.ts` (`topology`, `topology/layout`) | `AwsTopology.tsx`, `awsLayout.ts` (layout + `ICON` map; test `awsLayout.test.ts`), `web/public/aws-icons/` |
 | Changes & CloudTrail | `cloudtrail.ts`, `aws.controller.ts` (`changes`) | `AwsChanges.tsx` |
-| Cost & Budgets | `billing.ts`, `billing.controller.ts` | `AwsCost.tsx` |
+| Cost & Optimization | `billing.ts` (reads, `COST_METRICS`), `billing.controller.ts`, `cost-analysis.ts` (`reconcile`, `explainIncreases`, `CE_SERVICE`) | `AwsCost.tsx` (`Breakdown`, `Increases`, `Reconcile`) |
 | Security & IAM | `exposure.ts` (indicators), `aws.controller.ts` (`security`) | `AwsSecurity.tsx` |
 | EC2 / EBS views (4a), workspace tabs | `reads.ts` | `AwsOperations.tsx` (`AWS_TABS`, `MOVED` redirects, `ResourcesWorkspace`, `ComputeView`, `StorageView`, `InstanceCharts`) |
 | CLI check | `selftest.ts` (`opsxctl aws-check`) | — |
 | Styles | — | `aws.css` |
 
 Migrations: `202611121000_aws_inventory`, `…281000_aws_discovery`, `…291000_aws_topology_layouts`,
-`…301000_aws_cloudtrail`, `202612011000_aws_billing`. Docs: `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`,
-`docs/runbooks/aws-account-intelligence.md`, notes `docs/progress/2026-11-10-aws-*.md`.
+`…301000_aws_cloudtrail`, `202612011000_aws_billing`, `202612021000_aws_cost_detail`. Docs: `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`,
+`docs/runbooks/aws-account-intelligence.md`, notes `docs/progress/2026-11-1*-aws-*.md`.
 
 ## 5. Recipes (small steps, exact files)
 

@@ -47,7 +47,8 @@ it. Indicators say which configuration they come from and what they don't prove.
 1. In the billing account (for the lab, the same account), give the role the billing policy: **Cost & Budgets ›
    Billing connection › Read-only billing policy**. Cost Explorer must be enabled in the account (Billing console).
 2. **Connect billing** (admin): name, billing account ID, instance role or a role to assume, request limit (20 a
-   day by default; each Cost Explorer request, page and doctor probe counts, $0.01 each at AWS's price).
+   day by default; each Cost Explorer request, page and doctor probe counts, $0.01 each at AWS's price). A refresh
+   makes 7 requests (daily by service, Region, account, charge type, usage type, forecast, anomalies).
 3. **Run billing doctor**, then **Read now**. Amounts appear within a minute. AWS updates cost data at least once a
    day: today and yesterday are marked estimated.
 

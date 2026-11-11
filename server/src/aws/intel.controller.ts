@@ -11,6 +11,7 @@ import { one, query } from "../db";
 import type { AuthedRequest } from "../auth/guard";
 import { uuid } from "../validate";
 import { billings, summarize, type DayRow } from "./billing";
+import { CE_SERVICE } from "./cost-analysis";
 import { COLLECTORS, collector } from "./collectors";
 import { CATEGORY_LABEL, type AwsCategory } from "./collectors/types";
 import { GLOBAL } from "./discovery";
@@ -44,24 +45,6 @@ export function unreadFrom(cov: Cov[], off: string[] = []): Unread {
         : st.replace(/_/g, " ");
   };
 }
-
-// Cost Explorer service names that bill each resource type. Only matched against what AWS returned: no price guessed.
-const CE_SERVICE: Record<string, string[]> = {
-  ec2_instance: ["Amazon Elastic Compute Cloud - Compute"],
-  ebs_volume: ["EC2 - Other"],
-  ebs_snapshot: ["EC2 - Other"],
-  elastic_ip: ["EC2 - Other", "Amazon Virtual Private Cloud"],
-  nat_gateway: ["EC2 - Other"],
-  load_balancer: ["Amazon Elastic Load Balancing"],
-  rds_instance: ["Amazon Relational Database Service"],
-  rds_cluster: ["Amazon Relational Database Service"],
-  s3_bucket: ["Amazon Simple Storage Service"],
-  lambda_function: ["AWS Lambda"],
-  cloudwatch_alarm: ["AmazonCloudWatch"],
-  vpc_endpoint: ["Amazon Virtual Private Cloud"],
-  vpn_connection: ["Amazon Virtual Private Cloud"],
-  kms_key: ["AWS Key Management Service"],
-};
 
 async function costData() {
   const [b] = await billings();
