@@ -16,12 +16,13 @@ export interface TNode {
   badges: string[];
   children: TNode[];
   placed?: string;
+  missing?: string;
   subtype?: string;
 }
 export interface TSubnet extends TNode {
   cidr: string | null;
   zone: string | null;
-  tier: "public" | "private" | "isolated";
+  tier: "public" | "private" | "isolated" | "unknown";
   tierWhy: string;
   routeTable: { row: string; id: string; name: string } | null;
   nacl: { row: string; id: string; name: string } | null;
@@ -78,6 +79,7 @@ export type GroupKind =
   | "subnet-public"
   | "subnet-private"
   | "subnet-isolated"
+  | "subnet-unknown"
   | "lane";
 export interface LNode {
   id: string;
@@ -283,7 +285,9 @@ export function layoutTopology(
                   ? "subnet-public"
                   : s.tier === "private"
                     ? "subnet-private"
-                    : "subnet-isolated",
+                    : s.tier === "unknown"
+                      ? "subnet-unknown"
+                      : "subnet-isolated",
               parent: zid,
               x: PAD,
               y: sy,
@@ -520,4 +524,5 @@ export const GROUP_ICON: Partial<Record<GroupKind, string>> = {
   "subnet-public": "group_public_subnet",
   "subnet-private": "group_private_subnet",
   "subnet-isolated": "group_private_subnet",
+  "subnet-unknown": "group_private_subnet",
 };

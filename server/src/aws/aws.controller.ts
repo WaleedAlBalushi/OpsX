@@ -308,6 +308,7 @@ export class AwsController {
       enabledRegions: a.enabled_regions,
       excludedRegions: a.excluded_regions,
       collectorsOff: a.collectors_off,
+      identity: (await one<{ identity: string | null }>("SELECT identity FROM aws_accounts WHERE id = $1", [a.id]))?.identity ?? null,
       rows,
       collector: collectorState,
       global: GLOBAL,
@@ -361,7 +362,15 @@ export class AwsController {
       "SELECT view, positions FROM aws_topology_layouts WHERE account_id = $1",
       [a.id],
     );
-    const t = buildTopology(rows, links);
+    // Why a diagram read is missing, so the builder can mark what it couldn't read instead of leaving it out.
+    const unread = (r: string, c: string) => {
+      const x = cov.find((v) => v.region === r && v.collector === c);
+      const st = x?.state ?? "never";
+      if (st === "complete" || st === "partial") return null;
+      if (st === "denied") return `no permission${x?.missing_action ? ` (${x.missing_action})` : ""}`;
+      return st === "failed" ? "the read failed" : st === "never" ? "not read yet" : st.replace(/_/g, " ");
+    };
+    const t = buildTopology(rows, links, unread);
     const recent = await query<{ type: string; resource_id: string; at: string }>(
       `SELECT DISTINCT ON (type, resource_id) type, resource_id, at FROM aws_resource_changes
        WHERE account_id = $1 AND at > NOW() - interval '24 hours' AND kind <> 'deleted' ORDER BY type, resource_id, at DESC`,
@@ -520,7 +529,7 @@ export class AwsController {
     const policies = pick(["iam_policy"]).map((p) => ({ row: p.id, name: p.name, arn: p.resource_id, attachments: p.config.attachments, updated: p.config.updated }));
     const cov = await query<{ region: string; collector: string; state: string; missing_action: string | null; note: string | null; last_success: string | null }>(
       `SELECT region, collector, state, missing_action, note, last_success FROM aws_coverage WHERE account_id = $1 AND collector = ANY($2)`,
-      [a.id, COLLECTORS.filter((c) => c.category === "security" || c.category === "identity").map((c) => c.id)],
+      [a.id, COLLECTORS.map((c) => c.id)],
     );
     return {
       indicators: indicators(rows),
@@ -539,7 +548,7 @@ export class AwsController {
           databasesUnencrypted: pick(["rds_instance"]).filter((d) => d.config.encrypted === false).length,
         },
       },
-      coverage: cov,
+      coverage: cov.map((c) => ({ ...c, title: collector(c.collector)?.title ?? c.collector })),
       regions: scopeRegions(a),
     };
   }
@@ -581,7 +590,18 @@ export class AwsController {
       `SELECT r.category, r.type, r.region, count(*)::int AS n FROM aws_resources r WHERE ${where} GROUP BY 1, 2, 3`,
       params,
     );
-    return { rows, facets, limit: 1000 };
+    // Reads that didn't complete for this filter: an empty list must never be mistaken for an empty account.
+    const inCategory = COLLECTORS.filter((c) => !params[1] || c.category === params[1]);
+    const gapRows = await query<{ account: string; region: string; collector: string; state: string; missing_action: string | null }>(
+      `SELECT k.name AS account, c.region, c.collector, c.state, c.missing_action FROM aws_coverage c
+       JOIN aws_accounts a ON a.id = c.account_id JOIN connections k ON k.id = a.connection_id
+       WHERE ($1::uuid IS NULL OR c.account_id = $1) AND c.state NOT IN ('complete', 'partial') AND c.collector = ANY($2)
+         AND NOT (c.collector = ANY(a.collectors_off)) AND ($3::text IS NULL OR c.region = $3)
+       ORDER BY c.collector, c.region LIMIT 500`,
+      [params[0], inCategory.map((c) => c.id), params[3]],
+    );
+    const gaps = gapRows.map((g) => ({ ...g, title: collector(g.collector)?.title ?? g.collector }));
+    return { rows, facets, limit: 1000, gaps };
   }
 
   // One resource with its configuration, links (both directions, with the evidence of each) and recent changes.

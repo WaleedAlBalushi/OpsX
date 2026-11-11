@@ -12,6 +12,8 @@ object contents or log contents. Design: [AWS_ACCOUNT_INTELLIGENCE_PLAN.md](../A
 2. Give the OpsX role the new read-only policy. In OpsX: **AWS Operations › Accounts & Regions**, open the account,
    **Read-only IAM policy for this scope › Show policy › Copy policy JSON**. In the AWS console: IAM › Roles ›
    `OpsX-EC2-Role` › the OpsX policy › Edit › JSON › paste › Save. (This is an owner change in AWS, outside OpsX.)
+   If AWS refuses any read, the account shows a **Permissions to add** card: each refused read, the action AWS
+   named, the role OpsX signs in with, and buttons to copy the full policy or only the missing actions.
 3. In OpsX, on the account card: **Run Connection Doctor**. The "permission per service" list shows each collector.
    A missing one says exactly which action to add, or switch that collector off under **Scope**.
 4. **Read now**. Within a minute the collector reads every service; refresh the page. **Coverage by service and
@@ -67,6 +69,13 @@ it. Indicators say which configuration they come from and what they don't prove.
 | Not enabled | The AWS service isn't on (e.g. no Resource Explorer index) | Optional: the owner may turn it on. OpsX never does |
 | Not available | Region not enabled, or service not offered there | — |
 | Read failed | Network, throttling or an AWS error; older data stays with its age | Check outbound HTTPS from the OpsX server |
+
+## When the network reads are missing
+
+The diagram still draws what `ec2:DescribeInstances` and `ec2:DescribeVolumes` confirm: each instance with its
+attached volumes, inside its VPC, Availability Zone and subnet. Boxes OpsX couldn't read are dashed and marked
+**not read** (hover for the reason and the action to add). No CIDR, route, gateway or public / private tier is
+shown for them. Lists and security counters say **Unknown** for what wasn't read, never 0.
 
 ## Limits
 

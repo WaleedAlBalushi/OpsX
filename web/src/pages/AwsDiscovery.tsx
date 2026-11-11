@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
@@ -46,6 +47,7 @@ interface Coverage {
   enabledRegions: string[] | null;
   excludedRegions: string[];
   collectorsOff: string[];
+  identity: string | null;
   rows: CoverageRow[];
   collector: {
     heartbeat_at: string;
@@ -161,6 +163,200 @@ const covTag = (s: CovState | undefined) => {
   return <Tag tone={c.tone}>{c.word}</Tag>;
 };
 
+// --- Reads that didn't complete ------------------------------------------------------------------------------------------
+
+export interface Gap {
+  account?: string;
+  region: string;
+  collector: string;
+  title: string;
+  state: CovState;
+  missing_action: string | null;
+}
+
+// Shown above any list or counter built from discovery: a read without permission (or failed, or not done yet) means
+// that part of the account is unknown. It must never read as "nothing there".
+export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
+  if (!gaps.length) return null;
+  const of = (s: CovState) => [
+    ...new Set(gaps.filter((g) => g.state === s).map((g) => g.title)),
+  ];
+  const parts: Array<[CovState, string]> = [
+    ["denied", "no permission"],
+    ["failed", "read failed"],
+    ["never", "not read yet"],
+    ["not_enabled", "service not enabled in AWS"],
+    ["not_supported", "not available in the Region"],
+  ];
+  const blind = of("denied").length + of("failed").length + of("never").length;
+  return (
+    <p className="aws-topo-fresh" role="status">
+      <Tag tone={blind ? "warn" : "unk"}>
+        {blind ? "Incomplete picture" : "Some services not enabled"}
+      </Tag>
+      <span>
+        {blind > 0 && (
+          <>
+            {what} below is missing {blind} read
+            {blind === 1 ? "" : "s"}: what exists there is{" "}
+            <b>unknown, not empty</b>.{" "}
+          </>
+        )}
+        {parts.map(([s, word]) => {
+          const list = of(s);
+          return list.length ? (
+            <span key={s} title={list.join("\n")}>
+              <b>{word}</b>: {list.slice(0, 6).join(", ")}
+              {list.length > 6 ? ` and ${list.length - 6} more` : ""}.{" "}
+            </span>
+          ) : null;
+        })}
+        {of("denied").length > 0 && (
+          <Link to="/aws/accounts">See the permissions to add</Link>
+        )}
+      </span>
+    </p>
+  );
+}
+
+// The exact read-only permissions an AWS administrator has to add, built from what AWS refused. OpsX can't (and
+// mustn't) change IAM itself.
+function MissingPermissions({
+  accountId,
+  identity,
+  denied,
+  actions,
+  total,
+}: {
+  accountId: string;
+  identity: string | null;
+  denied: Array<{
+    title: string;
+    region: string;
+    refused: string | null;
+    needs: string[];
+  }>;
+  actions: string[];
+  total: number;
+}) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  // arn:aws:sts::<account>:assumed-role/<role>/<session> or arn:aws:iam::<account>:role|user/<name>
+  const m = identity?.match(/:(assumed-role|role|user)\/([^/]+)/);
+  const who = m
+    ? `${m[1] === "user" ? "IAM user" : "role"} ${m[2]}`
+    : "the role OpsX signs in with";
+  const copy = async (what: "policy" | "actions") => {
+    setErr(null);
+    try {
+      const text =
+        what === "actions"
+          ? actions.join("\n")
+          : JSON.stringify(
+              (
+                await api.get<{ document: unknown }>(
+                  `/aws/accounts/${accountId}/policy`,
+                )
+              ).document,
+              null,
+              2,
+            );
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+    } catch (e) {
+      setErr(e);
+    }
+  };
+  return (
+    <Card
+      title="Permissions to add"
+      tag={
+        <Tag tone="bad">
+          {denied.length} of {total} reads refused by AWS
+        </Tag>
+      }
+      wide
+    >
+      <p className="dk-note">
+        AWS refused these reads for <b>{who}</b>
+        {identity ? <span className="mono"> ({identity})</span> : null}. Until
+        the read-only actions below are added, those parts of the account are
+        unknown to OpsX: they are not counted as empty or as clean.
+      </p>
+      <ol className="aws-steps">
+        <li>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void copy("policy")}
+          >
+            {copied === "policy" ? "Copied" : "Copy the full policy JSON"}
+          </button>{" "}
+          It holds every action OpsX uses for the collectors switched on (
+          {actions.length} of them are missing now), Describe / List / Get only.
+        </li>
+        <li>
+          An AWS administrator opens{" "}
+          <b>IAM › Roles › {m ? m[2] : "the OpsX role"} › Permissions</b>, edits
+          the OpsX policy (JSON tab), replaces its content with the copied
+          policy and saves. With the AWS CLI instead:{" "}
+          <span className="mono">
+            aws iam put-role-policy --role-name {m ? m[2] : "<role>"}{" "}
+            --policy-name OpsXReadOnly --policy-document
+            file://opsx-readonly.json
+          </span>{" "}
+          (adds it as an inline policy).
+        </li>
+        <li>
+          Back here: <b>Run Connection Doctor</b>, then <b>Read now</b>. The
+          table below turns Complete within a minute or two.
+        </li>
+      </ol>
+      <ErrorNote error={err} />
+      <DataTable
+        rows={denied}
+        rowKey={(d) => `${d.title}|${d.region}`}
+        pageSize={40}
+        columns={[
+          {
+            key: "t",
+            head: "Read",
+            cell: (d) => d.title,
+            sort: (d) => d.title,
+          },
+          { key: "r", head: "Region", cell: (d) => d.region },
+          {
+            key: "x",
+            head: "AWS refused",
+            cell: (d) => (
+              <span className="mono">{d.refused ?? "not named by AWS"}</span>
+            ),
+          },
+          {
+            key: "n",
+            head: "Actions this read needs",
+            cell: (d) => <span className="mono">{d.needs.join(", ")}</span>,
+          },
+        ]}
+      />
+      <p className="dk-note">
+        <button
+          type="button"
+          className="aws-link"
+          onClick={() => void copy("actions")}
+        >
+          {copied === "actions"
+            ? "Copied"
+            : `Copy only the ${actions.length} missing actions`}
+        </button>{" "}
+        · A read you don't want can be switched off under Scope instead: it then
+        leaves the policy and this list. OpsX never enables an AWS service and
+        never changes IAM.
+      </p>
+    </Card>
+  );
+}
+
 // --- Coverage ----------------------------------------------------------------------------------------------------------
 
 export function CoveragePanel({
@@ -209,6 +405,39 @@ export function CoveragePanel({
       .sort()
       .at(-1) ?? null;
   const categories = [...new Set(on.map((x) => x.categoryLabel))];
+  const cellsOf = (x: Collector) =>
+    (x.scope === "global" ? [c.global] : c.regions).map((r) => ({
+      region: r,
+      row: byKey.get(`${r}|${x.id}`),
+    }));
+  const denied = on.flatMap((x) =>
+    cellsOf(x)
+      .filter((k) => k.row?.state === "denied")
+      .map((k) => ({
+        title: x.title,
+        region: k.region,
+        refused: k.row?.missing_action ?? null,
+        needs: x.actions,
+      })),
+  );
+  // Actions already proven to work (a read that completed uses them) aren't asked for again.
+  const proven = new Set(
+    on
+      .filter((x) =>
+        cellsOf(x).every(
+          (k) => k.row?.state === "complete" || k.row?.state === "partial",
+        ),
+      )
+      .flatMap((x) => x.actions),
+  );
+  const missingActions = [
+    ...new Set(
+      on
+        .filter((x) => cellsOf(x).some((k) => k.row?.state === "denied"))
+        .flatMap((x) => x.actions)
+        .filter((a) => !proven.has(a)),
+    ),
+  ].sort();
   return (
     <div className="aws-cov">
       <div className="dk-tiles">
@@ -253,6 +482,15 @@ export function CoveragePanel({
           Start it with <span className="mono">cli/opsxctl start</span>. Splunk
           monitoring is not affected.
         </p>
+      )}
+      {denied.length > 0 && (
+        <MissingPermissions
+          accountId={account.id}
+          identity={c.identity}
+          denied={denied}
+          actions={missingActions}
+          total={cells.length}
+        />
       )}
       <Disclosure
         title="Coverage by service and Region"
@@ -614,6 +852,7 @@ export function ResourceExplorerView({
           n: number;
         }>;
         limit: number;
+        gaps: Gap[];
       }>(
         `/aws/inventory?${new URLSearchParams({ ...(account ? { accountId: account } : {}), ...(category ? { category } : {}), ...(query ? { q: query } : {}), ...(gone ? { gone: "1" } : {}) })}`,
       ),
@@ -683,6 +922,16 @@ export function ResourceExplorerView({
         </label>
       </form>
       <ErrorNote error={inv.error} />
+      {inv.data && (
+        <ReadGaps
+          gaps={inv.data.gaps}
+          what={
+            category
+              ? `The ${CATS.find((x) => x.value === category)?.label.toLowerCase() ?? category} list`
+              : "The list"
+          }
+        />
+      )}
       {!inv.data && !inv.error ? (
         <Loading />
       ) : (

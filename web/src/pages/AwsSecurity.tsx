@@ -7,6 +7,7 @@ import { DataTable, EmptyState, useView, ViewTabs } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import {
   COV,
+  ReadGaps,
   ResourceDrawer,
   typeLabel,
   type AccountLite,
@@ -140,6 +141,7 @@ interface Data {
   coverage: Array<{
     region: string;
     collector: string;
+    title: string;
     state: keyof typeof COV;
     missing_action: string | null;
     note: string | null;
@@ -171,6 +173,72 @@ const SOURCES: Array<[string, string]> = [
   ["s3.security", "S3 settings"],
 ];
 
+// What each headline number is built from. A number is shown only for what was read: with no readable input it says
+// "Unknown", and with some inputs missing it says so next to the number.
+const EXPOSURE_INPUTS = [
+  "ec2.security_groups",
+  "ec2.instances",
+  "vpc.subnets",
+  "vpc.route_tables",
+  "vpc.network_acls",
+  "ec2.volumes",
+  "rds.databases",
+  "s3.security",
+  "iam.authorization",
+  "iam.credentials",
+  "cloudtrail.trails",
+  "kms.keys",
+];
+const FINDING_INPUTS = [
+  "securityhub.findings",
+  "guardduty.findings",
+  "inspector.findings",
+  "accessanalyzer.findings",
+];
+const VIEW_INPUTS: Record<string, [string, string[]]> = {
+  exposure: ["The indicator list", EXPOSURE_INPUTS],
+  findings: ["The findings list", FINDING_INPUTS],
+  identities: ["The identity lists", ["iam.authorization", "iam.credentials"]],
+  logging: [
+    "The logging and encryption figures",
+    [
+      "cloudtrail.trails",
+      "config.recorders",
+      "kms.keys",
+      "wafv2.web_acls",
+      "s3.security",
+      "ec2.volumes",
+      "rds.databases",
+    ],
+  ],
+};
+type Cov = keyof typeof COV;
+function sourceState(x: Data, id: string): Cov {
+  const rows = x.coverage.filter((c) => c.collector === id);
+  if (!rows.length) return "never";
+  for (const s of [
+    "denied",
+    "failed",
+    "not_enabled",
+    "partial",
+    "not_supported",
+  ] as const)
+    if (rows.some((r) => r.state === s)) return s;
+  return rows.every((r) => r.state === "complete") ? "complete" : "never";
+}
+const readable = (s: Cov) => s === "complete" || s === "partial";
+// Readable inputs, inputs OpsX is blind to (no permission, failed, never read) and services that aren't on.
+function inputs(x: Data, ids: string[]) {
+  const st = ids.map((id) => sourceState(x, id));
+  return {
+    read: st.filter(readable).length,
+    blind: st.filter((s) => s === "denied" || s === "failed" || s === "never")
+      .length,
+    off: st.filter((s) => s === "not_enabled" || s === "not_supported").length,
+    total: ids.length,
+  };
+}
+
 export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
   const [account, setAccount] = useState(accounts[0]?.id ?? "");
   const [view, setView] = useView([
@@ -194,6 +262,11 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
       </EmptyState>
     );
   const x = d.data;
+  const exp = x ? inputs(x, EXPOSURE_INPUTS) : null;
+  const fin = x ? inputs(x, FINDING_INPUTS) : null;
+  const iam = x ? sourceState(x, "iam.authorization") : "never";
+  const trails = x ? sourceState(x, "cloudtrail.trails") : "never";
+  const config = x ? sourceState(x, "config.recorders") : "never";
   return (
     <>
       {accounts.length > 1 && (
@@ -220,36 +293,46 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
             <span className="dk-tile">
               Exposure indicators
               <b>
-                {x.indicators.filter((i) => i.severity === "high").length} high
+                {!exp!.read
+                  ? "Unknown"
+                  : `${x.indicators.filter((i) => i.severity === "high").length} high${exp!.blind ? " at least" : ""}`}
               </b>
               <span>
-                {x.indicators.filter((i) => i.severity === "medium").length}{" "}
-                medium ·{" "}
-                {x.indicators.filter((i) => i.severity === "low").length} low ·
-                from configuration
+                {!exp!.read
+                  ? "None of the configuration these rules check could be read"
+                  : `${x.indicators.filter((i) => i.severity === "medium").length} medium · ${x.indicators.filter((i) => i.severity === "low").length} low · OpsX rules over configuration${exp!.blind ? ` · ${exp!.blind} of ${exp!.total} inputs not read` : ""}`}
               </span>
             </span>
             <span className="dk-tile">
               AWS security findings
               <b>
-                {
-                  x.findings.filter((f) =>
-                    ["HIGH", "CRITICAL"].includes(f.severity),
-                  ).length
-                }{" "}
-                high or critical
+                {fin!.read
+                  ? `${x.findings.filter((f) => ["HIGH", "CRITICAL"].includes(f.severity)).length} high or critical`
+                  : fin!.blind
+                    ? "Unknown"
+                    : "No finding service enabled"}
               </b>
-              <span>{x.findings.length} active in total</span>
+              <span>
+                {fin!.read
+                  ? `${x.findings.length} active, reported by ${fin!.read} of ${fin!.total} AWS services`
+                  : "Security Hub, GuardDuty, Inspector, Access Analyzer"}
+                {fin!.blind ? ` · ${fin!.blind} not readable` : ""}
+                {fin!.off && fin!.read ? ` · ${fin!.off} not enabled` : ""}
+              </span>
             </span>
             <span className="dk-tile">
               Identities
               <b>
-                {x.identity.users.length} users ·{" "}
-                {x.identity.roles.filter((r) => !r.serviceLinked).length} roles
+                {readable(iam)
+                  ? `${x.identity.users.length} users · ${x.identity.roles.filter((r) => !r.serviceLinked).length} roles`
+                  : "Unknown"}
               </b>
               <span>
-                {x.identity.users.filter((u) => u.console && !u.mfa).length}{" "}
-                console users without MFA
+                {!readable(iam)
+                  ? `IAM wasn't read (${COV[iam].word.toLowerCase()}): users and roles aren't counted`
+                  : readable(sourceState(x, "iam.credentials"))
+                    ? `${x.identity.users.filter((u) => u.console && !u.mfa).length} console users without MFA`
+                    : "MFA and access keys not read"}
                 {x.identity.account
                   ? ` · root MFA ${x.identity.account.rootMfa ? "on" : "off"}`
                   : ""}
@@ -258,18 +341,25 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
             <span className="dk-tile">
               Audit logging
               <b>
-                {x.logging.trails.some(
-                  (t) => t.multiRegion && t.state === "logging",
-                )
-                  ? "Multi-Region trail logging"
-                  : x.logging.trails.length
-                    ? "No multi-Region trail"
-                    : "No trail read"}
+                {!readable(trails)
+                  ? "Unknown"
+                  : x.logging.trails.some(
+                        (t) => t.multiRegion && t.state === "logging",
+                      )
+                    ? "Multi-Region trail logging"
+                    : x.logging.trails.length
+                      ? "No multi-Region trail"
+                      : "No trail exists"}
               </b>
               <span>
+                {!readable(trails)
+                  ? `Trails weren't read (${COV[trails].word.toLowerCase()}) · `
+                  : ""}
                 {x.logging.recorders.some((r) => r.state === "recording")
                   ? "AWS Config recording"
-                  : "AWS Config not recording or not read"}
+                  : readable(config) || config === "not_enabled"
+                    ? "AWS Config not recording"
+                    : `AWS Config not read (${COV[config].word.toLowerCase()})`}
               </span>
             </span>
           </div>
@@ -278,22 +368,49 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
             value={view}
             onChange={setView}
             options={[
-              { key: "exposure", label: "Exposure", note: x.indicators.length },
+              {
+                key: "exposure",
+                label: "Exposure",
+                note: exp!.read ? x.indicators.length : "?",
+              },
               {
                 key: "findings",
                 label: "AWS findings",
-                note: x.findings.length,
+                note: fin!.read ? x.findings.length : fin!.blind ? "?" : 0,
               },
               { key: "identities", label: "Identities & policies" },
               { key: "logging", label: "Logging & encryption" },
             ]}
           />
+          <ReadGaps
+            what={VIEW_INPUTS[view][0]}
+            gaps={x.coverage.filter(
+              (c) =>
+                VIEW_INPUTS[view][1].includes(c.collector) &&
+                !readable(c.state),
+            )}
+          />
           {view === "exposure" ? (
-            <Exposure items={x.indicators} onOpen={setOpen} />
+            exp!.read ? (
+              <Exposure items={x.indicators} onOpen={setOpen} />
+            ) : (
+              <EmptyState title="Exposure unknown">
+                None of the configuration these rules check could be read, so
+                OpsX can't say whether anything is exposed.
+              </EmptyState>
+            )
           ) : view === "findings" ? (
             <Findings x={x} onOpen={setOpen} />
           ) : view === "identities" ? (
-            <Identities x={x} onOpen={setOpen} />
+            readable(iam) ? (
+              <Identities x={x} onOpen={setOpen} />
+            ) : (
+              <EmptyState title="Identities unknown">
+                IAM wasn't read ({COV[iam].word.toLowerCase()}), so OpsX shows
+                no users, roles, groups or policies rather than an empty list.
+                It needs iam:GetAccountAuthorizationDetails.
+              </EmptyState>
+            )
           ) : (
             <Logging x={x} onOpen={setOpen} />
           )}
@@ -312,21 +429,7 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
 
 // Which security sources OpsX could read: a source without permission or not enabled is named, never shown as clean.
 function SourcesLine({ x }: { x: Data }) {
-  const state = (id: string) => {
-    const rows = x.coverage.filter((c) => c.collector === id);
-    if (!rows.length) return "never" as const;
-    for (const s of [
-      "denied",
-      "failed",
-      "not_enabled",
-      "partial",
-      "not_supported",
-    ] as const)
-      if (rows.some((r) => r.state === s)) return s;
-    return rows.every((r) => r.state === "complete")
-      ? ("complete" as const)
-      : ("never" as const);
-  };
+  const state = (id: string) => sourceState(x, id);
   return (
     <p className="aws-topo-fresh" style={{ flexWrap: "wrap" }}>
       {SOURCES.map(([id, label]) => {
@@ -560,13 +663,15 @@ function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
               key: "k",
               head: "Access keys",
               cell: (u) =>
-                (u.keys ?? [])
-                  .filter((k) => k.status === "Active")
-                  .map(
-                    (k) =>
-                      `${k.key} (${keyAge(k.created)}, used ${(u.keyUse ?? []).find((x) => x.key === k.key)?.lastUsed ? sinceAgo((u.keyUse ?? []).find((x) => x.key === k.key)!.lastUsed!) : "never"})`,
-                  )
-                  .join("; ") || "none",
+                u.keys === null
+                  ? "not read"
+                  : u.keys
+                      .filter((k) => k.status === "Active")
+                      .map(
+                        (k) =>
+                          `${k.key} (${keyAge(k.created)}, used ${(u.keyUse ?? []).find((x) => x.key === k.key)?.lastUsed ? sinceAgo((u.keyUse ?? []).find((x) => x.key === k.key)!.lastUsed!) : "never"})`,
+                      )
+                      .join("; ") || "none",
             },
             {
               key: "g",

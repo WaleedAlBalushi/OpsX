@@ -84,8 +84,8 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Scheduler (collector process) | `scheduler.ts`, process `../aws-collector.ts` | — |
 | IAM policy generator | `policy.ts` | `AwsDiscovery.tsx` (`PolicyView`) |
 | Doctor | `doctor.ts` | `AwsOperations.tsx` |
-| Coverage, Resource Explorer, resource drawer, type labels | `aws.controller.ts` (`coverage`, `inventory`) | `AwsDiscovery.tsx` (`TYPE_LABEL`, `CoveragePanel`, `ResourceExplorerView`, `ResourceDrawer`) |
-| Architecture diagram | `topology.ts` (builder), `aws.controller.ts` (`topology`, `topology/layout`) | `AwsTopology.tsx`, `awsLayout.ts` (layout + `ICON` map), `web/public/aws-icons/` |
+| Coverage, Resource Explorer, resource drawer, type labels | `aws.controller.ts` (`coverage`, `inventory`) | `AwsDiscovery.tsx` (`TYPE_LABEL`, `CoveragePanel`, `MissingPermissions`, `ReadGaps` (unread notice reused by other pages), `ResourceExplorerView`, `ResourceDrawer`) |
+| Architecture diagram | `topology.ts` (builder), `aws.controller.ts` (`topology`, `topology/layout`) | `AwsTopology.tsx`, `awsLayout.ts` (layout + `ICON` map; test `awsLayout.test.ts`), `web/public/aws-icons/` |
 | Changes & CloudTrail | `cloudtrail.ts`, `aws.controller.ts` (`changes`) | `AwsChanges.tsx` |
 | Cost & Budgets | `billing.ts`, `billing.controller.ts` | `AwsCost.tsx` |
 | Security & IAM | `exposure.ts` (indicators), `aws.controller.ts` (`security`) | `AwsSecurity.tsx` |

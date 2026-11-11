@@ -219,7 +219,7 @@ describe("tiers", () => {
     expect(tierOf(rows[6]!).why).toContain("igw-1");
     expect(tierOf(rows[7]!)).toMatchObject({ tier: "private" });
     expect(tierOf(rows[5]!)).toMatchObject({ tier: "isolated" });
-    expect(tierOf(null).tier).toBe("isolated");
+    expect(tierOf(null).tier).toBe("unknown");
   });
 });
 
@@ -280,7 +280,10 @@ describe("buildTopology", () => {
     expect(e("route")).toContain("subnet:subnet-prv-a>nat_gateway:nat-1");
     expect(e("route")).toContain("internet:eu-north-1>internet_gateway:igw-1");
     expect(e("lb")).toEqual(["load_balancer:app/web/abc>ec2_instance:i-web"]);
-    expect(e("security").sort()).toEqual(["internet:eu-north-1>security_group:sg-web", "security_group:sg-web>security_group:sg-db"]);
+    expect(e("security").sort()).toEqual([
+      "internet:eu-north-1>security_group:sg-web",
+      "security_group:sg-web>security_group:sg-db",
+    ]);
     const inf = t.edges.find((x) => x.kind === "inferred")!;
     expect(inf.layer).toBe("inferred");
     expect(`${inf.from}>${inf.to}`).toBe(
@@ -299,5 +302,102 @@ describe("buildTopology", () => {
       link("target_group", "web-tg/def", "targets", "ec2_instance", "i-gone"),
     ]);
     expect(t2.edges.some((x) => x.to === "ec2_instance:i-gone")).toBe(false);
+  });
+});
+
+// The role can read only instances and volumes (the network reads are refused): the confirmed chain is still drawn.
+describe("buildTopology without the network reads", () => {
+  const only: Row[] = [
+    row(
+      "ec2_instance",
+      "i-splunk-2",
+      { vpcId: "vpc-9", subnetId: "subnet-9", zone: "eu-north-1b" },
+      { name: "opsx-splunk-02", state: "running" },
+    ),
+    row(
+      "ec2_instance",
+      "i-splunk-1",
+      { vpcId: "vpc-9", subnetId: "subnet-9", zone: "eu-north-1b" },
+      { name: "opsx-splunk-01", state: "running" },
+    ),
+    row(
+      "ebs_volume",
+      "vol-root-2",
+      { attachments: [{ instanceId: "i-splunk-2" }], zone: "eu-north-1b" },
+      { state: "in-use" },
+    ),
+    row(
+      "ebs_volume",
+      "vol-data-2",
+      { attachments: [{ instanceId: "i-splunk-2" }], zone: "eu-north-1b" },
+      { state: "in-use" },
+    ),
+    row(
+      "ebs_volume",
+      "vol-orphan",
+      { attachments: [{ instanceId: "i-not-read" }] },
+      { state: "in-use" },
+    ),
+  ];
+  const unread = (_r: string, c: string) =>
+    c === "ec2.instances" || c === "ec2.volumes"
+      ? null
+      : `no permission (ec2:Describe…)`;
+  const t = buildTopology(only, [], unread);
+  const r = t.regions[0]!;
+  const vpc = r.vpcs[0]!;
+  const sn = vpc.zones[0]!.subnets[0]!;
+
+  it("draws VPC → AZ → subnet → instance → volumes from ec2:DescribeInstances alone", () => {
+    expect(vpc.id).toBe("vpc-9");
+    expect(vpc.zones.map((z) => z.zone)).toEqual(["eu-north-1b"]);
+    expect(sn.id).toBe("subnet-9");
+    expect(sn.nodes.map((x) => x.id).sort()).toEqual([
+      "i-splunk-1",
+      "i-splunk-2",
+    ]);
+    expect(
+      sn.nodes
+        .find((x) => x.id === "i-splunk-2")!
+        .children.map((c) => c.id)
+        .sort(),
+    ).toEqual(["vol-data-2", "vol-root-2"]);
+  });
+  it("marks the VPC and subnet as not read, with the missing action, and invents nothing", () => {
+    expect(vpc.row).toBe("");
+    expect(vpc.missing).toMatch(
+      /no permission.*ec2:DescribeVpcs.*ec2:DescribeInstances/,
+    );
+    expect(vpc.cidr).toBeNull();
+    expect(sn.missing).toMatch(/ec2:DescribeSubnets/);
+    expect(sn.tier).toBe("unknown");
+    expect(sn.cidr).toBeNull();
+    expect(t.edges).toEqual([]);
+    expect(r.internet).toBe(false);
+    expect(t.counts.vpc).toBeUndefined();
+  });
+  it("never calls an attached volume 'not attached', and never drops an instance", () => {
+    expect(r.services.map((x) => x.id)).toEqual(["vol-orphan"]);
+    expect(r.services[0]!.placed).toBeUndefined();
+    expect(r.services[0]!.missing).toMatch(/Attached to i-not-read/);
+    const loose = buildTopology([row("ec2_instance", "i-classic", {})], []);
+    expect(loose.regions[0]!.services.map((x) => x.id)).toEqual(["i-classic"]);
+  });
+  it("says public or private is unknown when the subnet is read but its route table isn't", () => {
+    const t2 = buildTopology(
+      [
+        row("vpc", "vpc-9", {}),
+        row("subnet", "subnet-9", {
+          vpcId: "vpc-9",
+          zone: "eu-north-1b",
+          cidr: "10.9.0.0/24",
+        }),
+      ],
+      [],
+      unread,
+    );
+    const s = t2.regions[0]!.vpcs[0]!.zones[0]!.subnets[0]!;
+    expect(s.tier).toBe("unknown");
+    expect(s.missing).toMatch(/Route tables not read: no permission/);
   });
 });

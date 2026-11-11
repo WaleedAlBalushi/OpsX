@@ -290,6 +290,7 @@ check "audit log is append-only" 'append-only' "$(dc exec -T db psql -U opsx -d 
 echo "AWS Account Intelligence (no AWS account: nothing invented)"
 check "aws collectors listed with their actions" '"actions":["ec2:DescribeSubnets"]' "$(call "$JAR" GET /aws/collectors)"
 check "aws inventory empty without an account" '"rows":[]' "$(call "$JAR" GET /aws/inventory)"
+check "aws inventory reports unread parts with the list" '"gaps":[]' "$(call "$JAR" GET /aws/inventory)"
 check "aws inventory needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/inventory)"
 check "aws scope change on unknown account refused" 'HTTP404' "$(call "$JAR" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/scope '{"regionMode":"all"}')"
 check "aws topology needs an account" 'HTTP400' "$(call "$JAR" GET /aws/topology)"

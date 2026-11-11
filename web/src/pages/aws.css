@@ -16,6 +16,8 @@
 .aws-filters input:not([type]), .aws-filters input[type="text"] { min-width: 220px; flex: 1; }
 .aws-link { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; text-align: left; }
 .aws-link:hover { text-decoration: underline; }
+.aws-steps { margin: 8px 0 12px; padding-left: 20px; font-size: 13px; display: grid; gap: 8px; }
+.aws-steps .mono { word-break: break-all; }
 .aws-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 640px) { .aws-diff { grid-template-columns: 1fr; } }
 
@@ -46,6 +48,10 @@ button.aws-g-title:hover { text-decoration: underline; }
 .aws-g-subnet-public { border: 1px solid color-mix(in oklab, var(--ok) 55%, transparent); background: color-mix(in oklab, var(--ok) 9%, var(--card)); }
 .aws-g-subnet-private { border: 1px solid color-mix(in oklab, var(--info) 55%, transparent); background: color-mix(in oklab, var(--info) 9%, var(--card)); }
 .aws-g-subnet-isolated { border: 1px solid var(--border-strong); background: var(--muted); }
+.aws-g-subnet-unknown { border: 1px dashed var(--border-strong); background: transparent; }
+.aws-g-missing { border-style: dashed; }
+.aws-chip-missing { cursor: help; border-style: dashed; }
+.aws-kid span { font-size: 10px; color: var(--muted-fg); white-space: nowrap; }
 .aws-g-lane { border: 1px dashed var(--border-strong); background: transparent; }
 .aws-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted-fg); cursor: pointer; }
 .aws-r { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 6px 4px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); text-align: center; position: relative; }

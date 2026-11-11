@@ -16,7 +16,7 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleHelp } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -85,18 +85,13 @@ const GroupNode = memo(function GroupNode({ data }: NodeProps<Node<Data>>) {
   const openable = !!l.node?.row;
   return (
     <div
-      className={`aws-g aws-g-${l.group}${data.dim ? " aws-dim" : ""}${data.match ? " aws-match" : ""}`}
+      className={`aws-g aws-g-${l.group}${l.node?.missing ? " aws-g-missing" : ""}${data.dim ? " aws-dim" : ""}${data.match ? " aws-match" : ""}`}
       style={{ width: l.w, height: l.h }}
     >
       {HANDLES}
       <div className="aws-g-head">
         {icon && (
-          <img
-            src={`/aws-icons/${icon}.svg`}
-            alt=""
-            width={22}
-            height={22}
-          />
+          <img src={`/aws-icons/${icon}.svg`} alt="" width={22} height={22} />
         )}
         {l.group === "vpc" && (
           <button
@@ -125,6 +120,11 @@ const GroupNode = memo(function GroupNode({ data }: NodeProps<Node<Data>>) {
           <span className="aws-g-title">{l.title}</span>
         )}
         {l.sub && <span className="aws-g-sub">{l.sub}</span>}
+        {l.node?.missing && (
+          <span className="aws-chip aws-chip-missing" title={l.node.missing}>
+            <CircleHelp size={12} aria-hidden="true" /> not read
+          </span>
+        )}
         {l.subnet && (
           <span className="aws-g-meta">
             {l.subnet.routeTable && (
@@ -174,7 +174,14 @@ const ResNode = memo(function ResNode({ data }: NodeProps<Node<Data>>) {
     <div
       className={`aws-r t-${n.tone}${data.dim ? " aws-dim" : ""}${data.match ? " aws-match" : ""}`}
       style={{ width: l.w, height: l.h }}
-      title={[typeLabel(n.type), n.id, n.health, ...n.badges, n.placed ?? ""]
+      title={[
+        typeLabel(n.type),
+        n.id,
+        n.health,
+        ...n.badges,
+        n.placed ?? "",
+        n.missing ?? "",
+      ]
         .filter(Boolean)
         .join("\n")}
     >
@@ -191,9 +198,10 @@ const ResNode = memo(function ResNode({ data }: NodeProps<Node<Data>>) {
         <i className={`aws-dot t-${n.tone}`} aria-hidden="true" />
         {n.health}
       </span>
-      {(n.badges.length > 0 || n.placed) && (
+      {(n.badges.length > 0 || n.placed || n.missing) && (
         <span className="aws-r-badges">
           {n.placed && <span title={n.placed}>≈ placed</span>}
+          {n.missing && <span title={n.missing}>? incomplete</span>}
           {n.badges.slice(0, 2).map((b) => (
             <span key={b} title={b}>
               {b}
@@ -208,11 +216,17 @@ const ResNode = memo(function ResNode({ data }: NodeProps<Node<Data>>) {
               key={c.key}
               type="button"
               className="aws-kid nodrag"
-              title={`${typeLabel(c.type)} ${c.name} · ${c.health}`}
+              title={[typeLabel(c.type), c.name, c.subtype, c.health]
+                .filter(Boolean)
+                .join(" · ")}
               onClick={() => data.onOpen(c.row)}
             >
               <img src={iconFor(c, dark())} alt="" width={14} height={14} />
-              <i className={`aws-dot t-${c.tone}`} aria-hidden="true" />
+              {n.children.length <= 2 && c.subtype ? (
+                <span>{c.subtype.split(" · ")[0]}</span>
+              ) : (
+                <i className={`aws-dot t-${c.tone}`} aria-hidden="true" />
+              )}
             </button>
           ))}
           {n.children.length > 4 && (
@@ -474,7 +488,12 @@ function Diagram({
           targetHandle: th,
           type: "smoothstep",
           // Labels only where they add meaning on the canvas; every edge opens its evidence on click.
-          label: e.kind === "route" && e.label !== "default route" ? e.label : e.kind === "connectivity" || e.kind === "security" ? e.label : undefined,
+          label:
+            e.kind === "route" && e.label !== "default route"
+              ? e.label
+              : e.kind === "connectivity" || e.kind === "security"
+                ? e.label
+                : undefined,
           className: `aws-e aws-e-${e.kind} aws-l-${e.layer}`,
           markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
           data: { e },
@@ -769,6 +788,10 @@ function Legend() {
       <span>
         <i className="aws-lg aws-g-subnet-isolated" /> Isolated (no default
         route)
+      </span>
+      <span>
+        <i className="aws-lg aws-g-subnet-unknown" /> Not read: named by another
+        read, details unknown
       </span>
       <span>
         <i className="aws-ll aws-l-configured" /> Configured in AWS

@@ -39,12 +39,13 @@ export interface TNode {
   badges: string[];
   children: TNode[];
   placed?: string; // how OpsX placed it, when AWS doesn't say directly
+  missing?: string; // what OpsX couldn't read about this element: drawn from another read's evidence, never filled in
   subtype?: string; // e.g. application / network load balancer
 }
 export interface TSubnet extends TNode {
   cidr: string | null;
   zone: string | null;
-  tier: "public" | "private" | "isolated";
+  tier: "public" | "private" | "isolated" | "unknown";
   tierWhy: string;
   routeTable: { row: string; id: string; name: string } | null;
   nacl: { row: string; id: string; name: string } | null;
@@ -195,10 +196,14 @@ export function routeTableOf(subnet: Row, tables: Row[]): Row | null {
 }
 
 // Public = a default route to an internet gateway; private = a default route elsewhere (NAT, transit, appliance);
-// isolated = no default route. Decided from the route table, the way AWS defines a public subnet.
+// isolated = no default route. Decided from the route table, the way AWS defines a public subnet. Without the route
+// table the tier is unknown: every subnet has one, so a missing table means it wasn't read, not that it's isolated.
 export function tierOf(rt: Row | null): { tier: TSubnet["tier"]; why: string } {
   if (!rt)
-    return { tier: "isolated", why: "No route table read for this subnet." };
+    return {
+      tier: "unknown",
+      why: "No route table read for this subnet: public or private is unknown.",
+    };
   const routes: Array<{
     destination: string | null;
     target: string | null;
@@ -233,9 +238,94 @@ export function tierOf(rt: Row | null): { tier: TSubnet["tier"]; why: string } {
   };
 }
 
-const TIER_ORDER = { public: 0, private: 1, isolated: 2 } as const;
+const TIER_ORDER = { public: 0, private: 1, isolated: 2, unknown: 3 } as const;
+const TIER_WORD = {
+  public: "Public",
+  private: "Private",
+  isolated: "Isolated",
+  unknown: "Public or private unknown",
+} as const;
 
-export function buildTopology(rows: Row[], links: Link[]): Topology {
+// Why a read is missing, in words ("no permission (ec2:DescribeVpcs)"), or null when the read is complete.
+export type Unread = (region: string, collector: string) => string | null;
+
+// VPCs and subnets that other reads name but whose own read is missing (no permission, failed, not read yet).
+// ec2:DescribeInstances gives each instance's VPC, subnet and Availability Zone, so the confirmed chain account →
+// Region → VPC → AZ → subnet → instance → volumes is still drawn. These rows have no database id and no configuration:
+// the diagram marks them "details not read" and never invents a CIDR, a tier or a route.
+function stubs(rows: Row[], unread?: Unread): Row[] {
+  const have = new Set(
+    rows.map((r) => `${r.region}|${r.type}|${r.resource_id}`),
+  );
+  const out = new Map<string, Row>();
+  const add = (
+    region: string,
+    type: "vpc" | "subnet",
+    id: string,
+    config: Record<string, any>,
+    from: Row,
+  ) => {
+    const k = `${region}|${type}|${id}`;
+    if (have.has(k) || out.has(k)) return;
+    const collector = type === "vpc" ? "vpc.vpcs" : "vpc.subnets";
+    const action = type === "vpc" ? "ec2:DescribeVpcs" : "ec2:DescribeSubnets";
+    out.set(k, {
+      id: "",
+      region,
+      type,
+      resource_id: id,
+      name: null,
+      state: null,
+      tags: {},
+      config: {
+        ...config,
+        stub: `${type === "vpc" ? "VPC" : "Subnet"} details not read: ${unread?.(region, collector) ?? "not in the last read"}. Needs ${action}. Shown because ${evidenceCall(from)} names it for ${from.name || from.resource_id}.`,
+      },
+      status: null,
+      observed_at: from.observed_at,
+    });
+  };
+  for (const r of rows) {
+    if (r.region === "global") continue;
+    if (typeof r.config?.vpcId === "string" && r.type !== "vpc")
+      add(r.region, "vpc", r.config.vpcId, {}, r);
+    if (
+      (r.type === "ec2_instance" || r.type === "nat_gateway") &&
+      typeof r.config?.subnetId === "string" &&
+      typeof r.config?.vpcId === "string"
+    )
+      add(
+        r.region,
+        "subnet",
+        r.config.subnetId,
+        { vpcId: r.config.vpcId, zone: r.config.zone ?? null },
+        r,
+      );
+  }
+  return [...out.values()];
+}
+const EVIDENCE_CALL: Record<string, string> = {
+  ec2_instance: "ec2:DescribeInstances",
+  subnet: "ec2:DescribeSubnets",
+  security_group: "ec2:DescribeSecurityGroups",
+  nat_gateway: "ec2:DescribeNatGateways",
+  route_table: "ec2:DescribeRouteTables",
+  network_acl: "ec2:DescribeNetworkAcls",
+  network_interface: "ec2:DescribeNetworkInterfaces",
+  load_balancer: "elasticloadbalancing:DescribeLoadBalancers",
+  rds_instance: "rds:DescribeDBInstances",
+  lambda_function: "lambda:ListFunctions",
+  vpc_endpoint: "ec2:DescribeVpcEndpoints",
+};
+const evidenceCall = (r: Row) =>
+  EVIDENCE_CALL[r.type] ?? `the ${r.type.replace(/_/g, " ")} read`;
+
+export function buildTopology(
+  real: Row[],
+  links: Link[],
+  unread?: Unread,
+): Topology {
+  const rows = [...real, ...stubs(real, unread)];
   const by = (t: string) => rows.filter((r) => r.type === t);
   const find = (t: string, id: string) =>
     rows.find((r) => r.type === t && r.resource_id === id);
@@ -284,9 +374,26 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
         (a: { instanceId: string }) => a.instanceId === r.resource_id,
       ),
     )) {
-      n.children.push(node(v));
+      const att = (v.config.attachments ?? []).find(
+        (a: { instanceId: string }) => a.instanceId === r.resource_id,
+      );
+      n.children.push(
+        node(v, {
+          subtype:
+            [
+              v.config.sizeGiB ? `${v.config.sizeGiB} GiB` : null,
+              v.config.volumeType,
+              att?.device,
+            ]
+              .filter(Boolean)
+              .join(" · ") || undefined,
+        }),
+      );
       placed.add(key(v.type, v.resource_id));
     }
+    const noVolumes = unread?.(r.region, "ec2.volumes");
+    if (noVolumes && !n.children.length)
+      n.badges.push(`Volumes not read: ${noVolumes}`);
     const extra = enis.filter(
       (e) => e.config.attachedInstance === r.resource_id,
     );
@@ -327,6 +434,9 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
       for (const s of subnets) {
         const rt = routeTableOf(s, vpcTables);
         const t = tierOf(rt);
+        const noTables = unread?.(region, "vpc.route_tables");
+        if (!rt && noTables)
+          t.why = `Route tables not read: ${noTables}. Public or private is unknown. Needs ec2:DescribeRouteTables.`;
         const acl = nacls.find(
           (n) =>
             inRegion(n) && (n.config.subnets ?? []).includes(s.resource_id),
@@ -353,8 +463,14 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
             : null,
           nodes: [],
         };
-        sn.health = `${t.tier === "public" ? "Public" : t.tier === "private" ? "Private" : "Isolated"} · ${s.config.cidr ?? ""}`;
-        sn.tone = "info";
+        // A subnet named only by another read: its own details are unknown, but an explicit route-table association
+        // (read from ec2:DescribeRouteTables) still decides its tier.
+        sn.health = s.config.stub
+          ? `Details not read${t.tier === "unknown" ? "" : ` · ${TIER_WORD[t.tier]}`}`
+          : `${TIER_WORD[t.tier]} · ${s.config.cidr ?? ""}`;
+        sn.tone = s.config.stub ? "unk" : "info";
+        if (s.config.stub) sn.missing = s.config.stub;
+        else if (t.tier === "unknown") sn.missing = t.why;
         placed.add(sn.key);
         // Resources AWS places in this subnet directly.
         for (const i of instances.filter(
@@ -545,7 +661,9 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
         securityGroups: sgs.map((g) => {
           const n = node(g);
           // Members: what uses this group (from the instances', interfaces', load balancers' and databases' own config).
-          for (const l of linksTo("security_group", g.resource_id, "uses").filter((x) => x.from_type !== "network_interface").slice(0, 60)) {
+          for (const l of linksTo("security_group", g.resource_id, "uses")
+            .filter((x) => x.from_type !== "network_interface")
+            .slice(0, 60)) {
             const m = find(l.from_type, l.from_id);
             if (m) n.children.push(node(m));
           }
@@ -563,8 +681,11 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
           return n;
         }),
       };
-      vn.health = `${vn.cidr ?? ""}${vn.isDefault ? " · default VPC" : ""}`;
-      vn.tone = "info";
+      vn.health = v.config.stub
+        ? "Details not read"
+        : `${vn.cidr ?? ""}${vn.isDefault ? " · default VPC" : ""}`;
+      vn.tone = v.config.stub ? "unk" : "info";
+      if (v.config.stub) vn.missing = v.config.stub;
       placed.add(vn.key);
       for (const g of sgs) placed.add(key(g.type, g.resource_id));
       vpcs.push(vn);
@@ -696,7 +817,10 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
           evidence: [l.evidence],
         });
     for (const g of by("security_group").filter(inRegion)) {
-      const open = (g.config.ingress ?? []).filter((r: { cidrs: string[]; ipv6: string[] }) => r.cidrs.includes("0.0.0.0/0") || r.ipv6.includes("::/0"));
+      const open = (g.config.ingress ?? []).filter(
+        (r: { cidrs: string[]; ipv6: string[] }) =>
+          r.cidrs.includes("0.0.0.0/0") || r.ipv6.includes("::/0"),
+      );
       if (open.length)
         addEdge({
           from: `internet:${region}`,
@@ -705,7 +829,14 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
           kind: "security",
           layer: "configured",
           label: `open: ${open.map((r: { protocol: string; from: number | null; to: number | null }) => portText(r)).join(", ")}`,
-          evidence: [{ call: "ec2:DescribeSecurityGroups", field: "IpPermissions[] 0.0.0.0/0 or ::/0", detail: "Configured rule. It doesn't prove anything is reachable: NACLs, routes and the host also decide." }],
+          evidence: [
+            {
+              call: "ec2:DescribeSecurityGroups",
+              field: "IpPermissions[] 0.0.0.0/0 or ::/0",
+              detail:
+                "Configured rule. It doesn't prove anything is reachable: NACLs, routes and the host also decide.",
+            },
+          ],
         });
     }
     let inferred = 0;
@@ -751,6 +882,7 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
         [
           "s3_bucket",
           "lambda_function",
+          "ec2_instance",
           "ebs_volume",
           "network_interface",
           "elastic_ip",
@@ -764,15 +896,30 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
         (r.config.requesterManaged || r.config.attachedInstance)
       )
         continue;
+      const attachedTo = (r.config.attachments ?? [])
+        .map((a: { instanceId: string }) => a.instanceId)
+        .filter(Boolean);
       services.push(
-        node(
-          r,
-          r.type === "ebs_volume"
-            ? { placed: `Not attached · ${r.config.zone ?? "AZ unknown"}` }
-            : r.type === "elastic_ip"
-              ? { placed: "Not associated with anything" }
-              : {},
-        ),
+        r.type === "ec2_instance"
+          ? {
+              ...instNode(r),
+              missing:
+                "AWS reported no VPC or subnet for this instance, so it can't be placed in the network.",
+            }
+          : node(
+              r,
+              r.type === "ebs_volume"
+                ? attachedTo.length
+                  ? {
+                      missing: `Attached to ${attachedTo.join(", ")} (ec2:DescribeVolumes Attachments[]), but that instance isn't in the last read: ${unread?.(region, "ec2.instances") ?? "not found"}.`,
+                    }
+                  : {
+                      placed: `Not attached · ${r.config.zone ?? "AZ unknown"}`,
+                    }
+                : r.type === "elastic_ip"
+                  ? { placed: "Not associated with anything" }
+                  : {},
+            ),
       );
       placed.add(key(r.type, r.resource_id));
     }
@@ -843,7 +990,7 @@ export function buildTopology(rows: Row[], links: Link[]): Topology {
   }
   const kept = edges.filter((e) => drawn.has(e.from) && drawn.has(e.to));
   const counts: Record<string, number> = {};
-  for (const r of rows) counts[r.type] = (counts[r.type] ?? 0) + 1;
+  for (const r of real) counts[r.type] = (counts[r.type] ?? 0) + 1;
   return { regions: out, edges: kept, counts };
 }
 
@@ -864,7 +1011,8 @@ const shortService = (s: string | null | undefined) =>
 export function markRecent(t: Topology, recent: Map<string, string>): void {
   const visit = (n: TNode) => {
     const at = recent.get(n.key);
-    if (at && !n.badges.some((b) => b.startsWith("Changed"))) n.badges.unshift("Changed in 24 h");
+    if (at && !n.badges.some((b) => b.startsWith("Changed")))
+      n.badges.unshift("Changed in 24 h");
     n.children.forEach(visit);
   };
   for (const r of t.regions) {
@@ -872,10 +1020,11 @@ export function markRecent(t: Topology, recent: Map<string, string>): void {
     for (const v of r.vpcs) {
       visit(v);
       [...v.edge, ...v.lbs, ...v.attached, ...v.securityGroups].forEach(visit);
-      for (const z of v.zones) for (const sn of z.subnets) {
-        visit(sn);
-        sn.nodes.forEach(visit);
-      }
+      for (const z of v.zones)
+        for (const sn of z.subnets) {
+          visit(sn);
+          sn.nodes.forEach(visit);
+        }
     }
   }
 }

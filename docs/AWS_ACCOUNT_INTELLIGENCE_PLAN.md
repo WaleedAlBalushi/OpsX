@@ -285,3 +285,35 @@ Original questions:
 6. **CloudTrail personal data:** keep the actor identity (user / role ARN) for 90 days and drop source IP and user
    agent? (Open decision 6 from the 4a design.)
 7. **Measured traffic (VPC Flow Logs):** leave out until a separate approval (recommended)?
+
+## 14. Redesign direction (owner feedback, 2026-11-11)
+
+Acceptance test: *can I open OpsX and understand my AWS account (infrastructure, architecture, cost, security, health,
+changes) without the AWS Console for normal visibility and investigation?* Collection alone doesn't meet it.
+
+| Priority | What | Status |
+|---|---|---|
+| 1 | Missing IAM permissions reported exactly; denied never shown as zero; coverage trustworthy | Built 2026-11-11; Stockholm re-check waits for the owner to attach the policy |
+| 2 | EC2 and volumes always drawn in the account → Region → VPC → AZ → subnet chain, unread network marked | Built 2026-11-11 |
+| 3 | Seven workspaces and Resource 360° (one canonical detail per resource), duplicates removed | Design proposed, waiting for agreement |
+| 4 | Cost: reconciliation of every figure (definition, scope, dates, source), usage, credits, explanations | Not started |
+| 5 | Security & IAM: full visibility once readable; security changes and their resource impact | Not started |
+| 6 | Global Regions map; digital twin uses (blast radius, history compare, AWS ↔ Splunk correlation) | Not started |
+
+**Seven workspaces (proposed mapping; every existing function is kept):**
+
+| New workspace | Takes over |
+|---|---|
+| Overview | Overview, plus account-wide coverage, cost, security and change headlines |
+| Resources & Infrastructure | Resource Explorer, Infrastructure, Monitoring, Networking (as a category) |
+| Architecture & Topology | Architecture, network detail and security-relationship views; later dependency and history views |
+| Security & IAM | Security & IAM, plus security configuration changes |
+| Cost & Optimization | Cost & Budgets, plus reconciliation, usage and optimization |
+| Activity & Investigations | Changes & History, plus investigation timelines |
+| Global Accounts & Regions | Accounts & Regions (coverage, permissions, scope), plus the Region map |
+
+**Resource 360° (proposed):** one page per resource (`/aws/resources/:id`) fed by one API: identity and configuration,
+health, metrics where measurable, network placement, storage, IAM and security configuration, AWS-reported cost where
+AWS provides it, changes and activity, the OpsX customer and Splunk service, related issues and dependencies. Other
+pages show a short summary and link to it. Limits stay visible: memory and disk aren't in CloudWatch without an
+agent; resource-level cost exists only where AWS reports it; OpsX never invents either.
