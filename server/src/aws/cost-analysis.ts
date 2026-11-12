@@ -128,14 +128,15 @@ export function reconcile(input: {
   const diffs: Difference[] = [];
   figures.push({
     id: "mtd",
-    label: "Month to date",
+    label: "Month to date, before credits",
     value: input.mtd,
     unit: u,
     definition:
-      "Sum of AWS's daily unblended cost of every service. Today and yesterday are AWS estimates and still change.",
+      "Sum of AWS's daily unblended cost of every service, before credits and refunds (what was used). Today and yesterday are AWS estimates and still change.",
     scope: scopeAll,
     period: `${input.window.thisMonth} to ${input.window.today} (today included)`,
-    source: "ce:GetCostAndUsage · DAILY · grouped by SERVICE · UnblendedCost",
+    source:
+      "ce:GetCostAndUsage · DAILY · grouped by SERVICE · UnblendedCost · RECORD_TYPE not Credit or Refund",
     readAt: input.readAt.daily,
     kind: "aws",
   });
@@ -226,14 +227,41 @@ export function reconcile(input: {
         readAt: input.readAt.months,
         kind: "aws",
       });
-    if (Math.abs(total - input.mtd) >= 0.01)
+    figures.push({
+      id: "after_credits",
+      label: "Month to date, after credits and refunds",
+      value: input.mtd + credits + refunds,
+      unit: u,
+      definition:
+        "OpsX sum: Month to date before credits, plus this month's credits and refunds (negative). What the month costs so far after credits.",
+      scope: scopeAll,
+      period: `${input.window.thisMonth} to ${input.window.today}`,
+      source: "OpsX: Month to date + Credit + Refund record types",
+      readAt: input.readAt.months,
+      kind: "opsx",
+    });
+    if (Math.abs(total - input.mtd) >= 0.01) {
+      const explained: Difference["explained"] = [];
+      if (credits)
+        explained.push({
+          part: "Credits",
+          amount: r2(-credits),
+          why: "Charge types include credits (negative); Month to date is before credits.",
+        });
+      if (refunds)
+        explained.push({
+          part: "Refunds",
+          amount: r2(-refunds),
+          why: "Charge types include refunds (negative); Month to date is before refunds.",
+        });
       diffs.push({
         between: ["mtd", "record_types"],
         amount: r2(input.mtd - total),
-        explained: [],
-        remainder: r2(input.mtd - total),
-        note: "Both are unblended and cover the same month. A difference comes from the two reads being made at different times while AWS was still updating the estimate, or from a read that failed (see freshness).",
+        explained,
+        remainder: r2(input.mtd - total + credits + refunds),
+        note: "Both are unblended and cover the same month. Anything left over comes from the two reads being made at different times while AWS was still updating the estimate, or from a read that failed (see freshness).",
       });
+    }
   }
 
   // Forecast: AWS forecasts the period asked for, here from today to the end of the month.
@@ -287,17 +315,18 @@ export function reconcile(input: {
     if (b.actual === null || b.timeUnit !== "MONTHLY") continue;
     const t = b.costTypes ?? {};
     const explained: Difference["explained"] = [];
-    if (t.IncludeCredit === false && credits)
+    // Month to date is before credits and refunds; AWS Budgets counts them unless switched off (AWS default: on).
+    if (b.costTypes && t.IncludeCredit !== false && credits)
       explained.push({
         part: "Credits",
-        amount: r2(credits),
-        why: "The budget excludes credits; Month to date includes them (negative).",
+        amount: r2(-credits),
+        why: "The budget subtracts credits; Month to date is before credits.",
       });
-    if (t.IncludeRefund === false && refunds)
+    if (b.costTypes && t.IncludeRefund !== false && refunds)
       explained.push({
         part: "Refunds",
-        amount: r2(refunds),
-        why: "The budget excludes refunds.",
+        amount: r2(-refunds),
+        why: "The budget subtracts refunds; Month to date is before refunds.",
       });
     if (t.IncludeTax === false && tax)
       explained.push({

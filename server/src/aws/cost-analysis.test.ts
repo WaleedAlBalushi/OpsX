@@ -78,14 +78,35 @@ describe("reconcile", () => {
       expect(f.source).toBeTruthy();
     }
   });
-  it("explains the budget difference by the credits the budget excludes", () => {
-    const d = r.differences.find((x) => x.between[1] === "budget:Monthly")!;
-    expect(d.amount).toBe(-8);
+  it("a budget that excludes credits matches Month to date (both before credits)", () => {
+    const r1 = reconcile({ ...base, mtd: 48 });
+    expect(
+      r1.differences.find((x) => x.between[1] === "budget:Monthly"),
+    ).toBeUndefined();
+    expect(fig("budget:Monthly").definition).toMatch(/excluding credits/);
+  });
+  it("explains the budget difference by the credits the budget subtracts", () => {
+    const r1 = reconcile({
+      ...base,
+      mtd: 48,
+      budgets: [{ ...base.budgets[0]!, actual: 40, costTypes: {} }],
+    });
+    const d = r1.differences.find((x) => x.between[1] === "budget:Monthly")!;
+    expect(d.amount).toBe(8);
     expect(d.explained).toEqual([
-      expect.objectContaining({ part: "Credits", amount: -8 }),
+      expect.objectContaining({ part: "Credits", amount: 8 }),
     ]);
     expect(d.remainder).toBe(0);
-    expect(fig("budget:Monthly").definition).toMatch(/excluding credits/);
+  });
+  it("credits fully explain Month to date (before credits) vs charge types; after credits is an OpsX sum", () => {
+    const r1 = reconcile({ ...base, mtd: 48 });
+    const d = r1.differences.find((x) => x.between[1] === "record_types")!;
+    expect(d.explained[0]).toMatchObject({ part: "Credits", amount: 8 });
+    expect(Math.abs(d.remainder)).toBeLessThan(0.01);
+    expect(r1.figures.find((f) => f.id === "after_credits")).toMatchObject({
+      value: 40,
+      kind: "opsx",
+    });
   });
   it("says the forecast covers only the rest of the month; the month total is an OpsX sum", () => {
     expect(fig("forecast").definition).toMatch(/not the whole month/);

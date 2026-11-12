@@ -158,7 +158,7 @@ interface Cost {
 const money = (v: number | null | undefined, unit = "USD") =>
   v === null || v === undefined || !Number.isFinite(v)
     ? "—"
-    : `${unit === "USD" ? "$" : ""}${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${unit === "USD" ? "" : ` ${unit}`}`;
+    : `${v <= -0.005 ? "−" : ""}${unit === "USD" ? "$" : ""}${(Math.abs(v) < 0.005 ? 0 : Math.abs(v)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${unit === "USD" ? "" : ` ${unit}`}`;
 const pct = (a: number, b: number) =>
   b > 0
     ? `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}%`
@@ -342,10 +342,10 @@ function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
         <>
           <div className="dk-tiles">
             <span className="dk-tile">
-              Month to date<b>{money(s.mtd, u)}</b>
+              Used this month<b>{money(s.mtd, u)}</b>
               <span>
-                {pct(s.mtd, s.prevSame)} vs the same days last month (
-                {money(s.prevSame, u)})
+                before credits · {pct(s.mtd, s.prevSame)} vs the same days last
+                month ({money(s.prevSame, u)})
               </span>
             </span>
             <span className="dk-tile">
@@ -410,6 +410,11 @@ function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
             <Reconcile c={c.data} />
           ) : (
             <>
+              <MoneyFlow
+                c={c.data}
+                budgets={budgets}
+                onReconcile={() => setView("reconcile")}
+              />
               <Card
                 title="Daily cost"
                 tag={
@@ -493,7 +498,9 @@ function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
                 <Card
                   title="By service, this month"
                   tag={
-                    <span className="dk-note">vs the same days last month</span>
+                    <span className="dk-note">
+                      before credits · vs the same days last month
+                    </span>
                   }
                 >
                   <DataTable
@@ -1603,5 +1610,104 @@ function Reconcile({ c }: { c: Cost }) {
         </p>
       </Card>
     </div>
+  );
+}
+
+// What was used, what credits and refunds took off, and what remains, as AWS reports each part. Each budget is placed
+// next to the figure it matches, so "$45.72 budget vs $0.00 Cost Explorer" explains itself.
+function MoneyFlow({
+  c,
+  budgets,
+  onReconcile,
+}: {
+  c: Cost;
+  budgets: Array<{ name: string; actual: number | null; unit: string | null }>;
+  onReconcile: () => void;
+}) {
+  const u = c.summary.unit;
+  const after = c.reconcile.figures.find((f) => f.id === "after_credits");
+  if (!after || after.value === null) return null;
+  const k = c.reconcile.components;
+  const used = c.summary.mtd;
+  const steps = [
+    {
+      label: "Used (before credits)",
+      v: used,
+      from: 0,
+      to: used,
+      src: "Cost Explorer · by service",
+    },
+    ...(k.credits
+      ? [
+          {
+            label: "Credits",
+            v: k.credits,
+            from: used + k.credits,
+            to: used,
+            src: "Cost Explorer · charge type Credit",
+          },
+        ]
+      : []),
+    ...(k.refunds
+      ? [
+          {
+            label: "Refunds",
+            v: k.refunds,
+            from: used + k.credits + k.refunds,
+            to: used + k.credits,
+            src: "Cost Explorer · charge type Refund",
+          },
+        ]
+      : []),
+    {
+      label: "After credits",
+      v: after.value,
+      from: 0,
+      to: after.value,
+      src: "OpsX sum of the lines above",
+    },
+  ];
+  const max = Math.max(used, ...steps.map((x) => Math.abs(x.to)), 0.01);
+  const near = (a: number, b: number) =>
+    Math.abs(a - b) < Math.max(0.01, Math.abs(b) * 0.02);
+  return (
+    <Card
+      title="What you used and what you pay, this month"
+      tag={<span className="dk-note">AWS figures · unblended · {u}</span>}
+      wide
+    >
+      <ul className="aws-flow">
+        {steps.map((x) => (
+          <li key={x.label} className={x.v < 0 ? "minus" : undefined}>
+            <span className="aws-flow-l">{x.label}</span>
+            <span className="aws-flow-track">
+              <i
+                style={{
+                  left: `${(Math.max(0, Math.min(x.from, x.to)) / max) * 100}%`,
+                  width: `${(Math.abs(x.to - x.from) / max) * 100}%`,
+                }}
+              />
+            </span>
+            <span className="aws-flow-v mono">{money(x.v, u)}</span>
+            <span className="dk-note aws-flow-s">{x.src}</span>
+          </li>
+        ))}
+      </ul>
+      {budgets
+        .filter((b) => b.actual !== null)
+        .map((b) => (
+          <p key={b.name} className="dk-note">
+            Budget <b>{b.name}</b> counts {money(b.actual, b.unit ?? u)}:{" "}
+            {near(b.actual!, used)
+              ? "the same as usage before credits, so credits don't reduce it."
+              : near(b.actual!, after.value!)
+                ? "the same as the amount after credits."
+                : "different from both figures. AWS Budgets updates on its own schedule and can use other cost types or filters."}{" "}
+            <button type="button" className="aws-link" onClick={onReconcile}>
+              Reconcile the figures
+            </button>
+          </p>
+        ))}
+    </Card>
   );
 }

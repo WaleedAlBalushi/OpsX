@@ -4,6 +4,7 @@ import {
   GetAnomaliesCommand,
   GetCostAndUsageCommand,
   GetCostForecastCommand,
+  type Expression,
   type GetCostAndUsageCommandOutput,
   type ResultByTime,
 } from "@aws-sdk/client-cost-explorer";
@@ -280,6 +281,7 @@ export async function refreshBilling(
     granularity: "DAILY" | "MONTHLY",
     groupBy: string,
     secondGroup?: string,
+    filter?: Expression,
   ) => {
     const all: ResultByTime[] = [];
     let token: string | undefined;
@@ -296,6 +298,7 @@ export async function refreshBilling(
               ? [{ Type: "DIMENSION" as const, Key: secondGroup }]
               : []),
           ],
+          ...(filter ? { Filter: filter } : {}),
           NextPageToken: token,
         }),
       );
@@ -314,7 +317,21 @@ export async function refreshBilling(
         "day",
         "service",
         dayFrom,
-        await costQuery(count, dayFrom, tomorrow, "DAILY", "SERVICE"),
+        // Before credits and refunds: what each service used, even when credits cover all of it.
+        // Credits and refunds come from the record-type read (same request count).
+        await costQuery(
+          count,
+          dayFrom,
+          tomorrow,
+          "DAILY",
+          "SERVICE",
+          undefined,
+          {
+            Not: {
+              Dimensions: { Key: "RECORD_TYPE", Values: ["Credit", "Refund"] },
+            },
+          },
+        ),
       ),
     );
     const monthFrom = ymd(monthStart(now, 2));

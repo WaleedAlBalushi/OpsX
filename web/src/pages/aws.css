@@ -135,3 +135,14 @@ button.aws-g-title:hover { text-decoration: underline; }
 .aws-map-key.bad { border: 3px solid var(--bad); }
 .aws-region-acct { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
 .aws-region-acct p { margin: 0 0 6px; }
+/* Cost waterfall: one row per figure; the bar spans from where the running total starts to where it ends. */
+.aws-flow { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.aws-flow li { display: grid; grid-template-columns: minmax(120px, 180px) 1fr auto; gap: 4px 12px; align-items: center; }
+.aws-flow-l { font-size: 14px; }
+.aws-flow-track { position: relative; height: 14px; background: var(--muted); border-radius: 4px; }
+.aws-flow-track i { position: absolute; top: 0; bottom: 0; background: var(--primary); border-radius: 4px; }
+.aws-flow li.minus .aws-flow-track i { background: var(--ok); }
+.aws-flow li:last-child .aws-flow-l, .aws-flow li:last-child .aws-flow-v { font-weight: 600; }
+.aws-flow-v { font-size: 14px; text-align: right; min-width: 80px; }
+.aws-flow-s { grid-column: 2 / -1; margin-top: -2px; }
+@media (max-width: 560px) { .aws-flow li { grid-template-columns: 1fr auto; } .aws-flow-track { grid-column: 1 / -1; grid-row: 2; } .aws-flow-s { grid-column: 1 / -1; } }
