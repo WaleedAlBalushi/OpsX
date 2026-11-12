@@ -1,4 +1,10 @@
-import { portText, routeTableOf, tierOf, type Row } from "./topology";
+import {
+  portText,
+  routeTableOf,
+  tierOf,
+  type Row,
+  type Unread,
+} from "./topology";
 
 // B2 exposure and hygiene indicators (plan §8.2). Deterministic rules over what OpsX read from AWS. Each indicator
 // cites the exact configuration it comes from and says what it does NOT prove. No indicator claims effective access,
@@ -74,7 +80,11 @@ export function naclAllows(
   return false;
 }
 
-export function indicators(rows: Row[], now = Date.now()): Indicator[] {
+export function indicators(
+  rows: Row[],
+  now = Date.now(),
+  unread?: Unread,
+): Indicator[] {
   const by = (t: string) => rows.filter((r) => r.type === t);
   const out: Indicator[] = [];
   const sgs = new Map(by("security_group").map((g) => [g.resource_id, g]));
@@ -425,8 +435,10 @@ export function indicators(rows: Row[], now = Date.now()): Indicator[] {
     ...new Set(rows.filter((r) => r.region !== "global").map((r) => r.region)),
   ];
   const trailsAll = by("cloudtrail_trail");
+  // A denied or failed trail read is not proof that no trail exists.
   if (
     regions.length &&
+    !regions.some((r) => unread?.(r, "cloudtrail.trails")) &&
     !trailsAll.some((t) => t.config.multiRegion && t.state === "logging")
   )
     out.push({

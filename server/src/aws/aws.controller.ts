@@ -36,7 +36,7 @@ import { GLOBAL } from "./discovery";
 import { accounts, authOf, scopeRegions } from "./inventory";
 import { policyDocument, policyLines } from "./policy";
 import { indicators } from "./exposure";
-import { loadOpsx } from "./intel.controller";
+import { loadOpsx, unreadFrom } from "./intel.controller";
 import {
   networkAccess,
   SECURITY_TYPES,
@@ -754,7 +754,11 @@ export class AwsController {
       opsx: await loadOpsx(a.id),
     }).slice(0, 300);
     return {
-      indicators: indicators(rows),
+      indicators: indicators(
+        rows,
+        Date.now(),
+        unreadFrom(cov, a.collectors_off),
+      ),
       findings,
       changes,
       networkAccess: networkAccess(rows, links),

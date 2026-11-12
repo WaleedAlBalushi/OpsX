@@ -189,6 +189,14 @@ describe("indicators", () => {
       ]),
     );
   });
+
+  it("does not report a missing trail when the trail read was denied", () => {
+    const ids = indicators(base, Date.now(), (_r, c) =>
+      c === "cloudtrail.trails" ? "no permission" : null,
+    ).map((i) => i.id);
+    expect(ids).not.toContain("no-trail");
+    expect(indicators(base).map((i) => i.id)).toContain("no-trail");
+  });
 });
 
 describe("identity collectors", () => {

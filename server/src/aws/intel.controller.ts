@@ -180,7 +180,11 @@ export class AwsIntelController {
       : null;
     const x = buildResource360(t, rows, links, {
       unread: unreadFrom(cov, a.collectors_off),
-      indicators: indicators(rows),
+      indicators: indicators(
+        rows,
+        Date.now(),
+        unreadFrom(cov, a.collectors_off),
+      ),
       opsx: ctx,
     });
 
@@ -316,7 +320,14 @@ export class AwsIntelController {
     const healthCov = cov.filter((x) => x.collector === "health.events");
     const per = (a: (typeof list)[number]) => {
       const monitored = scopeRegions(a);
-      const ind = indicators(rows.filter((r) => r.account_id === a.id));
+      const ind = indicators(
+        rows.filter((r) => r.account_id === a.id),
+        Date.now(),
+        unreadFrom(
+          cov.filter((x) => x.account_id === a.id),
+          a.collectors_off,
+        ),
+      );
       const regions = [
         ...new Set([
           ...(a.enabled_regions ?? []),
@@ -647,7 +658,7 @@ export class AwsIntelController {
     };
 
     // Security headline.
-    const ind = indicators(rows);
+    const ind = indicators(rows, Date.now(), unreadFrom(cov, a.collectors_off));
     const findings = rows.filter((r) =>
       [
         "securityhub_finding",

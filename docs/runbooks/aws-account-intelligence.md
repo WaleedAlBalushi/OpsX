@@ -14,6 +14,12 @@ object contents or log contents. Design: [AWS_ACCOUNT_INTELLIGENCE_PLAN.md](../A
    `OpsX-EC2-Role` › the OpsX policy › Edit › JSON › paste › Save. (This is an owner change in AWS, outside OpsX.)
    If AWS refuses any read, the account shows a **Permissions to add** card: each refused read, the action AWS
    named, the role OpsX signs in with, and buttons to copy the full policy or only the missing actions.
+   **Lab shortcut (Stockholm, one account, billing on the same role):** the full policy is committed as
+   [`deploy/aws/OpsX-EC2-Role-policy.json`](../../deploy/aws/OpsX-EC2-Role-policy.json) (role reads limited to
+   `eu-north-1` + global reads + billing reads; a test fails if it drifts from the collectors). AWS console:
+   IAM › Roles › `OpsX-EC2-Role` › Permissions › **Add permissions › Create inline policy** › JSON › paste the file ›
+   Next › name `OpsX-ReadOnly` › Create. Then remove the older OpsX policy from the role so only one remains.
+   The file is about 4 KB, within the 10,240-character limit for a role's inline policies.
 3. In OpsX, on the account card: **Run Connection Doctor**. The "permission per service" list shows each collector.
    A missing one says exactly which action to add, or switch that collector off under **Scope**.
 4. **Read now**. Within a minute the collector reads every service; refresh the page. **Coverage by service and
