@@ -93,14 +93,12 @@ export const iamAuthorization: AwsCollector = {
   actions: ["iam:GetAccountAuthorizationDetails"],
   intervalMin: 360,
   probe: (c) =>
-    c
-      .client(IAMClient)
-      .send(
-        new GetAccountAuthorizationDetailsCommand({
-          MaxItems: 1,
-          Filter: ["User"],
-        }),
-      ),
+    c.client(IAMClient).send(
+      new GetAccountAuthorizationDetailsCommand({
+        MaxItems: 1,
+        Filter: ["User"],
+      }),
+    ),
   async collect(c) {
     const iam = c.client(IAMClient);
     const r = await paged(async (m) => {
@@ -764,6 +762,8 @@ export const configRecorders: AwsCollector = {
     "config:DescribeConfigurationRecorders",
     "config:DescribeConfigurationRecorderStatus",
     "config:DescribeComplianceByConfigRule",
+    // Not called by this collector: Resource 360° reads a resource's AWS Config history on demand.
+    "config:GetResourceConfigHistory",
   ],
   intervalMin: 360,
   probe: (c) =>

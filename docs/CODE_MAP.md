@@ -86,6 +86,9 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Doctor | `doctor.ts` | `AwsOperations.tsx` |
 | Overview, Resource 360° (one page per resource, sources labelled, blast radius, OpsX links) | `intel.controller.ts` (`overview`, `resource360`, `unreadFrom`), `resource360.ts` (builder, `dependencyOf`, `opsxMatches`) | `AwsOverview.tsx`, `AwsResource360.tsx` (`Src` source chip) |
 | CloudWatch alarms, AWS Health events | `collectors/monitoring.ts` (`alarms`, `healthEvents`) | `AwsOperations.tsx` (`AlarmsView`) |
+| Customer tag rules (resource → customer), Organizations suggestions | `tag-rules.ts` (`customerFor`), `tag-rules.controller.ts`, `collectors/org.ts`, used in `aws-checks.ts` and `intel.controller.ts` | `AwsAccountsExtra.tsx` (`TagRulesCard`, `OrgSuggestions`), `AwsOperations.tsx` (`AwsCustomerNote` on the customer page) |
+| AWS Config history (on demand) | `config-history.ts`, `intel.controller.ts` (`resource360/:rowId/config-history`) | `AwsResource360.tsx` (`ConfigHistory`) |
+| AWS workflow nodes | `workflows/nodes/aws.ts` (`aws.cloudwatch`, `aws.instance_status`, `aws.resources`, `aws.changes`) | Workflow Studio |
 | Regions map (Global Accounts & Regions) | `intel.controller.ts` (`regions`) | `AwsRegions.tsx` (map, Region panel), `awsRegions.ts` (Region locations), `AwsOperations.tsx` (`GlobalWorkspace`) |
 | Coverage, Resource Explorer, resource drawer, type labels | `aws.controller.ts` (`coverage`, `inventory`) | `AwsDiscovery.tsx` (`TYPE_LABEL`, `CoveragePanel`, `MissingPermissions`, `ReadGaps` (unread notice reused by other pages), `ResourceExplorerView`, `ResourceDrawer`) |
 | Architecture diagram | `topology.ts` (builder), `aws.controller.ts` (`topology`, `topology/layout`) | `AwsTopology.tsx`, `awsLayout.ts` (layout + `ICON` map; test `awsLayout.test.ts`), `web/public/aws-icons/` |
@@ -101,7 +104,7 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Styles | — | `aws.css` |
 
 Migrations: `202611121000_aws_inventory`, `…281000_aws_discovery`, `…291000_aws_topology_layouts`,
-`…301000_aws_cloudtrail`, `202612011000_aws_billing`, `202612021000_aws_cost_detail`. Docs: `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`,
+`…301000_aws_cloudtrail`, `202612011000_aws_billing`, `202612021000_aws_cost_detail`, `202612031000_change_targets_aws`, `202612041000_aws_customer_tag_rules`. Docs: `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`,
 `docs/runbooks/aws-account-intelligence.md`, notes `docs/progress/2026-11-1*-aws-*.md`.
 
 ## 5. Recipes (small steps, exact files)

@@ -16,9 +16,11 @@ import { COLLECTORS, collector } from "./collectors";
 import { CATEGORY_LABEL, type AwsCategory } from "./collectors/types";
 import { GLOBAL } from "./discovery";
 import { indicators } from "./exposure";
-import { accounts, scopeRegions } from "./inventory";
+import { accounts, authOf, scopeRegions } from "./inventory";
+import { configHistory } from "./config-history";
 import { compareSince, correlateIssues, type ChangeRow } from "./investigate";
 import { buildResource360, type OpsxContext, type Unread } from "./resource360";
+import { customerFor, type TagRule } from "./tag-rules";
 import { health, type Link, type Row } from "./topology";
 
 // AWS intelligence views built on the discovered graph (plan §14): the account Overview and Resource 360°.
@@ -162,6 +164,20 @@ export class AwsIntelController {
       [a.id],
     );
     const ctx = await loadOpsx(a.id);
+    // Which OpsX customer this resource belongs to: an admin-approved tag rule first, else the account's customer.
+    const rules = await query<TagRule & { customer: string }>(
+      "SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id",
+    );
+    const owner = customerFor(
+      { account_id: a.id, tags: t.tags },
+      rules,
+      ctx.accountCustomers.map((x) => x.id),
+    );
+    const ownerName = owner.customerId
+      ? (rules.find((r) => r.customer_id === owner.customerId)?.customer ??
+        ctx.accountCustomers.find((x) => x.id === owner.customerId)?.name ??
+        null)
+      : null;
     const x = buildResource360(t, rows, links, {
       unread: unreadFrom(cov, a.collectors_off),
       indicators: indicators(rows),
@@ -249,6 +265,12 @@ export class AwsIntelController {
       activity: { changes, events, trailGap: trail },
       cost,
       costConnected: !!c,
+      customer: {
+        id: owner.customerId,
+        name: ownerName,
+        how: owner.how,
+        rules: owner.rules.map((r) => `${r.tag_key} = ${r.tag_value}`),
+      },
     };
   }
 
@@ -502,6 +524,33 @@ export class AwsIntelController {
       }),
       window: { beforeMinutes: 120, afterMinutes: 15 },
     };
+  }
+
+  // AWS Config history of one resource, on demand (one read-only call, cached 10 minutes).
+  @Get("resource360/:rowId/config-history")
+  async resourceConfigHistory(@Param("rowId") rowId: string) {
+    const t = await one<{
+      account_id: string;
+      region: string;
+      type: string;
+      resource_id: string;
+      arn: string | null;
+    }>(
+      "SELECT account_id, region, type, resource_id, arn FROM aws_resources WHERE id = $1",
+      [uuid(rowId)],
+    );
+    if (!t) throw new NotFoundException();
+    const [a] = await accounts(t.account_id);
+    if (!a) throw new NotFoundException();
+    if (t.region === GLOBAL)
+      return {
+        state: "not_supported",
+        why: "Global resources aren't read from AWS Config here.",
+        items: [],
+      };
+    // AWS Config identifies load balancers by ARN; every other supported type by the ID OpsX stores.
+    const id = t.type === "load_balancer" && t.arn ? t.arn : t.resource_id;
+    return configHistory(await authOf(a), t.region, t.type, id);
   }
 
   // Overview: is this account OK, what does it cost, what needs attention? Built from the last reads; every count

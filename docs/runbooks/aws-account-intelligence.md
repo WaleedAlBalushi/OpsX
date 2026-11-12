@@ -85,3 +85,14 @@ shown for them. Lists and security counters say **Unknown** for what wasn't read
   real time; the scheduled read always catches what CloudTrail missed.
 - Public IP addresses, VPN pre-shared keys, Lambda environment values and customer gateway addresses are never stored.
 - Collector resources: 0.5 CPU, 384 MB, 3 tasks at once (`OPSX_AWS_CONCURRENCY`, 1 to 8).
+
+## Customers, organization, Config history (M6)
+
+- **Customer tag rules** (Global Accounts & Regions › Accounts & access): an admin picks an AWS tag key and value seen
+  on discovered resources, chooses the OpsX customer, presses **Preview matches**, then **Approve rule**. Matching
+  resources show under that customer (issues, Resource 360°, the customer's AWS tab). Remove a rule to undo; nothing
+  changes in AWS.
+- **Accounts in your AWS organization:** read from the management account only. Accounts not monitored are suggestions;
+  register each with its own read-only role.
+- **AWS Config history:** Resource 360° › Activity › **Load AWS Config history**. Works only where AWS Config records the
+  resource; OpsX never turns Config on.

@@ -1,6 +1,7 @@
 import * as apps from "./apps";
 import * as ec2 from "./ec2";
 import * as mon from "./monitoring";
+import * as org from "./org";
 import * as net from "./network";
 import * as sec from "./security";
 import * as svc from "./services";
@@ -42,6 +43,7 @@ export const COLLECTORS: AwsCollector[] = [
   svc.resourceExplorer,
   mon.alarms,
   mon.healthEvents,
+  org.orgAccounts,
   sec.iamAuthorization,
   sec.iamCredentials,
   sec.accessAnalyzer,

@@ -1,6 +1,7 @@
 import { query } from "../db";
 import { trackIssue } from "../assurance/runner";
 import type { CheckResult } from "../assurance/checks";
+import { customerFor, type TagRule } from "./tag-rules";
 
 // AWS conditions that become OpsX issues (Stage D, docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §10). Same issue engine
 // and verified-recovery rule as every other check (runner.trackIssue). Only conditions AWS itself reports:
@@ -31,7 +32,10 @@ export interface AwsCheckInput {
     config: Record<string, unknown>;
     status: Record<string, unknown> | null;
     statusAt: string | null;
+    tags?: Record<string, string> | null;
   }>;
+  // Admin-approved customer tag rules: a resource's own tag decides its customer before the account's.
+  rules?: TagRule[];
   coverage: Array<{
     accountId: string;
     region: string;
@@ -94,9 +98,37 @@ export function awsIssues(input: AwsCheckInput): AwsIssue[] {
   const ageMin = (iso: string | null) =>
     iso ? (input.now.getTime() - new Date(iso).getTime()) / 60_000 : Infinity;
 
+  // The resource an alarm or finding is about (alarms and findings carry no tags of their own).
+  const instances = new Map(
+    input.resources
+      .filter((x) => x.type === "ec2_instance")
+      .map((x) => [`${x.accountId}|${x.id}`, x]),
+  );
+  const subjectOf = (r: AwsCheckInput["resources"][number]) => {
+    if (r.type === "cloudwatch_alarm") {
+      const d = (
+        (r.config.dimensions as
+          Array<{ name: string; value: string }> | undefined) ?? []
+      ).find((x) => x.name === "InstanceId");
+      return d ? instances.get(`${r.accountId}|${d.value}`) : undefined;
+    }
+    if (FINDING_TYPES.has(r.type)) {
+      const ids = JSON.stringify(r.config.resources ?? r.config.resource ?? "");
+      return [...instances.values()].find(
+        (x) => x.accountId === r.accountId && ids.includes(x.id),
+      );
+    }
+    return r;
+  };
   for (const r of input.resources) {
     const a = acct.get(r.accountId);
     const label = r.name ? `${r.name} (${r.id})` : r.id;
+    const subject = subjectOf(r);
+    const cust = customerFor(
+      { account_id: r.accountId, tags: subject?.tags ?? null },
+      input.rules ?? [],
+      a?.customers ?? [],
+    ).customerId;
     const base = {
       accountId: r.accountId,
       region: r.region,
@@ -121,7 +153,7 @@ export function awsIssues(input: AwsCheckInput): AwsIssue[] {
       out.push({
         key: `aws:status:${r.accountId}:${r.region}:${r.id}`,
         title: `EC2 status check · ${label}`,
-        customerId: customerOf(a),
+        customerId: cust,
         result: impaired.length
           ? result(
               "broken",
@@ -148,7 +180,7 @@ export function awsIssues(input: AwsCheckInput): AwsIssue[] {
       out.push({
         key: `aws:alarm:${r.accountId}:${r.region}:${r.id}`,
         title: `CloudWatch alarm · ${r.id}`,
-        customerId: customerOf(a),
+        customerId: cust,
         result:
           r.state === "ALARM"
             ? result(
@@ -180,7 +212,7 @@ export function awsIssues(input: AwsCheckInput): AwsIssue[] {
       out.push({
         key: `aws:finding:${r.accountId}:${r.region}:${r.type}:${r.id}`,
         title: `${src} ${sev.toLowerCase()} finding · ${String(r.name ?? r.id).slice(0, 120)}`,
-        customerId: customerOf(a),
+        customerId: cust,
         result: result(
           sev === "CRITICAL" ? "broken" : "degraded",
           "fresh",
@@ -290,7 +322,7 @@ export async function loadAwsCheckInput(
      LEFT JOIN aws_account_customers ac ON ac.account_id = a.id GROUP BY a.id, k.name`,
   );
   const resources = await query<AwsCheckInput["resources"][number]>(
-    `SELECT account_id AS "accountId", region, type, resource_id AS id, name, state, config, status, status_at AS "statusAt"
+    `SELECT account_id AS "accountId", region, type, resource_id AS id, name, state, config, status, status_at AS "statusAt", tags
      FROM aws_resources WHERE gone_at IS NULL
        AND type IN ('ec2_instance', 'cloudwatch_alarm', 'securityhub_finding', 'guardduty_finding', 'inspector_finding', 'access_analyzer_finding')`,
   );
@@ -315,7 +347,10 @@ export async function loadAwsCheckInput(
       readAt: r.read_at,
     })),
   );
-  return { now, accounts, resources, coverage, budgets };
+  const rules = await query<TagRule>(
+    "SELECT id, account_id, tag_key, tag_value, customer_id FROM aws_customer_tag_rules",
+  );
+  return { now, accounts, resources, coverage, budgets, rules };
 }
 
 // Worker job "aws-checks" (every 5 min): evaluate, keep issues current, and let issues whose AWS condition is no longer

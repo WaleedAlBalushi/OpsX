@@ -314,6 +314,17 @@ check "aws resource 360 of unknown resource is 404" 'HTTP404' "$(call "$JAR" GET
 check "aws resource 360 needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/resource360/00000000-0000-0000-0000-000000000000)"
 check "aws regions view lists accounts and AWS Health state" '"health":{' "$(call "$JAR" GET /aws/regions)"
 check "aws collectors include AWS Health events" '"id":"health.events"' "$(call "$JAR" GET /aws/collectors)"
+check "aws tag rules listed (none yet)" '"rules":[]' "$(call "$JAR" GET /aws/tag-rules)"
+check "aws tag rule preview shows matches before approval" '"matches":0' "$(call "$JAR" POST /aws/tag-rules/preview '{"tagKey":"Customer","tagValue":"cedar"}')"
+check "aws tag rule refuses an unknown customer" 'HTTP400' "$(call "$JAR" POST /aws/tag-rules '{"tagKey":"Customer","tagValue":"cedar","customerId":"00000000-0000-0000-0000-000000000000"}')"
+TRULE=$(call "$JAR" POST /aws/tag-rules "{\"tagKey\":\"Customer\",\"tagValue\":\"cedar\",\"customerId\":\"$CID\"}")
+check "aws tag rule approved by an admin" '"id"' "$TRULE"
+check "aws tag rule duplicate refused" 'HTTP400' "$(call "$JAR" POST /aws/tag-rules "{\"tagKey\":\"Customer\",\"tagValue\":\"cedar\",\"customerId\":\"$CID\"}")"
+check "aws customer resources by tag rule" '"tag":"Customer = cedar"' "$(call "$JAR" GET "/aws/customers/$CID/resources")"
+check "aws tag rule removed" '"ok":true' "$(call "$JAR" DELETE "/aws/tag-rules/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$TRULE")")"
+check "aws config history of unknown resource is 404" 'HTTP404' "$(call "$JAR" GET /aws/resource360/00000000-0000-0000-0000-000000000000/config-history)"
+check "aws collectors include AWS Organizations" '"id":"organizations.accounts"' "$(call "$JAR" GET /aws/collectors)"
+check "workflow nodes include AWS resources and AWS changes" '"aws.changes"' "$(call "$JAR" GET /workflows/catalog)"
 check "aws collectors include CloudWatch alarms" '"id":"cloudwatch.alarms"' "$(call "$JAR" GET /aws/collectors)"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 

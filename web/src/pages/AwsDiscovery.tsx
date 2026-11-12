@@ -166,6 +166,7 @@ export const TYPE_LABEL: Record<string, string> = {
   waf_web_acl: "WAF web ACL",
   s3_bucket_security: "S3 bucket settings",
   cloudwatch_alarm: "CloudWatch alarm",
+  org_account: "Organization account",
 };
 export const typeLabel = (t: string) => TYPE_LABEL[t] ?? t.replace(/_/g, " ");
 

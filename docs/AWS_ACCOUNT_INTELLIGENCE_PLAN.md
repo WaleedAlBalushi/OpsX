@@ -249,10 +249,12 @@ Built with the existing palette and `console/deck.tsx` / `ds.tsx` (Signal Deck),
 
 ## 12. Stages
 
-Status 2026-11-11: A1–B2 and M1–M5 built; **C** collectors built (ECS, EKS, DynamoDB, EFS, Backup, Route 53, CloudFront,
-API Gateway; KMS and WAF were already in B2), Config history open; **D** built: Overview (M1), AWS checks → issues,
-Change Management targets, reports, blast radius (M1); open: customer tag rules, Workflow nodes, Organizations
-suggestions, EventBridge → SQS. Nothing validated on the Stockholm account yet ([note](progress/2026-11-11-aws-stage-c-d.md)).
+Status 2026-11-12: A1–B2 and M1–M6 built; **C** built (ECS, EKS, DynamoDB, EFS, Backup, Route 53, CloudFront,
+API Gateway; KMS and WAF in B2; Config history on demand in M6); **D** built: Overview (M1), AWS checks → issues,
+Change Management targets, reports, blast radius (M1), customer tag rules, Workflow nodes, Organizations suggestions
+(M6). Open only behind an approval: EventBridge → SQS (creates AWS resources) and per-resource cost (paid AWS
+setting). Nothing validated on the Stockholm account yet ([C/D note](progress/2026-11-11-aws-stage-c-d.md),
+[M6 note](progress/2026-11-12-aws-m6-tags-org-config-workflow.md)).
 
 | Stage | Builds | Done when (validated on the Stockholm lab) |
 |---|---|---|

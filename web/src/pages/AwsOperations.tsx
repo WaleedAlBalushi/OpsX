@@ -21,6 +21,7 @@ import {
 } from "./AwsDiscovery";
 import { AwsOverview } from "./AwsOverview";
 import { AwsRegionsView } from "./AwsRegions";
+import { OrgSuggestions, TagRulesCard } from "./AwsAccountsExtra";
 import { AwsTopologyView } from "./AwsTopology";
 import { ActivityWorkspace } from "./AwsInvestigate";
 import { AwsCostView } from "./AwsCost";
@@ -829,7 +830,15 @@ function GlobalWorkspace({
       {view === "regions" && list.length ? (
         <AwsRegionsView />
       ) : (
-        <AccountsView list={list} reload={reload} />
+        <>
+          <AccountsView list={list} reload={reload} />
+          {list.length > 0 && (
+            <div className="dk-page" style={{ marginTop: 16 }}>
+              <TagRulesCard accounts={list} />
+              <OrgSuggestions registered={list.map((a) => a.account_id)} />
+            </div>
+          )}
+        </>
       )}
     </>
   );
@@ -1244,50 +1253,100 @@ function NewAccount({ onDone }: { onDone: () => void }) {
 
 // Customer · AWS: which linked accounts exist. AWS never changes the customer's health in Stage 4a.
 export function AwsCustomerNote({ customerId }: { customerId?: string }) {
-  const { data } = useLoad(() => api.get<Account[]>("/aws/accounts"));
-  const linked = (data ?? []).filter((a) =>
-    a.customers.some((c) => c.id === customerId),
+  const d = useLoad(
+    () =>
+      api.get<{
+        accounts: Array<{ id: string; name: string; shared: boolean }>;
+        byTag: Array<{
+          row: string;
+          type: string;
+          id: string;
+          name: string | null;
+          region: string;
+          rule: string;
+        }>;
+        rules: Array<{ id: string; tag: string; account: string | null }>;
+      }>(`/aws/customers/${customerId}/resources`),
+    [customerId],
   );
-  if (!data) return <Loading />;
-  if (!linked.length)
+  if (d.error) return <ErrorNote error={d.error} />;
+  if (!d.data) return <Loading />;
+  const x = d.data;
+  if (!x.accounts.length && !x.byTag.length)
     return (
       <EmptyState
-        title="AWS: not connected for this customer"
-        action={<Go to="/aws/accounts?view=accounts">AWS accounts</Go>}
+        title="AWS: nothing linked to this customer"
+        action={
+          <Go to="/aws/accounts?view=accounts">AWS accounts and tag rules</Go>
+        }
       >
-        No AWS account is linked to this customer. That doesn't make the
-        customer unhealthy: OpsX simply has no AWS evidence for it.
+        No AWS account is assigned to this customer and no tag rule gives it
+        resources. That doesn't make the customer unhealthy: OpsX simply has no
+        AWS evidence for it.
       </EmptyState>
     );
   return (
-    <Card
-      title="AWS accounts linked to this customer"
-      tag={
-        <span className="dk-note">
-          AWS doesn't change this customer's health yet (Stage 5)
-        </span>
-      }
-    >
-      <ul className="dk-lines">
-        {linked.map((a) => (
-          <li key={a.id}>
-            <Tag tone={a.status === "ok" ? "ok" : a.status ? "warn" : "unk"}>
-              {a.status === "ok"
-                ? "Connected"
-                : a.status
-                  ? "Partial"
-                  : "Not checked"}
-            </Tag>
-            <span>
-              {a.name} · {a.regions.join(", ")}
-            </span>
-            <span>
-              {a.instances} instances · {a.volumes} volumes
-            </span>
-          </li>
-        ))}
-      </ul>
-      <Go to="/aws/resources?view=compute">Compute health</Go>
-    </Card>
+    <div className="dk-page">
+      {x.accounts.length > 0 && (
+        <Card title="AWS accounts assigned to this customer">
+          <ul className="dk-lines">
+            {x.accounts.map((a) => (
+              <li key={a.id}>
+                <Tag tone="info">{a.shared ? "Shared" : "Customer's"}</Tag>
+                <span>{a.name}</span>
+                <span className="dk-note">
+                  {a.shared
+                    ? "assigned to several customers: resources follow tag rules"
+                    : "every resource without another tag rule"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <Card
+        title="AWS resources by tag rule"
+        tag={
+          <span className="dk-note">
+            {x.rules.map((r) => r.tag).join(" · ") || "no rule"}
+          </span>
+        }
+        wide
+      >
+        {x.byTag.length === 0 ? (
+          <p className="dk-note">
+            No discovered resource matches this customer's tag rules.
+          </p>
+        ) : (
+          <DataTable
+            rows={x.byTag}
+            rowKey={(r) => r.row}
+            pageSize={25}
+            columns={[
+              {
+                key: "n",
+                head: "Resource",
+                cell: (r) => (
+                  <Link to={`/aws/resource/${r.row}`}>{r.name ?? r.id}</Link>
+                ),
+                sort: (r) => r.name ?? r.id,
+              },
+              {
+                key: "t",
+                head: "Type",
+                cell: (r) => r.type.replace(/_/g, " "),
+                sort: (r) => r.type,
+              },
+              { key: "g", head: "Region", cell: (r) => r.region },
+              {
+                key: "u",
+                head: "Rule",
+                cell: (r) => <span className="mono">{r.rule}</span>,
+              },
+            ]}
+          />
+        )}
+      </Card>
+    </div>
   );
 }

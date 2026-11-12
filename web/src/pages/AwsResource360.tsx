@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Topbar, KeyValues } from "../kit";
@@ -221,7 +221,12 @@ interface R360 {
       memUsedMb: number | null;
       memTotalMb: number | null;
       load1m: number | null;
-      partitions: Array<{ mount: string; capacityMb: number | null; availableMb: number | null; usedPercent: number | null }>;
+      partitions: Array<{
+        mount: string;
+        capacityMb: number | null;
+        availableMb: number | null;
+        usedPercent: number | null;
+      }>;
       matched: string;
       source: Source;
     };
@@ -265,6 +270,12 @@ interface R360 {
     serviceSource: Source;
   };
   costConnected: boolean;
+  customer: {
+    id: string | null;
+    name: string | null;
+    how: "tag_rule" | "account" | "conflict" | "shared";
+    rules: string[];
+  };
 }
 
 // Where a fact comes from, always next to it.
@@ -590,16 +601,28 @@ function Summary({ x }: { x: R360 }) {
           </Disclosure>
         </Card>
         {x.opsx?.splunkHost && (
-          <Card title="Memory and disk" tag={<Src s={x.opsx.splunkHost.source} />}>
+          <Card
+            title="Memory and disk"
+            tag={<Src s={x.opsx.splunkHost.source} />}
+          >
             <p className="dk-note">
-              CloudWatch has no memory or disk use without an agent. This instance runs Splunk, which reports its own host
-              ({x.opsx.splunkHost.host}; matched because {x.opsx.splunkHost.matched})
-              {x.opsx.splunkHost.time ? `, read ${new Date(x.opsx.splunkHost.time).toLocaleString()}` : ""}.
+              CloudWatch has no memory or disk use without an agent. This
+              instance runs Splunk, which reports its own host (
+              {x.opsx.splunkHost.host}; matched because{" "}
+              {x.opsx.splunkHost.matched})
+              {x.opsx.splunkHost.time
+                ? `, read ${new Date(x.opsx.splunkHost.time).toLocaleString()}`
+                : ""}
+              .
             </p>
             <ul className="dk-lines">
               <li>
                 <span>CPU</span>
-                <span className="mono">{x.opsx.splunkHost.cpuPercent != null ? `${Math.round(x.opsx.splunkHost.cpuPercent)}%` : "—"}</span>
+                <span className="mono">
+                  {x.opsx.splunkHost.cpuPercent != null
+                    ? `${Math.round(x.opsx.splunkHost.cpuPercent)}%`
+                    : "—"}
+                </span>
               </li>
               <li>
                 <span>Memory</span>
@@ -613,7 +636,9 @@ function Summary({ x }: { x: R360 }) {
                 <li key={p.mount}>
                   <span>Disk {p.mount}</span>
                   <span className="mono">
-                    {p.usedPercent != null ? `${p.usedPercent}% of ${Math.round((p.capacityMb ?? 0) / 1024)} GiB` : "—"}
+                    {p.usedPercent != null
+                      ? `${p.usedPercent}% of ${Math.round((p.capacityMb ?? 0) / 1024)} GiB`
+                      : "—"}
                   </span>
                 </li>
               ))}
@@ -621,6 +646,30 @@ function Summary({ x }: { x: R360 }) {
           </Card>
         )}
         <Card title="In OpsX" tag={<Src s={x.opsx?.source} />}>
+          <p>
+            Customer:{" "}
+            {x.customer.id ? (
+              <Link to={`/customers/${x.customer.id}`}>
+                {x.customer.name ?? "customer"}
+              </Link>
+            ) : (
+              <b>
+                {x.customer.how === "conflict" ? "conflict (shared)" : "shared"}
+              </b>
+            )}{" "}
+            <span
+              className="aws-src aws-src-opsx"
+              title={x.customer.rules.join(" · ")}
+            >
+              {x.customer.how === "tag_rule"
+                ? `tag rule ${x.customer.rules[0] ?? ""}`
+                : x.customer.how === "account"
+                  ? "the account's customer"
+                  : x.customer.how === "conflict"
+                    ? `rules disagree: ${x.customer.rules.join(", ")}`
+                    : "no tag rule, account shared or unassigned"}
+            </span>
+          </p>
           {!x.opsx?.connections.length && !x.opsx?.accountCustomers.length ? (
             <p className="dk-note">
               No OpsX connection points at this resource, and the account has no
@@ -1290,90 +1339,93 @@ function Activity({ x }: { x: R360 }) {
     })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   return (
-    <Card
-      title="What changed and who called what"
-      tag={<span className="dk-note">newest first</span>}
-      wide
-    >
-      {x.activity.trailGap && (
-        <p className="dk-note">
-          CloudTrail events:{" "}
-          <Src
-            s={{
-              kind: "unknown",
-              why: x.activity.trailGap,
-              needs: "cloudtrail:LookupEvents",
-            }}
-          />
-        </p>
-      )}
-      {items.length === 0 ? (
-        <p className="dk-note">
-          No configuration change observed and no CloudTrail write event naming
-          this resource in the kept history (90 days).
-        </p>
-      ) : (
-        <ul className="dk-lines aws-timeline">
-          {items.map((i) =>
-            i.kind === "change" ? (
-              <li key={i.key}>
-                <Tag
-                  tone={
-                    i.c.kind === "deleted"
-                      ? "bad"
-                      : i.c.kind === "created"
-                        ? "ok"
-                        : "info"
-                  }
-                >
-                  {i.c.kind}
-                </Tag>
-                <span>
-                  <b>Configuration {i.c.kind}</b>
-                  {i.c.fields?.length
-                    ? `: ${i.c.fields.slice(0, 6).join(", ")}`
-                    : ""}{" "}
-                  <Src
-                    s={{
-                      kind: "opsx",
-                      rule: "Difference between two AWS reads of this resource",
-                    }}
-                  />
-                  {i.c.kind === "changed" && (
-                    <Disclosure
-                      title="Before and after"
-                      note="as read from AWS"
-                    >
-                      <pre className="aws-pre">
-                        {JSON.stringify(
-                          { before: i.c.before, after: i.c.after },
-                          null,
-                          2,
-                        )}
-                      </pre>
-                    </Disclosure>
-                  )}
-                </span>
-                <span>{new Date(i.at).toLocaleString()}</span>
-              </li>
-            ) : (
-              <li key={i.key}>
-                <Tag tone={i.e.outcome === "failed" ? "warn" : "info"}>
-                  {i.e.outcome === "failed" ? "refused" : "API call"}
-                </Tag>
-                <span>
-                  <b>{i.e.event_name}</b> by {i.e.actor ?? "unknown"}
-                  {i.e.source_ip ? ` · from ${i.e.source_ip}` : ""}
-                  {i.e.error_code ? ` · ${i.e.error_code}` : ""}{" "}
-                  <Src s={{ kind: "aws", call: "cloudtrail:LookupEvents" }} />
-                </span>
-                <span>{new Date(i.at).toLocaleString()}</span>
-              </li>
-            ),
-          )}
-        </ul>
-      )}
-    </Card>
+    <>
+      <ConfigHistory row={x.resource.row} />
+      <Card
+        title="What changed and who called what"
+        tag={<span className="dk-note">newest first</span>}
+        wide
+      >
+        {x.activity.trailGap && (
+          <p className="dk-note">
+            CloudTrail events:{" "}
+            <Src
+              s={{
+                kind: "unknown",
+                why: x.activity.trailGap,
+                needs: "cloudtrail:LookupEvents",
+              }}
+            />
+          </p>
+        )}
+        {items.length === 0 ? (
+          <p className="dk-note">
+            No configuration change observed and no CloudTrail write event
+            naming this resource in the kept history (90 days).
+          </p>
+        ) : (
+          <ul className="dk-lines aws-timeline">
+            {items.map((i) =>
+              i.kind === "change" ? (
+                <li key={i.key}>
+                  <Tag
+                    tone={
+                      i.c.kind === "deleted"
+                        ? "bad"
+                        : i.c.kind === "created"
+                          ? "ok"
+                          : "info"
+                    }
+                  >
+                    {i.c.kind}
+                  </Tag>
+                  <span>
+                    <b>Configuration {i.c.kind}</b>
+                    {i.c.fields?.length
+                      ? `: ${i.c.fields.slice(0, 6).join(", ")}`
+                      : ""}{" "}
+                    <Src
+                      s={{
+                        kind: "opsx",
+                        rule: "Difference between two AWS reads of this resource",
+                      }}
+                    />
+                    {i.c.kind === "changed" && (
+                      <Disclosure
+                        title="Before and after"
+                        note="as read from AWS"
+                      >
+                        <pre className="aws-pre">
+                          {JSON.stringify(
+                            { before: i.c.before, after: i.c.after },
+                            null,
+                            2,
+                          )}
+                        </pre>
+                      </Disclosure>
+                    )}
+                  </span>
+                  <span>{new Date(i.at).toLocaleString()}</span>
+                </li>
+              ) : (
+                <li key={i.key}>
+                  <Tag tone={i.e.outcome === "failed" ? "warn" : "info"}>
+                    {i.e.outcome === "failed" ? "refused" : "API call"}
+                  </Tag>
+                  <span>
+                    <b>{i.e.event_name}</b> by {i.e.actor ?? "unknown"}
+                    {i.e.source_ip ? ` · from ${i.e.source_ip}` : ""}
+                    {i.e.error_code ? ` · ${i.e.error_code}` : ""}{" "}
+                    <Src s={{ kind: "aws", call: "cloudtrail:LookupEvents" }} />
+                  </span>
+                  <span>{new Date(i.at).toLocaleString()}</span>
+                </li>
+              ),
+            )}
+          </ul>
+        )}
+      </Card>
+    </>
   );
 }
 
@@ -1490,5 +1542,89 @@ function Relations({ x }: { x: R360 }) {
         />
       </Card>
     </div>
+  );
+}
+
+// AWS Config's own history of this resource (older than OpsX's, when Config records it). Loaded on request: one
+// read-only call (config:GetResourceConfigHistory), cached 10 minutes.
+function ConfigHistory({ row }: { row: string | null }) {
+  const [on, setOn] = useState(false);
+  const d = useLoad(
+    () =>
+      on && row
+        ? api.get<{
+            state: string;
+            why: string | null;
+            items: Array<{
+              at: string;
+              status: string | null;
+              config: string | null;
+              events: string[];
+              changed: string[];
+            }>;
+          }>(`/aws/resource360/${row}/config-history`)
+        : Promise.resolve(null),
+    [on, row],
+  );
+  return (
+    <Card
+      title="AWS Config history"
+      tag={<Src s={{ kind: "aws", call: "config:GetResourceConfigHistory" }} />}
+      wide
+    >
+      {!on ? (
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => setOn(true)}
+        >
+          Load AWS Config history
+        </button>
+      ) : d.error ? (
+        <ErrorNote error={d.error} />
+      ) : !d.data ? (
+        <Loading />
+      ) : d.data.state !== "complete" ? (
+        <Src s={{ kind: "unknown", why: d.data.why ?? d.data.state }} />
+      ) : d.data.items.length === 0 ? (
+        <p className="dk-note">
+          AWS Config has no configuration item for this resource.
+        </p>
+      ) : (
+        <ul className="dk-lines aws-timeline">
+          {d.data.items.map((it, i) => (
+            <li key={i}>
+              <Tag
+                tone={
+                  it.status === "ResourceDeleted"
+                    ? "bad"
+                    : it.status === "ResourceDiscovered"
+                      ? "ok"
+                      : "info"
+                }
+              >
+                {it.status ?? "captured"}
+              </Tag>
+              <span>
+                {it.changed.length
+                  ? `Changed: ${it.changed.slice(0, 8).join(", ")}`
+                  : i === d.data!.items.length - 1
+                    ? "Oldest item read"
+                    : "No field changed"}
+                {it.config && (
+                  <Disclosure
+                    title="Configuration as AWS Config recorded it"
+                    note="JSON"
+                  >
+                    <pre className="aws-pre">{it.config}</pre>
+                  </Disclosure>
+                )}
+              </span>
+              <span>{new Date(it.at).toLocaleString()}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
