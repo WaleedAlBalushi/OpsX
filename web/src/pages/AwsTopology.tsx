@@ -112,14 +112,20 @@ const GroupNode = memo(function GroupNode({ data }: NodeProps<Node<Data>>) {
             type="button"
             className="aws-g-title nodrag"
             onClick={() => data.onOpen(l.node!.row)}
-            title="Open configuration and evidence"
+            title={`${l.title}: open configuration and evidence`}
           >
             {l.title}
           </button>
         ) : (
-          <span className="aws-g-title">{l.title}</span>
+          <span className="aws-g-title" title={l.title}>
+            {l.title}
+          </span>
         )}
-        {l.sub && <span className="aws-g-sub">{l.sub}</span>}
+        {l.sub && (
+          <span className="aws-g-sub" title={l.sub}>
+            {l.sub}
+          </span>
+        )}
         {l.node?.missing && (
           <span className="aws-chip aws-chip-missing" title={l.node.missing}>
             <CircleHelp size={12} aria-hidden="true" /> not read

@@ -34,12 +34,25 @@ export function Topbar({
 }: {
   crumbs: string[];
   // `active` set: the tab is matched by the caller (e.g. ?tab= query), not by the path.
-  tabs?: Array<{ label: string; to: string; end?: boolean; active?: boolean }>;
+  tabs?: Array<{
+    label: string;
+    to: string;
+    end?: boolean;
+    active?: boolean;
+    // Shown instead of the label when the content area is narrow.
+    short?: string;
+  }>;
   actions?: ReactNode;
 }) {
   const off = useContext(TopbarOff);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById("topbar-slot")), []);
+  // A sideways-scrolling tab strip keeps the current tab visible.
+  useEffect(() => {
+    slot
+      ?.querySelector(".seg .active")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   if (!slot || off) return null;
   return createPortal(
     <>
@@ -57,8 +70,21 @@ export function Topbar({
         <div className="seg" role="tablist" aria-label="Area pages">
           {tabs.map((t) =>
             t.active === undefined ? (
-              <NavLink key={t.to} to={t.to} end={t.end ?? true} role="tab">
-                {t.label}
+              <NavLink
+                key={t.to}
+                to={t.to}
+                end={t.end ?? true}
+                role="tab"
+                title={t.label}
+              >
+                {t.short ? (
+                  <>
+                    <span className="t-long">{t.label}</span>
+                    <span className="t-short">{t.short}</span>
+                  </>
+                ) : (
+                  t.label
+                )}
               </NavLink>
             ) : (
               <Link
@@ -67,8 +93,16 @@ export function Topbar({
                 role="tab"
                 aria-selected={t.active}
                 className={t.active ? "active" : undefined}
+                title={t.label}
               >
-                {t.label}
+                {t.short ? (
+                  <>
+                    <span className="t-long">{t.label}</span>
+                    <span className="t-short">{t.short}</span>
+                  </>
+                ) : (
+                  t.label
+                )}
               </Link>
             ),
           )}

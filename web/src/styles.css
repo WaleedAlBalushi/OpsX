@@ -2560,3 +2560,31 @@ select {
   flex: 1;
   min-width: 60px;
 }
+
+/* Area tabs: short labels when the content area is narrower than the full labels (sidebar included). */
+.t-short {
+  display: none;
+}
+@media (max-width: 1279px) {
+  .t-long {
+    display: none;
+  }
+  .t-short {
+    display: inline;
+  }
+}
+/* Narrow: menu button and breadcrumb share one row; the tabs take the next row. */
+@media (max-width: 1023px) {
+  #topbar-slot {
+    display: contents;
+  }
+  .topbar > .crumbs,
+  .topbar > nav.crumbs {
+    order: 1;
+    min-width: 0;
+  }
+  .topbar > .seg {
+    order: 4;
+    flex: 1 1 100%;
+  }
+}

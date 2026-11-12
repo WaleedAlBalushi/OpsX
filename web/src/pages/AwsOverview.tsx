@@ -109,6 +109,7 @@ interface Overview {
     detail: string;
     source: string;
     link: string;
+    linkLabel?: string;
   }>;
 }
 
@@ -262,11 +263,16 @@ export function AwsOverview({
                             : "Unknown"}
                       </Tag>
                       <span>
-                        <Link to={a.link}>{a.title}</Link>
+                        {a.linkLabel ? (
+                          <strong>{a.title}</strong>
+                        ) : (
+                          <Link to={a.link}>{a.title}</Link>
+                        )}
                         <span className="dk-note" style={{ display: "block" }}>
                           {a.detail ? `${a.detail} · ` : ""}
                           {a.source}
                         </span>
+                        {a.linkLabel && <Go to={a.link}>{a.linkLabel}</Go>}
                       </span>
                     </li>
                   ))}

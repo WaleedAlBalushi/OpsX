@@ -36,12 +36,24 @@ import { Card, Go, Meter, Tag, type DeckTone } from "../console/deck";
 // Seven workspaces (plan §14). Old tab URLs redirect to where their content now lives.
 export const AWS_TABS = [
   { label: "Overview", to: "/aws" },
-  { label: "Resources & Infrastructure", to: "/aws/resources" },
-  { label: "Architecture & Topology", to: "/aws/topology" },
-  { label: "Security & IAM", to: "/aws/security" },
-  { label: "Cost & Optimization", to: "/aws/cost" },
-  { label: "Activity & Investigations", to: "/aws/activity" },
-  { label: "Global Accounts & Regions", to: "/aws/accounts" },
+  {
+    label: "Resources & Infrastructure",
+    short: "Resources",
+    to: "/aws/resources",
+  },
+  { label: "Architecture & Topology", short: "Topology", to: "/aws/topology" },
+  { label: "Security & IAM", short: "Security", to: "/aws/security" },
+  { label: "Cost & Optimization", short: "Cost", to: "/aws/cost" },
+  {
+    label: "Activity & Investigations",
+    short: "Activity",
+    to: "/aws/activity",
+  },
+  {
+    label: "Global Accounts & Regions",
+    short: "Accounts & Regions",
+    to: "/aws/accounts",
+  },
 ];
 const MOVED: Record<string, string> = {
   network: "/aws/resources?category=network",

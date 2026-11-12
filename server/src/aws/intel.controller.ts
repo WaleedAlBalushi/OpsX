@@ -750,6 +750,7 @@ export class AwsIntelController {
       detail: string;
       source: string;
       link: string;
+      linkLabel?: string;
     }> = [];
     for (const r of inst.filter((x) => tone(x) === "bad"))
       attention.push({
@@ -801,14 +802,20 @@ export class AwsIntelController {
         source: "OpsX comparison of AWS daily cost",
         link: "/aws/cost",
       });
-    if (counts.denied)
+    if (counts.denied) {
+      const total = Object.values(counts).reduce((a, b) => a + b, 0);
+      const blind = inventory
+        .filter((c) => c.readable === 0)
+        .map((c) => c.label.toLowerCase());
       attention.push({
         tone: "unk",
-        title: `${counts.denied} reads refused by AWS`,
-        detail: "Those parts of the account are unknown, not empty.",
+        title: `OpsX can't inspect ${counts.denied * 2 > total ? "most" : "part"} of this account`,
+        detail: `The AWS role is missing read permissions${blind.length ? `, so ${blind.join(", ")} settings are unknown (not empty)` : ""}. ${counts.denied} of ${total} reads refused.`,
         source: "OpsX coverage",
         link: "/aws/accounts?view=accounts",
+        linkLabel: "View missing permissions",
       });
+    }
     if (healthBlock.volumesLoose)
       attention.push({
         tone: "warn",
