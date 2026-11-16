@@ -1,6 +1,6 @@
 # Cloud Operations: management, backup, cloning, recovery, migration, Activity Log
 
-Status: **accepted by the owner 2026-11-16** (all §8 answers: yes). Phase 1 (Activity Log) built; Phase 2 next.
+Status: **accepted by the owner 2026-11-16** (all §8 answers: yes). Phase 1 (Activity Log) and Phase 2a (Control Center: start / stop / reboot / tags / snapshot) built; real-account check and Phase 2b next.
 Decision record: [ADR-0010](decisions/ADR-0010-external-change-operations.md) (Accepted).
 
 Goal: an engineer opens OpsX, understands the environment, performs authorized operations and sees a complete,

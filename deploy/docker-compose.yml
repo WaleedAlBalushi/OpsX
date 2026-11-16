@@ -99,6 +99,22 @@ services:
         limits:
           cpus: "0.5"
           memory: 384M
+  # Cloud Operations (ADR-0010): the only process that changes infrastructure; idle until an admin adds a change
+  # connection and a policy. Monitoring never depends on it.
+  operator:
+    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    command: ["node", "dist/operator.js"]
+    environment:
+      <<: *server-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
 
   web:
     build: ../web

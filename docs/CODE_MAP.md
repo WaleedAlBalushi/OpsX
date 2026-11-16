@@ -18,7 +18,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | Where a feature belongs / moving one | §3 | `docs/INFORMATION_ARCHITECTURE.md` |
 | Check or status logic | §3, recipe 5.2 | `docs/ASSURANCE_CHECKS.md` |
 | AWS Operations | §4, recipe 5.1 | `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`; set-up: `docs/runbooks/aws-account-intelligence.md` |
-| Activity Log (built); cloud management, backup, clone, DR, migration (planned) | §3 | `docs/CLOUD_OPERATIONS_PLAN.md`, ADR-0010 |
+| Activity Log and AWS Control Center (built); backup, clone, DR, migration (planned) | §3 | `docs/CLOUD_OPERATIONS_PLAN.md`, ADR-0010; set-up: `docs/runbooks/aws-control-center.md` |
 | Change Management | §3 | `docs/CHANGE_MANAGEMENT_PLAN.md`; email: `docs/runbooks/change-approval-email.md` |
 | Workflow Studio, remote commands | §3, recipe 5.7 | `docs/WORKFLOW_STUDIO_DESIGN.md`, `docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md`, `docs/runbooks/remote-commands.md` |
 | API route, DB change, job | recipes 5.3, 5.5, 5.8 | — |
@@ -89,6 +89,7 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Change Management | `assurance/changes.controller.ts`, `change-lifecycle.ts`, `change-evidence.controller.ts`, `change-files.ts`, `change-verify.ts`, `change-channels.controller.ts`, `change-mail.ts` | `Change*.tsx` (7 files) | `change-*.test.ts`; `docs/CHANGE_MANAGEMENT_PLAN.md`, `docs/runbooks/change-approval-email.md` |
 | Workflow Studio | `workflows/engine.ts`, `graph.ts`, `registry.ts`, `targets.ts`, `spl.ts` (safe SPL), `expressions.ts`, `parse.ts`, `code.ts` (sandbox), `approvals.ts`, `approvals.controller.ts`, `workflows.controller.ts`, `nodes/` one file per node family (`core.ts`, `loops.ts`, `data.ts`, `code.ts`, `approval.ts`, `opsx.ts`, `splunk.ts`, `aws.ts`, `exec.ts`, `http.ts`; registered in `nodes/index.ts`); process `workflow-runner.ts` | `WorkflowStudio.tsx`, `WorkflowParts.tsx`, `WorkflowActivity.tsx` | `docs/WORKFLOW_STUDIO_DESIGN.md`, `WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md`, ADR-0009 |
 | Activity Log (unified, append-only, hash-chained) | `activity/ingest.ts` (copies `audit_log`, CloudTrail, AWS resource changes, workflow runs, change checks into `activity_events`; hash chain, `verifyAll`, retention 365 d), `activity/activity.controller.ts` (list, facets, visibility, verify, export, detail + approved-change match), `activity/verify-cli.ts` (`opsxctl activity-verify`); worker job `activity-log`; views recorded in `aws/intel.controller.ts` (`aws.resource_viewed`) | `Activity.tsx` | `ingest.test.ts`; migration `202612051000_activity_log`; `docs/CLOUD_OPERATIONS_PLAN.md`, ADR-0010 |
+| AWS Control Center (operations that change AWS, ADR-0010) | `operations/catalog.ts` (typed actions: inputs, risk, IAM, read-back; `tierActions`, `riskFor`), `policy.ts` (`decide`: deny > approve > allow, risk floor), `run.ts` (precheck → execute → verify; `refused`, unknown), `aws-port.ts` (EC2 reads with the monitoring role, writes with the change role, session `opsx-op-<n>`), `store.ts`, `operations.controller.ts` (`/api/aws/operations`: catalog, preview, request, approve, cancel, policies, pause, change connections + DryRun test, IAM JSON); process `operator.ts` (own container) | `AwsControl.tsx` (`ManagePanel` in Resource 360° › Manage, `OperationDrawer`, `OperationsView` in Resources › Operations, `ControlCenterSetup` in Accounts & Regions) | `operations.test.ts`; migration `202612061000_operations`; `docs/runbooks/aws-control-center.md` |
 | Servers & remote commands | `execution/access.ts`, `inventory.ts`, `servers.controller.ts`, `commands.ts` (allow-list), `rules.controller.ts`, `adapters.ts` (SSH / SSM), `run.ts`, `http-api.ts`, `integrations.ts`, `api.ts`, `packages.controller.ts` | `ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx` | `docs/runbooks/remote-commands.md` |
 | Topology (Splunk side) | `assurance/topology-model.ts`, `topology.ts`, `topology.controller.ts` | `Topology.tsx`, `topology/` | `topology-model.test.ts` |
 | Connections and doctor | `setup/connections.controller.ts` (kinds list `KINDS`), `connectors/` | `Connections.tsx`, `Setup.tsx` | DB enum `connection_kind` (see recipe 5.6) |
@@ -173,6 +174,12 @@ New file `server/migrations/<latest + 1>_name.sql` (never edit an applied one). 
 ### 5.7 New Workflow Studio node
 1. Node in the right `workflows/nodes/<family>.ts` (implements `NodeType` from `workflows/types.ts`).
 2. Register in `workflows/nodes/index.ts`. 3. Class per ADR-0009 (`change` is not allowed).
+
+### 5.7b New Control Center action
+1. Entry in `operations/catalog.ts` `ACTIONS` (inputs, precondition, plan, execute, verify; `retrySafe` only if a
+   second call can't do more than the first). 2. The port method in `catalog.ts` `Ec2Port` + `aws-port.ts` (check the
+   SDK input type). 3. Label in `AwsControl.tsx` `ACTION_WORD`; inputs in `RequestDrawer`. 4. Test with the fake port in
+   `operations.test.ts`. The change-role policy picks it up from `tierActions`. Security review before push.
 
 ### 5.8 Background job
 Add it to the jobs list in `worker.ts` with `due(name, interval)`. AWS work goes in `aws/scheduler.ts`, never the

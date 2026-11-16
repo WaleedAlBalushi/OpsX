@@ -55,6 +55,7 @@ const CATEGORIES = [
   "change",
   "aws_call",
   "aws_config",
+  "operation",
 ];
 const RESULTS = [
   "succeeded",
@@ -122,7 +123,7 @@ export function filters(
   }
   if (q.approval === "none")
     w.push(
-      `e.category = 'aws_call' AND e.result = 'succeeded' AND (${CHANGE_MATCH}) IS NULL`,
+      `e.category = 'aws_call' AND e.result = 'succeeded' AND (e.evidence->>'operation') IS NULL AND (${CHANGE_MATCH}) IS NULL`,
     );
   else if (q.approval === "linked") w.push(`(${CHANGE_MATCH}) IS NOT NULL`);
   else if (q.approval)

@@ -15,6 +15,7 @@ import { Card, Tag, type DeckTone } from "../console/deck";
 import { typeLabel } from "./AwsDiscovery";
 import { AWS_TABS, InstanceCharts } from "./AwsOperations";
 import "./aws.css";
+import { ManagePanel } from "./AwsControl";
 
 // Resource 360° (plan §14): one page per AWS resource with everything OpsX knows about it. Owner API:
 // GET /api/aws/resource360/:rowId. Each fact carries its source: read from AWS, OpsX analysis, inferred, or unknown
@@ -383,6 +384,7 @@ const TAB_LABEL: Record<string, string> = {
   cost: "Cost",
   activity: "Activity",
   relations: "Dependencies",
+  manage: "Manage",
 };
 
 function Body({ x }: { x: R360 }) {
@@ -396,6 +398,7 @@ function Body({ x }: { x: R360 }) {
     "cost",
     "activity",
     "relations",
+    ...(r.row && (r.type === "ec2_instance" || r.type === "ebs_volume") ? ["manage"] : []),
   ] as const;
   const [view, setView] = useView(keys as unknown as readonly string[]);
   const label = typeLabel(r.type);
@@ -541,6 +544,8 @@ function Body({ x }: { x: R360 }) {
         <Cost x={x} />
       ) : view === "activity" ? (
         <Activity x={x} />
+      ) : view === "manage" && r.row ? (
+        <ManagePanel rowId={r.row} />
       ) : (
         <Relations x={x} />
       )}

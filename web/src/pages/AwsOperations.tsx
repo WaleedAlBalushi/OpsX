@@ -22,6 +22,7 @@ import {
 import { AwsOverview } from "./AwsOverview";
 import { AwsRegionsView } from "./AwsRegions";
 import { OrgSuggestions, TagRulesCard } from "./AwsAccountsExtra";
+import { ControlCenterSetup, OperationsView } from "./AwsControl";
 import { AwsTopologyView } from "./AwsTopology";
 import { ActivityWorkspace } from "./AwsInvestigate";
 import { AwsCostView } from "./AwsCost";
@@ -335,6 +336,7 @@ function ResourcesWorkspace({
     "compute",
     "storage",
     "alarms",
+    "operations",
   ] as const);
   const params = new URLSearchParams(window.location.search);
   const inst = rows.filter((r) => r.type === "ec2_instance");
@@ -362,6 +364,7 @@ function ResourcesWorkspace({
             note: vols.filter((r) => !r.gone_at).length,
           },
           { key: "alarms", label: "CloudWatch alarms" },
+          { key: "operations", label: "Operations" },
         ]}
       />
       {view === "inventory" ? (
@@ -371,6 +374,8 @@ function ResourcesWorkspace({
         />
       ) : view === "compute" ? (
         <ComputeView rows={inst} volumes={vols} />
+      ) : view === "operations" ? (
+        <OperationsView />
       ) : view === "storage" ? (
         <StorageView rows={vols} instances={inst} />
       ) : (
@@ -847,6 +852,7 @@ function GlobalWorkspace({
           {list.length > 0 && (
             <div className="dk-page" style={{ marginTop: 16 }}>
               <TagRulesCard accounts={list} />
+              <ControlCenterSetup accounts={list} />
               <OrgSuggestions registered={list.map((a) => a.account_id)} />
             </div>
           )}

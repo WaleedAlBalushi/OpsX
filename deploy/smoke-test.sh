@@ -328,6 +328,49 @@ check "workflow nodes include AWS resources and AWS changes" '"aws.changes"' "$(
 check "aws collectors include CloudWatch alarms" '"id":"cloudwatch.alarms"' "$(call "$JAR" GET /aws/collectors)"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 
+echo "Control Center (no AWS writes: no credentials on this stack)"
+check "operations not paused by default" '"paused":false' "$(call "$JAR" GET /aws/operations/settings)"
+check "no change connection by default" '[] HTTP200' "$(call "$JAR" GET /aws/operations/connections)"
+check "engineer cannot add an operation policy" 'HTTP403' "$(call "$JAR2" POST /aws/operations/policies '{"effect":"allow","roles":["engineer"],"note":"x"}')"
+check "policy needs a reason" 'HTTP400' "$(call "$JAR" POST /aws/operations/policies '{"effect":"allow","roles":["engineer"]}')"
+check "policy refuses an unknown action" 'HTTP400' "$(call "$JAR" POST /aws/operations/policies '{"effect":"allow","roles":["engineer"],"actions":["ec2.terminate"],"note":"x"}')"
+OPPOL=$(call "$JAR" POST /aws/operations/policies '{"effect":"allow","roles":["engineer"],"actions":["ec2.start","ec2.tags"],"note":"smoke routine"}')
+check "admin adds an operation policy" '"id"' "$OPPOL"
+ROW=$(dc exec -T db psql -tA -U opsx -d opsx -c "WITH k AS (INSERT INTO connections (name, kind, host, port, use_tls) VALUES ('smoke-aws', 'aws', 'ec2.eu-north-1.amazonaws.com', 443, true) RETURNING id), a AS (INSERT INTO aws_accounts (connection_id, auth_mode, regions, account_id) SELECT id, 'default_chain', '{eu-north-1}', '123456789012' FROM k RETURNING id) INSERT INTO aws_resources (account_id, region, type, resource_id, name, collector, tags) SELECT id, 'eu-north-1', 'ec2_instance', 'i-0smoke0000000000', 'smoke-instance', 'ec2.instances', '{\"Environment\":\"production\"}' FROM a RETURNING id" | head -1)
+ACC=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT account_id FROM aws_resources WHERE id = '$ROW'")
+CAT=$(call "$JAR2" GET "/aws/operations/catalog?resourceRow=$ROW")
+check "catalog: allowed action, production raises its risk" '"id":"ec2.start","label":"Start instance","risk":"medium","connection":"missing","policy":{"decision":"allow"' "$CAT"
+check "catalog: action without a policy is denied" 'No operation policy allows this' "$CAT"
+check "preview never invents state when AWS can't be read" "couldn't read the resource from AWS" "$(call "$JAR2" POST /aws/operations/preview "{\"action\":\"ec2.start\",\"resourceRow\":\"$ROW\"}")"
+check "preview refuses an action for another resource type" 'HTTP400' "$(call "$JAR2" POST /aws/operations/preview "{\"action\":\"ebs.snapshot\",\"resourceRow\":\"$ROW\"}")"
+check "request needs an idempotency key" 'HTTP400' "$(call "$JAR2" POST /aws/operations "{\"action\":\"ec2.start\",\"resourceRow\":\"$ROW\"}")"
+newop() { dc exec -T db psql -tA -U opsx -d opsx -c "INSERT INTO operations (action, tier, risk, account_ref, region, resource_row, resource_type, resource_id, preview, state_hash, decision, approvals_needed, status, requested_by, idempotency_key, expires_at) SELECT 'ec2.start', 'routine', 'medium', r.account_id, 'eu-north-1', r.id, 'ec2_instance', r.resource_id, '{\"live\":{},\"changes\":[],\"warnings\":[],\"cost\":\"\",\"policy\":{\"reason\":\"smoke\"}}', 'x', 'approve', 1, 'pending_approval', u.id, gen_random_uuid()::text, NOW() + interval '1 day' FROM aws_resources r, users u WHERE r.id = '$ROW' AND u.email = 'eve@lab.io' RETURNING id" | head -1; }
+OP=$(newop)
+check "engineer cannot approve operations" 'HTTP403' "$(call "$JAR2" POST "/aws/operations/$OP/approve" '{}')"
+check "requester can never approve (database check)" 'cannot decide on their own' "$(dc exec -T db psql -U opsx -d opsx -c "INSERT INTO operation_approvals (operation_id, user_id, decision) SELECT '$OP', id, 'approve' FROM users WHERE email = 'eve@lab.io'" 2>&1)"
+check "lead approves: operation queued" '"status":"queued"' "$(call "$JAR" POST "/aws/operations/$OP/approve" '{"note":"smoke"}')"
+for _ in $(seq 1 20); do OPD=$(call "$JAR" GET "/aws/operations/$OP"); [[ "$OPD" == *'"status":"failed"'* ]] && break; sleep 2; done
+check "operator refuses to act without a change connection" 'change connection for this account was removed or disabled' "$OPD"
+OP2=$(newop)
+check "requester cancels before it runs" '"status":"cancelled"' "$(call "$JAR2" POST "/aws/operations/$OP2/cancel")"
+check "engineer cannot pause operations" 'HTTP403' "$(call "$JAR2" POST /aws/operations/settings '{"paused":true}')"
+check "admin pauses all operations" '"paused":true' "$(call "$JAR" POST /aws/operations/settings '{"paused":true}')"
+check "nothing can be requested while paused" 'paused by an admin' "$(call "$JAR2" POST /aws/operations "{\"action\":\"ec2.start\",\"resourceRow\":\"$ROW\",\"idempotencyKey\":\"$(cat /proc/sys/kernel/random/uuid)\"}")"
+check "admin resumes operations" '"paused":false' "$(call "$JAR" POST /aws/operations/settings '{"paused":false}')"
+check "change-role policies generated from the catalog" '"sts:ExternalId"' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC")"
+check "change connection refuses a role in another account" 'must be in account 123456789012' "$(call "$JAR" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"roleArn\":\"arn:aws:iam::999999999999:role/OpsX-Operator-Routine\",\"externalId\":\"0123456789abcdef0123\"}")"
+CONN=$(call "$JAR" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"roleArn\":\"arn:aws:iam::123456789012:role/OpsX-Operator-Routine\",\"externalId\":\"0123456789abcdef0123\"}")
+check "admin adds a change connection" '"id"' "$CONN"
+if [[ "$(call "$JAR" GET /aws/operations/connections)" == *0123456789abcdef0123* ]]; then check "external ID never returned" 'absent' 'present'; else check "external ID never returned" 'x' 'x'; fi
+check "change connection test fails honestly without AWS" '"status":"fail"' "$(call "$JAR" POST "/aws/operations/connections/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CONN")/test")"
+check "change connection removed" '"ok":true' "$(call "$JAR" DELETE "/aws/operations/connections/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$CONN")")"
+check "operation policy removed" '"ok":true' "$(call "$JAR" DELETE "/aws/operations/policies/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$OPPOL")")"
+OP3=$(newop)
+call "$JAR" POST "/aws/operations/$OP3/approve" '{}' >/dev/null
+for _ in $(seq 1 20); do OPD=$(call "$JAR" GET "/aws/operations/$OP3"); [[ "$OPD" == *'"status":"failed"'* ]] && break; sleep 2; done
+check "operator re-checks the policy before acting" 'policy no longer allows it' "$OPD"
+check "operator container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' operator)"
+
 echo "Activity Log"
 for _ in $(seq 1 45); do ACT=$(call "$JAR" GET '/activity?category=opsx&from=2000-01-01T00:00:00Z'); [[ "$ACT" == *customer.created* ]] && break; sleep 2; done
 check "activity: worker copies OpsX actions" '"action":"customer.created"' "$ACT"
@@ -341,6 +384,8 @@ check "activity: CSV export" 'occurred_at,observed_at' "$(call "$JAR" GET '/acti
 check "activity: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /activity)"
 for _ in $(seq 1 45); do [ "$(dc exec -T db psql -tA -U opsx -d opsx -c 'SELECT count(*) >= 12 FROM activity_events')" = t ] && break; sleep 2; done
 check "activity: chain intact" '"ok":true' "$(call "$JAR" GET /activity/verify)"
+for _ in $(seq 1 45); do ACTOP=$(call "$JAR" GET '/activity?category=operation&from=2000-01-01T00:00:00Z'); [[ "$ACTOP" == *operation.failed* ]] && break; sleep 2; done
+check "activity: operation results recorded with their resource" '"resources":[{"id":"i-0smoke0000000000"' "$ACTOP"
 check "activity: opsxctl activity-verify" 'intact' "$(dc exec -T api node dist/activity/verify-cli.js)"
 check "activity: rows can't be edited" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c "UPDATE activity_events SET actor = 'x' WHERE id = (SELECT min(id) FROM activity_events)" 2>&1)"
 check "activity: rows can't be deleted" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c "DELETE FROM activity_events WHERE id = (SELECT min(id) FROM activity_events)" 2>&1)"

@@ -29,7 +29,8 @@ export interface ActivityIn {
     | "workflow"
     | "change"
     | "aws_call"
-    | "aws_config";
+    | "aws_config"
+    | "operation";
   actor?: string | null;
   actor_user_id?: string | null;
   actor_type?: string | null;
@@ -131,6 +132,7 @@ export function categoryOfAudit(action: string): ActivityIn["category"] {
   if (ACCESS.has(head)) return "access";
   if (head.startsWith("workflow")) return "workflow";
   if (head === "change") return "change";
+  if (head === "operation") return "operation";
   return "opsx";
 }
 
@@ -149,7 +151,9 @@ export interface AuditRow {
 
 export function fromAudit(a: AuditRow): ActivityIn {
   const d = a.detail ?? {};
-  const viewed = a.action === "aws.resource_viewed";
+  // A resource view and an operation name the AWS resource they act on, with its account and Region.
+  const op = a.action.startsWith("operation.") && typeof d.resource_id === "string";
+  const viewed = a.action === "aws.resource_viewed" || op;
   const res: Res[] = viewed
     ? [
         {
@@ -169,6 +173,14 @@ export function fromAudit(a: AuditRow): ActivityIn {
       : [];
   const failed =
     /fail/.test(a.action) || d.ok === false || typeof d.error === "string";
+  const result: Result =
+    a.action === "operation.requested"
+      ? "pending"
+      : a.action === "operation.unknown"
+        ? "unknown"
+        : failed
+          ? "failed"
+          : "succeeded";
   return {
     occurred_at: a.at,
     source: "opsx",
@@ -189,10 +201,14 @@ export function fromAudit(a: AuditRow): ActivityIn {
     customer: a.target_type === "customer" ? a.customer : null,
     resources: res,
     action: a.action,
-    result: failed ? "failed" : "succeeded",
-    approval_ref: a.action.startsWith("workflow_approval.")
-      ? a.target_id
-      : null,
+    result,
+    before: op ? (d.before ?? null) : null,
+    requested: op ? (d.requested ?? null) : null,
+    after: op ? (d.after ?? null) : null,
+    approval_ref:
+      a.action.startsWith("workflow_approval.") || a.target_type === "operation"
+        ? a.target_id
+        : null,
     run_id: a.target_type === "workflow_run" ? a.target_id : null,
     evidence: { audit_id: String(a.id), ip: a.ip, detail: d },
   };
@@ -242,6 +258,8 @@ export function fromTrail(e: TrailRow, owner: Owner): ActivityIn {
       error_code: e.error_code,
       ip: e.source_ip,
       refreshed: e.refreshed,
+      // Made by an OpsX operation: the operator assumes the change role with session opsx-op-<number>.
+      operation: Number(e.actor?.match(/assumed-role\/[^/]+\/opsx-op-(\d+)$/)?.[1]) || null,
     },
   };
 }
