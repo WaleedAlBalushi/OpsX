@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useMemo, useState, type FormEvent } from "react";
 import { api, ROLE_LABEL, when, type Role } from "../api";
 import { useAuth } from "../auth";
@@ -314,12 +315,17 @@ export function Audit() {
         title="Audit log"
         sub="Who did what, when. Append-only — entries cannot be changed or deleted."
         actions={
-          <input
-            aria-label="Filter"
-            placeholder="Filter…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
+          <>
+            <Link className="btn btn-sm" to="/activity">
+              Activity Log (with AWS)
+            </Link>
+            <input
+              aria-label="Filter"
+              placeholder="Filter…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </>
         }
       />
       <ErrorNote error={error} />

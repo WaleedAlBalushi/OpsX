@@ -42,6 +42,7 @@ import { Reports } from "./pages/Reports";
 import { SplunkLogs } from "./pages/SplunkLogs";
 import { Playbooks } from "./pages/Playbooks";
 import { ChangeManagement } from "./pages/ChangeManagement";
+import { Activity } from "./pages/Activity";
 import { ChangeForm } from "./pages/ChangeForm";
 import { ChangeDetail } from "./pages/ChangeDetail";
 import { ChangeDecide } from "./pages/ChangeDecide";
@@ -258,6 +259,7 @@ function Routed() {
         <Route path="/reports/kpis" element={<Kpis />} />
         <Route path="/kpis" element={<Navigate to="/reports/kpis" replace />} />
         <Route path="/playbooks" element={<Playbooks />} />
+        <Route path="/activity" element={<Activity />} />
         <Route
           path="/changes"
           element={<ChangeManagement section="pending" />}

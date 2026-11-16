@@ -328,6 +328,26 @@ check "workflow nodes include AWS resources and AWS changes" '"aws.changes"' "$(
 check "aws collectors include CloudWatch alarms" '"id":"cloudwatch.alarms"' "$(call "$JAR" GET /aws/collectors)"
 check "aws-collector container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' aws-collector)"
 
+echo "Activity Log"
+for _ in $(seq 1 45); do ACT=$(call "$JAR" GET '/activity?category=opsx&from=2000-01-01T00:00:00Z'); [[ "$ACT" == *customer.created* ]] && break; sleep 2; done
+check "activity: worker copies OpsX actions" '"action":"customer.created"' "$ACT"
+check "activity: sign-in records visible to admins" '"category":"access"' "$(call "$JAR" GET '/activity?category=access&from=2000-01-01T00:00:00Z')"
+check "activity: unknown filter refused" 'HTTP400' "$(call "$JAR" GET '/activity?source=nope')"
+check "activity: bad id refused" 'HTTP400' "$(call "$JAR" GET '/activity/abc')"
+check "activity: unknown record is 404" 'HTTP404' "$(call "$JAR" GET '/activity/999999999')"
+check "activity: visibility states its limits" '"limits":[' "$(call "$JAR" GET /activity/visibility)"
+check "activity: facets list who acted" '"actors":[' "$(call "$JAR" GET /activity/facets)"
+check "activity: CSV export" 'occurred_at,observed_at' "$(call "$JAR" GET '/activity/export?format=csv')"
+check "activity: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /activity)"
+for _ in $(seq 1 45); do [ "$(dc exec -T db psql -tA -U opsx -d opsx -c 'SELECT count(*) >= 12 FROM activity_events')" = t ] && break; sleep 2; done
+check "activity: chain intact" '"ok":true' "$(call "$JAR" GET /activity/verify)"
+check "activity: opsxctl activity-verify" 'intact' "$(dc exec -T api node dist/activity/verify-cli.js)"
+check "activity: rows can't be edited" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c "UPDATE activity_events SET actor = 'x' WHERE id = (SELECT min(id) FROM activity_events)" 2>&1)"
+check "activity: rows can't be deleted" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c "DELETE FROM activity_events WHERE id = (SELECT min(id) FROM activity_events)" 2>&1)"
+# Tamper behind the trigger's back (throwaway DB only) and prove the chain check notices.
+dc exec -T db psql -q -U opsx -d opsx -c "ALTER TABLE activity_events DISABLE TRIGGER activity_events_append_only; UPDATE activity_events SET actor = 'mallory' WHERE id = (SELECT min(id) FROM activity_events); ALTER TABLE activity_events ENABLE TRIGGER activity_events_append_only" >/dev/null 2>&1
+check "activity: chain check detects an edited record" '"ok":false' "$(call "$JAR" GET /activity/verify)"
+
 echo "Lockout"
 for _ in 1 2 3 4 5; do call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"wrong-password-x"}' >/dev/null; done
 check "account locks after 5 failures" 'locked' "$(call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"eve-own-password-1"}')"

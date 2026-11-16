@@ -1341,6 +1341,15 @@ function Activity({ x }: { x: R360 }) {
   return (
     <>
       <ConfigHistory row={x.resource.row} />
+      <p className="dk-note">
+        <Link
+          to={`/activity?resource=${encodeURIComponent(x.resource.id)}&days=90`}
+        >
+          Open this resource in the Activity Log
+        </Link>{" "}
+        to see everyone who viewed or changed it, including the actions taken
+        through OpsX.
+      </p>
       <Card
         title="What changed and who called what"
         tag={<span className="dk-note">newest first</span>}

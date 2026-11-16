@@ -98,6 +98,12 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 
 Done work, the idea log and the decision log are in [progress/HISTORY.md](progress/HISTORY.md). Add a row there with each milestone.
 
+### Open: Cloud Operations (`docs/CLOUD_OPERATIONS_PLAN.md`)
+
+- Phase 1 live check: a console change in the lab account (made by the owner) shows in the Activity Log with its actor in ≤ 15 min.
+- Phase 2 Control Center: change connection, operation catalog, policy, `operator` process; EC2 start/stop/reboot first, on a throwaway instance. Security review before push.
+- Phase 3 needs a second AWS account owned by the owner (cloning target).
+
 ### Open: AWS Operations
 
 - Validate on the real Stockholm account after the owner attaches `deploy/aws/OpsX-EC2-Role-policy.json`.

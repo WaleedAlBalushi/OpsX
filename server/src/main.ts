@@ -28,6 +28,7 @@ import { DeliveryController } from "./assurance/delivery.controller";
 import { AwsController } from "./aws/aws.controller";
 import { AwsBillingController } from "./aws/billing.controller";
 import { AwsIntelController } from "./aws/intel.controller";
+import { ActivityController } from "./activity/activity.controller";
 import { AwsTagRulesController } from "./aws/tag-rules.controller";
 import {
   ExecutionBindingsController,
@@ -70,6 +71,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     AwsController,
     AwsBillingController,
     AwsIntelController,
+    ActivityController,
     AwsTagRulesController,
     ServersController,
     ExecutionBindingsController,

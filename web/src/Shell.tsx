@@ -3,6 +3,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   ClipboardCheck,
   Workflow,
+  History,
   AlertTriangle,
   Cloud,
   FileText,
@@ -56,6 +57,12 @@ const GROUPS: Array<{ head: string; items: Item[] }> = [
         to: "/changes",
         icon: <ClipboardCheck size={16} />,
         counter: "changes",
+      },
+      {
+        label: "Activity",
+        to: "/activity",
+        icon: <History size={16} />,
+        roles: ["engineer", "soc_lead", "admin"],
       },
     ],
   },

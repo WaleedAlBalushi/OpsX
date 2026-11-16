@@ -8,6 +8,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { one, query } from "../db";
+import { audit, clientIp } from "../audit";
 import type { AuthedRequest } from "../auth/guard";
 import { uuid } from "../validate";
 import { billings, summarize, type DayRow } from "./billing";
@@ -144,6 +145,26 @@ export class AwsIntelController {
     if (!t) throw new NotFoundException();
     const [a] = await accounts(t.account_id);
     if (!a) throw new NotFoundException();
+    // Activity Log: a view is recorded once per person, resource and hour.
+    const seen = await one(
+      "SELECT 1 FROM audit_log WHERE actor_user_id = $1 AND action = 'aws.resource_viewed' AND target_id = $2 AND at > NOW() - interval '1 hour' LIMIT 1",
+      [req.auth.user.id, t.id],
+    );
+    if (!seen)
+      await audit(
+        req.auth.user,
+        "aws.resource_viewed",
+        { type: "aws_resource", id: t.id },
+        {
+          account: a.account_id,
+          account_ref: a.id,
+          region: t.region,
+          type: t.type,
+          resource_id: t.resource_id,
+          name: t.name,
+        },
+        clientIp(req),
+      );
     const meta = await one<{ name: string; identity: string | null }>(
       "SELECT k.name, a.identity FROM aws_accounts a JOIN connections k ON k.id = a.connection_id WHERE a.id = $1",
       [a.id],

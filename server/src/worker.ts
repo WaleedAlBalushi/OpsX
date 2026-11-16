@@ -6,6 +6,7 @@ import { runAwsChecks } from "./aws/aws-checks";
 import { runChecks, runHealthChecks } from "./assurance/runner";
 import { correlate } from "./assurance/correlate";
 import { applyChangeRetention, verifyChanges } from "./assurance/change-verify";
+import { applyActivityRetention, ingestActivity } from "./activity/ingest";
 import {
   recheckBlindPeriods,
   snapshotLastMonth,
@@ -132,6 +133,15 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     name: "change-retention",
     run: async () => {
       if (due("change-retention", 1440 * MINUTE)) await applyChangeRetention();
+    },
+  },
+  {
+    // Unified Activity Log: copy new activity from every source (Cloud Operations Phase 1).
+    name: "activity-log",
+    run: async () => {
+      if (due("activity-log", MINUTE - 5_000)) await ingestActivity();
+      if (due("activity-retention", 1440 * MINUTE))
+        await applyActivityRetention();
     },
   },
   // AWS reads moved to their own container (aws-collector.ts, docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §6).

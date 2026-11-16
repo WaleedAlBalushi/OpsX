@@ -18,6 +18,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | Where a feature belongs / moving one | §3 | `docs/INFORMATION_ARCHITECTURE.md` |
 | Check or status logic | §3, recipe 5.2 | `docs/ASSURANCE_CHECKS.md` |
 | AWS Operations | §4, recipe 5.1 | `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`; set-up: `docs/runbooks/aws-account-intelligence.md` |
+| Activity Log (built); cloud management, backup, clone, DR, migration (planned) | §3 | `docs/CLOUD_OPERATIONS_PLAN.md`, ADR-0010 |
 | Change Management | §3 | `docs/CHANGE_MANAGEMENT_PLAN.md`; email: `docs/runbooks/change-approval-email.md` |
 | Workflow Studio, remote commands | §3, recipe 5.7 | `docs/WORKFLOW_STUDIO_DESIGN.md`, `docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md`, `docs/runbooks/remote-commands.md` |
 | API route, DB change, job | recipes 5.3, 5.5, 5.8 | — |
@@ -62,6 +63,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | `/workflows/servers`, `/commands`, `/integrations`, `/activity` | `ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx`, `WorkflowActivity.tsx` | `execution/` (§3) |
 | `/changes`, `/changes/new`, `/changes/:id[/edit]`, `/changes/decide/:token` | `ChangeManagement.tsx`, `ChangeForm.tsx`, `ChangeDetail.tsx`, `ChangeEvidence.tsx`, `ChangeNotify.tsx`, `ChangeDecide.tsx`, `ChangeShared.tsx` | `assurance/changes.controller.ts` (§3) |
 | `/reports`, `/reports/kpis` | `Reports.tsx` (uses `Coverage.tsx`), `Kpis.tsx` | `assurance/reports.controller.ts`, `kpis.ts`, `kpis.controller.ts` |
+| `/activity` | `Activity.tsx` | `activity/activity.controller.ts`, `activity/ingest.ts` |
 | `/playbooks` | `Playbooks.tsx` | `assurance/playbooks.ts` |
 | `/lab` | `Lab.tsx` | `assurance/lab.ts` |
 | `/connections`, `/integrations`, `/notifications` | `Setup.tsx` (`Onboarding`, `Integrations`, `Notifications`) | `setup/connections.controller.ts`, `notify.ts` |
@@ -86,6 +88,7 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Known problems | `assurance/known.ts` | `Known.tsx` | `known.test.ts` |
 | Change Management | `assurance/changes.controller.ts`, `change-lifecycle.ts`, `change-evidence.controller.ts`, `change-files.ts`, `change-verify.ts`, `change-channels.controller.ts`, `change-mail.ts` | `Change*.tsx` (7 files) | `change-*.test.ts`; `docs/CHANGE_MANAGEMENT_PLAN.md`, `docs/runbooks/change-approval-email.md` |
 | Workflow Studio | `workflows/engine.ts`, `graph.ts`, `registry.ts`, `targets.ts`, `spl.ts` (safe SPL), `expressions.ts`, `parse.ts`, `code.ts` (sandbox), `approvals.ts`, `approvals.controller.ts`, `workflows.controller.ts`, `nodes/` one file per node family (`core.ts`, `loops.ts`, `data.ts`, `code.ts`, `approval.ts`, `opsx.ts`, `splunk.ts`, `aws.ts`, `exec.ts`, `http.ts`; registered in `nodes/index.ts`); process `workflow-runner.ts` | `WorkflowStudio.tsx`, `WorkflowParts.tsx`, `WorkflowActivity.tsx` | `docs/WORKFLOW_STUDIO_DESIGN.md`, `WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md`, ADR-0009 |
+| Activity Log (unified, append-only, hash-chained) | `activity/ingest.ts` (copies `audit_log`, CloudTrail, AWS resource changes, workflow runs, change checks into `activity_events`; hash chain, `verifyAll`, retention 365 d), `activity/activity.controller.ts` (list, facets, visibility, verify, export, detail + approved-change match), `activity/verify-cli.ts` (`opsxctl activity-verify`); worker job `activity-log`; views recorded in `aws/intel.controller.ts` (`aws.resource_viewed`) | `Activity.tsx` | `ingest.test.ts`; migration `202612051000_activity_log`; `docs/CLOUD_OPERATIONS_PLAN.md`, ADR-0010 |
 | Servers & remote commands | `execution/access.ts`, `inventory.ts`, `servers.controller.ts`, `commands.ts` (allow-list), `rules.controller.ts`, `adapters.ts` (SSH / SSM), `run.ts`, `http-api.ts`, `integrations.ts`, `api.ts`, `packages.controller.ts` | `ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx` | `docs/runbooks/remote-commands.md` |
 | Topology (Splunk side) | `assurance/topology-model.ts`, `topology.ts`, `topology.controller.ts` | `Topology.tsx`, `topology/` | `topology-model.test.ts` |
 | Connections and doctor | `setup/connections.controller.ts` (kinds list `KINDS`), `connectors/` | `Connections.tsx`, `Setup.tsx` | DB enum `connection_kind` (see recipe 5.6) |

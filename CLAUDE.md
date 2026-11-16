@@ -69,7 +69,7 @@ If two skills fit, use the OpsX one first. Each recipe in `docs/CODE_MAP.md` §5
 
 ## Commands
 ```bash
-cli/opsxctl init | start | stop | status | logs <svc> | doctor | aws-check | backup
+cli/opsxctl init | start | stop | status | logs <svc> | doctor | aws-check | activity-verify | backup
 cd server && npm run build && npm test     # API + worker, unit tests
 cd web && npm run build                    # web app (tsc + vite)
 deploy/smoke-test.sh                       # end-to-end on a throwaway stack
