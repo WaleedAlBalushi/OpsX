@@ -23,6 +23,7 @@ import { AwsOverview } from "./AwsOverview";
 import { AwsRegionsView } from "./AwsRegions";
 import { OrgSuggestions, TagRulesCard } from "./AwsAccountsExtra";
 import { ControlCenterSetup, OperationsView } from "./AwsControl";
+import { BackupRecoveryWorkspace, TemplatesWorkspace } from "./AwsRecovery";
 import { AwsTopologyView } from "./AwsTopology";
 import { ActivityWorkspace } from "./AwsInvestigate";
 import { AwsCostView } from "./AwsCost";
@@ -34,7 +35,7 @@ import { Card, Go, Meter, Tag, type DeckTone } from "../console/deck";
 // Read-only: OpsX never changes anything in AWS. Every number here was read from AWS by OpsX; nothing is sampled.
 // Owner APIs: /api/aws/accounts, /api/aws/resources, /api/aws/metrics. Design: docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md.
 
-// Seven workspaces (plan §14). Old tab URLs redirect to where their content now lives.
+// Nine workspaces (plan §14 + Cloud Operations). Old tab URLs redirect to where their content now lives.
 export const AWS_TABS = [
   { label: "Overview", to: "/aws" },
   {
@@ -49,6 +50,16 @@ export const AWS_TABS = [
     label: "Activity & Investigations",
     short: "Activity",
     to: "/aws/activity",
+  },
+  {
+    label: "Backup & Recovery",
+    short: "Backup",
+    to: "/aws/recovery",
+  },
+  {
+    label: "Templates & Migration",
+    short: "Templates",
+    to: "/aws/templates",
   },
   {
     label: "Global Accounts & Regions",
@@ -310,6 +321,22 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
                 sub="What changed in AWS, when, and who called which API: configuration differences between reads, and CloudTrail write events. Open a resource for its own timeline."
               />
               <ActivityWorkspace accounts={list} />
+            </>
+          ) : tab === "recovery" ? (
+            <>
+              <Heading
+                title="Backup & Recovery"
+                sub="Which resources are backed up, which backups were proven by a restore test, and the recovery plans for losing a Region. Backed up and recoverable are separate answers."
+              />
+              <BackupRecoveryWorkspace accounts={list} />
+            </>
+          ) : tab === "templates" ? (
+            <>
+              <Heading
+                title="Templates & Migration"
+                sub="Save an environment as a template, recreate it in another account or Region, and see what could move to another provider."
+              />
+              <TemplatesWorkspace accounts={list} />
             </>
           ) : tab === "resources" ? (
             <ResourcesWorkspace list={list} rows={resources.data} />

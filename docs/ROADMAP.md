@@ -101,8 +101,8 @@ Done work, the idea log and the decision log are in [progress/HISTORY.md](progre
 ### Open: Cloud Operations (`docs/CLOUD_OPERATIONS_PLAN.md`)
 
 - Phase 1 live check: a console change in the lab account (made by the owner) shows in the Activity Log with its actor in ≤ 15 min.
-- Phase 2a live check (owner): create the change role (`docs/runbooks/aws-control-center.md`), then tags → stop → start → reboot → snapshot on a throwaway `t3.micro`.
-- Phase 2b after the live check: resize, EBS modify / attach / detach, security-group rules with a public-exposure guard; MFA re-check before any critical action; Workflow Studio node calling the same API.
+- **Live checks (owner), in order:** create the routine change role (`docs/runbooks/aws-control-center.md`) → tags / stop / start / reboot / snapshot / image on a throwaway `t3.micro`; then modify role → resize, volume change, a security-group rule; then build role + deploy role → restore test, copy to a second Region, deploy a template to a new `opsx-*` stack, and one recorded drill.
+- Open after the live checks: Workflow Studio node that requests operations through the same API; scheduled backups (AWS Backup plans); application-level restore tests (attach to a test instance); provider adapters for Azure / GCP once a destination account exists.
 - Phase 3 needs a second AWS account owned by the owner (cloning target).
 
 ### Open: AWS Operations

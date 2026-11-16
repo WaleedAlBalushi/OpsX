@@ -85,16 +85,17 @@ describe("operation policy", () => {
 describe("operation catalog", () => {
   it("only uses known, narrow EC2 write actions", () => {
     expect(tierActions("routine")).toEqual([
+      "ec2:CreateImage",
       "ec2:CreateSnapshot",
       "ec2:CreateTags",
       "ec2:RebootInstances",
       "ec2:StartInstances",
       "ec2:StopInstances",
     ]);
-    for (const a of ACTIONS)
-      expect(a.iam.every((x) => !/\*|Delete|Terminate|Iam|iam:/.test(x))).toBe(
-        true,
-      );
+    // Only the build tier may delete, and only restore-test volumes (checked in the policy test below).
+    for (const a of ACTIONS.filter((x) => x.tier !== "build"))
+      expect(a.iam.every((x) => !/\*|Delete|Terminate|iam:/.test(x))).toBe(true);
+    expect(ACTIONS.flatMap((a) => a.iam).filter((x) => /Delete|Terminate/.test(x))).toEqual(["ec2:DeleteVolume"]);
   });
   it("raises risk one level on production resources", () => {
     const stop = ACTION.get("ec2.stop")!;
@@ -156,7 +157,7 @@ function fakeEc2(
     },
     instanceStatusOk: async () => true,
     volume: async () => null,
-    snapshotOfOperation: async () => null,
+    snapshotByTag: async () => null,
     snapshot: async () => null,
     start: async () => act("start", { ...inst, state: "running" }),
     stop: async () => act("stop", { ...inst, state: "stopped" }),
@@ -291,7 +292,7 @@ describe("running an operation", () => {
     const snap = ACTION.get("ebs.snapshot")!;
     const made: string[] = [];
     const port = {
-      snapshotOfOperation: async () => ({
+      snapshotByTag: async () => ({
         id: "snap-old",
         state: "pending",
         progress: "10%",

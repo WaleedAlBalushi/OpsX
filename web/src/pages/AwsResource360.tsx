@@ -398,7 +398,7 @@ function Body({ x }: { x: R360 }) {
     "cost",
     "activity",
     "relations",
-    ...(r.row && (r.type === "ec2_instance" || r.type === "ebs_volume") ? ["manage"] : []),
+    ...(r.row && ["ec2_instance", "ebs_volume", "ebs_snapshot", "ami", "security_group"].includes(r.type) ? ["manage"] : []),
   ] as const;
   const [view, setView] = useView(keys as unknown as readonly string[]);
   const label = typeLabel(r.type);

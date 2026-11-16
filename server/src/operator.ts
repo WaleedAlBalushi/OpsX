@@ -20,8 +20,12 @@ const RUNNER = `${hostname()}:${process.pid}`;
 const MAX_PARALLEL = 4;
 const STALE = "interval '2 minutes'";
 const REFRESH: Record<string, string[]> = {
-  ec2_instance: ["ec2.instances"],
+  ec2_instance: ["ec2.instances", "ec2.images", "ec2.snapshots"],
   ebs_volume: ["ec2.volumes", "ec2.snapshots"],
+  ebs_snapshot: ["ec2.snapshots", "ec2.volumes"],
+  ami: ["ec2.images", "ec2.snapshots"],
+  security_group: ["ec2.security_groups"],
+  cfn_stack: ["vpc.vpcs", "vpc.subnets", "vpc.route_tables", "vpc.internet_gateways", "ec2.instances", "ec2.volumes", "ec2.security_groups"],
 };
 const inflight = new Set<string>();
 let stopping = false;
@@ -39,7 +43,12 @@ type Row = OpRow & {
 // Policies and roles may change while an operation waits: check again right before acting.
 async function stillAllowed(op: Row): Promise<string | null> {
   const who = await one<{ role: string }>("SELECT role FROM users WHERE id = $1", [op.requested_by]);
-  const t = op.resource_row ? await targetRow(op.resource_row) : null;
+  // Stacks OpsX deploys have no discovered row: their scope is the account and Region of the operation.
+  const t = op.resource_row
+    ? await targetRow(op.resource_row)
+    : op.resource_type === "cfn_stack"
+      ? { account_ref: op.account_ref, region: op.region, customer_id: null, type: "cfn_stack", tags: {} as Record<string, string> }
+      : null;
   const a = ACTION.get(op.action);
   if (!who || !t || !a) return "The requester, the resource or the action no longer exists.";
   const d = decide(await policies(), {
@@ -50,7 +59,7 @@ async function stillAllowed(op: Row): Promise<string | null> {
     customer_id: t.customer_id,
     resource_type: t.type,
     environment: environmentOf(t.tags),
-    risk: riskFor(a, t.tags),
+    risk: riskFor(a, t.tags, op.input),
   });
   return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
 }
@@ -98,6 +107,13 @@ async function finish(op: Row, o: Outcome) {
       ]),
     ],
   );
+  // A passed restore test is the evidence Backup & Recovery shows as "recovery verified".
+  if (op.action === "snapshot.restore_test" && (o.status === "succeeded" || o.status === "failed"))
+    await query(
+      `INSERT INTO restore_tests (operation_id, account_ref, region, snapshot_id, ok, available_after_s, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [op.id, op.account_ref, op.region, op.resource_id, o.status === "succeeded", Number(o.result.available_after_s ?? o.after?.available_after_s) || null, JSON.stringify({ error: o.error, after: o.after })],
+    );
   // Discovery re-reads the resource now, so Resource 360°, topology and cost show the new state.
   for (const collector of REFRESH[op.resource_type] ?? [])
     await query(

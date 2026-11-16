@@ -93,7 +93,7 @@ export async function runOperation(op: OpRow, d: Deps): Promise<Outcome> {
   const t = target(op, d.tags);
   let live: Live | null;
   try {
-    live = await a.read(d.port, t);
+    live = await a.read(d.port, t, op.input);
   } catch (e) {
     return fail(`Couldn't read the resource before acting: ${errText(e)}`);
   }

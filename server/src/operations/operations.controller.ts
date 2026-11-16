@@ -31,12 +31,20 @@ import { assumeRole, HTTP } from "../aws/client";
 import {
   ACTION,
   ACTIONS,
+  DEPLOY_ROLE,
+  REGION,
+  TIERS,
+  deployRolePolicies,
   environmentOf,
   riskFor,
   stateHash,
-  tierActions,
+  tierPolicy,
   type Input,
+  type Tier,
 } from "./catalog";
+import { STACK_NAME } from "./actions-stack";
+import { verifyTotp } from "../security/totp";
+import { open } from "../security/secretbox";
 import { decide, type PolicyRule } from "./policy";
 import {
   changeConnections,
@@ -76,58 +84,67 @@ const ctxOf = (
   risk,
 });
 
-async function previewOf(
-  t: TargetRow,
-  actionId: string,
-  input: Input,
-  role: string,
-  rules: PolicyRule[],
-) {
+// The target: a discovered resource (resourceRow) or a CloudFormation stack OpsX deploys (stack: account, Region, name).
+async function resolveTarget(b: B): Promise<TargetRow> {
+  if (b?.stack && typeof b.stack === "object") {
+    const st = b.stack as Record<string, unknown>;
+    const accountRef = uuid(String(st.accountRef ?? ""));
+    const region = String(st.region ?? "");
+    const name = String(st.name ?? "");
+    if (!REGION.test(region)) throw new BadRequestException("Give a Region like eu-west-1.");
+    if (!STACK_NAME.test(name)) throw new BadRequestException("Stack names start with opsx- (letters, digits, -).");
+    const a = await one<{ account_id: string | null }>("SELECT account_id FROM aws_accounts WHERE id = $1", [accountRef]);
+    if (!a) throw new NotFoundException();
+    return { id: "", account_ref: accountRef, aws_account: a.account_id, region, type: "cfn_stack", resource_id: name, name, tags: {}, customer_id: null, customer: null };
+  }
+  const t = await targetRow(uuid(String(b?.resourceRow ?? "")));
+  if (!t) throw new NotFoundException();
+  return t;
+}
+
+// A deployment carries the exact template version and the deploy role, so approvers approve exactly what runs.
+async function enrich(actionId: string, input: Input, t: TargetRow): Promise<Input> {
+  if (actionId !== "cfn.change_set") return input;
+  const v = await one<{ body: unknown }>("SELECT body FROM infra_templates WHERE id = $1 AND version = $2", [
+    uuid(String(input.template_id ?? "")),
+    Number(input.version),
+  ]);
+  if (!v) throw new BadRequestException("Unknown template version.");
+  if (!t.aws_account) throw new BadRequestException("The account's ID isn't known yet; run its Connection Doctor first.");
+  return { ...input, body: JSON.stringify(v.body), role_arn: `arn:aws:iam::${t.aws_account}:role/${DEPLOY_ROLE}` };
+}
+
+async function previewOf(t: TargetRow, actionId: string, raw: Input, role: string, rules: PolicyRule[]) {
   const a = ACTION.get(actionId);
-  if (!a || !a.resourceTypes.includes(t.type))
-    throw new BadRequestException(
-      "This action doesn't apply to this resource.",
-    );
+  if (!a || !a.resourceTypes.includes(t.type)) throw new BadRequestException("This action doesn't apply to this resource.");
+  const input = await enrich(a.id, raw, t);
   const bad = a.inputProblem(input);
   if (bad) throw new BadRequestException(bad);
-  const port = await portFor(t.account_ref, t.region, null);
+  const port = await portFor(t.account_ref, t.region, a.tier === "build" && t.type === "cfn_stack" ? await changeRole(t.account_ref, "build") : null);
+  const target = { resource_type: t.type, resource_id: t.resource_id, name: t.name, region: t.region, tags: t.tags };
   let live;
   try {
-    live = await a.read(port, {
-      resource_type: t.type,
-      resource_id: t.resource_id,
-      name: t.name,
-      region: t.region,
-      tags: t.tags,
-    });
+    live = await a.read(port, target, input);
   } catch (e) {
-    throw new BadRequestException(
-      `OpsX couldn't read the resource from AWS: ${errText(e)}`,
-    );
+    throw new BadRequestException(`OpsX couldn't read the resource from AWS: ${errText(e)}`);
   }
   if (!live) throw new BadRequestException("AWS no longer has this resource.");
-  const risk = riskFor(a, t.tags);
-  const policy = decide(rules, ctxOf(t, role, a.id, risk));
+  const risk = riskFor(a, t.tags, input);
   return {
     action: a.id,
     label: a.label,
     risk,
     tier: a.tier,
+    input,
     live,
     state_hash: stateHash(live),
     precondition: a.precondition(live, input),
-    ...a.plan(live, input, {
-      resource_type: t.type,
-      resource_id: t.resource_id,
-      name: t.name,
-      region: t.region,
-      tags: t.tags,
-    }),
-    policy,
+    ...a.plan(live, input, target),
+    policy: decide(rules, ctxOf(t, role, a.id, risk)),
   };
 }
 
-const LIST = `SELECT o.id, o.number, o.action, o.risk, o.aws_account, o.region, o.resource_row, o.resource_type, o.resource_id,
+const LIST = `SELECT o.id, o.account_ref, o.number, o.action, o.risk, o.aws_account, o.region, o.resource_row, o.resource_type, o.resource_id,
   o.resource_name, o.customer, o.status, o.decision, o.approvals_needed, o.requested_at, o.started_at, o.finished_at,
   o.error, o.note, o.requested_by, u.name AS requester,
   (SELECT count(*)::int FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'approve') AS approvals
@@ -175,8 +192,7 @@ export class OperationsController {
 
   @Post("preview")
   async preview(@Body() b: B, @Req() req: AuthedRequest) {
-    const t = await targetRow(uuid(String(b?.resourceRow ?? "")));
-    if (!t) throw new NotFoundException();
+    const t = await resolveTarget(b);
     return previewOf(
       t,
       String(b?.action ?? ""),
@@ -198,8 +214,7 @@ export class OperationsController {
         throw new ConflictException("This request key is already used.");
       return this.detail(existing.id, req);
     }
-    const t = await targetRow(uuid(String(b?.resourceRow ?? "")));
-    if (!t) throw new NotFoundException();
+    const t = await resolveTarget(b);
     const note = text(b, "note", { optional: true, max: 1000 });
     const changeRef = b?.changeRef ? uuid(String(b.changeRef)) : null;
     if (await paused())
@@ -241,13 +256,13 @@ export class OperationsController {
         t.account_ref,
         t.aws_account,
         t.region,
-        t.id,
+        t.id || null,
         t.type,
         t.resource_id,
         t.name,
         t.customer_id,
         t.customer,
-        JSON.stringify((b?.input as Input) ?? {}),
+        JSON.stringify(p.input),
         JSON.stringify({
           live: p.live,
           changes: p.changes,
@@ -282,7 +297,7 @@ export class OperationsController {
         resource_id: t.resource_id,
         name: t.name,
         before: p.live,
-        requested: { input: b?.input ?? {}, changes: p.changes },
+        requested: { input: { ...p.input, ...(p.input.body ? { body: `${String(p.input.body).length} bytes` } : {}) }, changes: p.changes },
         change_ref: changeRef,
       },
       clientIp(req),
@@ -420,51 +435,33 @@ export class OperationsController {
     return changeConnections();
   }
 
-  // The IAM policies to create the change role with: generated from the catalog, limited to the account's Regions.
+  // The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions.
   @Get("iam")
   @Roles("admin")
-  async iam(@Query("accountRef") accountRef: string) {
-    const a = await one<{
-      account_id: string | null;
-      identity: string | null;
-      regions: string[];
-    }>("SELECT account_id, identity, regions FROM aws_accounts WHERE id = $1", [
-      uuid(accountRef ?? ""),
-    ]);
-    if (!a) throw new NotFoundException();
-    const m = a.identity?.match(
-      /^arn:(aws[\w-]*):sts::(\d{12}):assumed-role\/([^/]+)\//,
+  async iam(@Query("accountRef") accountRef: string, @Query("tier") tierQ: string | undefined) {
+    const tier = (tierQ ?? "routine") as Tier;
+    if (!TIERS.includes(tier)) throw new BadRequestException("Tier is routine, modify or build.");
+    const a = await one<{ account_id: string | null; identity: string | null; regions: string[] }>(
+      "SELECT account_id, identity, regions FROM aws_accounts WHERE id = $1",
+      [uuid(accountRef ?? "")],
     );
-    const principal = m
-      ? `arn:${m[1]}:iam::${m[2]}:role/${m[3]}`
-      : (a.identity ?? "arn:aws:iam::<OPSX_ACCOUNT>:role/<OPSX_ROLE>");
+    if (!a) throw new NotFoundException();
+    const account = a.account_id ?? "<ACCOUNT_ID>";
+    const m = a.identity?.match(/^arn:(aws[\w-]*):sts::(\d{12}):assumed-role\/([^/]+)\//);
+    const principal = m ? `arn:${m[1]}:iam::${m[2]}:role/${m[3]}` : (a.identity ?? "arn:aws:iam::<OPSX_ACCOUNT>:role/<OPSX_ROLE>");
     const externalId = randomBytes(16).toString("hex");
     return {
-      role_name: "OpsX-Operator-Routine",
+      tier,
+      role_name: `OpsX-Operator-${tier[0]!.toUpperCase()}${tier.slice(1)}`,
       external_id: externalId,
-      permissions: {
-        Version: "2012-10-17",
-        Statement: [
-          {
-            Sid: "OpsXRoutineOperations",
-            Effect: "Allow",
-            Action: tierActions("routine"),
-            Resource: "*",
-            Condition: { StringEquals: { "aws:RequestedRegion": a.regions } },
-          },
-        ],
-      },
+      permissions: tierPolicy(tier, a.regions, account),
       trust: {
         Version: "2012-10-17",
         Statement: [
-          {
-            Effect: "Allow",
-            Principal: { AWS: principal },
-            Action: "sts:AssumeRole",
-            Condition: { StringEquals: { "sts:ExternalId": externalId } },
-          },
+          { Effect: "Allow", Principal: { AWS: principal }, Action: "sts:AssumeRole", Condition: { StringEquals: { "sts:ExternalId": externalId } } },
         ],
       },
+      deploy_role: tier === "build" ? { name: DEPLOY_ROLE, ...deployRolePolicies(account) } : null,
       note: "If OpsX runs in another AWS account than this role, its own role also needs sts:AssumeRole on this role's ARN.",
     };
   }
@@ -487,12 +484,14 @@ export class OperationsController {
       throw new BadRequestException(
         `The role must be in account ${acc.account_id}.`,
       );
+    const tier = String(b?.tier ?? "routine") as Tier;
+    if (!TIERS.includes(tier)) throw new BadRequestException("Tier is routine, modify or build.");
     const externalId = text(b, "externalId", { max: 1224 })!;
     if (externalId.length < 16)
       throw new BadRequestException(
         "Use an external ID of at least 16 characters.",
       );
-    const name = `AWS change · ${acc.account_id ?? accountRef.slice(0, 8)} · routine`;
+    const name = `AWS change · ${acc.account_id ?? accountRef.slice(0, 8)} · ${tier}`;
     try {
       const row = await tx(async (c) => {
         const s = await c.query<{ id: string }>(
@@ -505,8 +504,8 @@ export class OperationsController {
         );
         return (
           await c.query<{ id: string }>(
-            "INSERT INTO aws_change_connections (connection_id, account_ref, tier, created_by) VALUES ($1, $2, 'routine', $3) RETURNING id",
-            [k.rows[0]!.id, accountRef, req.auth.user.id],
+            "INSERT INTO aws_change_connections (connection_id, account_ref, tier, created_by) VALUES ($1, $2, $3, $4) RETURNING id",
+            [k.rows[0]!.id, accountRef, tier, req.auth.user.id],
           )
         ).rows[0]!;
       });
@@ -514,14 +513,14 @@ export class OperationsController {
         req.auth.user,
         "aws_change.created",
         { type: "aws_change_connection", id: row.id },
-        { accountRef, tier: "routine" },
+        { accountRef, tier },
         clientIp(req),
       );
       return row;
     } catch (e) {
       if ((e as { code?: string }).code === "23505")
         throw new BadRequestException(
-          "This account already has a routine change connection.",
+          "This account already has a change connection of this tier.",
         );
       throw e;
     }
@@ -533,7 +532,7 @@ export class OperationsController {
   async testConnection(@Param("id") id: string, @Req() req: AuthedRequest) {
     const c = await one<{
       account_ref: string;
-      tier: "routine";
+      tier: Tier;
       account_id: string | null;
       regions: string[];
     }>(
@@ -580,7 +579,13 @@ export class OperationsController {
         detail: `${errText(e)} Check the trust policy (principal and external ID).`,
       });
     }
-    if (checks[0]!.state === "ok") {
+    if (checks[0]!.state === "ok" && c.tier !== "routine")
+      checks.push({
+        name: `${c.tier} actions`,
+        state: "ok",
+        detail: "Role assumed. These actions aren't dry-run tested (some can't be without a real target); a missing permission makes AWS refuse the operation and nothing changes.",
+      });
+    if (checks[0]!.state === "ok" && c.tier === "routine") {
       const inst = await one<{ resource_id: string }>(
         "SELECT resource_id FROM aws_resources WHERE account_id = $1 AND region = $2 AND type = 'ec2_instance' AND gone_at IS NULL LIMIT 1",
         [c.account_ref, region],
@@ -816,8 +821,9 @@ export class OperationsController {
           requested_by: string;
           approvals_needed: number;
           number: number;
+          risk: string;
         }>(
-          "SELECT status, requested_by, approvals_needed, number FROM operations WHERE id = $1 FOR UPDATE",
+          "SELECT status, requested_by, approvals_needed, number, risk FROM operations WHERE id = $1 FOR UPDATE",
           [uuid(id)],
         )
       ).rows[0];
@@ -828,6 +834,18 @@ export class OperationsController {
         );
       if (o.requested_by === req.auth.user.id)
         throw new ForbiddenException("Nobody decides on their own request.");
+      // Critical actions: each approver confirms with a fresh MFA code (ADR-0010 rule 3).
+      if (decision === "approve" && o.risk === "critical") {
+        const u = (
+          await c.query<{ mfa_secret_enc: string | null; mfa_last_step: string | null }>(
+            "SELECT mfa_secret_enc, mfa_last_step FROM users WHERE id = $1 FOR UPDATE",
+            [req.auth.user.id],
+          )
+        ).rows[0];
+        const step = u?.mfa_secret_enc ? verifyTotp(open(u.mfa_secret_enc), String(b?.mfaCode ?? ""), Number(u.mfa_last_step ?? 0)) : null;
+        if (step === null) throw new ForbiddenException("This is a critical operation: enter a current MFA code to approve it.");
+        await c.query("UPDATE users SET mfa_last_step = $2 WHERE id = $1", [req.auth.user.id, step]);
+      }
       await c.query(
         `INSERT INTO operation_approvals (operation_id, user_id, decision, note) VALUES ($1, $2, $3, $4)
          ON CONFLICT (operation_id, user_id) DO UPDATE SET decision = EXCLUDED.decision, note = EXCLUDED.note, at = NOW()`,

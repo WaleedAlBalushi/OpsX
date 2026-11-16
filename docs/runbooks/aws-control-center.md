@@ -55,3 +55,34 @@ Create a `t3.micro` for the test only (never the Splunk servers without the owne
 then: tags → stop → start → reboot → snapshot of its volume. Expect each to end **Verified**, each CloudTrail event to
 show `opsx-op-<n>`, and the Activity Log to hold request, result and the matching AWS call. Terminate the instance
 and delete the snapshot by hand afterwards (OpsX has no delete action).
+
+## Tiers (one role each, created the same way)
+
+| Tier | Role | Actions |
+|---|---|---|
+| routine | `OpsX-Operator-Routine` | start, stop, reboot, tags, snapshot, machine image |
+| modify | `OpsX-Operator-Modify` | change instance type, volume size/type, attach, detach, security-group rules |
+| build | `OpsX-Operator-Build` + `OpsX-CloudFormation-Deploy` | restore test, copy snapshot/image to another Region, share image, deploy templates |
+
+- **Build** deletes only volumes tagged `opsx:restore-test = true` (IAM condition), uses CloudFormation only on stacks
+  named `opsx-*`, and can pass only the deploy role, only to CloudFormation. The deploy role holds the EC2 create/delete
+  permissions templates need (and rollbacks use); CloudFormation uses it for OpsX stacks only.
+- **Critical** (opening a port to `0.0.0.0/0` or `::/0`, preparing or executing a failover): two approvers, each
+  typing a current MFA code; the requester can't approve.
+
+## Backup & Recovery, Templates & Migration
+
+- **Protection** shows per volume: no backup / backed up, never restore-tested / recovery verified. A restore test
+  (snapshot › Manage) creates a volume from the snapshot, waits until AWS says it is usable, deletes it, and records the
+  result. It proves the snapshot restores, not that the application on it starts: that's what a drill proves.
+- **Templates** are generated from one discovered VPC (network, routes, security groups, instances). NAT gateways,
+  endpoints, peering, VPNs, load balancers, databases, IAM roles and addresses are listed as manual steps. Templates
+  over 51,200 bytes (CloudFormation's inline limit) are refused: split the VPC.
+- **Clone plans**: image each instance → copy to the target Region → share with the target account → deploy the
+  template there (image parameters filled from the finished steps). Each step is an operation; the source is never
+  changed. Encrypted images need a customer-managed KMS key shared with the target account.
+- **Recovery plans**: RPO/RTO objectives, readiness checks (template, copies in the DR Region newer than the RPO,
+  build connection, last drill), and drills recorded with real times. Readiness is "unknown" while OpsX doesn't read
+  the DR Region. Nothing ever fails over by itself.
+- **Portability** is a read-only assessment. Moves to Azure, GCP or VMware use those providers' own migration
+  services; OpsX prepares the AWS side.

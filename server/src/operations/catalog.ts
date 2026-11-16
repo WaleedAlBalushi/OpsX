@@ -1,107 +1,23 @@
-import { createHash } from "node:crypto";
-import { canonical } from "../activity/ingest";
 
 // Operation catalog (ADR-0010 rule 2). Every supported action is one typed entry: inputs, preconditions, risk, the
 // IAM actions its change role needs, how its result is read back, and a cost note. There is no generic API call.
 // Reads go through the read-only monitoring credentials; only `execute` uses the change role.
 
-export type Risk = "low" | "medium" | "high" | "critical";
-export type Tier = "routine";
+import {
+  MINUTE,
+  type ActionDef,
+  type Ec2Port,
+  type Input,
+  type Live,
+  type Risk,
+  type Target,
+  type Tier,
+} from "./types";
+import { MODIFY_ACTIONS } from "./actions-modify";
+import { RECOVERY_ACTIONS } from "./actions-recovery";
+import { STACK_ACTIONS } from "./actions-stack";
 
-export interface Target {
-  resource_type: string;
-  resource_id: string;
-  name: string | null;
-  region: string;
-  tags: Record<string, string>;
-}
-
-export interface InstanceLive {
-  state: string | null;
-  type: string | null;
-  tags: Record<string, string>;
-}
-export interface VolumeLive {
-  state: string | null;
-  sizeGiB: number | null;
-  attachedTo: string | null;
-  tags: Record<string, string>;
-}
-export interface SnapshotLive {
-  id: string;
-  state: string | null;
-  progress: string | null;
-}
-
-// What an action may do against AWS. The real one (aws-port.ts) wraps the EC2 client; tests use a fake.
-export interface Ec2Port {
-  instance(id: string): Promise<InstanceLive | null>;
-  instanceStatusOk(id: string): Promise<boolean | null>;
-  volume(id: string): Promise<VolumeLive | null>;
-  snapshotOfOperation(operationId: string): Promise<SnapshotLive | null>;
-  snapshot(id: string): Promise<SnapshotLive | null>;
-  start(id: string): Promise<void>;
-  stop(id: string): Promise<void>;
-  reboot(id: string): Promise<void>;
-  createTags(id: string, tags: Record<string, string>): Promise<void>;
-  createSnapshot(
-    volumeId: string,
-    description: string,
-    operationId: string,
-  ): Promise<string>;
-}
-
-export interface Change {
-  field: string;
-  from: unknown;
-  to: unknown;
-}
-export interface Plan {
-  changes: Change[];
-  warnings: string[];
-  cost: string;
-}
-export interface Verify {
-  done: boolean;
-  ok: boolean;
-  observed: Record<string, unknown>;
-  note?: string;
-}
-export type Live = Record<string, unknown>;
-export type Input = Record<string, unknown>;
-
-export interface ActionDef {
-  id: string;
-  label: string;
-  resourceTypes: string[];
-  tier: Tier;
-  risk: Risk;
-  iam: string[];
-  // Safe to send again after a timeout or network error (the second call can't do more than the first).
-  retrySafe: boolean;
-  timeoutMs: number;
-  pollMs: number;
-  inputProblem(input: Input): string | null;
-  read(p: Ec2Port, t: Target): Promise<Live | null>;
-  precondition(live: Live, input: Input): string | null;
-  plan(live: Live, input: Input, t: Target): Plan;
-  execute(
-    p: Ec2Port,
-    t: Target,
-    input: Input,
-    operationId: string,
-  ): Promise<Record<string, unknown>>;
-  verify(
-    p: Ec2Port,
-    t: Target,
-    input: Input,
-    result: Record<string, unknown>,
-    sinceMs: number,
-  ): Promise<Verify>;
-}
-
-export const stateHash = (live: Live) =>
-  createHash("sha256").update(canonical(live)).digest("hex");
+export * from "./types";
 
 const readInstance = async (p: Ec2Port, t: Target): Promise<Live | null> => {
   const i = await p.instance(t.resource_id);
@@ -109,7 +25,6 @@ const readInstance = async (p: Ec2Port, t: Target): Promise<Live | null> => {
 };
 const noInput = (input: Input) =>
   Object.keys(input).length ? "This action takes no input." : null;
-const MINUTE = 60_000;
 
 function stateAction(
   id: string,
@@ -130,6 +45,7 @@ function stateAction(
     tier: "routine",
     risk,
     iam: [iam],
+    fields: [],
     retrySafe: true,
     timeoutMs,
     pollMs: 5_000,
@@ -176,7 +92,7 @@ function tagsOf(input: Input): Record<string, string> {
   return out;
 }
 
-export const ACTIONS: ActionDef[] = [
+const BASE_ACTIONS: ActionDef[] = [
   stateAction(
     "ec2.start",
     "Start instance",
@@ -262,6 +178,7 @@ export const ACTIONS: ActionDef[] = [
     tier: "routine",
     risk: "low",
     iam: ["ec2:CreateTags"],
+    fields: [{ key: "tags", label: "Tags to add or change (others stay as they are)", type: "tags", required: true }],
     retrySafe: true,
     timeoutMs: 2 * MINUTE,
     pollMs: 3_000,
@@ -343,6 +260,7 @@ export const ACTIONS: ActionDef[] = [
     tier: "routine",
     risk: "low",
     iam: ["ec2:CreateSnapshot", "ec2:CreateTags"],
+    fields: [{ key: "description", label: "Description (optional)", type: "text" }],
     // Idempotent through the opsx:operation tag: a retry first looks for the snapshot this operation made.
     retrySafe: true,
     timeoutMs: 120 * MINUTE,
@@ -384,17 +302,16 @@ export const ACTIONS: ActionDef[] = [
       cost: "Snapshot storage is charged per GB-month for the data actually stored (incremental after the first).",
     }),
     execute: async (p, t, input, operationId) => {
-      const already = await p.snapshotOfOperation(operationId);
+      const already = await p.snapshotByTag("opsx:operation", operationId);
       if (already) return { snapshot_id: already.id, reused: true };
       const description =
         typeof input.description === "string" && input.description
           ? input.description
           : `OpsX operation ${operationId}`;
-      const id = await p.createSnapshot(
-        t.resource_id,
-        description,
-        operationId,
-      );
+      const id = await p.createSnapshot(t.resource_id, description, {
+        "opsx:operation": operationId,
+        Name: description.slice(0, 256),
+      });
       return { snapshot_id: id };
     },
     verify: async (p, _t, _i, result) => {
@@ -430,6 +347,7 @@ export const ACTIONS: ActionDef[] = [
   },
 ];
 
+export const ACTIONS: ActionDef[] = [...BASE_ACTIONS, ...MODIFY_ACTIONS, ...RECOVERY_ACTIONS, ...STACK_ACTIONS];
 export const ACTION = new Map(ACTIONS.map((a) => [a.id, a]));
 
 // IAM actions a change role of this tier needs (generated, like the read-only policy).
@@ -452,7 +370,67 @@ const UP: Record<Risk, Risk> = {
   critical: "critical",
 };
 // Production resources are one risk level higher than the action's own risk.
-export function riskFor(a: ActionDef, tags: Record<string, string>): Risk {
+export function riskFor(a: ActionDef, tags: Record<string, string>, input: Input = {}): Risk {
+  const base = a.riskOf ? a.riskOf(input) : a.risk;
   const env = environmentOf(tags);
-  return env === "prod" || env === "production" ? UP[a.risk] : a.risk;
+  return env === "prod" || env === "production" ? UP[base] : base;
+}
+
+// The change role's permissions policy for one tier: generated from the catalog, limited to the account's Regions.
+// Deletion is allowed only on test volumes OpsX tagged; CloudFormation only on opsx-* stacks, acting through a
+// separate deploy role.
+export function tierPolicy(tier: Tier, regions: string[], account: string) {
+  const all = tierActions(tier);
+  const cfn = all.filter((a) => a.startsWith("cloudformation:"));
+  const del: string[] = all.filter((a) => a === "ec2:DeleteVolume");
+  const rest = all.filter((a) => !cfn.includes(a) && !del.includes(a));
+  const region = { StringEquals: { "aws:RequestedRegion": regions } };
+  return {
+    Version: "2012-10-17",
+    Statement: [
+      { Sid: `OpsX${tier}`, Effect: "Allow", Action: rest, Resource: "*", Condition: region },
+      ...(del.length
+        ? [{ Sid: "OpsXDeleteOnlyRestoreTests", Effect: "Allow", Action: del, Resource: "*", Condition: { ...region, StringEquals: { ...region.StringEquals, "aws:ResourceTag/opsx:restore-test": "true" } } }]
+        : []),
+      ...(cfn.length
+        ? [
+            { Sid: "OpsXStacks", Effect: "Allow", Action: cfn, Resource: `arn:aws:cloudformation:*:${account}:stack/opsx-*/*` },
+            { Sid: "OpsXPassDeployRole", Effect: "Allow", Action: "iam:PassRole", Resource: `arn:aws:iam::${account}:role/${DEPLOY_ROLE}`, Condition: { StringEquals: { "iam:PassedToService": "cloudformation.amazonaws.com" } } },
+          ]
+        : []),
+    ],
+  };
+}
+
+// The role CloudFormation itself uses to build what OpsX templates contain (VPC, subnets, routes, security groups,
+// instances, volumes), including what a rollback needs to delete. Nothing else: no IAM, no other services.
+export const DEPLOY_ROLE = "OpsX-CloudFormation-Deploy";
+export function deployRolePolicies(account: string) {
+  return {
+    trust: {
+      Version: "2012-10-17",
+      Statement: [{ Effect: "Allow", Principal: { Service: "cloudformation.amazonaws.com" }, Action: "sts:AssumeRole", Condition: { StringEquals: { "aws:SourceAccount": account } } }],
+    },
+    permissions: {
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Sid: "OpsXTemplateResources",
+          Effect: "Allow",
+          Action: [
+            "ec2:Describe*",
+            "ec2:CreateVpc", "ec2:DeleteVpc", "ec2:ModifyVpcAttribute",
+            "ec2:CreateSubnet", "ec2:DeleteSubnet", "ec2:ModifySubnetAttribute",
+            "ec2:CreateInternetGateway", "ec2:DeleteInternetGateway", "ec2:AttachInternetGateway", "ec2:DetachInternetGateway",
+            "ec2:CreateRouteTable", "ec2:DeleteRouteTable", "ec2:CreateRoute", "ec2:DeleteRoute", "ec2:AssociateRouteTable", "ec2:DisassociateRouteTable",
+            "ec2:CreateSecurityGroup", "ec2:DeleteSecurityGroup", "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress", "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress",
+            "ec2:RunInstances", "ec2:TerminateInstances",
+            "ec2:CreateVolume", "ec2:DeleteVolume", "ec2:AttachVolume", "ec2:DetachVolume",
+            "ec2:CreateTags",
+          ],
+          Resource: "*",
+        },
+      ],
+    },
+  };
 }

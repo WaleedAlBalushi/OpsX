@@ -1,6 +1,6 @@
 # Cloud Operations: management, backup, cloning, recovery, migration, Activity Log
 
-Status: **accepted by the owner 2026-11-16** (all §8 answers: yes). Phase 1 (Activity Log) and Phase 2a (Control Center: start / stop / reboot / tags / snapshot) built; real-account check and Phase 2b next.
+Status: **accepted by the owner 2026-11-16** (all §8 answers: yes). Phases 1–5 built (2026-11-16): Activity Log, Control Center (routine, modify, build tiers), Backup & Recovery, templates and cloning, DR plans, portability assessment. Nothing has written to a real AWS account yet: live checks next (ROADMAP).
 Decision record: [ADR-0010](decisions/ADR-0010-external-change-operations.md) (Accepted).
 
 Goal: an engineer opens OpsX, understands the environment, performs authorized operations and sees a complete,

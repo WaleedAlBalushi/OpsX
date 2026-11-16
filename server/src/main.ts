@@ -30,6 +30,7 @@ import { AwsBillingController } from "./aws/billing.controller";
 import { AwsIntelController } from "./aws/intel.controller";
 import { ActivityController } from "./activity/activity.controller";
 import { OperationsController } from "./operations/operations.controller";
+import { RecoveryController, TemplatesController } from "./operations/cloud.controller";
 import { AwsTagRulesController } from "./aws/tag-rules.controller";
 import {
   ExecutionBindingsController,
@@ -74,6 +75,8 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     AwsIntelController,
     ActivityController,
     OperationsController,
+    TemplatesController,
+    RecoveryController,
     AwsTagRulesController,
     ServersController,
     ExecutionBindingsController,

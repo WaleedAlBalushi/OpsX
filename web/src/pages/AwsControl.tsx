@@ -21,6 +21,8 @@ type Decision = {
 interface CatalogAction {
   id: string;
   label: string;
+  tier: string;
+  fields: Field[];
   risk: string;
   connection: "ready" | "disabled" | "missing";
   policy: Decision;
@@ -44,6 +46,7 @@ interface Preview {
 }
 interface Op {
   id: string;
+  account_ref: string;
   number: number;
   action: string;
   risk: string;
@@ -96,6 +99,19 @@ const ACTION_WORD: Record<string, string> = {
   "ec2.reboot": "Reboot instance",
   "ec2.tags": "Add or change tags",
   "ebs.snapshot": "Create snapshot",
+  "ec2.resize": "Change instance type",
+  "ebs.modify": "Change volume size or type",
+  "ebs.attach": "Attach volume",
+  "ebs.detach": "Detach volume",
+  "sg.ingress_add": "Allow inbound traffic",
+  "sg.ingress_remove": "Remove an inbound rule",
+  "ec2.create_image": "Create machine image",
+  "snapshot.restore_test": "Restore test",
+  "snapshot.copy_region": "Copy snapshot to another Region",
+  "ami.copy_region": "Copy image to another Region",
+  "ami.share": "Share image with another account",
+  "cfn.change_set": "Prepare deployment",
+  "cfn.execute": "Execute deployment",
 };
 const STATUS: Record<string, [string, DeckTone]> = {
   pending_approval: ["Waiting for approval", "info"],
@@ -200,7 +216,7 @@ export function ManagePanel({ rowId }: { rowId: string }) {
               const blocked = cat.data!.paused
                 ? "Paused by an admin."
                 : a.connection === "missing"
-                  ? "No change connection for this account (an admin adds one in Accounts & Regions › Control Center)."
+                  ? `No ${a.tier}-tier change connection for this account (an admin adds one in Accounts & Regions › Control Center).`
                   : a.connection === "disabled"
                     ? "The change connection for this account is switched off."
                     : a.policy.decision === "deny"
@@ -251,7 +267,7 @@ export function ManagePanel({ rowId }: { rowId: string }) {
       </Card>
       {action && (
         <RequestDrawer
-          rowId={rowId}
+          target={{ resourceRow: rowId }}
           action={action}
           onClose={() => setAction(null)}
           onCreated={(id) => {
@@ -316,50 +332,59 @@ function OpsList({
   );
 }
 
-function RequestDrawer({
-  rowId,
+interface Field {
+  key: string;
+  label: string;
+  type: "text" | "number" | "select" | "bool" | "tags";
+  options?: string[];
+  required?: boolean;
+  placeholder?: string;
+}
+export type OpTarget = { resourceRow: string } | { stack: { accountRef: string; region: string; name: string } };
+
+// One drawer for every action: inputs come from the catalog's fields, or are given (deployments from a plan).
+export function RequestDrawer({
+  target,
   action,
+  preset,
   onClose,
   onCreated,
 }: {
-  rowId: string;
-  action: CatalogAction;
+  target: OpTarget;
+  action: { id: string; label: string; fields?: Field[] };
+  preset?: Record<string, unknown>;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
   const [key] = useState(newKey);
+  const [values, setValues] = useState<Record<string, unknown>>({});
   const [tags, setTags] = useState([{ key: "", value: "" }]);
-  const [description, setDescription] = useState("");
   const [note, setNote] = useState("");
   const [p, setP] = useState<Preview | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const input = useMemo(
-    () =>
-      action.id === "ec2.tags"
-        ? {
-            tags: tags
-              .filter((t) => t.key.trim())
-              .map((t) => ({ key: t.key.trim(), value: t.value })),
-          }
-        : action.id === "ebs.snapshot" && description.trim()
-          ? { description: description.trim() }
-          : {},
-    [action.id, tags, description],
-  );
+  const fields = action.fields ?? [];
+  const input = useMemo(() => {
+    const out: Record<string, unknown> = { ...(preset ?? {}) };
+    for (const f of fields) {
+      if (f.type === "tags") {
+        const t = tags.filter((x) => x.key.trim()).map((x) => ({ key: x.key.trim(), value: x.value }));
+        if (t.length) out[f.key] = t;
+        continue;
+      }
+      const v = values[f.key];
+      if (v === undefined || v === "") continue;
+      out[f.key] = f.type === "number" ? Number(v) : v;
+    }
+    return out;
+  }, [fields, values, tags, preset]);
   // Editing the input after a preview invalidates it.
   useEffect(() => setP(null), [input]);
   const preview = async () => {
     setBusy(true);
     setErr(null);
     try {
-      setP(
-        await api.post<Preview>("/aws/operations/preview", {
-          action: action.id,
-          resourceRow: rowId,
-          input,
-        }),
-      );
+      setP(await api.post<Preview>("/aws/operations/preview", { action: action.id, ...target, input }));
     } catch (e) {
       setErr(e);
     } finally {
@@ -374,7 +399,7 @@ function RequestDrawer({
     try {
       const o = await api.post<{ id: string }>("/aws/operations", {
         action: action.id,
-        resourceRow: rowId,
+        ...target,
         input,
         stateHash: p.state_hash,
         idempotencyKey: key,
@@ -387,74 +412,56 @@ function RequestDrawer({
       setBusy(false);
     }
   };
+  const set = (k: string, v: unknown) => setValues({ ...values, [k]: v });
   return (
-    <Drawer
-      title={action.label}
-      sub="Preview before anything changes"
-      onClose={onClose}
-    >
+    <Drawer title={action.label} sub="Preview before anything changes" onClose={onClose}>
       <form className="stack" onSubmit={(e) => void submit(e)}>
-        {action.id === "ec2.tags" && (
-          <fieldset className="stack">
-            <legend className="dk-note">
-              Tags to add or change (existing tags not listed stay as they are)
-            </legend>
-            {tags.map((t, i) => (
-              <div key={i} className="aws-filters">
-                <input
-                  aria-label="Tag key"
-                  placeholder="Key"
-                  value={t.key}
-                  onChange={(e) =>
-                    setTags(
-                      tags.map((x, j) =>
-                        j === i ? { ...x, key: e.target.value } : x,
-                      ),
-                    )
-                  }
-                />
-                <input
-                  aria-label="Tag value"
-                  placeholder="Value"
-                  value={t.value}
-                  onChange={(e) =>
-                    setTags(
-                      tags.map((x, j) =>
-                        j === i ? { ...x, value: e.target.value } : x,
-                      ),
-                    )
-                  }
-                />
-              </div>
-            ))}
-            {tags.length < 10 && (
-              <button
-                type="button"
-                className="aws-link"
-                onClick={() => setTags([...tags, { key: "", value: "" }])}
-              >
-                Add another tag
-              </button>
-            )}
-          </fieldset>
-        )}
-        {action.id === "ebs.snapshot" && (
-          <label className="stack">
-            <span className="dk-note">Description (optional)</span>
-            <input
-              value={description}
-              maxLength={200}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </label>
+        {fields.map((f) =>
+          f.type === "tags" ? (
+            <fieldset key={f.key} className="stack">
+              <legend className="dk-note">{f.label}</legend>
+              {tags.map((t, i) => (
+                <div key={i} className="aws-filters">
+                  <input aria-label="Tag key" placeholder="Key" value={t.key} onChange={(e) => setTags(tags.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))} />
+                  <input aria-label="Tag value" placeholder="Value" value={t.value} onChange={(e) => setTags(tags.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+                </div>
+              ))}
+              {tags.length < 10 && (
+                <button type="button" className="aws-link" onClick={() => setTags([...tags, { key: "", value: "" }])}>
+                  Add another tag
+                </button>
+              )}
+            </fieldset>
+          ) : f.type === "bool" ? (
+            <label key={f.key}>
+              <input type="checkbox" checked={values[f.key] === true} onChange={(e) => set(f.key, e.target.checked)} /> {f.label}
+            </label>
+          ) : f.type === "select" ? (
+            <label key={f.key} className="stack">
+              <span className="dk-note">{f.label}</span>
+              <select value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)}>
+                <option value="">{f.required ? "Choose…" : "Unchanged"}</option>
+                {f.options?.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label key={f.key} className="stack">
+              <span className="dk-note">{f.label}</span>
+              <input
+                type={f.type === "number" ? "number" : "text"}
+                placeholder={f.placeholder}
+                value={String(values[f.key] ?? "")}
+                onChange={(e) => set(f.key, e.target.value)}
+              />
+            </label>
+          ),
         )}
         {!p && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() => void preview()}
-          >
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void preview()}>
             {busy ? "Reading from AWS…" : "Preview"}
           </button>
         )}
@@ -462,44 +469,25 @@ function RequestDrawer({
         {p && (
           <>
             <Card title="Now (read from AWS just now)">
-              <KeyValues
-                rows={Object.entries(p.live).map(([k, v]) => [
-                  k.replace(/_/g, " "),
-                  <span key={k} className="mono">
-                    {fmt(v)}
-                  </span>,
-                ])}
-              />
+              <KeyValues rows={Object.entries(p.live).filter(([k]) => k !== "changes").map(([k, v]) => [k.replace(/_/g, " "), <span key={k} className="mono">{fmt(v)}</span>])} />
             </Card>
             <Card title="What will change">
               {p.changes.length ? (
-                <KeyValues
-                  rows={p.changes.map((c) => [
-                    c.field,
-                    <span key={c.field} className="mono">
-                      {fmt(c.from)} → {fmt(c.to)}
-                    </span>,
-                  ])}
-                />
+                <KeyValues rows={p.changes.map((c, i) => [c.field, <span key={i} className="mono">{fmt(c.from)} → {fmt(c.to)}</span>])} />
               ) : (
                 <p className="dk-note">Nothing.</p>
               )}
             </Card>
             <KeyValues
               rows={[
-                [
-                  "Risk",
-                  <Tag key="r" tone={RISK_TONE[p.risk] ?? "unk"}>
-                    {p.risk}
-                  </Tag>,
-                ],
+                ["Risk", <Tag key="r" tone={RISK_TONE[p.risk] ?? "unk"}>{p.risk}</Tag>],
                 ["Cost", p.cost],
                 [
                   "Approval",
                   p.policy.decision === "deny" ? (
                     <span key="a">Not allowed: {p.policy.reason}</span>
                   ) : p.policy.decision === "approve" ? (
-                    `Needs ${p.policy.approvals === 2 ? "two SOC lead or admin approvals" : "a SOC lead or admin to approve"}. ${p.policy.reason}`
+                    `Needs ${p.policy.approvals === 2 ? "two SOC lead or admin approvals, each with an MFA code" : "a SOC lead or admin to approve"}. ${p.policy.reason}`
                   ) : (
                     `Runs without approval. ${p.policy.reason}`
                   ),
@@ -522,27 +510,15 @@ function RequestDrawer({
               p.policy.decision !== "deny" && (
                 <>
                   <label className="stack">
-                    <span className="dk-note">
-                      Why (shown to approvers and kept in the Activity Log)
-                    </span>
-                    <textarea
-                      rows={2}
-                      maxLength={1000}
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                    />
+                    <span className="dk-note">Why (shown to approvers and kept in the Activity Log)</span>
+                    <textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
                   </label>
                   <button className="btn btn-primary" disabled={busy}>
-                    {busy
-                      ? "Sending…"
-                      : p.policy.decision === "approve"
-                        ? "Request approval"
-                        : `${p.label} now`}
+                    {busy ? "Sending…" : p.policy.decision === "approve" ? "Request approval" : `${p.label} now`}
                   </button>
                   <p className="dk-note">
-                    OpsX checks again that nothing changed since this preview
-                    before it acts, and reports success only when AWS shows the
-                    new state.
+                    OpsX checks again that nothing changed since this preview before it acts, and reports success only
+                    when AWS shows the new state.
                   </p>
                 </>
               )
@@ -565,6 +541,9 @@ export function OperationDrawer({
   const lead = me?.role === "admin" || me?.role === "soc_lead";
   const d = useLoad(() => api.get<OpDetail>(`/aws/operations/${id}`), [id]);
   const [note, setNote] = useState("");
+  const [mfa, setMfa] = useState("");
+  const [exec, setExec] = useState(false);
+  const [next, setNext] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const o = d.data;
   // Follow it live until it ends.
@@ -578,7 +557,7 @@ export function OperationDrawer({
     try {
       await api.post(
         `/aws/operations/${id}/${verb}`,
-        verb === "cancel" ? {} : { note: note.trim() || undefined },
+        verb === "cancel" ? {} : { note: note.trim() || undefined, mfaCode: mfa.trim() || undefined },
       );
       d.reload();
     } catch (e) {
@@ -629,6 +608,9 @@ export function OperationDrawer({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
+                {o.risk === "critical" && (
+                  <input aria-label="MFA code" inputMode="numeric" autoComplete="one-time-code" placeholder="MFA code (critical: required to approve)" value={mfa} onChange={(e) => setMfa(e.target.value)} />
+                )}
                 <div className="aws-filters">
                   <button
                     type="button"
@@ -717,6 +699,11 @@ export function OperationDrawer({
               <p className="dk-note">Nothing has run yet.</p>
             )}
           </Card>
+          {o.action === "cfn.change_set" && o.status === "succeeded" && typeof o.result.change_set === "string" && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setExec(true)}>
+              Request Execute (approved separately)
+            </button>
+          )}
           <Link
             to={`/activity?resource=${encodeURIComponent(o.resource_id)}&days=7`}
           >
@@ -724,6 +711,16 @@ export function OperationDrawer({
           </Link>
         </div>
       )}
+      {exec && o && (
+        <RequestDrawer
+          target={{ stack: { accountRef: o.account_ref, region: o.region, name: o.resource_id } }}
+          action={{ id: "cfn.execute", label: "Execute deployment" }}
+          preset={{ change_set: o.result.change_set, purpose: (o.input.purpose as string) ?? "deploy" }}
+          onClose={() => setExec(false)}
+          onCreated={(x) => (setExec(false), setNext(x))}
+        />
+      )}
+      {next && <OperationDrawer id={next} onClose={() => setNext(null)} />}
     </Drawer>
   );
 }
@@ -814,6 +811,7 @@ interface Policy {
   created_at: string;
 }
 interface Iam {
+  deploy_role: { name: string; trust: unknown; permissions: unknown } | null;
   role_name: string;
   external_id: string;
   permissions: unknown;
@@ -1118,10 +1116,9 @@ function AddConnection({
   existing: Conn[];
   onDone: () => void;
 }) {
-  const free = accounts.filter(
-    (a) => !existing.some((c) => c.account_ref === a.id),
-  );
+  const free = accounts;
   const [account, setAccount] = useState(free[0]?.id ?? "");
+  const [tier, setTier] = useState("routine");
   const [iam, setIam] = useState<Iam | null>(null);
   const [roleArn, setRoleArn] = useState("");
   const [err, setErr] = useState<unknown>(null);
@@ -1129,7 +1126,7 @@ function AddConnection({
   const show = async () => {
     setErr(null);
     try {
-      setIam(await api.get<Iam>(`/aws/operations/iam?accountRef=${account}`));
+      setIam(await api.get<Iam>(`/aws/operations/iam?accountRef=${account}&tier=${tier}`));
     } catch (e) {
       setErr(e);
     }
@@ -1140,6 +1137,7 @@ function AddConnection({
     try {
       await api.post("/aws/operations/connections", {
         accountRef: account,
+        tier,
         roleArn: roleArn.trim(),
         externalId: iam!.external_id,
       });
@@ -1163,6 +1161,11 @@ function AddConnection({
               {a.name}
             </option>
           ))}
+        </select>
+        <select aria-label="Tier" value={tier} onChange={(e) => (setTier(e.target.value), setIam(null))}>
+          <option value="routine">Routine: start, stop, reboot, tags, snapshots, images</option>
+          <option value="modify">Modify: resize, volumes, security-group rules</option>
+          <option value="build">Build: restore tests, copies, sharing, deployments</option>
         </select>
         <button
           type="button"
@@ -1197,6 +1200,13 @@ function AddConnection({
               {JSON.stringify(iam.permissions, null, 2)}
             </pre>
           </Disclosure>
+          {iam.deploy_role && (
+            <Disclosure title={`Deploy role ${iam.deploy_role.name} (used by CloudFormation, not by OpsX)`}>
+              <p className="dk-note">Create it too: trust policy, then the permissions policy. OpsX can only pass it to CloudFormation.</p>
+              <pre className="mono small">{JSON.stringify(iam.deploy_role.trust, null, 2)}</pre>
+              <pre className="mono small">{JSON.stringify(iam.deploy_role.permissions, null, 2)}</pre>
+            </Disclosure>
+          )}
           <p className="dk-note">
             {iam.note} The external ID is stored encrypted and never shown
             again.

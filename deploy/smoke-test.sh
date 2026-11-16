@@ -336,7 +336,7 @@ check "policy needs a reason" 'HTTP400' "$(call "$JAR" POST /aws/operations/poli
 check "policy refuses an unknown action" 'HTTP400' "$(call "$JAR" POST /aws/operations/policies '{"effect":"allow","roles":["engineer"],"actions":["ec2.terminate"],"note":"x"}')"
 OPPOL=$(call "$JAR" POST /aws/operations/policies '{"effect":"allow","roles":["engineer"],"actions":["ec2.start","ec2.tags"],"note":"smoke routine"}')
 check "admin adds an operation policy" '"id"' "$OPPOL"
-ROW=$(dc exec -T db psql -tA -U opsx -d opsx -c "WITH k AS (INSERT INTO connections (name, kind, host, port, use_tls) VALUES ('smoke-aws', 'aws', 'ec2.eu-north-1.amazonaws.com', 443, true) RETURNING id), a AS (INSERT INTO aws_accounts (connection_id, auth_mode, regions, account_id) SELECT id, 'default_chain', '{eu-north-1}', '123456789012' FROM k RETURNING id) INSERT INTO aws_resources (account_id, region, type, resource_id, name, collector, tags) SELECT id, 'eu-north-1', 'ec2_instance', 'i-0smoke0000000000', 'smoke-instance', 'ec2.instances', '{\"Environment\":\"production\"}' FROM a RETURNING id" | head -1)
+ROW=$(dc exec -T db psql -tA -U opsx -d opsx -c "WITH k AS (INSERT INTO connections (name, kind, host, port, use_tls) VALUES ('smoke-aws', 'aws', 'ec2.eu-north-1.amazonaws.com', 443, true) RETURNING id), a AS (INSERT INTO aws_accounts (connection_id, auth_mode, regions, account_id) SELECT id, 'default_chain', '{eu-north-1}', '123456789012' FROM k RETURNING id) INSERT INTO aws_resources (account_id, region, type, resource_id, name, collector, tags) SELECT id, 'eu-north-1', 'ec2_instance', 'i-0aaaa00000000005', 'smoke-instance', 'ec2.instances', '{\"Environment\":\"production\"}' FROM a RETURNING id" | head -1)
 ACC=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT account_id FROM aws_resources WHERE id = '$ROW'")
 CAT=$(call "$JAR2" GET "/aws/operations/catalog?resourceRow=$ROW")
 check "catalog: allowed action, production raises its risk" '"id":"ec2.start","label":"Start instance","risk":"medium","connection":"missing","policy":{"decision":"allow"' "$CAT"
@@ -369,6 +369,41 @@ OP3=$(newop)
 call "$JAR" POST "/aws/operations/$OP3/approve" '{}' >/dev/null
 for _ in $(seq 1 20); do OPD=$(call "$JAR" GET "/aws/operations/$OP3"); [[ "$OPD" == *'"status":"failed"'* ]] && break; sleep 2; done
 check "operator re-checks the policy before acting" 'policy no longer allows it' "$OPD"
+echo "Phases 2b–5: critical approvals, tiers, templates, cloning, recovery, portability"
+CRIT=$(dc exec -T db psql -tA -U opsx -d opsx -c "INSERT INTO operations (action, tier, risk, account_ref, region, resource_row, resource_type, resource_id, preview, state_hash, decision, approvals_needed, status, requested_by, idempotency_key, expires_at) SELECT 'ec2.start', 'routine', 'critical', r.account_id, 'eu-north-1', r.id, 'ec2_instance', r.resource_id, '{\"live\":{},\"changes\":[],\"warnings\":[],\"cost\":\"\",\"policy\":{\"reason\":\"smoke\"}}', 'x', 'approve', 2, 'pending_approval', u.id, gen_random_uuid()::text, NOW() + interval '1 day' FROM aws_resources r, users u WHERE r.id = '$ROW' AND u.email = 'eve@lab.io' RETURNING id" | head -1)
+check "critical approval refused without an MFA code" 'enter a current MFA code' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{}')"
+check "critical approval with MFA counts one of two" '"approvals":1' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" "{\"mfaCode\":\"$(totp "$SECRET")\"}")"
+check "build-tier IAM: deletes only restore-test volumes, plus the deploy role" 'OpsXDeleteOnlyRestoreTests' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=build")"
+check "IAM refuses an unknown tier" 'HTTP400' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=admin")"
+check "modify-tier change connection added" '"id"' "$(call "$JAR" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"tier\":\"modify\",\"roleArn\":\"arn:aws:iam::123456789012:role/OpsX-Operator-Modify\",\"externalId\":\"0123456789abcdef0123\"}")"
+check "catalog: an EC2 instance offers resize and image too" '"id":"ec2.resize"' "$(call "$JAR2" GET "/aws/operations/catalog?resourceRow=$ROW")"
+dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO aws_resources (account_id, region, type, resource_id, name, collector, tags, config) SELECT '$ACC', 'eu-north-1', t, id, n, c, '{}', cfg::jsonb FROM (VALUES
+ ('vpc', 'vpc-0aaaa00000000001', 'smoke-vpc', 'vpc.vpcs', '{\"cidr\":\"10.9.0.0/16\"}'),
+ ('subnet', 'subnet-0aaaa00000000002', 'smoke-a', 'vpc.subnets', '{\"vpcId\":\"vpc-0aaaa00000000001\",\"cidr\":\"10.9.1.0/24\",\"zone\":\"eu-north-1a\"}'),
+ ('security_group', 'sg-0aaaa00000000003', 'smoke-sg', 'ec2.security_groups', '{\"vpcId\":\"vpc-0aaaa00000000001\",\"description\":\"smoke\",\"ingress\":[{\"protocol\":\"tcp\",\"from\":8089,\"to\":8089,\"cidrs\":[\"10.9.0.0/16\"],\"ipv6\":[],\"prefixLists\":[],\"groups\":[]}],\"egress\":[]}'),
+ ('nat_gateway', 'nat-0aaaa00000000004', null, 'vpc.nat_gateways', '{\"vpcId\":\"vpc-0aaaa00000000001\"}')
+) AS v(t, id, n, c, cfg)"
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE aws_resources SET config = '{\"vpcId\":\"vpc-0aaaa00000000001\",\"subnetId\":\"subnet-0aaaa00000000002\",\"imageId\":\"ami-0smoke\",\"instanceType\":\"t3.micro\",\"securityGroups\":[{\"id\":\"sg-0aaaa00000000003\"}]}' WHERE id = '$ROW'"
+check "templates start empty" '[] HTTP200' "$(call "$JAR" GET /aws/templates)"
+check "template refuses a VPC OpsX hasn't discovered" 'HTTP400' "$(call "$JAR" POST /aws/templates "{\"accountRef\":\"$ACC\",\"vpcId\":\"vpc-0000000000000000\",\"name\":\"x\"}")"
+TPL=$(call "$JAR" POST /aws/templates "{\"accountRef\":\"$ACC\",\"vpcId\":\"vpc-0aaaa00000000001\",\"name\":\"Smoke lab\"}")
+check "template generated, unsupported parts listed as manual" 'nat_gateway' "$TPL"
+TID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$TPL")
+check "template downloads as CloudFormation" 'AWSTemplateFormatVersion' "$(call "$JAR" GET "/aws/templates/$TID/1/download")"
+check "template version 2 diffs against version 1" '"diff":[]' "$(call "$JAR" POST /aws/templates "{\"accountRef\":\"$ACC\",\"vpcId\":\"vpc-0aaaa00000000001\",\"name\":\"Smoke lab\",\"templateId\":\"$TID\"}" >/dev/null; call "$JAR" GET "/aws/templates/$TID/2")"
+check "clone plan: image, copy to the Region, deploy, checks" '"action":"ami.copy_region"' "$(call "$JAR" POST /aws/templates/clone-plans "{\"name\":\"Smoke clone\",\"templateId\":\"$TID\",\"version\":1,\"targetAccountRef\":\"$ACC\",\"targetRegion\":\"eu-west-1\",\"stackName\":\"opsx-smoke-clone\"}" >/dev/null; call "$JAR" GET "/aws/templates/clone-plans/$(call "$JAR" GET /aws/templates/clone-plans | sed -E 's/.*"id":"([^"]+)".*/\1/')")"
+check "clone plan refuses a stack name outside opsx-*" 'HTTP400' "$(call "$JAR" POST /aws/templates/clone-plans "{\"name\":\"x\",\"templateId\":\"$TID\",\"version\":1,\"targetAccountRef\":\"$ACC\",\"targetRegion\":\"eu-west-1\",\"stackName\":\"prod-stack\"}")"
+check "deployment preview needs a build connection" 'No change connection' "$(call "$JAR2" POST /aws/operations/preview "{\"action\":\"cfn.change_set\",\"stack\":{\"accountRef\":\"$ACC\",\"region\":\"eu-west-1\",\"name\":\"opsx-smoke\"},\"input\":{\"template_id\":\"$TID\",\"version\":1,\"parameters\":{},\"purpose\":\"deploy\"}}")"
+check "portability to Azure is never fully automated" '"automated":0' "$(call "$JAR2" GET "/aws/templates/portability?accountRef=$ACC&vpcId=vpc-0aaaa00000000001&to=azure")"
+check "portability refuses an unknown provider" 'HTTP400' "$(call "$JAR2" GET "/aws/templates/portability?accountRef=$ACC&vpcId=vpc-0aaaa00000000001&to=mars")"
+check "backups list volumes and instances" '"instances":[' "$(call "$JAR2" GET /aws/recovery/backups)"
+PLAN=$(call "$JAR2" POST /aws/recovery/plans "{\"accountRef\":\"$ACC\",\"name\":\"Smoke DR\",\"region\":\"eu-north-1\",\"drRegion\":\"eu-west-1\",\"rpoMinutes\":60,\"rtoMinutes\":120,\"stackName\":\"opsx-smoke-dr\",\"templateId\":\"$TID\",\"templateVersion\":1,\"instances\":[\"i-0aaaa00000000005\"]}")
+check "recovery plan created" '"id"' "$PLAN"
+PID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$PLAN")
+check "readiness: DR Region not read is unknown, never ready" '"state":"unknown"' "$(call "$JAR2" GET "/aws/recovery/plans/$PID")"
+check "drill can't finish before it starts" 'HTTP400' "$(call "$JAR2" POST "/aws/recovery/plans/$PID/drills" '{"kind":"drill","result":"succeeded","startedAt":"2026-11-16T10:00:00Z","finishedAt":"2026-11-16T09:00:00Z"}')"
+check "drill recorded with measured times" '"id"' "$(call "$JAR2" POST "/aws/recovery/plans/$PID/drills" '{"kind":"drill","result":"succeeded","startedAt":"2026-11-16T09:00:00Z","finishedAt":"2026-11-16T10:00:00Z","dataPoint":"2026-11-16T08:30:00Z"}')"
+check "engineer cannot delete a recovery plan" 'HTTP403' "$(call "$JAR2" DELETE "/aws/recovery/plans/$PID")"
 check "operator container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' operator)"
 
 echo "Activity Log"
@@ -385,7 +420,7 @@ check "activity: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /activity)"
 for _ in $(seq 1 45); do [ "$(dc exec -T db psql -tA -U opsx -d opsx -c 'SELECT count(*) >= 12 FROM activity_events')" = t ] && break; sleep 2; done
 check "activity: chain intact" '"ok":true' "$(call "$JAR" GET /activity/verify)"
 for _ in $(seq 1 45); do ACTOP=$(call "$JAR" GET '/activity?category=operation&from=2000-01-01T00:00:00Z'); [[ "$ACTOP" == *operation.failed* ]] && break; sleep 2; done
-check "activity: operation results recorded with their resource" '"resources":[{"id":"i-0smoke0000000000"' "$ACTOP"
+check "activity: operation results recorded with their resource" '"resources":[{"id":"i-0aaaa00000000005"' "$ACTOP"
 check "activity: opsxctl activity-verify" 'intact' "$(dc exec -T api node dist/activity/verify-cli.js)"
 check "activity: rows can't be edited" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c "UPDATE activity_events SET actor = 'x' WHERE id = (SELECT min(id) FROM activity_events)" 2>&1)"
 check "activity: rows can't be deleted" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c "DELETE FROM activity_events WHERE id = (SELECT min(id) FROM activity_events)" 2>&1)"
