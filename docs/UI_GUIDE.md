@@ -5,8 +5,8 @@ result matches without screenshots. When a pattern changes, update this file in 
 
 ## 0. Design system (2026-11-07)
 
-`web/src/console/ds.tsx` and the last block of `console.css` are the source of the look. Use these first. Why each exists is
-in `docs/UX_REVIEW.md`.
+`web/src/console/ds.tsx` and the last block of `console.css` are the source of the look. Use these first. Why each exists is in the
+usability review in git history (`git log --all -- docs/UX_REVIEW.md`).
 
 | Need | Use | Rule |
 |---|---|---|

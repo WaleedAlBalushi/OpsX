@@ -2,7 +2,7 @@
 
 **Status:** approved 2026-11-10 (decisions in §13). Built: A1 (discovery, coverage, policy), A2 (architecture diagram), A3 (change detection), B1 (cost and budgets), B2 (security and IAM). Progress notes in
 `docs/progress/2026-11-10-aws-*.md`.
-Extends [AWS_OPERATIONS_DESIGN.md](AWS_OPERATIONS_DESIGN.md) (Stage 4a, built and validated on the Stockholm lab).
+Extends AWS Stage 4a (EC2, EBS, CloudWatch; its design doc `AWS_OPERATIONS_DESIGN.md` is in git history).
 Confidence marks: **(verified)** = checked against AWS pages on 2026-11-10; **(check)** = from general knowledge,
 confirmed against the AWS docs when that collector is built (the `anti-hallucination` step).
 

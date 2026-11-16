@@ -1,8 +1,8 @@
 # OpsX — Contributor and Coding-Agent Instructions (v2)
 
-Applies to every human and AI contributor. Read before editing anything:
-`README.md`, `docs/PLAN.md`, `docs/REUSE.md`, `docs/UI_GUIDE.md` (web work), `docs/DESIGN_PRINCIPLES.md`,
-the code you are changing, and relevant ADRs in `docs/decisions/`.
+Applies to every human and AI contributor. **Start with [`docs/CODE_MAP.md`](docs/CODE_MAP.md)**: it says which
+files and which single doc belong to your task. Read only those, plus the code you change. Don't read the whole
+repo or every doc.
 
 > v1 (prototype) is preserved in git tag `v1-prototype` only; it is not in the tree. Everything in this
 > repository is v2. `docs/progress/` notes are history; the other docs describe the current product.

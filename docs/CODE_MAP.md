@@ -6,6 +6,29 @@ the end lists unmapped files).
 
 Paths: server files are under `server/src/`, web files under `web/src/` unless written in full.
 
+## 0. Start here (keeps token use low)
+
+1. Find your task in the table below; open only the section and the one doc it names.
+2. Go to the files listed there. Don't read README, ROADMAP or the plans unless the task is about them.
+3. Search the repo only when the map has no answer, then add the answer to this map.
+
+| Task | Map section | The one doc to open (if needed) |
+|---|---|---|
+| Fix or change a page | §2, recipe 5.4 | `docs/UI_GUIDE.md` (how pages are built) |
+| Where a feature belongs / moving one | §3 | `docs/INFORMATION_ARCHITECTURE.md` |
+| Check or status logic | §3, recipe 5.2 | `docs/ASSURANCE_CHECKS.md` |
+| AWS Operations | §4, recipe 5.1 | `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`; set-up: `docs/runbooks/aws-account-intelligence.md` |
+| Change Management | §3 | `docs/CHANGE_MANAGEMENT_PLAN.md`; email: `docs/runbooks/change-approval-email.md` |
+| Workflow Studio, remote commands | §3, recipe 5.7 | `docs/WORKFLOW_STUDIO_DESIGN.md`, `docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md`, `docs/runbooks/remote-commands.md` |
+| API route, DB change, job | recipes 5.3, 5.5, 5.8 | — |
+| Install, run, Splunk set-up | — | `docs/runbooks/run-opsx.md`, `docs/runbooks/splunk-setup.md` |
+| Planning, status, what's next | — | `docs/ROADMAP.md` (short); done work and decisions: `docs/progress/HISTORY.md` |
+| UX principles (rarely) | — | `docs/DESIGN_PRINCIPLES.md` (UI guide wins when they differ) |
+| Architecture decision | — | `docs/decisions/` (ADRs) |
+| Parked ideas | — | `docs/ideas/` |
+
+`docs/progress/` holds dated milestone notes: history only, never needed to make a change.
+
 ## 1. Find anything in 3 steps
 
 1. **From a URL** → the page file (table §2).
@@ -154,8 +177,12 @@ worker.
 
 ### 5.9 After every change
 1. `cd server && npm run build && npm test`; `cd web && npm run build`.
-2. One `deploy/smoke-test.sh` at the end of a milestone. 3. Progress note in `docs/progress/`, status row in
-   `docs/ROADMAP.md`, this map if files moved. 4. `ponytail-review` / `code-review` before a push.
+2. One `deploy/smoke-test.sh` at the end of a milestone.
+3. Definition of done: tests and builds pass; new pages have empty / loading / error / stale / not-connected states;
+   security review for auth, secrets, connectors or commands.
+4. Docs: one row at the top of `docs/progress/HISTORY.md` (Done), open items in `docs/ROADMAP.md` §5, this map if
+   files moved, the feature's runbook if set-up changed. A progress note only for a large milestone.
+5. `ponytail-review` / `code-review` before a push. Push to `main` only on the user's OK.
 
 ## 6. Pitfalls already met
 - A formatter rewrites files after each write: re-read before an exact-text edit, or edit with `Edit`.
@@ -165,5 +192,5 @@ worker.
 
 ## 7. Keep this map true
 ```bash
-cd ~/OpsX-v2 && for f in $(git ls-files 'server/src/*.ts' 'web/src/*.ts' 'web/src/*.tsx' | grep -v '\.test\.ts$'); do grep -q "$(basename "$f")" docs/CODE_MAP.md || echo "not in map: $f"; done
+cd "$(git rev-parse --show-toplevel)" && for f in $(git ls-files 'server/src/*.ts' 'web/src/*.ts' 'web/src/*.tsx' | grep -v '\.test\.ts$'); do grep -q "$(basename "$f")" docs/CODE_MAP.md || echo "not in map: $f"; done
 ```

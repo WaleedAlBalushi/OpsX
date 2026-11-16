@@ -506,7 +506,7 @@ The living plan, goals and decisions: [docs/ROADMAP.md](docs/ROADMAP.md).
 | A SOC engineer | [docs/ASSURANCE_CHECKS.md](docs/ASSURANCE_CHECKS.md) (what each check means) |
 | Running OpsX | [docs/runbooks/run-opsx.md](docs/runbooks/run-opsx.md) |
 | Building pages | [docs/UI_GUIDE.md](docs/UI_GUIDE.md) |
-| Contributing, or an AI coding agent | [AGENTS.md](AGENTS.md), [docs/PLAN.md](docs/PLAN.md) |
+| Contributing, or an AI coding agent | [AGENTS.md](AGENTS.md), [docs/CODE_MAP.md](docs/CODE_MAP.md) |
 | Following what shipped | [docs/progress/](docs/progress/) |
 
 | Setting up a Splunk connection | [docs/runbooks/splunk-setup.md](docs/runbooks/splunk-setup.md) |

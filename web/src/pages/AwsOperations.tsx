@@ -31,7 +31,7 @@ import { Card, Go, Meter, Tag, type DeckTone } from "../console/deck";
 
 // AWS Operations, Stage 4a: what exists in the authorized AWS accounts and what AWS itself reports about it.
 // Read-only: OpsX never changes anything in AWS. Every number here was read from AWS by OpsX; nothing is sampled.
-// Owner APIs: /api/aws/accounts, /api/aws/resources, /api/aws/metrics. Design: docs/AWS_OPERATIONS_DESIGN.md.
+// Owner APIs: /api/aws/accounts, /api/aws/resources, /api/aws/metrics. Design: docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md.
 
 // Seven workspaces (plan §14). Old tab URLs redirect to where their content now lives.
 export const AWS_TABS = [

@@ -1,6 +1,6 @@
 # Workflow Studio: architecture proposal
 
-**Status:** approved 2026-11-07 with ADR-0009 (Accepted). Phase 1 milestones 1–2 (engine, runner, Studio) built on `rebuild/v2`; see `progress/2026-11-07-workflow-studio-phase1.md`. Library and licence facts were checked on
+**Status:** approved 2026-11-07 with ADR-0009 (Accepted). Phase 1 milestones 1–2 (engine, runner, Studio) built; see `progress/2026-11-07-workflow-studio-phase1.md`. Library and licence facts were checked on
 2026-11-07 (sources at the end).
 
 ## 0. Direction: operational control, not unrestricted change

@@ -35,11 +35,11 @@ On the OpsX server, this writes one text file and leaves the running code as it 
 and prints no tokens or passwords.
 
 ```bash
-cd ~/OpsX && git fetch origin rebuild/v2
+cd ~/OpsX && git fetch origin main
 ```
 
 ```bash
-git show origin/rebuild/v2:docs/runbooks/phase1-report.sql | sg docker -c "docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec -T db psql -X -U opsx -d opsx" > ~/phase1-report.txt 2>&1
+git show origin/main:docs/runbooks/phase1-report.sql | sg docker -c "docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec -T db psql -X -U opsx -d opsx" > ~/phase1-report.txt 2>&1
 ```
 
 Send Claude `~/phase1-report.txt`. Check it first: it holds customer, host and search names from the lab.
