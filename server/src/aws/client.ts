@@ -21,7 +21,8 @@ export type AwsAuth =
   | { mode: "assume_role"; roleArn: string; externalId: string | null };
 
 // Every AWS call is bounded: it never holds up the worker or a page for long.
-export const HTTP = { connectionTimeout: 3_000, requestTimeout: 10_000 };
+// throwOnRequestTimeout: without it this SDK version only logs a warning and the call keeps waiting.
+export const HTTP = { connectionTimeout: 3_000, requestTimeout: 10_000, throwOnRequestTimeout: true };
 export const ATTEMPTS = 2;
 
 export function assumeRole(

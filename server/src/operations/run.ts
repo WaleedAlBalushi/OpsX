@@ -63,6 +63,11 @@ export function errText(e: unknown): string {
       0,
       500,
     );
+  // No answer from AWS: say so plainly (the SDK's own text is technical).
+  if (x?.name === "TimeoutError" || /timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|socket hang up/i.test(msg))
+    return `AWS didn't respond in time (${msg}). Nothing was changed; try again, and if it repeats run the account's Connection Doctor.`;
+  if (x?.name === "CredentialsProviderError" || /Could not load credentials/i.test(msg))
+    return "OpsX has no AWS credentials here (no instance role or credential chain found). Nothing was changed; run the account's Connection Doctor.";
   if (
     x?.name === "UnauthorizedOperation" ||
     x?.name === "AccessDenied" ||

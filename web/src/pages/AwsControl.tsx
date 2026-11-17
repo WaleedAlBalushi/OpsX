@@ -342,6 +342,19 @@ interface Field {
 }
 export type OpTarget = { resourceRow: string } | { stack: { accountRef: string; region: string; name: string } };
 
+const NO_FIELDS: Field[] = [];
+const PREVIEW_TIMEOUT_MS = 45_000;
+// The server bounds every AWS call; this is the browser's own limit so the drawer never waits forever.
+function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(message)), ms);
+    p.then(
+      (v) => (clearTimeout(t), resolve(v)),
+      (e) => (clearTimeout(t), reject(e)),
+    );
+  });
+}
+
 // One drawer for every action: inputs come from the catalog's fields, or are given (deployments from a plan).
 export function RequestDrawer({
   target,
@@ -363,7 +376,7 @@ export function RequestDrawer({
   const [p, setP] = useState<Preview | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const fields = action.fields ?? [];
+  const fields = action.fields ?? NO_FIELDS;
   const input = useMemo(() => {
     const out: Record<string, unknown> = { ...(preset ?? {}) };
     for (const f of fields) {
@@ -378,13 +391,21 @@ export function RequestDrawer({
     }
     return out;
   }, [fields, values, tags, preset]);
-  // Editing the input after a preview invalidates it.
-  useEffect(() => setP(null), [input]);
+  // Editing the input after a preview invalidates it. Compared by content: callers may pass a new but equal object
+  // (preset, fields) on every render, and that must not hide the preview.
+  const inputKey = JSON.stringify(input);
+  useEffect(() => setP(null), [inputKey]);
   const preview = async () => {
     setBusy(true);
     setErr(null);
     try {
-      setP(await api.post<Preview>("/aws/operations/preview", { action: action.id, ...target, input }));
+      setP(
+        await withTimeout(
+          api.post<Preview>("/aws/operations/preview", { action: action.id, ...target, input }),
+          PREVIEW_TIMEOUT_MS,
+          "AWS didn't answer within 45 seconds. Nothing was changed. Try again; if it repeats, run the account's Connection Doctor.",
+        ),
+      );
     } catch (e) {
       setErr(e);
     } finally {
@@ -465,19 +486,26 @@ export function RequestDrawer({
             {busy ? "Reading from AWS…" : "Preview"}
           </button>
         )}
+        {busy && !p && (
+          <p className="dk-note" role="status" aria-live="polite">
+            Reading the resource's current state from AWS. This usually takes a few seconds.
+          </p>
+        )}
         <ErrorNote error={err} />
         {p && (
           <>
             <Card title="Now (read from AWS just now)">
               <KeyValues rows={Object.entries(p.live).filter(([k]) => k !== "changes").map(([k, v]) => [k.replace(/_/g, " "), <span key={k} className="mono">{fmt(v)}</span>])} />
             </Card>
-            <Card title="What will change">
-              {p.changes.length ? (
-                <KeyValues rows={p.changes.map((c, i) => [c.field, <span key={i} className="mono">{fmt(c.from)} → {fmt(c.to)}</span>])} />
-              ) : (
-                <p className="dk-note">Nothing.</p>
-              )}
-            </Card>
+            {!p.precondition && (
+              <Card title="What will change">
+                {p.changes.length ? (
+                  <KeyValues rows={p.changes.map((c, i) => [c.field, <span key={i} className="mono">{fmt(c.from)} → {fmt(c.to)}</span>])} />
+                ) : (
+                  <p className="dk-note">Nothing.</p>
+                )}
+              </Card>
+            )}
             <KeyValues
               rows={[
                 ["Risk", <Tag key="r" tone={RISK_TONE[p.risk] ?? "unk"}>{p.risk}</Tag>],

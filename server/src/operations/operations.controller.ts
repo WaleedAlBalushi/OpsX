@@ -177,6 +177,8 @@ export class OperationsController {
           return {
             id: a.id,
             label: a.label,
+            tier: a.tier,
+            fields: a.fields,
             risk,
             connection: conn
               ? conn.enabled

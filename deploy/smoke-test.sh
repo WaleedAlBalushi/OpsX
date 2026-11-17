@@ -339,7 +339,8 @@ check "admin adds an operation policy" '"id"' "$OPPOL"
 ROW=$(dc exec -T db psql -tA -U opsx -d opsx -c "WITH k AS (INSERT INTO connections (name, kind, host, port, use_tls) VALUES ('smoke-aws', 'aws', 'ec2.eu-north-1.amazonaws.com', 443, true) RETURNING id), a AS (INSERT INTO aws_accounts (connection_id, auth_mode, regions, account_id) SELECT id, 'default_chain', '{eu-north-1}', '123456789012' FROM k RETURNING id) INSERT INTO aws_resources (account_id, region, type, resource_id, name, collector, tags) SELECT id, 'eu-north-1', 'ec2_instance', 'i-0aaaa00000000005', 'smoke-instance', 'ec2.instances', '{\"Environment\":\"production\"}' FROM a RETURNING id" | head -1)
 ACC=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT account_id FROM aws_resources WHERE id = '$ROW'")
 CAT=$(call "$JAR2" GET "/aws/operations/catalog?resourceRow=$ROW")
-check "catalog: allowed action, production raises its risk" '"id":"ec2.start","label":"Start instance","risk":"medium","connection":"missing","policy":{"decision":"allow"' "$CAT"
+check "catalog: allowed action, production raises its risk" '"id":"ec2.start","label":"Start instance","tier":"routine","fields":[],"risk":"medium","connection":"missing","policy":{"decision":"allow"' "$CAT"
+check "catalog: each action carries its input fields" '"id":"ec2.tags","label":"Add or change tags","tier":"routine","fields":[{"key":"tags"' "$CAT"
 check "catalog: action without a policy is denied" 'No operation policy allows this' "$CAT"
 check "preview never invents state when AWS can't be read" "couldn't read the resource from AWS" "$(call "$JAR2" POST /aws/operations/preview "{\"action\":\"ec2.start\",\"resourceRow\":\"$ROW\"}")"
 check "preview refuses an action for another resource type" 'HTTP400' "$(call "$JAR2" POST /aws/operations/preview "{\"action\":\"ebs.snapshot\",\"resourceRow\":\"$ROW\"}")"
