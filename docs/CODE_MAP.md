@@ -58,7 +58,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | `/splunk/diagnostics` | `SplunkLogs.tsx` | `assurance/logs.controller.ts`, `splunkd-patterns.ts`, `connectors/splunkd-log.ts` |
 | `/splunk/searches` | `Searches.tsx` | `assurance/views.controller.ts` (`telemetry/scheduled-searches`), `cron.ts` |
 | `/splunk/forwarders` | `Forwarders.tsx` | `assurance/workspaces.controller.ts` |
-| `/aws`, `/aws/:tab`, `/aws/resource/:rowId` | `AwsOperations.tsx` (7 sections, old tab URLs redirect), `AwsCommandCenter.tsx`, `AwsResource360.tsx` + `AwsResourceWorkspace.tsx` (+ files in §4) | `aws/aws.controller.ts`, `aws/billing.controller.ts` |
+| `/aws`, `/aws/:tab`, `/aws/resource/:rowId`, `/aws/investigate/:id` | `AwsOperations.tsx` (7 sections, old tab URLs redirect), `AwsCommandCenter.tsx` (Situation Room), `AwsInvestigation.tsx` (one investigation per problem; `SecurityInvestigations` is Security's default view), `AwsResource360.tsx` + `AwsResourceWorkspace.tsx` (+ files in §4) | `aws/aws.controller.ts`, `aws/billing.controller.ts` |
 | `/topology`, `/topology/impact`, `/topology/flow` | `Topology.tsx`, `topology/Canvas.tsx` (drawing), `topology/NodePanel.tsx`, `topology/model.ts` | `assurance/topology-model.ts`, `topology.ts`, `topology.controller.ts` |
 | `/workflows[/:id]` | `WorkflowStudio.tsx`, `WorkflowParts.tsx` | `workflows/` (§3) |
 | `/workflows/servers`, `/commands`, `/integrations`, `/activity` | `ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx`, `WorkflowActivity.tsx` | `execution/` (§3) |
@@ -99,14 +99,15 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Personal mailboxes | `account/mail-oauth.ts`, `mail-accounts.controller.ts` | `MailAccounts.tsx` | — |
 | Slack / email messages | `notify.ts` | — | `notify.test.ts` |
 | Background jobs | `worker.ts` (jobs and timing) | — | — |
+| Global customer / time controls | — | `scope.tsx` (`usePageControls`: a page declares whether it uses the time window and customer filter; `ControlsProvider`), `Shell.tsx` (`GlobalBar` disables what a page doesn't use) | — |
 | App core | `main.ts` (controllers), `config.ts` (env), `db.ts` (`query`, `one`, `tx`), `validate.ts` (body checks), `migrate.ts` | `main.tsx` (routes), `Shell.tsx` (menu), `api.ts`, `auth.tsx`, `scope.tsx` (customer scope), `portfolio.tsx` (customers, shared), `Palette.tsx` (Ctrl+K) | — |
-| Design system | — | `console/ops.tsx` + `ops.css` (redesign: `Summary`, `Figures`, `Section`, `Queue`, `Fold`, `Chip`, `SpendBars`, `Meter`, `Breakdown`, `Spark`, `Timeline`, `StateText`), `console/ds.tsx` (table, drawer, tabs, disclosure), `console/deck.tsx` (cards, tags, meters, charts), `console/ui.tsx`, `console/TimeChart.tsx`, `meaning.ts`, `kit.tsx`, `ui.tsx`, `styles.css` (colour tokens), `console/console.css` | `docs/UI_GUIDE.md` |
+| Design system | — | **canonical** (docs/REDESIGN_PLAN.md §11): tokens in `styles.css` `:root` (incl. `--fs-*`, `--sp-*`), `console/ops.tsx` + `ops.css` (`PathDiagram`, `RelationCanvas`, `SpendBars`, `Meter`, `Breakdown`, `Timeline`, `StateText`, `Section`, `Queue`, `Fold`, `Chip`, `Summary`, `Figures`), `console/ds.tsx`, `console/TimeChart.tsx`; retiring: `console/deck.tsx`, `console/ui.tsx`, `ui.tsx` `PageHead`/`Kpi`. Also `console/ds.tsx` (table, drawer, tabs, disclosure), `console/deck.tsx` (cards, tags, meters, charts), `console/ui.tsx`, `console/TimeChart.tsx`, `meaning.ts`, `kit.tsx`, `ui.tsx`, `styles.css` (colour tokens), `console/console.css` | `docs/UI_GUIDE.md` |
 
 ## 4. AWS Operations (largest module)
 
 | Part | Server (`server/src/aws/`) | Web (`web/src/pages/`) |
 |---|---|---|
-| Credentials, errors | `client.ts` (`sdkConfig`, `classify`, `fixFor`) | — |
+| Credentials, errors | `client.ts` (`sdkConfig`, `classify`, `fixFor`; `HTTP` with `throwOnRequestTimeout`), `denial.ts` (`denialCause`: SCP / explicit deny / boundary / session / resource / missing IAM allow / not enabled / unknown, from AWS's own wording) | `AwsDiscovery.tsx` (`MissingPermissions`: refusals grouped by cause; IAM advice only where IAM is the fix) |
 | Accounts, Region scope, 5-min status / metrics | `inventory.ts` (`accounts`, `scopeRegions`, `readStatusAndMetrics`) | `AwsOperations.tsx` (Accounts view) |
 | Collectors (one module per service family) | `collectors/types.ts`, `ec2.ts`, `network.ts`, `services.ts` (ELB, ASG, RDS, Lambda, S3, Resource Explorer + its skip list `MODELLED`), `security.ts` (IAM, findings, trails, Config, KMS, WAF, S3 settings), registry `collectors/index.ts` (+ `BASE_ACTIONS`) | — |
 | Discovery engine (store, diff, links, coverage) | `discovery.ts` | — |

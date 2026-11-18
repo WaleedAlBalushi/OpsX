@@ -83,6 +83,32 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
 
 export const useScope = () => useContext(Ctx);
 
+// Which global controls the current page really uses. A page that ignores the time window or the customer filter
+// declares it, and the bar then says so instead of offering a control that changes nothing. Pages that declare
+// nothing keep the previous behaviour (both controls active).
+export interface PageControls {
+  time: boolean;
+  customer: boolean;
+  note?: string; // shown on the disabled control: what the page shows instead
+}
+const ControlsCtx = createContext<{ controls: PageControls | null; set: (c: PageControls | null) => void }>({
+  controls: null,
+  set: () => undefined,
+});
+export function ControlsProvider({ children }: { children: ReactNode }) {
+  const [controls, set] = useState<PageControls | null>(null);
+  return <ControlsCtx.Provider value={{ controls, set }}>{children}</ControlsCtx.Provider>;
+}
+export const usePageControlsState = () => useContext(ControlsCtx).controls;
+export function usePageControls(c: PageControls) {
+  const { set } = useContext(ControlsCtx);
+  const key = `${c.time}|${c.customer}|${c.note ?? ""}`;
+  useEffect(() => {
+    set(c);
+    return () => set(null);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 // Rows of the chosen customer; shared rows (no customer, e.g. a central Splunk) stay visible
 // unless `own` is set, because a shared server's problem affects every customer.
 export function useInScope() {
@@ -94,6 +120,8 @@ export function useInScope() {
 export function ScopePicker() {
   const { rows } = usePortfolio();
   const { scope, customer, setScope } = useScope();
+  const controls = usePageControlsState();
+  const off = controls && !controls.customer;
   const navigate = useNavigate();
   const { pathname } = useLocation();
   if (!rows?.length) return null;
@@ -114,6 +142,8 @@ export function ScopePicker() {
         aria-label="Customer shown on every page"
         value={scope ?? ""}
         onChange={(e) => pick(e.target.value)}
+        disabled={!!off}
+        title={off ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}` : undefined}
       >
         <option value="">All customers</option>
         {rows.map((r) => (
@@ -123,7 +153,8 @@ export function ScopePicker() {
           </option>
         ))}
       </select>
-      {scope && (
+      {off && <span className="scope-off">not used here</span>}
+      {scope && !off && (
         <button
           type="button"
           className="btn btn-sm"

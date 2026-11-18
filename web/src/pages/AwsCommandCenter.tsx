@@ -1,31 +1,31 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
 import { EmptyState } from "../console/ds";
 import {
-  Breakdown,
-  Figures,
+  Chip,
   Fold,
   Meter,
-  Queue,
-  Section,
+  PathDiagram,
   SpendBars,
   StateText,
-  Summary,
   Timeline,
   fmtMoney,
-  type FigureItem,
-  type Phrase,
+  type PathData,
   type QueueItem,
 } from "../console/ops";
+import { usePageControls, useScope } from "../scope";
+import { NextSteps, type NextStep } from "./AwsControl";
 import "./aws.css";
 
-// AWS Command Center (redesign benchmark A, docs/REDESIGN_PLAN.md §5.1). Owner API: GET /api/aws/command-center.
-// What is working, what needs attention (one item per cause), what changed, what it costs, what to do next.
-// Every figure and phrase opens its evidence; charts draw only days AWS reported.
+// AWS Command Center — "Situation Room" (redesign benchmark A, docs/REDESIGN_PLAN.md §11). Owner API:
+// GET /api/aws/command-center. The most important situation dominates: what it is, the infrastructure it touches,
+// and the next actions. Other situations follow; spend, availability, recovery and changes give context.
+// Uses the global time window (changes) and customer filter (account attribution); nothing is invented.
 
+type Item = QueueItem & { path?: PathData; next?: NextStep[] };
 interface CC {
   account: {
     id: string;
@@ -33,10 +33,15 @@ interface CC {
     awsAccount: string | null;
     regions: string[];
   };
+  notAttributed?: boolean;
+  scope: {
+    customerId: string | null;
+    owners: Array<{ id: string; name: string }>;
+    shared: boolean;
+  };
   freshness: { lastSuccess: string | null; collectorAlive: boolean };
-  summary: Phrase[];
-  figures: FigureItem[];
-  queue: QueueItem[];
+  figures: Array<{ key: string; value: string; of?: string; sub: string }>;
+  queue: Item[];
   instances: Array<{
     row: string;
     name: string;
@@ -57,7 +62,6 @@ interface CC {
     unit: string;
     mtd: number;
     prevSame: number;
-    forecast: { amount: number; low?: number; high?: number } | null;
     budget: {
       name: string;
       limit: number | null;
@@ -65,14 +69,13 @@ interface CC {
       forecast: number | null;
     } | null;
     top: Array<{ service: string; mtd: number }>;
-    increases: Array<{ service: string; last7: number; prev7: number }>;
+    increases: Array<{ service: string }>;
     lastRefresh: string | null;
     days: Array<{ day: string; amount: number; estimated: boolean }>;
   };
   timeline: Array<{
     at: string;
     title: string;
-    type: string;
     row: string | null;
     who: string | null;
     call: string | null;
@@ -80,21 +83,28 @@ interface CC {
     source: string;
   }>;
   trailReadable: boolean;
-  inventory: Array<{
-    category: string;
-    label: string;
-    count: number;
-    complete: boolean;
-    readable: number;
-    reads: number;
-  }>;
+  hours: number;
 }
 
-const SERVICE_SHORT: Record<string, string> = {
+const KIND_WORD: Record<string, string> = {
+  health: "Health",
+  exposure: "Exposure",
+  backup: "Backups",
+  visibility: "Visibility",
+  finding: "AWS findings",
+  cost: "Cost",
+  hygiene: "Hygiene",
+};
+const CERT: Record<string, string> = {
+  fact: "AWS reports it",
+  configured: "Configured exposure",
+  potential: "Potential exposure",
+  unknown: "Unknown, not safe",
+};
+const SERVICE: Record<string, string> = {
   "Amazon Elastic Compute Cloud - Compute": "EC2 compute",
-  "EC2 - Other": "EC2 other (EBS, data transfer)",
+  "EC2 - Other": "EC2 other (EBS, transfer)",
   "Amazon Virtual Private Cloud": "VPC (public IPv4)",
-  "Amazon Simple Storage Service": "S3",
 };
 
 export function AwsCommandCenter({
@@ -102,27 +112,18 @@ export function AwsCommandCenter({
 }: {
   list: Array<{ id: string; name: string }>;
 }) {
+  usePageControls({ time: true, customer: true });
+  const { scope: customerId, customer, hours } = useScope();
   const [sp, setSp] = useSearchParams();
   const account = sp.get("account") ?? list[0]?.id ?? "";
   const d = useLoad(
-    () => api.get<CC>(`/aws/command-center?accountId=${account}`),
-    [account],
+    () =>
+      api.get<CC>(
+        `/aws/command-center?accountId=${account}&hours=${hours}${customerId ? `&customerId=${customerId}` : ""}`,
+      ),
+    [account, hours, customerId],
   );
-  const [open, setOpen] = useState<string | null>(null);
   const x = d.data;
-  // A phrase or figure pointing at a queue item opens it in place.
-  const anchor = (id: string) => {
-    const q = id.startsWith("q-") ? id.slice(2) : null;
-    if (q) setOpen(q);
-    document
-      .getElementById(q ? `q-${q}` : id)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
-  useEffect(() => {
-    const h = decodeURIComponent(window.location.hash.slice(1));
-    if (x && h) anchor(h);
-  }, [x]); // eslint-disable-line react-hooks/exhaustive-deps
-
   if (!list.length)
     return (
       <EmptyState title="No AWS account connected">
@@ -131,311 +132,402 @@ export function AwsCommandCenter({
     );
   if (d.error) return <ErrorNote error={d.error} />;
   if (!x) return <Loading />;
+  const picker =
+    list.length > 1 ? (
+      <select
+        aria-label="AWS account"
+        value={account}
+        onChange={(e) => setSp({ account: e.target.value }, { replace: true })}
+      >
+        {list.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <b>{x.account.name}</b>
+    );
+  if (x.notAttributed)
+    return (
+      <div className="sr">
+        <p className="sr-context">{picker}</p>
+        <EmptyState
+          title={`This AWS account isn't attributed to ${customer?.name ?? "the selected customer"}`}
+        >
+          AWS data here is per account.{" "}
+          {x.scope.owners.length
+            ? `It belongs to ${x.scope.owners.map((o) => o.name).join(", ")}.`
+            : "No customer is linked to it."}{" "}
+          Choose All customers in the bar above to see it, or link the account
+          to a customer in Accounts & Access.
+        </EmptyState>
+      </div>
+    );
   const main = x.queue.filter((q) => q.kind !== "hygiene");
   const hygiene = x.queue.filter((q) => q.kind === "hygiene");
-  const stale = !x.freshness.collectorAlive;
+  const lead = main[0];
+  const rest = main.slice(1);
+  const visible = x.figures.find((f) => f.key === "visibility");
+  const inv = (q: Item) =>
+    `/aws/investigate/${encodeURIComponent(q.id)}?account=${x.account.id}`;
   return (
-    <div className="ox-page">
-      <Summary
-        phrases={x.summary}
-        onAnchor={anchor}
-        meta={
-          <>
-            {list.length > 1 ? (
-              <select
-                aria-label="AWS account"
-                value={account}
-                onChange={(e) =>
-                  setSp({ account: e.target.value }, { replace: true })
-                }
-              >
-                {list.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <b>{x.account.name}</b>
-            )}{" "}
-            · {x.account.awsAccount ?? "account ID not read"} ·{" "}
-            {x.account.regions.join(", ")} · read{" "}
-            {sinceAgo(x.freshness.lastSuccess)}
-            {stale && (
-              <b className="ox-stale">
-                {" "}
-                · the collector isn't running: figures may be old
-              </b>
-            )}
-          </>
-        }
-      />
-      <Figures items={x.figures} onAnchor={anchor} />
+    <div className="sr">
+      <p className="sr-context">
+        {picker}
+        <span>{x.account.awsAccount ?? "account ID not read"}</span>
+        <span>{x.account.regions.join(", ")}</span>
+        <span>read {sinceAgo(x.freshness.lastSuccess)}</span>
+        {visible && (
+          <Link to="/aws/accounts?view=accounts">
+            {visible.value} of {visible.of} checks visible
+          </Link>
+        )}
+        {!x.freshness.collectorAlive && (
+          <b className="ox-stale">collector not running: figures may be old</b>
+        )}
+        {customerId && x.scope.shared && (
+          <b className="ox-stale">
+            account shared by{" "}
+            {x.scope.owners.map((o) => o.name).join(", ") || "no customer"}:
+            figures cover the whole account
+          </b>
+        )}
+      </p>
 
-      <div className="ox-grid">
-        <div className="ox-col">
-          <Section
-            id="queue"
-            title="Needs attention"
-            aside={<span>by priority · one item per cause</span>}
-          >
-            <Queue
-              items={main}
-              open={open}
-              onToggle={setOpen}
-              empty="Nothing needs attention in what OpsX can see. Parts it can't see are listed under Checks visible."
-            />
-            {hygiene.length > 0 && (
-              <Fold
-                label={`Configuration hygiene: ${hygiene.length} rule${hygiene.length === 1 ? "" : "s"} matched (lower priority)`}
-              >
-                <Queue
-                  items={hygiene}
-                  open={open}
-                  onToggle={setOpen}
-                  empty=""
-                />
-              </Fold>
-            )}
-          </Section>
-
-          <Section
-            title="What changed"
-            aside={
-              <Link to="/activity?platform=aws&days=1">full Activity Log</Link>
-            }
-          >
-            <Timeline
-              items={x.timeline.map((t) => ({
-                at: t.at,
-                title: t.title,
-                to: t.row ? `/aws/resource/${t.row}` : null,
-                tone: t.failed ? "bad" : "info",
-                meta: (
-                  <>
-                    {t.who ? `by ${t.who}` : "who: not recorded"}
-                    {t.call ? ` · ${t.call}` : ""}
-                    {t.failed ? " · refused by AWS" : ""} · {t.source}
-                  </>
-                ),
-              }))}
-              empty={
-                x.trailReadable
-                  ? "No configuration change and no CloudTrail write call in the last 24 hours."
-                  : "No configuration change seen in the last 24 hours. CloudTrail can't be read, so calls that changed nothing OpsX models are unknown."
-              }
-            />
-          </Section>
-        </div>
-
-        <div className="ox-col">
-          <Section
-            title="Spend this month"
-            aside={<Link to="/aws/cost">Cost</Link>}
-          >
-            {!x.cost ? (
-              <p className="ox-empty">
-                No billing connection, so spend is unknown.{" "}
-                <Link to="/aws/cost">Connect billing</Link> (read-only).
-              </p>
-            ) : (
-              <SpendBlock c={x.cost} />
-            )}
-          </Section>
-
-          <Section
-            title="Availability"
-            aside={<Link to="/aws/explore?view=health">Health</Link>}
-          >
-            {!x.instances.length ? (
-              <p className="ox-empty">No EC2 instance discovered.</p>
-            ) : (
-              <ul className="ox-avail">
-                {x.instances.map((i) => (
-                  <li key={i.row}>
-                    <StateText
-                      tone={
-                        i.state !== "running"
-                          ? "unk"
-                          : i.checks === "failing"
-                            ? "bad"
-                            : i.checks === "passing"
-                              ? "ok"
-                              : "info"
-                      }
-                    >
-                      <Link to={`/aws/resource/${i.row}`}>{i.name}</Link>
-                    </StateText>
-                    <span className="ox-muted">
-                      {i.state === "running"
-                        ? i.checks === "passing"
-                          ? "running · checks passing"
-                          : i.checks === "failing"
-                            ? "running · checks failing"
-                            : "running · checks not read"
-                        : (i.state ?? "unknown")}
-                    </span>
-                    <span className="ox-muted ox-num">
-                      {i.type} · {i.zone}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="ox-muted ox-small">
-              {x.alarms.readable
-                ? `${x.alarms.total} CloudWatch alarm${x.alarms.total === 1 ? "" : "s"} defined${x.alarms.insufficient ? `, ${x.alarms.insufficient} without data` : ""}.`
-                : "CloudWatch alarms can't be read."}
+      {lead ? (
+        <section className={`sr-hero t-${lead.tone}`} aria-labelledby="sr-lead">
+          <div className="sr-hero-main">
+            <p className="sr-flags">
+              <span className={`sr-flag t-${lead.tone}`}>
+                {lead.tone === "bad"
+                  ? "Most urgent"
+                  : lead.tone === "warn"
+                    ? "Needs attention"
+                    : "To check"}
+              </span>
+              <span className="sr-flag is-quiet">
+                {CERT[lead.certainty] ?? lead.certainty}
+              </span>
+              <span className="ox-muted">
+                {KIND_WORD[lead.kind]} · source: {lead.source}
+              </span>
             </p>
-          </Section>
-
-          <Section
-            title="Recovery readiness"
-            aside={<Link to="/aws/recovery">Recovery</Link>}
-          >
-            {!x.backup.readable ? (
-              <p className="ox-empty">
-                Snapshots can't be read, so backup coverage is unknown.
-              </p>
-            ) : !x.backup.volumes ? (
-              <p className="ox-empty">No attached EBS volume.</p>
+            <h1 id="sr-lead">{lead.title}</h1>
+            <p className="sr-why">{lead.why}</p>
+            <LeadVisual q={lead} />
+            <p className="sr-proof">
+              {lead.limits ? (
+                <>
+                  <b>What OpsX can't confirm:</b> {lead.limits}
+                </>
+              ) : (
+                <>
+                  <b>Verified when:</b> {lead.verify}
+                </>
+              )}
+            </p>
+          </div>
+          <aside className="sr-rail" aria-label="Next actions">
+            <h2>Next actions</h2>
+            {lead.next?.length ? (
+              <NextSteps steps={lead.next.slice(0, 3)} compact />
+            ) : lead.action ? (
+              <Link className="btn btn-primary" to={lead.action.link}>
+                {lead.action.label}
+              </Link>
             ) : (
-              <>
-                <div
-                  className="ox-stack"
-                  role="img"
-                  aria-label={`${x.backup.verified} verified, ${x.backup.untested} backed up untested, ${x.backup.none} without backup`}
-                >
-                  {x.backup.verified > 0 && (
-                    <span className="ok" style={{ flex: x.backup.verified }} />
-                  )}
-                  {x.backup.untested > 0 && (
-                    <span className="unk" style={{ flex: x.backup.untested }} />
-                  )}
-                  {x.backup.none > 0 && (
-                    <span className="bad" style={{ flex: x.backup.none }} />
-                  )}
-                </div>
-                <ul className="ox-legend">
-                  <li>
-                    <i className="ok" /> {x.backup.verified} recovery verified
-                  </li>
-                  <li>
-                    <i className="unk" /> {x.backup.untested} backed up,
-                    untested
-                  </li>
-                  <li>
-                    <i className="bad" /> {x.backup.none} no snapshot
-                  </li>
-                </ul>
-              </>
+              <p className="ox-muted">
+                No action OpsX can take for this; see the investigation.
+              </p>
             )}
-          </Section>
+            <Link className="sr-inv" to={inv(lead)}>
+              Open the investigation →
+              <span className="ox-muted ox-small">
+                evidence, what's proven, what isn't
+              </span>
+            </Link>
+            <p className="ox-muted ox-small">After any change: {lead.verify}</p>
+          </aside>
+        </section>
+      ) : (
+        <section className="sr-hero t-ok">
+          <div className="sr-hero-main">
+            <h1>Nothing needs attention in what OpsX can see</h1>
+            <p className="sr-why">
+              {visible
+                ? `${visible.value} of ${visible.of} checks are visible; parts OpsX can't read stay unknown.`
+                : ""}
+            </p>
+          </div>
+        </section>
+      )}
 
-          <Section
-            title="Checks visible"
-            aside={
-              <Link to="/aws/accounts?view=accounts">Accounts & Access</Link>
-            }
-          >
-            <ul className="ox-coverage">
-              {x.inventory.map((c) => (
-                <li
-                  key={c.category}
-                  title={`${c.readable} of ${c.reads} reads succeeded`}
+      {(rest.length > 0 || hygiene.length > 0) && (
+        <nav className="sr-strip" aria-label="Other situations">
+          {rest.map((q, i) => (
+            <Link key={q.id} to={inv(q)} className={`sr-tile t-${q.tone}`}>
+              <span className="sr-tile-k">
+                {i + 2} · {KIND_WORD[q.kind]}
+              </span>
+              <b>{q.title}</b>
+              <span className="ox-muted ox-small">
+                {q.affected.length ? `${q.affected.length} affected · ` : ""}
+                {CERT[q.certainty]}
+              </span>
+            </Link>
+          ))}
+          {hygiene.length > 0 && (
+            <Link to="/aws/security" className="sr-tile t-unk">
+              <span className="sr-tile-k">Hygiene · lower priority</span>
+              <b>
+                {hygiene.length} configuration rule
+                {hygiene.length === 1 ? "" : "s"} matched
+              </b>
+              <span className="ox-muted ox-small">
+                {hygiene.map((h) => h.title).join(" · ")}
+              </span>
+            </Link>
+          )}
+        </nav>
+      )}
+
+      <div className="sr-context-grid">
+        <section className="sr-panel sr-spend" aria-label="Spend this month">
+          <header>
+            <h2>Spend this month</h2>
+            <Link to="/aws/cost">Cost</Link>
+          </header>
+          {!x.cost ? (
+            <p className="ox-muted">No billing connection: spend is unknown.</p>
+          ) : (
+            <>
+              <p className="sr-num">
+                {fmtMoney(x.cost.mtd, x.cost.unit)}
+                <small>
+                  {" "}
+                  used so far, before credits
+                  {x.cost.budget?.limit
+                    ? ` · ${Math.round((100 * (x.cost.budget.actual ?? 0)) / x.cost.budget.limit)}% of ${x.cost.budget.name}`
+                    : ""}
+                </small>
+              </p>
+              <SpendBars days={x.cost.days} unit={x.cost.unit} />
+              {x.cost.budget?.limit && (
+                <div className="ox-budget">
+                  <Meter
+                    value={x.cost.budget.actual ?? 0}
+                    max={x.cost.budget.limit}
+                    marker={
+                      x.cost.budget.forecast
+                        ? {
+                            value: x.cost.budget.forecast,
+                            label: `forecast ${fmtMoney(x.cost.budget.forecast, x.cost.unit)}`,
+                          }
+                        : null
+                    }
+                    label="Budget used"
+                  />
+                  <p className="ox-muted ox-small">
+                    {fmtMoney(x.cost.budget.actual ?? 0, x.cost.unit)} of{" "}
+                    {fmtMoney(x.cost.budget.limit, x.cost.unit)}
+                    {x.cost.budget.forecast
+                      ? ` · AWS forecasts ${fmtMoney(x.cost.budget.forecast, x.cost.unit)} by month end (marker)`
+                      : ""}
+                  </p>
+                </div>
+              )}
+              <p className="ox-muted ox-small">
+                Biggest:{" "}
+                {x.cost.top
+                  .slice(0, 2)
+                  .map(
+                    (s) =>
+                      `${SERVICE[s.service] ?? s.service} ${fmtMoney(s.mtd, x.cost!.unit)}`,
+                  )
+                  .join(" · ")}
+                . Account-wide: AWS bills per service, not per resource.
+              </p>
+            </>
+          )}
+        </section>
+
+        <section className="sr-panel" aria-label="Availability">
+          <header>
+            <h2>Availability</h2>
+            <Link to="/aws/explore?view=compute">Health</Link>
+          </header>
+          <p className="sr-num">
+            {x.instances.filter((i) => i.state === "running").length}
+            <small> of {x.instances.length} instances running</small>
+          </p>
+          <ul className="sr-list">
+            {x.instances.slice(0, 8).map((i) => (
+              <li key={i.row}>
+                <StateText
+                  tone={
+                    i.state !== "running"
+                      ? "unk"
+                      : i.checks === "failing"
+                        ? "bad"
+                        : i.checks === "passing"
+                          ? "ok"
+                          : "info"
+                  }
                 >
-                  <span>{c.label}</span>
-                  <span
-                    className={`ox-cov ${c.complete ? "ok" : c.readable ? "part" : "none"}`}
-                  >
-                    {c.complete
-                      ? `${c.count} read`
-                      : c.readable
-                        ? `partly · ${c.readable}/${c.reads}`
-                        : "unknown"}
-                  </span>
+                  <Link to={`/aws/resource/${i.row}`}>{i.name}</Link>
+                </StateText>
+                <span className="ox-muted ox-small">
+                  {i.state === "running"
+                    ? i.checks === "passing"
+                      ? "checks passing"
+                      : i.checks === "failing"
+                        ? "checks failing"
+                        : "checks not read"
+                    : (i.state ?? "unknown")}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {x.instances.length > 8 && (
+            <Link to="/aws/explore?category=compute">
+              all {x.instances.length} instances
+            </Link>
+          )}
+          <p className="ox-muted ox-small">
+            {x.alarms.readable
+              ? `${x.alarms.total} CloudWatch alarm${x.alarms.total === 1 ? "" : "s"} defined.`
+              : "CloudWatch alarms can't be read."}
+          </p>
+        </section>
+
+        <section className="sr-panel" aria-label="Recovery">
+          <header>
+            <h2>Recovery</h2>
+            <Link to="/aws/recovery">Recovery</Link>
+          </header>
+          {!x.backup.readable ? (
+            <p className="ox-muted">
+              Snapshots can't be read, so recoverability is unknown.
+            </p>
+          ) : (
+            <>
+              <p className="sr-num">
+                {x.backup.verified}
+                <small> of {x.backup.volumes} volumes proven recoverable</small>
+              </p>
+              <div
+                className="ox-stack"
+                role="img"
+                aria-label={`${x.backup.verified} verified, ${x.backup.untested} untested, ${x.backup.none} without snapshot`}
+              >
+                {x.backup.verified > 0 && (
+                  <span className="ok" style={{ flex: x.backup.verified }} />
+                )}
+                {x.backup.untested > 0 && (
+                  <span className="unk" style={{ flex: x.backup.untested }} />
+                )}
+                {x.backup.none > 0 && (
+                  <span className="bad" style={{ flex: x.backup.none }} />
+                )}
+              </div>
+              <ul className="ox-legend">
+                <li>
+                  <i className="ok" /> {x.backup.verified} restore-tested
                 </li>
-              ))}
-            </ul>
-          </Section>
-        </div>
+                <li>
+                  <i className="unk" /> {x.backup.untested} backed up only
+                </li>
+                <li>
+                  <i className="bad" /> {x.backup.none} no snapshot
+                </li>
+              </ul>
+            </>
+          )}
+        </section>
+
+        <section className="sr-panel sr-changes" aria-label="What changed">
+          <header>
+            <h2>
+              What changed · last {x.hours >= 168 ? "7 days" : `${x.hours} h`}
+            </h2>
+            <Link
+              to={`/activity?platform=aws&days=${Math.max(1, Math.round(x.hours / 24))}`}
+            >
+              Activity Log
+            </Link>
+          </header>
+          <Timeline
+            items={x.timeline.slice(0, 6).map((t) => ({
+              at: t.at,
+              title: t.title,
+              to: t.row ? `/aws/resource/${t.row}` : null,
+              tone: t.failed ? "bad" : "info",
+              meta: `${t.who ? `by ${t.who}` : "who: not recorded"}${t.call ? ` · ${t.call}` : ""}${t.failed ? " · refused by AWS" : ""}`,
+            }))}
+            empty={
+              x.trailReadable
+                ? "No configuration change and no CloudTrail write call in this window."
+                : "No configuration change seen. CloudTrail can't be read, so other calls are unknown."
+            }
+          />
+        </section>
       </div>
     </div>
   );
 }
 
-function SpendBlock({ c }: { c: NonNullable<CC["cost"]> }) {
-  const b = c.budget;
-  const diff = c.prevSame ? c.mtd - c.prevSame : null;
-  return (
-    <div className="ox-spend">
-      <p className="ox-spend-line">
-        <b className="ox-spend-num">{fmtMoney(c.mtd, c.unit)}</b> used so far
-        {diff !== null && Math.abs(diff) >= 0.01 && (
-          <span className="ox-muted">
-            {" "}
-            · {diff > 0 ? "▲" : "▼"} {fmtMoney(Math.abs(diff), c.unit)} vs the
-            same days last month
-          </span>
-        )}
-        {c.prevSame === 0 && (
-          <span className="ox-muted">
-            {" "}
-            · nothing reported for last month's same days
-          </span>
-        )}
-      </p>
-      <SpendBars days={c.days} unit={c.unit} />
-      {b?.limit && (
-        <div className="ox-budget">
-          <div className="ox-budget-line">
-            <span>{b.name}</span>
-            <span className="ox-num">
-              {fmtMoney(b.actual ?? 0, c.unit)} of {fmtMoney(b.limit, c.unit)}
+// The lead situation drawn as what it touches: the network path for an exposure, the volumes for a backup gap, the
+// refused checks with their causes for a visibility gap.
+function LeadVisual({ q }: { q: Item }) {
+  if (q.path && q.path.instances.length) return <PathDiagram path={q.path} />;
+  if (q.kind === "visibility")
+    return (
+      <ul className="sr-checks">
+        {q.causes.map((c, i) => (
+          <li key={i}>
+            <b>{c.name}</b>
+            <span
+              className={
+                /SCP|explicit|boundary|session/i.test(c.detail ?? "")
+                  ? "ws-blocked"
+                  : "ox-muted"
+              }
+            >
+              {c.detail}
             </span>
-          </div>
-          <Meter
-            value={b.actual ?? 0}
-            max={b.limit}
-            marker={
-              b.forecast
-                ? {
-                    value: b.forecast,
-                    label: `AWS forecast for the month ${fmtMoney(b.forecast, c.unit)}`,
-                  }
-                : null
-            }
-            label={`${b.name} used`}
-          />
-          <p className="ox-muted ox-small">
-            {b.forecast
-              ? `AWS forecasts ${fmtMoney(b.forecast, c.unit)} by month end (marker). `
-              : "No AWS forecast. "}
-            Budgets may count credits differently from the figure above.
-          </p>
-        </div>
-      )}
-      {c.top.length > 0 && (
-        <Breakdown
-          parts={c.top
-            .slice(0, 5)
-            .map((s) => ({
-              label: SERVICE_SHORT[s.service] ?? s.service,
-              value: s.mtd,
-            }))}
-          unit={c.unit}
-        />
-      )}
-      <p className="ox-muted ox-small">
-        Before credits · Cost Explorer, read {sinceAgo(c.lastRefresh)}. AWS
-        bills per service, not per resource.
-        {c.increases.length > 0 && (
-          <>
-            {" "}
-            <Link to="/aws/cost">Why is {c.increases[0]!.service} rising?</Link>
-          </>
+          </li>
+        ))}
+      </ul>
+    );
+  if (q.affected.length)
+    return (
+      <div className="ox-chips sr-affected">
+        {q.affected.slice(0, 12).map((a, i) => (
+          <Chip
+            key={i}
+            to={a.row ? `/aws/resource/${a.row}` : null}
+            detail={a.detail}
+          >
+            {a.name}
+          </Chip>
+        ))}
+        {q.affected.length > 12 && (
+          <span className="ox-muted">
+            +{q.affected.length - 12} more in the investigation
+          </span>
         )}
-      </p>
-    </div>
-  );
+      </div>
+    );
+  return q.evidence.length ? (
+    <Fold label={`Evidence (${q.evidence.length})`}>
+      <ul className="ox-evidence">
+        {q.evidence.map((e, i) => (
+          <li key={i}>
+            <code>{e.source}</code> {e.detail}
+          </li>
+        ))}
+      </ul>
+    </Fold>
+  ) : null;
 }

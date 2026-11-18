@@ -20,6 +20,7 @@ import {
   type Gap,
 } from "./AwsDiscovery";
 import { AwsCommandCenter } from "./AwsCommandCenter";
+import { usePageControls } from "../scope";
 import { AwsRegionsView } from "./AwsRegions";
 import { OrgSuggestions, TagRulesCard } from "./AwsAccountsExtra";
 import { ControlCenterSetup, OperationsView } from "./AwsControl";
@@ -224,6 +225,13 @@ export function AwsPage() {
 }
 
 function AwsWorkspace({ tab }: { tab: string | undefined }) {
+  // Only the Command Center uses the global time window and customer filter; the other AWS sections show the whole
+  // account with their own periods, and the bar says so.
+  usePageControls(
+    tab
+      ? { time: false, customer: false, note: "this AWS section shows the whole account, with its own periods" }
+      : { time: true, customer: true },
+  );
   const later = tab ? LATER[tab] : undefined;
   const { accounts, resources, reload } = useAws();
   const label =

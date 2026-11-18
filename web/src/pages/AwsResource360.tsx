@@ -15,8 +15,8 @@ import { Card, Tag, type DeckTone } from "../console/deck";
 import { typeLabel } from "./AwsDiscovery";
 import { AWS_TABS, InstanceCharts } from "./AwsOperations";
 import "./aws.css";
-import { Fold } from "../console/ops";
 import { ResourceWorkspace } from "./AwsResourceWorkspace";
+import { usePageControls } from "../scope";
 import { ManagePanel } from "./AwsControl";
 
 // Resource 360° (plan §14): one page per AWS resource with everything OpsX knows about it. Owner API:
@@ -409,12 +409,23 @@ function Body({ x }: { x: R360 }) {
   const [view, setView] = useView(keys as unknown as readonly string[]);
   const label = typeLabel(r.type);
   // Deep links to an old tab (?view=…) open the details at that tab.
-  const deep = new URLSearchParams(window.location.search).get("view");
+  const qs = new URLSearchParams(window.location.search);
+  const mode = qs.get("mode") === "evidence" || (qs.get("view") && qs.get("mode") !== "workspace") || !r.row || x.goneAt ? "evidence" : "workspace";
+  usePageControls(
+    mode === "workspace"
+      ? { time: true, customer: true }
+      : { time: false, customer: false, note: "Evidence shows the stored AWS records with their own read times" },
+  );
   return (
     <>
-      {r.row && !x.goneAt ? <ResourceWorkspace x={x} /> : null}
+      {mode === "workspace" ? (
+        <ResourceWorkspace x={x} evidenceLink={`?mode=evidence`} />
+      ) : (
       <section className="ws-details" id="details">
-        <Fold label={`All details and raw evidence (${keys.length} views: ${keys.map((k) => TAB_LABEL[k] ?? k).join(", ")})`} open={!!deep || !r.row || !!x.goneAt}>
+        <p className="ws2-evbar">
+          <b>Evidence</b> · every field OpsX read from AWS, with its source ({keys.length} views)
+          {r.row && !x.goneAt && <Link to="?mode=workspace"> · back to the workspace</Link>}
+        </p>
       <Heading
         state={
           <Tag tone={x.goneAt ? "unk" : x.health.tone}>
@@ -560,8 +571,8 @@ function Body({ x }: { x: R360 }) {
       ) : (
         <Relations x={x} />
       )}
-        </Fold>
       </section>
+      )}
     </>
   );
 }

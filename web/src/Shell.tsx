@@ -26,7 +26,7 @@ import { useAuth, useTheme } from "./auth";
 import { Palette, type PageLink } from "./Palette";
 import { PortfolioProvider, typing, usePortfolio } from "./portfolio";
 import { toneOf } from "./kit";
-import { ScopePicker, ScopeProvider, useScope, WINDOWS } from "./scope";
+import { ControlsProvider, ScopePicker, ScopeProvider, usePageControlsState, useScope, WINDOWS } from "./scope";
 
 // App shell from the design canvas: sidebar (search, groups, live counters, theme, user card)
 // and a top bar that each page fills with its breadcrumb and area tabs (see Topbar in kit.tsx).
@@ -274,7 +274,9 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <PortfolioProvider>
       <ScopeProvider>
+      <ControlsProvider>
         <Frame>{children}</Frame>
+      </ControlsProvider>
       </ScopeProvider>
     </PortfolioProvider>
   );
@@ -317,6 +319,7 @@ function useTableLabels() {
 function GlobalBar() {
   const { rows } = usePortfolio();
   const { scope, hours, setHours, refresh, tick } = useScope();
+  const controls = usePageControlsState();
   const [env, setEnv] = useState<{
     total: number;
     reachable: number;
@@ -354,19 +357,25 @@ function GlobalBar() {
   return (
     <div className="gbar">
       {rows?.length ? <ScopePicker /> : null}
-      <span className="cx-seg" role="group" aria-label="Time window">
-        {WINDOWS.map((w) => (
-          <button
-            key={w.hours}
-            type="button"
-            className={hours === w.hours ? "on" : undefined}
-            aria-pressed={hours === w.hours}
-            onClick={() => setHours(w.hours)}
-          >
-            {w.label}
-          </button>
-        ))}
-      </span>
+      {controls && !controls.time ? (
+        <span className="gitem gbar-off" title={controls.note ?? "This page uses its own periods"}>
+          Time window not used here
+        </span>
+      ) : (
+        <span className="cx-seg" role="group" aria-label="Time window">
+          {WINDOWS.map((w) => (
+            <button
+              key={w.hours}
+              type="button"
+              className={hours === w.hours ? "on" : undefined}
+              aria-pressed={hours === w.hours}
+              onClick={() => setHours(w.hours)}
+            >
+              {w.label}
+            </button>
+          ))}
+        </span>
+      )}
       <span className="grow" />
       <span className="gitem">
         <span className={`lamp ${fresh ? "ok" : age === null ? "" : "bad"}`} />

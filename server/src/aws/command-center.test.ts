@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCommandCenter,
+  pathOf,
   portLabel,
   type CCInput,
   type CRow,
@@ -210,5 +211,31 @@ describe("Command Center", () => {
     expect(portLabel({ protocol: "tcp", from: 1000, to: 2000 })).toBe(
       "TCP 1000–2000",
     );
+  });
+
+  it("draws the path only from AWS relationships and offers one preview per open rule", () => {
+    const rows: CRow[] = [
+      ...base().rows.map((r) => (r.type === "ec2_instance" ? { ...r, config: { ...r.config, subnetId: "subnet-a" } } : r)),
+      { id: "row-subnet-a", type: "subnet", resource_id: "subnet-a", name: "a", region: "eu-north-1", state: null, config: { vpcId: "vpc-1", zone: "eu-north-1a" }, status: null },
+      { id: "row-rt", type: "route_table", resource_id: "rtb-1", name: null, region: "eu-north-1", state: null, config: { vpcId: "vpc-1", main: true, subnets: [], routes: [{ destination: "0.0.0.0/0", targetType: "internet_gateway", target: "igw-1" }] }, status: null },
+      { id: "row-igw", type: "internet_gateway", resource_id: "igw-1", name: null, region: "eu-north-1", state: null, config: { vpcs: ["vpc-1"] }, status: null },
+    ];
+    const q = buildCommandCenter(base({ rows })).queue.find((x) => x.kind === "exposure")!;
+    expect(q.path!.gateways.map((g) => g.row)).toEqual(["row-igw"]);
+    expect(q.path!.subnets[0]).toMatchObject({ routed: true, route: "0.0.0.0/0 → igw-1" });
+    expect(q.path!.instances).toHaveLength(3);
+    expect(q.next!.map((n) => [n.action, n.row, n.input])).toEqual([
+      ["sg.ingress_remove", "row-sg-1", { protocol: "tcp", from_port: 22, to_port: 22, cidr: "0.0.0.0/0" }],
+      ["sg.ingress_remove", "row-sg-2", { protocol: "tcp", from_port: 22, to_port: 22, cidr: "0.0.0.0/0" }],
+    ]);
+    const unrouted = pathOf([rows.find((r) => r.type === "ec2_instance")!], [], rows.filter((r) => r.type !== "route_table"), () => "");
+    expect(unrouted.subnets[0]!.routed).toBe(false);
+    expect(unrouted.gateways).toEqual([]);
+  });
+
+  it("names an SCP denial instead of asking for IAM", () => {
+    const q = buildCommandCenter(base({ coverage: { readable: 40, total: 46, failed: [], denied: [{ collector: "guardduty.findings", title: "GuardDuty findings", category: "security", state: "denied", missing: "guardduty:ListDetectors", error: "x", cause: { cause: "scp", label: "Blocked by an AWS Organizations SCP", fix: "", iamFixes: false } }] } })).queue.find((x) => x.id === "visibility-denied")!;
+    expect(q.causes[0]!.detail).toBe("Blocked by an AWS Organizations SCP");
+    expect(q.limits).toMatch(/adding IAM permissions won't help/);
   });
 });

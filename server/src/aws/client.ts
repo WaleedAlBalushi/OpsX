@@ -133,7 +133,8 @@ export function classify(error: unknown): {
     $metadata?: { httpStatusCode?: number };
   };
   const code = e?.name ?? e?.Code ?? e?.code ?? "Error";
-  const message = String(e?.message ?? error).slice(0, 300);
+  // Long enough to keep AWS's explicit-deny wording, which comes after the ARNs.
+  const message = String(e?.message ?? error).slice(0, 1200);
   const is = (...names: string[]) =>
     names.some((n) => code === n || message.includes(n));
   if (

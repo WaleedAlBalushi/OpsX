@@ -17,6 +17,7 @@ import { COLLECTORS, collector } from "./collectors";
 import { CATEGORY_LABEL, type AwsCategory } from "./collectors/types";
 import { GLOBAL } from "./discovery";
 import { indicators } from "./exposure";
+import { denialCause } from "./denial";
 import { buildCommandCenter, type CheckRef, type Figure } from "./command-center";
 import { accounts, authOf, scopeRegions } from "./inventory";
 import { configHistory } from "./config-history";
@@ -932,9 +933,24 @@ export class AwsIntelController {
   // Command Center (redesign benchmark): the overview's facts, regrouped by root cause, with a computed summary,
   // clickable figures, the daily cost series and a merged change timeline. Read-only; nothing invented.
   @Get("command-center")
-  async commandCenter(@Query("accountId") accountId?: string) {
+  async commandCenter(
+    @Query("accountId") accountId?: string,
+    @Query("hours") hoursQ?: string,
+    @Query("customerId") customerQ?: string,
+  ) {
+    const hours = Math.min(168, Math.max(1, Number(hoursQ) || 24));
     const o = await this.overview(accountId);
     const a = (await accounts(o.account.id))[0]!;
+    // Customer filter: AWS data is per account. Show it only when the account is attributed to that customer, and say
+    // when the account is shared, so account-wide figures never pass for one customer's.
+    const owners = await query<{ id: string; name: string }>(
+      "SELECT c.id, c.name FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = $1 ORDER BY c.name",
+      [a.id],
+    );
+    const customerId = customerQ ? uuid(customerQ) : null;
+    const scope = { customerId, owners, shared: owners.length > 1 || owners.length === 0 };
+    if (customerId && !owners.some((x) => x.id === customerId))
+      return { account: o.account, notAttributed: true, scope, freshness: { lastSuccess: o.coverage.lastSuccess, collectorAlive: o.coverage.collectorAlive } };
     const regions = scopeRegions(a);
     const rows = await query<Row & { status: Record<string, any> | null }>(
       `SELECT id, region, type, resource_id, name, state, tags, config, status, observed_at FROM aws_resources
@@ -948,7 +964,7 @@ export class AwsIntelController {
     const unread = unreadFrom(cov, a.collectors_off);
     const check = (x: Cov & { error: string | null }): CheckRef => {
       const c = COLLECTORS.find((k) => k.id === x.collector);
-      return { collector: x.collector, title: c?.title ?? (x.collector === "cloudtrail.events" ? "CloudTrail events" : x.collector), category: c?.category ?? "other", state: x.state, missing: x.missing_action, error: x.error };
+      return { cause: x.state === "denied" ? denialCause(x.error, x.state) : undefined, collector: x.collector, title: c?.title ?? (x.collector === "cloudtrail.events" ? "CloudTrail events" : x.collector), category: c?.category ?? "other", state: x.state, missing: x.missing_action, error: x.error };
     };
     const on = cov.filter((x) => !a.collectors_off.includes(x.collector));
     const snaps = await query<{ volume: string; at: string | null }>(
@@ -996,13 +1012,13 @@ export class AwsIntelController {
     const changes = await query<{ at: string; type: string; resource_id: string; name: string | null; kind: string; fields: string[]; row: string | null }>(
       `SELECT c.at, c.type, c.resource_id, c.name, c.kind, c.fields, r.id AS row FROM aws_resource_changes c
        LEFT JOIN aws_resources r ON r.account_id = c.account_id AND r.region = c.region AND r.type = c.type AND r.resource_id = c.resource_id
-       WHERE c.account_id = $1 AND c.at > NOW() - interval '24 hours' ORDER BY c.at DESC LIMIT 20`,
-      [a.id],
+       WHERE c.account_id = $1 AND c.at > NOW() - make_interval(hours => $2) ORDER BY c.at DESC LIMIT 20`,
+      [a.id, hours],
     );
     const events = await query<{ at: string; event_name: string; actor: string | null; outcome: string; resources: Array<{ name: string }> }>(
       `SELECT event_time AS at, event_name, actor, outcome, resources FROM aws_cloudtrail_events
-       WHERE account_id = $1 AND event_time > NOW() - interval '24 hours' ORDER BY event_time DESC LIMIT 20`,
-      [a.id],
+       WHERE account_id = $1 AND event_time > NOW() - make_interval(hours => $2) ORDER BY event_time DESC LIMIT 20`,
+      [a.id, hours],
     );
     const who = (x: string | null) => (x ? (x.match(/(?:user|assumed-role)\/(.+)$/)?.[1] ?? x.split(":").pop() ?? x) : null);
     const used = new Set<number>();
@@ -1099,6 +1115,8 @@ export class AwsIntelController {
       alarms: o.health.alarms,
       cost: cost ? { ...cost, days, budget: budget ?? null } : null,
       timeline: timeline.slice(0, 12),
+      hours,
+      scope,
       trailReadable: o.changes.trailReadable,
       inventory: o.inventory,
     };

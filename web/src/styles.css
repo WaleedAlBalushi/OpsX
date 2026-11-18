@@ -1,4 +1,19 @@
 :root {
+  /* Type scale and spacing (redesign foundation). Use these, not raw pixel sizes, in rebuilt pages. */
+  --fs-meta: 13px;
+  --fs-body: 14.5px;
+  --fs-lead: 17px;
+  --fs-h2: 16px;
+  --fs-h1: 28px;
+  --fs-num: 30px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --surface: var(--card);
+  --surface-2: rgb(var(--line) / 3%);
   --k: 1;
   --line: 255 255 255;
   --bg: rgb(19 26 44);

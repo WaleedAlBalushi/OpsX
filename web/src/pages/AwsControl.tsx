@@ -150,14 +150,22 @@ const TERMINAL = new Set([
   "cancelled",
   "expired",
 ]);
-const fmt = (v: unknown): string =>
-  v === null || v === undefined
-    ? "—"
-    : typeof v === "object" && !Array.isArray(v) && Object.values(v as object).every((x) => typeof x === "string")
+// Plain text for live values: rules as "tcp 22 from 0.0.0.0/0", tags as "Name = x", booleans as yes/no.
+const fmt = (v: unknown): string => {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (Array.isArray(v))
+    return v.length && typeof v[0] === "object" && v[0] && "protocol" in (v[0] as object)
+      ? (v as Array<{ protocol: string; from: number | null; to: number | null; cidr: string }>)
+          .map((r) => `${r.protocol === "-1" ? "all traffic" : `${r.protocol} ${r.from === r.to ? r.from : `${r.from}-${r.to}`}`} from ${r.cidr}`)
+          .join("; ")
+      : JSON.stringify(v);
+  if (typeof v === "object")
+    return Object.values(v as object).every((x) => typeof x === "string")
       ? Object.entries(v as Record<string, string>).map(([k, x]) => `${k} = ${x}`).join(", ") || "none"
-      : typeof v === "object"
-        ? JSON.stringify(v)
-        : String(v);
+      : JSON.stringify(v);
+  return String(v);
+};
 const StatusTag = ({ s }: { s: string }) => (
   <Tag tone={STATUS[s]?.[1] ?? "unk"}>{STATUS[s]?.[0] ?? s}</Tag>
 );
@@ -370,12 +378,15 @@ export function RequestDrawer({
   target,
   action,
   preset,
+  autoPreview,
   onClose,
   onCreated,
 }: {
   target: OpTarget;
   action: { id: string; label: string; fields?: Field[] };
   preset?: Record<string, unknown>;
+  // A recommended step arrives with complete inputs: read AWS straight away.
+  autoPreview?: boolean;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -422,6 +433,9 @@ export function RequestDrawer({
       setBusy(false);
     }
   };
+  useEffect(() => {
+    if (autoPreview) void preview();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!p) return;
@@ -1459,5 +1473,78 @@ function OpSteps({ o }: { o: OpDetail }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+// Recommended next steps (Command Center, investigations, Resource 360° inspector). Each step checks the catalog for
+// this resource first: allowed → the preview opens with its inputs filled; blocked → the exact reason is shown.
+export interface NextStep {
+  label: string;
+  detail: string;
+  action: string;
+  row: string;
+  input?: Record<string, unknown>;
+}
+export function NextSteps({ steps, compact }: { steps: NextStep[]; compact?: boolean }) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const [why, setWhy] = useState<Record<number, string>>({});
+  const [req, setReq] = useState<{ step: NextStep; action: CatalogAction } | null>(null);
+  const [op, setOp] = useState<string | null>(null);
+  const open = async (s: NextStep, i: number) => {
+    setBusy(i);
+    try {
+      const c = await api.get<Catalog>(`/aws/operations/catalog?resourceRow=${s.row}`);
+      const a = c.actions.find((x) => x.id === s.action);
+      const blocked = !a
+        ? "OpsX can't do this from here yet."
+        : c.paused
+          ? "All operations are paused by an admin."
+          : a.connection === "missing"
+            ? `Needs a ${a.tier}-tier change connection for this account (Accounts & Access › Control Center).`
+            : a.connection === "disabled"
+              ? "The change connection is switched off."
+              : a.policy.decision === "deny"
+                ? a.policy.reason
+                : null;
+      if (blocked || !a) setWhy({ ...why, [i]: blocked ?? "" });
+      else setReq({ step: s, action: a });
+    } catch (e) {
+      setWhy({ ...why, [i]: e instanceof Error ? e.message : "Couldn't check." });
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (!steps.length) return null;
+  return (
+    <>
+      <ol className={`ox-next${compact ? " is-compact" : ""}`}>
+        {steps.map((s, i) => (
+          <li key={i}>
+            <span className="ox-next-n" aria-hidden="true">
+              {i + 1}
+            </span>
+            <div className="ox-next-body">
+              <b>{s.label}</b>
+              <span className="ox-muted ox-small">{s.detail}</span>
+              {why[i] && <span className="ox-small ws-blocked">{why[i]}</span>}
+            </div>
+            <button type="button" className={`btn btn-sm${i === 0 ? " btn-primary" : ""}`} disabled={busy === i} onClick={() => void open(s, i)}>
+              {busy === i ? "Checking…" : "Preview"}
+            </button>
+          </li>
+        ))}
+      </ol>
+      {req && (
+        <RequestDrawer
+          target={{ resourceRow: req.step.row }}
+          action={{ id: req.action.id, label: req.step.label, fields: req.step.input ? [] : req.action.fields }}
+          preset={req.step.input}
+          autoPreview={!!req.step.input || !req.action.fields.length}
+          onClose={() => setReq(null)}
+          onCreated={(id) => (setReq(null), setOp(id))}
+        />
+      )}
+      {op && <OperationDrawer id={op} onClose={() => setOp(null)} />}
+    </>
   );
 }

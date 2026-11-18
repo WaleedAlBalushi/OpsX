@@ -3,6 +3,17 @@
 How the web app (`web/src`) is designed and built. Use this before adding or changing any page, so the
 result matches without screenshots. When a pattern changes, update this file in the same change.
 
+## 0a. Canonical components (2026-11-18, redesign iteration 2)
+
+New or rebuilt pages use only: tokens in `styles.css` `:root` (`--fs-*` type scale, `--sp-*` spacing, colours),
+`console/ops.tsx` + `ops.css` (page structure, situations, diagrams, charts), `console/ds.tsx` (tables, drawers, tabs)
+and `console/TimeChart.tsx`. Don't add a stylesheet layer; don't use `console/deck.tsx` (`dk-`), `console/ui.tsx` or
+`ui.tsx` `PageHead`/`Kpi` in new code (they retire as their pages are rebuilt). A page that ignores the global time
+window or customer filter declares it with `usePageControls` so the bar doesn't pretend. Choose the shape by the
+question: a dominant situation with its path diagram, a relationship canvas with an inspector, a real chart with axes
+and units, a timeline for changes, a table for inventories. Evidence (raw API records) is always one click away,
+never the default view.
+
 ## 0. Design system (2026-11-07)
 
 `web/src/console/ds.tsx` and the last block of `console.css` are the source of the look. Use these first. Why each exists is in the

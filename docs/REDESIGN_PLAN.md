@@ -1,6 +1,6 @@
 # OpsX product redesign: understand → investigate → decide → act → verify
 
-Status: **benchmark built 2026-11-18** (owner decisions: all §9 accepted; Ask OpsX fixed questions first, assistant later). Command Center, Resource 360° workspace and the complete operation flow are ready for owner review on the real account; no other module is redesigned until then.
+Status: **iteration 2 built 2026-11-18** (§11; the first benchmark was rejected for visual quality). Earlier: benchmark built 2026-11-18 (owner decisions: all §9 accepted; Ask OpsX fixed questions first, assistant later). Command Center, Resource 360° workspace and the complete operation flow are ready for owner review on the real account; no other module is redesigned until then.
 Rule learned from the reverted 2026-11-10 modernization: one benchmark first (AWS Command Center + Resource 360°),
 owner approves it, then roll out module by module. No module is redesigned before the benchmark is accepted.
 
@@ -174,3 +174,31 @@ one resource page answers health / cost / security / backup / history; a securit
 output; a cost increase investigated visually; missing backups found and a remediation started; restrictions
 understood without JSON; supported operations done without the AWS console; usable at 960 px; evidence always one
 click away.
+
+## 11. Iteration 2 (owner review 2026-11-18: benchmark rejected for visual quality)
+
+### Audit of the frontend foundation
+
+| Generation | Files | Used by | Decision |
+|---|---|---|---|
+| v0 helpers | `ui.tsx` (`useLoad`, `ErrorNote`, `Loading`, `PageHead`, `Kpi`) | 68 pages | keep `useLoad`/`ErrorNote`/`Loading`; retire `PageHead`/`Kpi` as pages are rebuilt |
+| Kit | `kit.tsx` (`Topbar`, `KeyValues`, charts) | 47 pages | keep `Topbar`, `KeyValues`; charts move to `console/` |
+| Console v1 | `console/ui.tsx` (`Heading`, `Panel`, `Pill`) | 36 pages | retire gradually (replaced by `ops.tsx` `Section`, `StateText`) |
+| Signal Deck | `console/deck.tsx` + `dk-` classes in `console.css` (925 uses) | 37 pages | retire gradually; no new use |
+| Console DS | `console/ds.tsx` (`DataTable`, `Drawer`, `ViewTabs`, `Disclosure`) | 33 pages | **canonical** for tables, drawers, tabs |
+| Operations DS | `console/ops.tsx` + `ops.css` | benchmark | **canonical** for page structure, summaries, queues, diagrams, charts |
+| Tokens | `styles.css` `:root` | all | **canonical**; type scale and spacing added as tokens, not another layer |
+
+Rule: new or rebuilt pages use only tokens + `ops.tsx` + `ds.tsx` (+ `TimeChart`). No new stylesheet layer; `ops.css`
+is the one component stylesheet and old classes are deleted when their last page is rebuilt.
+
+### Three concepts (renders: `docs/redesign/concept-*.png`, with representative lab structures)
+
+| Concept | Command Center | Resource 360° | Strengths | Weaknesses |
+|---|---|---|---|---|
+| **A · Situation Room** | the most urgent situation dominates: title, confidence, its real network path, next actions in a rail; other situations as tiles; context (spend, availability, recovery) below | relationship canvas (gateway → route → subnet → VPC → instance → groups, volumes, role, OpsX) with an inspector | priority is unmistakable; shows *why* visually; actions next to the problem; scales by collapsing nodes | one situation at a time on top; needs good path data |
+| **B · Living Map** | the account map is the canvas; problems are overlays (exposure, backups, health, cost) | the same map focused on one resource | best for "how does it fit"; one mental model everywhere | weak at priorities; hundreds of resources need clustering; slow to read for beginners |
+| **C · Decision Queue** | ranked inbox of decisions + a case view (finding → impact → evidence → act → verify) | resource as questions (exposed? healthy? backed up? …) | best investigation flow; very clear for beginners | little sense of the whole environment; resource view stays text-led |
+
+**Recommended and built: A**, taking B's relationship canvas for Resource 360° and C's case view for the investigation
+page (`/aws/investigate/:id`, also the Security page's default view). B's overlays are the direction for Explore › Map.

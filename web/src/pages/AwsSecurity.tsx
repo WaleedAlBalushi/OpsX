@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SecurityInvestigations } from "./AwsInvestigation";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, Loading, useLoad } from "../ui";
@@ -248,6 +249,7 @@ const FINDING_INPUTS = [
   "accessanalyzer.findings",
 ];
 const VIEW_INPUTS: Record<string, [string, string[]]> = {
+  investigations: ["The investigations", [...EXPOSURE_INPUTS, ...FINDING_INPUTS]],
   exposure: ["The indicator list", EXPOSURE_INPUTS],
   findings: ["The findings list", FINDING_INPUTS],
   identities: ["The identity lists", ["iam.authorization", "iam.credentials"]],
@@ -307,6 +309,7 @@ function inputs(x: Data, ids: string[]) {
 export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
   const [account, setAccount] = useState(accounts[0]?.id ?? "");
   const [view, setView] = useView([
+    "investigations",
     "exposure",
     "findings",
     "identities",
@@ -435,6 +438,7 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
             value={view}
             onChange={setView}
             options={[
+              { key: "investigations", label: "Investigations" },
               {
                 key: "exposure",
                 label: "Exposure",
@@ -469,7 +473,9 @@ export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
                 !readable(c.state),
             )}
           />
-          {view === "exposure" ? (
+          {view === "investigations" ? (
+            <SecurityInvestigations account={account} />
+          ) : view === "exposure" ? (
             exp!.read ? (
               <Exposure items={x.indicators} onOpen={setOpen} />
             ) : (

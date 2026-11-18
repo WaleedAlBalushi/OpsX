@@ -32,6 +32,7 @@ const DIAGRAM_COLLECTORS = [
 import { COLLECTORS, collector } from "./collectors";
 import { CATEGORY_LABEL } from "./collectors/types";
 import { runAwsDoctor } from "./doctor";
+import { denialCause } from "./denial";
 import { GLOBAL } from "./discovery";
 import { accounts, authOf, scopeRegions } from "./inventory";
 import { policyDocument, policyLines } from "./policy";
@@ -335,7 +336,7 @@ export class AwsController {
   async coverage(@Param("id") id: string) {
     const [a] = await accounts(uuid(id));
     if (!a) throw new NotFoundException();
-    const rows = await query(
+    const rows = await query<{ state: string; error: string | null }>(
       `SELECT region, collector, state, count, last_attempt, last_success, duration_ms, error, missing_action, note
        FROM aws_coverage WHERE account_id = $1`,
       [a.id],
@@ -359,7 +360,11 @@ export class AwsController {
             [a.id],
           )
         )?.identity ?? null,
-      rows,
+      // Each refusal with its cause, read from AWS's own wording (an SCP is never "add this IAM permission").
+      rows: rows.map((r) => ({
+        ...r,
+        denial: r.state === "denied" || r.state === "not_enabled" ? denialCause(r.error, r.state) : null,
+      })),
       collector: collectorState,
       global: GLOBAL,
     };

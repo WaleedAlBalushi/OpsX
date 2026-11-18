@@ -32,6 +32,14 @@ interface CoverageRow {
   error: string | null;
   missing_action: string | null;
   note: string | null;
+  denial: Denial | null;
+}
+// Why AWS refused a read (server: aws/denial.ts). iamFixes is true only for a missing IAM allow.
+export interface Denial {
+  cause: string;
+  label: string;
+  fix: string;
+  iamFixes: boolean;
 }
 type CovState =
   | "complete"
@@ -233,138 +241,106 @@ export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
 
 // The exact read-only permissions an AWS administrator has to add, built from what AWS refused. OpsX can't (and
 // mustn't) change IAM itself.
-function MissingPermissions({
-  accountId,
-  identity,
-  denied,
-  actions,
-  total,
-}: {
-  accountId: string;
-  identity: string | null;
-  denied: Array<{
-    title: string;
-    region: string;
-    refused: string | null;
-    needs: string[];
-  }>;
-  actions: string[];
-  total: number;
-}) {
+type Refused = { title: string; region: string; refused: string | null; needs: string[]; error: string | null; denial: Denial | null };
+
+// Refused reads grouped by their real cause (aws/denial.ts). Only a missing IAM allow gets "add this permission";
+// an SCP, explicit deny, boundary or session policy is explained with who can change it; an unstated cause keeps
+// AWS's original error. OpsX never changes IAM or SCPs.
+function MissingPermissions({ accountId, identity, denied, actions, total }: { accountId: string; identity: string | null; denied: Refused[]; actions: string[]; total: number }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
-  // arn:aws:sts::<account>:assumed-role/<role>/<session> or arn:aws:iam::<account>:role|user/<name>
   const m = identity?.match(/:(assumed-role|role|user)\/([^/]+)/);
-  const who = m
-    ? `${m[1] === "user" ? "IAM user" : "role"} ${m[2]}`
-    : "the role OpsX signs in with";
+  const who = m ? `${m[1] === "user" ? "IAM user" : "role"} ${m[2]}` : "the role OpsX signs in with";
+  const iam = denied.filter((d) => !d.denial || d.denial.iamFixes);
+  const blocked = denied.filter((d) => d.denial && !d.denial.iamFixes && d.denial.cause !== "unknown");
+  const unknown = denied.filter((d) => d.denial?.cause === "unknown");
+  const byCause = new Map<string, Refused[]>();
+  for (const d of blocked) byCause.set(d.denial!.cause, [...(byCause.get(d.denial!.cause) ?? []), d]);
   const copy = async (what: "policy" | "actions") => {
     setErr(null);
     try {
-      const text =
-        what === "actions"
-          ? actions.join("\n")
-          : JSON.stringify(
-              (
-                await api.get<{ document: unknown }>(
-                  `/aws/accounts/${accountId}/policy`,
-                )
-              ).document,
-              null,
-              2,
-            );
+      const text = what === "actions" ? actions.join("\n") : JSON.stringify((await api.get<{ document: unknown }>(`/aws/accounts/${accountId}/policy`)).document, null, 2);
       await navigator.clipboard.writeText(text);
       setCopied(what);
     } catch (e) {
       setErr(e);
     }
   };
+  const parts = [iam.length && `${iam.length} need an IAM permission`, blocked.length && `${blocked.length} blocked by a policy IAM can't override`, unknown.length && `${unknown.length} cause not stated by AWS`].filter(Boolean);
   return (
-    <Card
-      title="Permissions to add"
-      tag={
-        <Tag tone="bad">
-          {denied.length} of {total} reads refused by AWS
-        </Tag>
-      }
-      wide
-    >
+    <Card title="Access refused by AWS" tag={<Tag tone="bad">{denied.length} of {total} reads</Tag>} wide>
       <p className="dk-note">
-        AWS refused these reads for <b>{who}</b>
-        {identity ? <span className="mono"> ({identity})</span> : null}. Until
-        the read-only actions below are added, those parts of the account are
-        unknown to OpsX: they are not counted as empty or as clean.
+        AWS refused these reads for <b>{who}</b>: {parts.join(" · ")}. Until they work, those parts of the account are unknown to OpsX, never empty or clean.
       </p>
-      <ol className="aws-steps">
-        <li>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => void copy("policy")}
-          >
-            {copied === "policy" ? "Copied" : "Copy the full policy JSON"}
-          </button>{" "}
-          It holds every action OpsX uses for the collectors switched on (
-          {actions.length} of them are missing now), Describe / List / Get only.
-        </li>
-        <li>
-          An AWS administrator opens{" "}
-          <b>IAM › Roles › {m ? m[2] : "the OpsX role"} › Permissions</b>, edits
-          the OpsX policy (JSON tab), replaces its content with the copied
-          policy and saves. With the AWS CLI instead:{" "}
-          <span className="mono">
-            aws iam put-role-policy --role-name {m ? m[2] : "<role>"}{" "}
-            --policy-name OpsXReadOnly --policy-document
-            file://opsx-readonly.json
-          </span>{" "}
-          (adds it as an inline policy).
-        </li>
-        <li>
-          Back here: <b>Run Connection Doctor</b>, then <b>Read now</b>. The
-          table below turns Complete within a minute or two.
-        </li>
-      </ol>
+      {[...byCause.entries()].map(([cause, rows]) => (
+        <div key={cause} className="aws-cause">
+          <p>
+            <Tag tone="warn">{rows[0]!.denial!.label}</Tag> <b>{[...new Set(rows.map((r) => r.title))].join(", ")}</b>
+          </p>
+          <p className="dk-note">{rows[0]!.denial!.fix}</p>
+          <Disclosure title="AWS's own error">
+            {rows.map((r) => (
+              <p key={`${r.title}${r.region}`} className="mono small aws-err">
+                {r.region}: {r.error ?? "no message"}
+              </p>
+            ))}
+          </Disclosure>
+        </div>
+      ))}
+      {unknown.length > 0 && (
+        <div className="aws-cause">
+          <p>
+            <Tag tone="unk">Refused, cause not stated</Tag> <b>{[...new Set(unknown.map((r) => r.title))].join(", ")}</b>
+          </p>
+          <p className="dk-note">
+            AWS didn't say which policy refused it. It may be a missing IAM permission (actions below), an SCP or a boundary: check before changing IAM.
+          </p>
+          <Disclosure title="AWS's own error">
+            {unknown.map((r) => (
+              <p key={`${r.title}${r.region}`} className="mono small aws-err">
+                {r.region}: {r.error ?? "no message"}
+              </p>
+            ))}
+          </Disclosure>
+        </div>
+      )}
+      {(iam.length > 0 || unknown.length > 0) && actions.length > 0 && (
+        <Disclosure title={`Add IAM permissions (${actions.length} actions${unknown.length && !iam.length ? ", only if the check above shows IAM is the cause" : ""})`} open={iam.length > 0}>
+          <ol className="aws-steps">
+            <li>
+              <button type="button" className="btn btn-sm" onClick={() => void copy("policy")}>
+                {copied === "policy" ? "Copied" : "Copy the full policy JSON"}
+              </button>{" "}
+              Every action OpsX uses for the collectors switched on; Describe / List / Get only.
+            </li>
+            <li>
+              An AWS administrator opens <b>IAM › Roles › {m ? m[2] : "the OpsX role"} › Permissions</b>, edits the OpsX policy (JSON tab), replaces its content with the copied policy and
+              saves.
+            </li>
+            <li>
+              Back here: <b>Run Connection Doctor</b>, then <b>Read now</b>.
+            </li>
+          </ol>
+          <DataTable
+            rows={[...iam, ...unknown]}
+            rowKey={(d) => `${d.title}|${d.region}`}
+            pageSize={40}
+            columns={[
+              { key: "t", head: "Read", cell: (d) => d.title, sort: (d) => d.title },
+              { key: "r", head: "Region", cell: (d) => d.region },
+              { key: "x", head: "AWS refused", cell: (d) => <span className="mono">{d.refused ?? "not named by AWS"}</span> },
+              { key: "n", head: "Actions this read needs", cell: (d) => <span className="mono">{d.needs.join(", ")}</span> },
+            ]}
+          />
+          <p className="dk-note">
+            <button type="button" className="aws-link" onClick={() => void copy("actions")}>
+              {copied === "actions" ? "Copied" : `Copy only the ${actions.length} missing actions`}
+            </button>
+          </p>
+        </Disclosure>
+      )}
       <ErrorNote error={err} />
-      <DataTable
-        rows={denied}
-        rowKey={(d) => `${d.title}|${d.region}`}
-        pageSize={40}
-        columns={[
-          {
-            key: "t",
-            head: "Read",
-            cell: (d) => d.title,
-            sort: (d) => d.title,
-          },
-          { key: "r", head: "Region", cell: (d) => d.region },
-          {
-            key: "x",
-            head: "AWS refused",
-            cell: (d) => (
-              <span className="mono">{d.refused ?? "not named by AWS"}</span>
-            ),
-          },
-          {
-            key: "n",
-            head: "Actions this read needs",
-            cell: (d) => <span className="mono">{d.needs.join(", ")}</span>,
-          },
-        ]}
-      />
-      <p className="dk-note">
-        <button
-          type="button"
-          className="aws-link"
-          onClick={() => void copy("actions")}
-        >
-          {copied === "actions"
-            ? "Copied"
-            : `Copy only the ${actions.length} missing actions`}
-        </button>{" "}
-        · A read you don't want can be switched off under Scope instead: it then
-        leaves the policy and this list. OpsX never enables an AWS service and
-        never changes IAM.
-      </p>
+      <p className="dk-note">A read you don't want can be switched off under Scope instead. OpsX never enables an AWS service and never changes IAM or SCPs.</p>
     </Card>
   );
 }
@@ -430,6 +406,8 @@ export function CoveragePanel({
         region: k.region,
         refused: k.row?.missing_action ?? null,
         needs: x.actions,
+        error: k.row?.error ?? null,
+        denial: k.row?.denial ?? null,
       })),
   );
   // Actions already proven to work (a read that completed uses them) aren't asked for again.
@@ -445,7 +423,7 @@ export function CoveragePanel({
   const missingActions = [
     ...new Set(
       on
-        .filter((x) => cellsOf(x).some((k) => k.row?.state === "denied"))
+        .filter((x) => cellsOf(x).some((k) => k.row?.state === "denied" && (!k.row.denial || k.row.denial.iamFixes || k.row.denial.cause === "unknown")))
         .flatMap((x) => x.actions)
         .filter((a) => !proven.has(a)),
     ),

@@ -100,7 +100,7 @@ Done work, the idea log and the decision log are in [progress/HISTORY.md](progre
 
 ### Open: Product redesign (`docs/REDESIGN_PLAN.md`)
 
-- Benchmark built (Command Center, Resource 360° workspace, operation flow). Next: owner review on the real account → improve → Security, Cost, Recovery, Explore, Accounts & Access → rest of OpsX module by module. Ctrl+K resources/actions and Ask OpsX (fixed questions, assistant-ready design) after the review.
+- Iteration 2 built (Situation Room, investigation page, Resource 360° canvas + inspector; denial causes; honest global controls). Next: owner review on the real account → improve → Security, Cost, Recovery, Explore, Accounts & Access → rest of OpsX module by module. Ctrl+K resources/actions and Ask OpsX (fixed questions, assistant-ready design) after the review.
 
 ### Open: Cloud Operations (`docs/CLOUD_OPERATIONS_PLAN.md`)
 

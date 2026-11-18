@@ -42,6 +42,23 @@ export interface QueueItem {
   limits?: string;
   action?: { label: string; link: string };
   verify: string;
+  // Exposure: the configured path from the internet to the affected instances, from AWS relationships only.
+  path?: Path;
+  // Concrete next steps: each opens the operation preview with its inputs filled (nothing runs without preview).
+  next?: Next[];
+}
+export interface Path {
+  gateways: Array<{ row: string; name: string }>;
+  subnets: Array<{ row: string; name: string; zone: string | null; routed: boolean; route: string | null }>;
+  groups: Array<{ row: string; name: string; ports: string }>;
+  instances: Array<{ row: string; name: string; subnet: string | null; groups: string[]; publicIp: boolean }>;
+}
+export interface Next {
+  label: string;
+  detail: string;
+  action: string; // operation catalog id
+  row: string; // aws_resources row the operation targets
+  input?: Record<string, unknown>;
 }
 export interface Phrase {
   text: string;
@@ -64,6 +81,7 @@ export interface CheckRef {
   state: string;
   missing: string | null;
   error: string | null;
+  cause?: { cause: string; label: string; fix: string; iamFixes: boolean };
 }
 export interface CCInput {
   rows: CRow[];
@@ -315,6 +333,8 @@ export function buildCommandCenter(i: CCInput) {
       ],
       limits:
         "A rule permits traffic. It doesn't prove a service listens on that port or that it can be exploited; network ACLs may still block it.",
+      path: pathOf(hit, e.sgs, i.rows, (g) => (g.config.ingress ?? []).filter(WORLD).map(portLabel).join(", ")),
+      next: e.rules.flatMap(({ g, r }) => removeRule(g, r, hit)),
       action: {
         label:
           e.sgs.length === 1
@@ -358,6 +378,7 @@ export function buildCommandCenter(i: CCInput) {
         limits:
           "AWS Backup recovery points stored in a vault are counted only if they appear as EBS snapshots.",
         action: { label: "Protect these volumes", link: "/aws/recovery" },
+        next: none.map((v) => ({ label: `Snapshot the volume of ${instanceOf(v)}`, detail: `${v.config.sizeGiB ?? "?"} GiB · crash-consistent unless the instance is stopped`, action: "ebs.snapshot", row: v.id })),
         verify:
           "Each volume clears when a completed snapshot of it is read; recovery is proven only by a restore test.",
       });
@@ -401,14 +422,15 @@ export function buildCommandCenter(i: CCInput) {
         row: "",
         name: d.title,
         type: "check",
-        detail: d.missing ? `needs ${d.missing}` : (d.error ?? "denied"),
+        detail: d.cause && d.cause.cause !== "missing_allow" ? d.cause.label : d.missing ? `needs ${d.missing}` : (d.error ?? "denied"),
       })),
       evidence: i.coverage.denied.map((d) => ({
         source: d.collector,
         detail: d.error ?? "AccessDenied",
       })),
-      limits:
-        "A denial says what AWS refused, not why: an IAM policy, a permission boundary or an Organizations SCP can each cause it. Only an explicit error message proves which.",
+      limits: i.coverage.denied.some((d) => d.cause && d.cause.cause !== "unknown" && d.cause.cause !== "missing_allow")
+        ? "Causes are named only where AWS's own error states them. Where an SCP or explicit deny blocks a read, adding IAM permissions won't help."
+        : "A denial says what AWS refused, not why: an IAM policy, a permission boundary or an Organizations SCP can each cause it. Only an explicit error message proves which.",
       action: {
         label: "See what access is missing",
         link: "/aws/accounts?view=accounts",
@@ -537,11 +559,7 @@ export function buildCommandCenter(i: CCInput) {
       id: `rule:${p}`,
       tone: xs.some((x) => x.severity === "high") ? "warn" : "unk",
       kind: "hygiene",
-      title:
-        `${xs.length} ${title.charAt(0).toLowerCase()}${title.slice(1)}`.replace(
-          /^1 (\w+)s /,
-          "1 $1 ",
-        ),
+      title: HYGIENE[p] ? `${xs.length} ${lowerFirst(title)}`.replace(/^1 (\w+)s /, "1 $1 ") : xs.length === 1 ? title : `${title} (${xs.length})`,
       why,
       certainty: "configured",
       source: "OpsX rule over AWS configuration",
@@ -638,4 +656,51 @@ export function buildCommandCenter(i: CCInput) {
       zone: r.config.zone ?? null,
     })),
   };
+}
+
+// The configured route from the internet to each affected instance: gateway → routed subnet → security group → instance.
+// Only relationships AWS reports are used; a subnet without a route to an internet gateway is shown as not routed.
+export function pathOf(hit: CRow[], sgs: CRow[], rows: CRow[], portsOf: (g: CRow) => string): Path {
+  const subnets = new Map(rows.filter((r) => r.type === "subnet").map((r) => [r.resource_id, r]));
+  const tables = rows.filter((r) => r.type === "route_table");
+  const igws = rows.filter((r) => r.type === "internet_gateway");
+  const tableOf = (s: CRow) =>
+    tables.find((t) => (t.config.subnets ?? []).includes(s.resource_id)) ?? tables.find((t) => t.config.main && t.config.vpcId === s.config.vpcId);
+  const usedSubnets = [...new Set(hit.map((h) => h.config.subnetId).filter(Boolean))].map((id) => subnets.get(id)).filter(Boolean) as CRow[];
+  const gw = new Map<string, CRow>();
+  const sub = usedSubnets.map((s) => {
+    const r = (tableOf(s)?.config.routes ?? []).find((x: any) => x.targetType === "internet_gateway" && (x.destination === "0.0.0.0/0" || x.destination === "::/0"));
+    const g = r ? igws.find((x) => x.resource_id === r.target) : undefined;
+    if (g) gw.set(g.resource_id, g);
+    return { row: s.id, name: s.name || s.resource_id, zone: s.config.zone ?? null, routed: !!r, route: r ? `${r.destination} → ${r.target}` : null };
+  });
+  const sgIds = new Set(sgs.map((g) => g.resource_id));
+  return {
+    gateways: [...gw.values()].map((g) => ({ row: g.id, name: g.name || g.resource_id })),
+    subnets: sub,
+    groups: sgs.map((g) => ({ row: g.id, name: nameOf(g), ports: portsOf(g) })),
+    instances: hit.map((h) => ({
+      row: h.id,
+      name: nameOf(h),
+      subnet: subnets.get(h.config.subnetId)?.id ?? null,
+      groups: sgs.filter((g) => (h.config.securityGroups ?? []).some((x: string | { id: string }) => (typeof x === "string" ? x : x.id) === g.resource_id)).map((g) => g.id),
+      publicIp: !!h.config.hasPublicIp || !!h.config.publicIp,
+    })).filter((x) => x.groups.length || sgIds.size === 0),
+  };
+}
+
+// One "remove this internet-open rule" step per open rule (sg.ingress_remove, previewed before anything runs).
+function removeRule(g: CRow, r: any, hit: CRow[]): Next[] {
+  const users = hit.filter((h) => (h.config.securityGroups ?? []).some((x: string | { id: string }) => (typeof x === "string" ? x : x.id) === g.resource_id));
+  const cidrs = [...(r.cidrs ?? []), ...(r.ipv6 ?? [])].filter((c: string) => c === "0.0.0.0/0" || c === "::/0");
+  return cidrs.map((cidr: string) => ({
+    label: `Remove ${portLabel(r)} from ${cidr === "::/0" ? "anywhere (IPv6)" : "anywhere"} on ${nameOf(g)}`,
+    detail: `${users.length ? `Affects ${users.map(nameOf).join(", ")}` : "No running instance uses it"} · keep another way in (SSM, VPN) before removing SSH`,
+    action: "sg.ingress_remove",
+    row: g.id,
+    input:
+      r.protocol === "all" || r.protocol === "-1"
+        ? { protocol: "all", cidr }
+        : { protocol: r.protocol, from_port: r.from, to_port: r.to, cidr },
+  }));
 }

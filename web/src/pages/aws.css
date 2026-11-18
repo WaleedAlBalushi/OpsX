@@ -146,3 +146,6 @@ button.aws-g-title:hover { text-decoration: underline; }
 .aws-flow-v { font-size: 14px; text-align: right; min-width: 80px; }
 .aws-flow-s { grid-column: 2 / -1; margin-top: -2px; }
 @media (max-width: 560px) { .aws-flow li { grid-template-columns: 1fr auto; } .aws-flow-track { grid-column: 1 / -1; grid-row: 2; } .aws-flow-s { grid-column: 1 / -1; } }
+.aws-cause { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px dashed var(--border); }
+.aws-cause p { margin: 0; }
+.aws-err { overflow-wrap: anywhere; color: var(--muted-fg); margin: 4px 0; }

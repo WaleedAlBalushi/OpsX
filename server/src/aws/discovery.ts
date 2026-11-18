@@ -224,14 +224,14 @@ export function failureOf(
   if (k.kind === "permission")
     return {
       state: "denied",
-      error: `${k.code}: ${k.message}`.slice(0, 400),
+      error: `${k.code}: ${k.message}`.slice(0, 1300),
       missing: missingAction(k.message, col.actions),
       note: null,
     };
   if (k.kind === "region")
     return {
       state: "not_supported",
-      error: `${k.code}: ${k.message}`.slice(0, 400),
+      error: `${k.code}: ${k.message}`.slice(0, 1300),
       missing: null,
       note: "Region not enabled for this account, or the service isn't offered there.",
     };
