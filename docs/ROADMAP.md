@@ -98,6 +98,10 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 
 Done work, the idea log and the decision log are in [progress/HISTORY.md](progress/HISTORY.md). Add a row there with each milestone.
 
+### Open: Product redesign (`docs/REDESIGN_PLAN.md`)
+
+- Benchmark built (Command Center, Resource 360° workspace, operation flow). Next: owner review on the real account → improve → Security, Cost, Recovery, Explore, Accounts & Access → rest of OpsX module by module. Ctrl+K resources/actions and Ask OpsX (fixed questions, assistant-ready design) after the review.
+
 ### Open: Cloud Operations (`docs/CLOUD_OPERATIONS_PLAN.md`)
 
 - Phase 1 live check: a console change in the lab account (made by the owner) shows in the Activity Log with its actor in ≤ 15 min.

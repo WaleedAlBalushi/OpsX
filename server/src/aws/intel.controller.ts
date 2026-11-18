@@ -17,6 +17,7 @@ import { COLLECTORS, collector } from "./collectors";
 import { CATEGORY_LABEL, type AwsCategory } from "./collectors/types";
 import { GLOBAL } from "./discovery";
 import { indicators } from "./exposure";
+import { buildCommandCenter, type CheckRef, type Figure } from "./command-center";
 import { accounts, authOf, scopeRegions } from "./inventory";
 import { configHistory } from "./config-history";
 import { compareSince, correlateIssues, type ChangeRow } from "./investigate";
@@ -125,6 +126,20 @@ export async function loadOpsx(accountId: string): Promise<OpsxContext> {
 
 const SEEN_TYPES_OF = (c: AwsCategory) =>
   COLLECTORS.filter((x) => x.category === c);
+
+// Plain words for configuration fields that changed (Command Center timeline).
+const FIELD_WORD: Record<string, string> = {
+  ingress: "inbound rules",
+  egress: "outbound rules",
+  state: "state",
+  tags: "tags",
+  instanceType: "instance type",
+  securityGroups: "security groups",
+  sizeGiB: "size",
+  volumeType: "volume type",
+  attachments: "attachment",
+  routes: "routes",
+};
 
 @Controller("aws")
 export class AwsIntelController {
@@ -269,8 +284,28 @@ export class AwsIntelController {
         }
       : null;
 
+    // Backup state of the resource's volumes (an instance's attached volumes, or the volume itself).
+    const volIds =
+      t.type === "ebs_volume" ? [t.resource_id] : t.type === "ec2_instance" ? ((t.config.volumes ?? []) as Array<{ volumeId: string }>).map((v) => v.volumeId) : [];
+    const backup = volIds.length
+      ? {
+          readable: !unreadFrom(cov, a.collectors_off)(t.region, "ec2.snapshots"),
+          volumes: await query<{ volume: string; last: string | null; snapshots: number; snapshot_row: string | null; tested_at: string | null; tested_ok: boolean | null }>(
+            `SELECT v AS volume,
+               (SELECT max(s.config->>'startTime') FROM aws_resources s WHERE s.account_id = $1 AND s.type = 'ebs_snapshot' AND s.state = 'completed' AND s.gone_at IS NULL AND s.config->>'volumeId' = v) AS last,
+               (SELECT count(*)::int FROM aws_resources s WHERE s.account_id = $1 AND s.type = 'ebs_snapshot' AND s.gone_at IS NULL AND s.config->>'volumeId' = v) AS snapshots,
+               (SELECT s.id FROM aws_resources s WHERE s.account_id = $1 AND s.type = 'ebs_snapshot' AND s.state = 'completed' AND s.gone_at IS NULL AND s.config->>'volumeId' = v ORDER BY s.config->>'startTime' DESC LIMIT 1) AS snapshot_row,
+               (SELECT max(rt.at)::text FROM restore_tests rt JOIN aws_resources s ON s.account_id = rt.account_ref AND s.type = 'ebs_snapshot' AND s.resource_id = rt.snapshot_id WHERE rt.account_ref = $1 AND s.config->>'volumeId' = v) AS tested_at,
+               (SELECT rt.ok FROM restore_tests rt JOIN aws_resources s ON s.account_id = rt.account_ref AND s.type = 'ebs_snapshot' AND s.resource_id = rt.snapshot_id WHERE rt.account_ref = $1 AND s.config->>'volumeId' = v ORDER BY rt.at DESC LIMIT 1) AS tested_ok
+             FROM unnest($2::text[]) v`,
+            [a.id, volIds],
+          ),
+        }
+      : null;
+
     return {
       ...x,
+      backup,
       account: {
         id: a.id,
         name: meta?.name ?? "",
@@ -891,6 +926,181 @@ export class AwsIntelController {
       cost,
       attention,
       byRegion,
+    };
+  }
+
+  // Command Center (redesign benchmark): the overview's facts, regrouped by root cause, with a computed summary,
+  // clickable figures, the daily cost series and a merged change timeline. Read-only; nothing invented.
+  @Get("command-center")
+  async commandCenter(@Query("accountId") accountId?: string) {
+    const o = await this.overview(accountId);
+    const a = (await accounts(o.account.id))[0]!;
+    const regions = scopeRegions(a);
+    const rows = await query<Row & { status: Record<string, any> | null }>(
+      `SELECT id, region, type, resource_id, name, state, tags, config, status, observed_at FROM aws_resources
+       WHERE account_id = $1 AND gone_at IS NULL LIMIT 30000`,
+      [a.id],
+    );
+    const cov = await query<Cov & { error: string | null }>(
+      "SELECT region, collector, state, missing_action, last_success, error FROM aws_coverage WHERE account_id = $1",
+      [a.id],
+    );
+    const unread = unreadFrom(cov, a.collectors_off);
+    const check = (x: Cov & { error: string | null }): CheckRef => {
+      const c = COLLECTORS.find((k) => k.id === x.collector);
+      return { collector: x.collector, title: c?.title ?? (x.collector === "cloudtrail.events" ? "CloudTrail events" : x.collector), category: c?.category ?? "other", state: x.state, missing: x.missing_action, error: x.error };
+    };
+    const on = cov.filter((x) => !a.collectors_off.includes(x.collector));
+    const snaps = await query<{ volume: string; at: string | null }>(
+      `SELECT config->>'volumeId' AS volume, max(config->>'startTime') AS at FROM aws_resources
+       WHERE account_id = $1 AND type = 'ebs_snapshot' AND state = 'completed' AND gone_at IS NULL GROUP BY 1`,
+      [a.id],
+    );
+    const tested = await query<{ volume: string }>(
+      `SELECT DISTINCT x.config->>'volumeId' AS volume FROM restore_tests t
+       JOIN aws_resources x ON x.account_id = t.account_ref AND x.type = 'ebs_snapshot' AND x.resource_id = t.snapshot_id
+       WHERE t.account_ref = $1 AND t.ok`,
+      [a.id],
+    );
+    const cc = buildCommandCenter({
+      rows,
+      indicators: indicators(rows, Date.now(), unread),
+      coverage: {
+        readable: on.filter((x) => x.state === "complete" || x.state === "partial").length,
+        total: on.length,
+        denied: on.filter((x) => x.state === "denied").map(check),
+        failed: on.filter((x) => x.state === "failed").map(check),
+      },
+      snapshotsReadable: regions.every((r) => !unread(r, "ec2.snapshots")),
+      lastSnapshot: Object.fromEntries(snaps.map((x) => [x.volume, x.at])),
+      restoreVerified: tested.map((x) => x.volume),
+      alarms: o.health.alarms.inAlarm.map((x) => ({ row: x.row, name: x.name ?? "alarm", reason: x.reason })),
+      findingsHigh: o.security.findings.highCritical,
+      budgets: o.cost?.budgets ?? [],
+      increases: o.cost?.increases ?? [],
+      costUnit: o.cost?.unit ?? null,
+    });
+
+    // Daily spend (this month and last), summed over services, as AWS reported it.
+    const [b] = await billings();
+    const days = b
+      ? await query<{ day: string; amount: number; estimated: boolean }>(
+          `SELECT to_char(period, 'YYYY-MM-DD') AS day, sum(amount)::float AS amount, bool_or(estimated) AS estimated FROM aws_cost_points
+           WHERE billing_id = $1 AND granularity = 'day' AND dimension = 'service' AND period >= date_trunc('month', NOW()) - interval '1 month'
+           GROUP BY period ORDER BY period`,
+          [b.id],
+        )
+      : [];
+
+    // What changed: configuration differences and CloudTrail write calls, merged when they are the same change.
+    const changes = await query<{ at: string; type: string; resource_id: string; name: string | null; kind: string; fields: string[]; row: string | null }>(
+      `SELECT c.at, c.type, c.resource_id, c.name, c.kind, c.fields, r.id AS row FROM aws_resource_changes c
+       LEFT JOIN aws_resources r ON r.account_id = c.account_id AND r.region = c.region AND r.type = c.type AND r.resource_id = c.resource_id
+       WHERE c.account_id = $1 AND c.at > NOW() - interval '24 hours' ORDER BY c.at DESC LIMIT 20`,
+      [a.id],
+    );
+    const events = await query<{ at: string; event_name: string; actor: string | null; outcome: string; resources: Array<{ name: string }> }>(
+      `SELECT event_time AS at, event_name, actor, outcome, resources FROM aws_cloudtrail_events
+       WHERE account_id = $1 AND event_time > NOW() - interval '24 hours' ORDER BY event_time DESC LIMIT 20`,
+      [a.id],
+    );
+    const who = (x: string | null) => (x ? (x.match(/(?:user|assumed-role)\/(.+)$/)?.[1] ?? x.split(":").pop() ?? x) : null);
+    const used = new Set<number>();
+    const timeline = changes.map((c) => {
+      const k = events.findIndex(
+        (e, n) => !used.has(n) && e.resources.some((r) => r.name === c.resource_id) && Math.abs(new Date(e.at).getTime() - new Date(c.at).getTime()) < 20 * 60_000,
+      );
+      if (k >= 0) used.add(k);
+      const e = k >= 0 ? events[k] : null;
+      return {
+        at: c.at,
+        title: `${c.name || c.resource_id}: ${c.kind === "changed" ? `${c.fields.map((f) => FIELD_WORD[f] ?? f).join(", ") || "configuration"} changed` : c.kind}`,
+        type: c.type,
+        row: c.row,
+        who: e ? who(e.actor) : null,
+        call: e?.event_name ?? null,
+        failed: false,
+        source: e ? "Configuration change confirmed by OpsX, call recorded by CloudTrail" : "Configuration change seen by OpsX between two reads",
+      };
+    });
+    for (const [n, e] of events.entries())
+      if (!used.has(n))
+        timeline.push({
+          at: e.at,
+          title: `${e.event_name} on ${e.resources.map((r) => r.name).join(", ") || "the account"}`,
+          type: "cloudtrail",
+          row: null,
+          who: who(e.actor),
+          call: e.event_name,
+          failed: e.outcome === "failed",
+          source: "AWS call recorded by CloudTrail",
+        });
+    timeline.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+
+    const inst = cc.instances;
+    const runningN = inst.filter((x) => x.state === "running").length;
+    const cost = o.cost;
+    const budget = cost?.budgets.find((x) => x.limit);
+    const figures: Figure[] = [
+      {
+        key: "instances",
+        label: "Instances running",
+        value: String(runningN),
+        of: String(inst.length),
+        sub: inst.some((x) => x.checks === "failing") ? `${inst.filter((x) => x.checks === "failing").length} failing status checks` : runningN ? "status checks passing" : "none running",
+        tone: inst.some((x) => x.checks === "failing") ? "bad" : "ok",
+        link: "/aws/explore?category=compute",
+      },
+      {
+        key: "attention",
+        label: "Needs attention",
+        value: String(cc.queue.filter((q) => q.kind !== "hygiene").length),
+        sub: `${cc.queue.filter((q) => q.tone === "bad").length} urgent · ${cc.queue.filter((q) => q.kind === "hygiene").length} hygiene rules`,
+        tone: cc.queue.some((q) => q.tone === "bad") ? "bad" : cc.queue.length ? "warn" : "ok",
+        link: "#queue",
+      },
+      cost
+        ? {
+            key: "spend",
+            label: "Spend this month",
+            value: `${cost.mtd.toFixed(2)}`,
+            of: cost.unit,
+            sub: budget ? `${Math.round((100 * (budget.actual ?? 0)) / budget.limit!)}% of ${budget.name} · before credits` : "before credits",
+            link: "/aws/cost",
+          }
+        : { key: "spend", label: "Spend this month", value: "—", sub: "no billing connection", tone: "unk", link: "/aws/cost" },
+      {
+        key: "recovery",
+        label: "Recovery verified",
+        value: cc.backup.readable ? String(cc.backup.verified) : "?",
+        of: String(cc.backup.volumes),
+        sub: cc.backup.readable ? `${cc.backup.none} with no snapshot · ${cc.backup.untested} untested` : "snapshots can't be read",
+        tone: !cc.backup.readable ? "unk" : cc.backup.none ? "warn" : cc.backup.untested ? "unk" : "ok",
+        link: "/aws/recovery",
+      },
+      {
+        key: "visibility",
+        label: "Checks visible",
+        value: String(on.filter((x) => x.state === "complete" || x.state === "partial").length),
+        of: String(on.length),
+        sub: `${on.filter((x) => x.state === "denied").length} denied · ${on.filter((x) => x.state === "failed").length} failed`,
+        tone: on.some((x) => x.state === "denied" || x.state === "failed") ? "unk" : "ok",
+        link: "/aws/accounts?view=accounts",
+      },
+    ];
+    return {
+      account: o.account,
+      freshness: { lastSuccess: o.coverage.lastSuccess, collectorAlive: o.coverage.collectorAlive },
+      summary: cc.summary,
+      figures,
+      queue: cc.queue,
+      instances: inst,
+      backup: cc.backup,
+      alarms: o.health.alarms,
+      cost: cost ? { ...cost, days, budget: budget ?? null } : null,
+      timeline: timeline.slice(0, 12),
+      trailReadable: o.changes.trailReadable,
+      inventory: o.inventory,
     };
   }
 }

@@ -340,6 +340,9 @@ ROW=$(dc exec -T db psql -tA -U opsx -d opsx -c "WITH k AS (INSERT INTO connecti
 ACC=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT account_id FROM aws_resources WHERE id = '$ROW'")
 CAT=$(call "$JAR2" GET "/aws/operations/catalog?resourceRow=$ROW")
 check "catalog: allowed action, production raises its risk" '"id":"ec2.start","label":"Start instance","tier":"routine","fields":[],"risk":"medium","connection":"missing","policy":{"decision":"allow"' "$CAT"
+CCJ=$(call "$JAR2" GET "/aws/command-center?accountId=$ACC")
+check "command center: computed summary, figures and grouped queue" '"summary":[' "$CCJ"
+check "resource 360: backup state of its volumes" '"backup":' "$(call "$JAR2" GET "/aws/resource360/$ROW")"
 check "catalog: each action carries its input fields" '"id":"ec2.tags","label":"Add or change tags","tier":"routine","fields":[{"key":"tags"' "$CAT"
 check "catalog: action without a policy is denied" 'No operation policy allows this' "$CAT"
 check "preview never invents state when AWS can't be read" "couldn't read the resource from AWS" "$(call "$JAR2" POST /aws/operations/preview "{\"action\":\"ec2.start\",\"resourceRow\":\"$ROW\"}")"

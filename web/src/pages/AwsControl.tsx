@@ -43,6 +43,14 @@ interface Preview {
   warnings: string[];
   cost: string;
   policy: Decision;
+  impact: null | {
+    dependents: Array<{ name: string; type: string; relation: string; row: string | null }>;
+    uses: Array<{ name: string; type: string; relation: string; row: string | null }>;
+    monitored: Array<{ name: string; kind: string; host: string }>;
+    customer: string | null;
+    self: boolean;
+    unknown: string[];
+  };
 }
 interface Op {
   id: string;
@@ -142,12 +150,14 @@ const TERMINAL = new Set([
   "cancelled",
   "expired",
 ]);
-const fmt = (v: unknown) =>
+const fmt = (v: unknown): string =>
   v === null || v === undefined
     ? "—"
-    : typeof v === "object"
-      ? JSON.stringify(v)
-      : String(v);
+    : typeof v === "object" && !Array.isArray(v) && Object.values(v as object).every((x) => typeof x === "string")
+      ? Object.entries(v as Record<string, string>).map(([k, x]) => `${k} = ${x}`).join(", ") || "none"
+      : typeof v === "object"
+        ? JSON.stringify(v)
+        : String(v);
 const StatusTag = ({ s }: { s: string }) => (
   <Tag tone={STATUS[s]?.[1] ?? "unk"}>{STATUS[s]?.[0] ?? s}</Tag>
 );
@@ -506,6 +516,7 @@ export function RequestDrawer({
                 )}
               </Card>
             )}
+            {!p.precondition && p.impact && <ImpactCard impact={p.impact} action={p.action} />}
             <KeyValues
               rows={[
                 ["Risk", <Tag key="r" tone={RISK_TONE[p.risk] ?? "unk"}>{p.risk}</Tag>],
@@ -574,12 +585,14 @@ export function OperationDrawer({
   const [next, setNext] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const o = d.data;
-  // Follow it live until it ends.
+  // Follow it live until it ends: a steady interval keyed on the status, so a failed or overlapping refresh can't
+  // stop the updates.
+  const status = o?.status;
   useEffect(() => {
-    if (!o || TERMINAL.has(o.status)) return;
-    const t = setTimeout(() => d.reload(), 3_000);
-    return () => clearTimeout(t);
-  }, [o]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (status && TERMINAL.has(status)) return;
+    const t = setInterval(() => d.reload(), 3_000);
+    return () => clearInterval(t);
+  }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (verb: "approve" | "reject" | "cancel") => {
     setErr(null);
     try {
@@ -608,6 +621,7 @@ export function OperationDrawer({
       {!o && !d.error && <Loading />}
       {o && (
         <div className="stack">
+          <OpSteps o={o} />
           <KeyValues
             rows={[
               ["Status", <StatusTag key="s" s={o.status} />],
@@ -686,15 +700,22 @@ export function OperationDrawer({
           </Card>
           {(o.result.before !== undefined || o.result.after !== undefined) && (
             <Card title="Before and after (read from AWS)">
-              <div className="aws-diff">
-                <pre className="mono small">
-                  {JSON.stringify(o.result.before ?? null, null, 2)}
-                </pre>
-                <pre className="mono small">
-                  {JSON.stringify(o.result.after ?? null, null, 2)}
-                </pre>
-              </div>
+              <KeyValues
+                rows={[...new Set([...Object.keys((o.result.before as object) ?? {}), ...Object.keys((o.result.after as object) ?? {})])]
+                  .filter((k) => o.result.after && k in (o.result.after as object))
+                  .map((k) => {
+                    const b = (o.result.before as Record<string, unknown> | null)?.[k];
+                    const a = (o.result.after as Record<string, unknown>)[k];
+                    return [k.replace(/_/g, " "), <span key={k} className="mono">{fmt(b)} → {fmt(a)}</span>];
+                  })}
+              />
               {o.result.note && <p className="dk-note">{o.result.note}</p>}
+              <Disclosure title="Raw values">
+                <div className="aws-diff">
+                  <pre className="mono small">{JSON.stringify(o.result.before ?? null, null, 2)}</pre>
+                  <pre className="mono small">{JSON.stringify(o.result.after ?? null, null, 2)}</pre>
+                </div>
+              </Disclosure>
             </Card>
           )}
           <Card title="Steps">
@@ -762,6 +783,13 @@ export function OperationsView() {
       api.get<Op[]>(`/aws/operations${scope === "open" ? "?status=open" : ""}`),
     [scope],
   );
+  // Keep the queue current while anything waits or runs.
+  const active = (d.data ?? []).some((o) => !TERMINAL.has(o.status));
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => d.reload(), 10_000);
+    return () => clearInterval(t);
+  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState<string | null>(null);
   const waiting = (d.data ?? []).filter(
     (o) => o.status === "pending_approval",
@@ -1367,5 +1395,69 @@ function AddPolicy({
       </div>
       <ErrorNote error={err} />
     </form>
+  );
+}
+
+// Impact preview: what is known to depend on the resource, which OpsX monitoring uses it, and what isn't known.
+const REL_WORD: Record<string, string> = { attached_to: "attached to it", uses: "uses it", in_subnet: "runs in it", in_vpc: "inside it", routes_to: "routes to it" };
+function ImpactCard({ impact, action }: { impact: NonNullable<Preview["impact"]>; action: string }) {
+  const stopping = action === "ec2.stop" || action === "ec2.reboot";
+  return (
+    <Card title="Impact">
+      <ul className="aws-steps">
+        {impact.self && <li><b>This is the server OpsX runs on.</b></li>}
+        {impact.monitored.map((m) => (
+          <li key={m.name}>
+            OpsX monitors it through <b>{m.name}</b> ({m.kind} at {m.host})
+            {stopping ? ": that connection stops answering and its checks show Unknown until it is back. Customers it serves aren't marked down." : "."}
+          </li>
+        ))}
+        {impact.dependents.map((d, i) => (
+          <li key={`${d.name}${i}`}>
+            {d.row ? <Link to={`/aws/resource/${d.row}`}>{d.name}</Link> : d.name} ({d.type.replace(/_/g, " ")}) {REL_WORD[d.relation] ?? d.relation.replace(/_/g, " ")}
+            {stopping && d.type === "ebs_volume" ? ": stays attached; its data is kept." : "."}
+          </li>
+        ))}
+        {!impact.monitored.length && !impact.dependents.length && <li>No AWS resource or OpsX connection is recorded as depending on it.</li>}
+        <li>{impact.customer ? `Customer: ${impact.customer}.` : "No customer is attributed to it."}</li>
+        {impact.unknown.map((u) => (
+          <li key={u} className="dk-note">
+            {u}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+// Where the operation is: requested → approved → checked → sent to AWS → verified (or failed / unknown).
+function OpSteps({ o }: { o: OpDetail }) {
+  const has = (n: string) => o.steps.some((x) => x.name === n);
+  const end = ["succeeded", "failed", "unknown", "partial", "rejected", "cancelled", "expired"].includes(o.status);
+  const approved = o.approvals_needed === 0 || o.approvals >= o.approvals_needed || ["queued", "prechecking", "executing", "verifying", "succeeded", "failed", "unknown"].includes(o.status);
+  const phases: Array<{ k: string; label: string; state: "done" | "now" | "todo" | "bad" | "skip" }> = [
+    { k: "req", label: "Requested", state: "done" },
+    {
+      k: "appr",
+      label: o.approvals_needed ? `Approved (${o.approvals}/${o.approvals_needed})` : "No approval needed",
+      state: o.status === "rejected" || o.status === "expired" ? "bad" : o.approvals_needed === 0 ? "skip" : approved ? "done" : "now",
+    },
+    { k: "chk", label: "Checked unchanged", state: has("prechecked") ? "done" : o.status === "prechecking" ? "now" : end && !has("prechecked") && approved ? "bad" : "todo" },
+    { k: "sent", label: "Sent to AWS", state: has("sent") ? "done" : o.status === "executing" ? "now" : "todo" },
+    {
+      k: "ver",
+      label: o.status === "succeeded" ? "Verified in AWS" : o.status === "unknown" ? "Result unknown" : o.status === "failed" ? "Failed" : "Verified in AWS",
+      state: o.status === "succeeded" ? "done" : o.status === "verifying" ? "now" : o.status === "failed" || o.status === "unknown" ? "bad" : "todo",
+    },
+  ];
+  return (
+    <ol className="op-steps" aria-label="Progress">
+      {phases.map((p) => (
+        <li key={p.k} className={`s-${p.state}`}>
+          <i aria-hidden="true" />
+          <span>{p.label}</span>
+        </li>
+      ))}
+    </ol>
   );
 }

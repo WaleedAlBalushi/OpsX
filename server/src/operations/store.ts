@@ -111,3 +111,49 @@ export async function portFor(
   if (!a) throw new Error("The AWS account is no longer connected.");
   return ec2Port(await authOf(a), region, change, sessionName);
 }
+
+// Impact preview (redesign benchmark, experience C): what is known to depend on the resource, which OpsX monitoring
+// uses it, and what OpsX can't know. Only recorded relationships and connections count; nothing is guessed.
+export interface Impact {
+  dependents: Array<{ name: string; type: string; relation: string; row: string | null }>;
+  uses: Array<{ name: string; type: string; relation: string; row: string | null }>;
+  monitored: Array<{ name: string; kind: string; host: string }>;
+  customer: string | null;
+  self: boolean;
+  unknown: string[];
+}
+export async function impactOf(t: TargetRow): Promise<Impact> {
+  const links = await query<{ dir: string; relation: string; type: string; id: string; name: string | null; row: string | null }>(
+    `SELECT 'in' AS dir, l.relation, l.from_type AS type, l.from_id AS id, r.name, r.id AS row FROM aws_resource_links l
+       LEFT JOIN aws_resources r ON r.account_id = l.account_id AND r.type = l.from_type AND r.resource_id = l.from_id AND r.gone_at IS NULL
+       WHERE l.account_id = $1 AND l.to_type = $2 AND l.to_id = $3
+     UNION ALL
+     SELECT 'out', l.relation, l.to_type, l.to_id, r.name, r.id FROM aws_resource_links l
+       LEFT JOIN aws_resources r ON r.account_id = l.account_id AND r.type = l.to_type AND r.resource_id = l.to_id AND r.gone_at IS NULL
+       WHERE l.account_id = $1 AND l.from_type = $2 AND l.from_id = $3`,
+    [t.account_ref, t.type, t.resource_id],
+  );
+  const cfg = await one<{ config: Record<string, any> | null; identity: string | null }>(
+    "SELECT r.config, a.identity FROM aws_accounts a LEFT JOIN aws_resources r ON r.account_id = a.id AND r.type = $2 AND r.resource_id = $3 WHERE a.id = $1",
+    [t.account_ref, t.type, t.resource_id],
+  );
+  const hosts = [cfg?.config?.privateIp, cfg?.config?.publicIp].filter(Boolean) as string[];
+  const monitored = hosts.length
+    ? await query<{ name: string; kind: string; host: string }>(
+        "SELECT name, kind::text AS kind, host FROM connections WHERE host = ANY($1) ORDER BY name",
+        [hosts],
+      )
+    : [];
+  const self = t.type === "ec2_instance" && !!cfg?.identity?.endsWith(`/${t.resource_id}`);
+  const ref = (x: (typeof links)[number]) => ({ name: x.name || x.id, type: x.type, relation: x.relation, row: x.row });
+  return {
+    dependents: links.filter((x) => x.dir === "in").map(ref),
+    uses: links.filter((x) => x.dir === "out").map(ref),
+    monitored,
+    customer: t.customer,
+    self,
+    unknown: [
+      "Application-level dependencies (for example forwarders sending data to this server, or users of its web interface) are only known when they are modelled in OpsX Topology.",
+    ],
+  };
+}

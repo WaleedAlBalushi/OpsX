@@ -47,6 +47,7 @@ import { verifyTotp } from "../security/totp";
 import { open } from "../security/secretbox";
 import { decide, type PolicyRule } from "./policy";
 import {
+  impactOf,
   changeConnections,
   changeRole,
   paused,
@@ -130,7 +131,14 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
   }
   if (!live) throw new BadRequestException("AWS no longer has this resource.");
   const risk = riskFor(a, t.tags, input);
+  const impact = t.type === "cfn_stack" ? null : await impactOf(t);
+  // OpsX never stops, reboots or resizes the instance it runs on: it would cut itself off mid-operation.
+  const selfStop =
+    impact?.self && ["ec2.stop", "ec2.reboot", "ec2.resize"].includes(a.id)
+      ? "This is the instance OpsX itself runs on. OpsX won't stop, reboot or resize it (it would cut itself off mid-operation); do it from the AWS console."
+      : null;
   return {
+    impact,
     action: a.id,
     label: a.label,
     risk,
@@ -138,7 +146,7 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
     input,
     live,
     state_hash: stateHash(live),
-    precondition: a.precondition(live, input),
+    precondition: selfStop ?? a.precondition(live, input),
     ...a.plan(live, input, target),
     policy: decide(rules, ctxOf(t, role, a.id, risk)),
   };

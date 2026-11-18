@@ -15,6 +15,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | Task | Map section | The one doc to open (if needed) |
 |---|---|---|
 | Fix or change a page | §2, recipe 5.4 | `docs/UI_GUIDE.md` (how pages are built) |
+| Product redesign (2026-11-18, proposal) | — | `docs/REDESIGN_PLAN.md` |
 | Where a feature belongs / moving one | §3 | `docs/INFORMATION_ARCHITECTURE.md` |
 | Check or status logic | §3, recipe 5.2 | `docs/ASSURANCE_CHECKS.md` |
 | AWS Operations | §4, recipe 5.1 | `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`; set-up: `docs/runbooks/aws-account-intelligence.md` |
@@ -57,7 +58,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | `/splunk/diagnostics` | `SplunkLogs.tsx` | `assurance/logs.controller.ts`, `splunkd-patterns.ts`, `connectors/splunkd-log.ts` |
 | `/splunk/searches` | `Searches.tsx` | `assurance/views.controller.ts` (`telemetry/scheduled-searches`), `cron.ts` |
 | `/splunk/forwarders` | `Forwarders.tsx` | `assurance/workspaces.controller.ts` |
-| `/aws`, `/aws/:tab`, `/aws/resource/:rowId` | `AwsOperations.tsx`, `AwsResource360.tsx` (+ files in §4) | `aws/aws.controller.ts`, `aws/billing.controller.ts` |
+| `/aws`, `/aws/:tab`, `/aws/resource/:rowId` | `AwsOperations.tsx` (7 sections, old tab URLs redirect), `AwsCommandCenter.tsx`, `AwsResource360.tsx` + `AwsResourceWorkspace.tsx` (+ files in §4) | `aws/aws.controller.ts`, `aws/billing.controller.ts` |
 | `/topology`, `/topology/impact`, `/topology/flow` | `Topology.tsx`, `topology/Canvas.tsx` (drawing), `topology/NodePanel.tsx`, `topology/model.ts` | `assurance/topology-model.ts`, `topology.ts`, `topology.controller.ts` |
 | `/workflows[/:id]` | `WorkflowStudio.tsx`, `WorkflowParts.tsx` | `workflows/` (§3) |
 | `/workflows/servers`, `/commands`, `/integrations`, `/activity` | `ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx`, `WorkflowActivity.tsx` | `execution/` (§3) |
@@ -99,7 +100,7 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Slack / email messages | `notify.ts` | — | `notify.test.ts` |
 | Background jobs | `worker.ts` (jobs and timing) | — | — |
 | App core | `main.ts` (controllers), `config.ts` (env), `db.ts` (`query`, `one`, `tx`), `validate.ts` (body checks), `migrate.ts` | `main.tsx` (routes), `Shell.tsx` (menu), `api.ts`, `auth.tsx`, `scope.tsx` (customer scope), `portfolio.tsx` (customers, shared), `Palette.tsx` (Ctrl+K) | — |
-| Design system | — | `console/ds.tsx` (table, drawer, tabs, disclosure), `console/deck.tsx` (cards, tags, meters, charts), `console/ui.tsx`, `console/TimeChart.tsx`, `meaning.ts`, `kit.tsx`, `ui.tsx`, `styles.css` (colour tokens), `console/console.css` | `docs/UI_GUIDE.md` |
+| Design system | — | `console/ops.tsx` + `ops.css` (redesign: `Summary`, `Figures`, `Section`, `Queue`, `Fold`, `Chip`, `SpendBars`, `Meter`, `Breakdown`, `Spark`, `Timeline`, `StateText`), `console/ds.tsx` (table, drawer, tabs, disclosure), `console/deck.tsx` (cards, tags, meters, charts), `console/ui.tsx`, `console/TimeChart.tsx`, `meaning.ts`, `kit.tsx`, `ui.tsx`, `styles.css` (colour tokens), `console/console.css` | `docs/UI_GUIDE.md` |
 
 ## 4. AWS Operations (largest module)
 
@@ -112,7 +113,8 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Scheduler (collector process) | `scheduler.ts`, process `../aws-collector.ts` | — |
 | IAM policy generator | `policy.ts` | `AwsDiscovery.tsx` (`PolicyView`) |
 | Doctor | `doctor.ts` | `AwsOperations.tsx` |
-| Overview, Resource 360° (one page per resource, sources labelled, blast radius, OpsX links) | `intel.controller.ts` (`overview`, `resource360`, `unreadFrom`), `resource360.ts` (builder, `dependencyOf`, `opsxMatches`) | `AwsOverview.tsx`, `AwsResource360.tsx` (`Src` source chip) |
+| Command Center (redesign benchmark: computed summary, figures, one queue item per root cause) | `command-center.ts` (pure builder, `portLabel`), `intel.controller.ts` (`commandCenter`, reuses `overview`) | `AwsCommandCenter.tsx` |
+| Resource 360° workspace (one page: health, exposure, backups, cost, dependencies, changes, operate; old 9 views in a details fold) | `intel.controller.ts` (`resource360`, incl. volume `backup` state), `resource360.ts` (builder, `dependencyOf`, `opsxMatches`) | `AwsResourceWorkspace.tsx` (`ResourceWorkspace`, `InstanceHealth`, `DependencyHub`, `OperateList`), `AwsResource360.tsx` (`Src` chip, detail views) |
 | CloudWatch alarms, AWS Health events | `collectors/monitoring.ts` (`alarms`, `healthEvents`) | `AwsOperations.tsx` (`AlarmsView`) |
 | Customer tag rules (resource → customer), Organizations suggestions | `tag-rules.ts` (`customerFor`), `tag-rules.controller.ts`, `collectors/org.ts`, used in `aws-checks.ts` and `intel.controller.ts` | `AwsAccountsExtra.tsx` (`TagRulesCard`, `OrgSuggestions`), `AwsOperations.tsx` (`AwsCustomerNote` on the customer page) |
 | AWS Config history (on demand) | `config-history.ts`, `intel.controller.ts` (`resource360/:rowId/config-history`) | `AwsResource360.tsx` (`ConfigHistory`) |

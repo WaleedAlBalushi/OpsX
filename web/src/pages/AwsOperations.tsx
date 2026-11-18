@@ -19,7 +19,7 @@ import {
   ResourceExplorerView,
   type Gap,
 } from "./AwsDiscovery";
-import { AwsOverview } from "./AwsOverview";
+import { AwsCommandCenter } from "./AwsCommandCenter";
 import { AwsRegionsView } from "./AwsRegions";
 import { OrgSuggestions, TagRulesCard } from "./AwsAccountsExtra";
 import { ControlCenterSetup, OperationsView } from "./AwsControl";
@@ -35,44 +35,26 @@ import { Card, Go, Meter, Tag, type DeckTone } from "../console/deck";
 // Read-only: OpsX never changes anything in AWS. Every number here was read from AWS by OpsX; nothing is sampled.
 // Owner APIs: /api/aws/accounts, /api/aws/resources, /api/aws/metrics. Design: docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md.
 
-// Nine workspaces (plan §14 + Cloud Operations). Old tab URLs redirect to where their content now lives.
+// Seven sections (docs/REDESIGN_PLAN.md §4). Old tab URLs redirect to where their content now lives.
 export const AWS_TABS = [
-  { label: "Overview", to: "/aws" },
-  {
-    label: "Resources & Infrastructure",
-    short: "Resources",
-    to: "/aws/resources",
-  },
-  { label: "Architecture & Topology", short: "Topology", to: "/aws/topology" },
-  { label: "Security & IAM", short: "Security", to: "/aws/security" },
-  { label: "Cost & Optimization", short: "Cost", to: "/aws/cost" },
-  {
-    label: "Activity & Investigations",
-    short: "Activity",
-    to: "/aws/activity",
-  },
-  {
-    label: "Backup & Recovery",
-    short: "Backup",
-    to: "/aws/recovery",
-  },
-  {
-    label: "Templates & Migration",
-    short: "Templates",
-    to: "/aws/templates",
-  },
-  {
-    label: "Global Accounts & Regions",
-    short: "Accounts & Regions",
-    to: "/aws/accounts",
-  },
+  { label: "Command Center", short: "Command", to: "/aws" },
+  { label: "Explore", to: "/aws/explore" },
+  { label: "Security", to: "/aws/security" },
+  { label: "Cost", to: "/aws/cost" },
+  { label: "Recovery", to: "/aws/recovery" },
+  { label: "Operations", to: "/aws/operations" },
+  { label: "Accounts & Access", short: "Accounts", to: "/aws/accounts" },
 ];
 const MOVED: Record<string, string> = {
-  network: "/aws/resources?category=network",
-  compute: "/aws/resources?view=compute",
-  storage: "/aws/resources?view=storage",
-  monitoring: "/aws/resources?view=alarms",
-  changes: "/aws/activity",
+  network: "/aws/explore?category=network",
+  compute: "/aws/explore?view=compute",
+  storage: "/aws/explore?view=storage",
+  monitoring: "/aws/explore?view=alarms",
+  changes: "/aws/explore?view=changes",
+  resources: "/aws/explore",
+  topology: "/aws/explore?view=map",
+  activity: "/aws/explore?view=changes",
+  templates: "/aws/operations?area=templates",
 };
 
 interface Step {
@@ -246,7 +228,7 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
   const { accounts, resources, reload } = useAws();
   const label =
     AWS_TABS.find((t) => t.to === (tab ? `/aws/${tab}` : "/aws"))?.label ??
-    "Overview";
+    "Command Center";
   const list = accounts.data ?? [];
   return (
     <>
@@ -274,7 +256,7 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
           ) : list.length === 0 ? (
             <>
               <Heading
-                title={label === "Overview" ? "AWS Operations" : label}
+                title={label === "Command Center" ? "AWS Operations" : label}
                 sub="What exists in the authorized AWS accounts and what AWS reports about it. Read-only."
               />
               <EmptyState
@@ -290,18 +272,14 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
                 and no customer is shown unhealthy because AWS isn't connected.
               </EmptyState>
             </>
-          ) : tab === "topology" ? (
-            <>
-              <Heading
-                title="Architecture & Topology"
-                sub="Generated from the resources and relationships OpsX read from AWS. Click anything for its configuration and evidence."
-              />
-              <AwsTopologyView accounts={list} />
-            </>
+          ) : tab === "explore" ? (
+            <ExploreWorkspace list={list} rows={resources.data} />
+          ) : tab === "operations" ? (
+            <OperationsWorkspace list={list} />
           ) : tab === "cost" ? (
             <>
               <Heading
-                title="Cost & Optimization"
+                title="Cost"
                 sub="What the account costs, where the money goes, whether a budget is close, and where money may be wasted. AWS's own billing numbers, with their freshness."
               />
               <AwsCostView />
@@ -309,39 +287,21 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
           ) : tab === "security" ? (
             <>
               <Heading
-                title="Security & IAM"
+                title="Security"
                 sub="Identities and policies, configured exposure, findings from AWS security services, logging and encryption. Each item names its AWS evidence."
               />
               <AwsSecurityView accounts={list} />
             </>
-          ) : tab === "activity" ? (
-            <>
-              <Heading
-                title="Activity & Investigations"
-                sub="What changed in AWS, when, and who called which API: configuration differences between reads, and CloudTrail write events. Open a resource for its own timeline."
-              />
-              <ActivityWorkspace accounts={list} />
-            </>
           ) : tab === "recovery" ? (
             <>
               <Heading
-                title="Backup & Recovery"
-                sub="Which resources are backed up, which backups were proven by a restore test, and the recovery plans for losing a Region. Backed up and recoverable are separate answers."
+                title="Recovery"
+                sub="What is protected, what isn't, and what can actually be recovered. Backed up and recovery verified are separate answers."
               />
               <BackupRecoveryWorkspace accounts={list} />
             </>
-          ) : tab === "templates" ? (
-            <>
-              <Heading
-                title="Templates & Migration"
-                sub="Save an environment as a template, recreate it in another account or Region, and see what could move to another provider."
-              />
-              <TemplatesWorkspace accounts={list} />
-            </>
-          ) : tab === "resources" ? (
-            <ResourcesWorkspace list={list} rows={resources.data} />
           ) : (
-            <AwsOverview list={list} />
+            <AwsCommandCenter list={list} />
           )}
         </>
       )}
@@ -349,65 +309,68 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
   );
 }
 
-// Resources & Infrastructure: every discovered resource (with Networking as a category), and the health views of
-// compute, storage and CloudWatch alarms. Each resource opens its Resource 360° page; nothing is shown twice.
-function ResourcesWorkspace({
-  list,
-  rows,
-}: {
-  list: Account[];
-  rows: Resource[];
-}) {
-  const [view, setView] = useView([
-    "inventory",
-    "compute",
-    "storage",
-    "alarms",
-    "operations",
-  ] as const);
+// Explore: the same discovered resources seen as an inventory, a map (topology), health views and changes. Each
+// resource opens its Resource 360° workspace; nothing is shown twice.
+function ExploreWorkspace({ list, rows }: { list: Account[]; rows: Resource[] }) {
+  const [view, setView] = useView(["inventory", "map", "compute", "storage", "alarms", "changes"] as const);
   const params = new URLSearchParams(window.location.search);
   const inst = rows.filter((r) => r.type === "ec2_instance");
   const vols = rows.filter((r) => r.type === "ebs_volume");
   return (
     <>
       <Heading
-        title="Resources & Infrastructure"
-        sub="Everything OpsX discovered in AWS, and how compute and storage are doing as AWS reports it. Open any resource for its full Resource 360° view."
+        title="Explore"
+        sub="Everything OpsX discovered in AWS: as a searchable inventory, as a map of how it connects, by health, and by what changed. Open any resource for its workspace."
       />
       <ViewTabs
-        label="Resources view"
+        label="Explore view"
         value={view}
         onChange={setView}
         options={[
-          { key: "inventory", label: "All resources" },
-          {
-            key: "compute",
-            label: "Compute health",
-            note: inst.filter((r) => !r.gone_at).length,
-          },
-          {
-            key: "storage",
-            label: "Storage",
-            note: vols.filter((r) => !r.gone_at).length,
-          },
-          { key: "alarms", label: "CloudWatch alarms" },
-          { key: "operations", label: "Operations" },
+          { key: "inventory", label: "Inventory", note: rows.filter((r) => !r.gone_at).length },
+          { key: "map", label: "Map" },
+          { key: "compute", label: "Compute health", note: inst.filter((r) => !r.gone_at).length },
+          { key: "storage", label: "Storage", note: vols.filter((r) => !r.gone_at).length },
+          { key: "alarms", label: "Alarms" },
+          { key: "changes", label: "Changes" },
         ]}
       />
       {view === "inventory" ? (
-        <ResourceExplorerView
-          accounts={list}
-          initialCategory={params.get("category") ?? undefined}
-        />
+        <ResourceExplorerView accounts={list} initialCategory={params.get("category") ?? undefined} />
+      ) : view === "map" ? (
+        <AwsTopologyView accounts={list} />
       ) : view === "compute" ? (
         <ComputeView rows={inst} volumes={vols} />
-      ) : view === "operations" ? (
-        <OperationsView />
       ) : view === "storage" ? (
         <StorageView rows={vols} instances={inst} />
+      ) : view === "changes" ? (
+        <ActivityWorkspace accounts={list} />
       ) : (
         <AlarmsView accounts={list} />
       )}
+    </>
+  );
+}
+
+// Operations: the queue of AWS operations (waiting, running, done) and the templates, cloning and portability tools.
+function OperationsWorkspace({ list }: { list: Account[] }) {
+  const [area, setArea] = useView(["queue", "templates"] as const, "area");
+  return (
+    <>
+      <Heading
+        title="Operations"
+        sub="Every change OpsX makes in AWS: what waits for approval, what is running, what was verified. Plus templates, cloning and portability."
+      />
+      <ViewTabs
+        label="Operations area"
+        value={area}
+        onChange={setArea}
+        options={[
+          { key: "queue", label: "Operations queue" },
+          { key: "templates", label: "Templates & migration" },
+        ]}
+      />
+      {area === "queue" ? <OperationsView /> : <TemplatesWorkspace accounts={list} />}
     </>
   );
 }

@@ -15,6 +15,8 @@ import { Card, Tag, type DeckTone } from "../console/deck";
 import { typeLabel } from "./AwsDiscovery";
 import { AWS_TABS, InstanceCharts } from "./AwsOperations";
 import "./aws.css";
+import { Fold } from "../console/ops";
+import { ResourceWorkspace } from "./AwsResourceWorkspace";
 import { ManagePanel } from "./AwsControl";
 
 // Resource 360° (plan §14): one page per AWS resource with everything OpsX knows about it. Owner API:
@@ -37,7 +39,7 @@ interface Ref {
   tone: DeckTone;
   health: string;
 }
-type Rule = {
+export type Rule = {
   protocol: string;
   from: number | null;
   to: number | null;
@@ -47,7 +49,7 @@ type Rule = {
   groups?: Array<{ id: string | null; account: string | null }>;
   descriptions?: string[];
 };
-interface R360 {
+export interface R360 {
   resource: Ref & {
     region: string;
     tags: Record<string, string>;
@@ -271,6 +273,10 @@ interface R360 {
     serviceSource: Source;
   };
   costConnected: boolean;
+  backup: null | {
+    readable: boolean;
+    volumes: Array<{ volume: string; last: string | null; snapshots: number; snapshot_row: string | null; tested_at: string | null; tested_ok: boolean | null }>;
+  };
   customer: {
     id: string | null;
     name: string | null;
@@ -363,7 +369,7 @@ export function AwsResource360Page() {
       <Topbar
         crumbs={[
           "AWS Operations",
-          "Resources & Infrastructure",
+          "Explore",
           x?.resource.name ?? "Resource",
         ]}
         tabs={AWS_TABS}
@@ -402,8 +408,13 @@ function Body({ x }: { x: R360 }) {
   ] as const;
   const [view, setView] = useView(keys as unknown as readonly string[]);
   const label = typeLabel(r.type);
+  // Deep links to an old tab (?view=…) open the details at that tab.
+  const deep = new URLSearchParams(window.location.search).get("view");
   return (
     <>
+      {r.row && !x.goneAt ? <ResourceWorkspace x={x} /> : null}
+      <section className="ws-details" id="details">
+        <Fold label={`All details and raw evidence (${keys.length} views: ${keys.map((k) => TAB_LABEL[k] ?? k).join(", ")})`} open={!!deep || !r.row || !!x.goneAt}>
       <Heading
         state={
           <Tag tone={x.goneAt ? "unk" : x.health.tone}>
@@ -421,13 +432,13 @@ function Body({ x }: { x: R360 }) {
         }
         actions={
           <>
-            <Link className="btn btn-sm" to="/aws/resources">
+            <Link className="btn btn-sm" to="/aws/explore">
               All resources
             </Link>
             {x.network && (
               <Link
                 className="btn btn-sm"
-                to={`/aws/topology?focus=${encodeURIComponent(`${r.type}:${r.id}`)}`}
+                to={`/aws/explore?view=map&focus=${encodeURIComponent(`${r.type}:${r.id}`)}`}
               >
                 Show in diagram
               </Link>
@@ -549,6 +560,8 @@ function Body({ x }: { x: R360 }) {
       ) : (
         <Relations x={x} />
       )}
+        </Fold>
+      </section>
     </>
   );
 }
