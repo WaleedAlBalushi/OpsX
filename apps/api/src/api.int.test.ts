@@ -225,6 +225,64 @@ describe("AWS connections", () => {
     expect((await admin.post(`/aws/connections/${connId}/refresh`)).status).toBe(409);
     expect((await admin.post(`/aws/connections/${connId}/doctor`)).status).toBe(503);
   });
+
+  // Explorer and monitoring read what discovery stored. Rows are seeded as the owner (test fixture only).
+  let connB = "";
+  const seed = async (conn: string, tenant: string, type: string, id: string, extra: Record<string, unknown> = {}) => {
+    const org = (await admin.get("/auth/me")).body.organization.id;
+    await t.admin.query(
+      `INSERT INTO aws_resources (org_id, tenant_id, connection_id, region, type, resource_id, name, state, tags, config, status, status_at,
+         collector, service, category)
+       VALUES ($1, $2, $3, 'eu-north-1', $4, $5, $6, $7, '{}', $8, $9, $10, $11, 'ec2', $12)`,
+      [org, tenant, conn, type, id, extra.name ?? null, extra.state ?? null, JSON.stringify(extra.config ?? {}), extra.status ? JSON.stringify(extra.status) : null,
+        extra.statusAt ?? null, extra.collector ?? "ec2.instances", extra.category ?? "compute"],
+    );
+  };
+
+  it("lists resources with facets and keeps unknown health unknown", async () => {
+    await seed(connId, A, "ec2_instance", "i-aaa", { name: "aster-web", state: "running", config: { instanceType: "t3.micro" } });
+    await seed(connId, A, "security_group", "sg-aaa", { name: "web-sg", collector: "ec2.security_groups", category: "network" });
+    const org = (await admin.get("/auth/me")).body.organization.id;
+    await t.admin.query(
+      `INSERT INTO aws_resource_links (org_id, tenant_id, connection_id, region, collector, from_type, from_id, relation, to_type, to_id, evidence)
+       VALUES ($1, $2, $3, 'eu-north-1', 'ec2.instances', 'ec2_instance', 'i-aaa', 'uses', 'security_group', 'sg-aaa', '{"call":"ec2:DescribeInstances","field":"SecurityGroups"}')`,
+      [org, A, connId],
+    );
+    const list = (await eng.get("/aws/resources")).body;
+    expect(list.total).toBe(2);
+    expect(list.facets.types.map((f: { key: string }) => f.key).sort()).toEqual(["ec2_instance", "security_group"]);
+    expect((await eng.get("/aws/resources?type=security_group")).body.items).toHaveLength(1);
+    const detail = (await eng.get(`/aws/resource?connection=${connId}&region=eu-north-1&type=ec2_instance&id=i-aaa`)).body;
+    expect(detail.health).toMatchObject({ condition: "unknown", evidence: "never" });
+    expect(detail.links).toEqual([expect.objectContaining({ direction: "out", relation: "uses", id: "sg-aaa", name: "web-sg", known: true })]);
+    expect(detail.metrics.every((m: { points: unknown[] }) => m.points.length === 0)).toBe(true);
+  });
+
+  it("judges an instance healthy only with fresh status checks", async () => {
+    const org = (await admin.get("/auth/me")).body.organization.id;
+    await t.admin.query(
+      `UPDATE aws_resources SET status = $1, status_at = now() WHERE resource_id = 'i-aaa'`,
+      [JSON.stringify({ state: "running", instanceStatus: "ok", systemStatus: "ok", ebsStatus: "ok", failing: [], events: [] })],
+    );
+    await t.admin.query(
+      `INSERT INTO aws_coverage (org_id, tenant_id, connection_id, region, collector, state, last_success) VALUES ($1, $2, $3, 'eu-north-1', 'monitor.status', 'complete', now())`,
+      [org, A, connId],
+    );
+    const m = (await eng.get("/aws/monitoring")).body;
+    expect(m.counts).toMatchObject({ healthy: 1, unknown: 0 });
+    await t.admin.query("UPDATE aws_resources SET status_at = now() - interval '20 minutes' WHERE resource_id = 'i-aaa'");
+    expect((await eng.get("/aws/monitoring")).body.instances[0].health).toMatchObject({ condition: "unknown", evidence: "stale" });
+  });
+
+  it("never shows another customer's resources", async () => {
+    const envBaws = (await admin.post("/environments", { tenantId: B, name: "cedar-aws", kind: "aws_account", classification: "lab" })).body.id;
+    connB = (await admin.post("/aws/connections", { environmentId: envBaws, awsAccountId: "210987654321", homeRegion: "eu-north-1", regionMode: "list" })).body.id;
+    await seed(connB, B, "ec2_instance", "i-bbb", { name: "cedar-db", state: "running" });
+    expect((await eng.get("/aws/resources")).body.items.map((r: { resource_id: string }) => r.resource_id).sort()).toEqual(["i-aaa", "sg-aaa"]);
+    expect((await eng.get(`/aws/resource?connection=${connB}&region=eu-north-1&type=ec2_instance&id=i-bbb`)).status).toBe(404);
+    expect((await eng.get("/aws/monitoring")).body.instances.map((i: { resource_id: string }) => i.resource_id)).toEqual(["i-aaa"]);
+    expect((await admin.get("/aws/resources")).body.total).toBe(3);
+  });
 });
 
 describe("MFA and sessions", () => {

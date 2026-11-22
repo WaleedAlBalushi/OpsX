@@ -11,6 +11,7 @@ import { AuthGuard } from "./auth/guard";
 import { config } from "./config";
 import { ProblemFilter } from "./http";
 import { PlatformController } from "./platform.controller";
+import { ResourcesController } from "./resources.controller";
 import { EnvironmentsController, TenantsController } from "./tenants.controller";
 import { BindingsController, UsersController } from "./users.controller";
 
@@ -25,6 +26,7 @@ import { BindingsController, UsersController } from "./users.controller";
     VerificationsController,
     PlatformController,
     AwsController,
+    ResourcesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -1,18 +1,28 @@
 import type { AwsDoctorReport, ConnRef } from "@opsx/contracts";
 import {
+  backoffMinutes,
   classifyRegion,
   collectOnce,
   collector,
   COLLECTORS,
+  CRITICAL_INTERVAL_MIN,
+  CRITICAL_TAG,
   enabledRegions,
+  failureOf,
   GLOBAL,
   intervalFor,
   Ledger,
+  makeCtx,
+  monitorTask,
+  MONITOR_TASKS,
   nextDue,
   overBudget,
+  readInstanceMetrics,
+  readStatusChecks,
   runDoctor,
   WORKLOAD_TYPES,
   type Activity,
+  type AwsCollector,
   type AwsTarget,
 } from "@opsx/aws";
 import { appendEvidence, withContext, type DbContext } from "@opsx/db";
@@ -97,7 +107,7 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
   }
 
   const now = Date.now();
-  const { spent, cov, classes } = await withContext(pool(), ctxOf(ref), async (tx) => ({
+  const { spent, cov, classes, instanceRegions } = await withContext(pool(), ctxOf(ref), async (tx) => ({
     spent: (await tx.one<{ calls: string; usd: string }>(
       `SELECT coalesce(sum(calls), 0)::text AS calls, coalesce(sum(est_usd), 0)::text AS usd FROM api_call_ledger
        WHERE connection_id = $1 AND day = (now() AT TIME ZONE 'UTC')::date`,
@@ -108,6 +118,12 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
       [ref.connectionId],
     ),
     classes: await tx.query<{ region: string; activity: Activity }>("SELECT region, activity FROM aws_regions WHERE connection_id = $1", [ref.connectionId]),
+    // Monitoring runs only where instances exist (D10 C4).
+    instanceRegions: await tx.query<{ region: string; critical: boolean }>(
+      `SELECT region, bool_or(lower(tags->>$2) = 'critical') AS critical FROM aws_resources
+       WHERE connection_id = $1 AND type = 'ec2_instance' AND gone_at IS NULL GROUP BY region`,
+      [ref.connectionId, CRITICAL_TAG],
+    ),
   }));
 
   const covMap = new Map(cov.map((c) => [`${c.region}|${c.collector}`, c]));
@@ -123,6 +139,17 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
       if (force || due <= now) tasks.push({ collector: col.id, region, intervalMin: interval });
       else soonest = Math.min(soonest, due);
     }
+  for (const r of instanceRegions) {
+    if (!regions.includes(r.region)) continue;
+    for (const m of MONITOR_TASKS) {
+      const activity = classMap.get(r.region) ?? "unknown";
+      const interval = m.id === "monitor.metrics" && r.critical ? CRITICAL_INTERVAL_MIN : intervalFor(m.intervalMin, activity, "regional");
+      const c = covMap.get(`${r.region}|${m.id}`);
+      const due = nextDue({ lastAttempt: c?.last_attempt ?? null, intervalMin: interval, backoffUntil: c?.backoff_until ?? null, now }).getTime();
+      if (force || due <= now) tasks.push({ collector: m.id, region: r.region, intervalMin: interval });
+      else soonest = Math.min(soonest, due);
+    }
+  }
 
   const reason = overBudget(
     { calls: Number(spent.calls), usd: Number(spent.usd) },
@@ -143,6 +170,7 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
 
 /** Runs one collector in one Region and stores the result with its ledger lines. */
 export async function runTask(ref: ConnRef, task: Task): Promise<{ state: string; count: number | null; changes: number; calls: number }> {
+  if (monitorTask(task.collector)) return runMonitor(ref, task);
   const col = collector(task.collector);
   if (!col) return { state: "failed", count: null, changes: 0, calls: 0 };
   const conn = await loadConn(ref);
@@ -157,6 +185,84 @@ export async function runTask(ref: ConnRef, task: Task): Promise<{ state: string
     return out;
   });
   return { ...r, calls };
+}
+
+const METRIC_RETENTION_DAYS = 14;
+
+/** Status checks or metrics for the instances of one Region. Same coverage, back-off and ledger rules as collectors. */
+async function runMonitor(ref: ConnRef, task: Task): Promise<{ state: string; count: number | null; changes: number; calls: number }> {
+  const m = monitorTask(task.collector)!;
+  const conn = await loadConn(ref);
+  if (!conn) return { state: "failed", count: null, changes: 0, calls: 0 };
+  Context.current().heartbeat(task);
+  const ledger = new Ledger();
+  const started = Date.now();
+  const { ctx, close } = makeCtx(targetOf(ref, conn), conn.aws_account_id, task.region, task.region, ledger);
+  let count = 0;
+  let failure: ReturnType<typeof failureOf> | null = null;
+  try {
+    if (m.id === "monitor.status") {
+      const rows = await readStatusChecks(ctx);
+      count = rows.length;
+      await withContext(pool(), ctxOf(ref), (tx) =>
+        tx.query(
+          `UPDATE aws_resources r SET status = x.status, status_at = now()
+           FROM jsonb_to_recordset($3::jsonb) AS x(id text, status jsonb)
+           WHERE r.connection_id = $1 AND r.region = $2 AND r.type = 'ec2_instance' AND r.resource_id = x.id`,
+          [ref.connectionId, task.region, JSON.stringify(rows.map((s) => ({ id: s.id, status: s })))],
+        ),
+      );
+    } else {
+      const ids = await withContext(pool(), ctxOf(ref), (tx) =>
+        tx.query<{ id: string }>(
+          `SELECT resource_id AS id FROM aws_resources WHERE connection_id = $1 AND region = $2 AND type = 'ec2_instance'
+             AND gone_at IS NULL AND state = 'running'`,
+          [ref.connectionId, task.region],
+        ),
+      );
+      const points = await readInstanceMetrics(ctx, ids.map((r) => r.id));
+      count = points.length;
+      await withContext(pool(), ctxOf(ref), async (tx) => {
+        if (points.length)
+          await tx.query(
+            `INSERT INTO aws_metrics (org_id, tenant_id, connection_id, region, resource_id, metric, at, value)
+             SELECT $1, $2, $3, $4, x.instance_id, x.metric, x.at, x.value
+             FROM jsonb_to_recordset($5::jsonb) AS x(instance_id text, metric text, at timestamptz, value double precision)
+             ON CONFLICT (connection_id, resource_id, metric, at) DO UPDATE SET value = EXCLUDED.value, read_at = now()`,
+            [ref.orgId, ref.tenantId, ref.connectionId, task.region, JSON.stringify(points.map((p) => ({ instance_id: p.instanceId, metric: p.metric, at: p.at, value: p.value })))],
+          );
+        await tx.query("DELETE FROM aws_metrics WHERE connection_id = $1 AND at < now() - make_interval(days => $2)", [ref.connectionId, METRIC_RETENTION_DAYS]);
+      });
+    }
+  } catch (e) {
+    failure = failureOf(e, { actions: m.actions } as AwsCollector);
+  } finally {
+    close();
+  }
+  const calls = ledger.calls;
+  await withContext(pool(), ctxOf(ref), async (tx) => {
+    const prev = await tx.one<{ failures: number }>(
+      "SELECT failures FROM aws_coverage WHERE connection_id = $1 AND region = $2 AND collector = $3",
+      [ref.connectionId, task.region, m.id],
+    );
+    const failures = failure ? (prev?.failures ?? 0) + 1 : 0;
+    const backoff = failure ? backoffMinutes(failure.state, failures) : 0;
+    await coverage(tx, ref, task.region, m.id, {
+      state: failure?.state ?? "complete",
+      count: failure ? null : count,
+      durationMs: Date.now() - started,
+      error: failure?.error ?? null,
+      missing: failure?.missing ?? null,
+      cause: failure?.cause ?? null,
+      note: failure?.note ?? null,
+      success: !failure,
+      failures,
+      nextDueMin: Math.max(task.intervalMin, backoff),
+      backoffMin: backoff,
+    });
+    await storeLedger(tx, ref, ledger.drain());
+  });
+  return { state: failure?.state ?? "complete", count: failure ? null : count, changes: 0, calls };
 }
 
 /** Recomputes each Region's activity class from what is stored (no AWS call). */

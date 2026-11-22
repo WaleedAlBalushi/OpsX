@@ -108,6 +108,118 @@ export interface LedgerRow {
   est_usd: string;
 }
 
+/** Human names for the resource types the collectors read. Unlisted types fall back to their key. */
+export const AWS_TYPE_LABEL: Record<string, string> = {
+  ec2_instance: "EC2 instance",
+  ebs_volume: "EBS volume",
+  ebs_snapshot: "EBS snapshot",
+  ami: "Machine image (AMI)",
+  network_interface: "Network interface",
+  elastic_ip: "Elastic IP",
+  security_group: "Security group",
+  network_acl: "Network ACL",
+  vpc: "VPC",
+  subnet: "Subnet",
+  route_table: "Route table",
+  internet_gateway: "Internet gateway",
+  egress_only_igw: "Egress-only internet gateway",
+  nat_gateway: "NAT gateway",
+  vpc_endpoint: "VPC endpoint",
+  vpc_peering: "VPC peering",
+  transit_gateway: "Transit gateway",
+  tgw_attachment: "Transit gateway attachment",
+  vpn_connection: "VPN connection",
+  vpn_gateway: "VPN gateway",
+  customer_gateway: "Customer gateway",
+  cloudwatch_alarm: "CloudWatch alarm",
+  health_event: "AWS Health event",
+};
+
+export type Condition = "healthy" | "degraded" | "broken" | "not_running" | "unknown";
+export type EvidenceQuality = "fresh" | "stale" | "never" | "denied" | "failed";
+
+export interface InstanceHealth {
+  condition: Condition;
+  evidence: EvidenceQuality;
+  reasons: string[];
+  readAt: string | null;
+}
+
+export interface ResourceListRow {
+  connection_id: string;
+  tenant_name: string;
+  environment_name: string;
+  aws_account_id: string;
+  region: string;
+  type: string;
+  resource_id: string;
+  name: string | null;
+  state: string | null;
+  category: string;
+  observed_at: string;
+  status_at: string | null;
+}
+
+export interface ResourceList {
+  items: ResourceListRow[];
+  total: number;
+  facets: { types: { key: string; n: number }[]; regions: { key: string; n: number }[]; categories: { key: string; n: number }[] };
+  oldestRead: string | null;
+}
+
+export interface ResourceLink {
+  direction: "out" | "in";
+  relation: string;
+  type: string;
+  id: string;
+  name: string | null;
+  known: boolean;
+  layer: "configured" | "inferred";
+  evidence: { call: string; field: string; detail?: string };
+}
+
+export interface MetricSeries {
+  metric: "cpu" | "net_in" | "net_out" | "status_failed";
+  points: { at: string; value: number }[];
+}
+
+export interface ResourceDetail {
+  resource: ResourceListRow & {
+    arn: string | null;
+    tags: Record<string, string>;
+    config: Record<string, unknown>;
+    status: Record<string, unknown> | null;
+    collector: string;
+    service: string;
+    gone_at: string | null;
+    source_time: string | null;
+  };
+  coverage: { state: CoverageState; last_success: string | null; note: string | null } | null;
+  links: ResourceLink[];
+  changes: { kind: string; fields: string[]; before: unknown; after: unknown; detected_at: string }[];
+  health: InstanceHealth | null;
+  metrics: MetricSeries[];
+  alarms: { name: string; state: string | null }[];
+}
+
+export interface MonitoringRow {
+  connection_id: string;
+  tenant_name: string;
+  environment_name: string;
+  region: string;
+  resource_id: string;
+  name: string | null;
+  instance_type: string | null;
+  health: InstanceHealth;
+}
+
+export interface MonitoringSummary {
+  instances: MonitoringRow[];
+  alarms: { connection_id: string; region: string; name: string; state: string | null; since: string | null; reason: string | null }[];
+  counts: Record<Condition, number>;
+  connections: number;
+}
+
 export interface AwsSetupKit {
   baseIdentity: string | null;
   roleArn: string;

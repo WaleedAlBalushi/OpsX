@@ -1,7 +1,8 @@
 # Phase 2 · AWS Operations (read): short design review
 
-Progress: **2a built** ([note](progress/2026-11-22-phase2a-aws-connections.md)); live lab check waits on the
-owner's AWS sign-in and role deployment ([runbook](runbooks/aws-connect.md)). 2b and 2c next.
+Progress: **2a built** ([note](progress/2026-11-22-phase2a-aws-connections.md)), **2b built**
+([note](progress/2026-11-22-phase2b-explorer-monitoring.md)); live lab check waits on the owner's AWS sign-in and role
+deployment ([runbook](runbooks/aws-connect.md)). 2c next.
 
 Status: **approved 2026-11-22.** Owner decisions: (1) base identity = IAM Identity Center (SSO) profile on the WSL
 host, mounted read-only into the discovery worker only, which assumes `OpsX-ReadOnly` with an external ID;

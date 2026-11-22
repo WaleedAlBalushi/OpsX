@@ -139,6 +139,7 @@ export const TENANCY_TABLES = [
   "aws_coverage",
   "aws_regions",
   "api_call_ledger",
+  "aws_metrics",
 ] as const;
 
 /** Tables with no org or tenant data, deliberately without RLS. */

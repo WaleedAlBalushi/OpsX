@@ -133,6 +133,10 @@ check("doctor ran in the discovery worker", doc.status === 200, `status ${doc.st
 check("no AWS identity is reported as such", doc.body?.status === "failed" && doc.body.steps[0]?.name === "Base identity" && doc.body.steps[0]?.state === "fail", doc.body?.steps?.[0]?.detail?.slice(0, 80));
 const after = (await call("GET", `/aws/connections/${conn.body.id}`)).body;
 check("a failed doctor starts no discovery", after.connection.status === "failed" && after.connection.resources === 0 && after.coverage.length === 0);
+const explorer = (await call("GET", "/aws/resources")).body;
+check("Explorer lists nothing it didn't read", explorer.total === 0 && explorer.oldestRead === null);
+const mon = (await call("GET", "/aws/monitoring")).body;
+check("Monitoring shows nothing healthy without evidence", mon.connections === 1 && mon.instances.length === 0 && mon.counts.healthy === 0);
 
 // 6. Tampering directly in the database is detected
 const db = (sql) => compose("exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "opsx_admin", "-d", "opsx", "-tAc", sql);

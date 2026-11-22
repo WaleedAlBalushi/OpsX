@@ -16,7 +16,7 @@ import {
   type LedgerRow,
   type RegionRow,
 } from "@opsx/contracts";
-import { collector, policyDocument, roleTemplate, trustPolicy } from "@opsx/aws";
+import { collector, monitorTask, policyDocument, roleTemplate, trustPolicy } from "@opsx/aws";
 import { isUuid } from "@opsx/db";
 import { Auth } from "./auth/guard";
 import { ctxOf, type AuthContext } from "./auth/session";
@@ -127,7 +127,10 @@ export class AwsController {
     }));
     return {
       connection: conn,
-      coverage: detail.coverage.map((c) => ({ ...c, title: collector(c.collector)?.title ?? c.collector })) as CoverageRow[],
+      coverage: detail.coverage.map((c) => ({
+        ...c,
+        title: collector(c.collector)?.title ?? monitorTask(c.collector)?.title ?? c.collector,
+      })) as CoverageRow[],
       regions: detail.regions,
       ledger: detail.ledger,
       types: detail.types,

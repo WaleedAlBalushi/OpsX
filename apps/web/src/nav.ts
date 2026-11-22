@@ -60,7 +60,7 @@ export const NAV: AreaGroup[] = [
         path: "/explorer",
         icon: Server,
         question: "What exists, where, and how is it doing?",
-        built: false,
+        built: true,
         phase: 2,
         plan: [
           "AWS accounts connected through IAM roles with an external ID and temporary credentials",
@@ -114,7 +114,7 @@ export const NAV: AreaGroup[] = [
         path: "/monitoring",
         icon: HeartPulse,
         question: "Is it healthy, and is the evidence fresh?",
-        built: false,
+        built: true,
         phase: 2,
         plan: ["Condition and evidence quality as two separate answers", "Missing evidence is Unknown, never Healthy"],
       },
