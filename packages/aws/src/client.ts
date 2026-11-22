@@ -57,14 +57,14 @@ export function providerFor(t: AwsTarget, ledger?: Ledger): Provider {
   };
 }
 
-async function assume(t: AwsTarget, ledger?: Ledger): Promise<Creds> {
+async function assume(t: AwsTarget, ledger?: Ledger, sessionName = "opsx-discovery"): Promise<Creds> {
   // No `credentials`: the base identity comes from the SDK default chain.
   const sts = instrument(new STSClient({ region: t.homeRegion, requestHandler: HTTP, maxAttempts: ATTEMPTS }), ledger, t.homeRegion);
   try {
     const out = await sts.send(
       new AssumeRoleCommand({
         RoleArn: t.roleArn,
-        RoleSessionName: "opsx-discovery",
+        RoleSessionName: sessionName,
         DurationSeconds: SESSION_SECONDS,
         ExternalId: t.externalId,
       }),
@@ -91,6 +91,21 @@ export async function baseIdentity(region: string): Promise<{ account: string | 
 /** Base config for any SDK v3 client of this target. */
 export function sdkConfig(t: AwsTarget, region: string, ledger?: Ledger) {
   return { region, requestHandler: HTTP, maxAttempts: ATTEMPTS, credentials: providerFor(t, ledger) };
+}
+
+/**
+ * Config for a client that changes AWS through an Operator role (Phase 3). Its own session name (`opsx-op-<n>`) links
+ * every call to its operation in CloudTrail, so the credentials aren't shared through the read cache. `maxAttempts: 1`:
+ * a write is sent once; whether it may be sent again is decided per action (`retrySafe`), not by the SDK.
+ */
+export function operatorConfig(t: AwsTarget, region: string, sessionName: string, ledger?: Ledger) {
+  let creds: Promise<Creds> | null = null;
+  const credentials: Provider = async () => {
+    const c = await (creds ??= assume(t, ledger, sessionName));
+    if (c.expiration && c.expiration.getTime() - Date.now() < REFRESH_BEFORE_MS) creds = assume(t, ledger, sessionName);
+    return creds;
+  };
+  return { region, requestHandler: HTTP, maxAttempts: 1, credentials };
 }
 
 interface Instrumentable {

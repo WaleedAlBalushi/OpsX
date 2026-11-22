@@ -17,14 +17,14 @@ export function principalPattern(callerArn: string): { account: string; arnPatte
   return null;
 }
 
-export function trustPolicy(callerArn: string, externalId: string) {
+export function trustPolicy(callerArn: string, externalId: string, sid = "OpsXNextDiscovery") {
   const p = principalPattern(callerArn);
   if (!p) throw new Error("OpsX's base identity isn't an IAM role or user ARN.");
   return {
     Version: "2012-10-17",
     Statement: [
       {
-        Sid: "OpsXNextDiscovery",
+        Sid: sid,
         Effect: "Allow",
         Principal: { AWS: `arn:aws:iam::${p.account}:root` },
         Action: "sts:AssumeRole",

@@ -134,5 +134,32 @@ services:
           cpus: "0.5"
           memory: 512M
 
+  # AWS changes (Phase 3): the only container that assumes Operator roles, and only for an approved, prechecked
+  # operation. Same read-only AWS config as discovery; separate so a discovery cycle never delays a change.
+  worker-operations:
+    image: opsx-next:${OPSX_VERSION:-0.1.0-dev}
+    command: ["node", "apps/worker/dist/main.js"]
+    environment:
+      OPSX_VERSION: ${OPSX_VERSION:-0.1.0-dev}
+      OPSX_WORKER_QUEUES: operations
+      OPSX_DATABASE_URL: *app-db-url
+      OPSX_TEMPORAL_ADDRESS: temporal:7233
+      HOME: /home/node
+      AWS_PROFILE: ${OPSX_AWS_PROFILE:-}
+      AWS_SDK_LOAD_CONFIG: "1"
+    volumes:
+      - ${OPSX_AWS_DIR:-./aws-none}:/home/node/.aws:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
 volumes:
   db_data:

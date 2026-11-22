@@ -21,8 +21,9 @@ aws sso login --profile opsx-lab
 aws sts get-caller-identity --profile opsx-lab
 ```
 
-The permission set you pick only needs `sts:AssumeRole` on `arn:aws:iam::*:role/OpsX-ReadOnly`. A dedicated minimal
-permission set ("OpsXDiscovery") is better than reusing an administrator one.
+The permission set you pick only needs `sts:AssumeRole` on `arn:aws:iam::*:role/OpsX-ReadOnly` (and, from Phase 3,
+on `arn:aws:iam::*:role/OpsX-Operator-*` for approved changes; see [aws-operations.md](aws-operations.md)). A
+dedicated minimal permission set ("OpsXDiscovery") is better than reusing an administrator one.
 
 Then in `deploy/.env`:
 

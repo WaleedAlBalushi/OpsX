@@ -7,6 +7,7 @@ COPY packages/crypto/package.json packages/crypto/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
 COPY packages/aws/package.json packages/aws/
+COPY packages/operations/package.json packages/operations/
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
@@ -30,6 +31,8 @@ COPY --from=build /app/packages/db/dist packages/db/dist
 COPY --from=build /app/packages/db/migrations packages/db/migrations
 COPY --from=build /app/packages/aws/package.json packages/aws/
 COPY --from=build /app/packages/aws/dist packages/aws/dist
+COPY --from=build /app/packages/operations/package.json packages/operations/
+COPY --from=build /app/packages/operations/dist packages/operations/dist
 COPY --from=build /app/apps/api/package.json apps/api/
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/apps/worker/package.json apps/worker/

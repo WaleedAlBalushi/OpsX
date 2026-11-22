@@ -361,6 +361,147 @@ describe("AWS connections", () => {
   });
 });
 
+// Operations (Phase 3). No AWS and no Temporal here: previews are seeded as the owner (what the operations worker would
+// store after reading AWS; test fixture only), and the job service is unreachable, which must fail honestly.
+describe("operations", () => {
+  const appr = new Session();
+  let conn = "";
+  let connB = "";
+  let org = "";
+  const preview = async (p: { tenant?: string; connection?: string; by?: string; tags?: Record<string, string>; expired?: boolean } = {}) =>
+    (
+      await t.admin.query<{ id: string }>(
+        `INSERT INTO operation_previews (org_id, tenant_id, connection_id, region, resource_type, resource_id, resource_name, action, input,
+           live, state_hash, plan, risk, environment, environment_reason, previewed_by, expires_at)
+         VALUES ($1, $2, $3, 'eu-north-1', 'ec2_instance', 'i-aaa', 'aster-web', 'ec2.stop', '{}', $4, 'h', '{"changes":[],"warnings":[],"cost":""}',
+           'medium', $5, 'fixture', $6, now() + ($7 || ' minutes')::interval) RETURNING id`,
+        [org, p.tenant ?? A, p.connection ?? conn, JSON.stringify({ state: "running", tags: p.tags ?? {} }),
+          p.tags?.Environment === "lab" ? "non_production" : "production", p.by ?? engId, p.expired ? "-1" : "15"],
+      )
+    ).rows[0]!.id;
+  const seedOp = async (p: { tenant?: string; connection?: string; status?: string; approvals?: number } = {}) =>
+    (
+      await t.admin.query<{ id: string }>(
+        `INSERT INTO operations (org_id, tenant_id, connection_id, region, resource_type, resource_id, action, tier, risk, environment,
+           environment_reason, state_hash, plan, decision, approvals_required, requested_by, idempotency_key, status)
+         VALUES ($1, $2, $3, 'eu-north-1', 'ec2_instance', 'i-aaa', 'ec2.stop', 'routine', 'medium', 'production', 'fixture', 'h',
+           '{"changes":[],"warnings":[],"cost":""}', '{"decision":"approve"}', $4, $5, $6, $7) RETURNING id`,
+        [org, p.tenant ?? A, p.connection ?? conn, p.approvals ?? 1, engId, randomBytes(8).toString("hex"), p.status ?? "awaiting_approval"],
+      )
+    ).rows[0]!.id;
+
+  beforeAll(async () => {
+    org = (await admin.get("/auth/me")).body.organization.id;
+    const conns = (await admin.get("/aws/connections")).body as { id: string; tenant_id: string }[];
+    conn = conns.find((c) => c.tenant_id === A)!.id;
+    connB = conns.find((c) => c.tenant_id === B)!.id;
+  });
+
+  it("lists the catalog: routine actions and resize, nothing that deletes", async () => {
+    const c = (await eng.get("/operations/catalog")).body as { id: string; tier: string }[];
+    expect(c.map((x) => x.id).sort()).toEqual(["ebs.snapshot", "ec2.create_image", "ec2.reboot", "ec2.resize", "ec2.start", "ec2.stop", "ec2.tags"]);
+    expect(c.find((x) => x.id === "ec2.resize")!.tier).toBe("modify");
+  });
+
+  it("denies a request no policy allows, and records the refusal", async () => {
+    const r = await eng.post("/operations", { previewId: await preview(), idempotencyKey: "key-denied-1" });
+    expect(r.status).toBe(403);
+    expect(r.body.detail).toMatch(/No operation policy allows/);
+    const ev = await t.admin.query("SELECT 1 FROM activity_events WHERE action = 'operation.denied' AND tenant_id = $1", [A]);
+    expect(ev.rowCount).toBe(1);
+  });
+
+  it("lets only a Security Admin manage policies (a Platform Admin isn't one by default)", async () => {
+    const body = { tenantId: A, effect: "allow", note: "Engineers may operate Aster" };
+    expect((await admin.post("/operations/policies", body)).status).toBe(403);
+    expect((await eng.post("/operations/policies", body)).status).toBe(403);
+    expect((await admin.post("/role-bindings", { userId: (await admin.get("/auth/me")).body.user.id, role: "security_admin", tenantId: null })).status).toBe(201);
+    expect((await admin.post("/operations/policies", body)).status).toBe(201);
+    expect((await admin.post("/operations/policies", { ...body, actions: ["ec2.delete_everything"] })).status).toBe(400);
+    expect((await eng.get("/operations/policies")).body.map((p: { note: string }) => p.note)).toEqual(["Engineers may operate Aster"]);
+  });
+
+  it("refuses while the connection has no Operator role, then fails honestly when the job service is down", async () => {
+    const r = await eng.post("/operations", { previewId: await preview(), idempotencyKey: "key-no-role-1" });
+    expect(r.status).toBe(409);
+    expect(r.body.detail).toMatch(/routine Operator role isn't enabled/);
+    await t.admin.query("UPDATE aws_connections SET operator_tiers = '{routine,modify}' WHERE id = $1", [conn]); // fixture: role checked
+    const p = await preview();
+    const down = await eng.post("/operations", { previewId: p, idempotencyKey: "key-temporal-down" });
+    expect(down.status).toBe(503);
+    expect(down.body.detail).toMatch(/Nothing was sent to AWS/);
+    const ops = (await eng.get("/operations")).body as { id: string; status: string; error: string; approvals_required: number }[];
+    expect(ops[0]).toMatchObject({ status: "failed", approvals_required: 1, error: expect.stringMatching(/never started/) });
+    // The same idempotency key returns the first request, never a second change.
+    const again = await eng.post("/operations", { previewId: p, idempotencyKey: "key-temporal-down" });
+    expect(again.body).toMatchObject({ id: ops[0]!.id, duplicate: true, status: "failed" });
+    const ev = await t.admin.query<{ action: string }>("SELECT action FROM activity_events WHERE target_id = $1 ORDER BY seq", [ops[0]!.id]);
+    expect(ev.rows.map((x) => x.action)).toEqual(["operation.requested", "operation.failed"]);
+  });
+
+  it("never trusts the browser: only your own, fresh preview can be requested", async () => {
+    expect((await eng.post("/operations", { previewId: await preview({ expired: true }), idempotencyKey: "key-expired-1" })).status).toBe(409);
+    const adminId = (await admin.get("/auth/me")).body.user.id;
+    expect((await eng.post("/operations", { previewId: await preview({ by: adminId }), idempotencyKey: "key-not-mine-1" })).status).toBe(403);
+    expect((await eng.post("/operations", { previewId: await preview({ tenant: B, connection: connB }), idempotencyKey: "key-foreign-1" })).status).toBe(404);
+  });
+
+  it("needs another person to approve: the requester can't, an engineer can't, an approver can (once)", async () => {
+    const u = await admin.post("/users", { name: "Appr A", email: "appr@test.local" });
+    await admin.post("/role-bindings", { userId: u.body.id, role: "approver", tenantId: A });
+    await appr.post("/auth/login", { email: "appr@test.local", password: u.body.oneTimePassword });
+    await appr.post("/auth/password", { current: u.body.oneTimePassword, next: "approver password 123" });
+    await enrol(appr);
+
+    const id = await seedOp();
+    expect((await eng.post(`/operations/${id}/approve`, {})).status).toBe(403);
+    const ok = await appr.post(`/operations/${id}/approve`, { note: "lab window" });
+    expect(ok.body).toEqual({ recorded: true, delivered: false }); // recorded; the workflow (down here) re-reads approvals
+    expect((await appr.post(`/operations/${id}/approve`, {})).status).toBe(409);
+    const d = (await appr.get(`/operations/${id}`)).body;
+    expect(d.decisions).toEqual([expect.objectContaining({ name: "Appr A", decision: "approve", note: "lab window" })]);
+    expect(d.steps.map((s: { name: string }) => s.name)).toEqual(["approval"]);
+    expect((await eng.get(`/operations/${id}`)).body.can).toEqual({ approve: false, cancel: true });
+
+    const other = await seedOp();
+    expect((await appr.post(`/operations/${other}/reject`, { note: "not today" })).status).toBe(200);
+    const done = await seedOp({ status: "succeeded" });
+    expect((await appr.post(`/operations/${done}/approve`, {})).status).toBe(409);
+  });
+
+  it("never shows or decides another customer's operations", async () => {
+    const foreign = await seedOp({ tenant: B, connection: connB });
+    expect((await eng.get(`/operations/${foreign}`)).status).toBe(404);
+    expect((await appr.post(`/operations/${foreign}/approve`, {})).status).toBe(404);
+    expect((await eng.get("/operations")).body.every((o: { tenant_id: string }) => o.tenant_id === A)).toBe(true);
+    expect((await admin.get("/operations")).body.some((o: { id: string }) => o.id === foreign)).toBe(true);
+  });
+
+  it("lets only a Platform Admin use the kill switch, recorded in the org chain", async () => {
+    expect((await eng.call("PUT", "/operations/kill-switch", { paused: true })).status).toBe(403);
+    const on = await admin.call("PUT", "/operations/kill-switch", { paused: true, reason: "incident drill" });
+    expect(on.body).toMatchObject({ paused: true, pausedBy: "Admin", reason: "incident drill" });
+    expect((await eng.get("/operations/kill-switch")).body.paused).toBe(true);
+    expect((await admin.call("PUT", "/operations/kill-switch", { paused: false })).body).toMatchObject({ paused: false, reason: null });
+    const ev = await t.admin.query<{ action: string }>("SELECT action FROM activity_events WHERE tenant_id IS NULL AND action LIKE 'operations.%' ORDER BY seq");
+    expect(ev.rows.map((x) => x.action)).toEqual(["operations.paused", "operations.resumed"]);
+  });
+
+  it("gives the Operator role and demo templates, and lets only a Tenant Admin enable roles", async () => {
+    const s = (await eng.get(`/operations/operator/${conn}`)).body;
+    expect(s.cloudFormation).toBeNull(); // no doctor yet: the trust policy needs OpsX's own identity
+    expect(s.note).toMatch(/doctor/);
+    expect(s.tiers.map((x: { roleArn: string }) => x.roleArn)).toEqual([
+      "arn:aws:iam::123456789012:role/OpsX-Operator-Routine",
+      "arn:aws:iam::123456789012:role/OpsX-Operator-Modify",
+    ]);
+    expect(s.demoInstance.Resources.OpsXDemoInstance.Properties.InstanceType).toBe("t3.micro");
+    expect((await eng.post(`/operations/operator/${conn}`, { tiers: ["routine"] })).status).toBe(403);
+    expect((await admin.post(`/operations/operator/${conn}`, { tiers: ["routine"] })).status).toBe(503); // checking needs the worker
+    expect((await admin.post(`/operations/operator/${conn}`, { tiers: [] })).body).toEqual({ enabled: [], check: [] });
+  });
+});
+
 describe("MFA and sessions", () => {
   it("refuses a replayed code on the next sign-in", async () => {
     const s = new Session();

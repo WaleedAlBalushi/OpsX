@@ -106,8 +106,8 @@ export async function readChainBatch(
     `SELECT id::text, seq::text, occurred_at, org_id::text, tenant_id::text, actor_type, actor_id::text, actor_label,
             action, target_type, target_id, outcome, detail, prev_hash, hash
      FROM activity_events
-     WHERE org_id = $1 AND tenant_id IS NOT DISTINCT FROM $2 AND seq > $3
-     ORDER BY seq LIMIT $4`,
+     WHERE org_id = $1 AND tenant_id IS NOT DISTINCT FROM $2 AND activity_events.seq > $3
+     ORDER BY activity_events.seq LIMIT $4`, // qualified: a bare "seq" would sort by the text output column (1, 10, 2…)
     [tx.ctx!.orgId, tenantId, afterSeq, limit],
   );
   return rows.map((r) => ({ ...r, seq: Number(r.seq) }));

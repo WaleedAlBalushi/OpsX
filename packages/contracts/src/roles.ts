@@ -29,7 +29,12 @@ export type Permission =
   | { kind: "user.manage" }
   | { kind: "binding.grant"; role: Role; tenantId: string | null }
   | { kind: "activity.org.read" }
-  | { kind: "evidence.verify" };
+  | { kind: "evidence.verify" }
+  // Operations (D9 §1). Requesting needs an Engineer binding: admins don't operate unless also bound as Engineer.
+  | { kind: "operation.request"; tenantId: string }
+  | { kind: "operation.approve"; tenantId: string }
+  | { kind: "operation.policy.manage"; tenantId: string }
+  | { kind: "operations.kill_switch" };
 
 const orgWide = (bs: readonly Binding[], ...roles: Role[]) =>
   bs.some((b) => b.tenantId === null && roles.includes(b.role));
@@ -59,6 +64,14 @@ export function can(bindings: readonly Binding[], p: Permission): boolean {
       return bindings.some((b) => b.tenantId === null);
     case "evidence.verify":
       return orgWide(bindings, "platform_admin", "security_admin");
+    case "operation.request":
+      return onTenant(bindings, p.tenantId, "engineer");
+    case "operation.approve":
+      return onTenant(bindings, p.tenantId, "approver", "security_admin");
+    case "operation.policy.manage":
+      return onTenant(bindings, p.tenantId, "security_admin");
+    case "operations.kill_switch":
+      return orgWide(bindings, "platform_admin");
   }
 }
 

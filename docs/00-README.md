@@ -1,8 +1,9 @@
 # OpsX Next · Design package (Phase 0)
 
 Status: **approved 2026-11-22** (all ⚑ recommendations accepted) · **Phase 1 built and verified**
-([progress note](progress/2026-11-22-phase1-foundation.md)) · the original OpsX repository (`/home/stone/OpsX`)
-was read only, never modified.
+([progress note](progress/2026-11-22-phase1-foundation.md)) · **Phase 2 built**, live lab check pending
+([plan](phase2-plan.md)) · **Phase 3a built** (operation engine, no UI yet; [plan](phase3-plan.md)) · the original
+OpsX repository (`/home/stone/OpsX`) was read only, never modified.
 
 OpsX Next is a new, independent platform where SOC, cloud and infrastructure engineers
 **Discover → Monitor → Investigate → Operate → Protect → Back up → Migrate → Restore → Verify**,

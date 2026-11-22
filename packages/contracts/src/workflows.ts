@@ -6,11 +6,53 @@ export const PLATFORM_TASK_QUEUE = "opsx-platform";
 /** Only the discovery worker polls this queue; only it holds the AWS base identity. */
 export const DISCOVERY_TASK_QUEUE = "opsx-discovery";
 
+/**
+ * Only the operations worker polls this queue; only it can assume Operator roles (changes). Kept apart from discovery
+ * so a long collection cycle never delays a change, and the reverse.
+ */
+export const OPERATIONS_TASK_QUEUE = "opsx-operations";
+
 export const WORKFLOWS = {
   chainVerification: "chainVerification",
   awsDiscovery: "awsDiscovery",
   awsDoctor: "awsDoctor",
+  operationPreview: "operationPreview",
+  operationRun: "operationRun",
+  operatorCheck: "operatorCheck",
 } as const;
+
+/** One operation (tenant context included). */
+export interface OpRef {
+  orgId: string;
+  tenantId: string;
+  operationId: string;
+}
+export const operationWorkflowId = (operationId: string) => `operation-${operationId}`;
+/** An approval or rejection was recorded: the workflow re-reads the approvals. */
+export const DECIDED_SIGNAL = "decided";
+/** The requester or an approver cancelled before anything was sent. */
+export const CANCEL_SIGNAL = "cancel";
+/** The kill switch was turned off. */
+export const RESUME_SIGNAL = "resume";
+
+export interface PreviewInput {
+  ref: ConnRef;
+  region: string;
+  resourceType: string;
+  resourceId: string;
+  action: string;
+  input: Record<string, unknown>;
+}
+export type PreviewOutput =
+  | {
+      ok: true;
+      live: Record<string, unknown>;
+      stateHash: string;
+      plan: { changes: { field: string; from: unknown; to: unknown }[]; warnings: string[]; cost: string };
+      tags: Record<string, string>;
+      name: string | null;
+    }
+  | { ok: false; problem: string };
 
 /** Which AWS connection a discovery workflow or activity works on (tenant context included). */
 export interface ConnRef {

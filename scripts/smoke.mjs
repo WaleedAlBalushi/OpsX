@@ -138,8 +138,51 @@ check("Explorer lists nothing it didn't read", explorer.total === 0 && explorer.
 const mon = (await call("GET", "/aws/monitoring")).body;
 check("Monitoring shows nothing healthy without evidence", mon.connections === 1 && mon.instances.length === 0 && mon.counts.healthy === 0);
 
-// 6. Tampering directly in the database is detected
-const db = (sql) => compose("exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "opsx_admin", "-d", "opsx", "-tAc", sql);
+// 6. Operations wiring (Phase 3): API → Temporal → operations worker. Still no AWS identity, so every request must end
+//    honestly (failed at the read before acting, nothing sent), and the kill switch must hold a request durably, even
+//    across a killed operations worker.
+const db = (sql) => compose("exec", "-T", "db", "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", "opsx_admin", "-d", "opsx", "-tAc", sql);
+const me = (await call("GET", "/auth/me")).body;
+await call("POST", "/role-bindings", { userId: me.user.id, role: "engineer", tenantId: a.id }); // admin ≠ operator unless bound (D9)
+await call("POST", "/role-bindings", { userId: me.user.id, role: "security_admin", tenantId: null });
+check("operation policy added by a Security Admin", (await call("POST", "/operations/policies", { tenantId: a.id, effect: "allow", note: "smoke: lab changes" })).status === 201);
+// Fixtures (labelled): the Operator role marked as checked, and a preview as the operations worker stores it after a read.
+db(`UPDATE aws_connections SET operator_tiers = '{routine}' WHERE id = '${conn.body.id}'`);
+const seedPreview = () =>
+  db(
+    `INSERT INTO operation_previews (org_id, tenant_id, connection_id, region, resource_type, resource_id, resource_name, action, input, live,
+       state_hash, plan, risk, environment, environment_reason, previewed_by)
+     VALUES ('${me.organization.id}', '${a.id}', '${conn.body.id}', 'eu-north-1', 'ec2_instance', 'i-0smoke', 'smoke', 'ec2.stop', '{}',
+       '{"state":"running","tags":{"Environment":"lab"}}', 'fixture', '{"changes":[],"warnings":[],"cost":""}', 'medium', 'non_production',
+       'fixture', '${me.user.id}') RETURNING id`,
+  ).trim().split("\n")[0];
+const finalOp = (id) =>
+  waitFor(`operation ${id} to finish`, async () => {
+    const o = (await call("GET", `/operations/${id}`)).body;
+    return ["succeeded", "failed", "unknown", "rejected", "expired", "cancelled"].includes(o.status) ? o : null;
+  }, 120_000);
+
+const op1 = await call("POST", "/operations", { previewId: seedPreview(), idempotencyKey: "smoke-op-1" });
+check("change request accepted (202, not done)", op1.status === 202 && op1.body.status === "ready", `${op1.status} ${op1.body?.status}`);
+const o1 = await finalOp(op1.body.id);
+check("without AWS access it fails at the read before acting", o1.status === "failed" && /Couldn't read the resource/.test(o1.error ?? ""), o1.error?.slice(0, 90));
+check("nothing was sent to AWS", !o1.steps.some((s) => s.name === "sending") && o1.sent_at === null);
+check("its lock is released", db("SELECT count(*) FROM resource_locks").trim() === "0");
+
+await call("PUT", "/operations/kill-switch", { paused: true, reason: "smoke drill" });
+const op2 = await call("POST", "/operations", { previewId: seedPreview(), idempotencyKey: "smoke-op-2" });
+await waitFor("operation paused by the kill switch", async () => (await call("GET", `/operations/${op2.body.id}`)).body.status === "paused", 60_000);
+check("the kill switch holds a request before anything is sent", true);
+compose("kill", "worker-operations");
+await sleep(5000);
+check("still paused while no operations worker exists", (await call("GET", `/operations/${op2.body.id}`)).body.status === "paused");
+compose("up", "-d", "worker-operations");
+await call("PUT", "/operations/kill-switch", { paused: false });
+const o2 = await finalOp(op2.body.id);
+check("after resume it continues from where it waited (new worker)", o2.status === "failed" && o2.steps.some((s) => s.name === "paused"), o2.steps.map((s) => s.name).join(","));
+check("and still sent nothing", !o2.steps.some((s) => s.name === "sending"));
+
+// 7. Tampering directly in the database is detected
 db("ALTER TABLE activity_events DISABLE TRIGGER activity_events_append_only");
 db(`UPDATE activity_events SET outcome = 'failed' WHERE id = (SELECT min(id) FROM activity_events WHERE tenant_id = '${b.id}')`);
 db("ALTER TABLE activity_events ENABLE TRIGGER activity_events_append_only");

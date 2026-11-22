@@ -10,10 +10,12 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@aws-sdk/client-sts": "3.1156.0",
     "@opsx/aws": "0.1.0",
     "@opsx/contracts": "0.1.0",
     "@opsx/crypto": "0.1.0",
     "@opsx/db": "0.1.0",
+    "@opsx/operations": "0.1.0",
     "@temporalio/activity": "1.25.0",
     "@temporalio/client": "1.25.0",
     "@temporalio/worker": "1.25.0",

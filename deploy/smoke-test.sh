@@ -10,6 +10,11 @@ PROJECT=opsx-next-smoke
 COMPOSE=(docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f deploy/docker-compose.yml)
 
 umask 077
+# A stack left by an earlier KEEP=1 run would keep its database (old passwords) and fail the new run's migrate step:
+# remove that throwaway stack first. Only this script's own project (opsx-next-smoke) is touched.
+if [[ -f "$ENV_FILE" ]]; then
+  "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+fi
 cat > "$ENV_FILE" <<EOF
 OPSX_VERSION=0.1.0-dev
 OPSX_WEB_PORT=5290

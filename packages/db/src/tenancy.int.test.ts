@@ -187,6 +187,15 @@ describe("evidence chain", () => {
     });
   });
 
+  it("verifies a chain longer than ten events (read in numeric, not text, order: 1, 2 … 10, not 1, 10, 2)", async () => {
+    await withContext(t.app, ctx([A]), async (tx) => {
+      for (let i = 0; i < 10; i++)
+        await appendEvidence(tx, { tenantId: A, actorType: "system", actorId: null, actorLabel: "test", action: "test.long_chain", outcome: "succeeded" });
+      const v = await verifyWholeChain(tx, A);
+      expect(v).toMatchObject({ ok: true, checked: 13 });
+    });
+  });
+
   it("refuses update and delete, even for a matching row", async () => {
     await expect(
       withContext(t.app, ctx([A]), (tx) => tx.query("UPDATE activity_events SET outcome = 'failed' WHERE tenant_id = $1", [A])),

@@ -1,13 +1,15 @@
 import { hostname } from "node:os";
-import { DISCOVERY_TASK_QUEUE, PLATFORM_TASK_QUEUE } from "@opsx/contracts";
+import { DISCOVERY_TASK_QUEUE, OPERATIONS_TASK_QUEUE, PLATFORM_TASK_QUEUE } from "@opsx/contracts";
 import { withoutContext } from "@opsx/db";
 import { NativeConnection, Worker } from "@temporalio/worker";
 import * as platformActivities from "./activities";
 import * as discoveryActivities from "./aws/activities";
 import { closePool, pool } from "./db";
+import * as operationActivities from "./ops/activities";
 
 // One binary, separate containers (docs/02-architecture.md §1): OPSX_WORKER_QUEUES=platform runs OpsX's own jobs;
-// OPSX_WORKER_QUEUES=discovery runs AWS discovery and is the only container given the AWS base identity.
+// OPSX_WORKER_QUEUES=discovery runs AWS discovery (read-only role); OPSX_WORKER_QUEUES=operations runs changes and is
+// the only one that assumes Operator roles. Both AWS workers get the AWS base identity; nothing else does.
 
 const address = process.env.OPSX_TEMPORAL_ADDRESS ?? "temporal:7233";
 const namespace = process.env.OPSX_TEMPORAL_NAMESPACE ?? "default";
@@ -15,6 +17,7 @@ const version = process.env.OPSX_VERSION ?? "0.1.0-dev";
 const QUEUES = {
   platform: { taskQueue: PLATFORM_TASK_QUEUE, activities: platformActivities },
   discovery: { taskQueue: DISCOVERY_TASK_QUEUE, activities: discoveryActivities },
+  operations: { taskQueue: OPERATIONS_TASK_QUEUE, activities: operationActivities },
 } as const;
 const selected = (process.env.OPSX_WORKER_QUEUES ?? "platform").split(",").map((s) => s.trim()) as Array<keyof typeof QUEUES>;
 const workerId = `${hostname()}:${process.pid}`;
@@ -46,7 +49,7 @@ async function connect(): Promise<NativeConnection> {
 }
 
 async function main(): Promise<void> {
-  for (const q of selected) if (!QUEUES[q]) throw new Error(`Unknown worker queue "${q}" (use platform, discovery).`);
+  for (const q of selected) if (!QUEUES[q]) throw new Error(`Unknown worker queue "${q}" (use platform, discovery, operations).`);
   const connection = await connect();
   const workers = await Promise.all(
     selected.map((q) =>

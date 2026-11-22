@@ -13,6 +13,7 @@ import { ProblemFilter } from "./http";
 import { PlatformController } from "./platform.controller";
 import { ResourcesController } from "./resources.controller";
 import { CostController } from "./cost.controller";
+import { OperationsController } from "./operations.controller";
 import { EnvironmentsController, TenantsController } from "./tenants.controller";
 import { BindingsController, UsersController } from "./users.controller";
 
@@ -29,6 +30,7 @@ import { BindingsController, UsersController } from "./users.controller";
     AwsController,
     ResourcesController,
     CostController,
+    OperationsController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

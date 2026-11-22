@@ -3,6 +3,7 @@ import type { ChainVerificationInput, ChainVerificationResult } from "@opsx/cont
 import type * as activities from "./activities";
 
 export { awsDiscovery, awsDoctor } from "./aws/workflows";
+export { operationPreview, operationRun, operatorCheck } from "./ops/workflows";
 
 // Workflow code runs in Temporal's deterministic sandbox: no I/O here, only activities, timers and plain logic.
 // Its progress (which chain, which batch, the verified head) lives in the workflow history, so a worker that is

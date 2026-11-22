@@ -14,6 +14,8 @@ The previous OpsX (`/home/stone/OpsX`) is a **read-only reference**: never modif
 - Secrets: sealed with the keyring (`seal`/`open`), never logged, never returned, never in git or evidence.
 - Accepted ≠ done, started ≠ verified, backed up ≠ recoverable, correlated ≠ caused.
 - Long-running or multi-step work runs as a Temporal workflow; activities must be safe to run twice.
+- Every AWS change is an operation: preview (OpsX's own read) → policy + approvals (requester ≠ approver) → precheck
+  (kill switch, lock, state hash) → sent once → read-back decides → evidence. No other code path writes to AWS.
 
 ## Layout
 
@@ -23,8 +25,9 @@ The previous OpsX (`/home/stone/OpsX`) is a **read-only reference**: never modif
 | `packages/contracts` | roles and `can()`, request schemas (Zod), response types, workflow names |
 | `packages/db` | SQL migrations (source of truth, RLS), migrate runner, `withContext`, evidence writer, Drizzle schema |
 | `packages/aws` | AWS client (credential cache, ledger middleware), collectors, engine, Region classes, doctor, policy and role templates |
+| `packages/operations` | Operation catalog (typed actions, read-back verify), policy engine + D9 approval matrix, run semantics, EC2 port, Operator role templates |
 | `apps/api` | NestJS API (`/api/v1`), serves the built web app; never holds AWS credentials |
-| `apps/worker` | Temporal worker: `OPSX_WORKER_QUEUES=platform` (OpsX jobs) or `discovery` (AWS; the only container with the AWS base identity) |
+| `apps/worker` | Temporal worker: `OPSX_WORKER_QUEUES=platform` (OpsX jobs), `discovery` (AWS reads, read-only role) or `operations` (AWS changes: the only one that assumes Operator roles) |
 | `apps/web` | React + Vite + Tailwind v4 + shadcn/ui |
 | `deploy/` | Compose stack, db init, smoke test |
 | `cli/opsxctl` | init, start, stop, status, logs, url, backup |
