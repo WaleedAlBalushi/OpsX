@@ -142,6 +142,8 @@ export const TENANCY_TABLES = [
   "aws_metrics",
   "aws_cloudtrail_events",
   "aws_trail_cursor",
+  "aws_cost_points",
+  "aws_billing_data",
 ] as const;
 
 /** Tables with no org or tenant data, deliberately without RLS. */

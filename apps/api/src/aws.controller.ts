@@ -16,7 +16,7 @@ import {
   type LedgerRow,
   type RegionRow,
 } from "@opsx/contracts";
-import { collector, monitorTask, policyDocument, roleTemplate, trustPolicy } from "@opsx/aws";
+import { billingStatement, collector, monitorTask, policyDocument, roleTemplate, trustPolicy } from "@opsx/aws";
 import { isUuid } from "@opsx/db";
 import { Auth } from "./auth/guard";
 import { ctxOf, type AuthContext } from "./auth/session";
@@ -32,6 +32,7 @@ const SELECT = `
   SELECT c.id, c.tenant_id, t.name AS tenant_name, c.environment_id, e.name AS environment_name, c.aws_account_id,
          c.role_arn, c.external_id, c.home_region, c.region_mode, c.regions, c.enabled_regions, c.status, c.paused,
          c.last_doctor, c.last_doctor_at, c.budget_calls_per_day, c.budget_usd_per_day::text,
+         c.billing_enabled, c.ce_requests_per_day, c.billing_refreshed_at,
          (SELECT count(*)::int FROM aws_resources r WHERE r.connection_id = c.id AND r.gone_at IS NULL) AS resources,
          (SELECT max(last_success) FROM aws_coverage v WHERE v.connection_id = c.id) AS last_success,
          (SELECT coalesce(sum(calls), 0)::int FROM api_call_ledger l WHERE l.connection_id = c.id
@@ -150,7 +151,7 @@ export class AwsController {
     try {
       if (raw) {
         trust = trustPolicy(raw, c.external_id);
-        cfn = roleTemplate({ callerArn: raw, externalId: c.external_id, regions });
+        cfn = roleTemplate({ callerArn: raw, externalId: c.external_id, regions, billing: c.billing_enabled });
       } else if (c.last_doctor)
         note =
           "The doctor couldn't find OpsX's own AWS identity, which the trust policy must name. Set up the discovery worker's AWS sign-in (docs/runbooks/aws-connect.md), then run the doctor again.";
@@ -163,7 +164,11 @@ export class AwsController {
       roleArn: c.role_arn,
       externalId: c.external_id,
       trustPolicy: trust,
-      permissionsPolicy: policyDocument([], regions),
+      permissionsPolicy: (() => {
+        const p = policyDocument([], regions);
+        if (c.billing_enabled) (p.Statement as unknown[]).push(billingStatement());
+        return p;
+      })(),
       cloudFormation: cfn,
       note,
     };
@@ -214,6 +219,26 @@ export class AwsController {
     return { queued: true };
   }
 
+  /** Asks for a cost refresh now (Cost Explorer requests count against the connection's daily cap). */
+  @Post(":id/billing-refresh")
+  @HttpCode(202)
+  async billingRefresh(@Auth() a: AuthContext, @Param("id") id: string) {
+    const c = await getConn(a, id);
+    if (!can(a.bindings, { kind: "environment.manage", tenantId: c.tenant_id })) throw problems.forbidden();
+    if (!c.billing_enabled) throw problems.conflict("Cost reading is off for this connection. Turn it on first (Setup tab).");
+    if (c.status !== "ok" && c.status !== "partial") throw problems.conflict("Run the connection doctor first.");
+    await inContext(ctxOf(a), async (tx) => {
+      await tx.query("UPDATE aws_connections SET billing_requested_at = now() WHERE id = $1", [id]);
+      await recordBy(tx, a, { tenantId: c.tenant_id, action: "aws.billing_refresh_requested", targetType: "aws_connection", targetId: id, outcome: "succeeded" });
+    });
+    try {
+      await ensureDiscovery(refOf(a, c), true);
+    } catch {
+      throw problems.unavailable("The job service (Temporal) isn't reachable.");
+    }
+    return { queued: true };
+  }
+
   @Patch(":id")
   async update(@Auth() a: AuthContext, @Param("id") id: string, @Body() body: unknown): Promise<AwsConnectionRow> {
     const c = await getConn(a, id);
@@ -223,10 +248,12 @@ export class AwsController {
       await tx.query(
         `UPDATE aws_connections SET region_mode = coalesce($2, region_mode), regions = coalesce($3, regions),
            budget_calls_per_day = coalesce($4, budget_calls_per_day), budget_usd_per_day = coalesce($5, budget_usd_per_day),
-           paused = coalesce($6, paused),
+           paused = coalesce($6, paused), billing_enabled = coalesce($7, billing_enabled),
+           ce_requests_per_day = coalesce($8, ce_requests_per_day),
            enabled_regions_at = CASE WHEN $2 = 'all' THEN NULL ELSE enabled_regions_at END
          WHERE id = $1`,
-        [id, b.regionMode ?? null, b.regions ?? null, b.budgetCallsPerDay ?? null, b.budgetUsdPerDay ?? null, b.paused ?? null],
+        [id, b.regionMode ?? null, b.regions ?? null, b.budgetCallsPerDay ?? null, b.budgetUsdPerDay ?? null, b.paused ?? null,
+          b.billingEnabled ?? null, b.ceRequestsPerDay ?? null],
       );
       await recordBy(tx, a, { tenantId: c.tenant_id, action: "aws.connection_updated", targetType: "aws_connection", targetId: id, outcome: "succeeded", detail: b });
       return (await tx.one<AwsConnectionRow>(`${SELECT} WHERE c.id = $1`, [id]))!;

@@ -14,6 +14,7 @@ import { ActivityPage } from "@/pages/activity";
 import { AdminPage } from "@/pages/admin";
 import { LoginPage, MfaEnrollPage, MfaVerifyPage, PasswordChangePage, SetupPage } from "@/pages/auth";
 import { CommandCenterPage } from "@/pages/command-center";
+import { CostPage } from "@/pages/cost";
 import { CustomersPage } from "@/pages/customers";
 import { ExplorerPage } from "@/pages/explorer";
 import { MonitoringPage } from "@/pages/monitoring";
@@ -37,6 +38,7 @@ const BUILT: Record<string, React.ReactNode> = {
   admin: <AdminPage />,
   explorer: <ExplorerPage />,
   monitoring: <MonitoringPage />,
+  cost: <CostPage />,
 };
 
 function NotFound() {

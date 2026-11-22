@@ -348,7 +348,8 @@ export function AwsConnectionPage() {
           <TabsTrigger value="regions">Regions</TabsTrigger>
           <TabsTrigger value="usage">API usage</TabsTrigger>
         </TabsList>
-        <TabsContent value="setup">
+        <TabsContent value="setup" className="grid gap-6">
+          <BillingSettings conn={c} manage={manage} />
           <SetupTab id={id} />
         </TabsContent>
         <TabsContent value="doctor">
@@ -365,6 +366,65 @@ export function AwsConnectionPage() {
         </TabsContent>
       </Tabs>
     </>
+  );
+}
+
+function BillingSettings({ conn, manage }: { conn: AwsConnectionRow; manage: boolean }) {
+  const qc = useQueryClient();
+  const [cap, setCap] = useState(String(conn.ce_requests_per_day));
+  const save = useMutation({
+    mutationFn: (b: { billingEnabled?: boolean; ceRequestsPerDay?: number }) => api.patch<AwsConnectionRow>(`/aws/connections/${conn.id}`, b),
+    onSuccess: async (r) => {
+      toast.success(
+        r.billing_enabled
+          ? "Cost reading is on. Redeploy the role template below: it now includes three billing read permissions."
+          : "Cost reading is off. Its permissions can be removed from the role.",
+      );
+      await qc.invalidateQueries({ queryKey: ["aws-connection", conn.id] });
+      await qc.invalidateQueries({ queryKey: ["aws-setup", conn.id] });
+    },
+    onError: (e) => toast.error(messageOf(e)),
+  });
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <div className="space-y-1.5">
+          <CardTitle className="flex items-center gap-2">
+            Cost reading <StatusText tone={conn.billing_enabled ? "ok" : "unknown"}>{conn.billing_enabled ? "On" : "Off"}</StatusText>
+          </CardTitle>
+          <CardDescription>
+            Reads daily cost, credits, AWS's forecast and budgets once a day. Needs ce:GetCostAndUsage, ce:GetCostForecast and
+            budgets:ViewBudget. Cost Explorer charges $0.01 per request; OpsX never exceeds the daily cap.
+            {conn.billing_refreshed_at ? ` Last read ${formatAgo(conn.billing_refreshed_at)}.` : ""}
+          </CardDescription>
+        </div>
+        {manage && (
+          <Button variant={conn.billing_enabled ? "outline" : "default"} disabled={save.isPending} onClick={() => save.mutate({ billingEnabled: !conn.billing_enabled })}>
+            {conn.billing_enabled ? "Turn off" : "Turn on"}
+          </Button>
+        )}
+      </CardHeader>
+      {manage && conn.billing_enabled && (
+        <CardContent>
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save.mutate({ ceRequestsPerDay: Number(cap) });
+            }}
+          >
+            <div className="grid gap-2">
+              <Label htmlFor="ce-cap">Cost Explorer requests per day</Label>
+              <Input id="ce-cap" type="number" min={0} max={100} value={cap} onChange={(e) => setCap(e.target.value)} className="w-32" />
+            </div>
+            <Button type="submit" variant="outline" disabled={save.isPending || Number(cap) === conn.ce_requests_per_day}>
+              Save cap
+            </Button>
+            <p className="text-xs text-muted-foreground">A daily refresh uses about 3 requests; the rest allows manual refreshes.</p>
+          </form>
+        </CardContent>
+      )}
+    </Card>
   );
 }
 

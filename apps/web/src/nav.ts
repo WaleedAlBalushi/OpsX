@@ -144,7 +144,7 @@ export const NAV: AreaGroup[] = [
         path: "/cost",
         icon: CircleDollarSign,
         question: "What does it cost, why did it change, and what can we save?",
-        built: false,
+        built: true,
         phase: 2,
         plan: ["Billed amounts kept apart from forecasts and estimates", "OpsX's own AWS API cost measured, not guessed"],
       },

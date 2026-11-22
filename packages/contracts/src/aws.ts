@@ -23,7 +23,46 @@ export const UpdateAwsConnectionBody = z.object({
   budgetCallsPerDay: z.number().int().min(100).max(5_000_000).optional(),
   budgetUsdPerDay: z.number().min(0).max(1000).optional(),
   paused: z.boolean().optional(),
+  billingEnabled: z.boolean().optional(),
+  ceRequestsPerDay: z.number().int().min(0).max(100).optional(),
 });
+
+export type BillingPartState = "ok" | "denied" | "not_enabled" | "failed" | "cap";
+
+/** Cost Intelligence for one connection. `aws` = AWS's own numbers; `opsx` = OpsX's comparisons, labelled. */
+export interface CostOverview {
+  connections: { id: string; tenant_id: string; environment_name: string; tenant_name: string; billing_enabled: boolean }[];
+  connectionId: string | null;
+  billingEnabled: boolean;
+  refreshedAt: string | null;
+  parts: Record<string, { state: BillingPartState; error: string | null; requests: number }>;
+  ce: { usedToday: number; cap: number };
+  aws: {
+    unit: string;
+    mtd: number;
+    daily: { day: string; amount: number; estimated: boolean }[];
+    services: { service: string; mtd: number; prevSame: number }[];
+    recordTypes: { key: string; amount: number }[];
+    forecast: { from: string; to: string; amount: number | null; unit: string; low: number | null; high: number | null; readAt: string } | null;
+    budgets: { name: string; timeUnit: string | null; limit: number | null; unit: string | null; actual: number | null; forecast: number | null }[] | null;
+  } | null;
+  opsx: {
+    prevSame: number;
+    prevMonth: number;
+    increases: { service: string; last7: number; prev7: number; change: number | null }[];
+    window: Record<string, string>;
+  } | null;
+  own: {
+    days: number;
+    calls: number;
+    usd: number;
+    usdPerMonth: number | null;
+    eventsPerMonth: number | null;
+    withinTargets: boolean | null;
+    targets: { usdPerMonth: number; eventsPerMonth: number };
+    byService: { service: string; operation: string; calls: number; usd: number }[];
+  };
+}
 
 export interface AwsDoctorStep {
   name: string;
@@ -74,6 +113,9 @@ export interface AwsConnectionRow {
   last_success: string | null;
   calls_today: number;
   usd_today: string;
+  billing_enabled: boolean;
+  ce_requests_per_day: number;
+  billing_refreshed_at: string | null;
 }
 
 export interface CoverageRow {

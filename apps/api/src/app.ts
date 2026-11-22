@@ -12,6 +12,7 @@ import { config } from "./config";
 import { ProblemFilter } from "./http";
 import { PlatformController } from "./platform.controller";
 import { ResourcesController } from "./resources.controller";
+import { CostController } from "./cost.controller";
 import { EnvironmentsController, TenantsController } from "./tenants.controller";
 import { BindingsController, UsersController } from "./users.controller";
 
@@ -27,6 +28,7 @@ import { BindingsController, UsersController } from "./users.controller";
     PlatformController,
     AwsController,
     ResourcesController,
+    CostController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

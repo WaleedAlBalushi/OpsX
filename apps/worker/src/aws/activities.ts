@@ -27,6 +27,13 @@ import {
   trailWindow,
   WORKLOAD_TYPES,
   type TrailEvent,
+  BILLING_REGION,
+  BILLING_TASK,
+  readBilling,
+  requestGate,
+  type BillingRead,
+  type PartState,
+  type Point,
   type Activity,
   type AwsCollector,
   type AwsTarget,
@@ -55,6 +62,9 @@ interface ConnRow {
   paused: boolean;
   budget_calls_per_day: number;
   budget_usd_per_day: string;
+  billing_enabled: boolean;
+  ce_requests_per_day: number;
+  billing_requested_at: Date | null;
 }
 
 async function loadConn(ref: ConnRef): Promise<ConnRow | null> {
@@ -147,6 +157,13 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
       if (force || refresh || due <= now) tasks.push({ collector: col.id, region, intervalMin: interval });
       else soonest = Math.min(soonest, due);
     }
+  if (conn.billing_enabled) {
+    const c = covMap.get(`${GLOBAL}|${BILLING_TASK.id}`);
+    const due = nextDue({ lastAttempt: c?.last_attempt ?? null, intervalMin: BILLING_TASK.intervalMin, backoffUntil: c?.backoff_until ?? null, now }).getTime();
+    const asked = !!conn.billing_requested_at && (!c?.last_attempt || conn.billing_requested_at > c.last_attempt);
+    if (asked || due <= now) tasks.push({ collector: BILLING_TASK.id, region: GLOBAL, intervalMin: BILLING_TASK.intervalMin });
+    else soonest = Math.min(soonest, due);
+  }
   for (const region of regions) {
     const interval = trailIntervalMin(classMap.get(region) ?? "unknown");
     const c = covMap.get(`${region}|${TRAIL_TASK.id}`);
@@ -187,6 +204,7 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
 export async function runTask(ref: ConnRef, task: Task): Promise<{ state: string; count: number | null; changes: number; calls: number }> {
   if (monitorTask(task.collector)) return runMonitor(ref, task);
   if (task.collector === TRAIL_TASK.id) return runTrail(ref, task);
+  if (task.collector === BILLING_TASK.id) return runBilling(ref, task);
   const col = collector(task.collector);
   if (!col) return { state: "failed", count: null, changes: 0, calls: 0 };
   const conn = await loadConn(ref);
@@ -279,6 +297,91 @@ async function runMonitor(ref: ConnRef, task: Task): Promise<{ state: string; co
     await storeLedger(tx, ref, ledger.drain());
   });
   return { state: failure?.state ?? "complete", count: failure ? null : count, changes: 0, calls };
+}
+
+const BILLING_COVERAGE: Record<PartState, string> = { ok: "complete", denied: "denied", not_enabled: "not_enabled", failed: "failed", cap: "budget_paused" };
+
+/** Daily cost refresh (Cost Explorer under its own daily cap, budgets free). Every amount is AWS's number. */
+async function runBilling(ref: ConnRef, task: Task): Promise<{ state: string; count: number | null; changes: number; calls: number }> {
+  const conn = await loadConn(ref);
+  if (!conn || !conn.billing_enabled) return { state: "never", count: null, changes: 0, calls: 0 };
+  Context.current().heartbeat(task);
+  const ledger = new Ledger();
+  const started = Date.now();
+  const used = await withContext(pool(), ctxOf(ref), async (tx) =>
+    Number(
+      (await tx.one<{ n: string }>(
+        `SELECT coalesce(sum(calls), 0)::text AS n FROM api_call_ledger
+         WHERE connection_id = $1 AND day = (now() AT TIME ZONE 'UTC')::date AND service = 'CostExplorer'`,
+        [ref.connectionId],
+      ))!.n,
+    ),
+  );
+  const gate = requestGate(conn.ce_requests_per_day, used);
+  const { ctx, close } = makeCtx(targetOf(ref, conn), conn.aws_account_id, GLOBAL, BILLING_REGION, ledger);
+  let read: BillingRead;
+  try {
+    read = await readBilling(ctx, conn.aws_account_id, gate);
+  } finally {
+    close();
+  }
+  const daily = read.parts.daily!.state;
+  await withContext(pool(), ctxOf(ref), async (tx) => {
+    const replace = async (granularity: "day" | "month", dimension: string, from: string, points: Point[] | null) => {
+      if (!points) return; // a failed part keeps what was read before; it never becomes "$0"
+      await tx.query("DELETE FROM aws_cost_points WHERE connection_id = $1 AND granularity = $2 AND dimension = $3 AND period >= $4", [
+        ref.connectionId,
+        granularity,
+        dimension,
+        from,
+      ]);
+      if (points.length)
+        await tx.query(
+          `INSERT INTO aws_cost_points (org_id, tenant_id, connection_id, granularity, period, dimension, key, amount, unit, estimated)
+           SELECT $1, $2, $3, $4, x.period, $5, x.key, x.amount, x.unit, x.estimated
+           FROM jsonb_to_recordset($6::jsonb) AS x(period date, key text, amount numeric, unit text, estimated boolean)`,
+          [ref.orgId, ref.tenantId, ref.connectionId, granularity, dimension, JSON.stringify(points.slice(0, 20_000))],
+        );
+    };
+    await replace("day", "service", read.dailyFrom, read.daily);
+    await replace("month", "record_type", read.monthFrom, read.recordTypes);
+    for (const [part, data] of [["forecast", read.forecast], ["budgets", read.budgets]] as const)
+      if (data)
+        await tx.query(
+          `INSERT INTO aws_billing_data (org_id, tenant_id, connection_id, part, data, read_at) VALUES ($1, $2, $3, $4, $5, now())
+           ON CONFLICT (connection_id, part) DO UPDATE SET data = EXCLUDED.data, read_at = now()`,
+          [ref.orgId, ref.tenantId, ref.connectionId, part, JSON.stringify(data)],
+        );
+    await tx.query(
+      `UPDATE aws_connections SET billing_parts = $2, billing_refreshed_at = CASE WHEN $3 THEN now() ELSE billing_refreshed_at END
+       WHERE id = $1`,
+      [ref.connectionId, JSON.stringify(read.parts), daily === "ok"],
+    );
+    const failed = daily !== "ok";
+    const prev = await tx.one<{ failures: number }>(
+      "SELECT failures FROM aws_coverage WHERE connection_id = $1 AND region = $2 AND collector = $3",
+      [ref.connectionId, GLOBAL, BILLING_TASK.id],
+    );
+    const failures = failed ? (prev?.failures ?? 0) + 1 : 0;
+    const state = BILLING_COVERAGE[daily];
+    // A capped day waits for the next UTC day; other failures back off like collectors.
+    const backoff = !failed ? 0 : daily === "cap" ? 60 : backoffMinutes(state, failures);
+    await coverage(tx, ref, GLOBAL, BILLING_TASK.id, {
+      state,
+      count: read.daily?.length ?? null,
+      durationMs: Date.now() - started,
+      error: failed ? read.parts.daily!.error : null,
+      missing: daily === "denied" ? "ce:GetCostAndUsage" : null,
+      cause: null,
+      note: `Cost Explorer requests this refresh: ${gate.used()} (cap ${conn.ce_requests_per_day} a day, ${used + gate.used()} used today).`,
+      success: !failed,
+      failures,
+      nextDueMin: failed ? Math.max(backoff, 60) : task.intervalMin,
+      backoffMin: backoff,
+    });
+    await storeLedger(tx, ref, ledger.drain());
+  });
+  return { state: BILLING_COVERAGE[daily], count: read.daily?.length ?? null, changes: 0, calls: ledger.calls };
 }
 
 const TRAIL_RETENTION_DAYS = 90;
