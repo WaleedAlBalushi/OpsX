@@ -1,0 +1,110 @@
+# OpsX Next, single host. Created and driven by cli/opsxctl (which writes deploy/.env).
+# Everything binds to 127.0.0.1: reach it through an SSH tunnel or a private network. Never expose it publicly.
+name: opsx-next
+
+x-db-app-url: &app-db-url postgres://opsx_app:${OPSX_DB_APP_PASSWORD:?run cli/opsxctl init}@db:5432/opsx
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: opsx_admin
+      POSTGRES_PASSWORD: ${OPSX_DB_ADMIN_PASSWORD:?run cli/opsxctl init}
+      POSTGRES_DB: opsx
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?run cli/opsxctl init}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./db-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${OPSX_DB_PORT:-5441}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsx_admin -d opsx"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # Durable job service (docs/02-architecture.md §1). PostgreSQL-backed; the auto-setup image creates its schema.
+  # Phase 8 hardening replaces it with temporalio/server + an admin-tools schema job.
+  temporal:
+    image: temporalio/auto-setup:1.29.7
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD}
+      POSTGRES_SEEDS: db
+      SKIP_DB_CREATE: "true" # databases are created by deploy/db-init, owned by the temporal role
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Optional Temporal web UI for operators: `docker compose --profile debug up -d temporal-ui`.
+  temporal-ui:
+    image: temporalio/ui:2.56.1
+    profiles: ["debug"]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "127.0.0.1:${OPSX_TEMPORAL_UI_PORT:-8233}:8080"
+    depends_on:
+      - temporal
+
+  migrate:
+    build: ..
+    image: opsx-next:${OPSX_VERSION:-0.1.0-dev}
+    command: ["node", "packages/db/dist/migrate-cli.js"]
+    environment:
+      OPSX_DB_ADMIN_URL: postgres://opsx_admin:${OPSX_DB_ADMIN_PASSWORD}@db:5432/opsx
+      OPSX_DB_APP_PASSWORD: ${OPSX_DB_APP_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: opsx-next:${OPSX_VERSION:-0.1.0-dev}
+    command: ["node", "apps/api/dist/main.js"]
+    environment:
+      OPSX_VERSION: ${OPSX_VERSION:-0.1.0-dev}
+      OPSX_DATABASE_URL: *app-db-url
+      OPSX_MASTER_KEYS: ${OPSX_MASTER_KEYS:?run cli/opsxctl init}
+      OPSX_SETUP_TOKEN: ${OPSX_SETUP_TOKEN:-}
+      OPSX_TEMPORAL_ADDRESS: temporal:7233
+      OPSX_COOKIE_SECURE: ${OPSX_COOKIE_SECURE:-false}
+      OPSX_WEB_DIST: /app/apps/web/dist
+      OPSX_API_PORT: 3200
+    ports:
+      - "127.0.0.1:${OPSX_WEB_PORT:-5280}:3200"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3200/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    image: opsx-next:${OPSX_VERSION:-0.1.0-dev}
+    command: ["node", "apps/worker/dist/main.js"]
+    environment:
+      OPSX_VERSION: ${OPSX_VERSION:-0.1.0-dev}
+      OPSX_DATABASE_URL: *app-db-url
+      OPSX_TEMPORAL_ADDRESS: temporal:7233
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
+
+volumes:
+  db_data:

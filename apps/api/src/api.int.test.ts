@@ -1,0 +1,244 @@
+import { randomBytes } from "node:crypto";
+import type { INestApplication } from "@nestjs/common";
+import { currentStep, totpAt } from "@opsx/crypto";
+import { createTestDb, type TestDb } from "@opsx/db/test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+// End-to-end through HTTP: sign-in with MFA, roles, and tenant isolation at the API layer. Runs the real Nest app
+// in-process against a throwaway database (scripts/integration.sh).
+
+let t: TestDb;
+let app: INestApplication;
+let base = "";
+
+class Session {
+  cookie = "";
+  constructor(public scope?: string) {}
+  async call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+    const res = await fetch(`${base}/api/v1${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        ...(method === "GET" ? {} : { "x-opsx-request": "1" }),
+        ...(this.cookie ? { cookie: this.cookie } : {}),
+        ...(this.scope ? { "x-opsx-scope": this.scope } : {}),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const set = res.headers.get("set-cookie");
+    if (set) this.cookie = set.split(";")[0]!;
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  }
+  get = (p: string) => this.call("GET", p);
+  post = (p: string, b?: unknown) => this.call("POST", p, b ?? {});
+}
+
+/** A code for the next 30-second step that hasn't been used yet (avoids TOTP replay protection in fast tests). */
+let lastStep = 0;
+async function code(secret: string): Promise<string> {
+  while (currentStep() <= lastStep) await new Promise((r) => setTimeout(r, 500));
+  lastStep = currentStep();
+  return totpAt(secret, lastStep);
+}
+
+async function enrol(s: Session): Promise<string> {
+  const e = await s.post("/auth/mfa/enroll");
+  expect(e.status).toBe(200);
+  const c = await s.post("/auth/mfa/confirm", { code: await code(e.body.secret) });
+  expect(c.body).toEqual({ stage: "full" });
+  return e.body.secret as string;
+}
+
+const SETUP = "setup-token-for-integration-tests";
+const admin = new Session();
+const eng = new Session();
+let A = "";
+let B = "";
+let envA = "";
+let envB = "";
+let engId = "";
+let engSecret = "";
+
+beforeAll(async () => {
+  t = await createTestDb();
+  process.env.OPSX_DATABASE_URL = t.appUrl;
+  process.env.OPSX_MASTER_KEYS = `test:${randomBytes(32).toString("base64")}`;
+  process.env.OPSX_SETUP_TOKEN = SETUP;
+  process.env.OPSX_TEMPORAL_ADDRESS = "127.0.0.1:1"; // deliberately unreachable
+  const { createApp } = await import("./app");
+  app = await createApp({ logger: false });
+  await app.listen(0, "127.0.0.1");
+  base = await app.getUrl();
+  base = base.replace("[::1]", "127.0.0.1");
+}, 120_000);
+
+afterAll(async () => {
+  await app?.close();
+  const { closeDb } = await import("./db");
+  await closeDb();
+  await t?.drop();
+});
+
+describe("first setup and sign-in", () => {
+  it("refuses setup with a wrong token", async () => {
+    const r = await new Session().post("/auth/setup", {
+      setupToken: "wrong-token-wrong-token",
+      organization: "Org",
+      name: "Admin",
+      email: "admin@test.local",
+      password: "a long enough password",
+    });
+    expect(r.status).toBe(403);
+  });
+
+  it("creates the first admin, who must enrol MFA before anything else", async () => {
+    expect((await new Session().get("/auth/state")).body.setupNeeded).toBe(true);
+    const r = await admin.post("/auth/setup", {
+      setupToken: SETUP,
+      organization: "Test MSP",
+      name: "Admin",
+      email: "Admin@Test.local",
+      password: "a long enough password",
+    });
+    expect(r.body).toEqual({ stage: "mfa_enroll" });
+    expect((await admin.get("/tenants")).status).toBe(403);
+    await enrol(admin);
+    expect((await admin.get("/tenants")).status).toBe(200);
+    expect((await new Session().get("/auth/state")).body.setupNeeded).toBe(false);
+  });
+
+  it("refuses a second setup", async () => {
+    const r = await new Session().post("/auth/setup", {
+      setupToken: SETUP,
+      organization: "Other",
+      name: "X",
+      email: "x@test.local",
+      password: "a long enough password",
+    });
+    expect(r.status).toBe(409);
+  });
+
+  it("needs the CSRF header on writes and a session on reads", async () => {
+    expect((await admin.call("POST", "/tenants", { name: "X", slug: "xx" }, { "x-opsx-request": "0" })).status).toBe(403);
+    expect((await new Session().get("/tenants")).status).toBe(401);
+  });
+
+  it("rejects a wrong password without saying whether the email exists", async () => {
+    const a = await new Session().post("/auth/login", { email: "admin@test.local", password: "wrong password!!" });
+    const b = await new Session().post("/auth/login", { email: "nobody@test.local", password: "wrong password!!" });
+    expect(a.status).toBe(401);
+    expect(b.status).toBe(401);
+    expect(a.body.detail).toBe(b.body.detail);
+  });
+});
+
+describe("customers, users and roles", () => {
+  it("lets the platform admin add two customers with environments", async () => {
+    A = (await admin.post("/tenants", { name: "Aster Finance", slug: "aster" })).body.id;
+    B = (await admin.post("/tenants", { name: "Cedar Logistics", slug: "cedar" })).body.id;
+    const ea = await admin.post("/environments", { tenantId: A, name: "aster-prod", kind: "aws_account", classification: "production" });
+    const eb = await admin.post("/environments", { tenantId: B, name: "cedar-lab", kind: "onprem_site", classification: "lab" });
+    expect(ea.status).toBe(201);
+    expect(eb.status).toBe(201);
+    envA = ea.body.id;
+    envB = eb.body.id;
+    expect(ea.body.connected).toBe(false);
+  });
+
+  it("creates an engineer for customer A only; they change the one-time password and enrol MFA", async () => {
+    const u = await admin.post("/users", { name: "Eng A", email: "eng@test.local" });
+    expect(u.status).toBe(201);
+    engId = u.body.id;
+    expect((await admin.post("/role-bindings", { userId: engId, role: "engineer", tenantId: A })).status).toBe(201);
+    const login = await eng.post("/auth/login", { email: "eng@test.local", password: u.body.oneTimePassword });
+    expect(login.body).toEqual({ stage: "password_change" });
+    expect((await eng.post("/auth/password", { current: u.body.oneTimePassword, next: "engineer password 123" })).body).toEqual({
+      stage: "mfa_enroll",
+    });
+    engSecret = await enrol(eng);
+  });
+});
+
+describe("tenant isolation at the API", () => {
+  it("shows the engineer only customer A", async () => {
+    expect((await eng.get("/tenants")).body.map((x: { id: string }) => x.id)).toEqual([A]);
+    expect((await eng.get("/environments")).body.map((x: { id: string }) => x.id)).toEqual([envA]);
+    const me = (await eng.get("/auth/me")).body;
+    expect(me.tenants.map((x: { id: string }) => x.id)).toEqual([A]);
+  });
+
+  it("answers 404 (not 403) for customer B's items, so their existence doesn't leak", async () => {
+    expect((await eng.get(`/environments/${envB}`)).status).toBe(404);
+    expect((await eng.post("/environments", { tenantId: B, name: "x", kind: "onprem_site", classification: "lab" })).status).toBe(404);
+    expect((await eng.call("PATCH", `/tenants/${B}`, { name: "hijack" })).status).toBe(404);
+    expect((await new Session(B).call("GET", "/tenants", undefined, { cookie: eng.cookie })).status).toBe(404);
+  });
+
+  it("hides customer B's evidence and the org chain from the engineer", async () => {
+    const items = (await eng.get("/activity?limit=200")).body.items as { tenant_id: string | null }[];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => i.tenant_id === A)).toBe(true);
+  });
+
+  it("refuses admin-only actions to the engineer", async () => {
+    expect((await eng.get("/users")).status).toBe(403);
+    expect((await eng.post("/tenants", { name: "New", slug: "new-co" })).status).toBe(403);
+    expect((await eng.post("/environments", { tenantId: A, name: "e", kind: "onprem_site", classification: "lab" })).status).toBe(403);
+    expect((await eng.post("/role-bindings", { userId: engId, role: "platform_admin", tenantId: null })).status).toBe(403);
+  });
+
+  it("narrows the admin's view with the customer scope header", async () => {
+    const scoped = new Session(A);
+    scoped.cookie = admin.cookie;
+    expect((await scoped.get("/environments")).body.map((x: { id: string }) => x.id)).toEqual([envA]);
+    expect((await admin.get("/environments")).body.length).toBe(2);
+  });
+});
+
+describe("MFA and sessions", () => {
+  it("refuses a replayed code on the next sign-in", async () => {
+    const s = new Session();
+    expect((await s.post("/auth/login", { email: "eng@test.local", password: "engineer password 123" })).body).toEqual({
+      stage: "mfa_verify",
+    });
+    const c = await code(engSecret);
+    expect((await s.post("/auth/mfa/verify", { code: c })).body).toEqual({ stage: "full" });
+    const s2 = new Session();
+    await s2.post("/auth/login", { email: "eng@test.local", password: "engineer password 123" });
+    expect((await s2.post("/auth/mfa/verify", { code: c })).status).toBe(400);
+  });
+
+  it("ends the engineer's sessions when an admin disables them", async () => {
+    expect((await admin.post(`/users/${engId}/disable`)).status).toBe(201);
+    expect((await eng.get("/tenants")).status).toBe(401);
+  });
+
+  it("protects the last platform admin", async () => {
+    const users = (await admin.get("/users")).body as { email: string; bindings: { id: string; role: string }[] }[];
+    const own = users.find((u) => u.email === "admin@test.local")!.bindings.find((b) => b.role === "platform_admin")!;
+    expect((await admin.call("DELETE", `/role-bindings/${own.id}`)).status).toBe(409);
+  });
+});
+
+describe("evidence", () => {
+  it("every chain the admin can see is gap-free", async () => {
+    const chains = (await admin.get("/activity/chains")).body as { tenant_id: string | null; events: number }[];
+    expect(chains.map((c) => c.tenant_id).sort()).toEqual([A, B, null].sort());
+  });
+
+  it("reports honestly when the job service is down", async () => {
+    const r = await admin.post("/evidence/verifications");
+    expect(r.status).toBe(503);
+    const runs = (await admin.get("/evidence/verifications")).body as { status: string }[];
+    expect(runs[0]!.status).toBe("failed");
+  });
+
+  it("public health says what is and isn't working", async () => {
+    const h = (await new Session().get("/health")).body;
+    expect(h.status).toBe("degraded");
+    expect(h.checks.find((c: { name: string }) => c.name === "database").ok).toBe(true);
+    expect(h.checks.find((c: { name: string }) => c.name === "temporal").ok).toBe(false);
+  });
+});

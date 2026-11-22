@@ -1,0 +1,140 @@
+// End-to-end smoke test against a running stack (driven by deploy/smoke-test.sh). Uses only the public API, like a
+// browser would. Exit code 0 = every check passed.
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { currentStep, totpAt } = require("../packages/crypto/dist/index.js");
+
+const BASE = process.env.SMOKE_BASE;
+const SETUP = process.env.SMOKE_SETUP_TOKEN;
+const COMPOSE = JSON.parse(process.env.SMOKE_COMPOSE); // ["docker","compose","-p",...]
+const PASSWORD = process.env.SMOKE_ADMIN_PASSWORD;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failures = 0;
+
+function check(name, ok, detail = "") {
+  console.log(`${ok ? "  ok  " : "  FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
+  if (!ok) failures++;
+}
+
+let cookie = "";
+async function call(method, path, body) {
+  const res = await fetch(`${BASE}/api/v1${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...(method === "GET" ? {} : { "x-opsx-request": "1" }),
+      ...(cookie ? { cookie } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const set = res.headers.get("set-cookie");
+  if (set) cookie = set.split(";")[0];
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+function compose(...args) {
+  return execFileSync(COMPOSE[0], [...COMPOSE.slice(1), ...args], { encoding: "utf8" });
+}
+
+async function waitFor(what, fn, timeoutMs, everyMs = 1000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(everyMs);
+  }
+}
+
+async function runVerification(query) {
+  const r = await call("POST", `/evidence/verifications${query}`);
+  check("verification starts", r.status === 201, `status ${r.status}`);
+  return r.body.id;
+}
+
+const run = async (id) => (await call("GET", `/evidence/verifications/${id}`)).body;
+
+console.log(`Smoke test against ${BASE}`);
+
+// 1. Platform health
+const health = await waitFor(
+  "healthy platform",
+  async () => {
+    // The API may not be listening yet while the stack starts: treat connection errors as "not yet".
+    const h = await call("GET", "/health").then((r) => r.body, () => null);
+    return h?.status === "ok" ? h : null;
+  },
+  180_000,
+  3000,
+);
+check("platform healthy", health.status === "ok", health.checks.map((c) => `${c.name}:${c.ok}`).join(" "));
+
+// 2. First setup + MFA enrolment
+const setup = await call("POST", "/auth/setup", {
+  setupToken: SETUP,
+  organization: "Smoke Test Org",
+  name: "Smoke Admin",
+  email: "smoke-admin@opsx.test",
+  password: PASSWORD,
+});
+check("setup creates the first admin", setup.status === 200 && setup.body.stage === "mfa_enroll");
+check("product locked before MFA", (await call("GET", "/tenants")).status === 403);
+const enrol = await call("POST", "/auth/mfa/enroll");
+const confirm = await call("POST", "/auth/mfa/confirm", { code: totpAt(enrol.body.secret, currentStep()) });
+check("MFA enrolment completes sign-in", confirm.body?.stage === "full");
+
+// 3. Customers and environments
+const a = (await call("POST", "/tenants", { name: "Aster Finance", slug: "aster" })).body;
+const b = (await call("POST", "/tenants", { name: "Cedar Logistics", slug: "cedar" })).body;
+check("two customers created", !!a?.id && !!b?.id);
+for (const [t, n] of [
+  [a, "aster-prod"],
+  [b, "cedar-lab"],
+])
+  check(`environment ${n}`, (await call("POST", "/environments", { tenantId: t.id, name: n, kind: "aws_account", classification: "lab" })).status === 201);
+
+const chains = (await call("GET", "/activity/chains")).body;
+const total = chains.reduce((s, c) => s + c.events, 0);
+check("three evidence chains exist", chains.length === 3, `${total} events`);
+
+// 4. Durable verification survives a killed worker
+const id1 = await runVerification("?batch=1&pauseMs=2500");
+const before = await waitFor("first progress", async () => {
+  const r = await run(id1);
+  return r.events_checked > 0 ? r : null;
+}, 60_000);
+compose("kill", "worker");
+console.log(`       worker killed after ${before.events_checked} event(s) verified`);
+await sleep(8000);
+const during = await run(id1);
+check("run stays 'running' while no worker exists", during.status === "running", `checked ${during.events_checked}`);
+compose("up", "-d", "worker");
+let lowest = Infinity;
+const done = await waitFor("run completion after restart", async () => {
+  const r = await run(id1);
+  lowest = Math.min(lowest, r.events_checked);
+  return r.status !== "running" ? r : null;
+}, 180_000);
+check("run continued from its saved progress (never reset)", lowest >= during.events_checked, `lowest after restart ${lowest}`);
+check("run completed after the restart", done.status === "completed", `status ${done.status}`);
+check("every event verified once", done.events_checked >= total, `${done.events_checked} checked, ${total} at start`);
+check("no broken chain", done.broken_chains === 0);
+
+// 5. Tampering directly in the database is detected
+const db = (sql) => compose("exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "opsx_admin", "-d", "opsx", "-tAc", sql);
+db("ALTER TABLE activity_events DISABLE TRIGGER activity_events_append_only");
+db(`UPDATE activity_events SET outcome = 'failed' WHERE id = (SELECT min(id) FROM activity_events WHERE tenant_id = '${b.id}')`);
+db("ALTER TABLE activity_events ENABLE TRIGGER activity_events_append_only");
+const id2 = await runVerification("");
+const tampered = await waitFor("tamper run", async () => {
+  const r = await run(id2);
+  return r.status !== "running" ? r : null;
+}, 120_000);
+check("tampered chain detected", tampered.broken_chains === 1, `broken ${tampered.broken_chains}`);
+check("the broken chain is Cedar's", tampered.result.some((x) => x.tenantId === b.id));
+
+console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll smoke checks passed.");
+process.exit(failures ? 1 : 0);

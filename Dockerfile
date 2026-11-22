@@ -1,0 +1,36 @@
+# One image for api, worker and migrate (different commands). Debian, not Alpine: the Temporal worker's native
+# core and the SWC workflow bundler need glibc.
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json .npmrc ./
+COPY packages/crypto/package.json packages/crypto/
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/db/package.json packages/db/
+COPY apps/api/package.json apps/api/
+COPY apps/worker/package.json apps/worker/
+COPY apps/web/package.json apps/web/
+RUN npx -y npm@10.9.2 ci --no-fund --no-audit
+COPY tsconfig.base.json ./
+COPY packages packages
+COPY apps apps
+RUN npm run build && npx -y npm@10.9.2 prune --omit=dev --no-fund --no-audit
+
+FROM node:22-bookworm-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules node_modules
+COPY --from=build /app/packages/crypto/package.json packages/crypto/
+COPY --from=build /app/packages/crypto/dist packages/crypto/dist
+COPY --from=build /app/packages/contracts/package.json packages/contracts/
+COPY --from=build /app/packages/contracts/dist packages/contracts/dist
+COPY --from=build /app/packages/db/package.json packages/db/
+COPY --from=build /app/packages/db/dist packages/db/dist
+COPY --from=build /app/packages/db/migrations packages/db/migrations
+COPY --from=build /app/apps/api/package.json apps/api/
+COPY --from=build /app/apps/api/dist apps/api/dist
+COPY --from=build /app/apps/worker/package.json apps/worker/
+COPY --from=build /app/apps/worker/dist apps/worker/dist
+COPY --from=build /app/apps/web/dist apps/web/dist
+USER node
+CMD ["node", "apps/api/dist/main.js"]

@@ -1,0 +1,50 @@
+# OpsX Next: contributor and coding-agent rules
+
+Read `docs/00-README.md` first (design package and decisions), then only the files your task touches.
+The previous OpsX (`/home/stone/OpsX`) is a **read-only reference**: never modify it from this project.
+
+## Invariants (enforced in code and tests)
+
+- No evidence ≠ healthy. Missing data is Unknown or "not connected", never green, never 0.
+- No fabricated data in the product: fixtures live only in tests; simulated or lab data is always labelled.
+- Every user action: authenticated, permission-checked (`@opsx/contracts` `can()`), and recorded as evidence
+  (`appendEvidence`) in the same transaction as the change.
+- Tenant isolation: every query runs through `withContext()` (PostgreSQL RLS, forced). A table with `tenant_id`
+  must have an RLS policy reading `opsx_tenants()`; the schema test fails otherwise. Foreign IDs answer 404.
+- Secrets: sealed with the keyring (`seal`/`open`), never logged, never returned, never in git or evidence.
+- Accepted ≠ done, started ≠ verified, backed up ≠ recoverable, correlated ≠ caused.
+- Long-running or multi-step work runs as a Temporal workflow; activities must be safe to run twice.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `packages/crypto` | secretbox v2 (key IDs), scrypt passwords, TOTP, evidence hash chain, tokens |
+| `packages/contracts` | roles and `can()`, request schemas (Zod), response types, workflow names |
+| `packages/db` | SQL migrations (source of truth, RLS), migrate runner, `withContext`, evidence writer, Drizzle schema |
+| `apps/api` | NestJS API (`/api/v1`), serves the built web app |
+| `apps/worker` | Temporal worker (task queue `opsx-platform`) |
+| `apps/web` | React + Vite + Tailwind v4 + shadcn/ui |
+| `deploy/` | Compose stack, db init, smoke test |
+| `cli/opsxctl` | init, start, stop, status, logs, url, backup |
+
+## Commands
+
+```bash
+npm run build                                  # all packages and apps
+npx vitest run --project unit                  # unit tests
+bash scripts/integration.sh                    # integration tests on a throwaway PostgreSQL
+bash deploy/smoke-test.sh                      # end-to-end on a throwaway stack (kills the worker mid-run)
+cli/opsxctl init | start | status | backup     # dev / single-host stack (http://127.0.0.1:5280)
+```
+
+npm 9.2 on this host crashes on workspaces: install with `npx -y npm@10.9.2 install` (`.npmrc` sets
+`legacy-peer-deps`; Temporal's peers `protobufjs@8` and `long` are declared at the root).
+
+## Change rules
+
+1. Migrations: add `packages/db/migrations/NNNN_name.sql`; never edit an applied one (checksums are enforced).
+2. Pin exact dependency versions that are at least two weeks old.
+3. New page: shadcn components + `components/opsx` (`DataState`, `StatusText`, `Kpi`); every state handled.
+4. Say what is built, planned or unverified; never present a planned capability as working.
+5. Never commit or push without the owner's OK.
