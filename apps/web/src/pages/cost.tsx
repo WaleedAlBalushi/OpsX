@@ -20,7 +20,12 @@ import { useCan } from "@/lib/session";
 // Cost Intelligence (Phase 2c part 2). Three kinds of number, each labelled: AWS's billing figures (with AWS's
 // "estimated" flag), OpsX's comparisons of those figures, and OpsX's own measured cost of reading the account.
 
-const money = (v: number | null | undefined, unit = "USD") => (v == null ? "—" : unit === "USD" ? `$${v.toFixed(2)}` : `${v.toFixed(2)} ${unit}`);
+const money = (v: number | null | undefined, unit = "USD") => {
+  if (v == null) return "—";
+  const sign = v < 0 ? "−" : "";
+  const abs = Math.abs(v).toFixed(2);
+  return unit === "USD" ? `${sign}$${abs}` : `${sign}${abs} ${unit}`;
+};
 
 const PART_LABEL: Record<string, string> = { daily: "Daily cost", record_types: "Credits and refunds", forecast: "AWS forecast", budgets: "Budgets" };
 const PART_STATE: Record<string, string> = { denied: "denied by IAM", not_enabled: "Cost Explorer not enabled", failed: "failed", cap: "daily request cap reached" };
@@ -173,7 +178,7 @@ export function CostPage() {
                   <DayBars days={d.aws.daily} unit={d.aws.unit} label="Daily cost" />
                 </CardContent>
               </Card>
-              <div className="grid gap-6 @5xl/main:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 @5xl/main:grid-cols-2">
                 <Card>
                   <CardHeader>
                     <CardTitle>By service</CardTitle>
@@ -206,7 +211,7 @@ export function CostPage() {
                     )}
                   </CardContent>
                 </Card>
-                <div className="grid gap-6">
+                <div className="grid grid-cols-1 gap-6">
                   <Card>
                     <CardHeader>
                       <CardTitle>Increases · OpsX comparison</CardTitle>
@@ -322,7 +327,7 @@ function OwnCost({ own, ce, billing }: { own: CostOverview["own"]; ce: CostOverv
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Call (last 7 days)</TableHead>
+                <TableHead>Call (7 complete days)</TableHead>
                 <TableHead className="text-right">Calls</TableHead>
                 <TableHead className="text-right">Est. cost</TableHead>
               </TableRow>

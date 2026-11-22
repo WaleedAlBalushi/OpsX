@@ -47,7 +47,7 @@ export class CostController {
       );
       const byService = await tx.query<CostOverview["own"]["byService"][number]>(
         `SELECT service, operation, sum(calls)::int AS calls, sum(est_usd)::float8 AS usd FROM api_call_ledger
-         WHERE connection_id = $1 AND day >= (now() AT TIME ZONE 'UTC')::date - 7
+         WHERE connection_id = $1 AND day < (now() AT TIME ZONE 'UTC')::date AND day >= (now() AT TIME ZONE 'UTC')::date - 7
          GROUP BY service, operation ORDER BY sum(est_usd) DESC, sum(calls) DESC LIMIT 15`,
         [id],
       );

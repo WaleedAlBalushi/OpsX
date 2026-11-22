@@ -33,6 +33,7 @@ class Session {
   }
   get = (p: string) => this.call("GET", p);
   post = (p: string, b?: unknown) => this.call("POST", p, b ?? {});
+  patch = (p: string, b: unknown) => this.call("PATCH", p, b);
 }
 
 /** A code for the next 30-second step that hasn't been used yet (avoids TOTP replay protection in fast tests). */
@@ -296,6 +297,67 @@ describe("AWS connections", () => {
     expect((await eng.get(`/aws/resource?connection=${connB}&region=eu-north-1&type=ec2_instance&id=i-bbb`)).status).toBe(404);
     expect((await eng.get("/aws/monitoring")).body.instances.map((i: { resource_id: string }) => i.resource_id)).toEqual(["i-aaa"]);
     expect((await admin.get("/aws/resources")).body.total).toBe(3);
+  });
+
+  // Cost Intelligence: AWS's figures, OpsX's comparisons and OpsX's own measured cost stay apart. Seeded as the owner.
+  it("measures OpsX's own cost from the ledger and shows no AWS figures while cost reading is off", async () => {
+    const org = (await admin.get("/auth/me")).body.organization.id;
+    const empty = (await eng.get(`/aws/cost?connection=${connId}`)).body;
+    expect(empty).toMatchObject({ billingEnabled: false, aws: null, opsx: null, own: { days: 0, usdPerMonth: null, withinTargets: null } });
+    // Seven complete days of 1,000 calls costing $0.10 each, plus two Cost Explorer requests today (not a complete day).
+    await t.admin.query(
+      `INSERT INTO api_call_ledger (org_id, tenant_id, connection_id, day, region, service, operation, calls, est_usd)
+       SELECT $1, $2, $3, (now() AT TIME ZONE 'UTC')::date - g, 'eu-north-1', 'EC2', 'DescribeInstances', 1000, 0.1 FROM generate_series(1, 7) g`,
+      [org, A, connId],
+    );
+    await t.admin.query(
+      `INSERT INTO api_call_ledger (org_id, tenant_id, connection_id, day, region, service, operation, calls, est_usd)
+       VALUES ($1, $2, $3, (now() AT TIME ZONE 'UTC')::date, 'us-east-1', 'CostExplorer', 'GetCostAndUsage', 2, 0.02)`,
+      [org, A, connId],
+    );
+    const c = (await eng.get(`/aws/cost?connection=${connId}`)).body;
+    expect(c.aws).toBeNull();
+    expect(c.ce).toEqual({ usedToday: 2, cap: 10 });
+    expect(c.own).toMatchObject({ days: 7, calls: 7000, eventsPerMonth: 30000, withinTargets: true });
+    expect(c.own.usdPerMonth).toBeCloseTo(3, 6);
+  });
+
+  it("shows AWS's own billing figures once an admin turns cost reading on", async () => {
+    expect((await eng.patch(`/aws/connections/${connId}`, { billingEnabled: true })).status).toBe(403);
+    expect((await admin.patch(`/aws/connections/${connId}`, { billingEnabled: true })).body.billing_enabled).toBe(true);
+    const org = (await admin.get("/auth/me")).body.organization.id;
+    await t.admin.query(
+      `INSERT INTO aws_cost_points (org_id, tenant_id, connection_id, granularity, period, dimension, key, amount, unit, estimated)
+       VALUES ($1, $2, $3, 'day', (now() AT TIME ZONE 'UTC')::date, 'service', 'Amazon Elastic Compute Cloud - Compute', 2.5, 'USD', true),
+              ($1, $2, $3, 'month', date_trunc('month', now() AT TIME ZONE 'UTC')::date, 'record_type', 'Usage', 2.5, 'USD', true)`,
+      [org, A, connId],
+    );
+    await t.admin.query(
+      `INSERT INTO aws_billing_data (org_id, tenant_id, connection_id, part, data) VALUES ($1, $2, $3, 'forecast', '{"amount": 40, "unit": "USD", "from": "2026-11-22", "to": "2026-12-01", "low": 35, "high": 46}')`,
+      [org, A, connId],
+    );
+    const c = (await eng.get(`/aws/cost?connection=${connId}`)).body;
+    expect(c.billingEnabled).toBe(true);
+    expect(c.aws).toMatchObject({ unit: "USD", mtd: 2.5, recordTypes: [{ key: "Usage", amount: 2.5 }], forecast: { amount: 40 }, budgets: null });
+    expect(c.aws.services[0]).toMatchObject({ service: "Amazon Elastic Compute Cloud - Compute", mtd: 2.5 });
+    expect(c.aws.daily.at(-1)).toMatchObject({ amount: 2.5, estimated: true });
+    expect(c.opsx).toMatchObject({ increases: [] });
+  });
+
+  it("never shows another customer's costs", async () => {
+    const org = (await admin.get("/auth/me")).body.organization.id;
+    await t.admin.query("UPDATE aws_connections SET billing_enabled = true WHERE id = $1", [connB]);
+    await t.admin.query(
+      `INSERT INTO aws_cost_points (org_id, tenant_id, connection_id, granularity, period, dimension, key, amount, unit)
+       VALUES ($1, $2, $3, 'day', (now() AT TIME ZONE 'UTC')::date, 'service', 'Amazon RDS', 99, 'USD')`,
+      [org, B, connB],
+    );
+    const mine = (await eng.get("/aws/cost")).body;
+    expect(mine.connections.map((x: { id: string }) => x.id)).toEqual([connId]);
+    expect(mine.connectionId).toBe(connId);
+    expect((await eng.get(`/aws/cost?connection=${connB}`)).status).toBe(404);
+    expect((await eng.get("/aws/cost?connection=not-a-uuid")).status).toBe(404);
+    expect((await admin.get(`/aws/cost?connection=${connB}`)).body.aws.mtd).toBe(99);
   });
 });
 

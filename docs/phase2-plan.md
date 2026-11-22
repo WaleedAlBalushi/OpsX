@@ -2,8 +2,9 @@
 
 Progress: **2a built** ([note](progress/2026-11-22-phase2a-aws-connections.md)), **2b built**
 ([note](progress/2026-11-22-phase2b-explorer-monitoring.md)), **2c part 1 built** (services + CloudTrail,
-[note](progress/2026-11-22-phase2c1-services-cloudtrail.md)); live lab check waits on the owner's AWS sign-in and role
-deployment ([runbook](runbooks/aws-connect.md)). Next: 2c part 2, Cost Intelligence and the 7-day measurement.
+[note](progress/2026-11-22-phase2c1-services-cloudtrail.md)), **2c part 2 built** (Cost Intelligence,
+[note](progress/2026-11-22-phase2c2-cost.md)). Left: the live lab check and the 7-day measurement, both waiting on the
+owner's AWS sign-in and role deployment ([runbook](runbooks/aws-connect.md)).
 
 Status: **approved 2026-11-22.** Owner decisions: (1) base identity = IAM Identity Center (SSO) profile on the WSL
 host, mounted read-only into the discovery worker only, which assumes `OpsX-ReadOnly` with an external ID;

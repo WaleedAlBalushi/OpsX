@@ -33,7 +33,7 @@ export function ActivityPage() {
   return (
     <>
       <PageHeader title="Activity & Evidence" question="Who did what, and can we prove it?" />
-      <div className="grid gap-6 @5xl/main:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 @5xl/main:grid-cols-2">
         <ChainsCard />
         <VerificationsCard />
       </div>
