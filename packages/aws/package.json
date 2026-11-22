@@ -10,9 +10,16 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-auto-scaling": "3.1156.0",
+    "@aws-sdk/client-cloudtrail": "3.1156.0",
     "@aws-sdk/client-cloudwatch": "3.1156.0",
     "@aws-sdk/client-ec2": "3.1156.0",
+    "@aws-sdk/client-elastic-load-balancing-v2": "3.1156.0",
     "@aws-sdk/client-health": "3.1156.0",
+    "@aws-sdk/client-lambda": "3.1156.0",
+    "@aws-sdk/client-rds": "3.1156.0",
+    "@aws-sdk/client-resource-explorer-2": "3.1156.0",
+    "@aws-sdk/client-s3": "3.1156.0",
     "@aws-sdk/client-sts": "3.1156.0"
   }
 }

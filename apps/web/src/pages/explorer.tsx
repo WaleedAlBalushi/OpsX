@@ -405,7 +405,7 @@ function ResourcePage() {
       <Card>
         <CardHeader>
           <CardTitle>Changes seen</CardTitle>
-          <CardDescription>Differences between OpsX's reads (not who made them: CloudTrail actors arrive in Phase 3).</CardDescription>
+          <CardDescription>Differences between OpsX's reads: confirmed changes, without who made them (see the API calls below).</CardDescription>
         </CardHeader>
         <CardContent>
           {!d.changes.length ? (
@@ -419,6 +419,35 @@ function ResourcePage() {
                     <span className="text-xs text-muted-foreground">{formatTime(c.detected_at)}</span>
                   </div>
                   {c.fields.length > 0 && <div className="font-mono text-xs text-muted-foreground">{c.fields.join(", ")}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent API calls naming this resource</CardTitle>
+          <CardDescription>
+            CloudTrail write events (last 90 days). An API call says who asked for what; it isn't proof of the resulting change.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!d.apiCalls.length ? (
+            <DataState kind="empty">
+              No write call naming this resource has been read. CloudTrail is polled every 5–30 minutes; calls before the connection aren't read.
+            </DataState>
+          ) : (
+            <ul className="divide-y text-sm">
+              {d.apiCalls.map((c, i) => (
+                <li key={i} className="grid gap-0.5 py-2">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-mono text-xs">{c.event_name}</span>
+                    <StatusText tone={c.outcome === "success" ? "ok" : "warn"}>{c.outcome === "success" ? "Accepted" : `Refused · ${c.error_code ?? "error"}`}</StatusText>
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground" title={c.actor ?? ""}>
+                    {formatTime(c.event_time)} · {c.actor ?? "actor not recorded"}
+                  </div>
                 </li>
               ))}
             </ul>

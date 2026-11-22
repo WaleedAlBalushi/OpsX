@@ -1,3 +1,4 @@
+import { CloudTrailClient, LookupEventsCommand } from "@aws-sdk/client-cloudtrail";
 import { DescribeAlarmsCommand, CloudWatchClient } from "@aws-sdk/client-cloudwatch";
 import { DescribeInstancesCommand, EC2Client } from "@aws-sdk/client-ec2";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
@@ -122,15 +123,20 @@ export async function runDoctor(input: {
   for (const region of input.regions) {
     const ec2 = instrument(new EC2Client(sdkConfig(target, region, ledger)), ledger, region);
     const cw = instrument(new CloudWatchClient(sdkConfig(target, region, ledger)), ledger, region);
+    const ct = instrument(new CloudTrailClient(sdkConfig(target, region, ledger)), ledger, region);
     try {
       const reach = await attempt(`Region ${region}`, () => ec2.send(new DescribeInstancesCommand({ DryRun: true, MaxResults: 5 })), "ec2:DescribeInstances");
       const ok = reach.state !== "fail";
       steps.push(ok ? { name: `Region ${region}`, state: "ok", detail: "EC2 endpoint answered." } : reach);
-      if (ok)
+      if (ok) {
         steps.push(await attempt(`${region} · cloudwatch:DescribeAlarms`, () => cw.send(new DescribeAlarmsCommand({ MaxRecords: 1 })), "cloudwatch:DescribeAlarms"));
+        // Change detection: one event of history, the smallest read. Without it changes are found later, by the scheduled reads.
+        steps.push(await attempt(`${region} · cloudtrail:LookupEvents`, () => ct.send(new LookupEventsCommand({ MaxResults: 1 })), "cloudtrail:LookupEvents"));
+      }
     } finally {
       ec2.destroy();
       cw.destroy();
+      ct.destroy();
     }
   }
 

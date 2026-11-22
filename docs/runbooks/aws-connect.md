@@ -68,3 +68,7 @@ Compare the counts with the AWS console (EC2 → Instances, Volumes, Security gr
 - **Health events** need a Business support plan or higher; without it the collector shows *Not enabled* and is
   re-tried weekly, not every 15 minutes.
 - Changing the permission set used for SSO changes the base identity: regenerate and redeploy the trust policy.
+- **When OpsX adds collectors, the generated policy grows.** Redeploy the template from the Setup tab (update the
+  stack); until then the new reads show as *Denied* with the exact missing action, never as zero.
+- **CloudTrail:** write events are polled every 5 min (active Regions) to 30 min (empty ones) and kept 90 days with the
+  actor's ARN and source IP; user agents and request parameters are never stored.

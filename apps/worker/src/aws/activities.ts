@@ -20,7 +20,13 @@ import {
   readInstanceMetrics,
   readStatusChecks,
   runDoctor,
+  collectorsFor,
+  lookupWrites,
+  TRAIL_TASK,
+  trailIntervalMin,
+  trailWindow,
   WORKLOAD_TYPES,
+  type TrailEvent,
   type Activity,
   type AwsCollector,
   type AwsTarget,
@@ -113,8 +119,8 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
        WHERE connection_id = $1 AND day = (now() AT TIME ZONE 'UTC')::date`,
       [ref.connectionId],
     ))!,
-    cov: await tx.query<{ region: string; collector: string; last_attempt: Date | null; backoff_until: Date | null }>(
-      "SELECT region, collector, last_attempt, backoff_until FROM aws_coverage WHERE connection_id = $1",
+    cov: await tx.query<{ region: string; collector: string; last_attempt: Date | null; backoff_until: Date | null; refresh_requested_at: Date | null }>(
+      "SELECT region, collector, last_attempt, backoff_until, refresh_requested_at FROM aws_coverage WHERE connection_id = $1",
       [ref.connectionId],
     ),
     classes: await tx.query<{ region: string; activity: Activity }>("SELECT region, activity FROM aws_regions WHERE connection_id = $1", [ref.connectionId]),
@@ -136,9 +142,18 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
       const c = covMap.get(`${region}|${col.id}`);
       const interval = intervalFor(col.intervalMin, classMap.get(region) ?? "unknown", col.scope);
       const due = nextDue({ lastAttempt: c?.last_attempt ?? null, intervalMin: interval, backoffUntil: c?.backoff_until ?? null, now }).getTime();
-      if (force || due <= now) tasks.push({ collector: col.id, region, intervalMin: interval });
+      // A CloudTrail write event on this collector's resources asks for a re-read now (targeted, not a full cycle).
+      const refresh = !!c?.refresh_requested_at && (!c.last_attempt || c.refresh_requested_at > c.last_attempt);
+      if (force || refresh || due <= now) tasks.push({ collector: col.id, region, intervalMin: interval });
       else soonest = Math.min(soonest, due);
     }
+  for (const region of regions) {
+    const interval = trailIntervalMin(classMap.get(region) ?? "unknown");
+    const c = covMap.get(`${region}|${TRAIL_TASK.id}`);
+    const due = nextDue({ lastAttempt: c?.last_attempt ?? null, intervalMin: interval, backoffUntil: c?.backoff_until ?? null, now }).getTime();
+    if (force || due <= now) tasks.push({ collector: TRAIL_TASK.id, region, intervalMin: interval });
+    else soonest = Math.min(soonest, due);
+  }
   for (const r of instanceRegions) {
     if (!regions.includes(r.region)) continue;
     for (const m of MONITOR_TASKS) {
@@ -171,6 +186,7 @@ export async function planCycle(ref: ConnRef, force: boolean): Promise<Plan> {
 /** Runs one collector in one Region and stores the result with its ledger lines. */
 export async function runTask(ref: ConnRef, task: Task): Promise<{ state: string; count: number | null; changes: number; calls: number }> {
   if (monitorTask(task.collector)) return runMonitor(ref, task);
+  if (task.collector === TRAIL_TASK.id) return runTrail(ref, task);
   const col = collector(task.collector);
   if (!col) return { state: "failed", count: null, changes: 0, calls: 0 };
   const conn = await loadConn(ref);
@@ -263,6 +279,94 @@ async function runMonitor(ref: ConnRef, task: Task): Promise<{ state: string; co
     await storeLedger(tx, ref, ledger.drain());
   });
   return { state: failure?.state ?? "complete", count: failure ? null : count, changes: 0, calls };
+}
+
+const TRAIL_RETENTION_DAYS = 90;
+
+/** One CloudTrail poll of one Region: store new write events, ask the owning collectors for a re-read. */
+async function runTrail(ref: ConnRef, task: Task): Promise<{ state: string; count: number | null; changes: number; calls: number }> {
+  const conn = await loadConn(ref);
+  if (!conn) return { state: "failed", count: null, changes: 0, calls: 0 };
+  Context.current().heartbeat(task);
+  const ledger = new Ledger();
+  const started = Date.now();
+  const cursor = await withContext(pool(), ctxOf(ref), (tx) =>
+    tx.one<{ checked_to: Date }>("SELECT checked_to FROM aws_trail_cursor WHERE connection_id = $1 AND region = $2", [ref.connectionId, task.region]),
+  );
+  const { start, end } = trailWindow(cursor?.checked_to ?? null, new Date());
+  const { ctx, close } = makeCtx(targetOf(ref, conn), conn.aws_account_id, task.region, task.region, ledger);
+  let read: { events: TrailEvent[]; complete: boolean } | null = null;
+  let failure: ReturnType<typeof failureOf> | null = null;
+  try {
+    read = await lookupWrites(ctx, start, end);
+  } catch (e) {
+    failure = failureOf(e, { actions: [...TRAIL_TASK.actions] } as AwsCollector);
+  } finally {
+    close();
+  }
+  let refreshes = 0;
+  await withContext(pool(), ctxOf(ref), async (tx) => {
+    if (read) {
+      for (const e of read.events) {
+        const cols = collectorsFor(e);
+        const inserted = await tx.query(
+          `INSERT INTO aws_cloudtrail_events (org_id, tenant_id, connection_id, event_id, region, event_time, event_name, event_source,
+             actor, actor_type, source_ip, outcome, error_code, resources, refreshed)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+           ON CONFLICT (connection_id, event_id) DO NOTHING RETURNING event_id`,
+          [ref.orgId, ref.tenantId, ref.connectionId, e.eventId, e.region, e.eventTime, e.eventName, e.eventSource, e.actor, e.actorType,
+            e.sourceIp, e.outcome, e.errorCode, JSON.stringify(e.resources), cols],
+        );
+        if (!inserted.length) continue; // seen in an earlier (overlapping) poll
+        for (const id of cols) {
+          const region = collector(id)?.scope === "global" ? GLOBAL : task.region;
+          await tx.query(
+            `INSERT INTO aws_coverage (org_id, tenant_id, connection_id, region, collector, state, refresh_requested_at)
+             VALUES ($1, $2, $3, $4, $5, 'never', now())
+             ON CONFLICT (connection_id, region, collector) DO UPDATE SET refresh_requested_at = now()`,
+            [ref.orgId, ref.tenantId, ref.connectionId, region, id],
+          );
+          refreshes++;
+        }
+      }
+      // The cursor only moves when the window was read to its end.
+      if (read.complete)
+        await tx.query(
+          `INSERT INTO aws_trail_cursor (org_id, tenant_id, connection_id, region, checked_to) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (connection_id, region) DO UPDATE SET checked_to = EXCLUDED.checked_to`,
+          [ref.orgId, ref.tenantId, ref.connectionId, task.region, end],
+        );
+      await tx.query("DELETE FROM aws_cloudtrail_events WHERE connection_id = $1 AND event_time < now() - make_interval(days => $2)", [
+        ref.connectionId,
+        TRAIL_RETENTION_DAYS,
+      ]);
+    }
+    const prev = await tx.one<{ failures: number }>(
+      "SELECT failures FROM aws_coverage WHERE connection_id = $1 AND region = $2 AND collector = $3",
+      [ref.connectionId, task.region, TRAIL_TASK.id],
+    );
+    const failures = failure ? (prev?.failures ?? 0) + 1 : 0;
+    const backoff = failure ? backoffMinutes(failure.state, failures) : 0;
+    await coverage(tx, ref, task.region, TRAIL_TASK.id, {
+      state: failure?.state ?? (read!.complete ? "complete" : "partial"),
+      count: failure ? null : read!.events.length,
+      durationMs: Date.now() - started,
+      error: failure?.error ?? null,
+      missing: failure?.missing ?? null,
+      cause: failure?.cause ?? null,
+      note:
+        failure?.note ??
+        (read!.complete
+          ? "Write events read up to now. CloudTrail delivers events with a delay (usually minutes); scheduled reads catch anything missed."
+          : "More than 500 write events in the window: the rest is read on the next poll."),
+      success: !failure,
+      failures,
+      nextDueMin: Math.max(task.intervalMin, backoff),
+      backoffMin: backoff,
+    });
+    await storeLedger(tx, ref, ledger.drain());
+  });
+  return { state: failure?.state ?? "complete", count: read?.events.length ?? null, changes: refreshes, calls: ledger.calls };
 }
 
 /** Recomputes each Region's activity class from what is stored (no AWS call). */

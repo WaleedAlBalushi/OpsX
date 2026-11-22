@@ -1,6 +1,7 @@
 import * as ec2 from "./ec2";
 import * as mon from "./monitoring";
 import * as net from "./network";
+import * as svc from "./services";
 import type { AwsCollector } from "./types";
 
 // The collector registry (ported from OpsX v2 `collectors/index.ts`). Phase 2a: network, EC2, CloudWatch alarms and
@@ -24,6 +25,12 @@ export const COLLECTORS: AwsCollector[] = [
   ec2.images,
   ec2.volumes,
   ec2.snapshots,
+  svc.loadBalancers,
+  svc.autoScaling,
+  svc.rds,
+  svc.lambdaFunctions,
+  svc.s3Buckets,
+  svc.resourceExplorer,
   mon.alarms,
   mon.healthEvents,
 ];
@@ -36,6 +43,7 @@ export const BASE_ACTIONS: { regional: Array<[string, string]>; global: Array<[s
     ["ec2:DescribeInstanceStatus", "Monitoring (status checks, CloudWatch)"],
     ["cloudwatch:GetMetricData", "Monitoring (status checks, CloudWatch)"],
     ["cloudwatch:ListMetrics", "Monitoring (status checks, CloudWatch)"],
+    ["cloudtrail:LookupEvents", "Change detection (CloudTrail event history)"],
   ],
   global: [["ec2:DescribeRegions", "Enabled Regions"]],
 };

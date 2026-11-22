@@ -22,6 +22,14 @@ export const WORKLOAD_TYPES = new Set([
   "vpn_gateway",
   "customer_gateway",
   "cloudwatch_alarm",
+  "load_balancer",
+  "target_group",
+  "autoscaling_group",
+  "rds_instance",
+  "rds_cluster",
+  "lambda_function",
+  "s3_bucket",
+  "aws_other",
 ]);
 
 export function isWorkload(type: string, config: Record<string, unknown> | null): boolean {

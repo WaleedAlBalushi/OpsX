@@ -160,7 +160,14 @@ export class ResourcesController {
         for (const p of pts) by.set(p.metric, [...(by.get(p.metric) ?? []), { at: p.at, value: p.value }]);
         metrics = (["cpu", "net_in", "net_out", "status_failed"] as const).map((m) => ({ metric: m, points: by.get(m) ?? [] }));
       }
-      return { resource, coverage, links, changes, health, metrics, alarms };
+      const apiCalls = await tx.query<ResourceDetail["apiCalls"][number]>(
+        `SELECT event_time, event_name, actor, outcome, error_code FROM aws_cloudtrail_events
+         WHERE connection_id = $1 AND (resources @> jsonb_build_array(jsonb_build_object('name', $2::text))
+           OR ($3::text IS NOT NULL AND resources @> jsonb_build_array(jsonb_build_object('name', $3::text))))
+         ORDER BY event_time DESC LIMIT 20`,
+        [connection, id, resource.arn],
+      );
+      return { resource, coverage, links, changes, health, metrics, alarms, apiCalls };
     });
   }
 

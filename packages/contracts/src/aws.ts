@@ -133,6 +133,14 @@ export const AWS_TYPE_LABEL: Record<string, string> = {
   customer_gateway: "Customer gateway",
   cloudwatch_alarm: "CloudWatch alarm",
   health_event: "AWS Health event",
+  load_balancer: "Load balancer",
+  target_group: "Target group",
+  autoscaling_group: "Auto Scaling group",
+  rds_instance: "RDS instance",
+  rds_cluster: "RDS cluster",
+  lambda_function: "Lambda function",
+  s3_bucket: "S3 bucket",
+  aws_other: "Other (seen, not modelled)",
 };
 
 export type Condition = "healthy" | "degraded" | "broken" | "not_running" | "unknown";
@@ -200,6 +208,8 @@ export interface ResourceDetail {
   health: InstanceHealth | null;
   metrics: MetricSeries[];
   alarms: { name: string; state: string | null }[];
+  /** CloudTrail write calls that name this resource: API calls, not proof of the resulting change. */
+  apiCalls: { event_time: string; event_name: string; actor: string | null; outcome: "success" | "failed"; error_code: string | null }[];
 }
 
 export interface MonitoringRow {

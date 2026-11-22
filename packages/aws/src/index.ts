@@ -7,6 +7,7 @@ export * from "./doctor";
 export * from "./denial";
 export * from "./health";
 export * from "./monitor";
+export * from "./cloudtrail";
 export { METRICS, metricQueries, pointsFrom, normalizeStatus, type MetricPoint, type StatusRow } from "./reads";
 export { policyDocument, policyLines, FORBIDDEN } from "./policy";
 export { COLLECTORS, BASE_ACTIONS, collector } from "./collectors";

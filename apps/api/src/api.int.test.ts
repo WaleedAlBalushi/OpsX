@@ -274,6 +274,20 @@ describe("AWS connections", () => {
     expect((await eng.get("/aws/monitoring")).body.instances[0].health).toMatchObject({ condition: "unknown", evidence: "stale" });
   });
 
+  it("shows CloudTrail write calls that name a resource, refused ones with their error", async () => {
+    const org = (await admin.get("/auth/me")).body.organization.id;
+    await t.admin.query(
+      `INSERT INTO aws_cloudtrail_events (org_id, tenant_id, connection_id, event_id, region, event_time, event_name, event_source, actor, outcome, error_code, resources)
+       VALUES ($1, $2, $3, 'ev-1', 'eu-north-1', now() - interval '1 hour', 'StopInstances', 'ec2.amazonaws.com', 'arn:aws:sts::1:assumed-role/Ops/alice', 'success', NULL, '[{"type":"AWS::EC2::Instance","name":"i-aaa"}]'),
+              ($1, $2, $3, 'ev-2', 'eu-north-1', now(), 'TerminateInstances', 'ec2.amazonaws.com', 'arn:aws:sts::1:assumed-role/Ops/bob', 'failed', 'UnauthorizedOperation', '[{"type":"AWS::EC2::Instance","name":"i-aaa"}]'),
+              ($1, $2, $3, 'ev-3', 'eu-north-1', now(), 'CreateTags', 'ec2.amazonaws.com', NULL, 'success', NULL, '[{"type":null,"name":"i-zzz"}]')`,
+      [org, A, connId],
+    );
+    const calls = (await eng.get(`/aws/resource?connection=${connId}&region=eu-north-1&type=ec2_instance&id=i-aaa`)).body.apiCalls;
+    expect(calls.map((c: { event_name: string }) => c.event_name)).toEqual(["TerminateInstances", "StopInstances"]);
+    expect(calls[0]).toMatchObject({ outcome: "failed", error_code: "UnauthorizedOperation" });
+  });
+
   it("never shows another customer's resources", async () => {
     const envBaws = (await admin.post("/environments", { tenantId: B, name: "cedar-aws", kind: "aws_account", classification: "lab" })).body.id;
     connB = (await admin.post("/aws/connections", { environmentId: envBaws, awsAccountId: "210987654321", homeRegion: "eu-north-1", regionMode: "list" })).body.id;
