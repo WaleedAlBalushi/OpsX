@@ -132,6 +132,13 @@ export const TENANCY_TABLES = [
   "chain_heads",
   "activity_events",
   "verification_runs",
+  "aws_connections",
+  "aws_resources",
+  "aws_resource_links",
+  "aws_resource_changes",
+  "aws_coverage",
+  "aws_regions",
+  "api_call_ledger",
 ] as const;
 
 /** Tables with no org or tenant data, deliberately without RLS. */

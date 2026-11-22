@@ -2,6 +2,8 @@ import { ApplicationFailure, log, proxyActivities, sleep } from "@temporalio/wor
 import type { ChainVerificationInput, ChainVerificationResult } from "@opsx/contracts";
 import type * as activities from "./activities";
 
+export { awsDiscovery, awsDoctor } from "./aws/workflows";
+
 // Workflow code runs in Temporal's deterministic sandbox: no I/O here, only activities, timers and plain logic.
 // Its progress (which chain, which batch, the verified head) lives in the workflow history, so a worker that is
 // killed mid-run is replaced by the next one, which replays the history and continues from the last completed

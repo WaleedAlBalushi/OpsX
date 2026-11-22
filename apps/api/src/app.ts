@@ -6,6 +6,7 @@ import { APP_FILTER, APP_GUARD, NestFactory } from "@nestjs/core";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ActivityController, VerificationsController } from "./activity.controller";
 import { AuthController } from "./auth/auth.controller";
+import { AwsController } from "./aws.controller";
 import { AuthGuard } from "./auth/guard";
 import { config } from "./config";
 import { ProblemFilter } from "./http";
@@ -23,6 +24,7 @@ import { BindingsController, UsersController } from "./users.controller";
     ActivityController,
     VerificationsController,
     PlatformController,
+    AwsController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

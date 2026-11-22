@@ -2,13 +2,16 @@ import {
   CLASSIFICATIONS,
   ENVIRONMENT_KIND_LABEL,
   ENVIRONMENT_KINDS,
+  type AwsConnectionRow,
   type EnvironmentRow,
   type TenantRow,
 } from "@opsx/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { Link, Route, Routes } from "react-router-dom";
 import { toast } from "sonner";
+import { AwsConnectionPage, AwsConnectionsCard, CONN_TONE } from "@/pages/aws-connection";
 import { DataState } from "@/components/opsx/data-state";
 import { PageHeader } from "@/components/opsx/page";
 import { StatusText } from "@/components/opsx/status";
@@ -35,9 +38,19 @@ import { useCan, useMe } from "@/lib/session";
 const CLASS_LABEL = { production: "Production", non_production: "Non-production", lab: "Lab" } as const;
 
 export function CustomersPage() {
+  return (
+    <Routes>
+      <Route index element={<CustomersOverview />} />
+      <Route path="aws/:id" element={<AwsConnectionPage />} />
+    </Routes>
+  );
+}
+
+function CustomersOverview() {
   const can = useCan();
   const tenants = useQuery({ queryKey: ["tenants"], queryFn: () => api.get<TenantRow[]>("/tenants") });
   const envs = useQuery({ queryKey: ["environments"], queryFn: () => api.get<EnvironmentRow[]>("/environments") });
+  const conns = useQuery({ queryKey: ["aws-connections"], queryFn: () => api.get<AwsConnectionRow[]>("/aws/connections") });
   const manageableTenants = (tenants.data ?? []).filter((t) => can({ kind: "environment.manage", tenantId: t.id }));
 
   return (
@@ -98,7 +111,7 @@ export function CustomersPage() {
           <div className="space-y-1.5">
             <CardTitle>Environments</CardTitle>
             <CardDescription>
-              AWS accounts, Azure subscriptions, on-premises sites and shared platforms. Connections (credentials, discovery) arrive in Phase 2.
+              AWS accounts, Azure subscriptions, on-premises sites and shared platforms. AWS accounts connect below; other kinds connect in later phases.
             </CardDescription>
           </div>
           {manageableTenants.length > 0 && <NewEnvironmentDialog tenants={manageableTenants} />}
@@ -136,7 +149,7 @@ export function CustomersPage() {
                       <Badge variant={e.classification === "production" ? "default" : "secondary"}>{CLASS_LABEL[e.classification]}</Badge>
                     </TableCell>
                     <TableCell>
-                      <StatusText tone="unknown">Not connected</StatusText>
+                      <ConnectionCell env={e} conns={conns.data ?? []} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -145,7 +158,19 @@ export function CustomersPage() {
           )}
         </CardContent>
       </Card>
+
+      <AwsConnectionsCard />
     </>
+  );
+}
+
+function ConnectionCell({ env, conns }: { env: EnvironmentRow; conns: AwsConnectionRow[] }) {
+  const c = conns.find((x) => x.environment_id === env.id);
+  if (!c) return <StatusText tone="unknown">Not connected</StatusText>;
+  return (
+    <Link to={`/customers/aws/${c.id}`} className="hover:underline">
+      <StatusText tone={CONN_TONE[c.status].tone}>{CONN_TONE[c.status].word}</StatusText>
+    </Link>
   );
 }
 

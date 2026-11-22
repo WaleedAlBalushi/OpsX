@@ -92,6 +92,7 @@ services:
     command: ["node", "apps/worker/dist/main.js"]
     environment:
       OPSX_VERSION: ${OPSX_VERSION:-0.1.0-dev}
+      OPSX_WORKER_QUEUES: platform
       OPSX_DATABASE_URL: *app-db-url
       OPSX_TEMPORAL_ADDRESS: temporal:7233
     depends_on:
@@ -105,6 +106,33 @@ services:
         limits:
           cpus: "1.0"
           memory: 768M
+
+  # AWS discovery (Phase 2): the only container with the AWS base identity. It reads the host's AWS config and SSO
+  # session read-only (OPSX_AWS_DIR, e.g. /home/<you>/.aws) and assumes each customer's OpsX-ReadOnly role.
+  worker-discovery:
+    image: opsx-next:${OPSX_VERSION:-0.1.0-dev}
+    command: ["node", "apps/worker/dist/main.js"]
+    environment:
+      OPSX_VERSION: ${OPSX_VERSION:-0.1.0-dev}
+      OPSX_WORKER_QUEUES: discovery
+      OPSX_DATABASE_URL: *app-db-url
+      OPSX_TEMPORAL_ADDRESS: temporal:7233
+      HOME: /home/node
+      AWS_PROFILE: ${OPSX_AWS_PROFILE:-}
+      AWS_SDK_LOAD_CONFIG: "1"
+    volumes:
+      - ${OPSX_AWS_DIR:-./aws-none}:/home/node/.aws:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
 
 volumes:
   db_data:

@@ -3,9 +3,24 @@
 
 export const PLATFORM_TASK_QUEUE = "opsx-platform";
 
+/** Only the discovery worker polls this queue; only it holds the AWS base identity. */
+export const DISCOVERY_TASK_QUEUE = "opsx-discovery";
+
 export const WORKFLOWS = {
   chainVerification: "chainVerification",
+  awsDiscovery: "awsDiscovery",
+  awsDoctor: "awsDoctor",
 } as const;
+
+/** Which AWS connection a discovery workflow or activity works on (tenant context included). */
+export interface ConnRef {
+  orgId: string;
+  tenantId: string;
+  connectionId: string;
+}
+
+export const awsDiscoveryWorkflowId = (connectionId: string) => `aws-discovery-${connectionId}`;
+export const REFRESH_SIGNAL = "refresh";
 
 export interface ChainVerificationInput {
   orgId: string;

@@ -197,6 +197,36 @@ describe("tenant isolation at the API", () => {
   });
 });
 
+describe("AWS connections", () => {
+  let connId = "";
+  it("connects only AWS-account environments and generates a unique external ID", async () => {
+    const bad = await admin.post("/aws/connections", { environmentId: envB, awsAccountId: "123456789012", homeRegion: "eu-north-1", regionMode: "list" });
+    expect(bad.status).toBe(400);
+    const r = await admin.post("/aws/connections", { environmentId: envA, awsAccountId: "123456789012", homeRegion: "eu-north-1", regionMode: "list" });
+    expect(r.status).toBe(201);
+    connId = r.body.id;
+    expect(r.body).toMatchObject({ status: "pending", role_arn: "arn:aws:iam::123456789012:role/OpsX-ReadOnly", regions: ["eu-north-1"] });
+    expect(r.body.external_id).toMatch(/^[0-9a-f]{48}$/);
+  });
+
+  it("is visible to the customer's engineer, who can't run the doctor", async () => {
+    expect((await eng.get("/aws/connections")).body.map((c: { id: string }) => c.id)).toEqual([connId]);
+    expect((await eng.post(`/aws/connections/${connId}/doctor`)).status).toBe(403);
+  });
+
+  it("shows the read-only permissions and asks for the doctor before a trust policy", async () => {
+    const kit = (await admin.get(`/aws/connections/${connId}/setup`)).body;
+    expect(kit.trustPolicy).toBeNull();
+    expect(kit.note).toMatch(/doctor/);
+    expect(JSON.stringify(kit.permissionsPolicy)).toContain("ec2:DescribeInstances");
+  });
+
+  it("refuses discovery before the doctor passed, and says when the worker can't be reached", async () => {
+    expect((await admin.post(`/aws/connections/${connId}/refresh`)).status).toBe(409);
+    expect((await admin.post(`/aws/connections/${connId}/doctor`)).status).toBe(503);
+  });
+});
+
 describe("MFA and sessions", () => {
   it("refuses a replayed code on the next sign-in", async () => {
     const s = new Session();

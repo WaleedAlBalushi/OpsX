@@ -123,7 +123,18 @@ check("run completed after the restart", done.status === "completed", `status ${
 check("every event verified once", done.events_checked >= total, `${done.events_checked} checked, ${total} at start`);
 check("no broken chain", done.broken_chains === 0);
 
-// 5. Tampering directly in the database is detected
+// 5. AWS discovery wiring: API → Temporal → discovery worker. The smoke stack has no AWS identity, so the honest
+//    answer is a failed doctor that names the missing base identity (never "connected", never "0 resources").
+const awsEnv = (await call("POST", "/environments", { tenantId: a.id, name: "aster-aws", kind: "aws_account", classification: "lab", externalRef: "123456789012" })).body;
+const conn = await call("POST", "/aws/connections", { environmentId: awsEnv.id, awsAccountId: "123456789012", homeRegion: "eu-north-1", regionMode: "list" });
+check("AWS connection created", conn.status === 201, conn.body?.status);
+const doc = await call("POST", `/aws/connections/${conn.body.id}/doctor`);
+check("doctor ran in the discovery worker", doc.status === 200, `status ${doc.status}`);
+check("no AWS identity is reported as such", doc.body?.status === "failed" && doc.body.steps[0]?.name === "Base identity" && doc.body.steps[0]?.state === "fail", doc.body?.steps?.[0]?.detail?.slice(0, 80));
+const after = (await call("GET", `/aws/connections/${conn.body.id}`)).body;
+check("a failed doctor starts no discovery", after.connection.status === "failed" && after.connection.resources === 0 && after.coverage.length === 0);
+
+// 6. Tampering directly in the database is detected
 const db = (sql) => compose("exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "opsx_admin", "-d", "opsx", "-tAc", sql);
 db("ALTER TABLE activity_events DISABLE TRIGGER activity_events_append_only");
 db(`UPDATE activity_events SET outcome = 'failed' WHERE id = (SELECT min(id) FROM activity_events WHERE tenant_id = '${b.id}')`);

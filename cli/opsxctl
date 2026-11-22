@@ -37,6 +37,9 @@ TEMPORAL_DB_PASSWORD=$(openssl rand -hex 24)
 OPSX_MASTER_KEYS=${kid}:$(openssl rand -base64 32)
 OPSX_SETUP_TOKEN=${token}
 OPSX_COOKIE_SECURE=false
+# AWS discovery (docs/runbooks/aws-connect.md): your AWS config directory and SSO profile, read-only.
+# OPSX_AWS_DIR=$HOME/.aws
+# OPSX_AWS_PROFILE=opsx-lab
 EOF
   chmod 600 "$ENV"
   echo "Created deploy/.env (mode 600)."
@@ -76,7 +79,7 @@ cmd_status() {
     || echo "API not reachable at $(url)"
 }
 
-cmd_logs() { need_env; "${COMPOSE[@]}" logs -f --tail 200 "${1:?which service? db | temporal | migrate | api | worker}"; }
+cmd_logs() { need_env; "${COMPOSE[@]}" logs -f --tail 200 "${1:?which service? db | temporal | migrate | api | worker | worker-discovery}"; }
 
 cmd_backup() {
   need_env

@@ -1,0 +1,18 @@
+{
+  "name": "@opsx/aws",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudwatch": "3.1156.0",
+    "@aws-sdk/client-ec2": "3.1156.0",
+    "@aws-sdk/client-health": "3.1156.0",
+    "@aws-sdk/client-sts": "3.1156.0"
+  }
+}
