@@ -1,4 +1,4 @@
-import type { EnvironmentRow, HealthReport, TenantRow, VerificationRun } from "@opsx/contracts";
+import { OPEN_STATUSES, type EnvironmentRow, type HealthReport, type OperationRow, type TenantRow, type VerificationRun } from "@opsx/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, PlugZap } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -9,18 +9,25 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { formatAgo } from "@/lib/format";
+import { useCan, useMe } from "@/lib/session";
 import { AREAS } from "@/nav";
 
-// Phase 1 Command Center: only facts OpsX actually has (customers, environments, evidence, its own health).
-// No environment is connected yet, so infrastructure status is "not connected", never a green tile.
+// Command Center: only facts OpsX actually has (approvals, environments, evidence, its own health). The unified
+// attention queue (one item per root cause) isn't built yet: the page says so and links to where each answer is.
 
 export function CommandCenterPage() {
   const tenants = useQuery({ queryKey: ["tenants"], queryFn: () => api.get<TenantRow[]>("/tenants") });
   const envs = useQuery({ queryKey: ["environments"], queryFn: () => api.get<EnvironmentRow[]>("/environments") });
   const runs = useQuery({ queryKey: ["verifications"], queryFn: () => api.get<VerificationRun[]>("/evidence/verifications") });
   const health = useQuery({ queryKey: ["health"], queryFn: () => api.get<HealthReport>("/health") });
+  const ops = useQuery({ queryKey: ["operations"], queryFn: () => api.get<OperationRow[]>("/operations"), refetchInterval: 30_000 });
+  const me = useMe().data;
+  const can = useCan();
   const lastRun = runs.data?.[0];
   const connected = envs.data?.filter((e) => e.connected).length ?? null;
+  const waiting =
+    ops.data?.filter((o) => o.status === "awaiting_approval" && o.requested_by !== me?.user.id && can({ kind: "operation.approve", tenantId: o.tenant_id }))
+      .length ?? 0;
 
   return (
     <>
@@ -30,16 +37,23 @@ export function CommandCenterPage() {
       />
       <KpiRow>
         <Kpi
-          label="Customers"
-          value={tenants.data ? tenants.data.length : null}
-          missingReason={tenants.error ? "Couldn't load customers" : "Loading…"}
-          context={tenants.data?.length ? `${tenants.data.filter((t) => t.status === "active").length} active` : "None added yet"}
+          label="Approvals waiting for you"
+          value={ops.data ? waiting : null}
+          missingReason={ops.error ? "Couldn't load operations" : "Loading…"}
+          context={ops.data ? `${ops.data.filter((o) => OPEN_STATUSES.includes(o.status)).length} change(s) in progress` : ""}
+          action={
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/operations">
+                Open <ArrowRight />
+              </Link>
+            </Button>
+          }
         />
         <Kpi
           label="Environments connected"
           value={envs.data ? `${connected} of ${envs.data.length}` : null}
           missingReason={envs.error ? "Couldn't load environments" : "Loading…"}
-          context="Connections to AWS and servers arrive in Phase 2"
+          context={tenants.data ? `${tenants.data.length} customer(s) · AWS accounts connect in Customers & Integrations` : ""}
         />
         <Kpi
           label="Evidence chains"
@@ -77,20 +91,28 @@ export function CommandCenterPage() {
           <CardDescription>Findings from monitoring, security and recovery, one item per root cause.</CardDescription>
         </CardHeader>
         <CardContent>
-          <DataState
-            kind="not-connected"
-            title="No environment is connected yet"
-            action={
-              <Button asChild variant="outline" size="sm">
-                <Link to="/customers">
-                  <PlugZap /> Customers & environments
-                </Link>
-              </Button>
-            }
-          >
-            OpsX shows findings only from evidence it has read. Until an environment is connected (AWS in Phase 2),
-            there is nothing to judge, so nothing is shown as healthy.
-          </DataState>
+          {connected === 0 ? (
+            <DataState
+              kind="not-connected"
+              title="No environment is connected yet"
+              action={
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/customers">
+                    <PlugZap /> Customers & environments
+                  </Link>
+                </Button>
+              }
+            >
+              OpsX shows findings only from evidence it has read. Until an environment is connected there is nothing to judge, so nothing is
+              shown as healthy.
+            </DataState>
+          ) : (
+            <DataState kind="planned" title="The combined queue isn't built yet">
+              One item per root cause across monitoring, security and recovery comes later. Until then each answer is in its area:{" "}
+              <Link className="underline" to="/monitoring">Monitoring & Health</Link>, <Link className="underline" to="/security">Security & IAM</Link>,{" "}
+              <Link className="underline" to="/operations">Operations Studio</Link>.
+            </DataState>
+          )}
         </CardContent>
       </Card>
 
@@ -109,7 +131,7 @@ export function CommandCenterPage() {
               <a.icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{a.title}</div>
-                <div className="text-xs text-muted-foreground">{a.built ? "Built in Phase 1" : `Planned · Phase ${a.phase}`}</div>
+                <div className="text-xs text-muted-foreground">{a.built ? `Built · Phase ${a.phase}` : `Planned · Phase ${a.phase}`}</div>
               </div>
               <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
             </Link>

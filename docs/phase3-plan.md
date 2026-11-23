@@ -1,8 +1,8 @@
 # Phase 3 · Unified management: short design review
 
 Progress: **3a built** (operation engine, API, workers, templates; [note](progress/2026-11-22-phase3a-operations.md)),
-**3b built** (Operations Studio UI; [note](progress/2026-11-23-phase3b-operations-studio.md)). Next: 3c Security & IAM
-and topology, then the demo on the lab account.
+**3b built** (Operations Studio UI; [note](progress/2026-11-23-phase3b-operations-studio.md)), **3c built** (Security &
+IAM, topology; [note](progress/2026-11-23-phase3c-security-topology.md)). Left: the demo on the lab account.
 
 Status: **approved 2026-11-22.** Builds on D9 (roles, approval matrix, AWS identities), D2 §3.2 (operation flow)
 and the old OpsX operation engine (ADR-0010), which is ported, not rewritten.

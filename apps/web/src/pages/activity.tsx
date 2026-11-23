@@ -2,6 +2,7 @@ import type { ActivityRow, VerificationRun } from "@opsx/contracts";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link2, Play, Search } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { DataState } from "@/components/opsx/data-state";
 import { PageHeader } from "@/components/opsx/page";
@@ -218,7 +219,13 @@ function TimelineCard() {
                     </TableCell>
                     <TableCell>
                       <span className="font-mono text-xs">{e.action}</span>
-                      {e.target_type && <div className="text-xs text-muted-foreground">{e.target_type}</div>}
+                      {e.target_type === "operation" && e.target_id ? (
+                        <Link className="block text-xs text-muted-foreground underline" to={`/operations/${e.target_id}`}>
+                          operation: its steps and AWS calls
+                        </Link>
+                      ) : (
+                        e.target_type && <div className="text-xs text-muted-foreground">{e.target_type}</div>
+                      )}
                     </TableCell>
                     <TableCell className="hidden max-w-56 truncate md:table-cell">
                       {e.actor_label}

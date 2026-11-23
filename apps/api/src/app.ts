@@ -14,6 +14,7 @@ import { PlatformController } from "./platform.controller";
 import { ResourcesController } from "./resources.controller";
 import { CostController } from "./cost.controller";
 import { OperationsController } from "./operations.controller";
+import { SecurityController } from "./security.controller";
 import { EnvironmentsController, TenantsController } from "./tenants.controller";
 import { BindingsController, UsersController } from "./users.controller";
 
@@ -31,6 +32,7 @@ import { BindingsController, UsersController } from "./users.controller";
     ResourcesController,
     CostController,
     OperationsController,
+    SecurityController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

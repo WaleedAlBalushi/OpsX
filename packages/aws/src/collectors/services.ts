@@ -653,9 +653,16 @@ const MODELLED = new Set([
   "rds:cluster",
   "lambda:function",
   "s3:bucket",
-  // OpsX Next keeps this list to what its own collectors read: IAM, KMS, CloudTrail trails, ECS, EKS, DynamoDB,
-  // EFS, Backup, Route 53, CloudFront and API Gateway are listed here as "seen, not modelled" until their
-  // collectors are ported (Phase 3+). Add a type here in the same change that adds its collector.
+  // Security collectors (Phase 3c).
+  "iam:user",
+  "iam:group",
+  "iam:role",
+  "iam:policy",
+  "kms:key",
+  "cloudtrail:trail",
+  // OpsX Next keeps this list to what its own collectors read: ECS, EKS, DynamoDB, EFS, Backup, Route 53, CloudFront
+  // and API Gateway are listed as "seen, not modelled" until their collectors are ported. Add a type here in the same
+  // change that adds its collector.
 ]);
 
 export const resourceExplorer: AwsCollector = {

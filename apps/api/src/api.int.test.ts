@@ -344,6 +344,22 @@ describe("AWS connections", () => {
     expect(c.opsx).toMatchObject({ increases: [] });
   });
 
+  it("shows security exposure and topology only from what was read, and never another customer's", async () => {
+    // i-aaa / sg-aaa were seeded above; open sg-aaa to the internet on SSH (fixture).
+    await t.admin.query(
+      `UPDATE aws_resources SET config = '{"vpcId":"vpc-1","ingress":[{"protocol":"tcp","from":22,"to":22,"cidrs":["0.0.0.0/0"]}]}' WHERE resource_id = 'sg-aaa'`,
+    );
+    const s = (await eng.get(`/aws/security?connection=${connId}`)).body;
+    expect(s.exposure).toEqual([expect.objectContaining({ severity: "high", resource: expect.objectContaining({ id: "sg-aaa" }) })]);
+    expect(s.exposure[0].evidence[0].source).toBe("ec2:DescribeSecurityGroups");
+    expect(s.findings).toEqual([]);
+    const topo = (await eng.get(`/aws/topology?connection=${connId}`)).body;
+    expect(topo.topology.regions.map((r: { region: string }) => r.region)).toEqual(["eu-north-1"]);
+    expect(JSON.stringify(topo.topology)).toContain("aster-web");
+    expect((await eng.get(`/aws/security?connection=${connB}`)).status).toBe(404);
+    expect((await eng.get(`/aws/topology?connection=${connB}`)).status).toBe(404);
+  });
+
   it("never shows another customer's costs", async () => {
     const org = (await admin.get("/auth/me")).body.organization.id;
     await t.admin.query("UPDATE aws_connections SET billing_enabled = true WHERE id = $1", [connB]);
