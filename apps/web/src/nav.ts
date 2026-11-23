@@ -75,7 +75,7 @@ export const NAV: AreaGroup[] = [
         path: "/operations",
         icon: Workflow,
         question: "What am I changing, is it approved, and did it work?",
-        built: false,
+        built: true,
         phase: 3,
         plan: [
           "Select → preview → impact and cost → authorize → approve → execute → verify → evidence",

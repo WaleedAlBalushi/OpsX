@@ -20,7 +20,7 @@ import { problems } from "./http";
 // Infrastructure Explorer and Monitoring & Health (Phase 2b). Everything here is what discovery stored, with when it
 // was read. Health is computed by @opsx/aws instanceHealth: no fresh evidence → unknown, never healthy.
 
-const LIST_COLS = `r.connection_id, t.name AS tenant_name, e.name AS environment_name, c.aws_account_id, r.region, r.type,
+const LIST_COLS = `r.connection_id, r.tenant_id, t.name AS tenant_name, e.name AS environment_name, c.aws_account_id, r.region, r.type,
   r.resource_id, r.name, r.state, r.category, r.observed_at, r.status_at`;
 const LIST_FROM = `FROM aws_resources r JOIN aws_connections c ON c.id = r.connection_id JOIN tenants t ON t.id = r.tenant_id
   JOIN environments e ON e.id = c.environment_id`;

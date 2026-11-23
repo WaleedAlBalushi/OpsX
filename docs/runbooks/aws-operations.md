@@ -17,21 +17,21 @@ Both are limited to the connection's Regions and carry explicit **Deny** stateme
 policies, and no `cloudtrail:StopLogging / DeleteTrail / UpdateTrail`, whatever else is allowed. They trust only OpsX's
 base identity with the connection's external ID. Nothing in the catalog deletes or terminates anything.
 
-1. `GET /api/v1/operations/operator/<connectionId>` returns the CloudFormation template (`cloudFormation`) and each
-   tier's permissions policy. (Operations Studio shows the same in 3b.)
+1. The connection's **Setup** tab → *Let OpsX make approved changes* has the CloudFormation template
+   (`opsx-operator-roles.json`) and the demo instance template to download.
 2. CloudFormation → Create stack → upload it → acknowledge IAM resources → Create.
 3. The base identity's permission set must also allow `sts:AssumeRole` on `arn:aws:iam::*:role/OpsX-Operator-*`.
 
 ## 2. Enable them in OpsX (Tenant Admin)
 
-`POST /api/v1/operations/operator/<connectionId>` with `{"tiers": ["routine", "modify"]}`. The operations worker
-assumes each role once (no change is made) and OpsX enables **exactly the tiers that passed**; the result is recorded
-as evidence. `{"tiers": []}` turns changes off for the connection.
+Same card: tick the tiers you deployed → **Check and save**. The operations worker assumes each role once (no change
+is made) and OpsX enables **exactly the tiers that passed**, showing AWS's error for any that didn't; the result is
+recorded as evidence. Untick all and save to turn changes off for the connection.
 
 ## 3. Policies and approvals
 
-- A **Security Admin** adds policies (`POST /api/v1/operations/policies`): allow / approve / deny, by action,
-  connection, Region, resource type and environment. No matching rule = denied.
+- A **Security Admin** adds policies in **Operations Studio → Policies**: allow / needs approval / deny, by action
+  and environment (the API also takes connection, Region and resource type). No matching rule = denied.
 - On top, the **D9 approval matrix** applies as a floor. The environment comes from the resource's `Environment` tag:
   `prod`/`production` = production; `dev`, `test`, `lab`, `staging`, `sandbox`, `qa` = non-production; missing or
   anything else = production.
@@ -46,8 +46,8 @@ as evidence. `{"tiers": []}` turns changes off for the connection.
 
 ## 4. Kill switch (Platform Admin)
 
-`PUT /api/v1/operations/kill-switch` `{"paused": true, "reason": "…"}`: no operation sends anything to AWS while it is
-on; waiting operations show *paused* and continue on `{"paused": false}`. Already-sent changes are followed to their
+**Administration → Operations kill switch** (with a recorded reason): no operation sends anything to AWS while it is
+on; waiting operations show *paused* and continue on resume. Already-sent changes are followed to their
 read-back, never abandoned.
 
 ## 5. Phase 3 demo (D12 acceptance)
@@ -56,8 +56,9 @@ read-back, never abandoned.
    VPC, which must exist; no key pair, no inbound rule; tagged
    `Name=opsx-demo`, `Environment=lab`, `opsx:test=true`). Cost: the t3.micro hourly price while running plus its 8 GiB
    volume (**verify** current eu-north-1 prices before; delete the stack right after the demo).
-2. Wait for discovery to list it (Explorer), then: stop → resize (t3.micro → t3.small) → start, each with preview,
-   approval where required, read-back, evidence and its CloudTrail events (session `opsx-op-<n>`).
+2. Wait for discovery to list it (Explorer), open its resource page → **Change…**, then: stop → resize
+   (t3.micro → t3.small) → start, each with preview, approval where required, read-back, evidence and its CloudTrail
+   events (session `opsx-op-<n>`), all on the operation's page in Operations Studio.
 3. Refused-drift: preview, change a tag in the console, request → refused at precheck, nothing sent.
 4. Concurrent lock: two requests on the same instance → the second is refused while the first runs.
 5. Delete the demo stack (CloudFormation → Delete).

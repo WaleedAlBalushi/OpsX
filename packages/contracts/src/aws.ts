@@ -197,6 +197,7 @@ export interface InstanceHealth {
 
 export interface ResourceListRow {
   connection_id: string;
+  tenant_id: string;
   tenant_name: string;
   environment_name: string;
   aws_account_id: string;

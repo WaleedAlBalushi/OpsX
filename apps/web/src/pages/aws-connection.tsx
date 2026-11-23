@@ -9,12 +9,14 @@ import type {
   RegionRow,
 } from "@opsx/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, Download, Plus, RefreshCw, Stethoscope } from "lucide-react";
+import { ArrowLeft, Plus, RefreshCw, Stethoscope } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { DataState } from "@/components/opsx/data-state";
+import { JsonBlock } from "@/components/opsx/json-block";
 import { Kpi, KpiRow, PageHeader } from "@/components/opsx/page";
+import { OperatorRolesCard } from "@/pages/operations";
 import { StatusText, type Tone } from "@/components/opsx/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -351,6 +353,7 @@ export function AwsConnectionPage() {
         <TabsContent value="setup" className="grid gap-6">
           <BillingSettings conn={c} manage={manage} />
           <SetupTab id={id} />
+          <OperatorRolesCard connectionId={id} manage={manage} />
         </TabsContent>
         <TabsContent value="doctor">
           <DoctorTab report={c.last_doctor} />
@@ -425,34 +428,6 @@ function BillingSettings({ conn, manage }: { conn: AwsConnectionRow; manage: boo
         </CardContent>
       )}
     </Card>
-  );
-}
-
-function JsonBlock({ title, value, file }: { title: string; value: unknown; file: string }) {
-  const text = JSON.stringify(value, null, 2);
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = file;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-medium">{title}</p>
-        <div className="flex gap-1">
-          <Button variant="ghost" size="sm" onClick={() => void navigator.clipboard?.writeText(text).then(() => toast.success("Copied"))}>
-            <Copy /> Copy
-          </Button>
-          <Button variant="ghost" size="sm" onClick={download}>
-            <Download /> {file}
-          </Button>
-        </div>
-      </div>
-      <pre className="max-h-72 overflow-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs">{text}</pre>
-    </div>
   );
 }
 

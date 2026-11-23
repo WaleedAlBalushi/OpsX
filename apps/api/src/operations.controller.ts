@@ -515,7 +515,11 @@ export class OperationsController {
       );
       const open = (OPEN_STATUSES as readonly string[]).includes(o.status);
       o.can = {
-        approve: o.status === "awaiting_approval" && o.requested_by !== a.user.id && can(a.bindings, { kind: "operation.approve", tenantId: o.tenant_id }),
+        approve:
+          o.status === "awaiting_approval" &&
+          o.requested_by !== a.user.id &&
+          !o.decisions.some((d) => d.user_id === a.user.id) &&
+          can(a.bindings, { kind: "operation.approve", tenantId: o.tenant_id }),
         cancel: open && !["executing", "verifying"].includes(o.status) && (o.requested_by === a.user.id || can(a.bindings, { kind: "operation.approve", tenantId: o.tenant_id })),
       };
       return o;

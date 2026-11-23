@@ -18,6 +18,7 @@ import { CostPage } from "@/pages/cost";
 import { CustomersPage } from "@/pages/customers";
 import { ExplorerPage } from "@/pages/explorer";
 import { MonitoringPage } from "@/pages/monitoring";
+import { OperationsPage } from "@/pages/operations";
 import { PlannedAreaPage } from "@/pages/planned";
 import "./index.css";
 
@@ -39,6 +40,7 @@ const BUILT: Record<string, React.ReactNode> = {
   explorer: <ExplorerPage />,
   monitoring: <MonitoringPage />,
   cost: <CostPage />,
+  operations: <OperationsPage />,
 };
 
 function NotFound() {

@@ -25,6 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, fieldErrors, messageOf } from "@/lib/api";
 import { formatAgo } from "@/lib/format";
 import { useCan, useMe } from "@/lib/session";
+import { KillSwitchCard } from "@/pages/operations";
 
 interface UserRow {
   id: string;
@@ -57,6 +58,7 @@ export function AdminPage() {
           </CardContent>
         </Card>
       )}
+      <KillSwitchCard />
       <PlatformCard />
     </>
   );

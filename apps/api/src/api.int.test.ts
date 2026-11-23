@@ -459,6 +459,7 @@ describe("operations", () => {
     expect(ok.body).toEqual({ recorded: true, delivered: false }); // recorded; the workflow (down here) re-reads approvals
     expect((await appr.post(`/operations/${id}/approve`, {})).status).toBe(409);
     const d = (await appr.get(`/operations/${id}`)).body;
+    expect(d.can.approve).toBe(false); // already decided: the page offers no second decision
     expect(d.decisions).toEqual([expect.objectContaining({ name: "Appr A", decision: "approve", note: "lab window" })]);
     expect(d.steps.map((s: { name: string }) => s.name)).toEqual(["approval"]);
     expect((await eng.get(`/operations/${id}`)).body.can).toEqual({ approve: false, cancel: true });

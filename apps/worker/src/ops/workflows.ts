@@ -25,6 +25,7 @@ export const cancel = defineSignal("cancel");
 export const resume = defineSignal("resume");
 
 const PAUSE_RECHECK = "5 minutes";
+const APPROVAL_RECHECK_MS = 5 * 60_000;
 
 export async function operationRun(ref: OpRef): Promise<string> {
   let wake = false;
@@ -56,7 +57,8 @@ export async function operationRun(ref: OpRef): Promise<string> {
       const left = info.expiresAtMs - Date.now();
       if (left <= 0) return finish({ status: "expired", error: "Not approved within 24 hours. Nothing was sent to AWS." });
       wake = false;
-      await condition(() => wake || cancelled, left);
+      // Woken by the "decided" signal; also re-reads every 5 minutes in case a signal was lost.
+      await condition(() => wake || cancelled, Math.min(left, APPROVAL_RECHECK_MS));
     }
   }
 

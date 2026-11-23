@@ -17,6 +17,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAgo, formatTime } from "@/lib/format";
+import { useCan } from "@/lib/session";
+import { RequestChangeDialog } from "@/pages/operations";
 
 // Infrastructure Explorer (Phase 2b): what discovery has read, where, and when. Nothing here is invented: an empty
 // list means nothing was read, and the page says why.
@@ -279,6 +281,7 @@ const fmtBytes = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(1)}G` : v >= 1e
 
 function ResourcePage() {
   const [params] = useSearchParams();
+  const can = useCan();
   const key = ["connection", "region", "type", "id"].map((k) => params.get(k) ?? "");
   const detail = useQuery({
     queryKey: ["resource", ...key],
@@ -309,7 +312,13 @@ function ResourcePage() {
       <PageHeader
         title={r.name ?? r.resource_id}
         question={`${typeLabel(r.type)} · ${r.region} · account ${r.aws_account_id} · ${r.tenant_name}`}
-        actions={r.gone_at ? <Badge variant="destructive">Gone since {formatTime(r.gone_at)}</Badge> : undefined}
+        actions={
+          r.gone_at ? (
+            <Badge variant="destructive">Gone since {formatTime(r.gone_at)}</Badge>
+          ) : can({ kind: "operation.request", tenantId: r.tenant_id }) ? (
+            <RequestChangeDialog target={{ connectionId: r.connection_id, region: r.region, resourceType: r.type, resourceId: r.resource_id, name: r.name }} />
+          ) : undefined
+        }
       />
       {d.coverage && d.coverage.state !== "complete" && (
         <DataState kind={d.coverage.state === "partial" ? "partial" : "stale"} title="This reading may be out of date">

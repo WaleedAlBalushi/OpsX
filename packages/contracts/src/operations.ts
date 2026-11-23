@@ -154,6 +154,23 @@ export interface OperationPolicyRow {
   created_at: string;
 }
 
+export interface OperatorCheckRow {
+  tier: "routine" | "modify";
+  ok: boolean;
+  arn: string;
+  error: string | null;
+}
+
+/** What the customer's administrator deploys so OpsX can make approved changes, and the last check of it. */
+export interface OperatorSetup {
+  tiers: { tier: "routine" | "modify"; label: string; roleName: string; roleArn: string; enabled: boolean; permissionsPolicy: unknown }[];
+  cloudFormation: unknown | null;
+  demoInstance: unknown;
+  check: OperatorCheckRow[] | null;
+  checkedAt: string | null;
+  note: string | null;
+}
+
 export interface KillSwitchState {
   paused: boolean;
   pausedAt: string | null;
