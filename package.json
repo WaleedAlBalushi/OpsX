@@ -10,12 +10,13 @@
     "packages/db",
     "packages/aws",
     "packages/operations",
+    "packages/backup",
     "apps/api",
     "apps/worker",
     "apps/web"
   ],
   "scripts": {
-    "build": "npm run build -w packages/crypto -w packages/contracts -w packages/db -w packages/aws -w packages/operations -w apps/api -w apps/worker -w apps/web",
+    "build": "npm run build -w packages/crypto -w packages/contracts -w packages/db -w packages/aws -w packages/operations -w packages/backup -w apps/api -w apps/worker -w apps/web",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "typecheck": "npm run typecheck --workspaces --if-present"

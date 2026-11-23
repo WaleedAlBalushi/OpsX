@@ -75,6 +75,9 @@ services:
       OPSX_COOKIE_SECURE: ${OPSX_COOKIE_SECURE:-false}
       OPSX_WEB_DIST: /app/apps/web/dist
       OPSX_API_PORT: 3200
+      OPSX_ARTIFACT_DIR: /var/lib/opsx/artifacts
+    volumes:
+      - artifacts:/var/lib/opsx/artifacts:ro # downloads only; the backup worker writes
     ports:
       - "127.0.0.1:${OPSX_WEB_PORT:-5280}:3200"
     healthcheck:
@@ -161,5 +164,35 @@ services:
           cpus: "0.5"
           memory: 512M
 
+  # Backup & Recovery (Phase 4): the only worker with the artifact store and the exports folder. OPSX_EXPORT_DIR can
+  # point at any host folder (owner direction: send backups where we want); by default it is a named volume.
+  worker-mobility:
+    image: opsx-next:${OPSX_VERSION:-0.1.0-dev}
+    command: ["node", "apps/worker/dist/main.js"]
+    environment:
+      OPSX_VERSION: ${OPSX_VERSION:-0.1.0-dev}
+      OPSX_WORKER_QUEUES: mobility
+      OPSX_DATABASE_URL: *app-db-url
+      OPSX_TEMPORAL_ADDRESS: temporal:7233
+      OPSX_MASTER_KEYS: ${OPSX_MASTER_KEYS:?run cli/opsxctl init}
+      OPSX_ARTIFACT_DIR: /var/lib/opsx/artifacts
+      OPSX_EXPORT_DIR: /var/lib/opsx/exports
+    volumes:
+      - artifacts:/var/lib/opsx/artifacts
+      - ${OPSX_EXPORT_DIR:-exports}:/var/lib/opsx/exports
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
 volumes:
   db_data:
+  artifacts:
+  exports:

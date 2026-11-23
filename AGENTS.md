@@ -26,8 +26,9 @@ The previous OpsX (`/home/stone/OpsX`) is a **read-only reference**: never modif
 | `packages/db` | SQL migrations (source of truth, RLS), migrate runner, `withContext`, evidence writer, Drizzle schema |
 | `packages/aws` | AWS client (credential cache, ledger middleware), collectors, engine, Region classes, doctor, policy and role templates |
 | `packages/operations` | Operation catalog (typed actions, read-back verify), policy engine + D9 approval matrix, run semantics, EC2 port, Operator role templates |
+| `packages/backup` | Recovery points: chunks, AES-256-GCM, signed manifest, verification, stores (disk, S3), tar export |
 | `apps/api` | NestJS API (`/api/v1`), serves the built web app; never holds AWS credentials |
-| `apps/worker` | Temporal worker: `OPSX_WORKER_QUEUES=platform` (OpsX jobs), `discovery` (AWS reads, read-only role) or `operations` (AWS changes: the only one that assumes Operator roles) |
+| `apps/worker` | Temporal worker: `OPSX_WORKER_QUEUES=platform` (OpsX jobs), `discovery` (AWS reads, read-only role) , `operations` (AWS changes: the only one that assumes Operator roles) or `mobility` (backups: the only one with the artifact store) |
 | `apps/web` | React + Vite + Tailwind v4 + shadcn/ui |
 | `deploy/` | Compose stack, db init, smoke test |
 | `cli/opsxctl` | init, start, stop, status, logs, url, backup |

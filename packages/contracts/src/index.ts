@@ -4,3 +4,4 @@ export * from "./workflows";
 export * from "./aws";
 export * from "./operations";
 export * from "./security";
+export * from "./backup";

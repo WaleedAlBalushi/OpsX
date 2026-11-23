@@ -150,6 +150,11 @@ export const TENANCY_TABLES = [
   "operation_approvals",
   "operation_steps",
   "resource_locks",
+  "signing_keys",
+  "backup_destinations",
+  "workloads",
+  "recovery_points",
+  "backup_copies",
 ] as const;
 
 /** Tables with no org or tenant data, deliberately without RLS. */

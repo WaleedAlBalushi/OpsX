@@ -8,6 +8,7 @@ COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
 COPY packages/aws/package.json packages/aws/
 COPY packages/operations/package.json packages/operations/
+COPY packages/backup/package.json packages/backup/
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
@@ -33,10 +34,14 @@ COPY --from=build /app/packages/aws/package.json packages/aws/
 COPY --from=build /app/packages/aws/dist packages/aws/dist
 COPY --from=build /app/packages/operations/package.json packages/operations/
 COPY --from=build /app/packages/operations/dist packages/operations/dist
+COPY --from=build /app/packages/backup/package.json packages/backup/
+COPY --from=build /app/packages/backup/dist packages/backup/dist
 COPY --from=build /app/apps/api/package.json apps/api/
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/apps/worker/package.json apps/worker/
 COPY --from=build /app/apps/worker/dist apps/worker/dist
 COPY --from=build /app/apps/web/dist apps/web/dist
+# Backup store and exports: owned by the app user, so new named volumes start writable for it.
+RUN mkdir -p /var/lib/opsx/artifacts /var/lib/opsx/exports && chown -R node:node /var/lib/opsx
 USER node
 CMD ["node", "apps/api/dist/main.js"]

@@ -12,6 +12,9 @@ export const DISCOVERY_TASK_QUEUE = "opsx-discovery";
  */
 export const OPERATIONS_TASK_QUEUE = "opsx-operations";
 
+/** Backup and recovery (Phase 4): the only worker with the artifact store and the exports volume. */
+export const MOBILITY_TASK_QUEUE = "opsx-mobility";
+
 export const WORKFLOWS = {
   chainVerification: "chainVerification",
   awsDiscovery: "awsDiscovery",
@@ -19,7 +22,16 @@ export const WORKFLOWS = {
   operationPreview: "operationPreview",
   operationRun: "operationRun",
   operatorCheck: "operatorCheck",
+  recoveryPointVerify: "recoveryPointVerify",
+  recoveryPointCopy: "recoveryPointCopy",
 } as const;
+
+/** One recovery point (tenant context included). */
+export interface RpRef {
+  orgId: string;
+  tenantId: string;
+  recoveryPointId: string;
+}
 
 /** One operation (tenant context included). */
 export interface OpRef {

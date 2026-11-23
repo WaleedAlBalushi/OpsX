@@ -10,7 +10,9 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1156.0",
     "@aws-sdk/client-sts": "3.1156.0",
+    "@opsx/backup": "0.1.0",
     "@opsx/aws": "0.1.0",
     "@opsx/contracts": "0.1.0",
     "@opsx/crypto": "0.1.0",

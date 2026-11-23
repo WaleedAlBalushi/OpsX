@@ -1,4 +1,7 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
 import { currentStep, totpAt } from "@opsx/crypto";
 import { createTestDb, type TestDb } from "@opsx/db/test";
@@ -68,6 +71,7 @@ beforeAll(async () => {
   process.env.OPSX_MASTER_KEYS = `test:${randomBytes(32).toString("base64")}`;
   process.env.OPSX_SETUP_TOKEN = SETUP;
   process.env.OPSX_TEMPORAL_ADDRESS = "127.0.0.1:1"; // deliberately unreachable
+  process.env.OPSX_ARTIFACT_DIR = join(mkdtempSync(join(tmpdir(), "opsx-api-art-")), "store");
   const { createApp } = await import("./app");
   app = await createApp({ logger: false });
   await app.listen(0, "127.0.0.1");
@@ -516,6 +520,106 @@ describe("operations", () => {
     expect((await eng.post(`/operations/operator/${conn}`, { tiers: ["routine"] })).status).toBe(403);
     expect((await admin.post(`/operations/operator/${conn}`, { tiers: ["routine"] })).status).toBe(503); // checking needs the worker
     expect((await admin.post(`/operations/operator/${conn}`, { tiers: [] })).body).toEqual({ enabled: [], check: [] });
+  });
+});
+
+// Backup & Recovery (Phase 4a). A recovery point is built here as the backup worker would (test fixture), into a
+// temporary artifact folder the API reads for downloads; the job service is down, which must fail honestly.
+describe("backup", () => {
+  let rpA = "";
+  let rpB = "";
+  let manifest: { inventory: { chunks: { object: string }[] }[] } | null = null;
+  const files = { "etc/apps/search/local/savedsearches.conf": Buffer.from("[errors]\nsearch = index=_internal ERROR\n"), "var/data/x.bin": randomBytes(3000) };
+
+  beforeAll(async () => {
+    const { buildRecoveryPoint, LocalDiskStore, newSigningKey } = await import("@opsx/backup");
+    const { parseKeyring } = await import("@opsx/crypto");
+    const ring = parseKeyring(process.env.OPSX_MASTER_KEYS!);
+    const org = (await admin.get("/auth/me")).body.organization.id;
+    const key = newSigningKey(ring, "ed-api-test");
+    await t.admin.query("INSERT INTO signing_keys (kid, org_id, public_key, private_key_sealed) VALUES ($1, $2, $3, $4)", [key.kid, org, key.publicKeyPem, key.privateKeySealed]);
+    const store = new LocalDiskStore(process.env.OPSX_ARTIFACT_DIR!);
+    const make = async (tenant: string) => {
+      const id = randomUUID();
+      const m = await buildRecoveryPoint({
+        id,
+        tenantId: tenant,
+        createdBy: "test",
+        application: { adapter: "files", version: null, role: null },
+        source: { kind: "fixture", ref: "test", host: null },
+        consistency: { method: "test fixture", capturedAt: "2026-11-23T10:00:00Z" },
+        files: Object.entries(files).map(([path, body]) => ({ path, kind: "config" as const, read: async function* () { yield body; } })),
+        store,
+        ring,
+        signingKey: key,
+        chunkBytes: 1000,
+      });
+      await t.admin.query(
+        `INSERT INTO recovery_points (id, org_id, tenant_id, label, status, provenance, store, manifest, files, bytes, chunks, created_by, completed_at)
+         VALUES ($1, $2, $3, 'fixture', 'complete', 'fixture', $4, $5, $6, $7, $8, 'test', now())`,
+        [id, org, tenant, store.label, JSON.stringify(m), m.totals.files, m.totals.bytes, m.totals.chunks],
+      );
+      return { id, m };
+    };
+    const a = await make(A);
+    rpA = a.id;
+    manifest = a.m;
+    rpB = (await make(B)).id;
+  });
+
+  const download = async (s: Session, id: string) => {
+    const res = await fetch(`${base}/api/v1/backup/recovery-points/${id}/download`, { headers: { cookie: s.cookie } });
+    return { status: res.status, body: res.status === 200 ? Buffer.from(await res.arrayBuffer()) : null };
+  };
+
+  it("lists recovery points per customer, with integrity, restore test and copies kept apart", async () => {
+    const mine = (await eng.get("/backup")).body.recoveryPoints;
+    expect(mine.map((r: { id: string }) => r.id)).toEqual([rpA]);
+    expect(mine[0]).toMatchObject({ status: "complete", provenance: "fixture", integrity_ok: null, restore_tested_at: null, verified_at: null, copies_verified: 0 });
+    expect((await eng.get(`/backup/recovery-points/${rpB}`)).status).toBe(404);
+    expect((await eng.get(`/backup/recovery-points/${rpA}`)).body.inventory.map((f: { path: string }) => f.path)).toEqual(Object.keys(files));
+  });
+
+  it("lets only a Tenant Admin download, as a .tar the system's tar extracts to identical files, and records it", async () => {
+    expect((await download(eng, rpA)).status).toBe(403);
+    const d = await download(admin, rpA);
+    expect(d.status).toBe(200);
+    const { mkdtemp, readFile, writeFile } = await import("node:fs/promises");
+    const { execFileSync } = await import("node:child_process");
+    const out = await mkdtemp(`${process.env.OPSX_ARTIFACT_DIR}-x-`);
+    await writeFile(`${out}.tar`, d.body!);
+    execFileSync("tar", ["-xf", `${out}.tar`, "-C", out]);
+    for (const [p, b] of Object.entries(files)) expect((await readFile(`${out}/${p}`)).equals(b), p).toBe(true);
+    expect(JSON.parse((await readFile(`${out}/opsx-manifest.json`)).toString()).encryption.keyRef).toBe("[not exported]");
+    expect((await t.admin.query("SELECT 1 FROM activity_events WHERE action = 'backup.downloaded' AND target_id = $1", [rpA])).rowCount).toBe(1);
+    expect((await download(admin, rpB)).status).toBe(200); // the platform admin sees every customer
+  });
+
+  it("aborts a download when a chunk no longer matches the manifest", async () => {
+    const { LocalDiskStore } = await import("@opsx/backup");
+    const store = new LocalDiskStore(process.env.OPSX_ARTIFACT_DIR!);
+    const obj = manifest!.inventory[1]!.chunks[1]!.object;
+    const good = (await store.get(obj))!;
+    await store.put(obj, Buffer.concat([good.subarray(0, 30), Buffer.from([good[30]! ^ 1]), good.subarray(31)]));
+    await expect(download(admin, rpA)).rejects.toThrow();
+    await store.put(obj, good);
+  });
+
+  it("manages destinations, refuses unsafe folders, and refuses server backups until the SSM channel exists", async () => {
+    const body = { tenantId: A, name: "office NAS", kind: "folder", folder: "office-nas" };
+    expect((await eng.post("/backup/destinations", body)).status).toBe(403);
+    expect((await admin.post("/backup/destinations", { ...body, folder: "../etc" })).status).toBe(400);
+    expect((await admin.post("/backup/destinations", body)).status).toBe(201);
+    const s3 = await admin.post("/backup/destinations", { tenantId: A, name: "offsite", kind: "s3", bucket: "aster-backups", prefix: "opsx", region: "eu-north-1" });
+    expect(s3.status).toBe(201);
+    const dests = (await eng.get("/backup")).body.destinations;
+    expect(dests.map((x: { name: string }) => x.name).sort()).toEqual(["office NAS", "offsite"]);
+    expect((await admin.post(`/backup/recovery-points/${rpA}/copy`, { destinationId: dests[0].id })).status).toBe(503); // worker down: honest
+    const w = await admin.post("/backup/workloads", { tenantId: A, name: "lab Splunk 01", adapter: "splunk-enterprise", paths: ["/opt/splunk/etc"] });
+    expect(w.status).toBe(201);
+    const now = await admin.post(`/backup/workloads/${w.body.id}/backup`, {});
+    expect(now.status).toBe(409);
+    expect(now.body.detail).toMatch(/SSM channel/);
   });
 });
 

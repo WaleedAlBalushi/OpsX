@@ -159,7 +159,7 @@ export const NAV: AreaGroup[] = [
         path: "/backup",
         icon: DatabaseBackup,
         question: "What is protected, and what is proven recoverable?",
-        built: false,
+        built: true,
         phase: 4,
         plan: ["Application-consistent backups with signed manifests and checksums", "Backed up, restore-tested and verified are separate states"],
       },

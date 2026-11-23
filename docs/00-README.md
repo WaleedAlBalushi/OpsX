@@ -2,7 +2,7 @@
 
 Status: **approved 2026-11-22** (all ⚑ recommendations accepted) · **Phase 1 built and verified**
 ([progress note](progress/2026-11-22-phase1-foundation.md)) · **Phase 2 built**, live lab check pending
-([plan](phase2-plan.md)) · **Phase 3 built** (operations, Security & IAM, topology; live demo pending; [plan](phase3-plan.md)) · the original
+([plan](phase2-plan.md)) · **Phase 3 built** (operations, Security & IAM, topology; live demo pending; [plan](phase3-plan.md)) · **Phase 4a built** (backup engine; [plan](phase4-plan.md)) · the original
 OpsX repository (`/home/stone/OpsX`) was read only, never modified.
 
 OpsX Next is a new, independent platform where SOC, cloud and infrastructure engineers
