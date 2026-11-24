@@ -860,7 +860,7 @@ function GlobalWorkspace({
   );
 }
 
-function AccountsView({
+export function AccountsView({
   list,
   reload,
 }: {

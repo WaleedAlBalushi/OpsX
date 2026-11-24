@@ -5,11 +5,32 @@ import { api } from "../../api";
 import { fmtMoney, PathDiagram, type PathData, type QueueItem } from "../../console/ops";
 import { usePageControls, useScope } from "../../scope";
 import { useLoad } from "../../ui";
-import { AWS_TABS, AwsPage, instanceView, MOVED, type Account, type Resource } from "../../pages/AwsOperations";
-import { ReadGaps, ResourceExplorerView, type Gap } from "../../pages/AwsDiscovery";
+import { AccountsView, AWS_TABS, AwsPage, instanceView, MOVED, type Account, type Resource } from "../../pages/AwsOperations";
+import { COV, ReadGaps, ResourceDrawer, ResourceExplorerView, type Gap } from "../../pages/AwsDiscovery";
 import { ActivityWorkspace } from "../../pages/AwsInvestigate";
 import { AwsTopologyView } from "../../pages/AwsTopology";
-import { NextSteps, type NextStep } from "../../pages/AwsControl";
+import { ControlCenterSetup, NextSteps, OperationsView, type NextStep } from "../../pages/AwsControl";
+import { AwsCostView } from "../../pages/AwsCost";
+import { BackupRecoveryWorkspace, TemplatesWorkspace } from "../../pages/AwsRecovery";
+import { AwsRegionsView } from "../../pages/AwsRegions";
+import { OrgSuggestions, TagRulesCard } from "../../pages/AwsAccountsExtra";
+import { SecurityInvestigations } from "../../pages/AwsInvestigation";
+import {
+  EXPOSURE_INPUTS,
+  Exposure,
+  FINDING_INPUTS,
+  Findings,
+  Identities,
+  inputs,
+  Logging,
+  NetworkAccess,
+  readable,
+  SecurityChanges,
+  sourceState,
+  SOURCES,
+  VIEW_INPUTS,
+  type Data as SecData,
+} from "../../pages/AwsSecurity";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +46,7 @@ import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
 // alarms and changes (GET /api/aws/accounts, /api/aws/resources, /api/aws/inventory). Security, cost, recovery,
 // operations and accounts are still the existing views until their milestones.
 
-const V3_TABS = new Set([undefined, "explore"]);
+const V3_TABS = new Set([undefined, "explore", "security", "cost", "accounts", "recovery", "operations"]);
 
 export function AwsSection() {
   const { tab } = useParams();
@@ -34,11 +55,25 @@ export function AwsSection() {
   return <AwsV3 tab={tab} />;
 }
 
+// A sub-view kept in the address (?view=), as tabs under the AWS section tabs.
+function useSubView<T extends string>(keys: readonly T[], param = "view"): [T, (k: T) => string] {
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  const asked = params.get(param) as T | null;
+  return [asked && keys.includes(asked) ? asked : keys[0]!, (k: T) => `${pathname}?${param}=${k}`];
+}
+
 function AwsFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   const { pathname } = useLocation();
   return (
     <V3Page>
-      <PageHeader eyebrow="Infrastructure & Cloud · AWS" title={title} tone={tone} sub={sub} actions={actions} />
+      <PageHeader
+        eyebrow={pathname.startsWith("/aws/recovery") ? "Backup & Recovery · AWS" : pathname.startsWith("/aws/operations") ? "Operations · AWS" : "Infrastructure & Cloud · AWS"}
+        title={title}
+        tone={tone}
+        sub={sub}
+        actions={actions}
+      />
       <LinkTabs label="AWS sections" tabs={AWS_TABS.map((t) => ({ label: t.label, to: t.to, active: pathname === t.to }))} />
       {children}
     </V3Page>
@@ -52,7 +87,9 @@ function AwsV3({ tab }: { tab: string | undefined }) {
   const resources = useLoad(() => api.get<Resource[]>("/aws/resources"));
   const list = accounts.data ?? [];
   const loading = (!accounts.data || !resources.data) && !accounts.error && !resources.error;
-  const title = tab === "explore" ? "Explore" : "AWS Command Center";
+  const title = TITLE[tab ?? ""] ?? "AWS Command Center";
+  // Accounts & Regions is where an account gets connected, so it opens even with none.
+  if (tab === "accounts" && accounts.data) return <AccountsV3 list={list} reload={() => { accounts.reload(); resources.reload(); }} />;
   if (accounts.error || resources.error || loading || list.length === 0)
     return (
       <AwsFrame title={title} sub="What exists in the authorized AWS accounts and what AWS reports about it. Read-only.">
@@ -65,7 +102,216 @@ function AwsV3({ tab }: { tab: string | undefined }) {
         )}
       </AwsFrame>
     );
-  return tab === "explore" ? <Explore list={list} rows={resources.data ?? []} /> : <CommandCenter list={list} />;
+  return tab === "explore" ? (
+    <Explore list={list} rows={resources.data ?? []} />
+  ) : tab === "security" ? (
+    <SecurityV3 list={list} />
+  ) : tab === "cost" ? (
+    <AwsFrame title="Cost" sub="What the account costs, where the money goes, whether a budget is close, and where money may be wasted. AWS's own billing numbers, with their freshness.">
+      <div className="legacy"><AwsCostView /></div>
+    </AwsFrame>
+  ) : tab === "recovery" ? (
+    <AwsFrame title="Recovery" sub="What is protected, what isn't, and what can actually be recovered. Backed up and recovery verified are separate answers.">
+      <div className="legacy"><BackupRecoveryWorkspace accounts={list} /></div>
+    </AwsFrame>
+  ) : tab === "operations" ? (
+    <OperationsV3 list={list} />
+  ) : (
+    <CommandCenter list={list} />
+  );
+}
+
+const TITLE: Record<string, string> = {
+  explore: "Explore",
+  security: "Security",
+  cost: "Cost",
+  recovery: "Recovery",
+  operations: "Operations",
+  accounts: "Accounts & Regions",
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Security: identities and policies, configured exposure, AWS findings, network access, changes, logging. Each item
+// names its AWS evidence; a source OpsX couldn't read is named, never shown as clean. GET /api/aws/security.
+
+const SEC_VIEWS = ["investigations", "exposure", "findings", "identities", "network", "changes", "logging"] as const;
+type SecView = (typeof SEC_VIEWS)[number];
+const SEC_LABEL: Record<SecView, string> = {
+  investigations: "Investigations",
+  exposure: "Exposure",
+  findings: "AWS findings",
+  identities: "Identities & policies",
+  network: "Network access",
+  changes: "Security changes",
+  logging: "Logging & encryption",
+};
+
+function SecurityV3({ list }: { list: Account[] }) {
+  const [account, setAccount] = useState(list[0]?.id ?? "");
+  const [view, to] = useSubView(SEC_VIEWS);
+  const [open, setOpen] = useState<string | null>(null);
+  const d = useLoad(() => (account ? api.get<SecData>(`/aws/security?accountId=${account}`) : Promise.resolve(null)), [account]);
+  const x = d.data;
+  const exp = x ? inputs(x, EXPOSURE_INPUTS) : null;
+  const fin = x ? inputs(x, FINDING_INPUTS) : null;
+  const iam = x ? sourceState(x, "iam.authorization") : "never";
+  const trails = x ? sourceState(x, "cloudtrail.trails") : "never";
+  const config = x ? sourceState(x, "config.recorders") : "never";
+  const sg = x ? sourceState(x, "ec2.security_groups") : "never";
+  const high = x?.indicators.filter((i) => i.severity === "high").length ?? 0;
+  const critical = x?.findings.filter((f) => ["HIGH", "CRITICAL"].includes(f.severity)).length ?? 0;
+  const multiRegion = !!x?.logging.trails.some((t) => t.multiRegion && t.state === "logging");
+  const note: Partial<Record<SecView, string | number>> = x
+    ? {
+        exposure: exp!.read ? x.indicators.length : "?",
+        findings: fin!.read ? x.findings.length : fin!.blind ? "?" : 0,
+        network: readable(sg) ? x.networkAccess.length : "?",
+        changes: x.changes.filter((c) => c.risk).length || undefined,
+      }
+    : {};
+  return (
+    <AwsFrame
+      title={
+        !x
+          ? "Security"
+          : // A source OpsX couldn't read is unknown, never zero.
+            `${!exp!.read ? "Exposure unknown" : `${high} high exposure indicator${high === 1 ? "" : "s"}`} · ${fin!.read ? `${critical} high or critical finding${critical === 1 ? "" : "s"}` : fin!.blind ? "AWS findings unknown" : "no finding service enabled"}`
+      }
+      tone={!x ? undefined : high || critical ? "bad" : exp!.blind || fin!.blind ? "unk" : "ok"}
+      sub="Identities and policies, configured exposure, findings from AWS security services, logging and encryption. Each item names its AWS evidence and what it doesn't prove."
+      actions={
+        list.length > 1 && (
+          <select aria-label="AWS account" value={account} onChange={(e) => setAccount(e.target.value)} className="h-9 rounded-md border bg-transparent px-2 text-sm">
+            {list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        )
+      }
+    >
+      <ErrorBlock error={d.error} what="AWS security" />
+      {!x && !d.error && <LoadingBlock rows={6} />}
+      {x && (
+        <>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+            {SOURCES.map(([id, label]) => {
+              const s = sourceState(x, id);
+              const c = COV[s];
+              return (
+                <span key={id} title={c.means} className="inline-flex items-center gap-1.5">
+                  <StatusBadge tone={(c.tone === "info" ? "info" : c.tone === "ok" ? "ok" : c.tone === "warn" ? "warn" : c.tone === "bad" ? "bad" : "unk") as Tone} label={c.word} />
+                  <span className="text-muted-foreground">{label}</span>
+                </span>
+              );
+            })}
+            <Link to="/aws/accounts?view=accounts" className="text-primary hover:underline">Coverage details</Link>
+          </div>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <Kpi
+              label="Exposure indicators"
+              value={!exp!.read ? "Unknown" : `${high} high${exp!.blind ? "+" : ""}`}
+              tone={!exp!.read ? "unk" : high ? "bad" : "ok"}
+              note={!exp!.read ? "none of the configuration these rules check could be read" : `${x.indicators.filter((i) => i.severity === "medium").length} medium · ${x.indicators.filter((i) => i.severity === "low").length} low${exp!.blind ? ` · ${exp!.blind} of ${exp!.total} inputs not read` : ""}`}
+              to={to("exposure")}
+            />
+            <Kpi
+              label="AWS security findings"
+              value={fin!.read ? `${critical} high/critical` : fin!.blind ? "Unknown" : "Not enabled"}
+              tone={fin!.read ? (critical ? "bad" : "ok") : "unk"}
+              note={`${fin!.read ? `${x.findings.length} active, from ${fin!.read} of ${fin!.total} services` : "Security Hub, GuardDuty, Inspector, Access Analyzer"}${fin!.blind ? ` · ${fin!.blind} not readable` : ""}${fin!.off && fin!.read ? ` · ${fin!.off} not enabled` : ""}`}
+              to={to("findings")}
+            />
+            <Kpi
+              label="Identities"
+              value={readable(iam) ? `${x.identity.users.length} users` : "Unknown"}
+              unit={readable(iam) ? `${x.identity.roles.filter((r) => !r.serviceLinked).length} roles` : undefined}
+              tone={!readable(iam) ? "unk" : x.identity.users.some((u) => u.console && !u.mfa) || x.identity.account?.rootMfa === false ? "warn" : "ok"}
+              note={`${!readable(iam) ? `IAM wasn't read (${COV[iam].word.toLowerCase()})` : readable(sourceState(x, "iam.credentials")) ? `${x.identity.users.filter((u) => u.console && !u.mfa).length} console users without MFA` : "MFA and access keys not read"}${x.identity.account ? ` · root MFA ${x.identity.account.rootMfa ? "on" : "off"}` : ""}`}
+              to={to("identities")}
+            />
+            <Kpi
+              label="Audit logging"
+              value={!readable(trails) ? "Unknown" : multiRegion ? "Multi-Region" : x.logging.trails.length ? "No multi-Region" : "No trail"}
+              tone={!readable(trails) ? "unk" : multiRegion ? "ok" : "warn"}
+              note={`${!readable(trails) ? `trails not read (${COV[trails].word.toLowerCase()}) · ` : ""}${x.logging.recorders.some((r) => r.state === "recording") ? "AWS Config recording" : readable(config) || config === "not_enabled" ? "AWS Config not recording" : `AWS Config not read (${COV[config].word.toLowerCase()})`}`}
+              to={to("logging")}
+            />
+          </div>
+          <LinkTabs label="Security views" tabs={SEC_VIEWS.map((k) => ({ label: `${SEC_LABEL[k]}${note[k] !== undefined ? ` · ${note[k]}` : ""}`, to: to(k), active: k === view }))} />
+          <div className="legacy flex flex-col gap-3">
+            <ReadGaps what={VIEW_INPUTS[view]![0]} gaps={x.coverage.filter((c) => VIEW_INPUTS[view]![1].includes(c.collector) && !readable(c.state))} />
+            {view === "investigations" ? (
+              <SecurityInvestigations account={account} />
+            ) : view === "exposure" ? (
+              exp!.read ? <Exposure items={x.indicators} onOpen={setOpen} /> : <EmptyNote title="Exposure unknown">None of the configuration these rules check could be read, so OpsX can't say whether anything is exposed.</EmptyNote>
+            ) : view === "findings" ? (
+              <Findings x={x} onOpen={setOpen} />
+            ) : view === "network" ? (
+              readable(sg) ? <NetworkAccess x={x} onOpen={setOpen} /> : <EmptyNote title="Network access unknown">Security groups weren't read ({COV[sg].word.toLowerCase()}), so OpsX shows no rules rather than an empty list. It needs ec2:DescribeSecurityGroups.</EmptyNote>
+            ) : view === "changes" ? (
+              <SecurityChanges x={x} />
+            ) : view === "identities" ? (
+              readable(iam) ? <Identities x={x} onOpen={setOpen} /> : <EmptyNote title="Identities unknown">IAM wasn't read ({COV[iam].word.toLowerCase()}), so OpsX shows no users, roles, groups or policies rather than an empty list. It needs iam:GetAccountAuthorizationDetails.</EmptyNote>
+            ) : (
+              <Logging x={x} onOpen={setOpen} />
+            )}
+          </div>
+        </>
+      )}
+      {open && <div className="legacy"><ResourceDrawer id={open} onClose={() => setOpen(null)} onOpen={setOpen} /></div>}
+    </AwsFrame>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Accounts & Regions, Operations
+
+function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
+  const [view, to] = useSubView(list.length ? (["regions", "accounts"] as const) : (["accounts"] as const));
+  return (
+    <AwsFrame
+      title="Accounts & Regions"
+      sub="Where your AWS accounts run and how OpsX reads them. For every Region: enabled in the account, monitored by OpsX, and affected by an AWS service event, shown separately. Read-only."
+    >
+      <LinkTabs
+        label="Accounts views"
+        tabs={[
+          ...(list.length ? [{ label: "Regions map", to: to("regions" as never), active: view === "regions" }] : []),
+          { label: `Accounts & access · ${list.length}`, to: to("accounts" as never), active: view === "accounts" },
+        ]}
+      />
+      <div className="legacy flex flex-col gap-4">
+        {view === "regions" ? (
+          <AwsRegionsView />
+        ) : (
+          <>
+            <AccountsView list={list} reload={reload} />
+            {list.length > 0 && (
+              <div className="dk-page">
+                <TagRulesCard accounts={list} />
+                <ControlCenterSetup accounts={list} />
+                <OrgSuggestions registered={list.map((a) => a.account_id)} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </AwsFrame>
+  );
+}
+
+function OperationsV3({ list }: { list: Account[] }) {
+  const [area, to] = useSubView(["queue", "templates"] as const, "area");
+  return (
+    <AwsFrame title="AWS operations" sub="Every change OpsX makes in AWS: what waits for approval, what is running, what was verified. Plus templates, cloning and portability.">
+      <LinkTabs
+        label="Operations area"
+        tabs={[
+          { label: "Operations queue", to: to("queue"), active: area === "queue" },
+          { label: "Templates & migration", to: to("templates"), active: area === "templates" },
+        ]}
+      />
+      <div className="legacy">{area === "queue" ? <OperationsView /> : <TemplatesWorkspace accounts={list} />}</div>
+    </AwsFrame>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

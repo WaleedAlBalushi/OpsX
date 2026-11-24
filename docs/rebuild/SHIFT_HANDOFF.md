@@ -49,7 +49,11 @@ inventory, map and changes views are embedded. `pages/AwsOperations.tsx` now exp
 Later: 4d done (`web/src/app/pages/AwsResource.tsx`): Resource 360° frame and the AWS investigation page.
 `pages/AwsResource360.tsx` exports its evidence panels and `TAB_LABEL`; `ResourceWorkspace` has a `bare` prop.
 
-Exact next task: 4e (AWS security, cost, accounts & regions) or 4c-2 / 4d-2 (inner AWS views); owner decides.
+Later: 4e done. Every AWS section is in the V3 frame; Security has a V3 shell (`pages/AwsSecurity.tsx` exports its
+helpers and views; `pages/AwsOperations.tsx` exports `AccountsView`). Milestone 4 is complete at frame level.
+
+Exact next task: owner decides between milestone 5 (Operations), 7 (Backup & Recovery), 8 (Reports), 9 (Admin), or
+the inner AWS rebuilds (4c-2, 4d-2, 4e-2).
 Owner decision noted: opsx-splunk-02 is attributed to Aster (account-level) but monitored as Cedar's Splunk.
 
 ---

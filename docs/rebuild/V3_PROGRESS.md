@@ -54,7 +54,8 @@ How it is built, so any developer can continue:
 | 4c-2 | AWS: explore inventory, map toolbar and changes rebuilt | Planned | The existing views inside the V3 frame today |
 | 4d | AWS: Resource 360° (V3 frame; workspace and evidence panels embedded) and investigation (rebuilt) | **Locally Verified**, 25 Nov | See below |
 | 4d-2 | AWS: Resource 360° workspace and evidence panels rebuilt inside | Planned | They carry the AWS operation flows |
-| 4e | AWS: security, cost, accounts & regions | Planned | About 4,800 lines |
+| 4e | AWS: security (V3 shell), cost, accounts & regions, recovery, operations in the V3 AWS frame | **Locally Verified**, 25 Nov | See below |
+| 4e-2 | AWS: cost, accounts & regions, recovery and operations content rebuilt inside | Planned | The existing views inside the V3 frame today |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
 | 5 | **Operations:** change requests and approvals, scheduled operations, AWS operations, bulk actions with safeguards, job tracking and failures, activity log, operational history per customer and resource | Planned | Change management is about 4,000 lines |
 | 6 | Infrastructure & Cloud: Splunk, AWS, topology, Resource 360°. Actions go only through the operation engine (preview → approval → precheck → sent once → read-back) | Planned | |
@@ -415,6 +416,24 @@ Investigations frame:
 
 **Tested:** clean build OK, web tests 20/20; browser on real lab data after the owner signed in again: the form,
 recent checks, and stored proof DC-0009 (750 events, delivered). Running a new check (a write) not tried.
+
+### 4e · AWS security, cost, accounts, recovery, operations (25 Nov)
+
+**Rebuilt** (`app/pages/Aws.tsx`; every AWS section now goes through the V3 AWS frame; old pages at `/classic/aws/:tab`):
+- **Security**: account picker, which security sources OpsX could read (complete, partial, no permission, not
+  enabled), 4 figures (exposure indicators, AWS findings, identities, audit logging; each opens its view), and the
+  seven views as tabs in the address (`?view=`). The title never turns an unread source into zero: "AWS findings
+  unknown" when the finding services can't be read. The seven views are the existing components, embedded.
+- **Cost, Recovery**: the existing views inside the frame (cost connection, doctor, breakdown, increases, reconcile;
+  protection, restore tests, recovery plans).
+- **Accounts & Regions**: Regions map / Accounts & access as tabs in the address; opens even with no account, since
+  it's where one is connected.
+- **AWS operations**: Operations queue / Templates & migration as tabs (`?area=`).
+- The eyebrow follows the workspace: Recovery under Backup & Recovery, AWS operations under Operations.
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data: security (7 high exposure indicators, AWS
+findings unknown, no audit trail, root MFA off), cost ($118.34 used, all covered by credits, budget 118% before
+credits), Regions map, operations queue empty, recovery (2 volumes without a backup). No console errors.
 
 ### 4d · AWS Resource 360° and investigation (25 Nov)
 

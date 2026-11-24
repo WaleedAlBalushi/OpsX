@@ -32,7 +32,7 @@ interface Indicator {
   evidence: Array<{ source: string; detail: string }>;
   limits: string;
 }
-interface Data {
+export interface Data {
   indicators: Indicator[];
   findings: Array<{
     row: string;
@@ -213,7 +213,7 @@ const SEV: Record<string, [string, DeckTone]> = {
   unknown: ["Unknown", "unk"],
 };
 const sev = (s: string) => SEV[s.toLowerCase()] ?? SEV.unknown!;
-const SOURCES: Array<[string, string]> = [
+export const SOURCES: Array<[string, string]> = [
   ["iam.authorization", "IAM"],
   ["iam.credentials", "IAM sign-in and keys"],
   ["accessanalyzer.findings", "Access Analyzer"],
@@ -228,7 +228,7 @@ const SOURCES: Array<[string, string]> = [
 
 // What each headline number is built from. A number is shown only for what was read: with no readable input it says
 // "Unknown", and with some inputs missing it says so next to the number.
-const EXPOSURE_INPUTS = [
+export const EXPOSURE_INPUTS = [
   "ec2.security_groups",
   "ec2.instances",
   "vpc.subnets",
@@ -242,13 +242,13 @@ const EXPOSURE_INPUTS = [
   "cloudtrail.trails",
   "kms.keys",
 ];
-const FINDING_INPUTS = [
+export const FINDING_INPUTS = [
   "securityhub.findings",
   "guardduty.findings",
   "inspector.findings",
   "accessanalyzer.findings",
 ];
-const VIEW_INPUTS: Record<string, [string, string[]]> = {
+export const VIEW_INPUTS: Record<string, [string, string[]]> = {
   investigations: ["The investigations", [...EXPOSURE_INPUTS, ...FINDING_INPUTS]],
   exposure: ["The indicator list", EXPOSURE_INPUTS],
   findings: ["The findings list", FINDING_INPUTS],
@@ -279,8 +279,8 @@ const VIEW_INPUTS: Record<string, [string, string[]]> = {
     ],
   ],
 };
-type Cov = keyof typeof COV;
-function sourceState(x: Data, id: string): Cov {
+export type Cov = keyof typeof COV;
+export function sourceState(x: Data, id: string): Cov {
   const rows = x.coverage.filter((c) => c.collector === id);
   if (!rows.length) return "never";
   for (const s of [
@@ -293,9 +293,9 @@ function sourceState(x: Data, id: string): Cov {
     if (rows.some((r) => r.state === s)) return s;
   return rows.every((r) => r.state === "complete") ? "complete" : "never";
 }
-const readable = (s: Cov) => s === "complete" || s === "partial";
+export const readable = (s: Cov) => s === "complete" || s === "partial";
 // Readable inputs, inputs OpsX is blind to (no permission, failed, never read) and services that aren't on.
-function inputs(x: Data, ids: string[]) {
+export function inputs(x: Data, ids: string[]) {
   const st = ids.map((id) => sourceState(x, id));
   return {
     read: st.filter(readable).length,
@@ -552,7 +552,7 @@ function SourcesLine({ x }: { x: Data }) {
   );
 }
 
-function Exposure({
+export function Exposure({
   items,
   onOpen,
 }: {
@@ -611,7 +611,7 @@ function Exposure({
   );
 }
 
-function Findings({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+export function Findings({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   if (!x.findings.length)
     return (
       <EmptyState title="No active finding read">
@@ -677,7 +677,7 @@ function Findings({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   );
 }
 
-function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+export function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   const [tab, setTab] = useState<"users" | "roles" | "groups" | "policies">(
     "users",
   );
@@ -884,7 +884,7 @@ function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   );
 }
 
-function Logging({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+export function Logging({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   const l = x.logging;
   return (
     <div className="dk-page">
@@ -1030,7 +1030,7 @@ function Logging({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
 }
 
 // Every security group: who can reach it (its inbound rules) and what uses it. Rules are configuration, not traffic.
-function NetworkAccess({
+export function NetworkAccess({
   x,
   onOpen,
 }: {
@@ -1135,7 +1135,7 @@ function NetworkAccess({
 
 // Changes to access, identity, encryption and audit logging, with what each one affects. The change is AWS's (a
 // configuration difference between reads, or a CloudTrail call); the impact is OpsX analysis over relationships.
-function SecurityChanges({ x }: { x: Data }) {
+export function SecurityChanges({ x }: { x: Data }) {
   if (!x.changes.length)
     return (
       <EmptyState title="No security change in 30 days">
