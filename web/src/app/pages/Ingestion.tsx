@@ -79,7 +79,7 @@ const TABS = [
   { label: "Customer detail", to: "/ingestion/detail" },
   { label: "Capacity warnings", to: "/ingestion/capacity" },
 ];
-function IngestionFrame({ title, tone, sub, children }: { title: ReactNode; tone?: Tone; sub: ReactNode; children: ReactNode }) {
+export function IngestionFrame({ title, tone, sub, children }: { title: ReactNode; tone?: Tone; sub: ReactNode; children: ReactNode }) {
   const { pathname } = useLocation();
   return (
     <V3Page>

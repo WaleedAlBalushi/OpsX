@@ -42,7 +42,7 @@ How it is built, so any developer can continue:
 | 2c | Telemetry Sources (main list, decisions, cards, table, expected log types, gaps) | **Locally Verified**, 24 Nov | See below |
 | 2d | Source detail page and the limit (level/role) editor | **Locally Verified**, 25 Nov | See below |
 | 2e | Ingestion overview, allowance analysis, capacity warnings, Customer 360° ingestion tab | **Locally Verified**, 25 Nov | See below |
-| 2f | Ingestion customer detail (`/ingestion/detail`), allowance editor, Baselines | Next | Today: the existing views inside the shell |
+| 2f | Ingestion customer detail (`/ingestion/detail`), allowance editor, Baselines, Customer 360° baseline | **Locally Verified**, 25 Nov | See below |
 | A | Automation and Operations get their own workspaces; Command Center shows automation status | **Locally Verified**, 25 Nov | See "Automation and operations" below |
 | 3 | Investigations: alarms, situations, the Why page, delivery check. Each problem gets **suggested playbooks and workflows**, an approval request, a run, and recovery verification in place | Planned | Actions in place (rule below) |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
@@ -387,3 +387,33 @@ The page is in `web/src/app/pages/Ingestion.tsx`; `Runway` moved to `app/charts.
 **Not verified:**
 - Phone width.
 - The "Customer detail" tab: that is still the old page, rebuilt in 2f.
+
+### 2f · Ingestion customer detail, allowance editor, Baselines (25 Nov)
+
+**Rebuilt** (old pages kept under `/classic/ingestion/detail` and `/classic/connections/baselines`):
+- **Customer detail** (`/ingestion/detail`, `app/pages/IngestionDetail.tsx`):
+  - No customer chosen: over / close / no allowance counts, every customer's use today, "Edit limit" or
+    "Add allowance", and "Days & hours" (sets the customer).
+  - A customer chosen: per allowance the verdict, 4 figures (used, estimate, days over, days without data),
+    daily bars for 7 or 30 days with the allowance and 80% lines (a day without data is a gap), pick a day
+    (mouse or keyboard) for its hours against the even pace, and what makes up today by sourcetype.
+- **Allowance editor** (`app/pages/AllowanceSheet.tsx`): a non-modal sheet. Same API and rules: admin and SOC lead
+  save a new version with a required reason; engineers get "Request change" (change request). Warns when today's
+  use is already over the new value. Shows the version history.
+- **Baselines** (`/connections/baselines`, `app/pages/Baselines.tsx`): monitoring visibility (six answers, never
+  merged), expectation changes found by discovery (leads approve or ignore), every customer's checks and next step.
+- **Customer 360° · Setup**: the baseline editor is V3 now (`CustomerBaseline`): to review (approve all, one request
+  per item, so each is audited), approved expectations with area filter, search and 20 per page, latest result per
+  item, "Edit level" (LevelSheet), and the manual expectation form. The legacy `<Baseline>` is no longer embedded.
+
+**Preserved:** every API call, role rule, field, warning and sentence that carries meaning.
+
+**Tested:**
+- Clean build as on the server OK; web tests 20/20.
+- Browser on real lab data through the read-only proxy (no write button pressed): ingestion summary (2 customers),
+  Cedar's days and hours, the allowance sheet opened (save stays disabled until a change and a reason), Baselines
+  (146 reporting, 53 waiting), Cedar's Setup tab (53 to review, 49 approved). No console errors. Phone width
+  (375 px): no horizontal scroll on the customer detail.
+
+**Not verified:** saving an allowance, approving, ignoring, a level change and a manual expectation (write actions;
+owner tests on the server).

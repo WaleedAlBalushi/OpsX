@@ -8,7 +8,7 @@ import { typing, usePortfolio, type PortfolioRow } from "../../portfolio";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { AwsCustomerNote } from "../../pages/AwsOperations";
-import { Baseline } from "../../pages/Baseline";
+import { CustomerBaseline } from "./Baselines";
 import { CustomerTelemetry } from "../../pages/CustomerTelemetry";
 import { CustomerSplunk } from "../../pages/Environments";
 import { CustomerIngestion } from "./Ingestion";
@@ -1204,9 +1204,7 @@ function Setup({ c, canEdit, onChanged }: { c: CustomerRecord; canEdit: boolean;
           )}
         </Section>
       </div>
-      <div className="legacy flex flex-col gap-4">
-        <Baseline customerId={c.id} canEdit={canEdit} />
-      </div>
+      <CustomerBaseline customerId={c.id} customerName={c.name} canEdit={canEdit} />
     </div>
   );
 }

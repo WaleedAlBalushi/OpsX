@@ -22,6 +22,8 @@ import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./ap
 import { TelemetrySourcesPage } from "./app/pages/TelemetrySources";
 import { SourceDetailPage } from "./app/pages/SourceDetail";
 import { CapacityPage, IngestionPage } from "./app/pages/Ingestion";
+import { IngestionDetailPage } from "./app/pages/IngestionDetail";
+import { BaselinesPage } from "./app/pages/Baselines";
 import {
   ChangePassword,
   Enroll,
@@ -189,7 +191,8 @@ function Routed() {
         <Route path="/telemetry" element={<TelemetrySourcesPage />} />
         <Route path="/classic/telemetry" element={<TelemetrySources />} />
         <Route path="/ingestion" element={<IngestionPage />} />
-        <Route path="/ingestion/detail" element={<TelemetryLicence />} />
+        <Route path="/ingestion/detail" element={<IngestionDetailPage />} />
+        <Route path="/classic/ingestion/detail" element={<TelemetryLicence />} />
         <Route path="/ingestion/capacity" element={<CapacityPage />} />
         <Route path="/classic/ingestion" element={<IngestionOverview />} />
         <Route path="/classic/ingestion/capacity" element={<IngestionCapacity />} />
@@ -299,7 +302,8 @@ function Routed() {
         <Route path="/connections/integrations" element={<Integrations />} />
         <Route path="/connections/notifications" element={<Notifications />} />
         <Route path="/connections/manage" element={<Connections />} />
-        <Route path="/connections/baselines" element={<Baselines />} />
+        <Route path="/connections/baselines" element={<BaselinesPage />} />
+        <Route path="/classic/connections/baselines" element={<Baselines />} />
         <Route path="/account" element={<Account />} />
         <Route path="/account/mail/callback" element={<MailCallback />} />
         {admin && <Route path="/admin/users" element={<Users />} />}

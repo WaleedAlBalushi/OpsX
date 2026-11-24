@@ -25,6 +25,26 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, evening (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`.
+
+Completed (milestone 2f, details in `V3_PROGRESS.md`):
+- `/ingestion/detail` in V3 (`web/src/app/pages/IngestionDetail.tsx`): all-customers summary, and per customer the days
+  (7/30), any day's hours, and today's contributors.
+- Allowance editor as a V3 sheet (`web/src/app/pages/AllowanceSheet.tsx`), same API and role rules.
+- Baselines page and the Customer 360° Setup baseline editor in V3 (`web/src/app/pages/Baselines.tsx`).
+- Old pages kept at `/classic/ingestion/detail` and `/classic/connections/baselines`.
+
+Tests: clean build OK, web tests 20/20, browser on real lab data (read only), no console errors.
+
+Not tested: every write on these pages (save allowance, approve/ignore, level change, manual expectation).
+Owner: please try one of each on the server.
+
+Exact next task: milestone 3, Investigations with actions in place (suggested playbook, approval, run, recovery check).
+
+---
+
 # Shift handoff — 2026-11-25, afternoon (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`.

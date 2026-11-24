@@ -150,7 +150,9 @@ Grouped by the eight workspaces of the redesign (left column) so a feature is fo
   - `nav.ts` (the 8 workspaces; every route's home; search extras);
   - `status.tsx` (state badge, icon, dot, age);
   - `page.tsx` (`V3Page`, `PageHeader`, `Section`, `Kpi`, `Meter`, `SegmentBar`, `DayBars`, and the loading, empty and error blocks).
-- **Rebuilt pages** in `app/pages/`, for example `CommandCenter.tsx`.
+- **Rebuilt pages** in `app/pages/`, for example `CommandCenter.tsx`. Ingestion: `Ingestion.tsx` (overview, capacity,
+  Customer 360° tab), `IngestionDetail.tsx` (`/ingestion/detail`), `AllowanceSheet.tsx` (allowance editor). Baselines:
+  `Baselines.tsx` (`/connections/baselines` and the Customer 360° Setup baseline). Level editor: `LevelSheet.tsx`.
 - **Components:** shadcn components in `components/ui/`; `lib/utils.ts` (`cn`); `hooks/use-mobile.ts`. The `@/` alias points to `src/`.
 - **CSS:**
   - `app/app.css` declares the layer order: `legacy` lowest, then Tailwind.
