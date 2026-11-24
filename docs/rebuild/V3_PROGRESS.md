@@ -24,6 +24,9 @@ How it is built, so any developer can continue:
   - handles loading, empty, error and denied (`LoadingBlock`, `EmptyNote`, `ErrorBlock`);
   - shows a missing value as "—" with a reason, never 0.
 - **Comparison:** the old page stays reachable for side-by-side checks: `/classic/overview` for the Command Center.
+- **Before every push that touches `web/`, run `web/scripts/clean-build.sh`.** It builds a copy of `web/` alone, exactly as the server's Docker build does.
+  - On 25 Nov the server build failed while the local one passed: `nav.test.ts` imported `vitest`, which resolved through a stray `node_modules` one folder above `web/`.
+  - Web tests never import `vitest`. They declare the globals they use, as `facts.test.ts` does.
 - **Browser checks on real lab data, read only:**
   - Run `web/scripts/readonly-proxy.ps1` on the Windows PC with the Termius tunnel to the server on `localhost:15180`.
   - Open `http://localhost:5190` after `cd web && npm run build`.

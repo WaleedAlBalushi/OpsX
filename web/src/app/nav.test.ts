@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+// Run with: npm test (the server's vitest with globals, as in src/facts.test.ts). The web app has no test dependency,
+// so this file declares the globals it uses instead of importing vitest: the production build type-checks it too.
 import { allowed, locate, WORKSPACES } from "./nav";
+
+declare const describe: (name: string, fn: () => void) => void;
+declare const it: (name: string, fn: () => void) => void;
+declare const expect: (v: unknown) => { toBe: (w: unknown) => void; toBeNull: () => void };
 
 const at = (path: string) => {
   const l = locate(path);
