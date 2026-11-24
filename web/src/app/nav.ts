@@ -158,6 +158,7 @@ export const SEARCH_EXTRA: Array<{ label: string; to: string; group: string; rol
   { label: "Notifications", to: "/connections/notifications", group: "Connections" },
   { label: "Manage connections", to: "/connections/manage", group: "Connections" },
   { label: "Classic overview (old OpsX, for comparison)", to: "/classic/overview", group: "Command Center" },
+  { label: "Classic customers (old OpsX, for comparison)", to: "/classic/customers", group: "Customers" },
 ];
 
 const prefixes = (i: NavItem) => i.match ?? [i.to];

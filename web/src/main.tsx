@@ -17,6 +17,7 @@ import "./app/app.css"; // first: declares the CSS layer order (old styles lowes
 import { AuthProvider, useAuth } from "./auth";
 import { AppShell } from "./app/AppShell";
 import { CommandCenter } from "./app/pages/CommandCenter";
+import { CustomerPage, CustomersPage } from "./app/pages/Customers";
 import {
   ChangePassword,
   Enroll,
@@ -169,8 +170,10 @@ function Routed() {
         <Route path="/issues/situations" element={<Situations />} />
         <Route path="/issues/situations/:id" element={<SituationDetail />} />
         <Route path="/issues/:id" element={<IssueWhy />} />
-        <Route path="/customers" element={<Customers />} />
-        <Route path="/customers/:id" element={<CustomerDetail />} />
+        <Route path="/customers" element={<CustomersPage />} />
+        <Route path="/customers/:id" element={<CustomerPage />} />
+        <Route path="/classic/customers" element={<Customers />} />
+        <Route path="/classic/customers/:id" element={<CustomerDetail />} />
         <Route
           path="/coverage"
           element={<Navigate to="/telemetry/blindspots" replace />}

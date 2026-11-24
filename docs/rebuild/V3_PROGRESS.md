@@ -34,7 +34,8 @@ How it is built, so any developer can continue:
 | # | Workspace | Status | Notes |
 |---|---|---|---|
 | 1 | Shell, navigation, design system, Command Center | **Locally Verified**, 24 Nov | See below |
-| 2 | Customers & Services (Customer 360°, telemetry, ingestion, baselines) | Next | |
+| 2a | Customers list and Customer 360° (frame, Overview and Setup tabs) | **Locally Verified**, 24 Nov | See below |
+| 2b | Telemetry (sources, matrix, history, volume, blind spots), Ingestion & licensing, Baselines | Next | Today these are the existing views, inside the new shell and the Customer 360° tabs |
 | 3 | Investigations (alarms, situations, Why page, playbooks, delivery) | Planned | |
 | 4 | Infrastructure & Cloud (Splunk, AWS, topology, Resource 360°) | Planned | |
 | 5 | Changes & Automation (change requests, AWS operations, workflows) | Planned | |
@@ -99,5 +100,53 @@ How it is built, so any developer can continue:
 - Old pages other than Customers, Telemetry and AWS inside the new shell. They use the same mechanism, but haven't been looked at.
 
 **Known open:**
-- Telemetry counts differ between the Command Center and the Telemetry page: checks vs sources (R8, part 2), for milestone 2.
+- Telemetry counts differ between the Command Center and the Telemetry page: checks vs sources (R8, part 2). The labels were fixed in 2a.
 - The old customer cards (14-day strip, licence) appear on Customers, not on the Command Center.
+
+### Milestone 2a: Customers list and Customer 360°
+
+`web/src/app/pages/Customers.tsx`. Old pages for comparison: `/classic/customers` and `/classic/customers/:id`.
+
+**Rebuilt:**
+- **Customers list.** Filter chips by state (with counts), search, sort (worst, ingestion, oldest evidence, name) and a cards/table switch. Each card shows:
+  - the headline problem and the check segments;
+  - three area states and the open alarms;
+  - ingestion against the allowance and the 30-day health strip;
+  - evidence age.
+- **Add customer form** (leads and admins).
+- **Customer 360° frame:**
+  - the header shows state, Splunk, status with its meaning, owner and day start;
+  - previous/next customer buttons, plus the `[` and `]` keys, which keep the open tab;
+  - the tabs live in the URL (`?tab=`), so a tab can be shared and survives a reload.
+- **Overview tab:**
+  - 5 figures;
+  - the data path (sources → Splunk → scheduled searches), each step with its state;
+  - ingestion today: used, estimate to midnight, allowance and licence on one bar;
+  - 30-day strips per area, Splunk servers, needs attention and recent activity;
+  - "How this customer is checked", in 7 stages;
+  - the expectations table, with condition and evidence kept separate.
+- **Setup tab:** customer settings (status, day start) and the connections list are rebuilt. The baseline editor is the existing one.
+- **Telemetry, Ingestion, Splunk, AWS, Topology and Evidence tabs:** the existing views inside the new frame, wrapped in `class="legacy"`. They get rebuilt in 2b and in their own workspaces.
+
+**Improved:**
+- **Counts now agree.** Open alarms are counted one way everywhere (the portfolio): the sidebar badge, the customer card, the customer table and the Command Center customer table. Before, a card said "2 · 3 broken" for a customer with 4 open alarms, 3 of them broken.
+- **"Checks" vs "sources" is explicit.** The Command Center telemetry figure now says "checks" and explains that one source can have several. Before, it read as if it disagreed with the Telemetry page's source count.
+- **Status is explained.** The header and settings say what each status means, e.g. "Live: alerts go out".
+
+**Preserved:**
+- The filters, sort, layout switch, the add form and its validation.
+- The previous/next keys, the scope change when a customer is opened, every tab and its content, and the settings with their role limit.
+
+**Tested:**
+- tsc and build pass; web tests 19/19; npm audit 0.
+- **Browser, on real lab data through the read-only proxy:**
+  - Customers (cards) at 1440 px and 375 px;
+  - Aster's Overview, Telemetry, Setup and Ingestion tabs;
+  - the `]` key: Aster → Cedar, keeping the tab;
+  - no console errors, no security-policy errors, no sideways scroll on phones;
+  - no write was sent. The settings dropdowns were not changed, and the proxy would have blocked a write anyway.
+
+**Not verified:**
+- The Splunk, AWS, Topology and Evidence tabs inside the new frame. They use the same mechanism, but I haven't looked at them.
+- The table layout.
+- Adding a customer and changing settings: both need write access, which the read-only proxy blocks by design. To verify on the server.

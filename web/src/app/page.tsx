@@ -178,6 +178,72 @@ export function SegmentBar({ parts, label }: { parts: Array<{ value: number; ton
   );
 }
 
+/** Tabs that are links (the tab lives in the URL, so it can be shared and survives a reload). */
+export function LinkTabs({ tabs, label }: { tabs: Array<{ label: string; to: string; active: boolean }>; label: string }) {
+  return (
+    <nav aria-label={label} className="-mx-1 flex gap-1 overflow-x-auto border-b px-1">
+      {tabs.map((t) => (
+        <Link
+          key={t.to}
+          to={t.to}
+          aria-current={t.active ? "page" : undefined}
+          className={cn(
+            "-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors",
+            t.active
+              ? "border-primary font-medium text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Share of healthy checks per day: green 100%, amber some failed, red under 90%, hatched no checks. */
+export function HealthStrip({ days, label }: { days: Array<{ day: string; value: number | null }>; label: string }) {
+  return (
+    <div role="img" aria-label={`${label}: share of healthy checks per day`} className="flex h-5 w-full gap-px">
+      {days.map((d) => (
+        <span
+          key={d.day}
+          title={`${d.day}: ${d.value === null ? "no checks" : `${d.value}% healthy`}`}
+          className={cn(
+            "flex-1 rounded-[2px]",
+            d.value === null
+              ? "bg-muted"
+              : d.value >= 100
+                ? "bg-status-ok/80"
+                : d.value >= 90
+                  ? "bg-status-warn/80"
+                  : "bg-status-bad/80",
+          )}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function Initials({ name, className }: { name: string; className?: string }) {
+  const text = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 font-heading text-sm font-medium text-primary",
+        className,
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
 export function LoadingBlock({ rows = 3 }: { rows?: number }) {
   return (
     <div className="space-y-2" aria-busy="true" aria-live="polite">

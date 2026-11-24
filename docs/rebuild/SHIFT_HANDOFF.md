@@ -25,6 +25,17 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-24, night (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`.
+Completed: milestone 2a, the Customers list and Customer 360°, in `web/src/app/pages/Customers.tsx`. Details: `V3_PROGRESS.md`.
+Tests: web build and tests 19/19; browser on lab data (read only) at 1440 and 375 px, no console errors.
+Not tested: adding a customer and changing settings (write actions, to check on the server); 4 embedded tabs not looked at.
+Next: 2b, the Telemetry pages (`pages/Telemetry.tsx`, 1,901 lines, and `TelemetryViews.tsx`), Ingestion and Baselines.
+Files not to edit concurrently: `web/src/app/*`, `web/src/main.tsx`.
+
+---
+
 # Shift handoff — 2026-11-24, evening (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3` (V3 rebuild authorised by the owner, 24 Nov). Progress: `docs/rebuild/V3_PROGRESS.md`.

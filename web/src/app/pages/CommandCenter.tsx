@@ -161,6 +161,7 @@ export function CommandCenter() {
     [account, hours, scope, tick],
   );
   const { rows: portfolio } = usePortfolio();
+  const openOf = (m: { id: string; active: number }) => portfolio?.find((p) => p.id === m.id)?.issues.open ?? m.active;
 
   const data = ov.data;
   const s = data?.summary;
@@ -264,12 +265,16 @@ export function CommandCenter() {
           note={`${recovered.length} verified recover${recovered.length === 1 ? "y" : "ies"} in 7 days${recovered[0] ? `, last ${ago(recovered[0].at)} ago` : ""}`}
         />
         <Kpi
-          label="Telemetry"
+          label="Telemetry checks"
           to="/telemetry"
           value={c ? c.reporting : "—"}
-          unit={c ? `of ${expected} reporting` : undefined}
+          unit={c ? `of ${expected} checks reporting` : undefined}
           tone={!c ? "unk" : c.not_reporting ? "bad" : c.cannot_evaluate || c.no_check ? "unk" : "ok"}
-          note={c ? (c.proposed ? `${c.proposed} proposed checks waiting for review` : "Expected sources and services") : "Reading…"}
+          note={
+            c
+              ? `Checks, not sources: one source can have several (silence, log types).${c.proposed ? ` ${c.proposed} proposed checks wait for review.` : ""}`
+              : "Reading…"
+          }
         >
           {c && (
             <SegmentBar
@@ -448,12 +453,12 @@ export function CommandCenter() {
                 <TableHead>Splunk</TableHead>
                 <TableHead>Ingestion</TableHead>
                 <TableHead>Infrastructure</TableHead>
-                <TableHead className="pr-5 text-right">Open</TableHead>
+                <TableHead className="pr-5 text-right">Open alarms</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {[...data.matrix]
-                .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name))
+                .sort((a, b) => openOf(b) - openOf(a) || a.name.localeCompare(b.name))
                 .map((m) => (
                   <TableRow key={m.id}>
                     <TableCell className="pl-5 font-medium">
@@ -468,8 +473,9 @@ export function CommandCenter() {
                         </Link>
                       </TableCell>
                     ))}
-                    <TableCell className={cn("pr-5 text-right tabular-nums", m.active ? "text-status-bad" : "text-muted-foreground")}>
-                      <Link to="/issues">{m.active}</Link>
+                    {/* Open alarms from the portfolio: the same number as the sidebar badge and the customer card. */}
+                    <TableCell className={cn("pr-5 text-right tabular-nums", openOf(m) ? "text-status-bad" : "text-muted-foreground")}>
+                      <Link to="/issues">{openOf(m)}</Link>
                     </TableCell>
                   </TableRow>
                 ))}
