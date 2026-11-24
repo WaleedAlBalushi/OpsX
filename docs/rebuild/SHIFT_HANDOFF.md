@@ -38,7 +38,12 @@ Tests: clean build OK, web tests 20/20, browser on real lab data (read only), no
 Later: 4a-2 done (`web/src/app/pages/SplunkOps.tsx`): server performance, diagnostics, scheduled searches,
 forwarders. Browser-checked on real lab data. The whole Splunk area is now V3.
 
-Exact next task: 4b, the topology views in the V3 frame (`pages/Topology.tsx`; the canvas is already interactive).
+Later: 4b done (`web/src/app/pages/Topology.tsx`): fleet, architecture, telemetry flow, impact, dependencies and the
+Customer 360° topology tab in the V3 frame. `pages/Topology.tsx` now exports `toCanvas`, `linkLabels`, `useDraft`,
+`impactDrawing`, `CLASS_WORD` for reuse; its `ImpactPanel` is still used inside the situation page.
+
+Exact next task: 4c, AWS command center and explore (`pages/AwsOperations.tsx`, `AwsCommandCenter.tsx`,
+`AwsDiscovery.tsx`, `AwsTopology.tsx`, `AwsChanges.tsx`).
 
 ---
 

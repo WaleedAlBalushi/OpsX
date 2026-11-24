@@ -49,7 +49,7 @@ How it is built, so any developer can continue:
 | 3c | Investigations: delivery check (`/telemetry/delivery`) | **Locally Verified**, 25 Nov | See below |
 | 4a-1 | Splunk: environments, environment detail (overview, performance, health), Customer 360° Splunk tab | **Locally Verified**, 25 Nov | See below |
 | 4a-2 | Splunk: server performance list, diagnostics (splunkd.log), scheduled searches, forwarders | **Locally Verified**, 25 Nov | See below |
-| 4b | Topology: the views in the V3 frame (fleet, architecture, flow, impact, dependencies) | Planned | Canvas already interactive (milestone M) |
+| 4b | Topology: the views in the V3 frame (fleet, architecture, flow, impact, dependencies) | **Locally Verified**, 25 Nov | See below |
 | 4c | AWS: command center and explore (inventory, map, compute, storage, alarms, changes) | Planned | About 4,000 lines |
 | 4d | AWS: Resource 360° and investigation | Planned | About 2,900 lines |
 | 4e | AWS: security, cost, accounts & regions | Planned | About 4,800 lines |
@@ -413,6 +413,27 @@ Investigations frame:
 
 **Tested:** clean build OK, web tests 20/20; browser on real lab data after the owner signed in again: the form,
 recent checks, and stored proof DC-0009 (750 events, delivered). Running a new check (a write) not tried.
+
+### 4b · Topology (25 Nov)
+
+**Rebuilt** (`app/pages/Topology.tsx`; old views at `/classic/topology`, `/classic/topology/architecture`, `/flow`,
+`/impact`, `/relationships` under `/classic`):
+- One frame with five tabs and a customer picker (link, then header filter, then the only customer).
+- **Fleet**: 3 figures (customers, Splunk environments, resources with a problem), toolbar (search, type, problems
+  only, link controls, shared component, save/reset layout), the canvas, and a side inspector.
+- **Architecture** (also the Customer 360° topology tab): architecture or impact mode on the same diagram, show all
+  hosts, add component, link, layout; status line says what is being linked or what an impact reaches.
+- **Telemetry flow**: the logical view, groups that open to hosts, inspector.
+- **Impact**: start from an open problem; 3 figures (confirmed, may be affected, evidence says fine), the impact
+  diagram with its key, inspector.
+- **Dependencies**: searchable resource list, the relied-on / relies-on diagram, evidence, and relationships by type.
+- The canvas, the resource detail (`NodePanel`) and the add form (`NodeForm`) are the existing components; the
+  canvas keeps the hover cards, lit paths, zoom and fit from milestone M.
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data (Cedar): fleet, architecture with hover card
+(Splunk-02, 6 connected resources lit), dependencies of opsx_customer02, telemetry flow with the inspector, impact
+of the Splunk-02 health problem (1 confirmed, 3 fine), Customer 360° topology tab. No console errors. Not tried:
+add component, link, save layout (writes).
 
 ### 4a-2 · Splunk performance, diagnostics, searches, forwarders (25 Nov)
 

@@ -64,7 +64,7 @@ export const TOPOLOGY_TABS = [
   { label: "Dependencies", to: "/topology/relationships" },
 ];
 
-const toCanvas = (n: TopoNode, mark?: CanvasNode["mark"]): CanvasNode => ({
+export const toCanvas = (n: TopoNode, mark?: CanvasNode["mark"]): CanvasNode => ({
   key: n.key,
   name: n.name,
   sub: n.sub,
@@ -137,7 +137,7 @@ export function NeedCustomer({ onPick }: { onPick: (id: string) => void }) {
   );
 }
 
-function linkLabels(links: TopoLink[], v: Vocabulary | null): CanvasLink[] {
+export function linkLabels(links: TopoLink[], v: Vocabulary | null): CanvasLink[] {
   return links.map((l) => ({
     key: l.key,
     from: l.from,
@@ -226,7 +226,7 @@ function useConnect(customerId: string | null, reload: () => void) {
   return { from, err, tryLink, controls, toggle };
 }
 
-function useDraft(
+export function useDraft(
   view: string,
   nodes: Array<Pick<TopoNode, "key" | "kind">>,
   graph: Graph | null,
@@ -739,14 +739,14 @@ export function ResourceRelationships() {
   );
 }
 
-const CLASS_WORD = {
+export const CLASS_WORD = {
   confirmed: "Confirmed problem",
   possible: "May be affected",
   clear: "Evidence says fine",
 } as const;
 
 // Hosts and log types can run to thousands, so unless they have a confirmed problem they fold into one count per class.
-function impactDrawing(graph: Graph, start: string, entries: ImpactEntry[]) {
+export function impactDrawing(graph: Graph, start: string, entries: ImpactEntry[]) {
   const nodes = new Map(graph.nodes.map((n) => [n.key, n]));
   const source = (e: ImpactEntry) => ["host", "logtype"].includes(nodes.get(e.key)?.kind ?? "");
   const drawn = entries.filter((e) => !source(e) || e.class === "confirmed").slice(0, 60);

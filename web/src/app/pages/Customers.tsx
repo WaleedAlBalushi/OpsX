@@ -13,7 +13,7 @@ import { CustomerTelemetry } from "../../pages/CustomerTelemetry";
 import { CustomerSplunkV3 } from "./Splunk";
 import { CustomerIngestion } from "./Ingestion";
 import { GapDoc, type GapCustomer } from "../../pages/Reports";
-import { CustomerTopologyTab } from "../../pages/Topology";
+import { CustomerTopologyV3 } from "./Topology";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -611,11 +611,11 @@ export function CustomerPage() {
       )}
       {tab === "ingestion" && <CustomerIngestion customerId={id} />}
       {tab === "siem" && <CustomerSplunkV3 customerId={id} />}
-      {tab !== "profile" && tab !== "setup" && tab !== "ingestion" && tab !== "siem" && (
+      {tab === "topology" && <CustomerTopologyV3 customerId={id} />}
+      {tab !== "profile" && tab !== "setup" && tab !== "ingestion" && tab !== "siem" && tab !== "topology" && (
         <div className="legacy flex flex-col gap-4">
           {tab === "telemetry" && <CustomerTelemetry customerId={id} />}
           {tab === "aws" && <AwsCustomerNote customerId={id} />}
-          {tab === "topology" && <CustomerTopologyTab customerId={id} />}
           {tab === "evidence" && (
             <>
               <div className="v3 flex flex-wrap gap-2">

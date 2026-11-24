@@ -29,6 +29,7 @@ import { AlarmPage, SituationPage } from "./app/pages/InvestigationDetail";
 import { DeliveryPage } from "./app/pages/Delivery";
 import { EnvironmentPage, EnvironmentsPage } from "./app/pages/Splunk";
 import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerformancePage } from "./app/pages/SplunkOps";
+import { ArchitecturePage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import {
   ChangePassword,
   Enroll,
@@ -267,17 +268,22 @@ function Routed() {
           path="/siem/topology"
           element={<Navigate to="/topology" replace />}
         />
-        <Route path="/topology" element={<FleetTopology />} />
+        <Route path="/topology" element={<FleetPage />} />
+        <Route path="/topology/architecture" element={<ArchitecturePage />} />
+        <Route path="/topology/relationships" element={<DependenciesPage />} />
+        <Route path="/topology/impact" element={<ImpactPage />} />
+        <Route path="/topology/flow" element={<FlowPage />} />
+        <Route path="/classic/topology" element={<FleetTopology />} />
         <Route
-          path="/topology/architecture"
+          path="/classic/topology/architecture"
           element={<CustomerArchitecture />}
         />
         <Route
-          path="/topology/relationships"
+          path="/classic/topology/relationships"
           element={<ResourceRelationships />}
         />
-        <Route path="/topology/impact" element={<ImpactView />} />
-        <Route path="/topology/flow" element={<TelemetryFlow />} />
+        <Route path="/classic/topology/impact" element={<ImpactView />} />
+        <Route path="/classic/topology/flow" element={<TelemetryFlow />} />
         <Route
           path="/infrastructure"
           element={<Navigate to="/splunk/performance" replace />}
