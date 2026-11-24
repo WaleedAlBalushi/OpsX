@@ -48,7 +48,7 @@ How it is built, so any developer can continue:
 | 3a–b | Investigations: open alarms, situations & maintenance, situation detail, alarm (Why) page | **Locally Verified**, 25 Nov | Plain rebuild (owner, 25 Nov), no new workflow actions. See below |
 | 3c | Investigations: delivery check (`/telemetry/delivery`) | **Locally Verified**, 25 Nov | See below |
 | 4a-1 | Splunk: environments, environment detail (overview, performance, health), Customer 360° Splunk tab | **Locally Verified**, 25 Nov | See below |
-| 4a-2 | Splunk: server performance list, diagnostics (splunkd.log), scheduled searches, forwarders | Next | Today: the existing pages inside the shell |
+| 4a-2 | Splunk: server performance list, diagnostics (splunkd.log), scheduled searches, forwarders | **Locally Verified**, 25 Nov | See below |
 | 4b | Topology: the views in the V3 frame (fleet, architecture, flow, impact, dependencies) | Planned | Canvas already interactive (milestone M) |
 | 4c | AWS: command center and explore (inventory, map, compute, storage, alarms, changes) | Planned | About 4,000 lines |
 | 4d | AWS: Resource 360° and investigation | Planned | About 2,900 lines |
@@ -413,6 +413,24 @@ Investigations frame:
 
 **Tested:** clean build OK, web tests 20/20; browser on real lab data after the owner signed in again: the form,
 recent checks, and stored proof DC-0009 (750 events, delivered). Running a new check (a write) not tried.
+
+### 4a-2 · Splunk performance, diagnostics, searches, forwarders (25 Nov)
+
+**Rebuilt** (`app/pages/SplunkOps.tsx`, in the Splunk frame; old pages at `/classic/splunk/performance`,
+`/classic/splunk/diagnostics`, `/classic/splunk/searches`, `/classic/splunk/forwarders`):
+- **Server performance**: 3 figures (healthy, low on disk, no readings), server table with CPU and memory meters and
+  disk free, and a side panel per server (health, hosts, every disk with its meter, links to the why page, the map
+  and a change request).
+- **Diagnostics**: server, range (presets or 1–30 days), 4 figures, errors per period (bars with tooltips), where the
+  problems come from (selectable areas), patterns worth a look (top 10, show all), folded away (other warnings,
+  known noise), and the real lines in a non-modal side panel (level, text filter, full line, copy, 100 more).
+- **Scheduled searches**: 4 figures, each scheduler, searches waiting for approval (leads approve, one audited
+  request each), approved searches worst first with search, and the readable-but-not-watched ones with the reason.
+- **Forwarders**: 3 figures, searchable table with the check result; an empty list says none were reported.
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data (Cedar scope): Splunk-02 – Cedar degraded (disk
+space yellow), diagnostics 24 error lines / 2 patterns worth a look, the lines panel, 3 approved searches healthy,
+no forwarders reported. No console errors. Not tried: approving searches (write).
 
 ### 4a-1 · Splunk environments and environment detail (25 Nov)
 

@@ -35,8 +35,10 @@ Completed: 4a-1, Splunk environments, environment detail and the Customer 360° 
 
 Tests: clean build OK, web tests 20/20, browser on real lab data (read only), no console errors.
 
-Exact next task: 4a-2, the other Splunk tabs (server performance list in `pages/Infrastructure.tsx`, diagnostics in
-`pages/SplunkLogs.tsx`, scheduled searches, forwarders).
+Later: 4a-2 done (`web/src/app/pages/SplunkOps.tsx`): server performance, diagnostics, scheduled searches,
+forwarders. Browser-checked on real lab data. The whole Splunk area is now V3.
+
+Exact next task: 4b, the topology views in the V3 frame (`pages/Topology.tsx`; the canvas is already interactive).
 
 ---
 

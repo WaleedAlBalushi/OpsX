@@ -28,6 +28,7 @@ import { AlarmsPage, SituationsPage } from "./app/pages/Investigations";
 import { AlarmPage, SituationPage } from "./app/pages/InvestigationDetail";
 import { DeliveryPage } from "./app/pages/Delivery";
 import { EnvironmentPage, EnvironmentsPage } from "./app/pages/Splunk";
+import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerformancePage } from "./app/pages/SplunkOps";
 import {
   ChangePassword,
   Enroll,
@@ -220,7 +221,8 @@ function Routed() {
         <Route path="/classic/telemetry/blindspots" element={<BlindSpots />} />
         <Route path="/classic/telemetry/volume" element={<VolumeQuality />} />
         <Route path="/issues/changed" element={<WhatChanged />} />
-        <Route path="/splunk/forwarders" element={<Forwarders />} />
+        <Route path="/splunk/forwarders" element={<ForwardersPage />} />
+        <Route path="/classic/splunk/forwarders" element={<Forwarders />} />
         <Route path="/aws" element={<AwsPage />} />
         <Route path="/aws/:tab" element={<AwsPage />} />
         <Route path="/aws/resource/:rowId" element={<AwsResource360Page />} />
@@ -242,9 +244,12 @@ function Routed() {
         <Route path="/classic/telemetry/delivery" element={<Delivery />} />
         <Route path="/splunk" element={<EnvironmentsPage />} />
         <Route path="/classic/splunk" element={<Environments />} />
-        <Route path="/splunk/performance" element={<Infrastructure />} />
-        <Route path="/splunk/diagnostics" element={<SplunkLogs />} />
-        <Route path="/splunk/searches" element={<SearchesPage />} />
+        <Route path="/splunk/performance" element={<ServerPerformancePage />} />
+        <Route path="/classic/splunk/performance" element={<Infrastructure />} />
+        <Route path="/splunk/diagnostics" element={<DiagnosticsPage />} />
+        <Route path="/classic/splunk/diagnostics" element={<SplunkLogs />} />
+        <Route path="/splunk/searches" element={<ScheduledSearchesPage />} />
+        <Route path="/classic/splunk/searches" element={<SearchesPage />} />
         <Route path="/siem" element={<Navigate to="/splunk" replace />} />
         <Route
           path="/siem/performance"
