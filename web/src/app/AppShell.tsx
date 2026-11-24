@@ -62,18 +62,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-// Open alarms and changes waiting for a decision, refreshed every minute.
+// Open alarms, changes waiting for a decision and workflow steps waiting for approval, refreshed every minute.
 function useCounters(): Record<Counter, number> {
-  const [c, setC] = useState<Record<Counter, number>>({ issues: 0, changes: 0 });
+  const [c, setC] = useState<Record<Counter, number>>({ issues: 0, changes: 0, approvals: 0 });
   useEffect(() => {
     let alive = true;
-    const load = () =>
+    const load = () => {
       api
         .get<{ counts: Record<string, number> }>("/overview")
-        .then(
-          (o) => alive && setC({ issues: o.counts.open_issues ?? 0, changes: o.counts.changes_waiting ?? 0 }),
-        )
+        .then((o) => alive && setC((p) => ({ ...p, issues: o.counts.open_issues ?? 0, changes: o.counts.changes_waiting ?? 0 })))
         .catch(() => undefined);
+      api
+        .get<Array<{ status: string }>>("/workflow-approvals")
+        .then((a) => alive && setC((p) => ({ ...p, approvals: a.filter((x) => x.status === "pending").length })))
+        .catch(() => undefined);
+    };
     load();
     const t = setInterval(load, 60_000);
     return () => {

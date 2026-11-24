@@ -114,6 +114,10 @@ mobility, **G7** scale and polish.
 
 ## 5. Changes & Automation (do something safely, prove it)
 
+V3 (25 Nov): these rows now live in two workspaces. **Automation Studio** has workflows, runs and approvals,
+playbooks, servers, commands and API integrations. **Operations** has change requests, scheduled changes, AWS
+operations, change history and the activity log. Rows 5.19–5.23 are the owner's automation requirements.
+
 | # | Capability | `main` | `next` | Home | Plan | Gate |
 |---|---|---|---|---|---|---|
 | 5.1 | Operations catalog T1: start, stop, reboot, tags, snapshot, image; resize | Live (2 operations ran) | Built | Resource 360° › Operate; Changes › Operations | Keep (`next`: matrix floor, requester ≠ approver in DB, kill switch, lock, state hash, read-back) | G4 |
@@ -134,6 +138,11 @@ mobility, **G7** scale and polish.
 | 5.16 | Splunk / AWS / OpsX workflow nodes (safe SPL) | Built (`nodes/splunk.ts`, `aws.ts`, `opsx.ts`, `spl.ts`) | — | Workflows | Reuse | G4 |
 | 5.17 | Durable execution (survives restarts) | Partial (in-memory timers) | Built (Temporal, kill-tested) | Everywhere | Keep | G2 |
 | 5.18 | Change notifications: recipients, preview, send by email or Slack, message log, channel status | Built (`change-channels.controller.ts`, `ChangeNotify.tsx`) | — | Changes › Change request › Notify | Reuse (no Slack or email channel is configured in the lab today) | G4 |
+| 5.19 | **Actions in place:** suggested playbook or workflow, approval request, run and recovery check from Command Center, Investigations, Customer 360°, Resource 360°, telemetry and cloud pages | Partial (playbook dry run on an alarm; Stop/Reboot in Resource 360°) | — | Every workspace (V3 rule, owner 25 Nov) | Improve: V3 milestones 3–6. Only where the integration and permission exist | V3 |
+| 5.20 | Bulk actions across selected resources, with safeguards (preview of every target, approval, limit, stop on first failure) | Partial (workflow target sets with preview) | — | Operations; Infrastructure & Cloud | Improve: through the operation engine only | V3 |
+| 5.21 | Scheduled operations and recurring jobs, with failures and recovery visible | Partial (scheduled changes; workflow schedule triggers; worker jobs on Platform health) | Built (Temporal schedules) | Operations › Scheduled; Automation Studio | Improve | V3 |
+| 5.22 | Operational history per customer and per resource (changes, operations, runs, alarms in one timeline) | Partial (activity log, change history, Resource 360° changes) | — | Customer 360°; Resource 360° | Improve | V3 |
+| 5.23 | Automation status on the Command Center: approvals waiting, failed runs, recent runs | — | — | Command Center | **Built in V3** (25 Nov, read only) | V3 |
 
 ## 6. Backup & Recovery (backed up ≠ recoverable)
 
@@ -188,8 +197,10 @@ mobility, **G7** scale and polish.
 
 ## 10. Count
 
-116 capabilities (counted from the tables above; 108 in the first revision, plus 8 found by walking the live
-platform on 23 Nov: 2.15, 3.18, 3.19, 4.26, 5.18, 7.7, 8.12, 8.13, see `PLATFORM_EXPLORATION.md`):
+121 capabilities: 116 counted on 23 Nov, plus 5 automation requirements from the owner on 25 Nov (5.19–5.23).
+The 116 were 108 in the first revision, plus 8 found by walking the live platform on 23 Nov: 2.15, 3.18, 3.19,
+4.26, 5.18, 7.7, 8.12, 8.13, see `PLATFORM_EXPLORATION.md`. The table below still counts the 116; the 5 new
+rows are 4 "Improve" and 1 "Built in V3".
 
 | Plan | Rows |
 |---|---|

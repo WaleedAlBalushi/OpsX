@@ -2,19 +2,21 @@ import {
   ArchiveRestore,
   Building2,
   FileText,
-  GitPullRequestArrow,
   LayoutDashboard,
   Server,
   Settings,
   Siren,
+  Workflow,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
-// OpsX V3 navigation: eight workspaces, each a question an engineer asks. Every existing route has one home here
+// OpsX V3 navigation: nine workspaces, each a question an engineer asks. Automation Studio and Operations sit right
+// after Investigations: OpsX is where engineers act, not only where they look (owner, 25 Nov 2026). Every existing route has one home here
 // (docs/rebuild/FEATURE_PARITY.md "Home" column); nothing was removed. The active item is the one whose `match`
 // prefix is the longest match for the current path, so /aws/recovery lands in Backup & Recovery, not AWS.
 
-export type Counter = "issues" | "changes";
+export type Counter = "issues" | "changes" | "approvals";
 export type Role = "viewer" | "engineer" | "soc_lead" | "admin";
 
 export interface NavItem {
@@ -54,8 +56,34 @@ export const WORKSPACES: Workspace[] = [
     items: [
       { label: "Open alarms", to: "/issues", counter: "issues" },
       { label: "Situations", to: "/issues/situations" },
-      { label: "Playbooks", to: "/playbooks" },
       { label: "Delivery check", to: "/telemetry/delivery" },
+    ],
+  },
+  {
+    id: "automation",
+    label: "Automation Studio",
+    question: "What runs by itself, and did it work?",
+    icon: Workflow,
+    items: [
+      { label: "Workflows", to: "/workflows" },
+      { label: "Runs & approvals", to: "/workflows/activity", counter: "approvals" },
+      { label: "Playbooks", to: "/playbooks" },
+      { label: "Servers & access", to: "/workflows/servers" },
+      { label: "Allowed commands", to: "/workflows/commands" },
+      { label: "API integrations", to: "/workflows/integrations" },
+    ],
+  },
+  {
+    id: "operations",
+    label: "Operations",
+    question: "What am I changing, is it approved, and did it work?",
+    icon: Wrench,
+    items: [
+      { label: "Change requests", to: "/changes", counter: "changes" },
+      { label: "Scheduled changes", to: "/changes/scheduled" },
+      { label: "AWS operations", to: "/aws/operations" },
+      { label: "Change history", to: "/changes/history" },
+      { label: "Activity log", to: "/activity", roles: ["engineer", "soc_lead", "admin"] },
     ],
   },
   {
@@ -82,17 +110,6 @@ export const WORKSPACES: Workspace[] = [
     ],
   },
   {
-    id: "changes",
-    label: "Changes & Automation",
-    question: "What am I changing, is it approved, and did it work?",
-    icon: GitPullRequestArrow,
-    items: [
-      { label: "Change requests", to: "/changes", counter: "changes" },
-      { label: "AWS operations", to: "/aws/operations" },
-      { label: "Workflows", to: "/workflows" },
-    ],
-  },
-  {
     id: "recovery",
     label: "Backup & Recovery",
     question: "Is it protected, and is it proven recoverable?",
@@ -107,7 +124,6 @@ export const WORKSPACES: Workspace[] = [
     items: [
       { label: "Reports", to: "/reports" },
       { label: "KPIs", to: "/reports/kpis", match: ["/reports/kpis", "/kpis"] },
-      { label: "Activity log", to: "/activity", roles: ["engineer", "soc_lead", "admin"] },
     ],
   },
   {
@@ -147,13 +163,8 @@ export const SEARCH_EXTRA: Array<{ label: string; to: string; group: string; rol
   { label: "Resource relationships", to: "/topology/relationships", group: "Topology" },
   { label: "Impact view", to: "/topology/impact", group: "Topology" },
   { label: "Telemetry flow", to: "/topology/flow", group: "Topology" },
-  { label: "New change request", to: "/changes/new", group: "Change requests" },
-  { label: "Scheduled changes", to: "/changes/scheduled", group: "Change requests" },
-  { label: "Change history", to: "/changes/history", group: "Change requests" },
-  { label: "Servers & access", to: "/workflows/servers", group: "Workflows" },
-  { label: "Allowed commands", to: "/workflows/commands", group: "Workflows" },
-  { label: "API integrations", to: "/workflows/integrations", group: "Workflows" },
-  { label: "Workflow activity", to: "/workflows/activity", group: "Workflows" },
+  { label: "New change request", to: "/changes/new", group: "Operations" },
+  { label: "New workflow", to: "/workflows?new=1", group: "Automation Studio" },
   { label: "Integrations", to: "/connections/integrations", group: "Connections" },
   { label: "Notifications", to: "/connections/notifications", group: "Connections" },
   { label: "Manage connections", to: "/connections/manage", group: "Connections" },

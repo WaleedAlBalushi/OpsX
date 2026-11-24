@@ -43,13 +43,27 @@ How it is built, so any developer can continue:
 | 2d | Source detail page and the limit (level/role) editor | **Locally Verified**, 25 Nov | See below |
 | 2e | Ingestion overview, allowance analysis, capacity warnings, Customer 360° ingestion tab | **Locally Verified**, 25 Nov | See below |
 | 2f | Ingestion customer detail (`/ingestion/detail`), allowance editor, Baselines | Next | Today: the existing views inside the shell |
-| 3 | Investigations (alarms, situations, Why page, playbooks, delivery) | Planned | |
-| 4 | Infrastructure & Cloud (Splunk, AWS, topology, Resource 360°) | Planned | |
-| 5 | Changes & Automation (change requests, AWS operations, workflows) | Planned | |
-| 6 | Backup & Recovery | Planned | |
-| 7 | Reports & Evidence (reports, KPIs, activity) | Planned | |
-| 8 | Administration (connections, users, platform, lab, account) | Planned | |
-| 9 | Remove the old shell, old building blocks and `/classic/*` | After 2–8 are accepted | Owner's OK before deleting |
+| A | Automation and Operations get their own workspaces; Command Center shows automation status | **Locally Verified**, 25 Nov | See "Automation and operations" below |
+| 3 | Investigations: alarms, situations, the Why page, delivery check. Each problem gets **suggested playbooks and workflows**, an approval request, a run, and recovery verification in place | Planned | Actions in place (rule below) |
+| 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
+| 5 | **Operations:** change requests and approvals, scheduled operations, AWS operations, bulk actions with safeguards, job tracking and failures, activity log, operational history per customer and resource | Planned | Change management is about 4,000 lines |
+| 6 | Infrastructure & Cloud: Splunk, AWS, topology, Resource 360°. Actions go only through the operation engine (preview → approval → precheck → sent once → read-back) | Planned | |
+| 7 | Backup & Recovery | Planned | |
+| 8 | Reports & Evidence: reports, KPIs | Planned | The activity log moved to Operations |
+| 9 | Administration: connections, users, platform, lab, account | Planned | |
+| 10 | Remove the old shell, old building blocks and `/classic/*` | After 2–9 are accepted | Owner's OK before deleting |
+
+**Rule for every milestone from now on (owner, 25 Nov 2026), "actions in place":**
+- **Where an engineer meets a problem or a resource, OpsX offers the next action right there.** That covers Command Center, Investigations, Customer 360°, Resource 360°, Splunk and telemetry, and Infrastructure & Cloud. The actions are: run a playbook, start a workflow, request a change, or open the operation.
+- **Each action:**
+  - shows what it will do and what it will touch: customer, environment and resources;
+  - offers a dry run or preview where the integration supports one;
+  - goes through the existing approval and change-management controls;
+  - is recorded in the activity log;
+  - ends with recovery verified from fresh evidence.
+- **Only real actions:** an action appears only where the integration and the user's permission really exist. Otherwise the page says why it isn't available.
+- **Nothing bypasses** the operation engine, workflow approvals or change management.
+- **No real AWS or Splunk change** during development without the owner's authorization.
 
 ### Milestone 1: shell, navigation, design system, Command Center
 
@@ -109,6 +123,34 @@ How it is built, so any developer can continue:
 **Known open:**
 - Telemetry counts differ between the Command Center and the Telemetry page: checks vs sources (R8, part 2). The labels were fixed in 2a.
 - The old customer cards (14-day strip, licence) appear on Customers, not on the Command Center.
+
+### Automation and operations (25 Nov)
+
+**What already exists** (old OpsX, preserved on this branch; reviewed before any change):
+
+| Area | Web | Server | API |
+|---|---|---|---|
+| Workflow Studio: builder, versions, publish and restore, runs, cancel | `pages/WorkflowStudio.tsx` (1,561), `WorkflowParts.tsx` (1,157) | `workflows/engine.ts`, `graph.ts`, `expressions.ts`, `targets.ts`, nodes `workflows/nodes/{core,data,loops,approval,aws,splunk,http,exec,code,opsx}.ts`; runner `workflow-runner.ts` | `workflows`, `workflows/:id/{publish,restore,status,runs,duplicate}`, `workflows/catalog`, `targets/preview`, `workflow-runs/:id`, `…/cancel` |
+| Runs, approvals, command and API activity | `pages/WorkflowActivity.tsx` | `workflows/approvals.ts`, `approvals.controller.ts` | `workflow-approvals`, `…/:id/decide`, `workflow-activity` |
+| Servers & access, allowed commands, API integrations | `pages/ServersAccess.tsx`, `AllowedCommands.tsx`, `ApiIntegrations.tsx` | `execution/*` (access, commands, adapters, http-api, packages) | `servers`, `execution-bindings`, `command-rules`, `integration-packages` |
+| Playbooks (read-only investigation and dry run) | `pages/Playbooks.tsx` | `assurance/playbooks.ts`, `pipeline.ts` | `playbooks`, `playbooks/:id/dry-run`, `issues/:id/investigate` |
+| AWS operations: catalog, preview, policies, approvals | `pages/AwsControl.tsx` | `operations/*`, sender `operator.ts` | `operations/{catalog,preview,policies,settings,connections}` |
+| Change management | `pages/Change*.tsx` | `assurance/changes.controller.ts`, `change-*.ts` | `changes*` |
+| Activity log (hash chain) | `pages/Activity.tsx` | `activity/*` | `activity*` |
+
+**Done in this step:**
+- **Two new workspaces in the navigation:**
+  - **Automation Studio:** Workflows, Runs & approvals (with a live count of approvals waiting), Playbooks, Servers & access, Allowed commands, API integrations.
+  - **Operations:** Change requests (with its count), Scheduled changes, AWS operations, Change history, Activity log.
+  - Both sit right after Investigations. Every old address still works.
+- **Command Center, "Automation & operations":**
+  - Approvals waiting, changes waiting, workflows whose last run failed, and active workflows.
+  - The 5 most recent runs with their state (dry runs labelled).
+  - "Waiting for you": the approvals, each with workflow, reason, requester and expiry.
+  - Shortcuts: new workflow, new change request, playbooks.
+- **Read only:** this section reads `/workflows` and `/workflow-approvals`. It never starts, approves or cancels anything: each action opens its own page, where the roles and approvals apply.
+
+**Next for automation:** milestones 3 to 5 above.
 
 ### Milestone 2a: Customers list and Customer 360°
 

@@ -206,7 +206,7 @@ export function CustomersPage() {
           ) : view === "table" ? (
             <CustomerTable rows={list} matrix={matrix} />
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
               {list.map((r) => (
                 <CustomerCard key={r.id} p={r} m={matrix(r.id)} />
               ))}
@@ -261,7 +261,7 @@ function CustomerCard({ p, m }: { p: PortfolioRow; m: MatrixRow | null }) {
       <div className="flex items-start gap-3">
         <Initials name={p.name} />
         <div className="min-w-0 flex-1">
-          <Link to={`/customers/${p.id}`} className="block truncate font-heading text-base font-medium text-foreground hover:underline">
+          <Link to={`/customers/${p.id}`} title={p.name} className="block truncate font-heading text-base font-medium text-foreground hover:underline">
             {p.name}
           </Link>
           <div className="truncate text-xs text-muted-foreground">
@@ -309,7 +309,7 @@ function CustomerCard({ p, m }: { p: PortfolioRow; m: MatrixRow | null }) {
           <dt className="text-muted-foreground">Open alarms</dt>
           <dd className={cn("font-heading text-lg tabular-nums", p.issues.open ? "text-status-bad" : "text-foreground")}>
             {p.issues.open}
-            {p.issues.broken ? <span className="ml-1 text-xs text-muted-foreground">· {p.issues.broken} broken</span> : null}
+            {p.issues.broken ? <span className="block font-sans text-xs text-muted-foreground">{p.issues.broken} broken</span> : null}
           </dd>
         </div>
       </dl>

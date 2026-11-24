@@ -25,6 +25,26 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, afternoon (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`.
+
+**Server:** milestones 1–2e run on the server (owner pulled e1d5b3f). 13 pages loaded with live data under the production security policy, with no violations. The write buttons were not tried.
+
+Completed (owner's automation requirement, 25 Nov):
+- **Navigation:** Automation Studio and Operations are now their own workspaces, with a live counter for approvals waiting.
+- **Command Center:** an "Automation & operations" section, read only.
+- **Plan and docs:**
+  - The plan now has milestones 3–6, with the "actions in place" rule (`V3_PROGRESS.md`).
+  - Parity rows 5.19–5.23.
+  - The repository map lists the workspaces and the automation code.
+- **Customer cards:** the narrow-width fix.
+
+Tests: clean build (as on the server) OK; web tests 20/20; audit 0. Browser on lab data (read only): Command Center section and sidebar, no console errors.
+Next: 2f, the ingestion customer detail, the allowance editor and Baselines. Then 3, Investigations with actions in place.
+
+---
+
 # Shift handoff — 2026-11-25, midday (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`.

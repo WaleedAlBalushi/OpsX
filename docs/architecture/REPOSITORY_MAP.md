@@ -155,6 +155,8 @@ Grouped by the eight workspaces of the redesign (left column) so a feature is fo
 - **CSS:**
   - `app/app.css` declares the layer order: `legacy` lowest, then Tailwind.
   - The old `styles.css`, `console/*.css` and `pages/aws.css` are wrapped in `@layer legacy`.
+- **Workspaces** (`app/nav.ts`): Command Center, Investigations, **Automation Studio** (`/workflows*`, `/playbooks`), **Operations** (`/changes*`, `/aws/operations`, `/activity`), Customers & Services, Infrastructure & Cloud, Backup & Recovery, Reports & Evidence, Administration.
+- **Automation code** (where to change a workflow, run, approval or operation): see the table "Automation and operations" in `docs/rebuild/V3_PROGRESS.md`, and §3.5 below for the old pages.
 - **Rebuilding a page:**
   1. Write it in `app/pages/`.
   2. Point its route in `main.tsx` at it.
