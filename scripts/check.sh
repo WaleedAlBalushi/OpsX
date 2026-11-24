@@ -44,6 +44,7 @@ step() {
 
 echo "OpsX pipeline checks: $LEVEL"
 step secrets node scripts/check-secrets.mjs
+step dockerfile node scripts/check-dockerfile.mjs
 step format npx prettier --check .
 # The build is the type check: packages resolve each other through their built types (dist/), so a plain
 # `tsc --noEmit` would read stale or missing types. Building in dependency order checks every package against the

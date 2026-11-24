@@ -9,6 +9,8 @@ COPY packages/db/package.json packages/db/
 COPY packages/aws/package.json packages/aws/
 COPY packages/operations/package.json packages/operations/
 COPY packages/backup/package.json packages/backup/
+COPY packages/splunk/package.json packages/splunk/
+COPY packages/assurance/package.json packages/assurance/
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
@@ -36,6 +38,10 @@ COPY --from=build /app/packages/operations/package.json packages/operations/
 COPY --from=build /app/packages/operations/dist packages/operations/dist
 COPY --from=build /app/packages/backup/package.json packages/backup/
 COPY --from=build /app/packages/backup/dist packages/backup/dist
+COPY --from=build /app/packages/splunk/package.json packages/splunk/
+COPY --from=build /app/packages/splunk/dist packages/splunk/dist
+COPY --from=build /app/packages/assurance/package.json packages/assurance/
+COPY --from=build /app/packages/assurance/dist packages/assurance/dist
 COPY --from=build /app/apps/api/package.json apps/api/
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/apps/worker/package.json apps/worker/
