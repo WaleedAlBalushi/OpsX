@@ -1,13 +1,11 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../../api";
-import { TopbarOff } from "../../kit";
 import { TERMS } from "../../meaning";
 import { usePortfolio } from "../../portfolio";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { sourceOf, sourcePath } from "../../console/SourceTable";
-import { TelemetrySources } from "../../pages/Telemetry";
 import { useCustomer } from "../../pages/Topology";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,7 +28,7 @@ const TABS = [
   { label: "Delivery check", to: "/telemetry/delivery" },
 ];
 
-function TelemetryFrame({
+export function TelemetryFrame({
   title,
   tone,
   sub,
@@ -50,22 +48,6 @@ function TelemetryFrame({
       <LinkTabs label="Telemetry views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to }))} />
       {children}
     </V3Page>
-  );
-}
-
-/** The Sources list (existing view, with its approve / exception actions) inside the V3 frame. */
-export function TelemetrySourcesPage() {
-  return (
-    <TelemetryFrame
-      title="Telemetry sources"
-      sub="Every expected host, index and sourcetype, judged against its own rhythm. Approval actions live here."
-    >
-      <div className="legacy flex flex-col gap-4">
-        <TopbarOff.Provider value={true}>
-          <TelemetrySources />
-        </TopbarOff.Provider>
-      </div>
-    </TelemetryFrame>
   );
 }
 

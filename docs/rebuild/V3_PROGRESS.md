@@ -36,8 +36,9 @@ How it is built, so any developer can continue:
 | 1 | Shell, navigation, design system, Command Center | **Locally Verified**, 24 Nov | See below |
 | 2a | Customers list and Customer 360° (frame, Overview and Setup tabs) | **Locally Verified**, 24 Nov | See below |
 | 2b | Telemetry frame + Matrix, History, Volume & quality, Blind spots | **Locally Verified**, 24 Nov | See below |
-| 2c | Telemetry Sources (main list, approvals, exceptions, expected log types) and source detail | Next | Today: the existing view inside the V3 telemetry frame |
-| 2d | Ingestion & licensing (overview, detail, capacity, allowance editor), Baselines | Planned | Today: the existing views inside the shell |
+| 2c | Telemetry Sources (main list, decisions, cards, table, expected log types, gaps) | **Locally Verified**, 24 Nov | See below |
+| 2d | Source detail page (`/telemetry/source/...`, 1,088 lines) and the limit editor | Next | Today: the existing views |
+| 2e | Ingestion & licensing (overview, detail, capacity, allowance editor), Baselines | Planned | Today: the existing views inside the shell |
 | 3 | Investigations (alarms, situations, Why page, playbooks, delivery) | Planned | |
 | 4 | Infrastructure & Cloud (Splunk, AWS, topology, Resource 360°) | Planned | |
 | 5 | Changes & Automation (change requests, AWS operations, workflows) | Planned | |
@@ -198,5 +199,56 @@ Old pages for comparison: `/classic/telemetry`, `/classic/telemetry/matrix`, `�
   - No console errors in a fresh tab.
 
 **Known:**
-- The Sources page shows two headings (the frame's and the old page's) until 2c rebuilds it.
 - The matrix's index filter only appears when a customer has more than one index, as before.
+- ~~The Sources page shows two headings until 2c~~: fixed in 2c.
+
+### Milestone 2c: Telemetry Sources
+
+The page is in `web/src/app/pages/TelemetrySources.tsx`. Old page for comparison: `/classic/telemetry`.
+
+**Rebuilt:**
+- **Headline:** the worst state first (not reporting, then late, then can't check, then missing log types), plus Export CSV.
+- **"Approve only what you expect" note:** dismissible, remembered per browser.
+- **Decisions panel:**
+  - "Approve all" (leads only).
+  - Per log-type approval across hosts.
+  - A "review what will be approved" list.
+  - Exceptions: pick, give a reason of at least 5 characters, then keep the device level or approve the exception. Exceptions are never part of "Approve all".
+- **Views:** Sources, Expected log types and Volume & quality gaps, kept in the URL (`?view=`).
+- **Sources view:**
+  - 4 category cards (reporting, not reporting, missing log types, can't evaluate) that filter on click.
+  - Cards or table: tables by default above 150 sources.
+  - Cards are grouped by condition, customer, index or type. Each card has 3 facts, a 12-hour strip and a details link.
+  - Table: search; condition, type, index and customer filters; 20 rows per page; a row opens a side panel with:
+    - its condition and measurements;
+    - an events chart;
+    - the log types on that host;
+    - its reporting gaps;
+    - "Open the alarm", "Change limit" and "Source details".
+- **Expected log types:**
+  - Hosts needing attention first; healthy hosts and hosts that are learned but not watched are folded away.
+  - Log-type chips with state and age. Clicking a chip opens the level/role editor.
+- **Gaps:** a verdict and a limit bar per check, plus a Why link.
+
+**Improved:**
+- **No double heading.** One page header for Sources, with the telemetry tabs.
+- **No security-policy problem.** The side panel is non-modal, so the strict policy doesn't block it. The old drawer was a hand-made overlay.
+- **One look.** Charts, badges and tables use the design system.
+
+**Preserved:**
+- Every decision and its role limits: approve all and per log type for leads; exceptions for engineers and leads.
+- The CSV export, category counts, group-by options and filters.
+- The side panel's content, the level editor (the existing component, for now), and the event-driven rules.
+
+**Tested:**
+- tsc and build pass; web tests 19/19; npm audit 0.
+- Browser, on real lab data through the read-only proxy:
+  - all customers: "2 of 86 not reporting" (Cedar), 136 / 1 / 1 / 0 by category;
+  - the decisions panel opened, showing 21 checks waiting and the per-type approve buttons. **No approve button was pressed.**
+  - the table layout with 20 rows; a row's side panel for BGIST-L, with its events chart, log types and open gap;
+  - Expected log types: 13 hosts; the gaps view;
+  - no console errors and no security-policy errors.
+
+**Not verified:**
+- The decision buttons and "Change limit" save, because they write. They're the same API calls as before, but need checking on the server.
+- Phone width for this page.

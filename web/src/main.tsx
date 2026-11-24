@@ -18,13 +18,8 @@ import { AuthProvider, useAuth } from "./auth";
 import { AppShell } from "./app/AppShell";
 import { CommandCenter } from "./app/pages/CommandCenter";
 import { CustomerPage, CustomersPage } from "./app/pages/Customers";
-import {
-  BlindSpotsPage,
-  HistoryPage,
-  MatrixPage,
-  TelemetrySourcesPage,
-  VolumeQualityPage,
-} from "./app/pages/Telemetry";
+import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./app/pages/Telemetry";
+import { TelemetrySourcesPage } from "./app/pages/TelemetrySources";
 import {
   ChangePassword,
   Enroll,

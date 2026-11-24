@@ -25,6 +25,16 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, early (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`.
+Completed: milestone 2c, Telemetry Sources rebuilt (`app/pages/TelemetrySources.tsx`).
+Tests: web build and tests 19/19, audit 0. Browser on lab data, read only: all views, the decisions panel (nothing approved), and the table side panel.
+Not tested: the write actions (approve, exceptions, level edit) — test on the server.
+Next: 2d, the source detail page (`pages/SourceDetail.tsx`) and the level editor; then 2e, Ingestion & licensing, and Baselines.
+
+---
+
 # Shift handoff — 2026-11-24, late night (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`.
