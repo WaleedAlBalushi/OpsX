@@ -25,6 +25,21 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, night (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`. Owner chose a plain Investigations rebuild for milestone 3 (no workflow actions).
+
+Completed (details in `V3_PROGRESS.md`, 3a–b): open alarms and situations (`web/src/app/pages/Investigations.tsx`),
+situation detail and alarm page (`web/src/app/pages/InvestigationDetail.tsx`). `pages/IssueWhy.tsx` now exports
+`Observed` and `IssueData` for reuse. Old pages under `/classic/issues…`.
+
+Tests: clean build OK, web tests 20/20, browser on real lab data (read only), no console errors.
+Not tested: the write buttons on these pages; phone width.
+
+Exact next task: 3c, the delivery check (`/telemetry/delivery`, `web/src/pages/Delivery.tsx`, about 600 lines).
+
+---
+
 # Shift handoff — 2026-11-25, late (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`.

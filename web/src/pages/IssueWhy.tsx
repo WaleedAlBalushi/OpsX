@@ -22,6 +22,7 @@ import { WhyDetails } from "./Why";
 // Issues · Why?  Primary question: "Why is this not Healthy, what did OpsX already check, and what next?"
 // Owner APIs: GET /api/issues/:id, GET /api/issues/:id/volume. Same page for every kind of finding.
 
+export type IssueData = Data;
 interface Data {
   issue: {
     id: string;
@@ -212,7 +213,7 @@ const HISTORY_WINDOWS = [
   { key: "168" as const, label: "7 d" },
 ];
 
-function Observed({ d }: { d: Data }) {
+export function Observed({ d }: { d: Data }) {
   const i = d.issue;
   const tz = i.timezone ?? undefined;
   const isSource = !!i.kind?.startsWith("telemetry_");

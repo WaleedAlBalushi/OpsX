@@ -24,6 +24,8 @@ import { SourceDetailPage } from "./app/pages/SourceDetail";
 import { CapacityPage, IngestionPage } from "./app/pages/Ingestion";
 import { IngestionDetailPage } from "./app/pages/IngestionDetail";
 import { BaselinesPage } from "./app/pages/Baselines";
+import { AlarmsPage, SituationsPage } from "./app/pages/Investigations";
+import { AlarmPage, SituationPage } from "./app/pages/InvestigationDetail";
 import {
   ChangePassword,
   Enroll,
@@ -172,10 +174,14 @@ function Routed() {
         <Route path="/" element={<CommandCenter />} />
         {/* The old overview, kept during the rebuild for side-by-side comparison. */}
         <Route path="/classic/overview" element={<Overview />} />
-        <Route path="/issues" element={<Issues />} />
-        <Route path="/issues/situations" element={<Situations />} />
-        <Route path="/issues/situations/:id" element={<SituationDetail />} />
-        <Route path="/issues/:id" element={<IssueWhy />} />
+        <Route path="/issues" element={<AlarmsPage />} />
+        <Route path="/classic/issues" element={<Issues />} />
+        <Route path="/issues/situations" element={<SituationsPage />} />
+        <Route path="/classic/issues/situations" element={<Situations />} />
+        <Route path="/issues/situations/:id" element={<SituationPage />} />
+        <Route path="/classic/issues/situations/:id" element={<SituationDetail />} />
+        <Route path="/issues/:id" element={<AlarmPage />} />
+        <Route path="/classic/issues/:id" element={<IssueWhy />} />
         <Route path="/customers" element={<CustomersPage />} />
         <Route path="/customers/:id" element={<CustomerPage />} />
         <Route path="/classic/customers" element={<Customers />} />

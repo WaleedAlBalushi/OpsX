@@ -45,7 +45,8 @@ How it is built, so any developer can continue:
 | 2f | Ingestion customer detail (`/ingestion/detail`), allowance editor, Baselines, Customer 360° baseline | **Locally Verified**, 25 Nov | See below |
 | A | Automation and Operations get their own workspaces; Command Center shows automation status | **Locally Verified**, 25 Nov | See "Automation and operations" below. **Owner clarified (25 Nov):** "automation" meant UI motion and interactive visuals, not workflow automation. Milestones 3–6 below still carry the workflow wording until the owner confirms the plan for 3. |
 | M | Interaction and motion: shared motion tokens, page/tab transitions, hover and press feedback, chart tooltips, linked hover on the Command Center, interactive topology (hover card, lit path, smooth zoom), AWS diagram hover | **Locally Verified**, 25 Nov | See "Interaction and motion" below; the patterns apply to every later milestone |
-| 3 | Investigations: alarms, situations, the Why page, delivery check. Each problem gets **suggested playbooks and workflows**, an approval request, a run, and recovery verification in place | Planned | Actions in place (rule below) |
+| 3a–b | Investigations: open alarms, situations & maintenance, situation detail, alarm (Why) page | **Locally Verified**, 25 Nov | Plain rebuild (owner, 25 Nov), no new workflow actions. See below |
+| 3c | Investigations: delivery check (`/telemetry/delivery`) | Next | Today: the existing page inside the shell |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
 | 5 | **Operations:** change requests and approvals, scheduled operations, AWS operations, bulk actions with safeguards, job tracking and failures, activity log, operational history per customer and resource | Planned | Change management is about 4,000 lines |
 | 6 | Infrastructure & Cloud: Splunk, AWS, topology, Resource 360°. Actions go only through the operation engine (preview → approval → precheck → sent once → read-back) | Planned | |
@@ -388,6 +389,35 @@ The page is in `web/src/app/pages/Ingestion.tsx`; `Runway` moved to `app/charts.
 **Not verified:**
 - Phone width.
 - The "Customer detail" tab: that is still the old page, rebuilt in 2f.
+
+### 3a–b · Investigations (25 Nov)
+
+Owner's choice: a plain rebuild of Investigations, without the workflow actions planned earlier.
+
+**Rebuilt** (old pages kept under `/classic/issues`, `/classic/issues/situations`, `/classic/issues/situations/:id`,
+`/classic/issues/:id`):
+- **Open alarms** (`/issues`, `app/pages/Investigations.tsx`): 4 figures (active, with the open alarm count the
+  sidebar shows; not taken yet; recovering; median to verified recovery), state filter with counts, condition, area
+  (now including AWS Operations), engineer and search (also by S-number). One card per problem: probable or
+  confirmed cause, open for, alarms, may be affected, recovery meter, the alarms folded out, Investigate.
+- **Situations & maintenance** (`/issues/situations`): 3 figures, open situations table, resolved in 7 days with
+  "verified" / "not a verified recovery" and the confirmed-cause picker, maintenance windows (start, end now).
+- **Situation detail** (`/issues/situations/:id`, `app/pages/InvestigationDetail.tsx`): the five views are URL tabs
+  (`?tab=`, old `?view=` links still work): Understand (four questions and "Work on it": acknowledge, assign, merge,
+  notes, confirmed cause after recovery), Evidence (events chart, evidence lanes, alarms with split), Investigate
+  (findings that fold out to the detail and query, hypothesis, unknowns, known problems, changes, timeline), Impact
+  (cause map or causal chain, impact panel), Recovery (meter, four stages, before/after). CSV and print kept.
+- **Alarm (Why) page** (`/issues/:id`): verdict, measured facts, the limit bar with the approved limit marked,
+  probable cause, situation link, actions (open situation, acknowledge, request a change, see the impact), what
+  OpsX checked (re-run), expected vs observed, impact, timeline, next checks, cause map.
+- The evidence lanes, before/after, events chart, impact panel, cause map, "seen before" and the cause form are the
+  existing components, embedded.
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data (read only, no write pressed): open alarms
+(5 problems, 7 alarms), situations (5 open), Cedar's "2 sources stopped together" in all views, an alarm page
+(stream:arp silent 14 of 10 min). No console errors.
+
+**Not verified:** acknowledge, assign, merge, split, notes, cause, maintenance and re-run (writes); phone width.
 
 ### M · Interaction and motion (25 Nov)
 

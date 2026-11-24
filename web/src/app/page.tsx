@@ -182,7 +182,7 @@ export function SegmentBar({ parts, label }: { parts: Array<{ value: number; ton
 /** Tabs that are links (the tab lives in the URL, so it can be shared and survives a reload). */
 export function LinkTabs({ tabs, label }: { tabs: Array<{ label: string; to: string; active: boolean }>; label: string }) {
   return (
-    <nav aria-label={label} className="-mx-1 flex gap-1 overflow-x-auto border-b px-1">
+    <nav aria-label={label} className="-mx-1 flex gap-1 overflow-x-auto overflow-y-hidden border-b px-1">
       {tabs.map((t) => (
         <Link
           key={t.to}
