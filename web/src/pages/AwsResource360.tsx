@@ -381,7 +381,7 @@ export function AwsResource360Page() {
   );
 }
 
-const TAB_LABEL: Record<string, string> = {
+export const TAB_LABEL: Record<string, string> = {
   summary: "Summary",
   network: "Network",
   storage: "Storage",
@@ -577,7 +577,7 @@ function Body({ x }: { x: R360 }) {
   );
 }
 
-function Summary({ x }: { x: R360 }) {
+export function Summary({ x }: { x: R360 }) {
   const r = x.resource;
   const cfg = Object.entries(r.config).filter(
     ([, v]) => v !== null && v !== "" && typeof v !== "object",
@@ -801,7 +801,7 @@ function Summary({ x }: { x: R360 }) {
   );
 }
 
-function Network({ x }: { x: R360 }) {
+export function Network({ x }: { x: R360 }) {
   const n = x.network!;
   return (
     <div className="dk-page">
@@ -994,7 +994,7 @@ function Network({ x }: { x: R360 }) {
   );
 }
 
-function Storage({ x }: { x: R360 }) {
+export function Storage({ x }: { x: R360 }) {
   const s = x.storage!;
   return (
     <Card title="Attached EBS volumes" tag={<Src s={s.source} />} wide>
@@ -1049,7 +1049,7 @@ function Storage({ x }: { x: R360 }) {
   );
 }
 
-function Security({ x }: { x: R360 }) {
+export function Security({ x }: { x: R360 }) {
   const iam = x.iam;
   const role = iam?.role && "attached" in iam.role ? iam.role : null;
   return (
@@ -1181,7 +1181,7 @@ function Security({ x }: { x: R360 }) {
   );
 }
 
-function Monitoring({ x }: { x: R360 }) {
+export function Monitoring({ x }: { x: R360 }) {
   const r = x.resource;
   const m = x.monitoring;
   return (
@@ -1265,7 +1265,7 @@ function Monitoring({ x }: { x: R360 }) {
   );
 }
 
-function Cost({ x }: { x: R360 }) {
+export function Cost({ x }: { x: R360 }) {
   if (!x.costConnected || !x.cost)
     return (
       <EmptyState title="No billing connection">
@@ -1352,7 +1352,7 @@ function Cost({ x }: { x: R360 }) {
   );
 }
 
-function Activity({ x }: { x: R360 }) {
+export function Activity({ x }: { x: R360 }) {
   const items = [
     ...x.activity.changes.map((c) => ({
       at: c.at,
@@ -1467,7 +1467,7 @@ function Activity({ x }: { x: R360 }) {
   );
 }
 
-function Relations({ x }: { x: R360 }) {
+export function Relations({ x }: { x: R360 }) {
   const rel = x.relations;
   const list = (
     items: Array<Ref & { depth: number; via: string }>,

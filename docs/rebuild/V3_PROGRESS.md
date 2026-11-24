@@ -52,7 +52,8 @@ How it is built, so any developer can continue:
 | 4b | Topology: the views in the V3 frame (fleet, architecture, flow, impact, dependencies) | **Locally Verified**, 25 Nov | See below |
 | 4c | AWS: command center and explore (compute, storage, alarms rebuilt; inventory, map, changes embedded) | **Locally Verified**, 25 Nov | See below |
 | 4c-2 | AWS: explore inventory, map toolbar and changes rebuilt | Planned | The existing views inside the V3 frame today |
-| 4d | AWS: Resource 360° and investigation | Planned | About 2,900 lines |
+| 4d | AWS: Resource 360° (V3 frame; workspace and evidence panels embedded) and investigation (rebuilt) | **Locally Verified**, 25 Nov | See below |
+| 4d-2 | AWS: Resource 360° workspace and evidence panels rebuilt inside | Planned | They carry the AWS operation flows |
 | 4e | AWS: security, cost, accounts & regions | Planned | About 4,800 lines |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
 | 5 | **Operations:** change requests and approvals, scheduled operations, AWS operations, bulk actions with safeguards, job tracking and failures, activity log, operational history per customer and resource | Planned | Change management is about 4,000 lines |
@@ -414,6 +415,28 @@ Investigations frame:
 
 **Tested:** clean build OK, web tests 20/20; browser on real lab data after the owner signed in again: the form,
 recent checks, and stored proof DC-0009 (750 events, delivered). Running a new check (a write) not tried.
+
+### 4d · AWS Resource 360° and investigation (25 Nov)
+
+**Rebuilt** (`app/pages/AwsResource.tsx`; old pages at `/classic/aws/resource/:rowId`, `/classic/aws/investigate/:id`):
+- **Resource 360°**: breadcrumb, header (type, size, zone, account; health badge, ID, last read, customer, whether
+  OpsX monitors it), 6 tiles (state with its source, placement, private IP, volumes, alarms, open problems), the
+  customer-filter and unread-parts warnings, and one tab bar: Workspace, then the evidence views (Summary, Network,
+  Storage, Security & IAM, Health & metrics, Cost, Activity, Dependencies, Manage). Old `?mode=evidence` and `?view=`
+  links still land on the right view.
+- The workspace (relationship canvas, inspector, health charts, changes, cost, operate) and the evidence panels are the
+  existing components; the workspace now has a `bare` mode without its own title. Operations keep their preview and
+  approval flow unchanged.
+- **Investigation**: finding (severity, certainty, account, source), step links, impact (network path, affected,
+  causes), evidence (what AWS proves / what OpsX can't confirm, all records), act (the existing next steps), verify
+  (re-check).
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data: opsx-splunk-02 workspace and network evidence,
+the "SSH (22) open to the internet on 3 instances" investigation. No console errors. Not tried: Stop, Reboot, Create
+image and the next steps (they open operation previews).
+
+**Seen in the data:** opsx-splunk-02 is attributed to Aster Finance (the AWS account's customer) while OpsX monitors
+it as Splunk-02 – Cedar. Account-level attribution can't tell the two customers apart; a tag rule would.
 
 ### 4c · AWS command center and explore (25 Nov)
 

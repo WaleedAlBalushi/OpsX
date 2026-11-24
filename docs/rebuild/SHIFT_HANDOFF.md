@@ -46,8 +46,11 @@ Later: 4c done (`web/src/app/pages/Aws.tsx`): AWS frame, command center, explore
 inventory, map and changes views are embedded. `pages/AwsOperations.tsx` now exports `Account`, `Resource`,
 `instanceView` and `MOVED`.
 
-Exact next task: 4d, AWS Resource 360° and investigation (`pages/AwsResource360.tsx`, `AwsResourceWorkspace.tsx`,
-`AwsInvestigation.tsx`), or 4c-2 if the owner prefers the inventory first.
+Later: 4d done (`web/src/app/pages/AwsResource.tsx`): Resource 360° frame and the AWS investigation page.
+`pages/AwsResource360.tsx` exports its evidence panels and `TAB_LABEL`; `ResourceWorkspace` has a `bare` prop.
+
+Exact next task: 4e (AWS security, cost, accounts & regions) or 4c-2 / 4d-2 (inner AWS views); owner decides.
+Owner decision noted: opsx-splunk-02 is attributed to Aster (account-level) but monitored as Cedar's Splunk.
 
 ---
 

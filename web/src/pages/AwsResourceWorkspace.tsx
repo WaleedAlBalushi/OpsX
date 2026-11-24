@@ -112,9 +112,12 @@ const BY_STATE: Record<string, string[]> = {
 export function ResourceWorkspace({
   x,
   evidenceLink,
+  bare,
 }: {
   x: R360;
   evidenceLink: string;
+  /** Inside the V3 page, which shows the title, status and view switch itself: only the quick actions here. */
+  bare?: boolean;
 }) {
   const { hours, scope, customer } = useScope();
   const r = x.resource;
@@ -285,7 +288,7 @@ export function ResourceWorkspace({
   return (
     <div className="ws2">
       <header className="ws2-head">
-        <div className="ws2-title">
+        {!bare && <div className="ws2-title">
           <p className="ox-muted ws2-kind">
             {typeLabel(r.type)}
             {r.config.instanceType ? ` · ${r.config.instanceType}` : ""} ·{" "}
@@ -311,7 +314,7 @@ export function ResourceWorkspace({
                 : "not monitored by OpsX"}
             </span>
           </p>
-        </div>
+        </div>}
         <div className="ws2-actions">
           {quick.map((a, i) => (
             <button
@@ -328,10 +331,10 @@ export function ResourceWorkspace({
                 .replace("Change instance type", "Resize")}
             </button>
           ))}
-          <span className="ws2-mode" role="group" aria-label="View">
+          {!bare && <span className="ws2-mode" role="group" aria-label="View">
             <span className="on">Workspace</span>
             <Link to={evidenceLink}>Evidence</Link>
-          </span>
+          </span>}
         </div>
       </header>
       {quick.length > 0 && quick.every((a) => !usable(a)) && (

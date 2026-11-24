@@ -31,6 +31,7 @@ import { EnvironmentPage, EnvironmentsPage } from "./app/pages/Splunk";
 import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerformancePage } from "./app/pages/SplunkOps";
 import { ArchitecturePage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
+import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
 import {
   ChangePassword,
   Enroll,
@@ -229,8 +230,10 @@ function Routed() {
         <Route path="/classic/aws" element={<AwsPage />} />
         <Route path="/aws/:tab" element={<AwsSection />} />
         <Route path="/classic/aws/:tab" element={<AwsPage />} />
-        <Route path="/aws/resource/:rowId" element={<AwsResource360Page />} />
-        <Route path="/aws/investigate/:id" element={<AwsInvestigationPage />} />
+        <Route path="/aws/resource/:rowId" element={<AwsResourcePage />} />
+        <Route path="/classic/aws/resource/:rowId" element={<AwsResource360Page />} />
+        <Route path="/aws/investigate/:id" element={<AwsInvestigationV3 />} />
+        <Route path="/classic/aws/investigate/:id" element={<AwsInvestigationPage />} />
         <Route
           path="/telemetry/licence"
           element={<Navigate to="/ingestion/detail" replace />}
