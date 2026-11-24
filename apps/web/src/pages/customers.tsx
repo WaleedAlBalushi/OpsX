@@ -50,7 +50,10 @@ function CustomersOverview() {
   const can = useCan();
   const tenants = useQuery({ queryKey: ["tenants"], queryFn: () => api.get<TenantRow[]>("/tenants") });
   const envs = useQuery({ queryKey: ["environments"], queryFn: () => api.get<EnvironmentRow[]>("/environments") });
-  const conns = useQuery({ queryKey: ["aws-connections"], queryFn: () => api.get<AwsConnectionRow[]>("/aws/connections") });
+  const conns = useQuery({
+    queryKey: ["aws-connections"],
+    queryFn: () => api.get<AwsConnectionRow[]>("/aws/connections"),
+  });
   const manageableTenants = (tenants.data ?? []).filter((t) => can({ kind: "environment.manage", tenantId: t.id }));
 
   return (
@@ -64,7 +67,9 @@ function CustomersOverview() {
       <Card>
         <CardHeader>
           <CardTitle>Customers</CardTitle>
-          <CardDescription>Each customer is an isolated tenant: its data, evidence and permissions never mix with another's.</CardDescription>
+          <CardDescription>
+            Each customer is an isolated tenant: its data, evidence and permissions never mix with another's.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {tenants.isLoading ? (
@@ -94,10 +99,14 @@ function CustomersOverview() {
                     <TableCell className="font-medium">{t.name}</TableCell>
                     <TableCell className="font-mono text-xs">{t.slug}</TableCell>
                     <TableCell>
-                      <StatusText tone={t.status === "active" ? "ok" : "warn"}>{t.status === "active" ? "Active" : "Suspended"}</StatusText>
+                      <StatusText tone={t.status === "active" ? "ok" : "warn"}>
+                        {t.status === "active" ? "Active" : "Suspended"}
+                      </StatusText>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{t.environments}</TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">{formatTime(t.created_at)}</TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">
+                      {formatTime(t.created_at)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -111,7 +120,8 @@ function CustomersOverview() {
           <div className="space-y-1.5">
             <CardTitle>Environments</CardTitle>
             <CardDescription>
-              AWS accounts, Azure subscriptions, on-premises sites and shared platforms. AWS accounts connect below; other kinds connect in later phases.
+              AWS accounts, Azure subscriptions, on-premises sites and shared platforms. AWS accounts connect below;
+              other kinds connect in later phases.
             </CardDescription>
           </div>
           {manageableTenants.length > 0 && <NewEnvironmentDialog tenants={manageableTenants} />}
@@ -123,7 +133,8 @@ function CustomersOverview() {
             <DataState kind="error" error={envs.error} onRetry={() => void envs.refetch()} />
           ) : !envs.data?.length ? (
             <DataState kind="empty" title="No environments yet">
-              Register where each customer's workloads run. OpsX reads nothing from an environment until it is connected.
+              Register where each customer's workloads run. OpsX reads nothing from an environment until it is
+              connected.
             </DataState>
           ) : (
             <Table>
@@ -141,12 +152,16 @@ function CustomersOverview() {
                   <TableRow key={e.id}>
                     <TableCell>
                       <div className="font-medium">{e.name}</div>
-                      {e.external_ref && <div className="font-mono text-xs text-muted-foreground">{e.external_ref}</div>}
+                      {e.external_ref && (
+                        <div className="font-mono text-xs text-muted-foreground">{e.external_ref}</div>
+                      )}
                     </TableCell>
                     <TableCell>{e.tenant_name}</TableCell>
                     <TableCell>{ENVIRONMENT_KIND_LABEL[e.kind]}</TableCell>
                     <TableCell>
-                      <Badge variant={e.classification === "production" ? "default" : "secondary"}>{CLASS_LABEL[e.classification]}</Badge>
+                      <Badge variant={e.classification === "production" ? "default" : "secondary"}>
+                        {CLASS_LABEL[e.classification]}
+                      </Badge>
                     </TableCell>
                     <TableCell>
                       <ConnectionCell env={e} conns={conns.data ?? []} />
@@ -204,7 +219,9 @@ function NewTenantDialog() {
             <DialogTitle>Add customer</DialogTitle>
             <DialogDescription>A new isolated tenant. You can grant people access to it afterwards.</DialogDescription>
           </DialogHeader>
-          {create.error && !Object.keys(errors).length && <p className="text-sm text-status-bad">{messageOf(create.error)}</p>}
+          {create.error && !Object.keys(errors).length && (
+            <p className="text-sm text-status-bad">{messageOf(create.error)}</p>
+          )}
           <div className="grid gap-2">
             <Label htmlFor="t-name">Name</Label>
             <Input id="t-name" name="name" required aria-invalid={!!errors.name} />
@@ -212,8 +229,17 @@ function NewTenantDialog() {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="t-slug">Short ID</Label>
-            <Input id="t-slug" name="slug" required pattern="[a-z0-9][a-z0-9-]*[a-z0-9]" placeholder="aster-finance" aria-invalid={!!errors.slug} />
-            <p className="text-xs text-muted-foreground">{errors.slug ?? "Lower-case letters, digits and dashes. Used in storage paths; can't change later."}</p>
+            <Input
+              id="t-slug"
+              name="slug"
+              required
+              pattern="[a-z0-9][a-z0-9-]*[a-z0-9]"
+              placeholder="aster-finance"
+              aria-invalid={!!errors.slug}
+            />
+            <p className="text-xs text-muted-foreground">
+              {errors.slug ?? "Lower-case letters, digits and dashes. Used in storage paths; can't change later."}
+            </p>
           </div>
           <DialogFooter>
             <Button type="submit" disabled={create.isPending}>
@@ -245,7 +271,13 @@ function NewEnvironmentDialog({ tenants }: { tenants: TenantRow[] }) {
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    create.mutate({ tenantId, kind, classification, name: String(f.get("name")), externalRef: String(f.get("externalRef") ?? "") });
+    create.mutate({
+      tenantId,
+      kind,
+      classification,
+      name: String(f.get("name")),
+      externalRef: String(f.get("externalRef") ?? ""),
+    });
   };
   if (!me) return null;
   return (
@@ -259,9 +291,13 @@ function NewEnvironmentDialog({ tenants }: { tenants: TenantRow[] }) {
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Add environment</DialogTitle>
-            <DialogDescription>Registers where a customer's workloads run. No credentials are stored at this step.</DialogDescription>
+            <DialogDescription>
+              Registers where a customer's workloads run. No credentials are stored at this step.
+            </DialogDescription>
           </DialogHeader>
-          {create.error && !Object.keys(errors).length && <p className="text-sm text-status-bad">{messageOf(create.error)}</p>}
+          {create.error && !Object.keys(errors).length && (
+            <p className="text-sm text-status-bad">{messageOf(create.error)}</p>
+          )}
           <div className="grid gap-2">
             <Label>Customer</Label>
             <Select value={tenantId} onValueChange={setTenantId}>
@@ -317,7 +353,9 @@ function NewEnvironmentDialog({ tenants }: { tenants: TenantRow[] }) {
           <div className="grid gap-2">
             <Label htmlFor="e-ref">Reference (optional)</Label>
             <Input id="e-ref" name="externalRef" placeholder="AWS account ID, site code…" />
-            <p className="text-xs text-muted-foreground">Production is the safe default: changes there will need approval.</p>
+            <p className="text-xs text-muted-foreground">
+              Production is the safe default: changes there will need approval.
+            </p>
           </div>
           <DialogFooter>
             <Button type="submit" disabled={create.isPending || !tenantId}>

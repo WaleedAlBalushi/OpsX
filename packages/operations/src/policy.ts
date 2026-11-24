@@ -20,7 +20,9 @@ export function environmentOf(tags: Record<string, string>): { cls: EnvClass; va
   return {
     cls: "production",
     value,
-    reason: value ? `Tag ${key}=${tags[key!]} isn't a known non-production value, so it counts as production` : "No Environment tag, so it counts as production",
+    reason: value
+      ? `Tag ${key}=${tags[key!]} isn't a known non-production value, so it counts as production`
+      : "No Environment tag, so it counts as production",
   };
 }
 
@@ -80,31 +82,48 @@ export function matches(r: PolicyRule, c: PolicyContext): boolean {
   );
 }
 
-const deny = (reason: string, rule: string | null = null): Decision => ({ decision: "deny", approvals: 0, securityAdmin: false, rule, reason });
+const deny = (reason: string, rule: string | null = null): Decision => ({
+  decision: "deny",
+  approvals: 0,
+  securityAdmin: false,
+  rule,
+  reason,
+});
 
 export function decide(rules: readonly PolicyRule[], c: PolicyContext): Decision {
   // D9: engineers request changes. Admins and approvers don't, unless also bound as Engineer (admin ≠ operator).
-  if (!c.roles.includes("engineer")) return deny("Only Engineers request changes. An admin or approver who also operates needs an Engineer binding.");
+  if (!c.roles.includes("engineer"))
+    return deny("Only Engineers request changes. An admin or approver who also operates needs an Engineer binding.");
   const m = rules.filter((r) => matches(r, c));
   const d = m.find((r) => r.effect === "deny");
   if (d) return deny(`Denied by policy: ${d.note}`, d.id);
   const approve = m.find((r) => r.effect === "approve");
   const allow = m.find((r) => r.effect === "allow");
-  if (!approve && !allow) return deny("No operation policy allows this here. A Security Admin adds policies in Operations Studio › Policies.");
+  if (!approve && !allow)
+    return deny(
+      "No operation policy allows this here. A Security Admin adds policies in Operations Studio › Policies.",
+    );
   const floor = MATRIX[c.risk][c.environment];
   const approvals = Math.max(floor, approve ? 1 : 0) as 0 | 1 | 2;
   const securityAdmin = c.risk === "critical" && c.environment === "production";
   const env = c.environment === "production" ? "production" : "non-production";
   if (!approvals)
-    return { decision: "allow", approvals: 0, securityAdmin: false, rule: allow!.id, reason: `Allowed by policy (${allow!.note}); ${c.risk} risk in ${env} needs no approval. It is still recorded.` };
+    return {
+      decision: "allow",
+      approvals: 0,
+      securityAdmin: false,
+      rule: allow!.id,
+      reason: `Allowed by policy (${allow!.note}); ${c.risk} risk in ${env} needs no approval. It is still recorded.`,
+    };
   const who = approvals === 2 ? "two approvers" : "one approver";
   return {
     decision: "approve",
     approvals,
     securityAdmin,
     rule: (approve ?? allow)!.id,
-    reason: approve && approvals === 1 && floor < 1
-      ? `Needs ${who} by policy: ${approve.note}`
-      : `${c.risk[0]!.toUpperCase()}${c.risk.slice(1)} risk in ${env} needs ${who}${securityAdmin ? ", one of them a Security Admin" : ""} (approval matrix).`,
+    reason:
+      approve && approvals === 1 && floor < 1
+        ? `Needs ${who} by policy: ${approve.note}`
+        : `${c.risk[0]!.toUpperCase()}${c.risk.slice(1)} risk in ${env} needs ${who}${securityAdmin ? ", one of them a Security Admin" : ""} (approval matrix).`,
   };
 }

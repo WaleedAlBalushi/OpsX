@@ -12,9 +12,13 @@ const inTenant = <T>(r: RpRef, f: (tx: Tx) => Promise<T>) => withContext(pool(),
 
 async function load(r: RpRef): Promise<{ manifest: Manifest; key: string } | { error: string }> {
   return inTenant(r, async (tx) => {
-    const rp = await tx.one<{ status: string; manifest: Manifest | null }>("SELECT status, manifest FROM recovery_points WHERE id = $1", [r.recoveryPointId]);
+    const rp = await tx.one<{ status: string; manifest: Manifest | null }>(
+      "SELECT status, manifest FROM recovery_points WHERE id = $1",
+      [r.recoveryPointId],
+    );
     if (!rp) return { error: "That recovery point doesn't exist." };
-    if (rp.status !== "complete" || !rp.manifest) return { error: `The recovery point is ${rp.status}: only a complete one can be checked or copied.` };
+    if (rp.status !== "complete" || !rp.manifest)
+      return { error: `The recovery point is ${rp.status}: only a complete one can be checked or copied.` };
     const key = await publicKey(tx, rp.manifest.signature?.kid ?? "");
     if (!key) return { error: "The key that signed this manifest isn't known to this organization." };
     return { manifest: rp.manifest, key };
@@ -27,7 +31,10 @@ export async function rpVerify(r: RpRef, actor: string): Promise<VerifyReport | 
   if ("error" in x) return x;
   const report = await verifyRecoveryPoint(x.manifest, artifactStore(), x.key, { ring: keyring(), depth: "full" });
   await inTenant(r, async (tx) => {
-    await tx.query("UPDATE recovery_points SET integrity = $2, integrity_at = now() WHERE id = $1", [r.recoveryPointId, JSON.stringify(report)]);
+    await tx.query("UPDATE recovery_points SET integrity = $2, integrity_at = now() WHERE id = $1", [
+      r.recoveryPointId,
+      JSON.stringify(report),
+    ]);
     await appendEvidence(tx, {
       tenantId: r.tenantId,
       actorType: "workflow",
@@ -37,7 +44,11 @@ export async function rpVerify(r: RpRef, actor: string): Promise<VerifyReport | 
       targetType: "recovery_point",
       targetId: r.recoveryPointId,
       outcome: report.ok ? "succeeded" : "failed",
-      detail: { checkedChunks: report.checkedChunks, checkedBytes: report.checkedBytes, problems: report.problems.slice(0, 20) },
+      detail: {
+        checkedChunks: report.checkedChunks,
+        checkedBytes: report.checkedBytes,
+        problems: report.problems.slice(0, 20),
+      },
     });
   });
   return report;
@@ -59,7 +70,11 @@ export async function rpCopy(r: RpRef, copyId: string, actor: string): Promise<{
   else {
     try {
       const report = await copyRecoveryPoint(x.manifest, artifactStore(), destinationStore(dest), x.key);
-      result = { ok: report.ok, error: report.ok ? null : "The copy at the destination doesn't match the manifest.", report };
+      result = {
+        ok: report.ok,
+        error: report.ok ? null : "The copy at the destination doesn't match the manifest.",
+        report,
+      };
     } catch (e) {
       result = { ok: false, error: (e as Error).message.slice(0, 500), report: null };
     }
@@ -79,7 +94,12 @@ export async function rpCopy(r: RpRef, copyId: string, actor: string): Promise<{
         targetType: "recovery_point",
         targetId: r.recoveryPointId,
         outcome: result.ok ? "succeeded" : "failed",
-        detail: { destination: dest?.name ?? null, kind: dest?.kind ?? null, checkedChunks: result.report?.checkedChunks ?? 0, error: result.error },
+        detail: {
+          destination: dest?.name ?? null,
+          kind: dest?.kind ?? null,
+          checkedChunks: result.report?.checkedChunks ?? 0,
+          error: result.error,
+        },
       });
   });
   return { ok: result.ok, error: result.error };

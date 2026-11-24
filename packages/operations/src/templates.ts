@@ -6,7 +6,10 @@ import type { Tier } from "./types";
 // OpsX never creates or changes these roles itself; it shows the template and checks the result.
 
 export const OPERATOR_ROLE: Record<Tier, string> = { routine: "OpsX-Operator-Routine", modify: "OpsX-Operator-Modify" };
-export const TIER_LABEL: Record<Tier, string> = { routine: "Routine (start, stop, reboot, tags, snapshot, image)", modify: "Modify (instance resize)" };
+export const TIER_LABEL: Record<Tier, string> = {
+  routine: "Routine (start, stop, reboot, tags, snapshot, image)",
+  modify: "Modify (instance resize)",
+};
 
 export function operatorRoleArn(accountId: string, tier: Tier, partition = "aws"): string {
   return `arn:${partition}:iam::${accountId}:role/${OPERATOR_ROLE[tier]}`;
@@ -28,14 +31,29 @@ export function operatorPolicy(tier: Tier, regions: string[] | null) {
         Resource: "*",
         ...(regions?.length ? { Condition: { StringEquals: { "aws:RequestedRegion": regions } } } : {}),
       },
-      { Sid: "OpsXNeverChangesItsOwnRoles", Effect: "Deny", Action: "iam:*", Resource: ["arn:aws:iam::*:role/OpsX-*", "arn:aws:iam::*:policy/OpsX-*"] },
-      { Sid: "OpsXNeverStopsLogging", Effect: "Deny", Action: ["cloudtrail:StopLogging", "cloudtrail:DeleteTrail", "cloudtrail:UpdateTrail"], Resource: "*" },
+      {
+        Sid: "OpsXNeverChangesItsOwnRoles",
+        Effect: "Deny",
+        Action: "iam:*",
+        Resource: ["arn:aws:iam::*:role/OpsX-*", "arn:aws:iam::*:policy/OpsX-*"],
+      },
+      {
+        Sid: "OpsXNeverStopsLogging",
+        Effect: "Deny",
+        Action: ["cloudtrail:StopLogging", "cloudtrail:DeleteTrail", "cloudtrail:UpdateTrail"],
+        Resource: "*",
+      },
     ],
   };
 }
 
 /** A CloudFormation template with one role per chosen tier, each trusting only OpsX's base identity + external ID. */
-export function operatorTemplate(input: { callerArn: string; externalId: string; regions: string[] | null; tiers: Tier[] }) {
+export function operatorTemplate(input: {
+  callerArn: string;
+  externalId: string;
+  regions: string[] | null;
+  tiers: Tier[];
+}) {
   const resources: Record<string, unknown> = {};
   const outputs: Record<string, unknown> = {};
   for (const tier of input.tiers) {
@@ -47,7 +65,12 @@ export function operatorTemplate(input: { callerArn: string; externalId: string;
         Description: `OpsX Next ${tier} changes. Every use is an approved, recorded operation (session opsx-op-<n>).`,
         MaxSessionDuration: 3600,
         AssumeRolePolicyDocument: trustPolicy(input.callerArn, input.externalId, "OpsXNextOperations"),
-        Policies: [{ PolicyName: `OpsX${tier[0]!.toUpperCase()}${tier.slice(1)}Changes`, PolicyDocument: operatorPolicy(tier, input.regions) }],
+        Policies: [
+          {
+            PolicyName: `OpsX${tier[0]!.toUpperCase()}${tier.slice(1)}Changes`,
+            PolicyDocument: operatorPolicy(tier, input.regions),
+          },
+        ],
         Tags: [{ Key: "managed-by", Value: "opsx-next" }],
       },
     };

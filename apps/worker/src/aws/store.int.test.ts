@@ -23,7 +23,11 @@ const row = (id: string, ingress: number[]): ResourceRow => ({
   tags: {},
   config: { vpcId: "vpc-1", ingress: ingress.map((p) => ({ protocol: "tcp", from: p, to: p, cidrs: ["0.0.0.0/0"] })) },
 });
-const ok = (rows: ResourceRow[], complete = true): CollectOutcome => ({ ok: true, result: { rows, links: [], complete }, durationMs: 5 });
+const ok = (rows: ResourceRow[], complete = true): CollectOutcome => ({
+  ok: true,
+  result: { rows, links: [], complete },
+  durationMs: 5,
+});
 const run = (o: CollectOutcome) => withContext(t.app, ctx(), (tx) => storeRun(tx, ref, sg, "eu-north-1", o, 15));
 
 beforeAll(async () => {
@@ -35,7 +39,10 @@ beforeAll(async () => {
   const conn = randomUUID();
   // Fixture rows written as the owner (test setup only).
   await t.admin.query("INSERT INTO organizations (id, name) VALUES ($1, 'Org')", [org]);
-  await t.admin.query("INSERT INTO tenants (id, org_id, slug, name) VALUES ($1, $2, 'aster', 'Aster'), ($3, $2, 'cedar', 'Cedar')", [tenant, org, other]);
+  await t.admin.query(
+    "INSERT INTO tenants (id, org_id, slug, name) VALUES ($1, $2, 'aster', 'Aster'), ($3, $2, 'cedar', 'Cedar')",
+    [tenant, org, other],
+  );
   await t.admin.query(
     "INSERT INTO environments (id, org_id, tenant_id, name, kind, classification) VALUES ($1, $2, $3, 'aster-prod', 'aws_account', 'lab')",
     [env, org, tenant],
@@ -62,17 +69,23 @@ describe("discovery storage", () => {
     const r = await run(ok([row("sg-1", [443, 22]), row("sg-2", [22])]));
     expect(r.changes).toBe(1);
     const c = await withContext(t.app, ctx(), (tx) =>
-      tx.one<{ kind: string; fields: string[]; resource_id: string }>("SELECT kind, fields, resource_id FROM aws_resource_changes"),
+      tx.one<{ kind: string; fields: string[]; resource_id: string }>(
+        "SELECT kind, fields, resource_id FROM aws_resource_changes",
+      ),
     );
     expect(c).toEqual({ kind: "changed", fields: ["config.ingress"], resource_id: "sg-1" });
   });
 
   it("an incomplete listing never marks anything gone; a complete one does", async () => {
     expect((await run(ok([row("sg-1", [443, 22])], false))).changes).toBe(0);
-    const still = await withContext(t.app, ctx(), (tx) => tx.one<{ g: Date | null }>("SELECT gone_at AS g FROM aws_resources WHERE resource_id = 'sg-2'"));
+    const still = await withContext(t.app, ctx(), (tx) =>
+      tx.one<{ g: Date | null }>("SELECT gone_at AS g FROM aws_resources WHERE resource_id = 'sg-2'"),
+    );
     expect(still!.g).toBeNull();
     expect((await run(ok([row("sg-1", [443, 22])]))).changes).toBe(1);
-    const gone = await withContext(t.app, ctx(), (tx) => tx.one<{ g: Date | null }>("SELECT gone_at AS g FROM aws_resources WHERE resource_id = 'sg-2'"));
+    const gone = await withContext(t.app, ctx(), (tx) =>
+      tx.one<{ g: Date | null }>("SELECT gone_at AS g FROM aws_resources WHERE resource_id = 'sg-2'"),
+    );
     expect(gone!.g).not.toBeNull();
   });
 
@@ -80,7 +93,13 @@ describe("discovery storage", () => {
     const denied: CollectOutcome = {
       ok: false,
       durationMs: 3,
-      failure: { state: "denied", error: "UnauthorizedOperation: ...", missing: "ec2:DescribeSecurityGroups", cause: "missing_allow", note: null },
+      failure: {
+        state: "denied",
+        error: "UnauthorizedOperation: ...",
+        missing: "ec2:DescribeSecurityGroups",
+        cause: "missing_allow",
+        note: null,
+      },
     };
     expect((await run(denied)).state).toBe("denied");
     const cov = await withContext(t.app, ctx(), (tx) =>
@@ -91,23 +110,43 @@ describe("discovery storage", () => {
     );
     expect(cov).toMatchObject({ state: "denied", count: 1, missing_action: "ec2:DescribeSecurityGroups", hours: 24 });
     expect(cov!.last_success).not.toBeNull(); // the last good read is kept, not erased
-    const live = await withContext(t.app, ctx(), (tx) => tx.one<{ n: number }>("SELECT count(*)::int AS n FROM aws_resources WHERE gone_at IS NULL"));
+    const live = await withContext(t.app, ctx(), (tx) =>
+      tx.one<{ n: number }>("SELECT count(*)::int AS n FROM aws_resources WHERE gone_at IS NULL"),
+    );
     expect(live!.n).toBe(1);
   });
 
   it("the ledger adds up calls per day and operation", async () => {
-    const line = { region: "eu-north-1", service: "EC2", operation: "DescribeSecurityGroups", calls: 2, units: 2, errors: 0, estUsd: 0 };
+    const line = {
+      region: "eu-north-1",
+      service: "EC2",
+      operation: "DescribeSecurityGroups",
+      calls: 2,
+      units: 2,
+      errors: 0,
+      estUsd: 0,
+    };
     await withContext(t.app, ctx(), (tx) => storeLedger(tx, ref, [line]));
     await withContext(t.app, ctx(), (tx) => storeLedger(tx, ref, [{ ...line, calls: 3, units: 3, errors: 1 }]));
-    const l = await withContext(t.app, ctx(), (tx) => tx.one<{ calls: string; errors: string }>("SELECT calls::text, errors::text FROM api_call_ledger"));
+    const l = await withContext(t.app, ctx(), (tx) =>
+      tx.one<{ calls: string; errors: string }>("SELECT calls::text, errors::text FROM api_call_ledger"),
+    );
     expect(l).toEqual({ calls: "5", errors: "1" });
   });
 
   it("another tenant sees none of it, and change history is append-only", async () => {
     await withContext(t.app, { orgId: ref.orgId, tenantIds: [other], orgWide: false, userId: null }, async (tx) => {
-      for (const table of ["aws_connections", "aws_resources", "aws_resource_changes", "aws_coverage", "api_call_ledger"])
+      for (const table of [
+        "aws_connections",
+        "aws_resources",
+        "aws_resource_changes",
+        "aws_coverage",
+        "api_call_ledger",
+      ])
         expect((await tx.one<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`))!.n, table).toBe(0);
     });
-    await expect(withContext(t.app, ctx(), (tx) => tx.query("UPDATE aws_resource_changes SET kind = 'created'"))).rejects.toThrow();
+    await expect(
+      withContext(t.app, ctx(), (tx) => tx.query("UPDATE aws_resource_changes SET kind = 'created'")),
+    ).rejects.toThrow();
   });
 });

@@ -27,8 +27,18 @@ const money = (v: number | null | undefined, unit = "USD") => {
   return unit === "USD" ? `${sign}$${abs}` : `${sign}${abs} ${unit}`;
 };
 
-const PART_LABEL: Record<string, string> = { daily: "Daily cost", record_types: "Credits and refunds", forecast: "AWS forecast", budgets: "Budgets" };
-const PART_STATE: Record<string, string> = { denied: "denied by IAM", not_enabled: "Cost Explorer not enabled", failed: "failed", cap: "daily request cap reached" };
+const PART_LABEL: Record<string, string> = {
+  daily: "Daily cost",
+  record_types: "Credits and refunds",
+  forecast: "AWS forecast",
+  budgets: "Budgets",
+};
+const PART_STATE: Record<string, string> = {
+  denied: "denied by IAM",
+  not_enabled: "Cost Explorer not enabled",
+  failed: "failed",
+  cap: "daily request cap reached",
+};
 
 export function CostPage() {
   const [connection, setConnection] = useState<string | undefined>();
@@ -47,7 +57,11 @@ export function CostPage() {
     onError: (e) => toast.error(messageOf(e)),
   });
   const header = (actions?: React.ReactNode) => (
-    <PageHeader title="Cost Intelligence" question="What does it cost, why did it change, and what does OpsX itself cost?" actions={actions} />
+    <PageHeader
+      title="Cost Intelligence"
+      question="What does it cost, why did it change, and what does OpsX itself cost?"
+      actions={actions}
+    />
   );
   if (q.isLoading)
     return (
@@ -103,12 +117,17 @@ export function CostPage() {
   const chosen = d.connections.find((c) => c.id === d.connectionId);
   const refreshBtn =
     d.billingEnabled && chosen && can({ kind: "environment.manage", tenantId: chosen.tenant_id }) ? (
-      <Button variant="outline" onClick={() => refresh.mutate(chosen.id)} disabled={refresh.isPending || d.ce.usedToday >= d.ce.cap}>
+      <Button
+        variant="outline"
+        onClick={() => refresh.mutate(chosen.id)}
+        disabled={refresh.isPending || d.ce.usedToday >= d.ce.cap}
+      >
         <RefreshCw /> Refresh costs
       </Button>
     ) : null;
   const failing = Object.entries(d.parts).filter(([, p]) => p.state !== "ok");
-  const credits = d.aws?.recordTypes.filter((r) => /credit|refund/i.test(r.key)).reduce((s, r) => s + r.amount, 0) ?? null;
+  const credits =
+    d.aws?.recordTypes.filter((r) => /credit|refund/i.test(r.key)).reduce((s, r) => s + r.amount, 0) ?? null;
 
   return (
     <>
@@ -130,19 +149,21 @@ export function CostPage() {
             ) : undefined
           }
         >
-          Reading costs needs three billing permissions and Cost Explorer requests (charged per request, capped per day). It is off until an
-          administrator turns it on.
+          Reading costs needs three billing permissions and Cost Explorer requests (charged per request, capped per
+          day). It is off until an administrator turns it on.
         </DataState>
       ) : (
         <>
           {failing.length > 0 && (
             <DataState kind="partial" title="Some cost data couldn't be read">
-              {failing.map(([k, p]) => `${PART_LABEL[k] ?? k}: ${PART_STATE[p.state] ?? p.state}`).join(" · ")}. What was read before is kept and dated.
+              {failing.map(([k, p]) => `${PART_LABEL[k] ?? k}: ${PART_STATE[p.state] ?? p.state}`).join(" · ")}. What
+              was read before is kept and dated.
             </DataState>
           )}
           {!d.aws ? (
             <DataState kind="empty" title="No cost read yet">
-              The first daily refresh hasn't completed. {d.refreshedAt ? "" : "It runs once the connection's doctor passes."}
+              The first daily refresh hasn't completed.{" "}
+              {d.refreshedAt ? "" : "It runs once the connection's doctor passes."}
             </DataState>
           ) : (
             <>
@@ -167,12 +188,18 @@ export function CostPage() {
                       : ""
                   }
                 />
-                <Kpi label="Credits and refunds this month · AWS" value={credits === null ? null : money(credits, d.aws.unit)} context="Negative amounts reduce the bill" />
+                <Kpi
+                  label="Credits and refunds this month · AWS"
+                  value={credits === null ? null : money(credits, d.aws.unit)}
+                  context="Negative amounts reduce the bill"
+                />
               </KpiRow>
               <Card>
                 <CardHeader>
                   <CardTitle>Daily cost · AWS</CardTitle>
-                  <CardDescription>Before credits, by day, as Cost Explorer reported it. AWS updates these numbers at least daily.</CardDescription>
+                  <CardDescription>
+                    Before credits, by day, as Cost Explorer reported it. AWS updates these numbers at least daily.
+                  </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <DayBars days={d.aws.daily} unit={d.aws.unit} label="Daily cost" />
@@ -182,7 +209,9 @@ export function CostPage() {
                 <Card>
                   <CardHeader>
                     <CardTitle>By service</CardTitle>
-                    <CardDescription>AWS's figures; the comparison column is OpsX's (same number of days last month).</CardDescription>
+                    <CardDescription>
+                      AWS's figures; the comparison column is OpsX's (same number of days last month).
+                    </CardDescription>
                   </CardHeader>
                   <CardContent>
                     {!d.aws.services.length ? (
@@ -203,7 +232,9 @@ export function CostPage() {
                                 {s.service}
                               </TableCell>
                               <TableCell className="text-right tabular-nums">{money(s.mtd, d.aws!.unit)}</TableCell>
-                              <TableCell className="text-right tabular-nums text-muted-foreground">{money(s.prevSame, d.aws!.unit)}</TableCell>
+                              <TableCell className="text-right tabular-nums text-muted-foreground">
+                                {money(s.prevSame, d.aws!.unit)}
+                              </TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -215,7 +246,9 @@ export function CostPage() {
                   <Card>
                     <CardHeader>
                       <CardTitle>Increases · OpsX comparison</CardTitle>
-                      <CardDescription>Services whose last 7 days cost clearly more than the 7 before, from AWS's daily numbers.</CardDescription>
+                      <CardDescription>
+                        Services whose last 7 days cost clearly more than the 7 before, from AWS's daily numbers.
+                      </CardDescription>
                     </CardHeader>
                     <CardContent>
                       {!d.opsx?.increases.length ? (
@@ -227,7 +260,9 @@ export function CostPage() {
                               <span className="truncate">{x.service}</span>
                               <span className="tabular-nums">
                                 {money(x.prev7)} → {money(x.last7)}
-                                {x.change !== null && <span className="text-muted-foreground"> (+{Math.round(x.change * 100)}%)</span>}
+                                {x.change !== null && (
+                                  <span className="text-muted-foreground"> (+{Math.round(x.change * 100)}%)</span>
+                                )}
                               </span>
                             </li>
                           ))}
@@ -238,11 +273,15 @@ export function CostPage() {
                   <Card>
                     <CardHeader>
                       <CardTitle>Budgets · AWS</CardTitle>
-                      <CardDescription>Your AWS Budgets as AWS calculates them (their own filters and cost types).</CardDescription>
+                      <CardDescription>
+                        Your AWS Budgets as AWS calculates them (their own filters and cost types).
+                      </CardDescription>
                     </CardHeader>
                     <CardContent>
                       {d.aws.budgets === null ? (
-                        <DataState kind="partial" title="Budgets not read">The budgets read failed; see the note above.</DataState>
+                        <DataState kind="partial" title="Budgets not read">
+                          The budgets read failed; see the note above.
+                        </DataState>
                       ) : !d.aws.budgets.length ? (
                         <DataState kind="empty">No AWS budget is defined in this account.</DataState>
                       ) : (
@@ -253,15 +292,30 @@ export function CostPage() {
                               <li key={b.name} className="grid gap-1">
                                 <div className="flex justify-between gap-2 text-sm">
                                   <span className="font-medium">{b.name}</span>
-                                  <StatusText tone={pct === null ? "unknown" : pct >= 100 ? "bad" : pct >= 80 ? "warn" : "ok"}>
+                                  <StatusText
+                                    tone={pct === null ? "unknown" : pct >= 100 ? "bad" : pct >= 80 ? "warn" : "ok"}
+                                  >
                                     {pct === null ? "no amount" : `${Math.round(pct)}% used`}
                                   </StatusText>
                                 </div>
-                                <div className="h-2 overflow-hidden rounded-full bg-muted" role="meter" aria-valuenow={pct ?? 0} aria-valuemin={0} aria-valuemax={100} aria-label={`${b.name} budget used`}>
-                                  <div className={pct !== null && pct >= 100 ? "h-full bg-status-bad" : "h-full bg-chart-2"} style={{ width: `${Math.min(pct ?? 0, 100)}%` }} />
+                                <div
+                                  className="h-2 overflow-hidden rounded-full bg-muted"
+                                  role="meter"
+                                  aria-valuenow={pct ?? 0}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-label={`${b.name} budget used`}
+                                >
+                                  <div
+                                    className={
+                                      pct !== null && pct >= 100 ? "h-full bg-status-bad" : "h-full bg-chart-2"
+                                    }
+                                    style={{ width: `${Math.min(pct ?? 0, 100)}%` }}
+                                  />
                                 </div>
                                 <div className="text-xs text-muted-foreground">
-                                  {money(b.actual, b.unit ?? "USD")} of {money(b.limit, b.unit ?? "USD")} {b.timeUnit?.toLowerCase() ?? ""}
+                                  {money(b.actual, b.unit ?? "USD")} of {money(b.limit, b.unit ?? "USD")}{" "}
+                                  {b.timeUnit?.toLowerCase() ?? ""}
                                   {b.forecast !== null && ` · AWS forecast ${money(b.forecast, b.unit ?? "USD")}`}
                                 </div>
                               </li>
@@ -292,25 +346,35 @@ function OwnCost({ own, ce, billing }: { own: CostOverview["own"]; ce: CostOverv
           {own.withinTargets === false && <Badge variant="destructive">Above targets</Badge>}
         </CardTitle>
         <CardDescription>
-          Measured: every AWS call OpsX made, from its ledger, at AWS list prices. Each call is also one CloudTrail management event in this account.
-          The monthly figures are a projection from the measured days, not a bill.
+          Measured: every AWS call OpsX made, from its ledger, at AWS list prices. Each call is also one CloudTrail
+          management event in this account. The monthly figures are a projection from the measured days, not a bill.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <div className="text-sm text-muted-foreground">Measured ({own.days} complete day{own.days === 1 ? "" : "s"})</div>
+            <div className="text-sm text-muted-foreground">
+              Measured ({own.days} complete day{own.days === 1 ? "" : "s"})
+            </div>
             <div className="text-xl font-semibold tabular-nums">
               {own.calls.toLocaleString()} calls · ${own.usd.toFixed(4)}
             </div>
           </div>
           <div>
-            <div className="text-sm text-muted-foreground">Projected per month (target ≤ ${own.targets.usdPerMonth})</div>
-            <div className="text-xl font-semibold tabular-nums">{own.usdPerMonth === null ? "—" : `$${own.usdPerMonth.toFixed(2)}`}</div>
+            <div className="text-sm text-muted-foreground">
+              Projected per month (target ≤ ${own.targets.usdPerMonth})
+            </div>
+            <div className="text-xl font-semibold tabular-nums">
+              {own.usdPerMonth === null ? "—" : `$${own.usdPerMonth.toFixed(2)}`}
+            </div>
           </div>
           <div>
-            <div className="text-sm text-muted-foreground">Events per month (target ≤ {own.targets.eventsPerMonth.toLocaleString()})</div>
-            <div className="text-xl font-semibold tabular-nums">{own.eventsPerMonth === null ? "—" : Math.round(own.eventsPerMonth).toLocaleString()}</div>
+            <div className="text-sm text-muted-foreground">
+              Events per month (target ≤ {own.targets.eventsPerMonth.toLocaleString()})
+            </div>
+            <div className="text-xl font-semibold tabular-nums">
+              {own.eventsPerMonth === null ? "—" : Math.round(own.eventsPerMonth).toLocaleString()}
+            </div>
           </div>
         </div>
         {own.withinTargets === null && (
@@ -345,7 +409,10 @@ function OwnCost({ own, ce, billing }: { own: CostOverview["own"]; ce: CostOverv
             </TableBody>
           </Table>
         )}
-        <p className="text-xs text-muted-foreground">Not included: logging costs these calls may cause in this account (CloudTrail copies, GuardDuty), estimated in docs D10.</p>
+        <p className="text-xs text-muted-foreground">
+          Not included: logging costs these calls may cause in this account (CloudTrail copies, GuardDuty), estimated in
+          docs D10.
+        </p>
       </CardContent>
     </Card>
   );

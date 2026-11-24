@@ -14,7 +14,15 @@ const TONE: Record<Tone, { icon: LucideIcon; cls: string }> = {
   running: { icon: Loader2, cls: "text-status-info" },
 };
 
-export function StatusText({ tone, children, className }: { tone: Tone; children: React.ReactNode; className?: string }) {
+export function StatusText({
+  tone,
+  children,
+  className,
+}: {
+  tone: Tone;
+  children: React.ReactNode;
+  className?: string;
+}) {
   const { icon: Icon, cls } = TONE[tone];
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-sm font-medium", cls, className)}>

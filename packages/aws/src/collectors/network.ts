@@ -15,14 +15,7 @@ import {
   EC2Client,
   type Route,
 } from "@aws-sdk/client-ec2";
-import {
-  type AwsCollector,
-  type LinkRow,
-  type ResourceRow,
-  iso,
-  paged,
-  tagsOf,
-} from "./types";
+import { type AwsCollector, type LinkRow, type ResourceRow, iso, paged, tagsOf } from "./types";
 
 // VPC collectors: the network skeleton the architecture diagram is drawn from. Read-only Describe calls.
 
@@ -37,13 +30,10 @@ export const vpcs: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeVpcs"],
   intervalMin: 15,
-  probe: (c) =>
-    ec2(c).send(new DescribeVpcsCommand({ DryRun: true, MaxResults: 5 })),
+  probe: (c) => ec2(c).send(new DescribeVpcsCommand({ DryRun: true, MaxResults: 5 })),
   async collect(c) {
     const r = await paged(async (t) => {
-      const o = await ec2(c).send(
-        new DescribeVpcsCommand({ MaxResults: 1000, NextToken: t }),
-      );
+      const o = await ec2(c).send(new DescribeVpcsCommand({ MaxResults: 1000, NextToken: t }));
       return { items: o.Vpcs ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = r.items
@@ -58,12 +48,8 @@ export const vpcs: AwsCollector = {
           tags,
           config: {
             cidr: v.CidrBlock ?? null,
-            cidrs: (v.CidrBlockAssociationSet ?? [])
-              .map((x) => x.CidrBlock)
-              .filter(Boolean),
-            ipv6: (v.Ipv6CidrBlockAssociationSet ?? [])
-              .map((x) => x.Ipv6CidrBlock)
-              .filter(Boolean),
+            cidrs: (v.CidrBlockAssociationSet ?? []).map((x) => x.CidrBlock).filter(Boolean),
+            ipv6: (v.Ipv6CidrBlockAssociationSet ?? []).map((x) => x.Ipv6CidrBlock).filter(Boolean),
             isDefault: v.IsDefault ?? false,
             tenancy: v.InstanceTenancy ?? null,
           },
@@ -82,13 +68,10 @@ export const subnets: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeSubnets"],
   intervalMin: 15,
-  probe: (c) =>
-    ec2(c).send(new DescribeSubnetsCommand({ DryRun: true, MaxResults: 5 })),
+  probe: (c) => ec2(c).send(new DescribeSubnetsCommand({ DryRun: true, MaxResults: 5 })),
   async collect(c) {
     const r = await paged(async (t) => {
-      const o = await ec2(c).send(
-        new DescribeSubnetsCommand({ MaxResults: 1000, NextToken: t }),
-      );
+      const o = await ec2(c).send(new DescribeSubnetsCommand({ MaxResults: 1000, NextToken: t }));
       return { items: o.Subnets ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = [];
@@ -130,18 +113,14 @@ export const subnets: AwsCollector = {
 // The target of a route as [type, id], or null for local / unknown targets.
 export function routeTarget(rt: Route): [string, string] | null {
   if (rt.GatewayId === "local") return null;
-  if (rt.GatewayId?.startsWith("igw-"))
-    return ["internet_gateway", rt.GatewayId];
+  if (rt.GatewayId?.startsWith("igw-")) return ["internet_gateway", rt.GatewayId];
   if (rt.GatewayId?.startsWith("vgw-")) return ["vpn_gateway", rt.GatewayId];
   if (rt.GatewayId?.startsWith("vpce-")) return ["vpc_endpoint", rt.GatewayId];
   if (rt.NatGatewayId) return ["nat_gateway", rt.NatGatewayId];
   if (rt.TransitGatewayId) return ["transit_gateway", rt.TransitGatewayId];
-  if (rt.VpcPeeringConnectionId)
-    return ["vpc_peering", rt.VpcPeeringConnectionId];
-  if (rt.EgressOnlyInternetGatewayId)
-    return ["egress_only_igw", rt.EgressOnlyInternetGatewayId];
-  if (rt.NetworkInterfaceId)
-    return ["network_interface", rt.NetworkInterfaceId];
+  if (rt.VpcPeeringConnectionId) return ["vpc_peering", rt.VpcPeeringConnectionId];
+  if (rt.EgressOnlyInternetGatewayId) return ["egress_only_igw", rt.EgressOnlyInternetGatewayId];
+  if (rt.NetworkInterfaceId) return ["network_interface", rt.NetworkInterfaceId];
   if (rt.InstanceId) return ["ec2_instance", rt.InstanceId];
   if (rt.GatewayId) return ["gateway", rt.GatewayId];
   return null;
@@ -156,15 +135,10 @@ export const routeTables: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeRouteTables"],
   intervalMin: 15,
-  probe: (c) =>
-    ec2(c).send(
-      new DescribeRouteTablesCommand({ DryRun: true, MaxResults: 5 }),
-    ),
+  probe: (c) => ec2(c).send(new DescribeRouteTablesCommand({ DryRun: true, MaxResults: 5 })),
   async collect(c) {
     const r = await paged(async (t) => {
-      const o = await ec2(c).send(
-        new DescribeRouteTablesCommand({ MaxResults: 100, NextToken: t }),
-      );
+      const o = await ec2(c).send(new DescribeRouteTablesCommand({ MaxResults: 100, NextToken: t }));
       return { items: o.RouteTables ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = [];
@@ -176,23 +150,15 @@ export const routeTables: AwsCollector = {
       const routes = (t.Routes ?? []).map((rt) => {
         const target = routeTarget(rt);
         return {
-          destination:
-            rt.DestinationCidrBlock ??
-            rt.DestinationIpv6CidrBlock ??
-            rt.DestinationPrefixListId ??
-            null,
-          target:
-            rt.GatewayId === "local" ? "local" : target ? target[1] : null,
-          targetType:
-            rt.GatewayId === "local" ? "local" : target ? target[0] : null,
+          destination: rt.DestinationCidrBlock ?? rt.DestinationIpv6CidrBlock ?? rt.DestinationPrefixListId ?? null,
+          target: rt.GatewayId === "local" ? "local" : target ? target[1] : null,
+          targetType: rt.GatewayId === "local" ? "local" : target ? target[0] : null,
           state: rt.State ?? null,
           origin: rt.Origin ?? null,
         };
       });
       const main = (t.Associations ?? []).some((a) => a.Main);
-      const subnetIds = (t.Associations ?? [])
-        .map((a) => a.SubnetId)
-        .filter(Boolean) as string[];
+      const subnetIds = (t.Associations ?? []).map((a) => a.SubnetId).filter(Boolean) as string[];
       rows.push({
         type: "route_table",
         id,
@@ -203,9 +169,7 @@ export const routeTables: AwsCollector = {
           vpcId: t.VpcId ?? null,
           main,
           subnets: subnetIds,
-          gateways: (t.Associations ?? [])
-            .map((a) => a.GatewayId)
-            .filter(Boolean),
+          gateways: (t.Associations ?? []).map((a) => a.GatewayId).filter(Boolean),
           routes,
         },
       });
@@ -233,11 +197,7 @@ export const routeTables: AwsCollector = {
       for (const rt of t.Routes ?? []) {
         const target = routeTarget(rt);
         if (!target) continue;
-        const dest =
-          rt.DestinationCidrBlock ??
-          rt.DestinationIpv6CidrBlock ??
-          rt.DestinationPrefixListId ??
-          "?";
+        const dest = rt.DestinationCidrBlock ?? rt.DestinationIpv6CidrBlock ?? rt.DestinationPrefixListId ?? "?";
         links.push({
           fromType: "route_table",
           fromId: id,
@@ -263,20 +223,12 @@ export const internetGateways: AwsCollector = {
   category: "network",
   types: ["internet_gateway", "egress_only_igw"],
   scope: "regional",
-  actions: [
-    "ec2:DescribeInternetGateways",
-    "ec2:DescribeEgressOnlyInternetGateways",
-  ],
+  actions: ["ec2:DescribeInternetGateways", "ec2:DescribeEgressOnlyInternetGateways"],
   intervalMin: 15,
-  probe: (c) =>
-    ec2(c).send(
-      new DescribeInternetGatewaysCommand({ DryRun: true, MaxResults: 5 }),
-    ),
+  probe: (c) => ec2(c).send(new DescribeInternetGatewaysCommand({ DryRun: true, MaxResults: 5 })),
   async collect(c) {
     const igw = await paged(async (t) => {
-      const o = await ec2(c).send(
-        new DescribeInternetGatewaysCommand({ MaxResults: 1000, NextToken: t }),
-      );
+      const o = await ec2(c).send(new DescribeInternetGatewaysCommand({ MaxResults: 1000, NextToken: t }));
       return { items: o.InternetGateways ?? [], next: o.NextToken };
     });
     const eigw = await paged(async (t) => {
@@ -353,15 +305,10 @@ export const natGateways: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeNatGateways"],
   intervalMin: 15,
-  probe: (c) =>
-    ec2(c).send(
-      new DescribeNatGatewaysCommand({ DryRun: true, MaxResults: 5 }),
-    ),
+  probe: (c) => ec2(c).send(new DescribeNatGatewaysCommand({ DryRun: true, MaxResults: 5 })),
   async collect(c) {
     const r = await paged(async (t) => {
-      const o = await ec2(c).send(
-        new DescribeNatGatewaysCommand({ MaxResults: 1000, NextToken: t }),
-      );
+      const o = await ec2(c).send(new DescribeNatGatewaysCommand({ MaxResults: 1000, NextToken: t }));
       return { items: o.NatGateways ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = [];
@@ -380,9 +327,7 @@ export const natGateways: AwsCollector = {
           subnetId: n.SubnetId ?? null,
           connectivity: n.ConnectivityType ?? null,
           created: iso(n.CreateTime),
-          networkInterfaces: (n.NatGatewayAddresses ?? [])
-            .map((a) => a.NetworkInterfaceId)
-            .filter(Boolean),
+          networkInterfaces: (n.NatGatewayAddresses ?? []).map((a) => a.NetworkInterfaceId).filter(Boolean),
           failure: n.FailureMessage ?? null,
         },
       });
@@ -409,15 +354,10 @@ export const vpcEndpoints: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeVpcEndpoints"],
   intervalMin: 15,
-  probe: (c) =>
-    ec2(c).send(
-      new DescribeVpcEndpointsCommand({ DryRun: true, MaxResults: 5 }),
-    ),
+  probe: (c) => ec2(c).send(new DescribeVpcEndpointsCommand({ DryRun: true, MaxResults: 5 })),
   async collect(c) {
     const r = await paged(async (t) => {
-      const o = await ec2(c).send(
-        new DescribeVpcEndpointsCommand({ MaxResults: 1000, NextToken: t }),
-      );
+      const o = await ec2(c).send(new DescribeVpcEndpointsCommand({ MaxResults: 1000, NextToken: t }));
       return { items: o.VpcEndpoints ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = [];
@@ -489,10 +429,7 @@ export const peering: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeVpcPeeringConnections"],
   intervalMin: 30,
-  probe: (c) =>
-    ec2(c).send(
-      new DescribeVpcPeeringConnectionsCommand({ DryRun: true, MaxResults: 5 }),
-    ),
+  probe: (c) => ec2(c).send(new DescribeVpcPeeringConnectionsCommand({ DryRun: true, MaxResults: 5 })),
   async collect(c) {
     const r = await paged(async (t) => {
       const o = await ec2(c).send(
@@ -509,12 +446,7 @@ export const peering: AwsCollector = {
       const id = p.VpcPeeringConnectionId;
       if (!id) continue;
       const tags = tagsOf(p.Tags);
-      const side = (s?: {
-        VpcId?: string;
-        OwnerId?: string;
-        Region?: string;
-        CidrBlock?: string;
-      }) => ({
+      const side = (s?: { VpcId?: string; OwnerId?: string; Region?: string; CidrBlock?: string }) => ({
         vpcId: s?.VpcId ?? null,
         account: s?.OwnerId ?? null,
         region: s?.Region ?? null,
@@ -556,20 +488,12 @@ export const transitGateways: AwsCollector = {
   category: "network",
   types: ["transit_gateway", "tgw_attachment"],
   scope: "regional",
-  actions: [
-    "ec2:DescribeTransitGateways",
-    "ec2:DescribeTransitGatewayAttachments",
-  ],
+  actions: ["ec2:DescribeTransitGateways", "ec2:DescribeTransitGatewayAttachments"],
   intervalMin: 30,
-  probe: (c) =>
-    ec2(c).send(
-      new DescribeTransitGatewaysCommand({ DryRun: true, MaxResults: 5 }),
-    ),
+  probe: (c) => ec2(c).send(new DescribeTransitGatewaysCommand({ DryRun: true, MaxResults: 5 })),
   async collect(c) {
     const tg = await paged(async (t) => {
-      const o = await ec2(c).send(
-        new DescribeTransitGatewaysCommand({ MaxResults: 1000, NextToken: t }),
-      );
+      const o = await ec2(c).send(new DescribeTransitGatewaysCommand({ MaxResults: 1000, NextToken: t }));
       return { items: o.TransitGateways ?? [], next: o.NextToken };
     });
     const at = await paged(async (t) => {
@@ -665,11 +589,7 @@ export const vpn: AwsCollector = {
   category: "network",
   types: ["vpn_connection", "vpn_gateway", "customer_gateway"],
   scope: "regional",
-  actions: [
-    "ec2:DescribeVpnConnections",
-    "ec2:DescribeVpnGateways",
-    "ec2:DescribeCustomerGateways",
-  ],
+  actions: ["ec2:DescribeVpnConnections", "ec2:DescribeVpnGateways", "ec2:DescribeCustomerGateways"],
   intervalMin: 15,
   probe: (c) => ec2(c).send(new DescribeVpnGatewaysCommand({ DryRun: true })),
   async collect(c) {
@@ -740,9 +660,7 @@ export const vpn: AwsCollector = {
     for (const g of vgws.VpnGateways ?? []) {
       if (!g.VpnGatewayId) continue;
       const tags = tagsOf(g.Tags);
-      const att = (g.VpcAttachments ?? []).filter(
-        (a) => a.VpcId && a.State === "attached",
-      );
+      const att = (g.VpcAttachments ?? []).filter((a) => a.VpcId && a.State === "attached");
       rows.push({
         type: "vpn_gateway",
         id: g.VpnGatewayId,

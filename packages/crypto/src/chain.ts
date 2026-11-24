@@ -48,7 +48,9 @@ export function hashEvent(prev: string | null, e: ChainEvent): string {
     else if (f === "seq") body[f] = String(v);
     else body[f] = v ?? null; // unset and NULL (as read back) hash the same
   }
-  return createHash("sha256").update(`${prev ?? ""}\n${canonical(body)}`).digest("hex");
+  return createHash("sha256")
+    .update(`${prev ?? ""}\n${canonical(body)}`)
+    .digest("hex");
 }
 
 export interface ChainRow extends ChainEvent {

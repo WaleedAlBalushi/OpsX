@@ -24,7 +24,13 @@ import { useCan, useMe } from "@/lib/session";
 
 const fmtBytes = (b: number | string | null) => {
   const n = Number(b ?? 0);
-  return n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} kB` : `${n} B`;
+  return n >= 1e9
+    ? `${(n / 1e9).toFixed(1)} GB`
+    : n >= 1e6
+      ? `${(n / 1e6).toFixed(1)} MB`
+      : n >= 1e3
+        ? `${(n / 1e3).toFixed(1)} kB`
+        : `${n} B`;
 };
 const STATUS: Record<RecoveryPointRow["status"], { tone: Tone; word: string }> = {
   running: { tone: "running", word: "Backing up" },
@@ -33,7 +39,11 @@ const STATUS: Record<RecoveryPointRow["status"], { tone: Tone; word: string }> =
   failed: { tone: "bad", word: "Failed" },
 };
 const integrity = (r: Pick<RecoveryPointRow, "integrity_ok" | "integrity_at">): { tone: Tone; word: string } =>
-  r.integrity_ok === null ? { tone: "unknown", word: "Not checked" } : r.integrity_ok ? { tone: "ok", word: `Intact · ${formatAgo(r.integrity_at)}` } : { tone: "bad", word: "Problems found" };
+  r.integrity_ok === null
+    ? { tone: "unknown", word: "Not checked" }
+    : r.integrity_ok
+      ? { tone: "ok", word: `Intact · ${formatAgo(r.integrity_at)}` }
+      : { tone: "bad", word: "Problems found" };
 
 export function BackupPage() {
   return (
@@ -45,7 +55,11 @@ export function BackupPage() {
 }
 
 function Overview() {
-  const q = useQuery({ queryKey: ["backup"], queryFn: () => api.get<BackupOverview>("/backup"), refetchInterval: 30_000 });
+  const q = useQuery({
+    queryKey: ["backup"],
+    queryFn: () => api.get<BackupOverview>("/backup"),
+    refetchInterval: 30_000,
+  });
   const navigate = useNavigate();
   const header = <PageHeader title="Backup & Recovery" question="What is protected, and what is proven recoverable?" />;
   if (q.isLoading)
@@ -69,7 +83,11 @@ function Overview() {
     <>
       {header}
       <KpiRow>
-        <Kpi label="Backed up" value={complete.length} context={`${d.recoveryPoints.length - complete.length} not complete · ${d.workloads.length} workload(s)`} />
+        <Kpi
+          label="Backed up"
+          value={complete.length}
+          context={`${d.recoveryPoints.length - complete.length} not complete · ${d.workloads.length} workload(s)`}
+        />
         <Kpi
           label="Integrity checked"
           value={checked.length ? `${checked.filter((r) => r.integrity_ok).length} of ${complete.length}` : null}
@@ -82,12 +100,18 @@ function Overview() {
           missingReason="Nothing restore-tested yet (restore rehearsal comes in Phase 4c)"
           context="Backed up isn't recoverable until a restore proves it"
         />
-        <Kpi label="Copies verified" value={complete.reduce((s, r) => s + r.copies_verified, 0)} context="Sent to a destination and checked there" />
+        <Kpi
+          label="Copies verified"
+          value={complete.reduce((s, r) => s + r.copies_verified, 0)}
+          context="Sent to a destination and checked there"
+        />
       </KpiRow>
       <Card>
         <CardHeader>
           <CardTitle>Recovery points</CardTitle>
-          <CardDescription>Each one is a signed manifest and encrypted chunks. Open one to check, copy or download it.</CardDescription>
+          <CardDescription>
+            Each one is a signed manifest and encrypted chunks. Open one to check, copy or download it.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {!d.recoveryPoints.length ? (
@@ -109,7 +133,11 @@ function Overview() {
                 {d.recoveryPoints.map((r) => (
                   <TableRow key={r.id} className="cursor-pointer" onClick={() => navigate(`/backup/${r.id}`)}>
                     <TableCell>
-                      <Link to={`/backup/${r.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                      <Link
+                        to={`/backup/${r.id}`}
+                        className="font-medium hover:underline"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {r.workload_name ?? r.label}
                       </Link>
                       {r.provenance !== "real" && (
@@ -129,7 +157,9 @@ function Overview() {
                       <StatusText tone={integrity(r).tone}>{integrity(r).word}</StatusText>
                     </TableCell>
                     <TableCell className="hidden lg:table-cell">
-                      <StatusText tone={r.restore_tested_at ? "ok" : "unknown"}>{r.restore_tested_at ? formatAgo(r.restore_tested_at) : "Not tested"}</StatusText>
+                      <StatusText tone={r.restore_tested_at ? "ok" : "unknown"}>
+                        {r.restore_tested_at ? formatAgo(r.restore_tested_at) : "Not tested"}
+                      </StatusText>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -176,7 +206,15 @@ function DestinationsCard({ d }: { d: BackupOverview }) {
   const qc = useQueryClient();
   const can = useCan();
   const manager = useManager();
-  const [f, setF] = useState({ tenantId: "", name: "", kind: "folder", folder: "", bucket: "", prefix: "opsx", region: "eu-north-1" });
+  const [f, setF] = useState({
+    tenantId: "",
+    name: "",
+    kind: "folder",
+    folder: "",
+    bucket: "",
+    prefix: "opsx",
+    region: "eu-north-1",
+  });
   const add = useMutation({
     mutationFn: () =>
       api.post(
@@ -202,8 +240,8 @@ function DestinationsCard({ d }: { d: BackupOverview }) {
       <CardHeader>
         <CardTitle>Destinations</CardTitle>
         <CardDescription>
-          Where a copy can be sent: a folder on the OpsX host (any host folder bound as OPSX_EXPORT_DIR) or an S3 bucket you choose. Every copy is
-          checked at the destination. You can also download any recovery point as a .tar.
+          Where a copy can be sent: a folder on the OpsX host (any host folder bound as OPSX_EXPORT_DIR) or an S3 bucket
+          you choose. Every copy is checked at the destination. You can also download any recovery point as a .tar.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -216,11 +254,19 @@ function DestinationsCard({ d }: { d: BackupOverview }) {
                 <div className="min-w-0">
                   <div className="font-medium">{x.name}</div>
                   <div className="truncate font-mono text-xs text-muted-foreground">
-                    {x.kind === "folder" ? `exports/${x.config.folder}` : `s3://${x.config.bucket}/${x.config.prefix ?? ""} (${x.config.region})`} · {x.tenant_name}
+                    {x.kind === "folder"
+                      ? `exports/${x.config.folder}`
+                      : `s3://${x.config.bucket}/${x.config.prefix ?? ""} (${x.config.region})`}{" "}
+                    · {x.tenant_name}
                   </div>
                 </div>
                 {can({ kind: "environment.manage", tenantId: x.tenant_id }) && (
-                  <Button variant="ghost" size="icon" aria-label={`Remove ${x.name}`} onClick={() => remove.mutate(x.id)}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Remove ${x.name}`}
+                    onClick={() => remove.mutate(x.id)}
+                  >
                     <Trash2 />
                   </Button>
                 )}
@@ -238,7 +284,11 @@ function DestinationsCard({ d }: { d: BackupOverview }) {
           >
             <div className="grid gap-2">
               <Label htmlFor="dest-tenant">Customer</Label>
-              <TenantSelect id="dest-tenant" value={f.tenantId} onChange={(v) => setF((x) => ({ ...x, tenantId: v }))} />
+              <TenantSelect
+                id="dest-tenant"
+                value={f.tenantId}
+                onChange={(v) => setF((x) => ({ ...x, tenantId: v }))}
+              />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="dest-kind">Kind</Label>
@@ -254,26 +304,54 @@ function DestinationsCard({ d }: { d: BackupOverview }) {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="dest-name">Name</Label>
-              <Input id="dest-name" required maxLength={80} value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} placeholder="office NAS" />
+              <Input
+                id="dest-name"
+                required
+                maxLength={80}
+                value={f.name}
+                onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))}
+                placeholder="office NAS"
+              />
             </div>
             {f.kind === "folder" ? (
               <div className="grid gap-2">
                 <Label htmlFor="dest-folder">Folder name</Label>
-                <Input id="dest-folder" required value={f.folder} onChange={(e) => setF((x) => ({ ...x, folder: e.target.value }))} placeholder="aster-backups" />
+                <Input
+                  id="dest-folder"
+                  required
+                  value={f.folder}
+                  onChange={(e) => setF((x) => ({ ...x, folder: e.target.value }))}
+                  placeholder="aster-backups"
+                />
               </div>
             ) : (
               <>
                 <div className="grid gap-2">
                   <Label htmlFor="dest-bucket">Bucket</Label>
-                  <Input id="dest-bucket" required value={f.bucket} onChange={(e) => setF((x) => ({ ...x, bucket: e.target.value }))} placeholder="aster-backups" />
+                  <Input
+                    id="dest-bucket"
+                    required
+                    value={f.bucket}
+                    onChange={(e) => setF((x) => ({ ...x, bucket: e.target.value }))}
+                    placeholder="aster-backups"
+                  />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="dest-prefix">Prefix</Label>
-                  <Input id="dest-prefix" value={f.prefix} onChange={(e) => setF((x) => ({ ...x, prefix: e.target.value }))} />
+                  <Input
+                    id="dest-prefix"
+                    value={f.prefix}
+                    onChange={(e) => setF((x) => ({ ...x, prefix: e.target.value }))}
+                  />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="dest-region">Region</Label>
-                  <Input id="dest-region" required value={f.region} onChange={(e) => setF((x) => ({ ...x, region: e.target.value }))} />
+                  <Input
+                    id="dest-region"
+                    required
+                    value={f.region}
+                    onChange={(e) => setF((x) => ({ ...x, region: e.target.value }))}
+                  />
                 </div>
               </>
             )}
@@ -282,7 +360,8 @@ function DestinationsCard({ d }: { d: BackupOverview }) {
             </Button>
             {f.kind === "s3" && (
               <p className="text-xs text-muted-foreground sm:col-span-2">
-                S3 copies use OpsX's own AWS identity: the bucket's policy must allow it to write. Not tested against a real bucket yet.
+                S3 copies use OpsX's own AWS identity: the bucket's policy must allow it to write. Not tested against a
+                real bucket yet.
               </p>
             )}
           </form>
@@ -302,7 +381,10 @@ function WorkloadsCard({ d }: { d: BackupOverview }) {
         tenantId: f.tenantId,
         name: f.name,
         adapter: f.adapter,
-        paths: f.paths.split(/[\n,]/).map((p) => p.trim()).filter(Boolean),
+        paths: f.paths
+          .split(/[\n,]/)
+          .map((p) => p.trim())
+          .filter(Boolean),
       }),
     onSuccess: async () => {
       toast.success("Workload added and recorded.");
@@ -319,7 +401,9 @@ function WorkloadsCard({ d }: { d: BackupOverview }) {
     <Card>
       <CardHeader>
         <CardTitle>Workloads</CardTitle>
-        <CardDescription>What is protected and which paths. Taking a backup from a server needs the SSM channel (Phase 4b).</CardDescription>
+        <CardDescription>
+          What is protected and which paths. Taking a backup from a server needs the SSM channel (Phase 4b).
+        </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         {!d.workloads.length ? (
@@ -330,9 +414,14 @@ function WorkloadsCard({ d }: { d: BackupOverview }) {
               <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div className="min-w-0">
                   <div className="font-medium">
-                    {w.name} <span className="text-xs text-muted-foreground">· {w.adapter} · {w.tenant_name}</span>
+                    {w.name}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      · {w.adapter} · {w.tenant_name}
+                    </span>
                   </div>
-                  <div className="truncate font-mono text-xs text-muted-foreground">{w.paths.join(", ") || "no paths"}</div>
+                  <div className="truncate font-mono text-xs text-muted-foreground">
+                    {w.paths.join(", ") || "no paths"}
+                  </div>
                   <div className="text-xs text-muted-foreground">Last backup {formatAgo(w.last_backup_at)}</div>
                 </div>
                 <Button variant="outline" size="sm" disabled={now.isPending} onClick={() => now.mutate(w.id)}>
@@ -368,7 +457,13 @@ function WorkloadsCard({ d }: { d: BackupOverview }) {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="wl-name">Name</Label>
-              <Input id="wl-name" required value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} placeholder="lab Splunk 01" />
+              <Input
+                id="wl-name"
+                required
+                value={f.name}
+                onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))}
+                placeholder="lab Splunk 01"
+              />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="wl-paths">Paths (comma-separated)</Label>
@@ -388,22 +483,32 @@ function RecoveryPointPage() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
   const can = useCan();
-  const q = useQuery({ queryKey: ["recovery-point", id], queryFn: () => api.get<RecoveryPointDetail>(`/backup/recovery-points/${id}`) });
+  const q = useQuery({
+    queryKey: ["recovery-point", id],
+    queryFn: () => api.get<RecoveryPointDetail>(`/backup/recovery-points/${id}`),
+  });
   const overview = useQuery({ queryKey: ["backup"], queryFn: () => api.get<BackupOverview>("/backup") });
   const [dest, setDest] = useState("");
   const verify = useMutation({
     mutationFn: () => api.post<IntegrityReport>(`/backup/recovery-points/${id}/verify`),
     onSuccess: async (r) => {
-      toast[r.ok ? "success" : "error"](r.ok ? `Intact: ${r.checkedChunks} chunk(s) read back and matched.` : `${r.problems.length} problem(s) found: see below.`);
+      toast[r.ok ? "success" : "error"](
+        r.ok
+          ? `Intact: ${r.checkedChunks} chunk(s) read back and matched.`
+          : `${r.problems.length} problem(s) found: see below.`,
+      );
       await qc.invalidateQueries({ queryKey: ["recovery-point", id] });
       await qc.invalidateQueries({ queryKey: ["backup"] });
     },
     onError: (e) => toast.error(messageOf(e)),
   });
   const copy = useMutation({
-    mutationFn: () => api.post<{ ok: boolean; error: string | null }>(`/backup/recovery-points/${id}/copy`, { destinationId: dest }),
+    mutationFn: () =>
+      api.post<{ ok: boolean; error: string | null }>(`/backup/recovery-points/${id}/copy`, { destinationId: dest }),
     onSuccess: async (r) => {
-      toast[r.ok ? "success" : "error"](r.ok ? "Copied and checked at the destination." : (r.error ?? "The copy failed."));
+      toast[r.ok ? "success" : "error"](
+        r.ok ? "Copied and checked at the destination." : (r.error ?? "The copy failed."),
+      );
       await qc.invalidateQueries({ queryKey: ["recovery-point", id] });
     },
     onError: (e) => toast.error(messageOf(e)),
@@ -452,10 +557,22 @@ function RecoveryPointPage() {
       />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
-          { k: "Backed up", tone: STATUS[r.status].tone, v: r.completed_at ? formatTime(r.completed_at) : STATUS[r.status].word },
+          {
+            k: "Backed up",
+            tone: STATUS[r.status].tone,
+            v: r.completed_at ? formatTime(r.completed_at) : STATUS[r.status].word,
+          },
           { k: "Integrity", tone: ig.tone, v: ig.word },
-          { k: "Restore-tested", tone: r.restore_tested_at ? ("ok" as Tone) : ("unknown" as Tone), v: r.restore_tested_at ? formatTime(r.restore_tested_at) : "Not tested" },
-          { k: "Verified working", tone: r.verified_at ? ("ok" as Tone) : ("unknown" as Tone), v: r.verified_at ? formatTime(r.verified_at) : "Not verified" },
+          {
+            k: "Restore-tested",
+            tone: r.restore_tested_at ? ("ok" as Tone) : ("unknown" as Tone),
+            v: r.restore_tested_at ? formatTime(r.restore_tested_at) : "Not tested",
+          },
+          {
+            k: "Verified working",
+            tone: r.verified_at ? ("ok" as Tone) : ("unknown" as Tone),
+            v: r.verified_at ? formatTime(r.verified_at) : "Not verified",
+          },
         ].map((s) => (
           <div key={s.k} className="rounded-lg border p-3">
             <div className="text-xs text-muted-foreground uppercase">{s.k}</div>
@@ -463,18 +580,26 @@ function RecoveryPointPage() {
           </div>
         ))}
       </div>
-      {r.error && <DataState kind="partial" title="Why it isn't complete">{r.error}</DataState>}
+      {r.error && (
+        <DataState kind="partial" title="Why it isn't complete">
+          {r.error}
+        </DataState>
+      )}
       {r.integrity && !r.integrity.ok && (
         <Card>
           <CardHeader>
             <CardTitle>Integrity problems</CardTitle>
-            <CardDescription>Found by the last check ({formatAgo(r.integrity_at)}). Don't restore from this point until they are understood.</CardDescription>
+            <CardDescription>
+              Found by the last check ({formatAgo(r.integrity_at)}). Don't restore from this point until they are
+              understood.
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <ul className="divide-y text-sm">
               {r.integrity.problems.map((p, i) => (
                 <li key={i} className="py-2">
-                  <StatusText tone="bad">{p.issue.replace("_", " ")}</StatusText> <span className="font-mono text-xs">{p.path ?? "manifest"}</span>
+                  <StatusText tone="bad">{p.issue.replace("_", " ")}</StatusText>{" "}
+                  <span className="font-mono text-xs">{p.path ?? "manifest"}</span>
                   <p className="text-muted-foreground">{p.detail}</p>
                 </li>
               ))}
@@ -515,7 +640,11 @@ function RecoveryPointPage() {
                   <li key={c.id} className="flex flex-wrap justify-between gap-2 py-2">
                     <span>{c.destination_name}</span>
                     <StatusText tone={c.status === "verified" ? "ok" : c.status === "failed" ? "bad" : "running"}>
-                      {c.status === "verified" ? `Copied and checked · ${formatAgo(c.finished_at)}` : c.status === "failed" ? `Failed: ${c.error ?? ""}` : "Copying"}
+                      {c.status === "verified"
+                        ? `Copied and checked · ${formatAgo(c.finished_at)}`
+                        : c.status === "failed"
+                          ? `Failed: ${c.error ?? ""}`
+                          : "Copying"}
                     </StatusText>
                   </li>
                 ))}
@@ -527,7 +656,9 @@ function RecoveryPointPage() {
                   <Label htmlFor="copy-dest">Send a copy to</Label>
                   <Select value={dest} onValueChange={setDest}>
                     <SelectTrigger id="copy-dest" className="w-full">
-                      <SelectValue placeholder={destinations.length ? "Choose a destination" : "Add a destination first"} />
+                      <SelectValue
+                        placeholder={destinations.length ? "Choose a destination" : "Add a destination first"}
+                      />
                     </SelectTrigger>
                     <SelectContent>
                       {destinations.map((x) => (
@@ -552,7 +683,11 @@ function RecoveryPointPage() {
           <dt className="text-muted-foreground">Signature</dt>
           <dd className="font-mono text-xs">{r.signature ? `${r.signature.alg} · key ${r.signature.kid}` : "—"}</dd>
           <dt className="text-muted-foreground">Application</dt>
-          <dd>{r.application ? `${r.application.adapter}${r.application.version ? ` ${r.application.version}` : ""}` : "—"}</dd>
+          <dd>
+            {r.application
+              ? `${r.application.adapter}${r.application.version ? ` ${r.application.version}` : ""}`
+              : "—"}
+          </dd>
           <dt className="text-muted-foreground">Source</dt>
           <dd>{r.source ? `${r.source.kind} · ${r.source.ref}` : "—"}</dd>
           <dt className="text-muted-foreground">Consistency</dt>

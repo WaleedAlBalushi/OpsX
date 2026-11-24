@@ -18,7 +18,11 @@ export function JsonBlock({ title, value, file }: { title: string; value: unknow
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium">{title}</p>
         <div className="flex gap-1">
-          <Button variant="ghost" size="sm" onClick={() => void navigator.clipboard?.writeText(text).then(() => toast.success("Copied"))}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void navigator.clipboard?.writeText(text).then(() => toast.success("Copied"))}
+          >
             <Copy /> Copy
           </Button>
           <Button variant="ghost" size="sm" onClick={download}>

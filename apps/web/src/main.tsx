@@ -79,7 +79,11 @@ createRoot(document.getElementById("root")!).render(
               <Route path="/auth/mfa" element={<MfaVerifyPage />} />
               <Route element={<AppShell />}>
                 {AREAS.map((a) => (
-                  <Route key={a.id} path={a.path === "/" ? "/" : `${a.path}/*`} element={BUILT[a.id] ?? <PlannedAreaPage area={a} />} />
+                  <Route
+                    key={a.id}
+                    path={a.path === "/" ? "/" : `${a.path}/*`}
+                    element={BUILT[a.id] ?? <PlannedAreaPage area={a} />}
+                  />
                 ))}
                 <Route path="*" element={<NotFound />} />
               </Route>

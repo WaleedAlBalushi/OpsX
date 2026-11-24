@@ -1,5 +1,13 @@
 import type { ConnRef } from "@opsx/contracts";
-import { backoffMinutes, diff, GLOBAL, prepareRows, type AwsCollector, type CollectOutcome, type LedgerLine } from "@opsx/aws";
+import {
+  backoffMinutes,
+  diff,
+  GLOBAL,
+  prepareRows,
+  type AwsCollector,
+  type CollectOutcome,
+  type LedgerLine,
+} from "@opsx/aws";
 import type { Tx } from "@opsx/db";
 
 // Storage half of the discovery engine (ported from OpsX v2 `aws/discovery.ts` `store` + `coverage`), now
@@ -30,7 +38,17 @@ export async function storeLedger(tx: Tx, ref: ConnRef, lines: LedgerLine[]): Pr
       ref.orgId,
       ref.tenantId,
       ref.connectionId,
-      JSON.stringify(lines.map((l) => ({ region: l.region, service: l.service, operation: l.operation, calls: l.calls, units: l.units, errors: l.errors, est_usd: l.estUsd }))),
+      JSON.stringify(
+        lines.map((l) => ({
+          region: l.region,
+          service: l.service,
+          operation: l.operation,
+          calls: l.calls,
+          units: l.units,
+          errors: l.errors,
+          est_usd: l.estUsd,
+        })),
+      ),
     ],
   );
 }
@@ -87,11 +105,29 @@ export async function storeRun(
     const old = existing.get(key);
     if (baseline) continue;
     if (!old || old.gone_at)
-      changes.push({ region: r.region, type: r.type, resource_id: r.resource_id, name: r.name, kind: "created", fields: [], before: null, after: { name: r.name, state: r.state } });
+      changes.push({
+        region: r.region,
+        type: r.type,
+        resource_id: r.resource_id,
+        name: r.name,
+        kind: "created",
+        fields: [],
+        before: null,
+        after: { name: r.name, state: r.state },
+      });
     else if (old.config_hash && old.config_hash !== r.hash) {
       const d = diff(old, { name: r.name, state: r.state, tags: r.tags, config: r.config });
       if (d.fields.length)
-        changes.push({ region: r.region, type: r.type, resource_id: r.resource_id, name: r.name, kind: "changed", fields: d.fields, before: d.before, after: d.after });
+        changes.push({
+          region: r.region,
+          type: r.type,
+          resource_id: r.resource_id,
+          name: r.name,
+          kind: "changed",
+          fields: d.fields,
+          before: d.before,
+          after: d.after,
+        });
     }
   }
 
@@ -111,21 +147,44 @@ export async function storeRun(
          status_at = COALESCE(EXCLUDED.status_at, aws_resources.status_at), collector = EXCLUDED.collector,
          service = EXCLUDED.service, category = EXCLUDED.category, source_time = EXCLUDED.source_time,
          config_hash = EXCLUDED.config_hash, observed_at = now(), gone_at = NULL`,
-      [ref.orgId, ref.tenantId, ref.connectionId, col.id, col.service, col.category, JSON.stringify(records.slice(i, i + 500))],
+      [
+        ref.orgId,
+        ref.tenantId,
+        ref.connectionId,
+        col.id,
+        col.service,
+        col.category,
+        JSON.stringify(records.slice(i, i + 500)),
+      ],
     );
 
   // Only a complete listing may say a resource is gone.
   if (result.complete) {
-    const gone = [...existing.values()].filter((e) => !e.gone_at && !seen.has(`${e.type}|${e.region}|${e.resource_id}`));
+    const gone = [...existing.values()].filter(
+      (e) => !e.gone_at && !seen.has(`${e.type}|${e.region}|${e.resource_id}`),
+    );
     if (gone.length) {
       await tx.query(
         `UPDATE aws_resources r SET gone_at = now() FROM jsonb_to_recordset($3::jsonb) AS x(type text, region text, resource_id text)
          WHERE r.connection_id = $1 AND r.collector = $2 AND r.type = x.type AND r.region = x.region AND r.resource_id = x.resource_id`,
-        [ref.connectionId, col.id, JSON.stringify(gone.map((g) => ({ type: g.type, region: g.region, resource_id: g.resource_id })))],
+        [
+          ref.connectionId,
+          col.id,
+          JSON.stringify(gone.map((g) => ({ type: g.type, region: g.region, resource_id: g.resource_id }))),
+        ],
       );
       if (!baseline)
         for (const g of gone)
-          changes.push({ region: g.region, type: g.type, resource_id: g.resource_id, name: g.name, kind: "deleted", fields: [], before: { name: g.name, state: g.state }, after: null });
+          changes.push({
+            region: g.region,
+            type: g.type,
+            resource_id: g.resource_id,
+            name: g.name,
+            kind: "deleted",
+            fields: [],
+            before: { name: g.name, state: g.state },
+            after: null,
+          });
     }
   }
 
@@ -133,14 +192,16 @@ export async function storeRun(
   const linkRegion = col.scope === "global" ? GLOBAL : region;
   const fromIds = [...new Set(result.links.map((l) => l.fromId))];
   if (result.complete)
-    await tx.query("DELETE FROM aws_resource_links WHERE connection_id = $1 AND collector = $2 AND region = $3", [ref.connectionId, col.id, linkRegion]);
-  else if (fromIds.length)
-    await tx.query("DELETE FROM aws_resource_links WHERE connection_id = $1 AND collector = $2 AND region = $3 AND from_id = ANY($4)", [
+    await tx.query("DELETE FROM aws_resource_links WHERE connection_id = $1 AND collector = $2 AND region = $3", [
       ref.connectionId,
       col.id,
       linkRegion,
-      fromIds,
     ]);
+  else if (fromIds.length)
+    await tx.query(
+      "DELETE FROM aws_resource_links WHERE connection_id = $1 AND collector = $2 AND region = $3 AND from_id = ANY($4)",
+      [ref.connectionId, col.id, linkRegion, fromIds],
+    );
   for (let i = 0; i < result.links.length; i += 1000)
     await tx.query(
       `INSERT INTO aws_resource_links (org_id, tenant_id, connection_id, region, collector, from_type, from_id, relation, to_type, to_id, layer, evidence, observed_at)
@@ -184,7 +245,9 @@ export async function storeRun(
     error: null,
     missing: null,
     cause: null,
-    note: result.note ?? (result.complete ? null : "Listing stopped at OpsX's page limit: resources missing from it are not marked gone."),
+    note:
+      result.note ??
+      (result.complete ? null : "Listing stopped at OpsX's page limit: resources missing from it are not marked gone."),
     success: true,
     failures: 0,
     nextDueMin: intervalMin,
@@ -222,6 +285,23 @@ export async function coverage(
        last_success = COALESCE(EXCLUDED.last_success, aws_coverage.last_success), duration_ms = EXCLUDED.duration_ms,
        error = EXCLUDED.error, missing_action = EXCLUDED.missing_action, denial_cause = EXCLUDED.denial_cause,
        note = EXCLUDED.note, failures = EXCLUDED.failures, next_due = EXCLUDED.next_due, backoff_until = EXCLUDED.backoff_until`,
-    [ref.orgId, ref.tenantId, ref.connectionId, region, collector, c.state, c.count, c.success, c.durationMs, c.error, c.missing, c.cause, c.note, c.failures, c.nextDueMin, c.backoffMin],
+    [
+      ref.orgId,
+      ref.tenantId,
+      ref.connectionId,
+      region,
+      collector,
+      c.state,
+      c.count,
+      c.success,
+      c.durationMs,
+      c.error,
+      c.missing,
+      c.cause,
+      c.note,
+      c.failures,
+      c.nextDueMin,
+      c.backoffMin,
+    ],
   );
 }

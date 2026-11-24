@@ -1,10 +1,4 @@
-import {
-  portText,
-  routeTableOf,
-  tierOf,
-  type Row,
-  type Unread,
-} from "./topology";
+import { portText, routeTableOf, tierOf, type Row, type Unread } from "./topology";
 
 // B2 exposure and hygiene indicators (plan §8.2). Deterministic rules over what OpsX read from AWS. Each indicator
 // cites the exact configuration it comes from and says what it does NOT prove. No indicator claims effective access,
@@ -29,15 +23,9 @@ export interface Indicator {
 
 const OPEN = (r: { cidrs?: string[]; ipv6?: string[] }) =>
   (r.cidrs ?? []).includes("0.0.0.0/0") || (r.ipv6 ?? []).includes("::/0");
-const SENSITIVE = new Set([
-  22, 3389, 3306, 5432, 1433, 1521, 27017, 6379, 9200, 8089, 2049, 445, 23,
-]);
-const covers = (
-  r: { protocol: string | null; from: number | null; to: number | null },
-  port: number,
-) =>
-  r.protocol === "all" ||
-  (r.from !== null && r.to !== null && port >= r.from && port <= r.to);
+const SENSITIVE = new Set([22, 3389, 3306, 5432, 1433, 1521, 27017, 6379, 9200, 8089, 2049, 445, 23]);
+const covers = (r: { protocol: string | null; from: number | null; to: number | null }, port: number) =>
+  r.protocol === "all" || (r.from !== null && r.to !== null && port >= r.from && port <= r.to);
 const res = (r: Row) => ({
   row: r.id,
   type: r.type,
@@ -48,11 +36,7 @@ const res = (r: Row) => ({
 const DAY = 86_400_000;
 
 // Does the subnet's network ACL let inbound traffic from anywhere reach this port? First matching rule wins.
-export function naclAllows(
-  acl: Row | undefined,
-  port: number,
-  protocol: string | null,
-): boolean | null {
+export function naclAllows(acl: Row | undefined, port: number, protocol: string | null): boolean | null {
   if (!acl) return null;
   const entries: Array<{
     rule: number | null;
@@ -63,9 +47,7 @@ export function naclAllows(
     from: number | null;
     to: number | null;
   }> = acl.config.entries ?? [];
-  for (const e of entries
-    .filter((x) => !x.egress)
-    .sort((a, b) => (a.rule ?? 0) - (b.rule ?? 0))) {
+  for (const e of entries.filter((x) => !x.egress).sort((a, b) => (a.rule ?? 0) - (b.rule ?? 0))) {
     if (e.cidr !== "0.0.0.0/0" && e.cidr !== "::/0") continue;
     const protoOk =
       e.protocol === "all" ||
@@ -73,18 +55,13 @@ export function naclAllows(
       e.protocol === protocol ||
       (protocol === "tcp" && e.protocol === "6") ||
       (protocol === "udp" && e.protocol === "17");
-    const portOk =
-      e.from === null || (port >= e.from && port <= (e.to ?? e.from));
+    const portOk = e.from === null || (port >= e.from && port <= (e.to ?? e.from));
     if (protoOk && portOk) return e.action === "allow";
   }
   return false;
 }
 
-export function indicators(
-  rows: Row[],
-  now = Date.now(),
-  unread?: Unread,
-): Indicator[] {
+export function indicators(rows: Row[], now = Date.now(), unread?: Unread): Indicator[] {
   const by = (t: string) => rows.filter((r) => r.type === t);
   const out: Indicator[] = [];
   const sgs = new Map(by("security_group").map((g) => [g.resource_id, g]));
@@ -96,10 +73,7 @@ export function indicators(
   for (const g of sgs.values()) {
     const open = (g.config.ingress ?? []).filter(OPEN);
     if (!open.length) continue;
-    const sensitive = open.some(
-      (r: any) =>
-        r.protocol === "all" || [...SENSITIVE].some((p) => covers(r, p)),
-    );
+    const sensitive = open.some((r: any) => r.protocol === "all" || [...SENSITIVE].some((p) => covers(r, p)));
     out.push({
       id: `sg-open:${g.resource_id}`,
       severity: sensitive ? "high" : "medium",
@@ -129,39 +103,27 @@ export function indicators(
       ),
     );
     if (tier.tier !== "public") continue;
-    const acl = acls.find((a) =>
-      (a.config.subnets ?? []).includes(subnet.resource_id),
-    );
+    const acl = acls.find((a) => (a.config.subnets ?? []).includes(subnet.resource_id));
     const reach: string[] = [];
     for (const gid of i.config.securityGroups ?? []) {
       const g = sgs.get(gid);
       for (const r of (g?.config.ingress ?? []).filter(OPEN)) {
         const port = r.protocol === "all" ? 22 : (r.from ?? 0);
-        const nacl = naclAllows(
-          acl,
-          port,
-          r.protocol === "all" ? "tcp" : r.protocol,
-        );
+        const nacl = naclAllows(acl, port, r.protocol === "all" ? "tcp" : r.protocol);
         if (nacl !== false)
-          reach.push(
-            `${portText(r)} (security group ${gid}${nacl === null ? ", NACL not read" : ""})`,
-          );
+          reach.push(`${portText(r)} (security group ${gid}${nacl === null ? ", NACL not read" : ""})`);
       }
     }
     if (!reach.length) continue;
     out.push({
       id: `reachable:${i.resource_id}`,
-      severity: reach.some((x) => /all traffic|TCP (22|3389)\b/.test(x))
-        ? "high"
-        : "medium",
+      severity: reach.some((x) => /all traffic|TCP (22|3389)\b/.test(x)) ? "high" : "medium",
       title: `Instance configured as reachable from the internet on ${reach.join(", ")}`,
       resource: res(i),
       evidence: [
         {
           source: "ec2:DescribeInstances",
-          detail: hasEip
-            ? "Elastic IP associated"
-            : "Public IP address assigned",
+          detail: hasEip ? "Elastic IP associated" : "Public IP address assigned",
         },
         { source: "ec2:DescribeRouteTables", detail: tier.why },
         {
@@ -178,12 +140,8 @@ export function indicators(
   }
 
   // 3. Databases marked publicly accessible.
-  for (const d of by("rds_instance").filter(
-    (x) => x.config.publiclyAccessible,
-  )) {
-    const open = (d.config.securityGroups ?? []).some((gid: string) =>
-      (sgs.get(gid)?.config.ingress ?? []).some(OPEN),
-    );
+  for (const d of by("rds_instance").filter((x) => x.config.publiclyAccessible)) {
+    const open = (d.config.securityGroups ?? []).some((gid: string) => (sgs.get(gid)?.config.ingress ?? []).some(OPEN));
     out.push({
       id: `rds-public:${d.resource_id}`,
       severity: open ? "high" : "medium",
@@ -211,11 +169,7 @@ export function indicators(
   // 4. S3 buckets: public by policy, or without a full public access block.
   for (const b of by("s3_bucket_security")) {
     const c = b.config;
-    const fullBlock =
-      c.blockPublicAcls &&
-      c.ignorePublicAcls &&
-      c.blockPublicPolicy &&
-      c.restrictPublicBuckets;
+    const fullBlock = c.blockPublicAcls && c.ignorePublicAcls && c.blockPublicPolicy && c.restrictPublicBuckets;
     if (c.publicByPolicy)
       out.push({
         id: `s3-public:${b.resource_id}`,
@@ -258,8 +212,7 @@ export function indicators(
             detail: "No default encryption returned",
           },
         ],
-        limits:
-          "Since 2023 AWS encrypts new objects by default (SSE-S3); this reflects the bucket setting only.",
+        limits: "Since 2023 AWS encrypts new objects by default (SSE-S3); this reflects the bucket setting only.",
       });
   }
 
@@ -270,14 +223,10 @@ export function indicators(
       severity: "low",
       title: "EBS volume isn't encrypted",
       resource: res(v),
-      evidence: [
-        { source: "ec2:DescribeVolumes", detail: "Encrypted = false" },
-      ],
+      evidence: [{ source: "ec2:DescribeVolumes", detail: "Encrypted = false" }],
       limits: "Encryption at rest only; says nothing about access.",
     });
-  for (const d of by("rds_instance").filter(
-    (x) => x.config.encrypted === false,
-  ))
+  for (const d of by("rds_instance").filter((x) => x.config.encrypted === false))
     out.push({
       id: `rds-enc:${d.resource_id}`,
       severity: "medium",
@@ -301,9 +250,7 @@ export function indicators(
         severity: "high",
         title: "Root user has no MFA",
         resource: res(acct),
-        evidence: [
-          { source: "iam:GetAccountSummary", detail: "AccountMFAEnabled = 0" },
-        ],
+        evidence: [{ source: "iam:GetAccountSummary", detail: "AccountMFAEnabled = 0" }],
         limits: "Account setting as AWS reports it.",
       });
     if (acct.config.rootAccessKeys)
@@ -326,9 +273,7 @@ export function indicators(
         severity: "low",
         title: "No account password policy",
         resource: res(acct),
-        evidence: [
-          { source: "iam:GetAccountPasswordPolicy", detail: "NoSuchEntity" },
-        ],
+        evidence: [{ source: "iam:GetAccountPasswordPolicy", detail: "NoSuchEntity" }],
         limits: "Applies to IAM users with console passwords.",
       });
   }
@@ -345,8 +290,7 @@ export function indicators(
             detail: "Console password set, 0 MFA devices",
           },
         ],
-        limits:
-          "An MFA requirement could still be enforced by a policy condition (not evaluated).",
+        limits: "An MFA requirement could still be enforced by a policy condition (not evaluated).",
       });
     for (const k of (u.config.keys ?? []) as Array<{
       key: string;
@@ -369,9 +313,7 @@ export function indicators(
           severity: "low",
           title: `Access key ${k.key} is ${Math.floor(age)} days old`,
           resource: res(u),
-          evidence: [
-            { source: "iam:ListAccessKeys", detail: `Created ${k.created}` },
-          ],
+          evidence: [{ source: "iam:ListAccessKeys", detail: `Created ${k.created}` }],
           limits: "Age only.",
         });
       if (idle !== null && idle > 90)
@@ -386,15 +328,14 @@ export function indicators(
               detail: last ? `Last used ${last}` : "Never used",
             },
           ],
-          limits:
-            "Unused keys are a risk if leaked; it doesn't mean they were.",
+          limits: "Unused keys are a risk if leaked; it doesn't mean they were.",
         });
     }
   }
   for (const x of [...by("iam_user"), ...by("iam_group"), ...by("iam_role")]) {
-    const admin = (
-      (x.config.attached ?? []) as Array<{ name: string; arn: string }>
-    ).find((p) => p.arn?.endsWith(":policy/AdministratorAccess"));
+    const admin = ((x.config.attached ?? []) as Array<{ name: string; arn: string }>).find((p) =>
+      p.arn?.endsWith(":policy/AdministratorAccess"),
+    );
     if (admin && !x.config.serviceLinked)
       out.push({
         id: `admin:${x.type}:${x.resource_id}`,
@@ -410,10 +351,7 @@ export function indicators(
         limits:
           "Attachment only. Effective access also depends on SCPs, permission boundaries, session policies and explicit denies, which OpsX doesn't evaluate.",
       });
-    if (
-      x.type === "iam_role" &&
-      (x.config.trustedPrincipals ?? []).includes("*")
-    )
+    if (x.type === "iam_role" && (x.config.trustedPrincipals ?? []).includes("*"))
       out.push({
         id: `trust-any:${x.resource_id}`,
         severity: "high",
@@ -425,15 +363,12 @@ export function indicators(
             detail: "AssumeRolePolicyDocument Principal: *",
           },
         ],
-        limits:
-          "Conditions in the trust policy (not evaluated) may restrict it.",
+        limits: "Conditions in the trust policy (not evaluated) may restrict it.",
       });
   }
 
   // 7. Logging and detection posture.
-  const regions = [
-    ...new Set(rows.filter((r) => r.region !== "global").map((r) => r.region)),
-  ];
+  const regions = [...new Set(rows.filter((r) => r.region !== "global").map((r) => r.region))];
   const trailsAll = by("cloudtrail_trail");
   // A denied or failed trail read is not proof that no trail exists.
   if (
@@ -449,17 +384,12 @@ export function indicators(
       evidence: [
         {
           source: "cloudtrail:DescribeTrails / GetTrailStatus",
-          detail: trailsAll.length
-            ? `${trailsAll.length} trail(s), none multi-Region and logging`
-            : "No trail",
+          detail: trailsAll.length ? `${trailsAll.length} trail(s), none multi-Region and logging` : "No trail",
         },
       ],
-      limits:
-        "Event history (90 days) still exists; a trail keeps a longer, tamper-evident record.",
+      limits: "Event history (90 days) still exists; a trail keeps a longer, tamper-evident record.",
     });
-  for (const k of by("kms_key").filter(
-    (x) => x.config.manager === "CUSTOMER" && x.config.rotation === false,
-  ))
+  for (const k of by("kms_key").filter((x) => x.config.manager === "CUSTOMER" && x.config.rotation === false))
     out.push({
       id: `kms-rot:${k.resource_id}`,
       severity: "info",
@@ -480,8 +410,5 @@ export function indicators(
     low: 2,
     info: 3,
   };
-  return out.sort(
-    (a, b) =>
-      order[a.severity] - order[b.severity] || a.title.localeCompare(b.title),
-  );
+  return out.sort((a, b) => order[a.severity] - order[b.severity] || a.title.localeCompare(b.title));
 }

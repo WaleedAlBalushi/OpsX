@@ -1,10 +1,4 @@
-import {
-  ArgumentsHost,
-  Catch,
-  HttpException,
-  HttpStatus,
-  type ExceptionFilter,
-} from "@nestjs/common";
+import { ArgumentsHost, Catch, HttpException, HttpStatus, type ExceptionFilter } from "@nestjs/common";
 import type { Problem, Stage } from "@opsx/contracts";
 import type { Response } from "express";
 import { z } from "zod";
@@ -25,9 +19,15 @@ export const problems = {
   forbidden: (detail = "Your role does not allow this.", stage?: Stage) =>
     new ProblemError({ status: 403, title: "Not allowed", kind: "forbidden", detail, stage }),
   notFound: (what = "That item") =>
-    new ProblemError({ status: 404, title: "Not found", kind: "not_found", detail: `${what} doesn't exist or isn't visible to you.` }),
+    new ProblemError({
+      status: 404,
+      title: "Not found",
+      kind: "not_found",
+      detail: `${what} doesn't exist or isn't visible to you.`,
+    }),
   conflict: (detail: string) => new ProblemError({ status: 409, title: "Conflict", kind: "conflict", detail }),
-  rateLimited: (detail: string) => new ProblemError({ status: 429, title: "Too many attempts", kind: "rate_limited", detail }),
+  rateLimited: (detail: string) =>
+    new ProblemError({ status: 429, title: "Too many attempts", kind: "rate_limited", detail }),
   unavailable: (detail: string) => new ProblemError({ status: 503, title: "Unavailable", kind: "unavailable", detail }),
 };
 
@@ -64,10 +64,20 @@ export class ProblemFilter implements ExceptionFilter {
       p = { status: 409, title: "Conflict", kind: "conflict", detail: "An item with the same name already exists." };
     else if ((error as PgError)?.code === "42501")
       // RLS or a missing grant: the row is outside this request's scope. Never reveal more than that.
-      p = { status: 404, title: "Not found", kind: "not_found", detail: "That item doesn't exist or isn't visible to you." };
+      p = {
+        status: 404,
+        title: "Not found",
+        kind: "not_found",
+        detail: "That item doesn't exist or isn't visible to you.",
+      };
     else {
       console.error("[api] unhandled", error);
-      p = { status: HttpStatus.INTERNAL_SERVER_ERROR, title: "Internal error", kind: "internal", detail: "Something failed on the server; it was logged." };
+      p = {
+        status: HttpStatus.INTERNAL_SERVER_ERROR,
+        title: "Internal error",
+        kind: "internal",
+        detail: "Something failed on the server; it was logged.",
+      };
     }
     res.status(p.status).type("application/problem+json").json(p);
   }

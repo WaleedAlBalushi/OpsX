@@ -53,7 +53,8 @@ export function instanceHealth(i: HealthInput): Health {
   }
 
   const state = i.status?.state ?? i.state;
-  if (state && NOT_RUNNING.has(state)) return { condition: "not_running", evidence, reasons: [`AWS reports the instance as ${state}.`], readAt };
+  if (state && NOT_RUNNING.has(state))
+    return { condition: "not_running", evidence, reasons: [`AWS reports the instance as ${state}.`], readAt };
   if (state === "pending") return { condition: "unknown", evidence, reasons: ["The instance is starting."], readAt };
 
   const reasons: string[] = [];
@@ -69,13 +70,23 @@ export function instanceHealth(i: HealthInput): Health {
       reasons.push(`${label} is impaired.`);
     }
   }
-  if (condition !== "broken" && checks.slice(0, 2).some(([, v]) => v === "insufficient-data" || v === "initializing" || v == null)) {
-    return { condition: "unknown", evidence, reasons: ["AWS hasn't finished its status checks for this instance yet."], readAt };
+  if (
+    condition !== "broken" &&
+    checks.slice(0, 2).some(([, v]) => v === "insufficient-data" || v === "initializing" || v == null)
+  ) {
+    return {
+      condition: "unknown",
+      evidence,
+      reasons: ["AWS hasn't finished its status checks for this instance yet."],
+      readAt,
+    };
   }
   for (const f of i.status?.failing ?? []) if (!reasons.some((r) => r.includes(f))) reasons.push(`Failing: ${f}.`);
   for (const e of i.status?.events ?? []) {
     if (condition === "healthy") condition = "degraded";
-    reasons.push(`AWS scheduled event ${e.code ?? "event"}${e.notBefore ? ` from ${e.notBefore}` : ""}${e.description ? `: ${e.description}` : ""}.`);
+    reasons.push(
+      `AWS scheduled event ${e.code ?? "event"}${e.notBefore ? ` from ${e.notBefore}` : ""}${e.description ? `: ${e.description}` : ""}.`,
+    );
   }
   for (const a of i.alarms) {
     if (a.state === "ALARM") {

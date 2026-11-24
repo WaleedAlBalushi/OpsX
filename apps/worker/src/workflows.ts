@@ -26,7 +26,13 @@ export async function chainVerification(input: ChainVerificationInput): Promise<
       let anchor: string | null = null; // genesis: the first event has no previous hash
       let checkedInChain = 0;
       for (;;) {
-        const r: activities.BatchOut = await verifyBatch({ orgId: input.orgId, tenantId: chain.tenantId, afterSeq, anchor, limit: input.batchSize });
+        const r: activities.BatchOut = await verifyBatch({
+          orgId: input.orgId,
+          tenantId: chain.tenantId,
+          afterSeq,
+          anchor,
+          limit: input.batchSize,
+        });
         result.eventsChecked += r.checked;
         checkedInChain += r.checked;
         if (!r.ok) {
@@ -36,7 +42,12 @@ export async function chainVerification(input: ChainVerificationInput): Promise<
         if (r.done) break;
         afterSeq = r.lastSeq;
         anchor = r.head;
-        await recordProgress({ orgId: input.orgId, runId: input.runId, chains: result.chains, eventsChecked: result.eventsChecked });
+        await recordProgress({
+          orgId: input.orgId,
+          runId: input.runId,
+          chains: result.chains,
+          eventsChecked: result.eventsChecked,
+        });
         if (input.pauseMs > 0) await sleep(input.pauseMs); // durable timer: survives worker restarts
       }
     }

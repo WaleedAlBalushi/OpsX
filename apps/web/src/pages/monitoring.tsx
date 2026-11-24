@@ -17,7 +17,11 @@ import { resourceHref } from "@/pages/explorer";
 // separate answers. Unknown is shown, never folded into healthy.
 
 export function MonitoringPage() {
-  const m = useQuery({ queryKey: ["monitoring"], queryFn: () => api.get<MonitoringSummary>("/aws/monitoring"), refetchInterval: 60_000 });
+  const m = useQuery({
+    queryKey: ["monitoring"],
+    queryFn: () => api.get<MonitoringSummary>("/aws/monitoring"),
+    refetchInterval: 60_000,
+  });
   const header = <PageHeader title="Monitoring & Health" question="Is it healthy, and is the evidence fresh?" />;
   if (m.isLoading)
     return (
@@ -61,12 +65,18 @@ export function MonitoringPage() {
         <Kpi label="Broken" value={d.counts.broken} context="impaired status checks" />
         <Kpi label="Degraded" value={d.counts.degraded} context="scheduled events or alarms in ALARM" />
         <Kpi label="Unknown" value={d.counts.unknown} context="no fresh evidence: not judged healthy" />
-        <Kpi label="Healthy" value={`${d.counts.healthy} of ${total}`} context={`${d.counts.not_running} not running`} />
+        <Kpi
+          label="Healthy"
+          value={`${d.counts.healthy} of ${total}`}
+          context={`${d.counts.not_running} not running`}
+        />
       </KpiRow>
       <Card>
         <CardHeader>
           <CardTitle>EC2 instances</CardTitle>
-          <CardDescription>Worst first. Status checks are read every 5 minutes in active Regions; older than 15 minutes is stale.</CardDescription>
+          <CardDescription>
+            Worst first. Status checks are read every 5 minutes in active Regions; older than 15 minutes is stale.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {!total ? (
@@ -89,7 +99,12 @@ export function MonitoringPage() {
                   <TableRow key={`${i.connection_id}|${i.resource_id}`}>
                     <TableCell className="max-w-64">
                       <Link
-                        to={resourceHref({ connection_id: i.connection_id, region: i.region, type: "ec2_instance", resource_id: i.resource_id })}
+                        to={resourceHref({
+                          connection_id: i.connection_id,
+                          region: i.region,
+                          type: "ec2_instance",
+                          resource_id: i.resource_id,
+                        })}
                         className="block truncate font-medium hover:underline"
                       >
                         {i.name ?? i.resource_id}
@@ -104,12 +119,16 @@ export function MonitoringPage() {
                         <EvidenceText evidence={i.health.evidence} />
                       </div>
                     </TableCell>
-                    <TableCell className="hidden max-w-96 text-sm text-muted-foreground lg:table-cell">{i.health.reasons[0]}</TableCell>
+                    <TableCell className="hidden max-w-96 text-sm text-muted-foreground lg:table-cell">
+                      {i.health.reasons[0]}
+                    </TableCell>
                     <TableCell className="hidden md:table-cell">
                       {i.tenant_name}
                       <div className="text-xs text-muted-foreground">{i.environment_name}</div>
                     </TableCell>
-                    <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">{formatAgo(i.health.readAt)}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">
+                      {formatAgo(i.health.readAt)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -133,7 +152,9 @@ export function MonitoringPage() {
                 <li key={`${a.connection_id}|${a.region}|${a.name}`} className="grid gap-1 py-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <span className="font-medium">{a.name}</span>
-                    <StatusText tone={a.state === "ALARM" ? "bad" : "unknown"}>{a.state === "ALARM" ? "In alarm" : "Insufficient data"}</StatusText>
+                    <StatusText tone={a.state === "ALARM" ? "bad" : "unknown"}>
+                      {a.state === "ALARM" ? "In alarm" : "Insufficient data"}
+                    </StatusText>
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {a.region}
@@ -147,7 +168,11 @@ export function MonitoringPage() {
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">
-        Conditions: {Object.values(CONDITION).map((c) => c.word).join(" · ")}. A condition is only given with fresh evidence.
+        Conditions:{" "}
+        {Object.values(CONDITION)
+          .map((c) => c.word)
+          .join(" · ")}
+        . A condition is only given with fresh evidence.
       </p>
     </>
   );

@@ -70,7 +70,11 @@ describe("recovery points", () => {
   let m: Manifest;
   it("stores every file in encrypted chunks with a signed manifest, and reads them back identical", async () => {
     m = await build("rp-1");
-    expect(m.totals).toEqual({ files: 4, bytes: Object.values(files).reduce((s, b) => s + b.length, 0), chunks: m.inventory.reduce((s, f) => s + f.chunks.length, 0) });
+    expect(m.totals).toEqual({
+      files: 4,
+      bytes: Object.values(files).reduce((s, b) => s + b.length, 0),
+      chunks: m.inventory.reduce((s, f) => s + f.chunks.length, 0),
+    });
     expect(m.inventory[1]!.chunks.length).toBe(4); // 1000 bytes in 256-byte chunks
     expect(m.signature).toMatchObject({ kid: "ed-test", alg: "Ed25519" });
     // Nothing is stored in plain.
@@ -81,7 +85,11 @@ describe("recovery points", () => {
       for await (const p of readVerifiedFile(m, i, store, ring)) parts.push(p);
       expect(Buffer.concat(parts).equals(files[f.path]!)).toBe(true);
     }
-    expect(await verifyRecoveryPoint(m, store, signing.publicKeyPem, { ring })).toMatchObject({ ok: true, depth: "full", problems: [] });
+    expect(await verifyRecoveryPoint(m, store, signing.publicKeyPem, { ring })).toMatchObject({
+      ok: true,
+      depth: "full",
+      problems: [],
+    });
   });
 
   it("detects one corrupted byte in one chunk, and names the file and chunk", async () => {
@@ -92,7 +100,9 @@ describe("recovery points", () => {
     await store.put(c.object, bad);
     const r = await verifyRecoveryPoint(m, store, signing.publicKeyPem, { ring });
     expect(r.ok).toBe(false);
-    expect(r.problems).toEqual([expect.objectContaining({ path: m.inventory[1]!.path, object: c.object, issue: "changed" })]);
+    expect(r.problems).toEqual([
+      expect.objectContaining({ path: m.inventory[1]!.path, object: c.object, issue: "changed" }),
+    ]);
     await store.put(c.object, good);
   });
 
@@ -100,12 +110,21 @@ describe("recovery points", () => {
     const c = m.inventory[0]!.chunks[0]!;
     const good = (await store.get(c.object))!;
     await store.delete(c.object);
-    expect((await verifyRecoveryPoint(m, store, signing.publicKeyPem, { ring })).problems.map((p) => p.issue)).toEqual(["missing"]);
+    expect((await verifyRecoveryPoint(m, store, signing.publicKeyPem, { ring })).problems.map((p) => p.issue)).toEqual([
+      "missing",
+    ]);
     await store.put(c.object, good);
-    const tampered: Manifest = { ...m, inventory: m.inventory.map((f, i) => (i === 0 ? { ...f, bytes: f.bytes + 1 } : f)) };
-    expect((await verifyRecoveryPoint(tampered, store, signing.publicKeyPem, { ring })).problems.map((p) => p.issue)).toEqual(["signature"]);
+    const tampered: Manifest = {
+      ...m,
+      inventory: m.inventory.map((f, i) => (i === 0 ? { ...f, bytes: f.bytes + 1 } : f)),
+    };
+    expect(
+      (await verifyRecoveryPoint(tampered, store, signing.publicKeyPem, { ring })).problems.map((p) => p.issue),
+    ).toEqual(["signature"]);
     // A manifest signed with another key isn't OpsX's.
-    expect((await verifyRecoveryPoint(m, store, newSigningKey(ring).publicKeyPem)).problems[0]!.issue).toBe("signature");
+    expect((await verifyRecoveryPoint(m, store, newSigningKey(ring).publicKeyPem)).problems[0]!.issue).toBe(
+      "signature",
+    );
   });
 
   it("refuses chunks swapped between positions (their position is bound into the encryption)", async () => {
@@ -114,7 +133,11 @@ describe("recovery points", () => {
     const [ba, bb] = [(await store.get(a.object))!, (await store.get(b.object))!];
     const swapped: Manifest = {
       ...m,
-      inventory: m.inventory.map((f, i) => (i === 1 ? { ...f, chunks: [{ ...a, object: b.object, storedSha256: b.storedSha256 }, ...f.chunks.slice(1)] } : f)),
+      inventory: m.inventory.map((f, i) =>
+        i === 1
+          ? { ...f, chunks: [{ ...a, object: b.object, storedSha256: b.storedSha256 }, ...f.chunks.slice(1)] }
+          : f,
+      ),
     };
     const r = await verifyRecoveryPoint(swapped, store, signing.publicKeyPem, { ring });
     expect(r.problems.map((p) => p.issue)).toEqual(expect.arrayContaining(["signature", "corrupted"]));
@@ -141,7 +164,8 @@ describe("recovery points", () => {
     const out = join(dir, "extracted");
     execFileSync("mkdir", ["-p", out]);
     execFileSync("tar", ["-xf", tarPath, "-C", out]);
-    for (const [path, body] of Object.entries(files)) expect(sha256(await readFile(join(out, path))), path).toBe(sha256(body));
+    for (const [path, body] of Object.entries(files))
+      expect(sha256(await readFile(join(out, path))), path).toBe(sha256(body));
   });
 
   it("rejects object keys that would escape the store", async () => {

@@ -35,7 +35,13 @@ export function errText(e: unknown): string {
 export type Precheck = { ok: true; live: Live } | { ok: false; error: string; live: Live | null };
 
 /** The resource is still as previewed and the action's precondition holds. */
-export async function precheck(a: ActionDef, port: Ec2Port, t: Target, input: Record<string, unknown>, expectedHash: string): Promise<Precheck> {
+export async function precheck(
+  a: ActionDef,
+  port: Ec2Port,
+  t: Target,
+  input: Record<string, unknown>,
+  expectedHash: string,
+): Promise<Precheck> {
   let live: Live | null;
   try {
     live = await a.read(port, t, input);
@@ -58,11 +64,20 @@ export type Sent =
 /** No credentials could be obtained, so the request never left OpsX (not "no answer"). */
 export function neverSent(e: unknown): boolean {
   const x = e as AwsErr;
-  return x?.name === "CredentialsProviderError" || /Could not load credentials|Unable to load credentials|SSO session|Token is expired/i.test(x?.message ?? "");
+  return (
+    x?.name === "CredentialsProviderError" ||
+    /Could not load credentials|Unable to load credentials|SSO session|Token is expired/i.test(x?.message ?? "")
+  );
 }
 
 /** Sends the change once. Whether a "no answer" may be sent again is the caller's decision (`retrySafe`). */
-export async function executeOnce(a: ActionDef, port: Ec2Port, t: Target, input: Record<string, unknown>, opKey: string): Promise<Sent> {
+export async function executeOnce(
+  a: ActionDef,
+  port: Ec2Port,
+  t: Target,
+  input: Record<string, unknown>,
+  opKey: string,
+): Promise<Sent> {
   try {
     return { kind: "sent", result: await a.execute(port, t, input, opKey) };
   } catch (e) {
@@ -126,7 +141,13 @@ export interface Deps {
 
 export async function runOperation(op: OpRow, d: Deps): Promise<Outcome | { status: "paused" }> {
   const a = ACTION.get(op.action);
-  const fail = (error: string, before: Live | null = null): Outcome => ({ status: "failed", result: {}, error, before, after: null });
+  const fail = (error: string, before: Live | null = null): Outcome => ({
+    status: "failed",
+    result: {},
+    error,
+    before,
+    after: null,
+  });
   if (!a) return fail(`Unknown action ${op.action}.`);
   const pc = await precheck(a, d.port, op.target, op.input, op.stateHash);
   if (!pc.ok) return fail(pc.error, pc.live);
@@ -140,7 +161,8 @@ export async function runOperation(op: OpRow, d: Deps): Promise<Outcome | { stat
     await d.sleep(5_000);
   }
   if (sent.kind === "refused") return fail(sent.error, pc.live);
-  if (sent.kind === "no_answer") return { status: "unknown", result: {}, error: noAnswer(sent.error), before: pc.live, after: null };
+  if (sent.kind === "no_answer")
+    return { status: "unknown", result: {}, error: noAnswer(sent.error), before: pc.live, after: null };
   await d.step("sent", "AWS accepted the request. Reading the result back.");
   const since = d.now();
   let last: Record<string, unknown> | null = null;
@@ -156,9 +178,21 @@ export async function runOperation(op: OpRow, d: Deps): Promise<Outcome | { stat
       if (v.done)
         return v.ok
           ? { status: "succeeded", result: { ...sent.result, note }, error: null, before: pc.live, after: v.observed }
-          : { status: "failed", result: { ...sent.result, note }, error: note ?? "The read-back shows it didn't happen.", before: pc.live, after: v.observed };
+          : {
+              status: "failed",
+              result: { ...sent.result, note },
+              error: note ?? "The read-back shows it didn't happen.",
+              before: pc.live,
+              after: v.observed,
+            };
     }
     await d.sleep(a.pollMs);
   }
-  return { status: "unknown", result: { ...sent.result, note }, error: unknownAfterTimeout(a, readError), before: pc.live, after: last };
+  return {
+    status: "unknown",
+    result: { ...sent.result, note },
+    error: unknownAfterTimeout(a, readError),
+    before: pc.live,
+    after: last,
+  };
 }

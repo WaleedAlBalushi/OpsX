@@ -6,7 +6,12 @@ import type { CollectCtx } from "./collectors/types";
 // Ported from OpsX v2 `aws/cloudtrail.test.ts` and the service-collector parts of `discovery.test.ts`, plus the new
 // window, paging and interval rules.
 
-const ev = (name: string, source: string, detail: Record<string, unknown> = {}, resources: Array<{ ResourceType?: string; ResourceName?: string }> = []) => ({
+const ev = (
+  name: string,
+  source: string,
+  detail: Record<string, unknown> = {},
+  resources: Array<{ ResourceType?: string; ResourceName?: string }> = [],
+) => ({
   EventId: `id-${name}`,
   EventName: name,
   EventSource: source,
@@ -41,7 +46,12 @@ function ctx(answers: Record<string, (input: any) => unknown>): CollectCtx {
 
 describe("normalizeEvent", () => {
   it("keeps actor, action, resource, time, outcome and source IP; drops user agent and request parameters", () => {
-    const n = normalizeEvent(ev("AuthorizeSecurityGroupIngress", "ec2.amazonaws.com", {}, [{ ResourceType: "AWS::EC2::SecurityGroup", ResourceName: "sg-1" }]), "eu-north-1")!;
+    const n = normalizeEvent(
+      ev("AuthorizeSecurityGroupIngress", "ec2.amazonaws.com", {}, [
+        { ResourceType: "AWS::EC2::SecurityGroup", ResourceName: "sg-1" },
+      ]),
+      "eu-north-1",
+    )!;
     expect(n).toMatchObject({
       eventName: "AuthorizeSecurityGroupIngress",
       actor: "arn:aws:sts::1:assumed-role/Admin/alice",
@@ -55,7 +65,10 @@ describe("normalizeEvent", () => {
     expect(text).not.toContain("should-never-be-kept");
   });
   it("records a refused call as failed, with its error code", () => {
-    const n = normalizeEvent(ev("DeleteVpc", "ec2.amazonaws.com", { errorCode: "UnauthorizedOperation" }), "eu-north-1")!;
+    const n = normalizeEvent(
+      ev("DeleteVpc", "ec2.amazonaws.com", { errorCode: "UnauthorizedOperation" }),
+      "eu-north-1",
+    )!;
     expect(n.outcome).toBe("failed");
     expect(n.errorCode).toBe("UnauthorizedOperation");
   });
@@ -63,12 +76,21 @@ describe("normalizeEvent", () => {
 
 describe("collectorsFor", () => {
   const map = (name: string, source: string, resources: string[] = []) =>
-    collectorsFor({ eventName: name, eventSource: source, outcome: "success", resources: resources.map((r) => ({ type: null, name: r })) }).sort();
+    collectorsFor({
+      eventName: name,
+      eventSource: source,
+      outcome: "success",
+      resources: resources.map((r) => ({ type: null, name: r })),
+    }).sort();
   it("re-reads exactly what the event touched", () => {
     expect(map("AuthorizeSecurityGroupIngress", "ec2.amazonaws.com")).toEqual(["ec2.security_groups"]);
     expect(map("ReplaceRoute", "ec2.amazonaws.com")).toEqual(["vpc.route_tables"]);
     expect(map("AttachVolume", "ec2.amazonaws.com")).toEqual(["ec2.instances", "ec2.volumes"]);
-    expect(map("RunInstances", "ec2.amazonaws.com")).toEqual(["ec2.instances", "ec2.network_interfaces", "ec2.volumes"]);
+    expect(map("RunInstances", "ec2.amazonaws.com")).toEqual([
+      "ec2.instances",
+      "ec2.network_interfaces",
+      "ec2.volumes",
+    ]);
     expect(map("CreateVpcEndpoint", "ec2.amazonaws.com")).toEqual(["vpc.endpoints"]);
     expect(map("ModifyListener", "elasticloadbalancing.amazonaws.com")).toEqual(["elb.load_balancers"]);
     expect(map("CreateBucket", "s3.amazonaws.com")).toEqual(["s3.buckets"]);
@@ -77,7 +99,9 @@ describe("collectorsFor", () => {
     expect(map("CreateTags", "ec2.amazonaws.com", ["i-0abc", "subnet-1"])).toEqual(["ec2.instances", "vpc.subnets"]);
   });
   it("asks for nothing when the call failed or the service isn't modelled", () => {
-    expect(collectorsFor({ eventName: "DeleteVpc", eventSource: "ec2.amazonaws.com", outcome: "failed", resources: [] })).toEqual([]);
+    expect(
+      collectorsFor({ eventName: "DeleteVpc", eventSource: "ec2.amazonaws.com", outcome: "failed", resources: [] }),
+    ).toEqual([]);
     expect(map("CreateTopic", "sns.amazonaws.com")).toEqual([]);
   });
 });
@@ -113,7 +137,11 @@ describe("polling", () => {
 describe("service collectors (ported)", () => {
   it("Lambda: keeps environment variable names, never their values", async () => {
     const r = await lambdaFunctions.collect(
-      ctx({ ListFunctionsCommand: () => ({ Functions: [{ FunctionName: "f", Environment: { Variables: { DB_PASSWORD: "hunter2" } } }] }) }),
+      ctx({
+        ListFunctionsCommand: () => ({
+          Functions: [{ FunctionName: "f", Environment: { Variables: { DB_PASSWORD: "hunter2" } } }],
+        }),
+      }),
     );
     expect(JSON.stringify(r)).not.toContain("hunter2");
     expect(r.rows[0]!.config.envVarNames).toEqual(["DB_PASSWORD"]);
@@ -124,20 +152,39 @@ describe("service collectors (ported)", () => {
     const r = await loadBalancers.collect(
       ctx({
         DescribeLoadBalancersCommand: () => ({
-          LoadBalancers: [{ LoadBalancerArn: lb, LoadBalancerName: "web", Type: "application", Scheme: "internet-facing", VpcId: "vpc-1", AvailabilityZones: [{ ZoneName: "eu-north-1a", SubnetId: "subnet-1" }] }],
+          LoadBalancers: [
+            {
+              LoadBalancerArn: lb,
+              LoadBalancerName: "web",
+              Type: "application",
+              Scheme: "internet-facing",
+              VpcId: "vpc-1",
+              AvailabilityZones: [{ ZoneName: "eu-north-1a", SubnetId: "subnet-1" }],
+            },
+          ],
         }),
-        DescribeTargetGroupsCommand: () => ({ TargetGroups: [{ TargetGroupArn: tg, TargetGroupName: "web-tg", TargetType: "instance" }] }),
+        DescribeTargetGroupsCommand: () => ({
+          TargetGroups: [{ TargetGroupArn: tg, TargetGroupName: "web-tg", TargetType: "instance" }],
+        }),
         DescribeTagsCommand: () => ({ TagDescriptions: [] }),
-        DescribeListenersCommand: () => ({ Listeners: [{ Port: 443, Protocol: "HTTPS", DefaultActions: [{ Type: "forward", TargetGroupArn: tg }] }] }),
-        DescribeTargetHealthCommand: () => ({ TargetHealthDescriptions: [{ Target: { Id: "i-1", Port: 80 }, TargetHealth: { State: "healthy" } }] }),
+        DescribeListenersCommand: () => ({
+          Listeners: [{ Port: 443, Protocol: "HTTPS", DefaultActions: [{ Type: "forward", TargetGroupArn: tg }] }],
+        }),
+        DescribeTargetHealthCommand: () => ({
+          TargetHealthDescriptions: [{ Target: { Id: "i-1", Port: 80 }, TargetHealth: { State: "healthy" } }],
+        }),
       }),
     );
     const rel = r.links.map((l) => `${l.fromType}:${l.relation}:${l.toType}:${l.toId}`);
     expect(rel).toContain("load_balancer:forwards_to:target_group:web-tg/def");
     expect(rel).toContain("target_group:targets:ec2_instance:i-1");
-    expect(r.rows.find((x) => x.type === "target_group")!.status).toEqual({ targets: [{ id: "i-1", state: "healthy", reason: null }] });
+    expect(r.rows.find((x) => x.type === "target_group")!.status).toEqual({
+      targets: [{ id: "i-1", state: "healthy", reason: null }],
+    });
   });
   it("Resource Explorer: no index is 'not enabled', not an empty account", async () => {
-    await expect(resourceExplorer.collect(ctx({ ListIndexesCommand: () => ({ Indexes: [] }) }))).rejects.toThrow(/no index/);
+    await expect(resourceExplorer.collect(ctx({ ListIndexesCommand: () => ({ Indexes: [] }) }))).rejects.toThrow(
+      /no index/,
+    );
   });
 });

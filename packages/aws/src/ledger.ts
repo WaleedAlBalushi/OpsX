@@ -25,8 +25,16 @@ export const PRICES: Record<string, { perUnit: number; unit: string; source: str
   // $0.01 per 1,000 metrics requested; GetMetricData is outside the CloudWatch API free tier.
   "CloudWatch:GetMetricData": { perUnit: 0.01 / 1000, unit: "metric", source: "aws.amazon.com/cloudwatch/pricing" },
   // $0.01 per request (each page counts).
-  "CostExplorer:GetCostAndUsage": { perUnit: 0.01, unit: "request", source: "aws.amazon.com/aws-cost-management/pricing" },
-  "CostExplorer:GetCostForecast": { perUnit: 0.01, unit: "request", source: "aws.amazon.com/aws-cost-management/pricing" },
+  "CostExplorer:GetCostAndUsage": {
+    perUnit: 0.01,
+    unit: "request",
+    source: "aws.amazon.com/aws-cost-management/pricing",
+  },
+  "CostExplorer:GetCostForecast": {
+    perUnit: 0.01,
+    unit: "request",
+    source: "aws.amazon.com/aws-cost-management/pricing",
+  },
   "CostExplorer:GetAnomalies": { perUnit: 0.01, unit: "request", source: "assumed billable (safe side)" },
 };
 
@@ -40,7 +48,15 @@ export class Ledger {
 
   record(r: CallRecord): void {
     const key = `${r.region}|${r.service}|${r.operation}`;
-    const l = this.lines.get(key) ?? { region: r.region, service: r.service, operation: r.operation, calls: 0, units: 0, errors: 0, estUsd: 0 };
+    const l = this.lines.get(key) ?? {
+      region: r.region,
+      service: r.service,
+      operation: r.operation,
+      calls: 0,
+      units: 0,
+      errors: 0,
+      estUsd: 0,
+    };
     l.calls += 1;
     l.units += r.units;
     if (r.error) l.errors += 1;

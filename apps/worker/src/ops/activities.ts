@@ -29,8 +29,14 @@ import { portFactory, sessionName } from "./port";
 // run twice: status changes are guarded by the current status, the lock is keyed by operation, and `opFinish` records
 // evidence only when it is the one that closed the operation.
 
-const ctxOf = (r: { orgId: string; tenantId: string }): DbContext => ({ orgId: r.orgId, tenantIds: [r.tenantId], orgWide: false, userId: null });
-const inTenant = <T>(r: { orgId: string; tenantId: string }, f: (tx: Tx) => Promise<T>) => withContext(pool(), ctxOf(r), f);
+const ctxOf = (r: { orgId: string; tenantId: string }): DbContext => ({
+  orgId: r.orgId,
+  tenantIds: [r.tenantId],
+  orgWide: false,
+  userId: null,
+});
+const inTenant = <T>(r: { orgId: string; tenantId: string }, f: (tx: Tx) => Promise<T>) =>
+  withContext(pool(), ctxOf(r), f);
 
 export type FinalStatus = "succeeded" | "failed" | "unknown" | "rejected" | "expired" | "cancelled";
 
@@ -81,7 +87,12 @@ const writeTarget = (tenantId: string, c: ConnRow, tier: Tier): AwsTarget => ({
   ...readTarget(tenantId, c),
   roleArn: operatorRoleArn(c.aws_account_id, tier, partitionOf(c.role_arn)),
 });
-const targetOf = (op: OpDb): Target => ({ resourceType: op.resource_type, resourceId: op.resource_id, name: op.resource_name, region: op.region });
+const targetOf = (op: OpDb): Target => ({
+  resourceType: op.resource_type,
+  resourceId: op.resource_id,
+  name: op.resource_name,
+  region: op.region,
+});
 const connRef = (op: OpDb): ConnRef => ({ orgId: op.org_id, tenantId: op.tenant_id, connectionId: op.connection_id });
 
 async function loadOp(ref: OpRef): Promise<{ op: OpDb; conn: ConnRow; action: ActionDef } | null> {
@@ -94,14 +105,16 @@ async function loadOp(ref: OpRef): Promise<{ op: OpDb; conn: ConnRow; action: Ac
   });
 }
 
-async function step(tx: Tx, op: Pick<OpDb, "id" | "org_id" | "tenant_id">, name: string, detail?: string): Promise<void> {
-  await tx.query("INSERT INTO operation_steps (operation_id, org_id, tenant_id, name, detail) VALUES ($1, $2, $3, $4, $5)", [
-    op.id,
-    op.org_id,
-    op.tenant_id,
-    name,
-    detail?.slice(0, 2000) ?? null,
-  ]);
+async function step(
+  tx: Tx,
+  op: Pick<OpDb, "id" | "org_id" | "tenant_id">,
+  name: string,
+  detail?: string,
+): Promise<void> {
+  await tx.query(
+    "INSERT INTO operation_steps (operation_id, org_id, tenant_id, name, detail) VALUES ($1, $2, $3, $4, $5)",
+    [op.id, op.org_id, op.tenant_id, name, detail?.slice(0, 2000) ?? null],
+  );
 }
 
 /** Runs `f` with a port and saves what its AWS calls cost to the ledger, even when `f` throws. */
@@ -133,23 +146,38 @@ async function withPort<T>(
 export async function opPreview(p: PreviewInput): Promise<PreviewOutput> {
   const a = ACTION.get(p.action);
   if (!a) return { ok: false, problem: `Unknown action ${p.action}.` };
-  if (!a.resourceTypes.includes(p.resourceType)) return { ok: false, problem: `${a.label} doesn't apply to this kind of resource.` };
+  if (!a.resourceTypes.includes(p.resourceType))
+    return { ok: false, problem: `${a.label} doesn't apply to this kind of resource.` };
   const bad = a.inputProblem(p.input);
   if (bad) return { ok: false, problem: bad };
-  const conn = await inTenant(p.ref, (tx) => tx.one<ConnRow>("SELECT * FROM aws_connections WHERE id = $1", [p.ref.connectionId]));
+  const conn = await inTenant(p.ref, (tx) =>
+    tx.one<ConnRow>("SELECT * FROM aws_connections WHERE id = $1", [p.ref.connectionId]),
+  );
   if (!conn) return { ok: false, problem: "That AWS connection no longer exists." };
-  if (conn.status !== "ok" && conn.status !== "partial") return { ok: false, problem: "Run the connection doctor first." };
+  if (conn.status !== "ok" && conn.status !== "partial")
+    return { ok: false, problem: "Run the connection doctor first." };
   const target: Target = { resourceType: p.resourceType, resourceId: p.resourceId, name: null, region: p.region };
   try {
     return await withPort(p.ref, conn, p.region, null, async (port) => {
       const live = await a.read(port, target, p.input);
-      if (!live) return { ok: false as const, problem: "AWS doesn't know this resource any more (it may have been deleted)." };
+      if (!live)
+        return { ok: false as const, problem: "AWS doesn't know this resource any more (it may have been deleted)." };
       const tags = (live.tags ?? {}) as Record<string, string>;
-      return { ok: true as const, live, stateHash: stateHash(live), plan: a.plan(live, p.input, target), tags, name: tags.Name ?? null };
+      return {
+        ok: true as const,
+        live,
+        stateHash: stateHash(live),
+        plan: a.plan(live, p.input, target),
+        tags,
+        name: tags.Name ?? null,
+      };
     });
   } catch (e) {
     const c = classify(e);
-    return { ok: false, problem: `OpsX couldn't read the resource through the read-only role (${c.code}): ${c.message.slice(0, 300)}` };
+    return {
+      ok: false,
+      problem: `OpsX couldn't read the resource through the read-only role (${c.code}): ${c.message.slice(0, 300)}`,
+    };
   }
 }
 
@@ -198,7 +226,12 @@ export async function opApprovalState(ref: OpRef): Promise<{ status: string; eno
 }
 
 /** Moves an open operation to another open status (never out of a final one). */
-export async function opSetStatus(ref: OpRef, status: "ready" | "paused" | "executing" | "verifying", stepName?: string, detail?: string): Promise<void> {
+export async function opSetStatus(
+  ref: OpRef,
+  status: "ready" | "paused" | "executing" | "verifying",
+  stepName?: string,
+  detail?: string,
+): Promise<void> {
   await inTenant(ref, async (tx) => {
     const op = await tx.one<OpDb>(
       `UPDATE operations SET status = $2, updated_at = now(),
@@ -210,10 +243,15 @@ export async function opSetStatus(ref: OpRef, status: "ready" | "paused" | "exec
   });
 }
 
-export type PrecheckResult = { kind: "ok" } | { kind: "paused"; reason: string } | { kind: "failed"; error: string; before: Record<string, unknown> | null };
+export type PrecheckResult =
+  | { kind: "ok" }
+  | { kind: "paused"; reason: string }
+  | { kind: "failed"; error: string; before: Record<string, unknown> | null };
 
 const paused = (tx: Tx) =>
-  tx.one<{ operations_paused: boolean; operations_pause_reason: string | null }>("SELECT operations_paused, operations_pause_reason FROM organizations WHERE id = opsx_org()");
+  tx.one<{ operations_paused: boolean; operations_pause_reason: string | null }>(
+    "SELECT operations_paused, operations_pause_reason FROM organizations WHERE id = opsx_org()",
+  );
 
 /**
  * Immediately before sending: kill switch off, Operator role enabled, policy and approvals still sufficient (re-read
@@ -225,9 +263,13 @@ export async function opPrecheck(ref: OpRef): Promise<PrecheckResult> {
   const { op, conn, action } = x;
   const gate = await inTenant(ref, async (tx) => {
     const k = await paused(tx);
-    if (k?.operations_paused) return { kind: "paused" as const, reason: k.operations_pause_reason ?? "Operations are paused (kill switch)." };
+    if (k?.operations_paused)
+      return { kind: "paused" as const, reason: k.operations_pause_reason ?? "Operations are paused (kill switch)." };
     if (!conn.operator_tiers.includes(op.tier))
-      return { kind: "failed" as const, error: `The ${op.tier} Operator role isn't enabled on this connection. Deploy it and check it in the connection's Setup tab.` };
+      return {
+        kind: "failed" as const,
+        error: `The ${op.tier} Operator role isn't enabled on this connection. Deploy it and check it in the connection's Setup tab.`,
+      };
     // One operation at a time per resource. Re-running this activity finds its own lock.
     await tx.query(
       `INSERT INTO resource_locks (connection_id, region, resource_id, org_id, tenant_id, operation_id) VALUES ($1, $2, $3, $4, $5, $6)
@@ -239,12 +281,17 @@ export async function opPrecheck(ref: OpRef): Promise<PrecheckResult> {
       [op.connection_id, op.region, op.resource_id],
     );
     if (lock && lock.operation_id !== op.id)
-      return { kind: "failed" as const, error: `Operation #${lock.number} is changing this resource right now. Nothing was done; try again after it finishes.` };
+      return {
+        kind: "failed" as const,
+        error: `Operation #${lock.number} is changing this resource right now. Nothing was done; try again after it finishes.`,
+      };
     return { kind: "ok" as const };
   });
   if (gate.kind !== "ok") return gate.kind === "paused" ? gate : { kind: "failed", error: gate.error, before: null };
 
-  const pc = await withPort(connRef(op), conn, op.region, null, (port) => precheck(action, port, targetOf(op), op.input, op.state_hash));
+  const pc = await withPort(connRef(op), conn, op.region, null, (port) =>
+    precheck(action, port, targetOf(op), op.input, op.state_hash),
+  );
   if (!pc.ok) return { kind: "failed", error: pc.error, before: pc.live };
 
   // The policy and approvals are evaluated again with what AWS shows now (a tag may have changed the environment).
@@ -270,12 +317,25 @@ export async function opPrecheck(ref: OpRef): Promise<PrecheckResult> {
       risk: riskOf(action, op.input),
     });
   });
-  if (again.decision === "deny") return { kind: "failed", error: `Not allowed any more: ${again.reason}`, before: pc.live };
+  if (again.decision === "deny")
+    return { kind: "failed", error: `Not allowed any more: ${again.reason}`, before: pc.live };
   if (again.approvals > op.approvals_required)
-    return { kind: "failed", error: `This change now needs ${again.approvals} approval(s), more than it was approved with: ${again.reason} Request it again.`, before: pc.live };
+    return {
+      kind: "failed",
+      error: `This change now needs ${again.approvals} approval(s), more than it was approved with: ${again.reason} Request it again.`,
+      before: pc.live,
+    };
   await inTenant(ref, async (tx) => {
-    await tx.query("UPDATE operations SET before_state = $2, updated_at = now() WHERE id = $1", [op.id, JSON.stringify(pc.live)]);
-    await step(tx, op, "prechecked", "The resource is as previewed; policy and approvals still hold; the resource is locked for this operation.");
+    await tx.query("UPDATE operations SET before_state = $2, updated_at = now() WHERE id = $1", [
+      op.id,
+      JSON.stringify(pc.live),
+    ]);
+    await step(
+      tx,
+      op,
+      "prechecked",
+      "The resource is as previewed; policy and approvals still hold; the resource is locked for this operation.",
+    );
   });
   return { kind: "ok" };
 }
@@ -288,18 +348,40 @@ export async function opExecute(ref: OpRef, attempt: number): Promise<Sent | { k
   const k = await inTenant(ref, async (tx) => {
     const s = await paused(tx);
     if (s?.operations_paused) return s;
-    await tx.query("UPDATE operations SET status = 'executing', sent_at = coalesce(sent_at, now()), updated_at = now() WHERE id = $1", [op.id]);
-    await step(tx, op, attempt === 1 ? "sending" : "retry", attempt === 1 ? `Sending ${action.label.toLowerCase()} to AWS as session ${sessionName(op.number)}.` : "No clear answer the first time; sending again (safe for this action).");
+    await tx.query(
+      "UPDATE operations SET status = 'executing', sent_at = coalesce(sent_at, now()), updated_at = now() WHERE id = $1",
+      [op.id],
+    );
+    await step(
+      tx,
+      op,
+      attempt === 1 ? "sending" : "retry",
+      attempt === 1
+        ? `Sending ${action.label.toLowerCase()} to AWS as session ${sessionName(op.number)}.`
+        : "No clear answer the first time; sending again (safe for this action).",
+    );
     return null;
   });
   if (k) return { kind: "paused", reason: k.operations_pause_reason ?? "Operations are paused (kill switch)." };
-  const sent = await withPort(connRef(op), conn, op.region, { tier: op.tier, session: sessionName(op.number) }, (port) =>
-    executeOnce(action, port, targetOf(op), op.input, sessionName(op.number)),
+  const sent = await withPort(
+    connRef(op),
+    conn,
+    op.region,
+    { tier: op.tier, session: sessionName(op.number) },
+    (port) => executeOnce(action, port, targetOf(op), op.input, sessionName(op.number)),
   );
   if (sent.kind === "sent")
     await inTenant(ref, async (tx) => {
-      await tx.query("UPDATE operations SET status = 'verifying', result = $2, updated_at = now() WHERE id = $1", [op.id, JSON.stringify(sent.result)]);
-      await step(tx, op, "sent", "AWS accepted the request. Reading the result back: only the read-back decides success.");
+      await tx.query("UPDATE operations SET status = 'verifying', result = $2, updated_at = now() WHERE id = $1", [
+        op.id,
+        JSON.stringify(sent.result),
+      ]);
+      await step(
+        tx,
+        op,
+        "sent",
+        "AWS accepted the request. Reading the result back: only the read-back decides success.",
+      );
     });
   return sent;
 }
@@ -309,7 +391,9 @@ export async function opVerify(ref: OpRef, sinceMs: number): Promise<Checked> {
   const x = await loadOp(ref);
   if (!x) return { error: "The operation or its connection no longer exists." };
   const { op, conn, action } = x;
-  return withPort(connRef(op), conn, op.region, null, (port) => verifyOnce(action, port, targetOf(op), op.input, op.result, sinceMs, Date.now()));
+  return withPort(connRef(op), conn, op.region, null, (port) =>
+    verifyOnce(action, port, targetOf(op), op.input, op.result, sinceMs, Date.now()),
+  );
 }
 
 export interface FinishInput {
@@ -378,7 +462,9 @@ export interface OperatorCheck {
 
 /** Assumes each Operator role once (no change is made) to prove it exists and trusts OpsX with this external ID. */
 export async function operatorCheck(ref: ConnRef, tiers: Tier[]): Promise<OperatorCheck[]> {
-  const conn = await inTenant(ref, (tx) => tx.one<ConnRow>("SELECT * FROM aws_connections WHERE id = $1", [ref.connectionId]));
+  const conn = await inTenant(ref, (tx) =>
+    tx.one<ConnRow>("SELECT * FROM aws_connections WHERE id = $1", [ref.connectionId]),
+  );
   if (!conn) return [];
   const ledger = new Ledger();
   const out: OperatorCheck[] = [];

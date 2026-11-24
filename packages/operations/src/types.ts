@@ -111,7 +111,14 @@ export interface ActionDef {
   plan(live: Live, input: Input, t: Target): Plan;
   /** `opKey` tags what the action creates, so a retry finds it instead of creating a second one. */
   execute(p: Ec2Port, t: Target, input: Input, opKey: string): Promise<Record<string, unknown>>;
-  verify(p: Ec2Port, t: Target, input: Input, result: Record<string, unknown>, sinceMs: number, nowMs: number): Promise<Verify>;
+  verify(
+    p: Ec2Port,
+    t: Target,
+    input: Input,
+    result: Record<string, unknown>,
+    sinceMs: number,
+    nowMs: number,
+  ): Promise<Verify>;
 }
 
 export const stateHash = (live: Live): string => createHash("sha256").update(canonical(live)).digest("hex");
@@ -122,4 +129,9 @@ export function onlyKeys(input: Input, keys: string[]): string | null {
   const extra = Object.keys(input).filter((k) => !keys.includes(k));
   return extra.length ? `Unknown input: ${extra.join(", ")}.` : null;
 }
-export const gone = (what: string): Verify => ({ done: true, ok: false, observed: {}, note: `The ${what} is no longer found.` });
+export const gone = (what: string): Verify => ({
+  done: true,
+  ok: false,
+  observed: {},
+  note: `The ${what} is no longer found.`,
+});

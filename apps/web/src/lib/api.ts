@@ -32,7 +32,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError({ status: 0, title: "OpsX is unreachable", kind: "unavailable", detail: "The OpsX server didn't answer. Check that it is running and your tunnel or network is up." });
+    throw new ApiError({
+      status: 0,
+      title: "OpsX is unreachable",
+      kind: "unavailable",
+      detail: "The OpsX server didn't answer. Check that it is running and your tunnel or network is up.",
+    });
   }
   const text = await res.text();
   const data: unknown = text ? safeJson(text) : null;

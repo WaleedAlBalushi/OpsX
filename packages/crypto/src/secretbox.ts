@@ -18,7 +18,10 @@ const KID = /^[A-Za-z0-9_-]{1,32}$/;
 export function parseKeyring(spec: string): Keyring {
   const keys = new Map<string, Buffer>();
   let current = "";
-  for (const part of spec.split(",").map((s) => s.trim()).filter(Boolean)) {
+  for (const part of spec
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)) {
     const i = part.indexOf(":");
     const kid = i > 0 ? part.slice(0, i) : "";
     const raw = i > 0 ? part.slice(i + 1) : "";
@@ -40,9 +43,13 @@ export function seal(plaintext: string, ring: Keyring): string {
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(`v2:${ring.current}`));
   const ct = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  return ["v2", ring.current, iv.toString("base64"), cipher.getAuthTag().toString("base64"), ct.toString("base64")].join(
-    ":",
-  );
+  return [
+    "v2",
+    ring.current,
+    iv.toString("base64"),
+    cipher.getAuthTag().toString("base64"),
+    ct.toString("base64"),
+  ].join(":");
 }
 
 export function open(sealed: string, ring: Keyring): string {

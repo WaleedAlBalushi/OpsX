@@ -19,9 +19,11 @@ async function orgCtx(orgId: string): Promise<DbContext> {
 export async function listChains(orgId: string): Promise<{ tenantId: string | null; events: number }[]> {
   const ctx = await orgCtx(orgId);
   return withContext(pool(), ctx, async (tx) =>
-    (await tx.query<{ tenant_id: string | null; seq: string }>(
-      "SELECT tenant_id, seq FROM chain_heads ORDER BY tenant_id NULLS FIRST",
-    )).map((r) => ({ tenantId: r.tenant_id, events: Number(r.seq) })),
+    (
+      await tx.query<{ tenant_id: string | null; seq: string }>(
+        "SELECT tenant_id, seq FROM chain_heads ORDER BY tenant_id NULLS FIRST",
+      )
+    ).map((r) => ({ tenantId: r.tenant_id, events: Number(r.seq) })),
   );
 }
 
@@ -60,13 +62,19 @@ export async function verifyBatch(b: BatchIn): Promise<BatchOut> {
   });
 }
 
-export async function recordProgress(p: { orgId: string; runId: string; chains: number; eventsChecked: number }): Promise<void> {
+export async function recordProgress(p: {
+  orgId: string;
+  runId: string;
+  chains: number;
+  eventsChecked: number;
+}): Promise<void> {
   const ctx = await orgCtx(p.orgId);
   await withContext(pool(), ctx, (tx) =>
-    tx.query(
-      "UPDATE verification_runs SET chains = $2, events_checked = $3 WHERE id = $1 AND status = 'running'",
-      [p.runId, p.chains, p.eventsChecked],
-    ),
+    tx.query("UPDATE verification_runs SET chains = $2, events_checked = $3 WHERE id = $1 AND status = 'running'", [
+      p.runId,
+      p.chains,
+      p.eventsChecked,
+    ]),
   );
 }
 
@@ -102,7 +110,12 @@ export async function finishRun(p: {
       targetType: "verification_run",
       targetId: p.runId,
       outcome: p.status === "completed" && p.result.broken.length === 0 ? "succeeded" : "failed",
-      detail: { chains: p.result.chains, eventsChecked: p.result.eventsChecked, brokenChains: p.result.broken.length, error: p.error ?? null },
+      detail: {
+        chains: p.result.chains,
+        eventsChecked: p.result.eventsChecked,
+        brokenChains: p.result.broken.length,
+        error: p.error ?? null,
+      },
     });
   });
 }

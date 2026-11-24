@@ -3,11 +3,7 @@ import {
   ListAnalyzersCommand,
   ListFindingsCommand as ListAAFindingsCommand,
 } from "@aws-sdk/client-accessanalyzer";
-import {
-  CloudTrailClient,
-  DescribeTrailsCommand,
-  GetTrailStatusCommand,
-} from "@aws-sdk/client-cloudtrail";
+import { CloudTrailClient, DescribeTrailsCommand, GetTrailStatusCommand } from "@aws-sdk/client-cloudtrail";
 import {
   ConfigServiceClient,
   DescribeComplianceByConfigRuleCommand,
@@ -31,16 +27,8 @@ import {
   ListMFADevicesCommand,
   type ManagedPolicyDetail,
 } from "@aws-sdk/client-iam";
-import {
-  Inspector2Client,
-  ListFindingsCommand as ListInspectorFindingsCommand,
-} from "@aws-sdk/client-inspector2";
-import {
-  DescribeKeyCommand,
-  GetKeyRotationStatusCommand,
-  KMSClient,
-  ListKeysCommand,
-} from "@aws-sdk/client-kms";
+import { Inspector2Client, ListFindingsCommand as ListInspectorFindingsCommand } from "@aws-sdk/client-inspector2";
+import { DescribeKeyCommand, GetKeyRotationStatusCommand, KMSClient, ListKeysCommand } from "@aws-sdk/client-kms";
 import {
   GetBucketEncryptionCommand,
   GetBucketPolicyStatusCommand,
@@ -48,20 +36,9 @@ import {
   ListBucketsCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
-import {
-  GetFindingsCommand as GetSHFindingsCommand,
-  SecurityHubClient,
-} from "@aws-sdk/client-securityhub";
+import { GetFindingsCommand as GetSHFindingsCommand, SecurityHubClient } from "@aws-sdk/client-securityhub";
 import { ListWebACLsCommand, WAFV2Client } from "@aws-sdk/client-wafv2";
-import {
-  type AwsCollector,
-  type LinkRow,
-  NotEnabled,
-  type ResourceRow,
-  iso,
-  paged,
-  tagsOf,
-} from "./types";
+import { type AwsCollector, type LinkRow, NotEnabled, type ResourceRow, iso, paged, tagsOf } from "./types";
 
 // B2 identity and security collectors. Metadata and findings only: no password, secret, key material, object or log
 // content is read. Access key IDs are kept masked. Policy documents are stored as AWS returns them (they are
@@ -78,8 +55,7 @@ const decode = (doc?: string) => {
 const mask = (id?: string) => (id ? `${id.slice(0, 4)}…${id.slice(-4)}` : null);
 const notEnabled = (e: unknown, re: RegExp, msg: string) => {
   const m = String((e as Error)?.message ?? "");
-  if (re.test(m) || re.test(String((e as Error)?.name ?? "")))
-    throw new NotEnabled(msg);
+  if (re.test(m) || re.test(String((e as Error)?.name ?? ""))) throw new NotEnabled(msg);
   throw e;
 };
 
@@ -218,9 +194,7 @@ export const iamAuthorization: AwsCollector = {
             document: decode(p.PolicyDocument),
           })),
           boundary: ro.PermissionsBoundary?.PermissionsBoundaryArn ?? null,
-          instanceProfiles: (ro.InstanceProfileList ?? [])
-            .map((i) => i.Arn)
-            .filter(Boolean),
+          instanceProfiles: (ro.InstanceProfileList ?? []).map((i) => i.Arn).filter(Boolean),
         },
         // Last use changes on every use: status, not configuration.
         status: {
@@ -239,13 +213,9 @@ export const iamAuthorization: AwsCollector = {
             evidence: ev("RoleDetailList[].AttachedManagedPolicies"),
           });
     }
-    for (const p of pages.flatMap(
-      (x) => x.Policies ?? [],
-    ) as ManagedPolicyDetail[]) {
+    for (const p of pages.flatMap((x) => x.Policies ?? []) as ManagedPolicyDetail[]) {
       if (!p.Arn) continue;
-      const doc = (p.PolicyVersionList ?? []).find(
-        (v) => v.IsDefaultVersion,
-      )?.Document;
+      const doc = (p.PolicyVersionList ?? []).find((v) => v.IsDefaultVersion)?.Document;
       rows.push({
         type: "iam_policy",
         id: p.Arn,
@@ -274,8 +244,7 @@ export function principalsOf(doc: any): string[] {
     const p = s.Principal;
     if (p === "*") out.add("*");
     else if (p && typeof p === "object")
-      for (const v of Object.values(p))
-        [v].flat().forEach((x) => out.add(String(x)));
+      for (const v of Object.values(p)) [v].flat().forEach((x) => out.add(String(x)));
   }
   return [...out].slice(0, 50);
 }
@@ -302,9 +271,7 @@ export const iamCredentials: AwsCollector = {
     const iam = c.client(IAMClient);
     const { ListUsersCommand } = await import("@aws-sdk/client-iam");
     const users = await paged(async (m) => {
-      const o = await iam.send(
-        new ListUsersCommand({ MaxItems: 1000, Marker: m }),
-      );
+      const o = await iam.send(new ListUsersCommand({ MaxItems: 1000, Marker: m }));
       return {
         items: o.Users ?? [],
         next: o.IsTruncated ? o.Marker : undefined,
@@ -316,30 +283,16 @@ export const iamCredentials: AwsCollector = {
       let console: string | null = null;
       try {
         console =
-          iso(
-            (
-              await iam.send(
-                new GetLoginProfileCommand({ UserName: u.UserName }),
-              )
-            ).LoginProfile?.CreateDate,
-          ) ?? "yes";
+          iso((await iam.send(new GetLoginProfileCommand({ UserName: u.UserName }))).LoginProfile?.CreateDate) ?? "yes";
       } catch (e) {
         if (!/NoSuchEntity/.test(String((e as Error).name))) throw e;
       }
-      const mfa =
-        (await iam.send(new ListMFADevicesCommand({ UserName: u.UserName })))
-          .MFADevices ?? [];
-      const keys =
-        (await iam.send(new ListAccessKeysCommand({ UserName: u.UserName })))
-          .AccessKeyMetadata ?? [];
+      const mfa = (await iam.send(new ListMFADevicesCommand({ UserName: u.UserName }))).MFADevices ?? [];
+      const keys = (await iam.send(new ListAccessKeysCommand({ UserName: u.UserName }))).AccessKeyMetadata ?? [];
       const keyRows = [];
       for (const k of keys) {
         const last = k.AccessKeyId
-          ? (
-              await iam.send(
-                new GetAccessKeyLastUsedCommand({ AccessKeyId: k.AccessKeyId }),
-              )
-            ).AccessKeyLastUsed
+          ? (await iam.send(new GetAccessKeyLastUsedCommand({ AccessKeyId: k.AccessKeyId }))).AccessKeyLastUsed
           : undefined;
         keyRows.push({
           key: mask(k.AccessKeyId),
@@ -376,12 +329,10 @@ export const iamCredentials: AwsCollector = {
         },
       });
     }
-    const summary =
-      (await iam.send(new GetAccountSummaryCommand({}))).SummaryMap ?? {};
+    const summary = (await iam.send(new GetAccountSummaryCommand({}))).SummaryMap ?? {};
     let policy: Record<string, unknown> | null = null;
     try {
-      const p = (await iam.send(new GetAccountPasswordPolicyCommand({})))
-        .PasswordPolicy;
+      const p = (await iam.send(new GetAccountPasswordPolicyCommand({}))).PasswordPolicy;
       policy = p
         ? {
             minLength: p.MinimumPasswordLength ?? null,
@@ -427,20 +378,12 @@ export const accessAnalyzer: AwsCollector = {
   scope: "regional",
   actions: ["access-analyzer:ListAnalyzers", "access-analyzer:ListFindings"],
   intervalMin: 60,
-  probe: (c) =>
-    c
-      .client(AccessAnalyzerClient)
-      .send(new ListAnalyzersCommand({ maxResults: 1 })),
+  probe: (c) => c.client(AccessAnalyzerClient).send(new ListAnalyzersCommand({ maxResults: 1 })),
   async collect(c) {
     const aa = c.client(AccessAnalyzerClient);
-    const analyzers =
-      (await aa.send(new ListAnalyzersCommand({ maxResults: 50 }))).analyzers ??
-      [];
+    const analyzers = (await aa.send(new ListAnalyzersCommand({ maxResults: 50 }))).analyzers ?? [];
     const active = analyzers.filter((a) => a.status === "ACTIVE" && a.arn);
-    if (!active.length)
-      throw new NotEnabled(
-        "No active IAM Access Analyzer in this Region. OpsX never creates one.",
-      );
+    if (!active.length) throw new NotEnabled("No active IAM Access Analyzer in this Region. OpsX never creates one.");
     const rows: ResourceRow[] = [];
     let complete = true;
     for (const a of active.slice(0, 5)) {
@@ -495,13 +438,7 @@ export const securityHub: AwsCollector = {
     c
       .client(SecurityHubClient)
       .send(new GetSHFindingsCommand({ MaxResults: 1 }))
-      .catch((e) =>
-        notEnabled(
-          e,
-          /not subscribed|InvalidAccess/i,
-          "Security Hub isn't enabled in this Region.",
-        ),
-      ),
+      .catch((e) => notEnabled(e, /not subscribed|InvalidAccess/i, "Security Hub isn't enabled in this Region.")),
   async collect(c) {
     const sh = c.client(SecurityHubClient);
     let r;
@@ -545,9 +482,7 @@ export const securityHub: AwsCollector = {
           source: "Security Hub",
           product: f.ProductName ?? null,
           severity: f.Severity?.Label ?? null,
-          resources: (f.Resources ?? [])
-            .slice(0, 10)
-            .map((x) => ({ type: x.Type ?? null, id: x.Id ?? null })),
+          resources: (f.Resources ?? []).slice(0, 10).map((x) => ({ type: x.Type ?? null, id: x.Id ?? null })),
           compliance: f.Compliance?.Status ?? null,
           generator: f.GeneratorId?.slice(0, 200) ?? null,
           firstSeen: f.FirstObservedAt ?? f.CreatedAt ?? null,
@@ -565,23 +500,14 @@ export const guardDuty: AwsCollector = {
   category: "security",
   types: ["guardduty_finding"],
   scope: "regional",
-  actions: [
-    "guardduty:ListDetectors",
-    "guardduty:ListFindings",
-    "guardduty:GetFindings",
-  ],
+  actions: ["guardduty:ListDetectors", "guardduty:ListFindings", "guardduty:GetFindings"],
   intervalMin: 60,
-  probe: (c) =>
-    c.client(GuardDutyClient).send(new ListDetectorsCommand({ MaxResults: 1 })),
+  probe: (c) => c.client(GuardDutyClient).send(new ListDetectorsCommand({ MaxResults: 1 })),
   async collect(c) {
     const gd = c.client(GuardDutyClient);
-    const det =
-      (await gd.send(new ListDetectorsCommand({ MaxResults: 10 })))
-        .DetectorIds ?? [];
+    const det = (await gd.send(new ListDetectorsCommand({ MaxResults: 10 }))).DetectorIds ?? [];
     if (!det.length)
-      throw new NotEnabled(
-        "GuardDuty isn't enabled in this Region. OpsX never enables it (it is a paid service).",
-      );
+      throw new NotEnabled("GuardDuty isn't enabled in this Region. OpsX never enables it (it is a paid service).");
     const ids = await paged(async (t) => {
       const o = await gd.send(
         new ListGDFindingsCommand({
@@ -618,10 +544,7 @@ export const guardDuty: AwsCollector = {
             severity: sev >= 7 ? "HIGH" : sev >= 4 ? "MEDIUM" : "LOW",
             score: sev,
             resourceType: f.Resource?.ResourceType ?? null,
-            resources: [
-              f.Resource?.InstanceDetails?.InstanceId,
-              f.Resource?.AccessKeyDetails?.UserName,
-            ]
+            resources: [f.Resource?.InstanceDetails?.InstanceId, f.Resource?.AccessKeyDetails?.UserName]
               .filter(Boolean)
               .map((id) => ({ type: f.Resource?.ResourceType ?? null, id })),
             firstSeen: f.CreatedAt ?? null,
@@ -646,10 +569,7 @@ export const inspector: AwsCollector = {
   scope: "regional",
   actions: ["inspector2:ListFindings"],
   intervalMin: 120,
-  probe: (c) =>
-    c
-      .client(Inspector2Client)
-      .send(new ListInspectorFindingsCommand({ maxResults: 1 })),
+  probe: (c) => c.client(Inspector2Client).send(new ListInspectorFindingsCommand({ maxResults: 1 })),
   async collect(c) {
     const ins = c.client(Inspector2Client);
     let r;
@@ -689,9 +609,7 @@ export const inspector: AwsCollector = {
           source: "Amazon Inspector",
           severity: f.severity ?? null,
           findingType: f.type ?? null,
-          resources: (f.resources ?? [])
-            .slice(0, 5)
-            .map((x) => ({ type: x.type ?? null, id: x.id ?? null })),
+          resources: (f.resources ?? []).slice(0, 5).map((x) => ({ type: x.type ?? null, id: x.id ?? null })),
           firstSeen: iso(f.firstObservedAt),
         },
         status: { lastSeen: iso(f.lastObservedAt) },
@@ -709,21 +627,14 @@ export const trails: AwsCollector = {
   scope: "regional",
   actions: ["cloudtrail:DescribeTrails", "cloudtrail:GetTrailStatus"],
   intervalMin: 360,
-  probe: (c) =>
-    c
-      .client(CloudTrailClient)
-      .send(new DescribeTrailsCommand({ includeShadowTrails: false })),
+  probe: (c) => c.client(CloudTrailClient).send(new DescribeTrailsCommand({ includeShadowTrails: false })),
   async collect(c) {
     const ct = c.client(CloudTrailClient);
-    const list =
-      (await ct.send(new DescribeTrailsCommand({ includeShadowTrails: false })))
-        .trailList ?? [];
+    const list = (await ct.send(new DescribeTrailsCommand({ includeShadowTrails: false }))).trailList ?? [];
     const rows: ResourceRow[] = [];
     for (const t of list) {
       if (!t.TrailARN) continue;
-      const st = await ct
-        .send(new GetTrailStatusCommand({ Name: t.TrailARN }))
-        .catch(() => null);
+      const st = await ct.send(new GetTrailStatusCommand({ Name: t.TrailARN })).catch(() => null);
       rows.push({
         type: "cloudtrail_trail",
         id: t.TrailARN,
@@ -766,26 +677,15 @@ export const configRecorders: AwsCollector = {
     "config:GetResourceConfigHistory",
   ],
   intervalMin: 360,
-  probe: (c) =>
-    c
-      .client(ConfigServiceClient)
-      .send(new DescribeConfigurationRecordersCommand({})),
+  probe: (c) => c.client(ConfigServiceClient).send(new DescribeConfigurationRecordersCommand({})),
   async collect(c) {
     const cs = c.client(ConfigServiceClient);
-    const recs =
-      (await cs.send(new DescribeConfigurationRecordersCommand({})))
-        .ConfigurationRecorders ?? [];
+    const recs = (await cs.send(new DescribeConfigurationRecordersCommand({}))).ConfigurationRecorders ?? [];
     if (!recs.length)
-      throw new NotEnabled(
-        "AWS Config isn't recording in this Region. OpsX never turns it on (it is a paid service).",
-      );
-    const st =
-      (await cs.send(new DescribeConfigurationRecorderStatusCommand({})))
-        .ConfigurationRecordersStatus ?? [];
+      throw new NotEnabled("AWS Config isn't recording in this Region. OpsX never turns it on (it is a paid service).");
+    const st = (await cs.send(new DescribeConfigurationRecorderStatusCommand({}))).ConfigurationRecordersStatus ?? [];
     const comp = await paged(async (t) => {
-      const o = await cs.send(
-        new DescribeComplianceByConfigRuleCommand({ NextToken: t }),
-      );
+      const o = await cs.send(new DescribeComplianceByConfigRuleCommand({ NextToken: t }));
       return { items: o.ComplianceByConfigRules ?? [], next: o.NextToken };
     }, 5);
     const nonCompliant = comp.items
@@ -840,21 +740,13 @@ export const kmsKeys: AwsCollector = {
     const rows: ResourceRow[] = [];
     for (const k of keys.items.slice(0, 200)) {
       if (!k.KeyId) continue;
-      const d = (await kms.send(new DescribeKeyCommand({ KeyId: k.KeyId })))
-        .KeyMetadata;
+      const d = (await kms.send(new DescribeKeyCommand({ KeyId: k.KeyId }))).KeyMetadata;
       if (!d) continue;
       let rotation: boolean | null = null;
-      if (
-        d.KeyManager === "CUSTOMER" &&
-        d.KeySpec === "SYMMETRIC_DEFAULT" &&
-        d.KeyState === "Enabled"
-      )
+      if (d.KeyManager === "CUSTOMER" && d.KeySpec === "SYMMETRIC_DEFAULT" && d.KeyState === "Enabled")
         rotation =
-          (
-            await kms
-              .send(new GetKeyRotationStatusCommand({ KeyId: k.KeyId }))
-              .catch(() => null)
-          )?.KeyRotationEnabled ?? null;
+          (await kms.send(new GetKeyRotationStatusCommand({ KeyId: k.KeyId })).catch(() => null))?.KeyRotationEnabled ??
+          null;
       rows.push({
         type: "kms_key",
         id: k.KeyId,
@@ -890,10 +782,7 @@ export const wafAcls: AwsCollector = {
   scope: "regional",
   actions: ["wafv2:ListWebACLs"],
   intervalMin: 360,
-  probe: (c) =>
-    c
-      .client(WAFV2Client)
-      .send(new ListWebACLsCommand({ Scope: "REGIONAL", Limit: 1 })),
+  probe: (c) => c.client(WAFV2Client).send(new ListWebACLsCommand({ Scope: "REGIONAL", Limit: 1 })),
   async collect(c) {
     const w = c.client(WAFV2Client);
     const r = await paged(async (m) => {
@@ -906,8 +795,7 @@ export const wafAcls: AwsCollector = {
       );
       return {
         items: o.WebACLs ?? [],
-        next:
-          o.NextMarker && (o.WebACLs ?? []).length ? o.NextMarker : undefined,
+        next: o.NextMarker && (o.WebACLs ?? []).length ? o.NextMarker : undefined,
       };
     }, 3);
     const rows: ResourceRow[] = r.items
@@ -941,43 +829,30 @@ export const s3Security: AwsCollector = {
     "s3:GetEncryptionConfiguration",
   ],
   intervalMin: 360,
-  probe: (c) =>
-    c.client(S3Client).send(new ListBucketsCommand({ MaxBuckets: 1 })),
+  probe: (c) => c.client(S3Client).send(new ListBucketsCommand({ MaxBuckets: 1 })),
   async collect(c) {
     const list = await paged(async (t) => {
-      const o = await c
-        .client(S3Client)
-        .send(
-          new ListBucketsCommand({ MaxBuckets: 1000, ContinuationToken: t }),
-        );
+      const o = await c.client(S3Client).send(new ListBucketsCommand({ MaxBuckets: 1000, ContinuationToken: t }));
       return { items: o.Buckets ?? [], next: o.ContinuationToken };
     });
     const rows: ResourceRow[] = [];
     for (const b of list.items.slice(0, 200)) {
       if (!b.Name) continue;
       const s3 = c.client(S3Client, b.BucketRegion || c.apiRegion);
-      const absent = (e: unknown, code: RegExp) =>
-        code.test(String((e as Error).name)) ? null : Promise.reject(e);
-      const pab = await s3
-        .send(new GetPublicAccessBlockCommand({ Bucket: b.Name }))
-        .then(
-          (o) => o.PublicAccessBlockConfiguration ?? null,
-          (e) => absent(e, /NoSuchPublicAccessBlockConfiguration/),
-        );
-      const pol = await s3
-        .send(new GetBucketPolicyStatusCommand({ Bucket: b.Name }))
-        .then(
-          (o) => o.PolicyStatus?.IsPublic ?? false,
-          (e) => absent(e, /NoSuchBucketPolicy/),
-        );
-      const enc = await s3
-        .send(new GetBucketEncryptionCommand({ Bucket: b.Name }))
-        .then(
-          (o) =>
-            o.ServerSideEncryptionConfiguration?.Rules?.[0]
-              ?.ApplyServerSideEncryptionByDefault?.SSEAlgorithm ?? null,
-          (e) => absent(e, /ServerSideEncryptionConfigurationNotFound/),
-        );
+      const absent = (e: unknown, code: RegExp) => (code.test(String((e as Error).name)) ? null : Promise.reject(e));
+      const pab = await s3.send(new GetPublicAccessBlockCommand({ Bucket: b.Name })).then(
+        (o) => o.PublicAccessBlockConfiguration ?? null,
+        (e) => absent(e, /NoSuchPublicAccessBlockConfiguration/),
+      );
+      const pol = await s3.send(new GetBucketPolicyStatusCommand({ Bucket: b.Name })).then(
+        (o) => o.PolicyStatus?.IsPublic ?? false,
+        (e) => absent(e, /NoSuchBucketPolicy/),
+      );
+      const enc = await s3.send(new GetBucketEncryptionCommand({ Bucket: b.Name })).then(
+        (o) =>
+          o.ServerSideEncryptionConfiguration?.Rules?.[0]?.ApplyServerSideEncryptionByDefault?.SSEAlgorithm ?? null,
+        (e) => absent(e, /ServerSideEncryptionConfigurationNotFound/),
+      );
       rows.push({
         type: "s3_bucket_security",
         id: b.Name,

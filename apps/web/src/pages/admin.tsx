@@ -116,7 +116,9 @@ function UsersCard() {
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {u.bindings.length === 0 && <span className="text-sm text-muted-foreground">No role: sees nothing</span>}
+                      {u.bindings.length === 0 && (
+                        <span className="text-sm text-muted-foreground">No role: sees nothing</span>
+                      )}
                       {u.bindings.map((b) => (
                         <Badge key={b.id} variant="secondary" className="gap-1 pr-1">
                           {ROLE_LABEL[b.role]} · {b.tenant_name ?? "All customers"}
@@ -151,7 +153,8 @@ function UsersCard() {
                         aria-label={`Disable ${u.name}`}
                         title="Disable and end all sessions"
                         onClick={() => {
-                          if (window.confirm(`Disable ${u.name}? Their sessions end immediately.`)) disable.mutate(u.id);
+                          if (window.confirm(`Disable ${u.name}? Their sessions end immediately.`))
+                            disable.mutate(u.id);
                         }}
                       >
                         <UserX />
@@ -192,7 +195,9 @@ function GrantDialog({ user }: { user: UserRow }) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Grant a role to {user.name}</DialogTitle>
-          <DialogDescription>Organization-wide roles see every customer. Prefer a customer-scoped role where it is enough.</DialogDescription>
+          <DialogDescription>
+            Organization-wide roles see every customer. Prefer a customer-scoped role where it is enough.
+          </DialogDescription>
         </DialogHeader>
         {grant.error && <p className="text-sm text-status-bad">{messageOf(grant.error)}</p>}
         <div className="grid gap-4">
@@ -242,7 +247,8 @@ function NewUserDialog() {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
   const create = useMutation({
-    mutationFn: (b: { name: string; email: string }) => api.post<{ id: string; email: string; oneTimePassword: string }>("/users", b),
+    mutationFn: (b: { name: string; email: string }) =>
+      api.post<{ id: string; email: string; oneTimePassword: string }>("/users", b),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["users"] });
     },
@@ -276,7 +282,9 @@ function NewUserDialog() {
                 variant="ghost"
                 size="icon"
                 aria-label="Copy one-time password"
-                onClick={() => void navigator.clipboard?.writeText(create.data!.oneTimePassword).then(() => toast.success("Copied"))}
+                onClick={() =>
+                  void navigator.clipboard?.writeText(create.data!.oneTimePassword).then(() => toast.success("Copied"))
+                }
               >
                 <Copy />
               </Button>
@@ -291,7 +299,9 @@ function NewUserDialog() {
               <DialogTitle>Add person</DialogTitle>
               <DialogDescription>They get a one-time password and no role until you grant one.</DialogDescription>
             </DialogHeader>
-            {create.error && !Object.keys(errors).length && <p className="text-sm text-status-bad">{messageOf(create.error)}</p>}
+            {create.error && !Object.keys(errors).length && (
+              <p className="text-sm text-status-bad">{messageOf(create.error)}</p>
+            )}
             <div className="grid gap-2">
               <Label htmlFor="u-name">Name</Label>
               <Input id="u-name" name="name" required aria-invalid={!!errors.name} />
@@ -314,7 +324,11 @@ function NewUserDialog() {
 }
 
 function PlatformCard() {
-  const health = useQuery({ queryKey: ["health"], queryFn: () => api.get<HealthReport>("/health"), refetchInterval: 30_000 });
+  const health = useQuery({
+    queryKey: ["health"],
+    queryFn: () => api.get<HealthReport>("/health"),
+    refetchInterval: 30_000,
+  });
   return (
     <Card>
       <CardHeader>

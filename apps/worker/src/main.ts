@@ -21,7 +21,9 @@ const QUEUES = {
   operations: { taskQueue: OPERATIONS_TASK_QUEUE, activities: operationActivities },
   mobility: { taskQueue: MOBILITY_TASK_QUEUE, activities: backupActivities },
 } as const;
-const selected = (process.env.OPSX_WORKER_QUEUES ?? "platform").split(",").map((s) => s.trim()) as Array<keyof typeof QUEUES>;
+const selected = (process.env.OPSX_WORKER_QUEUES ?? "platform").split(",").map((s) => s.trim()) as Array<
+  keyof typeof QUEUES
+>;
 const workerId = `${hostname()}:${process.pid}`;
 
 async function beat(): Promise<void> {
@@ -51,7 +53,8 @@ async function connect(): Promise<NativeConnection> {
 }
 
 async function main(): Promise<void> {
-  for (const q of selected) if (!QUEUES[q]) throw new Error(`Unknown worker queue "${q}" (use platform, discovery, operations, mobility).`);
+  for (const q of selected)
+    if (!QUEUES[q]) throw new Error(`Unknown worker queue "${q}" (use platform, discovery, operations, mobility).`);
   const connection = await connect();
   const workers = await Promise.all(
     selected.map((q) =>
@@ -66,7 +69,10 @@ async function main(): Promise<void> {
     ),
   );
   await beat();
-  const timer = setInterval(() => beat().catch((e: Error) => console.error(`[worker] heartbeat failed: ${e.message}`)), 30_000);
+  const timer = setInterval(
+    () => beat().catch((e: Error) => console.error(`[worker] heartbeat failed: ${e.message}`)),
+    30_000,
+  );
   console.log(`[worker] ${workerId} polling ${selected.map((q) => QUEUES[q].taskQueue).join(", ")} on ${address}`);
   try {
     await Promise.all(workers.map((w) => w.run())); // return after SIGINT/SIGTERM once in-flight tasks are handed back

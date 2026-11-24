@@ -51,14 +51,28 @@ export function TimeSeries({ label, unit, points, windowMs, gapMs, max, format =
           No points read: a gap, not zero.
         </div>
       ) : (
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-[120px] w-full rounded-md border bg-muted/30" role="img" aria-labelledby={id}>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          className="h-[120px] w-full rounded-md border bg-muted/30"
+          role="img"
+          aria-labelledby={id}
+        >
           <title id={id}>
-            {label}: {pts.length} points over the window, latest {latest ? format(latest.v) : "none"} {unit}, scale 0 to {format(top)} {unit}
+            {label}: {pts.length} points over the window, latest {latest ? format(latest.v) : "none"} {unit}, scale 0 to{" "}
+            {format(top)} {unit}
           </title>
           <line x1={PAD} x2={W - PAD} y1={y(top / 2)} y2={y(top / 2)} className="stroke-border" strokeDasharray="3 3" />
           {runs.map((run, i) =>
             run.length > 1 ? (
-              <path key={i} d={path(run)} fill="none" className="stroke-chart-2" strokeWidth={1.75} vectorEffect="non-scaling-stroke" />
+              <path
+                key={i}
+                d={path(run)}
+                fill="none"
+                className="stroke-chart-2"
+                strokeWidth={1.75}
+                vectorEffect="non-scaling-stroke"
+              />
             ) : (
               <circle key={i} cx={x(run[0]!.t)} cy={y(run[0]!.v)} r={3} className="fill-chart-2" />
             ),

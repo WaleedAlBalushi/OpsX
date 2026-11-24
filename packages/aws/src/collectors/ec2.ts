@@ -11,14 +11,7 @@ import {
   type IpPermission,
 } from "@aws-sdk/client-ec2";
 import { normalizeInstance, normalizeVolume } from "../reads";
-import {
-  type AwsCollector,
-  type LinkRow,
-  type ResourceRow,
-  iso,
-  paged,
-  tagsOf,
-} from "./types";
+import { type AwsCollector, type LinkRow, type ResourceRow, iso, paged, tagsOf } from "./types";
 
 // EC2 compute, storage and security-group collectors. Read-only Describe calls; public addresses are recorded only as
 // "has one" (as in Stage 4a), never the address itself.
@@ -34,18 +27,11 @@ export const instances: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeInstances"],
   intervalMin: 15,
-  probe: (c) =>
-    dry(() =>
-      c
-        .client(EC2Client)
-        .send(new DescribeInstancesCommand({ DryRun: true, MaxResults: 5 })),
-    ),
+  probe: (c) => dry(() => c.client(EC2Client).send(new DescribeInstancesCommand({ DryRun: true, MaxResults: 5 }))),
   async collect(c) {
     const ec2 = c.client(EC2Client);
     const r = await paged(async (t) => {
-      const o = await ec2.send(
-        new DescribeInstancesCommand({ MaxResults: 100, NextToken: t }),
-      );
+      const o = await ec2.send(new DescribeInstancesCommand({ MaxResults: 100, NextToken: t }));
       return {
         items: (o.Reservations ?? []).flatMap((x) => x.Instances ?? []),
         next: o.NextToken,
@@ -56,9 +42,7 @@ export const instances: AwsCollector = {
     for (const i of r.items) {
       if (!i.InstanceId) continue;
       const n = normalizeInstance(i);
-      const enis = (i.NetworkInterfaces ?? [])
-        .map((e) => e.NetworkInterfaceId)
-        .filter(Boolean) as string[];
+      const enis = (i.NetworkInterfaces ?? []).map((e) => e.NetworkInterfaceId).filter(Boolean) as string[];
       rows.push({
         type: "ec2_instance",
         id: n.id,
@@ -113,18 +97,11 @@ export const volumes: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeVolumes"],
   intervalMin: 15,
-  probe: (c) =>
-    dry(() =>
-      c
-        .client(EC2Client)
-        .send(new DescribeVolumesCommand({ DryRun: true, MaxResults: 5 })),
-    ),
+  probe: (c) => dry(() => c.client(EC2Client).send(new DescribeVolumesCommand({ DryRun: true, MaxResults: 5 }))),
   async collect(c) {
     const ec2 = c.client(EC2Client);
     const r = await paged(async (t) => {
-      const o = await ec2.send(
-        new DescribeVolumesCommand({ MaxResults: 500, NextToken: t }),
-      );
+      const o = await ec2.send(new DescribeVolumesCommand({ MaxResults: 500, NextToken: t }));
       return { items: o.Volumes ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = [];
@@ -173,15 +150,13 @@ export const snapshots: AwsCollector = {
   intervalMin: 60,
   probe: (c) =>
     dry(() =>
-      c
-        .client(EC2Client)
-        .send(
-          new DescribeSnapshotsCommand({
-            DryRun: true,
-            OwnerIds: ["self"],
-            MaxResults: 5,
-          }),
-        ),
+      c.client(EC2Client).send(
+        new DescribeSnapshotsCommand({
+          DryRun: true,
+          OwnerIds: ["self"],
+          MaxResults: 5,
+        }),
+      ),
     ),
   async collect(c) {
     const ec2 = c.client(EC2Client);
@@ -240,15 +215,13 @@ export const images: AwsCollector = {
   intervalMin: 60,
   probe: (c) =>
     dry(() =>
-      c
-        .client(EC2Client)
-        .send(
-          new DescribeImagesCommand({
-            DryRun: true,
-            Owners: ["self"],
-            MaxResults: 5,
-          }),
-        ),
+      c.client(EC2Client).send(
+        new DescribeImagesCommand({
+          DryRun: true,
+          Owners: ["self"],
+          MaxResults: 5,
+        }),
+      ),
     ),
   async collect(c) {
     const ec2 = c.client(EC2Client);
@@ -295,13 +268,7 @@ export const networkInterfaces: AwsCollector = {
   actions: ["ec2:DescribeNetworkInterfaces"],
   intervalMin: 15,
   probe: (c) =>
-    dry(() =>
-      c
-        .client(EC2Client)
-        .send(
-          new DescribeNetworkInterfacesCommand({ DryRun: true, MaxResults: 5 }),
-        ),
-    ),
+    dry(() => c.client(EC2Client).send(new DescribeNetworkInterfacesCommand({ DryRun: true, MaxResults: 5 }))),
   async collect(c) {
     const ec2 = c.client(EC2Client);
     const r = await paged(async (t) => {
@@ -334,9 +301,7 @@ export const networkInterfaces: AwsCollector = {
           subnetId: e.SubnetId ?? null,
           privateIp: e.PrivateIpAddress ?? null,
           hasPublicIp: !!e.Association?.PublicIp,
-          securityGroups: (e.Groups ?? [])
-            .map((g) => g.GroupId)
-            .filter(Boolean),
+          securityGroups: (e.Groups ?? []).map((g) => g.GroupId).filter(Boolean),
           attachedInstance: e.Attachment?.InstanceId ?? null,
           sourceDestCheck: e.SourceDestCheck ?? null,
         },
@@ -387,10 +352,7 @@ export const elasticIps: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeAddresses"],
   intervalMin: 15,
-  probe: (c) =>
-    dry(() =>
-      c.client(EC2Client).send(new DescribeAddressesCommand({ DryRun: true })),
-    ),
+  probe: (c) => dry(() => c.client(EC2Client).send(new DescribeAddressesCommand({ DryRun: true }))),
   async collect(c) {
     // DescribeAddresses has no paging: one call returns all addresses in the Region.
     const o = await c.client(EC2Client).send(new DescribeAddressesCommand({}));
@@ -446,12 +408,8 @@ export function rulesOf(perms: IpPermission[] | undefined) {
     from: p.FromPort ?? null,
     to: p.ToPort ?? null,
     cidrs: (p.IpRanges ?? []).map((x) => x.CidrIp).filter(Boolean) as string[],
-    ipv6: (p.Ipv6Ranges ?? [])
-      .map((x) => x.CidrIpv6)
-      .filter(Boolean) as string[],
-    prefixLists: (p.PrefixListIds ?? [])
-      .map((x) => x.PrefixListId)
-      .filter(Boolean) as string[],
+    ipv6: (p.Ipv6Ranges ?? []).map((x) => x.CidrIpv6).filter(Boolean) as string[],
+    prefixLists: (p.PrefixListIds ?? []).map((x) => x.PrefixListId).filter(Boolean) as string[],
     groups: (p.UserIdGroupPairs ?? []).map((x) => ({
       id: x.GroupId ?? null,
       account: x.UserId ?? null,
@@ -475,20 +433,11 @@ export const securityGroups: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeSecurityGroups"],
   intervalMin: 15,
-  probe: (c) =>
-    dry(() =>
-      c
-        .client(EC2Client)
-        .send(
-          new DescribeSecurityGroupsCommand({ DryRun: true, MaxResults: 5 }),
-        ),
-    ),
+  probe: (c) => dry(() => c.client(EC2Client).send(new DescribeSecurityGroupsCommand({ DryRun: true, MaxResults: 5 }))),
   async collect(c) {
     const ec2 = c.client(EC2Client);
     const r = await paged(async (t) => {
-      const o = await ec2.send(
-        new DescribeSecurityGroupsCommand({ MaxResults: 1000, NextToken: t }),
-      );
+      const o = await ec2.send(new DescribeSecurityGroupsCommand({ MaxResults: 1000, NextToken: t }));
       return { items: o.SecurityGroups ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = [];
@@ -550,18 +499,11 @@ export const networkAcls: AwsCollector = {
   scope: "regional",
   actions: ["ec2:DescribeNetworkAcls"],
   intervalMin: 15,
-  probe: (c) =>
-    dry(() =>
-      c
-        .client(EC2Client)
-        .send(new DescribeNetworkAclsCommand({ DryRun: true, MaxResults: 5 })),
-    ),
+  probe: (c) => dry(() => c.client(EC2Client).send(new DescribeNetworkAclsCommand({ DryRun: true, MaxResults: 5 }))),
   async collect(c) {
     const ec2 = c.client(EC2Client);
     const r = await paged(async (t) => {
-      const o = await ec2.send(
-        new DescribeNetworkAclsCommand({ MaxResults: 1000, NextToken: t }),
-      );
+      const o = await ec2.send(new DescribeNetworkAclsCommand({ MaxResults: 1000, NextToken: t }));
       return { items: o.NetworkAcls ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = [];
@@ -588,14 +530,8 @@ export const networkAcls: AwsCollector = {
               from: e.PortRange?.From ?? null,
               to: e.PortRange?.To ?? null,
             }))
-            .sort(
-              (a, b) =>
-                Number(a.egress) - Number(b.egress) ||
-                (a.rule ?? 0) - (b.rule ?? 0),
-            ),
-          subnets: (n.Associations ?? [])
-            .map((a) => a.SubnetId)
-            .filter(Boolean),
+            .sort((a, b) => Number(a.egress) - Number(b.egress) || (a.rule ?? 0) - (b.rule ?? 0)),
+          subnets: (n.Associations ?? []).map((a) => a.SubnetId).filter(Boolean),
         },
       });
       if (n.VpcId)

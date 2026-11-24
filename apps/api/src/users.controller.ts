@@ -53,7 +53,14 @@ export class UsersController {
         `INSERT INTO users (org_id, email, name, password_hash, must_change_password) VALUES ($1, $2, $3, $4, true) RETURNING id`,
         [a.orgId, b.email, b.name, hash],
       );
-      await recordBy(tx, a, { tenantId: null, action: "user.created", targetType: "user", targetId: u!.id, outcome: "succeeded", detail: { email: b.email } });
+      await recordBy(tx, a, {
+        tenantId: null,
+        action: "user.created",
+        targetType: "user",
+        targetId: u!.id,
+        outcome: "succeeded",
+        detail: { email: b.email },
+      });
       return { id: u!.id, email: b.email, oneTimePassword: once };
     });
   }
@@ -67,7 +74,13 @@ export class UsersController {
       const r = await tx.query("UPDATE users SET status = 'disabled' WHERE id = $1 RETURNING id", [id]);
       if (!r.length) throw problems.notFound("That user");
       await tx.query("DELETE FROM sessions WHERE user_id = $1", [id]);
-      await recordBy(tx, a, { tenantId: null, action: "user.disabled", targetType: "user", targetId: id, outcome: "succeeded" });
+      await recordBy(tx, a, {
+        tenantId: null,
+        action: "user.disabled",
+        targetType: "user",
+        targetId: id,
+        outcome: "succeeded",
+      });
       return { ok: true };
     });
   }

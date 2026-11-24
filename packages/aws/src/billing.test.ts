@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { billingFailure, billingStatement, monthStart, pointsOf, projectOwnCost, readBilling, requestGate, summarize, ymd } from "./billing";
+import {
+  billingFailure,
+  billingStatement,
+  monthStart,
+  pointsOf,
+  projectOwnCost,
+  readBilling,
+  requestGate,
+  summarize,
+  ymd,
+} from "./billing";
 import type { CollectCtx } from "./collectors/types";
 
 // Ported from OpsX v2 `aws/billing.test.ts` (pointsOf, dates, summarize, failure), plus the cap gate, the billing read
@@ -11,11 +21,27 @@ describe("pointsOf", () => {
       {
         TimePeriod: { Start: "2026-11-09", End: "2026-11-10" },
         Estimated: true,
-        Groups: [{ Keys: ["Amazon Elastic Compute Cloud - Compute"], Metrics: { UnblendedCost: { Amount: "1.2345", Unit: "USD" } } }],
+        Groups: [
+          {
+            Keys: ["Amazon Elastic Compute Cloud - Compute"],
+            Metrics: { UnblendedCost: { Amount: "1.2345", Unit: "USD" } },
+          },
+        ],
       },
-      { TimePeriod: { Start: "2026-11-08", End: "2026-11-09" }, Groups: [{ Keys: ["AWS Lambda"], Metrics: { UnblendedCost: { Amount: "not-a-number", Unit: "USD" } } }] },
+      {
+        TimePeriod: { Start: "2026-11-08", End: "2026-11-09" },
+        Groups: [{ Keys: ["AWS Lambda"], Metrics: { UnblendedCost: { Amount: "not-a-number", Unit: "USD" } } }],
+      },
     ]);
-    expect(p).toEqual([{ period: "2026-11-09", key: "Amazon Elastic Compute Cloud - Compute", amount: 1.2345, unit: "USD", estimated: true }]);
+    expect(p).toEqual([
+      {
+        period: "2026-11-09",
+        key: "Amazon Elastic Compute Cloud - Compute",
+        amount: 1.2345,
+        unit: "USD",
+        estimated: true,
+      },
+    ]);
   });
 });
 
@@ -30,7 +56,13 @@ describe("dates", () => {
 
 describe("summarize", () => {
   const now = new Date("2026-11-10T12:00:00Z");
-  const row = (period: string, key: string, amount: number, estimated = false) => ({ period, key, amount, unit: "USD", estimated });
+  const row = (period: string, key: string, amount: number, estimated = false) => ({
+    period,
+    key,
+    amount,
+    unit: "USD",
+    estimated,
+  });
   const days = [
     ...Array.from({ length: 31 }, (_, i) => row(`2026-10-${String(i + 1).padStart(2, "0")}`, "EC2", 1)),
     ...Array.from({ length: 10 }, (_, i) => row(`2026-11-${String(i + 1).padStart(2, "0")}`, "EC2", 1, i === 9)),
@@ -61,8 +93,16 @@ describe("billing failures and the cap", () => {
       err = e;
     }
     expect(billingFailure(err).state).toBe("cap");
-    expect(billingFailure(Object.assign(new Error("User not enabled for cost explorer access"), { name: "AccessDeniedException" })).state).toBe("not_enabled");
-    expect(billingFailure(Object.assign(new Error("is not authorized to perform: ce:GetCostAndUsage"), { name: "AccessDeniedException" })).state).toBe("denied");
+    expect(
+      billingFailure(
+        Object.assign(new Error("User not enabled for cost explorer access"), { name: "AccessDeniedException" }),
+      ).state,
+    ).toBe("not_enabled");
+    expect(
+      billingFailure(
+        Object.assign(new Error("is not authorized to perform: ce:GetCostAndUsage"), { name: "AccessDeniedException" }),
+      ).state,
+    ).toBe("denied");
     expect(billingFailure(Object.assign(new Error("boom"), { name: "InternalError" })).state).toBe("failed");
   });
 
@@ -100,8 +140,19 @@ describe("readBilling", () => {
           inputs.push(i);
           return { ResultsByTime: [result("2026-11-01", i.GroupBy[0].Key === "SERVICE" ? "EC2" : "Credit", "3.5")] };
         },
-        GetCostForecastCommand: () => ({ Total: { Amount: "40", Unit: "USD" }, ForecastResultsByTime: [{ PredictionIntervalLowerBound: "30", PredictionIntervalUpperBound: "50" }] }),
-        DescribeBudgetsCommand: () => ({ Budgets: [{ BudgetName: "Monthly", BudgetLimit: { Amount: "100", Unit: "USD" }, CalculatedSpend: { ActualSpend: { Amount: "102.5", Unit: "USD" } } }] }),
+        GetCostForecastCommand: () => ({
+          Total: { Amount: "40", Unit: "USD" },
+          ForecastResultsByTime: [{ PredictionIntervalLowerBound: "30", PredictionIntervalUpperBound: "50" }],
+        }),
+        DescribeBudgetsCommand: () => ({
+          Budgets: [
+            {
+              BudgetName: "Monthly",
+              BudgetLimit: { Amount: "100", Unit: "USD" },
+              CalculatedSpend: { ActualSpend: { Amount: "102.5", Unit: "USD" } },
+            },
+          ],
+        }),
       }),
       "123456789012",
       gate,

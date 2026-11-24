@@ -61,9 +61,12 @@ export function DataState({ kind, title, children, action, error, onRetry, rows 
       <Icon className={cn("size-8", kind === "error" ? "text-status-bad" : "text-muted-foreground")} aria-hidden />
       <div className="max-w-md space-y-1">
         <p className="font-medium">
-          {title ?? (kind === "error" ? "Couldn't load this" : kind === "not-connected" ? "Not connected" : "Nothing here yet")}
+          {title ??
+            (kind === "error" ? "Couldn't load this" : kind === "not-connected" ? "Not connected" : "Nothing here yet")}
         </p>
-        <div className="text-sm text-muted-foreground">{kind === "error" && !children ? messageOf(error) : children}</div>
+        <div className="text-sm text-muted-foreground">
+          {kind === "error" && !children ? messageOf(error) : children}
+        </div>
       </div>
       {(action || onRetry) && (
         <div className="flex gap-2">

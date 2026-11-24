@@ -119,13 +119,17 @@ export class VerificationsController {
     const input: ChainVerificationInput = { orgId: a.orgId, runId: run.id, batchSize, pauseMs };
     try {
       const c = await temporal();
-      await c.workflow.start(WORKFLOWS.chainVerification, { taskQueue: PLATFORM_TASK_QUEUE, workflowId, args: [input] });
+      await c.workflow.start(WORKFLOWS.chainVerification, {
+        taskQueue: PLATFORM_TASK_QUEUE,
+        workflowId,
+        args: [input],
+      });
     } catch (e) {
       await inContext(fullCtxOf(a), (tx) =>
-        tx.query(
-          `UPDATE verification_runs SET status = 'failed', finished_at = now(), result = $2 WHERE id = $1`,
-          [run.id, JSON.stringify([{ error: `Temporal: ${(e as Error).message}`.slice(0, 300) }])],
-        ),
+        tx.query(`UPDATE verification_runs SET status = 'failed', finished_at = now(), result = $2 WHERE id = $1`, [
+          run.id,
+          JSON.stringify([{ error: `Temporal: ${(e as Error).message}`.slice(0, 300) }]),
+        ]),
       );
       throw problems.unavailable("The job service (Temporal) isn't reachable, so the verification couldn't start.");
     }

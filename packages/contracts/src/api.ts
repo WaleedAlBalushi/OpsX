@@ -3,7 +3,10 @@ import { ROLES } from "./roles";
 
 // Request bodies (validated in the API, reused by the web forms) and response shapes.
 
-const email = z.email().max(254).transform((s) => s.toLowerCase());
+const email = z
+  .email()
+  .max(254)
+  .transform((s) => s.toLowerCase());
 const name = z.string().trim().min(1).max(120);
 const password = z.string().min(12, "Password must be at least 12 characters.").max(200);
 const code = z.string().regex(/^\d{6}$/, "Enter the 6-digit code.");
@@ -139,7 +142,8 @@ export interface HealthReport {
 export interface Problem {
   status: number;
   title: string;
-  kind: "invalid" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "rate_limited" | "unavailable" | "internal";
+  kind:
+    "invalid" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "rate_limited" | "unavailable" | "internal";
   detail?: string;
   stage?: Stage;
   issues?: { path: string; message: string }[];

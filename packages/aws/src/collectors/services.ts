@@ -1,7 +1,4 @@
-import {
-  AutoScalingClient,
-  DescribeAutoScalingGroupsCommand,
-} from "@aws-sdk/client-auto-scaling";
+import { AutoScalingClient, DescribeAutoScalingGroupsCommand } from "@aws-sdk/client-auto-scaling";
 import {
   DescribeListenersCommand,
   DescribeLoadBalancersCommand,
@@ -11,26 +8,10 @@ import {
   ElasticLoadBalancingV2Client,
 } from "@aws-sdk/client-elastic-load-balancing-v2";
 import { LambdaClient, ListFunctionsCommand } from "@aws-sdk/client-lambda";
-import {
-  DescribeDBClustersCommand,
-  DescribeDBInstancesCommand,
-  RDSClient,
-} from "@aws-sdk/client-rds";
-import {
-  ListIndexesCommand,
-  ListResourcesCommand,
-  ResourceExplorer2Client,
-} from "@aws-sdk/client-resource-explorer-2";
+import { DescribeDBClustersCommand, DescribeDBInstancesCommand, RDSClient } from "@aws-sdk/client-rds";
+import { ListIndexesCommand, ListResourcesCommand, ResourceExplorer2Client } from "@aws-sdk/client-resource-explorer-2";
 import { ListBucketsCommand, S3Client } from "@aws-sdk/client-s3";
-import {
-  type AwsCollector,
-  type LinkRow,
-  NotEnabled,
-  type ResourceRow,
-  iso,
-  paged,
-  tagsOf,
-} from "./types";
+import { type AwsCollector, type LinkRow, NotEnabled, type ResourceRow, iso, paged, tagsOf } from "./types";
 
 // Load balancing, Auto Scaling, databases, Lambda, S3 and the Resource Explorer long tail. Metadata only: no object,
 // item, environment-variable or secret values are read or stored.
@@ -50,36 +31,25 @@ export const loadBalancers: AwsCollector = {
     "elasticloadbalancing:DescribeTags",
   ],
   intervalMin: 15,
-  probe: (c) =>
-    c
-      .client(ElasticLoadBalancingV2Client)
-      .send(new DescribeLoadBalancersCommand({ PageSize: 1 })),
+  probe: (c) => c.client(ElasticLoadBalancingV2Client).send(new DescribeLoadBalancersCommand({ PageSize: 1 })),
   async collect(c) {
     const elb = c.client(ElasticLoadBalancingV2Client);
     const lbs = await paged(async (m) => {
-      const o = await elb.send(
-        new DescribeLoadBalancersCommand({ PageSize: 400, Marker: m }),
-      );
+      const o = await elb.send(new DescribeLoadBalancersCommand({ PageSize: 400, Marker: m }));
       return { items: o.LoadBalancers ?? [], next: o.NextMarker };
     });
     const tgs = await paged(async (m) => {
-      const o = await elb.send(
-        new DescribeTargetGroupsCommand({ PageSize: 400, Marker: m }),
-      );
+      const o = await elb.send(new DescribeTargetGroupsCommand({ PageSize: 400, Marker: m }));
       return { items: o.TargetGroups ?? [], next: o.NextMarker };
     });
     // Tags: 20 ARNs per call.
     const tagMap = new Map<string, Record<string, string>>();
-    const arns = [
-      ...lbs.items.map((l) => l.LoadBalancerArn),
-      ...tgs.items.map((t) => t.TargetGroupArn),
-    ].filter(Boolean) as string[];
+    const arns = [...lbs.items.map((l) => l.LoadBalancerArn), ...tgs.items.map((t) => t.TargetGroupArn)].filter(
+      Boolean,
+    ) as string[];
     for (let i = 0; i < arns.length && i < 400; i += 20) {
-      const o = await elb.send(
-        new DescribeTagsCommand({ ResourceArns: arns.slice(i, i + 20) }),
-      );
-      for (const d of o.TagDescriptions ?? [])
-        if (d.ResourceArn) tagMap.set(d.ResourceArn, tagsOf(d.Tags));
+      const o = await elb.send(new DescribeTagsCommand({ ResourceArns: arns.slice(i, i + 20) }));
+      for (const d of o.TagDescriptions ?? []) if (d.ResourceArn) tagMap.set(d.ResourceArn, tagsOf(d.Tags));
     }
     const rows: ResourceRow[] = [];
     const links: LinkRow[] = [];
@@ -121,10 +91,7 @@ export const loadBalancers: AwsCollector = {
             protocol: x.Protocol ?? null,
             actions: (x.DefaultActions ?? []).map((a) => ({
               type: a.Type ?? null,
-              targetGroup:
-                a.TargetGroupArn ??
-                a.ForwardConfig?.TargetGroups?.[0]?.TargetGroupArn ??
-                null,
+              targetGroup: a.TargetGroupArn ?? a.ForwardConfig?.TargetGroups?.[0]?.TargetGroupArn ?? null,
             })),
           })),
         },
@@ -165,9 +132,7 @@ export const loadBalancers: AwsCollector = {
         for (const a of x.DefaultActions ?? []) {
           const tgArns = [
             a.TargetGroupArn,
-            ...(a.ForwardConfig?.TargetGroups ?? []).map(
-              (t) => t.TargetGroupArn,
-            ),
+            ...(a.ForwardConfig?.TargetGroups ?? []).map((t) => t.TargetGroupArn),
           ].filter(Boolean) as string[];
           for (const t of new Set(tgArns))
             links.push({
@@ -189,11 +154,7 @@ export const loadBalancers: AwsCollector = {
       if (!arn) continue;
       const id = arn.split(":targetgroup/")[1] ?? arn;
       const health =
-        (
-          await elb.send(
-            new DescribeTargetHealthCommand({ TargetGroupArn: arn }),
-          )
-        ).TargetHealthDescriptions ?? [];
+        (await elb.send(new DescribeTargetHealthCommand({ TargetGroupArn: arn }))).TargetHealthDescriptions ?? [];
       rows.push({
         type: "target_group",
         id,
@@ -272,20 +233,15 @@ export const autoScaling: AwsCollector = {
   scope: "regional",
   actions: ["autoscaling:DescribeAutoScalingGroups"],
   intervalMin: 15,
-  probe: (c) =>
-    c
-      .client(AutoScalingClient)
-      .send(new DescribeAutoScalingGroupsCommand({ MaxRecords: 1 })),
+  probe: (c) => c.client(AutoScalingClient).send(new DescribeAutoScalingGroupsCommand({ MaxRecords: 1 })),
   async collect(c) {
     const r = await paged(async (t) => {
-      const o = await c
-        .client(AutoScalingClient)
-        .send(
-          new DescribeAutoScalingGroupsCommand({
-            MaxRecords: 100,
-            NextToken: t,
-          }),
-        );
+      const o = await c.client(AutoScalingClient).send(
+        new DescribeAutoScalingGroupsCommand({
+          MaxRecords: 100,
+          NextToken: t,
+        }),
+      );
       return { items: o.AutoScalingGroups ?? [], next: o.NextToken };
     });
     const rows: ResourceRow[] = [];
@@ -293,9 +249,7 @@ export const autoScaling: AwsCollector = {
     for (const g of r.items) {
       const id = g.AutoScalingGroupName;
       if (!id) continue;
-      const tags = Object.fromEntries(
-        (g.Tags ?? []).filter((x) => x.Key).map((x) => [x.Key!, x.Value ?? ""]),
-      );
+      const tags = Object.fromEntries((g.Tags ?? []).filter((x) => x.Key).map((x) => [x.Key!, x.Value ?? ""]));
       const subnets = (g.VPCZoneIdentifier ?? "")
         .split(",")
         .map((s) => s.trim())
@@ -370,22 +324,15 @@ export const rds: AwsCollector = {
   scope: "regional",
   actions: ["rds:DescribeDBInstances", "rds:DescribeDBClusters"],
   intervalMin: 30,
-  probe: (c) =>
-    c
-      .client(RDSClient)
-      .send(new DescribeDBInstancesCommand({ MaxRecords: 20 })),
+  probe: (c) => c.client(RDSClient).send(new DescribeDBInstancesCommand({ MaxRecords: 20 })),
   async collect(c) {
     const client = c.client(RDSClient);
     const ins = await paged(async (m) => {
-      const o = await client.send(
-        new DescribeDBInstancesCommand({ MaxRecords: 100, Marker: m }),
-      );
+      const o = await client.send(new DescribeDBInstancesCommand({ MaxRecords: 100, Marker: m }));
       return { items: o.DBInstances ?? [], next: o.Marker };
     });
     const cls = await paged(async (m) => {
-      const o = await client.send(
-        new DescribeDBClustersCommand({ MaxRecords: 100, Marker: m }),
-      );
+      const o = await client.send(new DescribeDBClustersCommand({ MaxRecords: 100, Marker: m }));
       return { items: o.DBClusters ?? [], next: o.Marker };
     });
     const rows: ResourceRow[] = [];
@@ -393,12 +340,8 @@ export const rds: AwsCollector = {
     for (const d of ins.items) {
       const id = d.DBInstanceIdentifier;
       if (!id) continue;
-      const subnets = (d.DBSubnetGroup?.Subnets ?? [])
-        .map((s) => s.SubnetIdentifier)
-        .filter(Boolean) as string[];
-      const sgs = (d.VpcSecurityGroups ?? [])
-        .map((g) => g.VpcSecurityGroupId)
-        .filter(Boolean) as string[];
+      const subnets = (d.DBSubnetGroup?.Subnets ?? []).map((s) => s.SubnetIdentifier).filter(Boolean) as string[];
+      const sgs = (d.VpcSecurityGroups ?? []).map((g) => g.VpcSecurityGroupId).filter(Boolean) as string[];
       rows.push({
         type: "rds_instance",
         id,
@@ -477,9 +420,7 @@ export const rds: AwsCollector = {
             id: m.DBInstanceIdentifier ?? null,
             writer: m.IsClusterWriter ?? null,
           })),
-          securityGroups: (d.VpcSecurityGroups ?? []).map(
-            (g) => g.VpcSecurityGroupId,
-          ),
+          securityGroups: (d.VpcSecurityGroups ?? []).map((g) => g.VpcSecurityGroupId),
           zones: d.AvailabilityZones ?? [],
           deletionProtection: d.DeletionProtection ?? null,
         },
@@ -511,13 +452,10 @@ export const lambdaFunctions: AwsCollector = {
   scope: "regional",
   actions: ["lambda:ListFunctions"],
   intervalMin: 30,
-  probe: (c) =>
-    c.client(LambdaClient).send(new ListFunctionsCommand({ MaxItems: 1 })),
+  probe: (c) => c.client(LambdaClient).send(new ListFunctionsCommand({ MaxItems: 1 })),
   async collect(c) {
     const r = await paged(async (m) => {
-      const o = await c
-        .client(LambdaClient)
-        .send(new ListFunctionsCommand({ MaxItems: 50, Marker: m }));
+      const o = await c.client(LambdaClient).send(new ListFunctionsCommand({ MaxItems: 50, Marker: m }));
       return { items: o.Functions ?? [], next: o.NextMarker };
     });
     const rows: ResourceRow[] = [];
@@ -589,15 +527,10 @@ export const s3Buckets: AwsCollector = {
   scope: "global",
   actions: ["s3:ListAllMyBuckets"],
   intervalMin: 60,
-  probe: (c) =>
-    c.client(S3Client).send(new ListBucketsCommand({ MaxBuckets: 1 })),
+  probe: (c) => c.client(S3Client).send(new ListBucketsCommand({ MaxBuckets: 1 })),
   async collect(c) {
     const r = await paged(async (t) => {
-      const o = await c
-        .client(S3Client)
-        .send(
-          new ListBucketsCommand({ MaxBuckets: 1000, ContinuationToken: t }),
-        );
+      const o = await c.client(S3Client).send(new ListBucketsCommand({ MaxBuckets: 1000, ContinuationToken: t }));
       return { items: o.Buckets ?? [], next: o.ContinuationToken };
     });
     const rows: ResourceRow[] = r.items
@@ -672,20 +605,12 @@ export const resourceExplorer: AwsCollector = {
   category: "other",
   types: ["aws_other"],
   scope: "global",
-  actions: [
-    "resource-explorer-2:ListIndexes",
-    "resource-explorer-2:ListResources",
-  ],
+  actions: ["resource-explorer-2:ListIndexes", "resource-explorer-2:ListResources"],
   intervalMin: 60,
-  probe: (c) =>
-    c
-      .client(ResourceExplorer2Client)
-      .send(new ListIndexesCommand({ MaxResults: 1 })),
+  probe: (c) => c.client(ResourceExplorer2Client).send(new ListIndexesCommand({ MaxResults: 1 })),
   async collect(c) {
     const idx = await paged(async (t) => {
-      const o = await c
-        .client(ResourceExplorer2Client)
-        .send(new ListIndexesCommand({ MaxResults: 100, NextToken: t }));
+      const o = await c.client(ResourceExplorer2Client).send(new ListIndexesCommand({ MaxResults: 100, NextToken: t }));
       return { items: o.Indexes ?? [], next: o.NextToken };
     });
     if (!idx.items.length)
@@ -695,10 +620,7 @@ export const resourceExplorer: AwsCollector = {
     const agg = idx.items.find((i) => i.Type === "AGGREGATOR");
     const regions = agg?.Region
       ? [agg.Region]
-      : (idx.items.map((i) => i.Region).filter(Boolean) as string[]).slice(
-          0,
-          40,
-        );
+      : (idx.items.map((i) => i.Region).filter(Boolean) as string[]).slice(0, 40);
     const rows: ResourceRow[] = [];
     let complete = true;
     let noView = 0;
@@ -708,17 +630,14 @@ export const resourceExplorer: AwsCollector = {
       try {
         // MaxResults below 1000: ListResources returns no NextToken at 1000.
         r = await paged(async (t) => {
-          const o = await client.send(
-            new ListResourcesCommand({ MaxResults: 500, NextToken: t }),
-          );
+          const o = await client.send(new ListResourcesCommand({ MaxResults: 500, NextToken: t }));
           return { items: o.Resources ?? [], next: o.NextToken };
         }, 20);
       } catch (e) {
         // No default view in that Region (or no access to it): that Region's long tail is unknown.
         if (
           /Unauthorized|default view|401/i.test(String((e as Error).message)) ||
-          (e as { $metadata?: { httpStatusCode?: number } }).$metadata
-            ?.httpStatusCode === 401
+          (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 401
         ) {
           noView++;
           complete = false;

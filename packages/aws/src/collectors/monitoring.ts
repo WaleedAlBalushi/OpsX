@@ -1,17 +1,6 @@
-import {
-  CloudWatchClient,
-  DescribeAlarmsCommand,
-  type MetricAlarm,
-} from "@aws-sdk/client-cloudwatch";
+import { CloudWatchClient, DescribeAlarmsCommand, type MetricAlarm } from "@aws-sdk/client-cloudwatch";
 import { DescribeEventsCommand, HealthClient } from "@aws-sdk/client-health";
-import {
-  NotEnabled,
-  iso,
-  paged,
-  type AwsCollector,
-  type LinkRow,
-  type ResourceRow,
-} from "./types";
+import { NotEnabled, iso, paged, type AwsCollector, type LinkRow, type ResourceRow } from "./types";
 
 // CloudWatch metric alarms: the owner's own definitions of "unhealthy" for each resource, and their current state as
 // AWS evaluates it. Read-only (cloudwatch:DescribeAlarms). The alarm's dimensions say which resource it watches.
@@ -26,9 +15,7 @@ const DIMENSION_TYPE: Record<string, string> = {
   BucketName: "s3_bucket",
 };
 
-export function alarmRow(
-  a: MetricAlarm,
-): { row: ResourceRow; links: LinkRow[] } | null {
+export function alarmRow(a: MetricAlarm): { row: ResourceRow; links: LinkRow[] } | null {
   if (!a.AlarmName) return null;
   const dims = (a.Dimensions ?? []).map((d) => ({
     name: d.Name ?? "",
@@ -99,10 +86,7 @@ export const alarms: AwsCollector = {
   scope: "regional",
   actions: ["cloudwatch:DescribeAlarms"],
   intervalMin: 5,
-  probe: (c) =>
-    c
-      .client(CloudWatchClient)
-      .send(new DescribeAlarmsCommand({ MaxRecords: 1 })),
+  probe: (c) => c.client(CloudWatchClient).send(new DescribeAlarmsCommand({ MaxRecords: 1 })),
   async collect(c) {
     const cw = c.client(CloudWatchClient);
     const r = await paged(async (t) => {
@@ -134,9 +118,7 @@ export const alarms: AwsCollector = {
 const HEALTH_REGION = "us-east-1";
 const subscription = (e: unknown) => {
   if ((e as Error)?.name === "SubscriptionRequiredException")
-    throw new NotEnabled(
-      "The AWS Health API needs a Business, Enterprise On-Ramp or Enterprise support plan.",
-    );
+    throw new NotEnabled("The AWS Health API needs a Business, Enterprise On-Ramp or Enterprise support plan.");
   throw e;
 };
 export const healthEvents: AwsCollector = {

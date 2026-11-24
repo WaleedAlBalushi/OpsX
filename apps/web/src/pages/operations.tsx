@@ -22,7 +22,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -51,22 +59,39 @@ export const STATUS: Record<OperationStatus, { tone: Tone; word: string }> = {
 };
 const isOpen = (s: OperationStatus) => (OPEN_STATUSES as readonly string[]).includes(s);
 
-const RISK: Record<string, string> = { low: "Low risk", medium: "Medium risk", high: "High risk", critical: "Critical risk" };
+const RISK: Record<string, string> = {
+  low: "Low risk",
+  medium: "Medium risk",
+  high: "High risk",
+  critical: "Critical risk",
+};
 export function RiskBadge({ risk }: { risk: string }) {
   return (
-    <Badge variant={risk === "low" ? "secondary" : risk === "medium" ? "outline" : "destructive"} className="font-normal">
+    <Badge
+      variant={risk === "low" ? "secondary" : risk === "medium" ? "outline" : "destructive"}
+      className="font-normal"
+    >
       {RISK[risk] ?? risk}
     </Badge>
   );
 }
 const envWord = (e: string) => (e === "production" ? "Production" : "Non-production");
-const show = (v: unknown) => (v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const show = (v: unknown) =>
+  v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v);
 
 function useCatalog() {
-  return useQuery({ queryKey: ["operations-catalog"], queryFn: () => api.get<CatalogAction[]>("/operations/catalog"), staleTime: 3_600_000 });
+  return useQuery({
+    queryKey: ["operations-catalog"],
+    queryFn: () => api.get<CatalogAction[]>("/operations/catalog"),
+    staleTime: 3_600_000,
+  });
 }
 function useKillSwitch() {
-  return useQuery({ queryKey: ["kill-switch"], queryFn: () => api.get<KillSwitchState>("/operations/kill-switch"), refetchInterval: 30_000 });
+  return useQuery({
+    queryKey: ["kill-switch"],
+    queryFn: () => api.get<KillSwitchState>("/operations/kill-switch"),
+    refetchInterval: 30_000,
+  });
 }
 
 export function OperationsPage() {
@@ -85,11 +110,17 @@ function OperationsHome() {
   const can = useCan();
   const catalog = useCatalog();
   const kill = useKillSwitch();
-  const list = useQuery({ queryKey: ["operations"], queryFn: () => api.get<OperationRow[]>("/operations"), refetchInterval: 10_000 });
+  const list = useQuery({
+    queryKey: ["operations"],
+    queryFn: () => api.get<OperationRow[]>("/operations"),
+    refetchInterval: 10_000,
+  });
   const rows = list.data ?? [];
   const label = (id: string) => catalog.data?.find((a) => a.id === id)?.label ?? id;
   const mine = (o: OperationRow) =>
-    o.status === "awaiting_approval" && o.requested_by !== me?.user.id && can({ kind: "operation.approve", tenantId: o.tenant_id });
+    o.status === "awaiting_approval" &&
+    o.requested_by !== me?.user.id &&
+    can({ kind: "operation.approve", tenantId: o.tenant_id });
   const toApprove = rows.filter(mine);
   const open = rows.filter((o) => isOpen(o.status));
   const day = Date.now() - 86_400_000;
@@ -116,14 +147,25 @@ function OperationsHome() {
           <CirclePause />
           <AlertTitle>Operations are paused (kill switch)</AlertTitle>
           <AlertDescription>
-            Nothing is sent to AWS until a Platform Admin resumes them. {kill.data.reason ? `Reason: ${kill.data.reason}. ` : ""}
+            Nothing is sent to AWS until a Platform Admin resumes them.{" "}
+            {kill.data.reason ? `Reason: ${kill.data.reason}. ` : ""}
             {kill.data.pausedBy ? `Paused by ${kill.data.pausedBy} ${formatAgo(kill.data.pausedAt)}.` : ""}
           </AlertDescription>
         </Alert>
       )}
       <KpiRow>
-        <Kpi label="Waiting for you" value={list.data ? toApprove.length : null} missingReason="Loading" context="Requests you can approve or reject" />
-        <Kpi label="In progress" value={list.data ? open.length : null} missingReason="Loading" context="Waiting, paused, sending or reading back" />
+        <Kpi
+          label="Waiting for you"
+          value={list.data ? toApprove.length : null}
+          missingReason="Loading"
+          context="Requests you can approve or reject"
+        />
+        <Kpi
+          label="In progress"
+          value={list.data ? open.length : null}
+          missingReason="Loading"
+          context="Waiting, paused, sending or reading back"
+        />
         <Kpi
           label="Verified in 24 h"
           value={list.data ? recent.filter((o) => o.status === "succeeded").length : null}
@@ -151,7 +193,12 @@ function OperationsHome() {
           <OperationsTable query={list} rows={open} label={label} empty="No change is in progress." />
         </TabsContent>
         <TabsContent value="history">
-          <OperationsTable query={list} rows={rows} label={label} empty="No change has been requested yet. Start from a resource in the Infrastructure Explorer." />
+          <OperationsTable
+            query={list}
+            rows={rows}
+            label={label}
+            empty="No change has been requested yet. Start from a resource in the Infrastructure Explorer."
+          />
         </TabsContent>
         <TabsContent value="policies">
           <PoliciesCard manage={canManagePolicies} label={label} />
@@ -243,19 +290,45 @@ function stagesOf(o: OperationDetail): { name: string; state: StepState; detail:
               : "todo";
   const prechecked = has("prechecked");
   const sent = has("sent") || o.sent_at !== null;
-  const preState: StepState = prechecked ? "done" : o.status === "paused" ? "current" : final && !sent && approvals !== "failed" ? "failed" : "todo";
-  const sentState: StepState = has("sent") ? "done" : o.status === "executing" ? "current" : o.status === "unknown" && !has("sent") ? "failed" : final && prechecked ? "failed" : "todo";
-  const readState: StepState = o.status === "succeeded" ? "done" : o.status === "verifying" ? "current" : has("sent") && final ? "failed" : "todo";
+  const preState: StepState = prechecked
+    ? "done"
+    : o.status === "paused"
+      ? "current"
+      : final && !sent && approvals !== "failed"
+        ? "failed"
+        : "todo";
+  const sentState: StepState = has("sent")
+    ? "done"
+    : o.status === "executing"
+      ? "current"
+      : o.status === "unknown" && !has("sent")
+        ? "failed"
+        : final && prechecked
+          ? "failed"
+          : "todo";
+  const readState: StepState =
+    o.status === "succeeded" ? "done" : o.status === "verifying" ? "current" : has("sent") && final ? "failed" : "todo";
   return [
     { name: "Requested", state: "done", detail: `${o.requested_by_name} · ${formatTime(o.created_at)}` },
     {
       name: "Approved",
       state: approvals,
-      detail: o.approvals_required === 0 ? "Not needed for this risk and environment" : `${o.approvals} of ${o.approvals_required}${o.security_admin_required ? " (one a Security Admin)" : ""}`,
+      detail:
+        o.approvals_required === 0
+          ? "Not needed for this risk and environment"
+          : `${o.approvals} of ${o.approvals_required}${o.security_admin_required ? " (one a Security Admin)" : ""}`,
     },
-    { name: "Prechecked", state: preState, detail: o.status === "paused" ? "Paused by the kill switch" : "As previewed, locked, policy still holds" },
+    {
+      name: "Prechecked",
+      state: preState,
+      detail: o.status === "paused" ? "Paused by the kill switch" : "As previewed, locked, policy still holds",
+    },
     { name: "Sent once", state: sentState, detail: o.sent_at ? formatTime(o.sent_at) : "Through the Operator role" },
-    { name: "Verified by read-back", state: readState, detail: o.status === "succeeded" && o.finished_at ? formatTime(o.finished_at) : "Only this decides success" },
+    {
+      name: "Verified by read-back",
+      state: readState,
+      detail: o.status === "succeeded" && o.finished_at ? formatTime(o.finished_at) : "Only this decides success",
+    },
   ];
 }
 
@@ -266,7 +339,13 @@ const STEP_STYLE: Record<StepState, string> = {
   todo: "border-border text-muted-foreground",
   skipped: "border-dashed border-border text-muted-foreground",
 };
-const STEP_WORD: Record<StepState, string> = { done: "done", current: "now", failed: "stopped here", todo: "not yet", skipped: "skipped" };
+const STEP_WORD: Record<StepState, string> = {
+  done: "done",
+  current: "now",
+  failed: "stopped here",
+  todo: "not yet",
+  skipped: "skipped",
+};
 
 function Stepper({ o }: { o: OperationDetail }) {
   const ended = !isOpen(o.status);
@@ -296,7 +375,11 @@ function OperationDetailPage() {
   });
   const [note, setNote] = useState("");
   const act = useMutation({
-    mutationFn: (what: "approve" | "reject" | "cancel") => api.post<{ recorded?: boolean; delivered?: boolean }>(`/operations/${id}/${what}`, what === "cancel" ? {} : { note: note || undefined }),
+    mutationFn: (what: "approve" | "reject" | "cancel") =>
+      api.post<{ recorded?: boolean; delivered?: boolean }>(
+        `/operations/${id}/${what}`,
+        what === "cancel" ? {} : { note: note || undefined },
+      ),
     onSuccess: async (r, what) => {
       toast.success(
         what === "cancel"
@@ -367,13 +450,20 @@ function OperationDetailPage() {
           <CardHeader>
             <CardTitle>Your decision</CardTitle>
             <CardDescription>
-              You didn't request this change, so you may approve it. Read the change and the warnings below first. Nothing is sent before the
-              required approvals are in, and the resource is checked again right before sending.
+              You didn't request this change, so you may approve it. Read the change and the warnings below first.
+              Nothing is sent before the required approvals are in, and the resource is checked again right before
+              sending.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3">
             <Label htmlFor="decision-note">Note (optional, recorded)</Label>
-            <Input id="decision-note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="e.g. inside the agreed maintenance window" />
+            <Input
+              id="decision-note"
+              value={note}
+              maxLength={500}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. inside the agreed maintenance window"
+            />
             <div className="flex flex-wrap gap-2">
               <Button disabled={act.isPending} onClick={() => act.mutate("approve")}>
                 <Check /> Approve
@@ -422,7 +512,9 @@ function OperationDetailPage() {
                 ))}
               </ul>
             ) : (
-              <p className="text-muted-foreground">{o.approvals_required ? "No decision yet." : "No approval was needed; the change is still recorded."}</p>
+              <p className="text-muted-foreground">
+                {o.approvals_required ? "No decision yet." : "No approval was needed; the change is still recorded."}
+              </p>
             )}
           </CardContent>
         </Card>
@@ -431,11 +523,17 @@ function OperationDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle>Before and after</CardTitle>
-            <CardDescription>Before: read right before sending. After: the read-back that decided the result.</CardDescription>
+            <CardDescription>
+              Before: read right before sending. After: the read-back that decided the result.
+            </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2">
             <StateBox title="Before" value={o.before_state} />
-            <StateBox title="After (read-back)" value={o.after_state} empty={o.status === "succeeded" ? "—" : "Not read back"} />
+            <StateBox
+              title="After (read-back)"
+              value={o.after_state}
+              empty={o.status === "succeeded" ? "—" : "Not read back"}
+            />
           </CardContent>
         </Card>
         <Card>
@@ -466,21 +564,25 @@ function OperationDetailPage() {
         <CardHeader>
           <CardTitle>AWS API calls of this operation</CardTitle>
           <CardDescription>
-            CloudTrail events made by session opsx-op-{o.number}, read by OpsX's CloudTrail poll (every 5–30 minutes). They show what AWS
-            received; the read-back above shows the result.
+            CloudTrail events made by session opsx-op-{o.number}, read by OpsX's CloudTrail poll (every 5–30 minutes).
+            They show what AWS received; the read-back above shows the result.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {!o.cloudtrail.length ? (
             <DataState kind="empty">
-              {o.sent_at ? "None read yet. CloudTrail delivers events within about 15 minutes, then OpsX's next poll reads them." : "Nothing was sent to AWS."}
+              {o.sent_at
+                ? "None read yet. CloudTrail delivers events within about 15 minutes, then OpsX's next poll reads them."
+                : "Nothing was sent to AWS."}
             </DataState>
           ) : (
             <ul className="divide-y text-sm">
               {o.cloudtrail.map((c, i) => (
                 <li key={i} className="flex flex-wrap justify-between gap-2 py-2">
                   <span className="font-mono text-xs">{c.event_name}</span>
-                  <StatusText tone={c.outcome === "success" ? "ok" : "warn"}>{c.outcome === "success" ? "Accepted" : `Refused · ${c.error_code ?? "error"}`}</StatusText>
+                  <StatusText tone={c.outcome === "success" ? "ok" : "warn"}>
+                    {c.outcome === "success" ? "Accepted" : `Refused · ${c.error_code ?? "error"}`}
+                  </StatusText>
                   <span className="w-full text-xs text-muted-foreground">
                     {formatTime(c.event_time)} · {c.region}
                   </span>
@@ -493,14 +595,35 @@ function OperationDetailPage() {
       <details className="rounded-lg border p-4 text-sm">
         <summary className="cursor-pointer font-medium">Evidence: raw record</summary>
         <pre className="mt-3 max-h-80 overflow-auto rounded-md bg-muted/50 p-3 font-mono text-xs">
-          {JSON.stringify({ id: o.id, number: o.number, action: o.action, input: o.input, decision: o.decision, result: o.result, before: o.before_state, after: o.after_state }, null, 2)}
+          {JSON.stringify(
+            {
+              id: o.id,
+              number: o.number,
+              action: o.action,
+              input: o.input,
+              decision: o.decision,
+              result: o.result,
+              before: o.before_state,
+              after: o.after_state,
+            },
+            null,
+            2,
+          )}
         </pre>
       </details>
     </>
   );
 }
 
-function StateBox({ title, value, empty = "Not read" }: { title: string; value: Record<string, unknown> | null; empty?: string }) {
+function StateBox({
+  title,
+  value,
+  empty = "Not read",
+}: {
+  title: string;
+  value: Record<string, unknown> | null;
+  empty?: string;
+}) {
   return (
     <div className="min-w-0 space-y-1">
       <p className="text-xs font-medium text-muted-foreground uppercase">{title}</p>
@@ -564,7 +687,13 @@ function PlanView({ plan }: { plan: OperationPreview["plan"] }) {
 
 // --- Request a change (from a resource) -------------------------------------------------------------------------------
 
-export function RequestChangeDialog({ target, trigger }: { target: { connectionId: string; region: string; resourceType: string; resourceId: string; name: string | null }; trigger?: ReactNode }) {
+export function RequestChangeDialog({
+  target,
+  trigger,
+}: {
+  target: { connectionId: string; region: string; resourceType: string; resourceId: string; name: string | null };
+  trigger?: ReactNode;
+}) {
   const navigate = useNavigate();
   const catalog = useCatalog();
   const kill = useKillSwitch();
@@ -572,7 +701,10 @@ export function RequestChangeDialog({ target, trigger }: { target: { connectionI
   const [action, setAction] = useState("");
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [preview, setPreview] = useState<OperationPreview | null>(null);
-  const actions = useMemo(() => (catalog.data ?? []).filter((a) => a.resourceTypes.includes(target.resourceType)), [catalog.data, target.resourceType]);
+  const actions = useMemo(
+    () => (catalog.data ?? []).filter((a) => a.resourceTypes.includes(target.resourceType)),
+    [catalog.data, target.resourceType],
+  );
   const def = actions.find((a) => a.id === action);
   // Idempotency: one key per preview, so a double click never makes two changes.
   const key = useMemo(() => (preview ? `ui-${preview.id}` : ""), [preview]);
@@ -596,7 +728,11 @@ export function RequestChangeDialog({ target, trigger }: { target: { connectionI
     onError: (e) => toast.error(messageOf(e)),
   });
   const doRequest = useMutation({
-    mutationFn: () => api.post<{ id: string; number: number; status: string }>("/operations", { previewId: preview!.id, idempotencyKey: key }),
+    mutationFn: () =>
+      api.post<{ id: string; number: number; status: string }>("/operations", {
+        previewId: preview!.id,
+        idempotencyKey: key,
+      }),
     onSuccess: (r) => {
       toast.success(`Change #${r.number} requested.`);
       setOpen(false);
@@ -627,15 +763,17 @@ export function RequestChangeDialog({ target, trigger }: { target: { connectionI
         <DialogHeader>
           <DialogTitle>{preview ? `Preview: ${preview.label}` : "Change this resource"}</DialogTitle>
           <DialogDescription>
-            {target.name ?? target.resourceId} · {target.region}. OpsX reads the resource now, shows what would change and who must agree; nothing
-            is sent before you request it and the required approvals are in.
+            {target.name ?? target.resourceId} · {target.region}. OpsX reads the resource now, shows what would change
+            and who must agree; nothing is sent before you request it and the required approvals are in.
           </DialogDescription>
         </DialogHeader>
         {kill.data?.paused && (
           <Alert>
             <CirclePause />
             <AlertTitle>Operations are paused</AlertTitle>
-            <AlertDescription>You can still request; it waits until a Platform Admin resumes operations.</AlertDescription>
+            <AlertDescription>
+              You can still request; it waits until a Platform Admin resumes operations.
+            </AlertDescription>
           </Alert>
         )}
         {!preview ? (
@@ -668,7 +806,12 @@ export function RequestChangeDialog({ target, trigger }: { target: { connectionI
               </Select>
             </div>
             {def?.fields.map((f) => (
-              <FieldInput key={f.key} field={f} value={values[f.key]} onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))} />
+              <FieldInput
+                key={f.key}
+                field={f}
+                value={values[f.key]}
+                onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))}
+              />
             ))}
             <DialogFooter>
               <Button type="submit" disabled={!action || doPreview.isPending}>
@@ -699,20 +842,24 @@ export function RequestChangeDialog({ target, trigger }: { target: { connectionI
             </Alert>
             {preview.operatorMissing && (
               <DataState kind="not-connected" title="OpsX can't make this change here yet">
-                The Operator role for this action isn't enabled on the connection. A Tenant Admin deploys it and checks it in the connection's
-                Setup tab.
+                The Operator role for this action isn't enabled on the connection. A Tenant Admin deploys it and checks
+                it in the connection's Setup tab.
               </DataState>
             )}
             <p className="text-xs text-muted-foreground">
-              Preview valid until {formatTime(preview.expiresAt)}. Right before sending, OpsX reads the resource again: if anything changed, nothing
-              is sent.
+              Preview valid until {formatTime(preview.expiresAt)}. Right before sending, OpsX reads the resource again:
+              if anything changed, nothing is sent.
             </p>
             <DialogFooter className="gap-2">
               <Button variant="outline" onClick={() => setPreview(null)}>
                 Back
               </Button>
               <Button disabled={!!blocked || doRequest.isPending} onClick={() => doRequest.mutate()}>
-                {doRequest.isPending ? "Requesting…" : preview.decision.approvals ? "Request approval" : "Request change"}
+                {doRequest.isPending
+                  ? "Requesting…"
+                  : preview.decision.approvals
+                    ? "Request approval"
+                    : "Request change"}
               </Button>
             </DialogFooter>
           </div>
@@ -733,32 +880,68 @@ function inputOf(def: CatalogAction | undefined, values: Record<string, unknown>
   return out;
 }
 
-function FieldInput({ field, value, onChange }: { field: CatalogAction["fields"][number]; value: unknown; onChange: (v: unknown) => void }) {
+function FieldInput({
+  field,
+  value,
+  onChange,
+}: {
+  field: CatalogAction["fields"][number];
+  value: unknown;
+  onChange: (v: unknown) => void;
+}) {
   const id = `op-field-${field.key}`;
   if (field.type === "bool")
     return (
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" className="size-4" checked={value === true} onChange={(e) => onChange(e.target.checked)} />
+        <input
+          type="checkbox"
+          className="size-4"
+          checked={value === true}
+          onChange={(e) => onChange(e.target.checked)}
+        />
         {field.label}
       </label>
     );
   if (field.type === "tags") {
     const tags = (value as Array<{ key: string; value: string }>) ?? [{ key: "", value: "" }];
-    const set = (i: number, k: "key" | "value", v: string) => onChange(tags.map((t, j) => (j === i ? { ...t, [k]: v } : t)));
+    const set = (i: number, k: "key" | "value", v: string) =>
+      onChange(tags.map((t, j) => (j === i ? { ...t, [k]: v } : t)));
     return (
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">{field.label}</legend>
         {tags.map((t, i) => (
           <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
-            <Input aria-label={`Tag ${i + 1} key`} placeholder="Key" value={t.key} onChange={(e) => set(i, "key", e.target.value)} />
-            <Input aria-label={`Tag ${i + 1} value`} placeholder="Value" value={t.value} onChange={(e) => set(i, "value", e.target.value)} />
-            <Button type="button" variant="ghost" size="icon" aria-label="Remove tag" onClick={() => onChange(tags.filter((_, j) => j !== i))}>
+            <Input
+              aria-label={`Tag ${i + 1} key`}
+              placeholder="Key"
+              value={t.key}
+              onChange={(e) => set(i, "key", e.target.value)}
+            />
+            <Input
+              aria-label={`Tag ${i + 1} value`}
+              placeholder="Value"
+              value={t.value}
+              onChange={(e) => set(i, "value", e.target.value)}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Remove tag"
+              onClick={() => onChange(tags.filter((_, j) => j !== i))}
+            >
               <X />
             </Button>
           </div>
         ))}
         {tags.length < 10 && (
-          <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => onChange([...tags, { key: "", value: "" }])}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-fit"
+            onClick={() => onChange([...tags, { key: "", value: "" }])}
+          >
             <Plus /> Tag
           </Button>
         )}
@@ -798,7 +981,10 @@ function PoliciesCard({ manage, label }: { manage: boolean; label: (id: string) 
   const me = useMe().data;
   const can = useCan();
   const catalog = useCatalog();
-  const policies = useQuery({ queryKey: ["operation-policies"], queryFn: () => api.get<OperationPolicyRow[]>("/operations/policies") });
+  const policies = useQuery({
+    queryKey: ["operation-policies"],
+    queryFn: () => api.get<OperationPolicyRow[]>("/operations/policies"),
+  });
   const tenants = (me?.tenants ?? []).filter((t) => can({ kind: "operation.policy.manage", tenantId: t.id }));
   const [form, setForm] = useState({ tenantId: "", effect: "allow", action: ANY, environment: ANY, note: "" });
   const add = useMutation({
@@ -830,8 +1016,9 @@ function PoliciesCard({ manage, label }: { manage: boolean; label: (id: string) 
       <CardHeader>
         <CardTitle>Who may change what</CardTitle>
         <CardDescription>
-          Deny beats needs-approval beats allow; with no matching policy a change is denied. On top, production changes of medium risk always need
-          one approver, high risk two (approval matrix). Engineers request; nobody approves their own request.
+          Deny beats needs-approval beats allow; with no matching policy a change is denied. On top, production changes
+          of medium risk always need one approver, high risk two (approval matrix). Engineers request; nobody approves
+          their own request.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
@@ -870,7 +1057,13 @@ function PoliciesCard({ manage, label }: { manage: boolean; label: (id: string) 
                   {manage && (
                     <TableCell>
                       {can({ kind: "operation.policy.manage", tenantId: p.tenant_id }) && (
-                        <Button variant="ghost" size="icon" aria-label="Remove policy" disabled={remove.isPending} onClick={() => remove.mutate(p.id)}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Remove policy"
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(p.id)}
+                        >
                           <Trash2 />
                         </Button>
                       )}
@@ -948,7 +1141,14 @@ function PoliciesCard({ manage, label }: { manage: boolean; label: (id: string) 
             </div>
             <div className="grid gap-2 sm:col-span-2 lg:col-span-4">
               <Label htmlFor="pol-note">Why (recorded)</Label>
-              <Input id="pol-note" required maxLength={300} value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder="e.g. Engineers may run routine changes in lab" />
+              <Input
+                id="pol-note"
+                required
+                maxLength={300}
+                value={form.note}
+                onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
+                placeholder="e.g. Engineers may run routine changes in lab"
+              />
             </div>
             <Button type="submit" disabled={!form.tenantId || !form.note || add.isPending}>
               <Plus /> Add policy
@@ -969,9 +1169,12 @@ export function KillSwitchCard() {
   const kill = useKillSwitch();
   const [reason, setReason] = useState("");
   const set = useMutation({
-    mutationFn: (paused: boolean) => api.put<KillSwitchState>("/operations/kill-switch", { paused, reason: paused ? reason || undefined : undefined }),
+    mutationFn: (paused: boolean) =>
+      api.put<KillSwitchState>("/operations/kill-switch", { paused, reason: paused ? reason || undefined : undefined }),
     onSuccess: async (s) => {
-      toast.success(s.paused ? "Operations paused: nothing is sent to AWS." : "Operations resumed: waiting changes continue.");
+      toast.success(
+        s.paused ? "Operations paused: nothing is sent to AWS." : "Operations resumed: waiting changes continue.",
+      );
       setReason("");
       await qc.invalidateQueries({ queryKey: ["kill-switch"] });
       await qc.invalidateQueries({ queryKey: ["operations"] });
@@ -988,8 +1191,8 @@ export function KillSwitchCard() {
           {k && <StatusText tone={k.paused ? "warn" : "ok"}>{k.paused ? "Paused" : "Running"}</StatusText>}
         </CardTitle>
         <CardDescription>
-          Pausing stops OpsX from sending any change to any AWS account, at once. Changes already sent are followed to their read-back; waiting ones
-          continue when you resume. Both are recorded.
+          Pausing stops OpsX from sending any change to any AWS account, at once. Changes already sent are followed to
+          their read-back; waiting ones continue when you resume. Both are recorded.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -1018,7 +1221,13 @@ export function KillSwitchCard() {
           >
             <div className="grid min-w-60 flex-1 gap-2">
               <Label htmlFor="kill-reason">Reason (recorded)</Label>
-              <Input id="kill-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. incident in progress" />
+              <Input
+                id="kill-reason"
+                maxLength={500}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. incident in progress"
+              />
             </div>
             <Button type="submit" variant="destructive" disabled={set.isPending}>
               <CirclePause /> Pause all operations
@@ -1034,10 +1243,16 @@ export function KillSwitchCard() {
 
 export function OperatorRolesCard({ connectionId, manage }: { connectionId: string; manage: boolean }) {
   const qc = useQueryClient();
-  const setup = useQuery({ queryKey: ["operator-setup", connectionId], queryFn: () => api.get<OperatorSetup>(`/operations/operator/${connectionId}`) });
+  const setup = useQuery({
+    queryKey: ["operator-setup", connectionId],
+    queryFn: () => api.get<OperatorSetup>(`/operations/operator/${connectionId}`),
+  });
   const [tiers, setTiers] = useState<string[] | null>(null);
   const check = useMutation({
-    mutationFn: (t: string[]) => api.post<{ enabled: string[]; check: OperatorSetup["check"] }>(`/operations/operator/${connectionId}`, { tiers: t }),
+    mutationFn: (t: string[]) =>
+      api.post<{ enabled: string[]; check: OperatorSetup["check"] }>(`/operations/operator/${connectionId}`, {
+        tiers: t,
+      }),
     onSuccess: async (r, asked) => {
       if (!asked.length) toast.success("Changes are off for this connection.");
       else if (r.enabled.length === asked.length) toast.success("Every role checked and enabled.");
@@ -1056,8 +1271,9 @@ export function OperatorRolesCard({ connectionId, manage }: { connectionId: stri
       <CardHeader>
         <CardTitle>Let OpsX make approved changes (Operator roles)</CardTitle>
         <CardDescription>
-          Off until your AWS administrator deploys these roles and OpsX checks them. Each allows only its tier's actions in this connection's
-          Regions, and denies any IAM change to OpsX's own roles and any change to CloudTrail. Nothing here deletes or terminates.
+          Off until your AWS administrator deploys these roles and OpsX checks them. Each allows only its tier's actions
+          in this connection's Regions, and denies any IAM change to OpsX's own roles and any change to CloudTrail.
+          Nothing here deletes or terminates.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
@@ -1073,7 +1289,9 @@ export function OperatorRolesCard({ connectionId, manage }: { connectionId: stri
                         type="checkbox"
                         className="size-4"
                         checked={chosen.includes(t.tier)}
-                        onChange={(e) => setTiers(e.target.checked ? [...chosen, t.tier] : chosen.filter((x) => x !== t.tier))}
+                        onChange={(e) =>
+                          setTiers(e.target.checked ? [...chosen, t.tier] : chosen.filter((x) => x !== t.tier))
+                        }
                       />
                     )}
                     {t.label}
@@ -1088,7 +1306,11 @@ export function OperatorRolesCard({ connectionId, manage }: { connectionId: stri
             );
           })}
         </ul>
-        {s.checkedAt && <p className="text-xs text-muted-foreground">Last checked {formatAgo(s.checkedAt)} by assuming each role once (no change made).</p>}
+        {s.checkedAt && (
+          <p className="text-xs text-muted-foreground">
+            Last checked {formatAgo(s.checkedAt)} by assuming each role once (no change made).
+          </p>
+        )}
         {manage && (
           <div className="flex flex-wrap gap-2">
             <Button disabled={check.isPending || !s.cloudFormation} onClick={() => check.mutate(chosen)}>
@@ -1097,8 +1319,18 @@ export function OperatorRolesCard({ connectionId, manage }: { connectionId: stri
             {!s.cloudFormation && <p className="self-center text-sm text-muted-foreground">{s.note}</p>}
           </div>
         )}
-        {s.cloudFormation != null && <JsonBlock title="CloudFormation template (Operator roles)" value={s.cloudFormation} file="opsx-operator-roles.json" />}
-        <JsonBlock title="Demo instance (throwaway t3.micro, Environment=lab)" value={s.demoInstance} file="opsx-demo-instance.json" />
+        {s.cloudFormation != null && (
+          <JsonBlock
+            title="CloudFormation template (Operator roles)"
+            value={s.cloudFormation}
+            file="opsx-operator-roles.json"
+          />
+        )}
+        <JsonBlock
+          title="Demo instance (throwaway t3.micro, Environment=lab)"
+          value={s.demoInstance}
+          file="opsx-demo-instance.json"
+        />
       </CardContent>
     </Card>
   );

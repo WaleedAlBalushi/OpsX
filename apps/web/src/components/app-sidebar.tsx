@@ -71,7 +71,10 @@ export function AppSidebar({ me }: { me: Me }) {
                       </Link>
                     </SidebarMenuButton>
                     {!a.built && (
-                      <SidebarMenuBadge className="text-[10px] font-normal text-muted-foreground" title={`Planned in Phase ${a.phase}`}>
+                      <SidebarMenuBadge
+                        className="text-[10px] font-normal text-muted-foreground"
+                        title={`Planned in Phase ${a.phase}`}
+                      >
                         P{a.phase}
                       </SidebarMenuBadge>
                     )}
@@ -103,7 +106,10 @@ function UserMenu({ me }: { me: Me }) {
   const { dark, toggle } = useTheme();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const roles = me.bindings.map((b) => `${ROLE_LABEL[b.role]}${b.tenantId ? ` · ${me.tenants.find((t) => t.id === b.tenantId)?.name ?? "customer"}` : ""}`);
+  const roles = me.bindings.map(
+    (b) =>
+      `${ROLE_LABEL[b.role]}${b.tenantId ? ` · ${me.tenants.find((t) => t.id === b.tenantId)?.name ?? "customer"}` : ""}`,
+  );
   const signOut = async () => {
     try {
       await api.post("/auth/logout");

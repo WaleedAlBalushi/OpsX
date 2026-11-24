@@ -59,7 +59,11 @@ export function providerFor(t: AwsTarget, ledger?: Ledger): Provider {
 
 async function assume(t: AwsTarget, ledger?: Ledger, sessionName = "opsx-discovery"): Promise<Creds> {
   // No `credentials`: the base identity comes from the SDK default chain.
-  const sts = instrument(new STSClient({ region: t.homeRegion, requestHandler: HTTP, maxAttempts: ATTEMPTS }), ledger, t.homeRegion);
+  const sts = instrument(
+    new STSClient({ region: t.homeRegion, requestHandler: HTTP, maxAttempts: ATTEMPTS }),
+    ledger,
+    t.homeRegion,
+  );
   try {
     const out = await sts.send(
       new AssumeRoleCommand({
@@ -71,7 +75,12 @@ async function assume(t: AwsTarget, ledger?: Ledger, sessionName = "opsx-discove
     );
     const c = out.Credentials;
     if (!c?.AccessKeyId || !c.SecretAccessKey) throw new Error("AssumeRole returned no credentials.");
-    return { accessKeyId: c.AccessKeyId, secretAccessKey: c.SecretAccessKey, sessionToken: c.SessionToken, expiration: c.Expiration };
+    return {
+      accessKeyId: c.AccessKeyId,
+      secretAccessKey: c.SecretAccessKey,
+      sessionToken: c.SessionToken,
+      expiration: c.Expiration,
+    };
   } finally {
     sts.destroy();
   }
@@ -110,7 +119,13 @@ export function operatorConfig(t: AwsTarget, region: string, sessionName: string
 
 interface Instrumentable {
   middlewareStack: {
-    add(mw: (next: (args: unknown) => Promise<unknown>, ctx: { commandName?: string; clientName?: string }) => (args: unknown) => Promise<unknown>, opts: Record<string, unknown>): void;
+    add(
+      mw: (
+        next: (args: unknown) => Promise<unknown>,
+        ctx: { commandName?: string; clientName?: string },
+      ) => (args: unknown) => Promise<unknown>,
+      opts: Record<string, unknown>,
+    ): void;
   };
 }
 
@@ -154,14 +169,27 @@ export function classify(error: unknown): { kind: AwsFailure; code: string; mess
     /Could not load credentials|Unable to load credentials|EC2 Metadata|Token is expired|SSO session/i.test(message)
   )
     return { kind: "credentials", code, message };
-  if (is("UnauthorizedOperation", "AccessDenied", "AccessDeniedException", "UnauthorizedException", "AuthorizationError"))
+  if (
+    is("UnauthorizedOperation", "AccessDenied", "AccessDeniedException", "UnauthorizedException", "AuthorizationError")
+  )
     return { kind: "permission", code, message };
   if (is("AuthFailure", "InvalidClientTokenId", "ExpiredToken", "ExpiredTokenException", "SignatureDoesNotMatch"))
     return { kind: "auth", code, message };
   if (is("OptInRequired", "UnrecognizedClientException", "InvalidRegion")) return { kind: "region", code, message };
   if (is("Throttling", "ThrottlingException", "RequestLimitExceeded", "TooManyRequestsException"))
     return { kind: "throttled", code, message };
-  if (is("TimeoutError", "RequestTimeout", "ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "NetworkingError", "EAI_AGAIN"))
+  if (
+    is(
+      "TimeoutError",
+      "RequestTimeout",
+      "ECONNREFUSED",
+      "ENOTFOUND",
+      "ETIMEDOUT",
+      "ECONNRESET",
+      "NetworkingError",
+      "EAI_AGAIN",
+    )
+  )
     return { kind: "network", code, message };
   return { kind: "failed", code, message };
 }
@@ -174,7 +202,9 @@ export function fixFor(kind: AwsFailure, action?: string): string {
     case "auth":
       return "AWS rejected the credentials (expired or invalid). Sign in again on the OpsX host and check its clock.";
     case "permission":
-      return action ? `Add ${action} to the OpsX read-only policy.` : "Add the missing read permission to the OpsX read-only policy.";
+      return action
+        ? `Add ${action} to the OpsX read-only policy.`
+        : "Add the missing read permission to the OpsX read-only policy.";
     case "region":
       return "This Region isn't enabled for the account, or the name is wrong.";
     case "network":

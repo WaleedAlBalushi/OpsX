@@ -30,7 +30,10 @@ export function ConditionText({ condition, className }: { condition: Condition; 
 export function EvidenceText({ evidence }: { evidence: EvidenceQuality }) {
   return (
     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-      Evidence: <StatusText tone={EVIDENCE[evidence].tone} className="text-xs">{EVIDENCE[evidence].word}</StatusText>
+      Evidence:{" "}
+      <StatusText tone={EVIDENCE[evidence].tone} className="text-xs">
+        {EVIDENCE[evidence].word}
+      </StatusText>
     </span>
   );
 }

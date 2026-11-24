@@ -1,4 +1,11 @@
-import { OPEN_STATUSES, type EnvironmentRow, type HealthReport, type OperationRow, type TenantRow, type VerificationRun } from "@opsx/contracts";
+import {
+  OPEN_STATUSES,
+  type EnvironmentRow,
+  type HealthReport,
+  type OperationRow,
+  type TenantRow,
+  type VerificationRun,
+} from "@opsx/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, PlugZap } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -18,16 +25,27 @@ import { AREAS } from "@/nav";
 export function CommandCenterPage() {
   const tenants = useQuery({ queryKey: ["tenants"], queryFn: () => api.get<TenantRow[]>("/tenants") });
   const envs = useQuery({ queryKey: ["environments"], queryFn: () => api.get<EnvironmentRow[]>("/environments") });
-  const runs = useQuery({ queryKey: ["verifications"], queryFn: () => api.get<VerificationRun[]>("/evidence/verifications") });
+  const runs = useQuery({
+    queryKey: ["verifications"],
+    queryFn: () => api.get<VerificationRun[]>("/evidence/verifications"),
+  });
   const health = useQuery({ queryKey: ["health"], queryFn: () => api.get<HealthReport>("/health") });
-  const ops = useQuery({ queryKey: ["operations"], queryFn: () => api.get<OperationRow[]>("/operations"), refetchInterval: 30_000 });
+  const ops = useQuery({
+    queryKey: ["operations"],
+    queryFn: () => api.get<OperationRow[]>("/operations"),
+    refetchInterval: 30_000,
+  });
   const me = useMe().data;
   const can = useCan();
   const lastRun = runs.data?.[0];
   const connected = envs.data?.filter((e) => e.connected).length ?? null;
   const waiting =
-    ops.data?.filter((o) => o.status === "awaiting_approval" && o.requested_by !== me?.user.id && can({ kind: "operation.approve", tenantId: o.tenant_id }))
-      .length ?? 0;
+    ops.data?.filter(
+      (o) =>
+        o.status === "awaiting_approval" &&
+        o.requested_by !== me?.user.id &&
+        can({ kind: "operation.approve", tenantId: o.tenant_id }),
+    ).length ?? 0;
 
   return (
     <>
@@ -40,7 +58,9 @@ export function CommandCenterPage() {
           label="Approvals waiting for you"
           value={ops.data ? waiting : null}
           missingReason={ops.error ? "Couldn't load operations" : "Loading…"}
-          context={ops.data ? `${ops.data.filter((o) => OPEN_STATUSES.includes(o.status)).length} change(s) in progress` : ""}
+          context={
+            ops.data ? `${ops.data.filter((o) => OPEN_STATUSES.includes(o.status)).length} change(s) in progress` : ""
+          }
           action={
             <Button asChild variant="ghost" size="sm">
               <Link to="/operations">
@@ -53,7 +73,9 @@ export function CommandCenterPage() {
           label="Environments connected"
           value={envs.data ? `${connected} of ${envs.data.length}` : null}
           missingReason={envs.error ? "Couldn't load environments" : "Loading…"}
-          context={tenants.data ? `${tenants.data.length} customer(s) · AWS accounts connect in Customers & Integrations` : ""}
+          context={
+            tenants.data ? `${tenants.data.length} customer(s) · AWS accounts connect in Customers & Integrations` : ""
+          }
         />
         <Kpi
           label="Evidence chains"
@@ -62,13 +84,19 @@ export function CommandCenterPage() {
               lastRun.status === "running" ? (
                 <StatusText tone="running">Verifying</StatusText>
               ) : lastRun.status === "completed" && lastRun.broken_chains === 0 ? (
-                <StatusText tone="ok" className="text-2xl">Intact</StatusText>
+                <StatusText tone="ok" className="text-2xl">
+                  Intact
+                </StatusText>
               ) : (
-                <StatusText tone="bad" className="text-2xl">Check</StatusText>
+                <StatusText tone="bad" className="text-2xl">
+                  Check
+                </StatusText>
               )
             ) : null
           }
-          missingReason={runs.error ? "Couldn't load verifications" : "Not verified yet: start a run in Activity & Evidence"}
+          missingReason={
+            runs.error ? "Couldn't load verifications" : "Not verified yet: start a run in Activity & Evidence"
+          }
           context={lastRun ? `Last run ${formatAgo(lastRun.started_at)} · ${lastRun.events_checked} events` : ""}
         />
         <Kpi
@@ -81,7 +109,14 @@ export function CommandCenterPage() {
             ) : null
           }
           missingReason={health.error ? "Health check failed" : "Checking…"}
-          context={health.data ? health.data.checks.filter((c) => !c.ok).map((c) => c.name).join(", ") || "Database, job service and worker OK" : ""}
+          context={
+            health.data
+              ? health.data.checks
+                  .filter((c) => !c.ok)
+                  .map((c) => c.name)
+                  .join(", ") || "Database, job service and worker OK"
+              : ""
+          }
         />
       </KpiRow>
 
@@ -103,14 +138,25 @@ export function CommandCenterPage() {
                 </Button>
               }
             >
-              OpsX shows findings only from evidence it has read. Until an environment is connected there is nothing to judge, so nothing is
-              shown as healthy.
+              OpsX shows findings only from evidence it has read. Until an environment is connected there is nothing to
+              judge, so nothing is shown as healthy.
             </DataState>
           ) : (
             <DataState kind="planned" title="The combined queue isn't built yet">
-              One item per root cause across monitoring, security and recovery comes later. Until then each answer is in its area:{" "}
-              <Link className="underline" to="/monitoring">Monitoring & Health</Link>, <Link className="underline" to="/security">Security & IAM</Link>,{" "}
-              <Link className="underline" to="/operations">Operations Studio</Link>.
+              One item per root cause across monitoring, security and recovery comes later. Until then each answer is in
+              its area:{" "}
+              <Link className="underline" to="/monitoring">
+                Monitoring & Health
+              </Link>
+              ,{" "}
+              <Link className="underline" to="/security">
+                Security & IAM
+              </Link>
+              ,{" "}
+              <Link className="underline" to="/operations">
+                Operations Studio
+              </Link>
+              .
             </DataState>
           )}
         </CardContent>
@@ -131,9 +177,14 @@ export function CommandCenterPage() {
               <a.icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{a.title}</div>
-                <div className="text-xs text-muted-foreground">{a.built ? `Built · Phase ${a.phase}` : `Planned · Phase ${a.phase}`}</div>
+                <div className="text-xs text-muted-foreground">
+                  {a.built ? `Built · Phase ${a.phase}` : `Planned · Phase ${a.phase}`}
+                </div>
               </div>
-              <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
+              <ArrowRight
+                className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                aria-hidden
+              />
             </Link>
           ))}
         </CardContent>

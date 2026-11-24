@@ -25,7 +25,10 @@ export class PlatformController {
       checks.push({
         name: "worker",
         ok: (m?.workers ?? 0) > 0,
-        detail: (m?.workers ?? 0) > 0 ? `${m!.workers} worker(s) reported in the last 2 minutes` : "no worker heartbeat in the last 2 minutes",
+        detail:
+          (m?.workers ?? 0) > 0
+            ? `${m!.workers} worker(s) reported in the last 2 minutes`
+            : "no worker heartbeat in the last 2 minutes",
       });
     } catch (e) {
       checks.push({ name: "database", ok: false, detail: (e as Error).message.slice(0, 200) });

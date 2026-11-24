@@ -49,7 +49,10 @@ function ChainsCard() {
     <Card>
       <CardHeader>
         <CardTitle>Evidence chains</CardTitle>
-        <CardDescription>One hash chain per customer plus one for the organization. Editing or removing any record breaks every later link.</CardDescription>
+        <CardDescription>
+          One hash chain per customer plus one for the organization. Editing or removing any record breaks every later
+          link.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {chains.isLoading ? (
@@ -85,7 +88,9 @@ function ChainsCard() {
 function runTone(r: VerificationRun): { tone: Tone; word: string } {
   if (r.status === "running") return { tone: "running", word: "Running" };
   if (r.status === "failed") return { tone: "bad", word: "Run failed" };
-  return r.broken_chains === 0 ? { tone: "ok", word: "All chains intact" } : { tone: "bad", word: `${r.broken_chains} broken` };
+  return r.broken_chains === 0
+    ? { tone: "ok", word: "All chains intact" }
+    : { tone: "bad", word: `${r.broken_chains} broken` };
 }
 
 function VerificationsCard() {
@@ -111,7 +116,9 @@ function VerificationsCard() {
       <CardHeader className="flex flex-row items-start justify-between gap-4">
         <div className="space-y-1.5">
           <CardTitle>Chain verification</CardTitle>
-          <CardDescription>A durable job re-computes every hash. It continues where it stopped if a worker restarts.</CardDescription>
+          <CardDescription>
+            A durable job re-computes every hash. It continues where it stopped if a worker restarts.
+          </CardDescription>
         </div>
         {can({ kind: "evidence.verify" }) && (
           <Button size="sm" onClick={() => start.mutate()} disabled={start.isPending}>
@@ -130,7 +137,8 @@ function VerificationsCard() {
           <DataState kind="error" error={runs.error} onRetry={() => void runs.refetch()} />
         ) : !runs.data?.length ? (
           <DataState kind="empty" title="Never verified">
-            The chains haven't been verified yet. A run checks every record and reports the first one that doesn't match.
+            The chains haven't been verified yet. A run checks every record and reports the first one that doesn't
+            match.
           </DataState>
         ) : (
           <ul className="divide-y">
@@ -178,7 +186,9 @@ function TimelineCard() {
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5">
           <CardTitle>Timeline</CardTitle>
-          <CardDescription>Every recorded action in this scope, newest first. A record says only what its source can prove.</CardDescription>
+          <CardDescription>
+            Every recorded action in this scope, newest first. A record says only what its source can prove.
+          </CardDescription>
         </div>
         <form
           role="search"
@@ -189,7 +199,13 @@ function TimelineCard() {
           }}
         >
           <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search action or actor" className="pl-8" aria-label="Search activity" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search action or actor"
+            className="pl-8"
+            aria-label="Search activity"
+          />
         </form>
       </CardHeader>
       <CardContent>
@@ -198,7 +214,9 @@ function TimelineCard() {
         ) : feed.error ? (
           <DataState kind="error" error={feed.error} onRetry={() => void feed.refetch()} />
         ) : !items.length ? (
-          <DataState kind="empty">{search ? `Nothing matches "${search}".` : "No activity recorded in this scope yet."}</DataState>
+          <DataState kind="empty">
+            {search ? `Nothing matches "${search}".` : "No activity recorded in this scope yet."}
+          </DataState>
         ) : (
           <>
             <Table>
@@ -220,7 +238,10 @@ function TimelineCard() {
                     <TableCell>
                       <span className="font-mono text-xs">{e.action}</span>
                       {e.target_type === "operation" && e.target_id ? (
-                        <Link className="block text-xs text-muted-foreground underline" to={`/operations/${e.target_id}`}>
+                        <Link
+                          className="block text-xs text-muted-foreground underline"
+                          to={`/operations/${e.target_id}`}
+                        >
                           operation: its steps and AWS calls
                         </Link>
                       ) : (
@@ -245,7 +266,12 @@ function TimelineCard() {
             </Table>
             {feed.hasNextPage && (
               <div className="mt-4 flex justify-center">
-                <Button variant="outline" size="sm" onClick={() => void feed.fetchNextPage()} disabled={feed.isFetchingNextPage}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void feed.fetchNextPage()}
+                  disabled={feed.isFetchingNextPage}
+                >
                   {feed.isFetchingNextPage ? "Loading…" : "Load older"}
                 </Button>
               </div>

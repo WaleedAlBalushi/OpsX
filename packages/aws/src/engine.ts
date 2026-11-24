@@ -15,14 +15,7 @@ const MAX_CONFIG_BYTES = 200_000;
 const MAX_DIFF_BYTES = 20_000;
 
 export type CoverageState =
-  | "complete"
-  | "partial"
-  | "denied"
-  | "not_enabled"
-  | "not_supported"
-  | "failed"
-  | "budget_paused"
-  | "never";
+  "complete" | "partial" | "denied" | "not_enabled" | "not_supported" | "failed" | "budget_paused" | "never";
 
 /** Stable JSON (sorted keys) so the same configuration always hashes the same. */
 export function stable(v: unknown): string {
@@ -42,10 +35,18 @@ export const hashOf = (r: Pick<ResourceRow, "name" | "state" | "tags" | "config"
     .digest("hex")
     .slice(0, 32);
 
-type Shape = { name: string | null; state: string | null; tags: Record<string, string>; config: Record<string, unknown> };
+type Shape = {
+  name: string | null;
+  state: string | null;
+  tags: Record<string, string>;
+  config: Record<string, unknown>;
+};
 
 /** Which parts changed: name, state, tags, or a top-level configuration key. Only those are kept as before/after. */
-export function diff(before: Shape, after: Shape): { fields: string[]; before: Record<string, unknown>; after: Record<string, unknown> } {
+export function diff(
+  before: Shape,
+  after: Shape,
+): { fields: string[]; before: Record<string, unknown>; after: Record<string, unknown> } {
   const fields: string[] = [];
   const b: Record<string, unknown> = {};
   const a: Record<string, unknown> = {};
@@ -61,7 +62,8 @@ export function diff(before: Shape, after: Shape): { fields: string[]; before: R
   check("tags", before.tags, after.tags);
   for (const k of [...new Set([...Object.keys(before.config ?? {}), ...Object.keys(after.config ?? {})])].sort())
     check(`config.${k}`, before.config?.[k], after.config?.[k]);
-  const cap = (o: Record<string, unknown>) => (JSON.stringify(o).length > MAX_DIFF_BYTES ? { _truncated: true, fields } : o);
+  const cap = (o: Record<string, unknown>) =>
+    JSON.stringify(o).length > MAX_DIFF_BYTES ? { _truncated: true, fields } : o;
   return { fields, before: cap(b), after: cap(a) };
 }
 
@@ -105,7 +107,8 @@ export interface Failure {
   note: string | null;
 }
 
-export type CollectOutcome = { ok: true; result: CollectResult; durationMs: number } | { ok: false; failure: Failure; durationMs: number };
+export type CollectOutcome =
+  { ok: true; result: CollectResult; durationMs: number } | { ok: false; failure: Failure; durationMs: number };
 
 export async function collectOnce(
   target: AwsTarget,
@@ -147,7 +150,13 @@ export function failureOf(e: unknown, col: AwsCollector): Failure {
       cause: null,
       note: "Region not enabled for this account, or the service isn't offered there.",
     };
-  return { state: "failed", error: `${k.kind}: ${k.code}: ${k.message}`.slice(0, 400), missing: null, cause: null, note: null };
+  return {
+    state: "failed",
+    error: `${k.kind}: ${k.code}: ${k.message}`.slice(0, 400),
+    missing: null,
+    cause: null,
+    note: null,
+  };
 }
 
 /** Regions enabled in the account (opt-in Regions only when the owner opted in). OpsX never enables a Region. */

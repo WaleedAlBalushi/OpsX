@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-dev",
+      "runtimeExecutable": "wsl",
+      "runtimeArgs": [
+        "-d",
+        "ubuntu",
+        "--",
+        "bash",
+        "-lc",
+        "cd /home/stone/OpsX-Next && OPSX_DEV_API=http://127.0.0.1:5280 npx vite --config apps/web/vite.config.ts apps/web --host 127.0.0.1 --port 5281 --strictPort"
+      ],
+      "port": 5281
+    },
+    {
+      "name": "web-dev-api-down",
+      "runtimeExecutable": "wsl",
+      "runtimeArgs": [
+        "-d",
+        "ubuntu",
+        "--",
+        "bash",
+        "-lc",
+        "cd /home/stone/OpsX-Next && OPSX_DEV_API=http://127.0.0.1:5299 npx vite --config apps/web/vite.config.ts apps/web --host 127.0.0.1 --port 5282 --strictPort"
+      ],
+      "port": 5282
+    }
+  ]
+}

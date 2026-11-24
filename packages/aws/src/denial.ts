@@ -22,27 +22,12 @@ export interface Denial {
 }
 
 const RULES: Array<[RegExp, DenialCause]> = [
-  [
-    /explicit deny in a service control policy|no service control policy allows/i,
-    "scp",
-  ],
-  [
-    /explicit deny in a resource control policy|no resource control policy allows/i,
-    "rcp",
-  ],
-  [
-    /explicit deny in a permissions boundary|no permissions boundary allows/i,
-    "boundary",
-  ],
+  [/explicit deny in a service control policy|no service control policy allows/i, "scp"],
+  [/explicit deny in a resource control policy|no resource control policy allows/i, "rcp"],
+  [/explicit deny in a permissions boundary|no permissions boundary allows/i, "boundary"],
   [/explicit deny in a session policy|no session policy allows/i, "session"],
-  [
-    /explicit deny in a VPC endpoint policy|no VPC endpoint policy allows/i,
-    "endpoint_policy",
-  ],
-  [
-    /explicit deny in a resource-based policy|no resource-based policy allows/i,
-    "resource_policy",
-  ],
+  [/explicit deny in a VPC endpoint policy|no VPC endpoint policy allows/i, "endpoint_policy"],
+  [/explicit deny in a resource-based policy|no resource-based policy allows/i, "resource_policy"],
   [/explicit deny in an identity-based policy/i, "explicit_identity"],
   [/no identity-based policy allows/i, "missing_allow"],
   [
@@ -52,11 +37,7 @@ const RULES: Array<[RegExp, DenialCause]> = [
 ];
 
 const WORD: Record<DenialCause, [string, string, boolean]> = {
-  missing_allow: [
-    "No IAM permission",
-    "Add the action to the OpsX read-only policy.",
-    true,
-  ],
+  missing_allow: ["No IAM permission", "Add the action to the OpsX read-only policy.", true],
   explicit_identity: [
     "Explicitly denied by an IAM policy",
     "An IAM policy on the OpsX identity denies it. Adding permissions won't help: an administrator must remove or narrow that Deny.",
@@ -104,10 +85,7 @@ const WORD: Record<DenialCause, [string, string, boolean]> = {
   ],
 };
 
-export function denialCause(
-  error: string | null | undefined,
-  state = "denied",
-): Denial {
+export function denialCause(error: string | null | undefined, state = "denied"): Denial {
   if (state === "not_enabled") {
     const [label, fix, iamFixes] = WORD.not_enabled;
     return { cause: "not_enabled", label, fix, iamFixes };

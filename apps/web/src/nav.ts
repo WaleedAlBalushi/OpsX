@@ -91,7 +91,10 @@ export const NAV: AreaGroup[] = [
         question: "How is it connected, and what would a change affect?",
         built: true,
         phase: 3,
-        plan: ["Diagrams built only from discovered relationships", "Unknown links stay unknown; inferred links are labelled"],
+        plan: [
+          "Diagrams built only from discovered relationships",
+          "Unknown links stay unknown; inferred links are labelled",
+        ],
       },
       {
         id: "automation",
@@ -136,7 +139,10 @@ export const NAV: AreaGroup[] = [
         question: "What happened, and what evidence connects it?",
         built: false,
         phase: 6,
-        plan: ["Splunk ingestion and search health", "AWS changes alongside log-delivery problems; correlation is never presented as cause"],
+        plan: [
+          "Splunk ingestion and search health",
+          "AWS changes alongside log-delivery problems; correlation is never presented as cause",
+        ],
       },
       {
         id: "cost",
@@ -146,7 +152,10 @@ export const NAV: AreaGroup[] = [
         question: "What does it cost, why did it change, and what can we save?",
         built: true,
         phase: 2,
-        plan: ["Billed amounts kept apart from forecasts and estimates", "OpsX's own AWS API cost measured, not guessed"],
+        plan: [
+          "Billed amounts kept apart from forecasts and estimates",
+          "OpsX's own AWS API cost measured, not guessed",
+        ],
       },
     ],
   },
@@ -161,7 +170,10 @@ export const NAV: AreaGroup[] = [
         question: "What is protected, and what is proven recoverable?",
         built: true,
         phase: 4,
-        plan: ["Application-consistent backups with signed manifests and checksums", "Backed up, restore-tested and verified are separate states"],
+        plan: [
+          "Application-consistent backups with signed manifests and checksums",
+          "Backed up, restore-tested and verified are separate states",
+        ],
       },
       {
         id: "migration",

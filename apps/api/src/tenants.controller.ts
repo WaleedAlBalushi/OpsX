@@ -33,7 +33,8 @@ export class TenantsController {
 
   @Post()
   async create(@Auth() a: AuthContext, @Body() body: unknown): Promise<TenantRow> {
-    if (!can(a.bindings, { kind: "tenant.create" })) throw problems.forbidden("Only a Platform Admin can add customers.");
+    if (!can(a.bindings, { kind: "tenant.create" }))
+      throw problems.forbidden("Only a Platform Admin can add customers.");
     const b = parse(CreateTenantBody, body);
     const id = randomUUID(); // put in the context first: RLS must see the row it creates
     return inContext(fullCtxOf(a, [id]), async (tx) => {
@@ -42,8 +43,22 @@ export class TenantsController {
          RETURNING id, name, slug, status, created_at, 0 AS environments`,
         [id, a.orgId, b.slug, b.name],
       );
-      await recordBy(tx, a, { tenantId: id, action: "tenant.created", targetType: "tenant", targetId: id, outcome: "succeeded", detail: { name: b.name, slug: b.slug } });
-      await recordBy(tx, a, { tenantId: null, action: "tenant.created", targetType: "tenant", targetId: id, outcome: "succeeded", detail: { name: b.name, slug: b.slug } });
+      await recordBy(tx, a, {
+        tenantId: id,
+        action: "tenant.created",
+        targetType: "tenant",
+        targetId: id,
+        outcome: "succeeded",
+        detail: { name: b.name, slug: b.slug },
+      });
+      await recordBy(tx, a, {
+        tenantId: null,
+        action: "tenant.created",
+        targetType: "tenant",
+        targetId: id,
+        outcome: "succeeded",
+        detail: { name: b.name, slug: b.slug },
+      });
       return row!;
     });
   }
@@ -63,7 +78,14 @@ export class TenantsController {
         [id, b.name ?? null, b.status ?? null],
       );
       if (!row) throw problems.notFound("That customer");
-      await recordBy(tx, a, { tenantId: id, action: "tenant.updated", targetType: "tenant", targetId: id, outcome: "succeeded", detail: b });
+      await recordBy(tx, a, {
+        tenantId: id,
+        action: "tenant.updated",
+        targetType: "tenant",
+        targetId: id,
+        outcome: "succeeded",
+        detail: b,
+      });
       return row;
     });
   }

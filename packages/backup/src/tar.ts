@@ -44,7 +44,12 @@ export function fileHeader(path: string, size: number, mode: number, mtimeSec: n
   if (cut > 0 && Buffer.byteLength(name.slice(0, cut)) <= 155 && Buffer.byteLength(name.slice(cut + 1)) <= 100)
     return header(name.slice(cut + 1), size, mode, mtimeSec, "0", name.slice(0, cut));
   const pax = Buffer.from(paxRecord("path", name));
-  return Buffer.concat([header("PaxHeader", pax.length, 0o644, mtimeSec, "x"), pax, pad(pax.length), header(name.slice(-100), size, mode, mtimeSec, "0")]);
+  return Buffer.concat([
+    header("PaxHeader", pax.length, 0o644, mtimeSec, "x"),
+    pax,
+    pad(pax.length),
+    header(name.slice(-100), size, mode, mtimeSec, "0"),
+  ]);
 }
 
 export const filePadding = pad;

@@ -93,22 +93,16 @@ export function health(r: Row): { tone: Tone; word: string } {
     case "ec2_instance": {
       if (s === "running") {
         const st = r.status;
-        if (!st)
-          return { tone: "info", word: "Running · status checks not read" };
-        const bad = [st.instanceStatus, st.systemStatus].some(
-          (x: string | null) => x === "impaired",
-        );
-        const pending = [st.instanceStatus, st.systemStatus].some(
-          (x: string | null) => x === "initializing",
-        );
+        if (!st) return { tone: "info", word: "Running · status checks not read" };
+        const bad = [st.instanceStatus, st.systemStatus].some((x: string | null) => x === "impaired");
+        const pending = [st.instanceStatus, st.systemStatus].some((x: string | null) => x === "initializing");
         return bad
           ? { tone: "bad", word: "Running · status check failed" }
           : pending
             ? { tone: "info", word: "Running · checks initializing" }
             : { tone: "ok", word: "Running · checks passed" };
       }
-      if (s === "stopped" || s === "stopping")
-        return { tone: "unk", word: s === "stopped" ? "Stopped" : "Stopping" };
+      if (s === "stopped" || s === "stopping") return { tone: "unk", word: s === "stopped" ? "Stopped" : "Stopping" };
       if (s === "pending") return { tone: "info", word: "Starting" };
       return { tone: "unk", word: r.state ?? "Unknown" };
     }
@@ -158,12 +152,9 @@ export function health(r: Row): { tone: Tone; word: string } {
           : { tone: ok ? "warn" : "bad", word: `${ok}/${t.length} healthy` };
     }
     default:
-      if (
-        ["available", "attached", "active", "associated", "in-use"].includes(s)
-      )
+      if (["available", "attached", "active", "associated", "in-use"].includes(s))
         return { tone: "ok", word: r.state! };
-      if (["failed", "error", "rejected", "blackhole"].includes(s))
-        return { tone: "bad", word: r.state! };
+      if (["failed", "error", "rejected", "blackhole"].includes(s)) return { tone: "bad", word: r.state! };
       return { tone: "info", word: r.state ?? "Configured" };
   }
 }
@@ -210,12 +201,8 @@ export function tierOf(rt: Row | null): { tier: TSubnet["tier"]; why: string } {
     targetType: string | null;
     state: string | null;
   }> = rt.config.routes ?? [];
-  const def = routes.filter(
-    (x) => x.destination && DEFAULT_ROUTES.has(x.destination),
-  );
-  const igw = def.find(
-    (x) => x.targetType === "internet_gateway" && x.state !== "blackhole",
-  );
+  const def = routes.filter((x) => x.destination && DEFAULT_ROUTES.has(x.destination));
+  const igw = def.find((x) => x.targetType === "internet_gateway" && x.state !== "blackhole");
   if (igw)
     return {
       tier: "public",
@@ -254,17 +241,9 @@ export type Unread = (region: string, collector: string) => string | null;
 // Region → VPC → AZ → subnet → instance → volumes is still drawn. These rows have no database id and no configuration:
 // the diagram marks them "details not read" and never invents a CIDR, a tier or a route.
 function stubs(rows: Row[], unread?: Unread): Row[] {
-  const have = new Set(
-    rows.map((r) => `${r.region}|${r.type}|${r.resource_id}`),
-  );
+  const have = new Set(rows.map((r) => `${r.region}|${r.type}|${r.resource_id}`));
   const out = new Map<string, Row>();
-  const add = (
-    region: string,
-    type: "vpc" | "subnet",
-    id: string,
-    config: Record<string, any>,
-    from: Row,
-  ) => {
+  const add = (region: string, type: "vpc" | "subnet", id: string, config: Record<string, any>, from: Row) => {
     const k = `${region}|${type}|${id}`;
     if (have.has(k) || out.has(k)) return;
     const collector = type === "vpc" ? "vpc.vpcs" : "vpc.subnets";
@@ -287,20 +266,13 @@ function stubs(rows: Row[], unread?: Unread): Row[] {
   };
   for (const r of rows) {
     if (r.region === "global") continue;
-    if (typeof r.config?.vpcId === "string" && r.type !== "vpc")
-      add(r.region, "vpc", r.config.vpcId, {}, r);
+    if (typeof r.config?.vpcId === "string" && r.type !== "vpc") add(r.region, "vpc", r.config.vpcId, {}, r);
     if (
       (r.type === "ec2_instance" || r.type === "nat_gateway") &&
       typeof r.config?.subnetId === "string" &&
       typeof r.config?.vpcId === "string"
     )
-      add(
-        r.region,
-        "subnet",
-        r.config.subnetId,
-        { vpcId: r.config.vpcId, zone: r.config.zone ?? null },
-        r,
-      );
+      add(r.region, "subnet", r.config.subnetId, { vpcId: r.config.vpcId, zone: r.config.zone ?? null }, r);
   }
   return [...out.values()];
 }
@@ -317,18 +289,12 @@ const EVIDENCE_CALL: Record<string, string> = {
   lambda_function: "lambda:ListFunctions",
   vpc_endpoint: "ec2:DescribeVpcEndpoints",
 };
-const evidenceCall = (r: Row) =>
-  EVIDENCE_CALL[r.type] ?? `the ${r.type.replace(/_/g, " ")} read`;
+const evidenceCall = (r: Row) => EVIDENCE_CALL[r.type] ?? `the ${r.type.replace(/_/g, " ")} read`;
 
-export function buildTopology(
-  real: Row[],
-  links: Link[],
-  unread?: Unread,
-): Topology {
+export function buildTopology(real: Row[], links: Link[], unread?: Unread): Topology {
   const rows = [...real, ...stubs(real, unread)];
   const by = (t: string) => rows.filter((r) => r.type === t);
-  const find = (t: string, id: string) =>
-    rows.find((r) => r.type === t && r.resource_id === id);
+  const find = (t: string, id: string) => rows.find((r) => r.type === t && r.resource_id === id);
   const edges: TEdge[] = [];
   const edgeIds = new Set<string>();
   const addEdge = (e: Omit<TEdge, "id">) => {
@@ -336,12 +302,7 @@ export function buildTopology(
     const old = edges.find((x) => x.id === id);
     if (old) {
       for (const ev of e.evidence)
-        if (
-          !old.evidence.some(
-            (o) => o.detail === ev.detail && o.field === ev.field,
-          )
-        )
-          old.evidence.push(ev);
+        if (!old.evidence.some((o) => o.detail === ev.detail && o.field === ev.field)) old.evidence.push(ev);
       return;
     }
     if (edgeIds.size > 3000) return;
@@ -349,14 +310,9 @@ export function buildTopology(
     edges.push({ ...e, id });
   };
   const linksFrom = (t: string, id: string, rel?: string) =>
-    links.filter(
-      (l) =>
-        l.from_type === t && l.from_id === id && (!rel || l.relation === rel),
-    );
+    links.filter((l) => l.from_type === t && l.from_id === id && (!rel || l.relation === rel));
   const linksTo = (t: string, id: string, rel?: string) =>
-    links.filter(
-      (l) => l.to_type === t && l.to_id === id && (!rel || l.relation === rel),
-    );
+    links.filter((l) => l.to_type === t && l.to_id === id && (!rel || l.relation === rel));
 
   const tables = by("route_table");
   const nacls = by("network_acl");
@@ -370,21 +326,13 @@ export function buildTopology(
   const instNode = (r: Row) => {
     const n = node(r, { subtype: r.config.instanceType ?? undefined });
     for (const v of volumes.filter((x) =>
-      (x.config.attachments ?? []).some(
-        (a: { instanceId: string }) => a.instanceId === r.resource_id,
-      ),
+      (x.config.attachments ?? []).some((a: { instanceId: string }) => a.instanceId === r.resource_id),
     )) {
-      const att = (v.config.attachments ?? []).find(
-        (a: { instanceId: string }) => a.instanceId === r.resource_id,
-      );
+      const att = (v.config.attachments ?? []).find((a: { instanceId: string }) => a.instanceId === r.resource_id);
       n.children.push(
         node(v, {
           subtype:
-            [
-              v.config.sizeGiB ? `${v.config.sizeGiB} GiB` : null,
-              v.config.volumeType,
-              att?.device,
-            ]
+            [v.config.sizeGiB ? `${v.config.sizeGiB} GiB` : null, v.config.volumeType, att?.device]
               .filter(Boolean)
               .join(" · ") || undefined,
         }),
@@ -392,44 +340,31 @@ export function buildTopology(
       placed.add(key(v.type, v.resource_id));
     }
     const noVolumes = unread?.(r.region, "ec2.volumes");
-    if (noVolumes && !n.children.length)
-      n.badges.push(`Volumes not read: ${noVolumes}`);
-    const extra = enis.filter(
-      (e) => e.config.attachedInstance === r.resource_id,
-    );
+    if (noVolumes && !n.children.length) n.badges.push(`Volumes not read: ${noVolumes}`);
+    const extra = enis.filter((e) => e.config.attachedInstance === r.resource_id);
     if (extra.length > 1) n.badges.push(`${extra.length} network interfaces`);
     for (const e of extra) placed.add(key(e.type, e.resource_id));
     const eip = eips.find(
-      (x) =>
-        x.config.instanceId === r.resource_id ||
-        extra.some((e) => e.resource_id === x.config.networkInterfaceId),
+      (x) => x.config.instanceId === r.resource_id || extra.some((e) => e.resource_id === x.config.networkInterfaceId),
     );
     if (eip) {
       n.badges.push("Elastic IP");
       placed.add(key(eip.type, eip.resource_id));
     } else if (r.config.hasPublicIp) n.badges.push("Public IP");
-    const asg = linksFrom("ec2_instance", r.resource_id, "member_of").find(
-      (l) => l.to_type === "autoscaling_group",
-    );
+    const asg = linksFrom("ec2_instance", r.resource_id, "member_of").find((l) => l.to_type === "autoscaling_group");
     if (asg) n.badges.push(`Auto Scaling: ${asg.to_id}`);
     return n;
   };
 
-  const regions = [
-    ...new Set(rows.map((r) => r.region).filter((x) => x !== "global")),
-  ].sort();
+  const regions = [...new Set(rows.map((r) => r.region).filter((x) => x !== "global"))].sort();
   const out: TRegion[] = [];
   for (const region of regions) {
     const inRegion = (r: Row) => r.region === region;
     const vpcs: TVpc[] = [];
     for (const v of by("vpc").filter(inRegion)) {
       const vpcId = v.resource_id;
-      const subnets = by("subnet").filter(
-        (s) => inRegion(s) && s.config.vpcId === vpcId,
-      );
-      const vpcTables = tables.filter(
-        (t) => inRegion(t) && t.config.vpcId === vpcId,
-      );
+      const subnets = by("subnet").filter((s) => inRegion(s) && s.config.vpcId === vpcId);
+      const vpcTables = tables.filter((t) => inRegion(t) && t.config.vpcId === vpcId);
       const zones = new Map<string, TSubnet[]>();
       for (const s of subnets) {
         const rt = routeTableOf(s, vpcTables);
@@ -437,10 +372,7 @@ export function buildTopology(
         const noTables = unread?.(region, "vpc.route_tables");
         if (!rt && noTables)
           t.why = `Route tables not read: ${noTables}. Public or private is unknown. Needs ec2:DescribeRouteTables.`;
-        const acl = nacls.find(
-          (n) =>
-            inRegion(n) && (n.config.subnets ?? []).includes(s.resource_id),
-        );
+        const acl = nacls.find((n) => inRegion(n) && (n.config.subnets ?? []).includes(s.resource_id));
         const sn: TSubnet = {
           ...node(s),
           cidr: s.config.cidr ?? null,
@@ -473,21 +405,13 @@ export function buildTopology(
         else if (t.tier === "unknown") sn.missing = t.why;
         placed.add(sn.key);
         // Resources AWS places in this subnet directly.
-        for (const i of instances.filter(
-          (x) => inRegion(x) && x.config.subnetId === s.resource_id,
-        )) {
+        for (const i of instances.filter((x) => inRegion(x) && x.config.subnetId === s.resource_id)) {
           sn.nodes.push(instNode(i));
           placed.add(key(i.type, i.resource_id));
         }
-        for (const n of by("nat_gateway").filter(
-          (x) => inRegion(x) && x.config.subnetId === s.resource_id,
-        )) {
+        for (const n of by("nat_gateway").filter((x) => inRegion(x) && x.config.subnetId === s.resource_id)) {
           const nn = node(n, { subtype: n.config.connectivity ?? undefined });
-          const eip = eips.find((x) =>
-            (n.config.networkInterfaces ?? []).includes(
-              x.config.networkInterfaceId,
-            ),
-          );
+          const eip = eips.find((x) => (n.config.networkInterfaces ?? []).includes(x.config.networkInterfaceId));
           if (eip) {
             nn.badges.push("Elastic IP");
             placed.add(key(eip.type, eip.resource_id));
@@ -509,23 +433,17 @@ export function buildTopology(
         }
         // A database instance: AWS gives its AZ and its subnet group, not its subnet. Placed by AZ, and marked so.
         for (const d of by("rds_instance").filter(
-          (x) =>
-            inRegion(x) &&
-            (x.config.subnets ?? []).includes(s.resource_id) &&
-            x.config.zone === s.config.zone,
+          (x) => inRegion(x) && (x.config.subnets ?? []).includes(s.resource_id) && x.config.zone === s.config.zone,
         )) {
           if (placed.has(key(d.type, d.resource_id))) continue;
           const candidates = subnets.filter(
-            (o) =>
-              (d.config.subnets ?? []).includes(o.resource_id) &&
-              o.config.zone === d.config.zone,
+            (o) => (d.config.subnets ?? []).includes(o.resource_id) && o.config.zone === d.config.zone,
           );
           if (candidates.length !== 1) continue;
           sn.nodes.push(
             node(d, {
               subtype: d.config.engine ?? undefined,
-              placed:
-                "Placed by its Availability Zone within its DB subnet group (AWS doesn't name the subnet).",
+              placed: "Placed by its Availability Zone within its DB subnet group (AWS doesn't name the subnet).",
             }),
           );
           placed.add(key(d.type, d.resource_id));
@@ -544,24 +462,18 @@ export function buildTopology(
         );
 
       const edge: TNode[] = [];
-      for (const g of [
-        ...by("internet_gateway"),
-        ...by("egress_only_igw"),
-      ].filter((x) => inRegion(x) && (x.config.vpcs ?? []).includes(vpcId))) {
-        edge.push(node(g));
-        placed.add(key(g.type, g.resource_id));
-      }
-      for (const g of by("vpn_gateway").filter(
+      for (const g of [...by("internet_gateway"), ...by("egress_only_igw")].filter(
         (x) => inRegion(x) && (x.config.vpcs ?? []).includes(vpcId),
       )) {
         edge.push(node(g));
         placed.add(key(g.type, g.resource_id));
       }
+      for (const g of by("vpn_gateway").filter((x) => inRegion(x) && (x.config.vpcs ?? []).includes(vpcId))) {
+        edge.push(node(g));
+        placed.add(key(g.type, g.resource_id));
+      }
       for (const e of by("vpc_endpoint").filter(
-        (x) =>
-          inRegion(x) &&
-          x.config.vpcId === vpcId &&
-          x.config.endpointType === "Gateway",
+        (x) => inRegion(x) && x.config.vpcId === vpcId && x.config.endpointType === "Gateway",
       )) {
         edge.push(
           node(e, {
@@ -573,29 +485,19 @@ export function buildTopology(
       }
 
       const lbs: TVpc["lbs"] = [];
-      for (const l of by("load_balancer").filter(
-        (x) => inRegion(x) && x.config.vpcId === vpcId,
-      )) {
-        const zs = (l.config.zones ?? [])
-          .map((z: { zone: string | null }) => z.zone)
-          .filter(Boolean) as string[];
+      for (const l of by("load_balancer").filter((x) => inRegion(x) && x.config.vpcId === vpcId)) {
+        const zs = (l.config.zones ?? []).map((z: { zone: string | null }) => z.zone).filter(Boolean) as string[];
         const n = {
           ...node(l, { subtype: l.config.lbType ?? undefined }),
           zones: zs,
         };
-        n.badges.push(
-          l.config.scheme === "internet-facing"
-            ? "Internet-facing"
-            : "Internal",
-        );
+        n.badges.push(l.config.scheme === "internet-facing" ? "Internet-facing" : "Internal");
         lbs.push(n);
         placed.add(n.key);
       }
 
       const attached: TNode[] = [];
-      for (const f of by("lambda_function").filter(
-        (x) => inRegion(x) && x.config.vpcId === vpcId,
-      )) {
+      for (const f of by("lambda_function").filter((x) => inRegion(x) && x.config.vpcId === vpcId)) {
         attached.push(
           node(f, {
             subtype: f.config.runtime ?? undefined,
@@ -605,10 +507,7 @@ export function buildTopology(
         placed.add(key(f.type, f.resource_id));
       }
       for (const e of by("vpc_endpoint").filter(
-        (x) =>
-          inRegion(x) &&
-          x.config.vpcId === vpcId &&
-          x.config.endpointType !== "Gateway",
+        (x) => inRegion(x) && x.config.vpcId === vpcId && x.config.endpointType !== "Gateway",
       )) {
         attached.push(
           node(e, {
@@ -619,35 +518,25 @@ export function buildTopology(
         placed.add(key(e.type, e.resource_id));
       }
       for (const d of by("rds_instance").filter(
-        (x) =>
-          inRegion(x) &&
-          x.config.vpcId === vpcId &&
-          !placed.has(key(x.type, x.resource_id)),
+        (x) => inRegion(x) && x.config.vpcId === vpcId && !placed.has(key(x.type, x.resource_id)),
       )) {
         attached.push(
           node(d, {
             subtype: d.config.engine ?? undefined,
-            placed:
-              "In this VPC's DB subnet group; the subnet couldn't be decided from the AZ.",
+            placed: "In this VPC's DB subnet group; the subnet couldn't be decided from the AZ.",
           }),
         );
         placed.add(key(d.type, d.resource_id));
       }
       for (const g of by("autoscaling_group").filter(
-        (x) =>
-          inRegion(x) &&
-          (x.config.subnets ?? []).some((s: string) =>
-            subnets.some((o) => o.resource_id === s),
-          ),
+        (x) => inRegion(x) && (x.config.subnets ?? []).some((s: string) => subnets.some((o) => o.resource_id === s)),
       )) {
         const n = node(g);
         n.health = `${g.config.desired ?? "?"} desired · ${g.config.min ?? "?"}–${g.config.max ?? "?"}`;
         attached.push(n);
         placed.add(n.key);
       }
-      const sgs = by("security_group").filter(
-        (x) => inRegion(x) && x.config.vpcId === vpcId,
-      );
+      const sgs = by("security_group").filter((x) => inRegion(x) && x.config.vpcId === vpcId);
       const vn: TVpc = {
         ...node(v),
         cidr: v.config.cidr ?? null,
@@ -668,8 +557,7 @@ export function buildTopology(
             if (m) n.children.push(node(m));
           }
           const open = (g.config.ingress ?? []).filter(
-            (r: { cidrs: string[]; ipv6: string[] }) =>
-              r.cidrs.includes("0.0.0.0/0") || r.ipv6.includes("::/0"),
+            (r: { cidrs: string[]; ipv6: string[] }) => r.cidrs.includes("0.0.0.0/0") || r.ipv6.includes("::/0"),
           );
           n.health = `${(g.config.ingress ?? []).length} inbound · ${(g.config.egress ?? []).length} outbound rules`;
           if (open.length) {
@@ -681,9 +569,7 @@ export function buildTopology(
           return n;
         }),
       };
-      vn.health = v.config.stub
-        ? "Details not read"
-        : `${vn.cidr ?? ""}${vn.isDefault ? " · default VPC" : ""}`;
+      vn.health = v.config.stub ? "Details not read" : `${vn.cidr ?? ""}${vn.isDefault ? " · default VPC" : ""}`;
       vn.tone = v.config.stub ? "unk" : "info";
       if (v.config.stub) vn.missing = v.config.stub;
       placed.add(vn.key);
@@ -693,33 +579,22 @@ export function buildTopology(
       // Edges: each subnet to the targets of its route table (one edge per target, destinations as evidence).
       for (const z of vn.zones)
         for (const sn of z.subnets) {
-          const rt = sn.routeTable
-            ? tables.find((t) => t.id === sn.routeTable!.row)
-            : null;
+          const rt = sn.routeTable ? tables.find((t) => t.id === sn.routeTable!.row) : null;
           for (const route of (rt?.config.routes ?? []) as Array<{
             destination: string | null;
             target: string | null;
             targetType: string | null;
             state: string | null;
           }>) {
-            if (
-              !route.target ||
-              route.targetType === "local" ||
-              !route.targetType
-            )
-              continue;
-            const isDefault = route.destination
-              ? DEFAULT_ROUTES.has(route.destination)
-              : false;
+            if (!route.target || route.targetType === "local" || !route.targetType) continue;
+            const isDefault = route.destination ? DEFAULT_ROUTES.has(route.destination) : false;
             addEdge({
               from: sn.key,
               to: key(route.targetType, route.target),
               relation: "routes_to",
               kind: "route",
               layer: "configured",
-              label: isDefault
-                ? "default route"
-                : (route.destination ?? "route"),
+              label: isDefault ? "default route" : (route.destination ?? "route"),
               evidence: [
                 {
                   call: "ec2:DescribeRouteTables",
@@ -734,11 +609,7 @@ export function buildTopology(
 
     // Load balancer → registered targets (through the target groups its listeners forward to).
     for (const l of by("load_balancer").filter(inRegion)) {
-      for (const f of linksFrom(
-        "load_balancer",
-        l.resource_id,
-        "forwards_to",
-      )) {
+      for (const f of linksFrom("load_balancer", l.resource_id, "forwards_to")) {
         const tg = find("target_group", f.to_id);
         for (const t of linksFrom("target_group", f.to_id, "targets"))
           addEdge({
@@ -786,9 +657,7 @@ export function buildTopology(
           kind: "connectivity",
           layer: "configured",
           label: "TGW attachment",
-          evidence: linksFrom("tgw_attachment", a.resource_id).map(
-            (l) => l.evidence,
-          ),
+          evidence: linksFrom("tgw_attachment", a.resource_id).map((l) => l.evidence),
         });
     }
     for (const v of by("vpn_connection").filter(inRegion))
@@ -818,8 +687,7 @@ export function buildTopology(
         });
     for (const g of by("security_group").filter(inRegion)) {
       const open = (g.config.ingress ?? []).filter(
-        (r: { cidrs: string[]; ipv6: string[] }) =>
-          r.cidrs.includes("0.0.0.0/0") || r.ipv6.includes("::/0"),
+        (r: { cidrs: string[]; ipv6: string[] }) => r.cidrs.includes("0.0.0.0/0") || r.ipv6.includes("::/0"),
       );
       if (open.length)
         addEdge({
@@ -841,17 +709,9 @@ export function buildTopology(
     }
     let inferred = 0;
     for (const g of by("security_group").filter(inRegion))
-      for (const l of linksFrom(
-        "security_group",
-        g.resource_id,
-        "allows_from",
-      )) {
-        const dst = linksTo("security_group", g.resource_id, "uses").filter(
-          (x) => x.from_type === "ec2_instance",
-        );
-        const src = linksTo("security_group", l.to_id, "uses").filter(
-          (x) => x.from_type === "ec2_instance",
-        );
+      for (const l of linksFrom("security_group", g.resource_id, "allows_from")) {
+        const dst = linksTo("security_group", g.resource_id, "uses").filter((x) => x.from_type === "ec2_instance");
+        const src = linksTo("security_group", l.to_id, "uses").filter((x) => x.from_type === "ec2_instance");
         for (const s of src)
           for (const d of dst) {
             if (s.from_id === d.from_id || inferred >= 150) continue;
@@ -891,20 +751,13 @@ export function buildTopology(
           "rds_instance",
         ].includes(x.type),
     )) {
-      if (
-        r.type === "network_interface" &&
-        (r.config.requesterManaged || r.config.attachedInstance)
-      )
-        continue;
-      const attachedTo = (r.config.attachments ?? [])
-        .map((a: { instanceId: string }) => a.instanceId)
-        .filter(Boolean);
+      if (r.type === "network_interface" && (r.config.requesterManaged || r.config.attachedInstance)) continue;
+      const attachedTo = (r.config.attachments ?? []).map((a: { instanceId: string }) => a.instanceId).filter(Boolean);
       services.push(
         r.type === "ec2_instance"
           ? {
               ...instNode(r),
-              missing:
-                "AWS reported no VPC or subnet for this instance, so it can't be placed in the network.",
+              missing: "AWS reported no VPC or subnet for this instance, so it can't be placed in the network.",
             }
           : node(
               r,
@@ -935,9 +788,7 @@ export function buildTopology(
       vpcs,
       connectivity,
       services,
-      internet: vpcs.some((v) =>
-        v.edge.some((e) => e.type === "internet_gateway"),
-      ),
+      internet: vpcs.some((v) => v.edge.some((e) => e.type === "internet_gateway")),
       other: {
         count: others.length,
         types: [...types]
@@ -994,29 +845,19 @@ export function buildTopology(
   return { regions: out, edges: kept, counts };
 }
 
-export function portText(r: {
-  protocol: string | null;
-  from: number | null;
-  to: number | null;
-}): string {
+export function portText(r: { protocol: string | null; from: number | null; to: number | null }): string {
   if (r.protocol === "all") return "all traffic";
   if (r.from === null) return r.protocol ?? "?";
   return `${(r.protocol ?? "").toUpperCase()} ${r.from === r.to ? r.from : `${r.from}-${r.to}`}`;
 }
 
-const shortService = (s: string | null | undefined) =>
-  s ? (s.split(".").pop() ?? s) : null;
+const shortService = (s: string | null | undefined) => (s ? (s.split(".").pop() ?? s) : null);
 
 // Marks every drawn node OpsX saw change recently (A3), so a fresh change stands out on the diagram.
-export function markRecent(
-  t: Topology,
-  recent: Map<string, string>,
-  window = "24 h",
-): void {
+export function markRecent(t: Topology, recent: Map<string, string>, window = "24 h"): void {
   const visit = (n: TNode) => {
     const at = recent.get(n.key);
-    if (at && !n.badges.some((b) => b.startsWith("Changed")))
-      n.badges.unshift(`Changed in ${window}`);
+    if (at && !n.badges.some((b) => b.startsWith("Changed"))) n.badges.unshift(`Changed in ${window}`);
     n.children.forEach(visit);
   };
   for (const r of t.regions) {

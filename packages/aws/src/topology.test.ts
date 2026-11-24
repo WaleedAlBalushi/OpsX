@@ -3,12 +3,7 @@ import { buildTopology, health, tierOf, type Link, type Row } from "./topology";
 
 // Fixture network shaped like a small AWS account (test data only): one VPC, two AZs, public and private subnets.
 let n = 0;
-const row = (
-  type: string,
-  id: string,
-  config: Record<string, unknown> = {},
-  extra: Partial<Row> = {},
-): Row => ({
+const row = (type: string, id: string, config: Record<string, unknown> = {}, extra: Partial<Row> = {}): Row => ({
   id: `row-${++n}`,
   region: "eu-north-1",
   type,
@@ -131,18 +126,8 @@ const rows: Row[] = [
       status: { instanceStatus: "impaired", systemStatus: "ok" },
     },
   ),
-  row(
-    "ebs_volume",
-    "vol-1",
-    { attachments: [{ instanceId: "i-web" }], zone: "eu-north-1a" },
-    { state: "in-use" },
-  ),
-  row(
-    "ebs_volume",
-    "vol-loose",
-    { attachments: [], zone: "eu-north-1b" },
-    { state: "available" },
-  ),
+  row("ebs_volume", "vol-1", { attachments: [{ instanceId: "i-web" }], zone: "eu-north-1a" }, { state: "in-use" }),
+  row("ebs_volume", "vol-loose", { attachments: [], zone: "eu-north-1b" }, { state: "available" }),
   row("security_group", "sg-web", {
     vpcId: "vpc-1",
     ingress: [
@@ -185,30 +170,9 @@ const rows: Row[] = [
   row("aws_other", "arn:aws:sns:eu-north-1:1:t", { resourceType: "sns:topic" }),
 ];
 const links: Link[] = [
-  link(
-    "load_balancer",
-    "app/web/abc",
-    "forwards_to",
-    "target_group",
-    "web-tg/def",
-    "HTTPS 443",
-  ),
-  link(
-    "target_group",
-    "web-tg/def",
-    "targets",
-    "ec2_instance",
-    "i-web",
-    "port 80",
-  ),
-  link(
-    "security_group",
-    "sg-db",
-    "allows_from",
-    "security_group",
-    "sg-web",
-    "tcp 5432-5432",
-  ),
+  link("load_balancer", "app/web/abc", "forwards_to", "target_group", "web-tg/def", "HTTPS 443"),
+  link("target_group", "web-tg/def", "targets", "ec2_instance", "i-web", "port 80"),
+  link("security_group", "sg-db", "allows_from", "security_group", "sg-web", "tcp 5432-5432"),
   link("ec2_instance", "i-web", "uses", "security_group", "sg-web"),
   link("ec2_instance", "i-db", "uses", "security_group", "sg-db"),
 ];
@@ -238,26 +202,17 @@ describe("buildTopology", () => {
   const t = buildTopology(rows, links);
   const r = t.regions[0]!;
   const vpc = r.vpcs[0]!;
-  const subnet = (id: string) =>
-    vpc.zones.flatMap((z) => z.subnets).find((s) => s.id === id)!;
+  const subnet = (id: string) => vpc.zones.flatMap((z) => z.subnets).find((s) => s.id === id)!;
 
   it("arranges VPC → AZ → subnet, public first, and uses the main route table for unassociated subnets", () => {
-    expect(vpc.zones.map((z) => z.zone)).toEqual([
-      "eu-north-1a",
-      "eu-north-1b",
-    ]);
-    expect(vpc.zones[0]!.subnets.map((s) => s.tier)).toEqual([
-      "public",
-      "private",
-    ]);
+    expect(vpc.zones.map((z) => z.zone)).toEqual(["eu-north-1a", "eu-north-1b"]);
+    expect(vpc.zones[0]!.subnets.map((s) => s.tier)).toEqual(["public", "private"]);
     expect(subnet("subnet-iso-b").tier).toBe("isolated");
     expect(subnet("subnet-iso-b").routeTable?.id).toBe("rtb-main");
   });
   it("places resources where AWS says they are; volumes inside their instance", () => {
     expect(subnet("subnet-prv-a").nodes.map((x) => x.id)).toEqual(["i-web"]);
-    expect(subnet("subnet-prv-a").nodes[0]!.children.map((c) => c.id)).toEqual([
-      "vol-1",
-    ]);
+    expect(subnet("subnet-prv-a").nodes[0]!.children.map((c) => c.id)).toEqual(["vol-1"]);
     expect(subnet("subnet-pub-a").nodes.map((x) => x.id)).toEqual(["nat-1"]);
     expect(vpc.edge.map((x) => x.id)).toEqual(["igw-1"]);
     expect(vpc.lbs.map((x) => x.id)).toEqual(["app/web/abc"]);
@@ -267,15 +222,11 @@ describe("buildTopology", () => {
     expect(db.placed).toMatch(/Availability Zone/);
   });
   it("keeps loose volumes, buckets and other services outside the VPC", () => {
-    expect(r.services.map((x) => x.id).sort()).toEqual([
-      "logs-bucket",
-      "vol-loose",
-    ]);
+    expect(r.services.map((x) => x.id).sort()).toEqual(["logs-bucket", "vol-loose"]);
     expect(r.other.count).toBe(1);
   });
   it("draws configured routes, load balancing and security, and inferred pairs as suggestions", () => {
-    const e = (kind: string) =>
-      t.edges.filter((x) => x.kind === kind).map((x) => `${x.from}>${x.to}`);
+    const e = (kind: string) => t.edges.filter((x) => x.kind === kind).map((x) => `${x.from}>${x.to}`);
     expect(e("route")).toContain("subnet:subnet-pub-a>internet_gateway:igw-1");
     expect(e("route")).toContain("subnet:subnet-prv-a>nat_gateway:nat-1");
     expect(e("route")).toContain("internet:eu-north-1>internet_gateway:igw-1");
@@ -286,9 +237,7 @@ describe("buildTopology", () => {
     ]);
     const inf = t.edges.find((x) => x.kind === "inferred")!;
     expect(inf.layer).toBe("inferred");
-    expect(`${inf.from}>${inf.to}`).toBe(
-      "ec2_instance:i-web>ec2_instance:i-db",
-    );
+    expect(`${inf.from}>${inf.to}`).toBe("ec2_instance:i-web>ec2_instance:i-db");
     expect(inf.evidence[0]!.detail).toMatch(/Not proof/);
   });
   it("flags a security group open to the internet, citing the rule", () => {
@@ -297,10 +246,7 @@ describe("buildTopology", () => {
     expect(sg.tone).toBe("warn");
   });
   it("never keeps an edge to something that isn't drawn", () => {
-    const t2 = buildTopology(rows, [
-      ...links,
-      link("target_group", "web-tg/def", "targets", "ec2_instance", "i-gone"),
-    ]);
+    const t2 = buildTopology(rows, [...links, link("target_group", "web-tg/def", "targets", "ec2_instance", "i-gone")]);
     expect(t2.edges.some((x) => x.to === "ec2_instance:i-gone")).toBe(false);
   });
 });
@@ -332,17 +278,10 @@ describe("buildTopology without the network reads", () => {
       { attachments: [{ instanceId: "i-splunk-2" }], zone: "eu-north-1b" },
       { state: "in-use" },
     ),
-    row(
-      "ebs_volume",
-      "vol-orphan",
-      { attachments: [{ instanceId: "i-not-read" }] },
-      { state: "in-use" },
-    ),
+    row("ebs_volume", "vol-orphan", { attachments: [{ instanceId: "i-not-read" }] }, { state: "in-use" }),
   ];
   const unread = (_r: string, c: string) =>
-    c === "ec2.instances" || c === "ec2.volumes"
-      ? null
-      : `no permission (ec2:Describe…)`;
+    c === "ec2.instances" || c === "ec2.volumes" ? null : `no permission (ec2:Describe…)`;
   const t = buildTopology(only, [], unread);
   const r = t.regions[0]!;
   const vpc = r.vpcs[0]!;
@@ -352,10 +291,7 @@ describe("buildTopology without the network reads", () => {
     expect(vpc.id).toBe("vpc-9");
     expect(vpc.zones.map((z) => z.zone)).toEqual(["eu-north-1b"]);
     expect(sn.id).toBe("subnet-9");
-    expect(sn.nodes.map((x) => x.id).sort()).toEqual([
-      "i-splunk-1",
-      "i-splunk-2",
-    ]);
+    expect(sn.nodes.map((x) => x.id).sort()).toEqual(["i-splunk-1", "i-splunk-2"]);
     expect(
       sn.nodes
         .find((x) => x.id === "i-splunk-2")!
@@ -365,9 +301,7 @@ describe("buildTopology without the network reads", () => {
   });
   it("marks the VPC and subnet as not read, with the missing action, and invents nothing", () => {
     expect(vpc.row).toBe("");
-    expect(vpc.missing).toMatch(
-      /no permission.*ec2:DescribeVpcs.*ec2:DescribeInstances/,
-    );
+    expect(vpc.missing).toMatch(/no permission.*ec2:DescribeVpcs.*ec2:DescribeInstances/);
     expect(vpc.cidr).toBeNull();
     expect(sn.missing).toMatch(/ec2:DescribeSubnets/);
     expect(sn.tier).toBe("unknown");

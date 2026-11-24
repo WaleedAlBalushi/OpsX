@@ -7,7 +7,11 @@ import type { CollectCtx } from "./collectors/types";
 // An accelerator only: AWS delivers events with a delay and may not record everything, so scheduled reads still run
 // and catch what this misses. Read-only (cloudtrail:LookupEvents), under AWS's 2 requests per second per Region.
 
-export const TRAIL_TASK = { id: "cloudtrail.events", title: "CloudTrail write events", actions: ["cloudtrail:LookupEvents"] } as const;
+export const TRAIL_TASK = {
+  id: "cloudtrail.events",
+  title: "CloudTrail write events",
+  actions: ["cloudtrail:LookupEvents"],
+} as const;
 
 export interface TrailEvent {
   eventId: string;
@@ -102,9 +106,11 @@ const BY_ID: Array<[RegExp, string]> = [
 export function collectorsFor(e: Pick<TrailEvent, "eventSource" | "eventName" | "resources" | "outcome">): string[] {
   if (e.outcome === "failed") return []; // nothing changed
   const out = new Set<string>();
-  for (const [src, name, cols] of BY_NAME) if (src.test(e.eventSource) && name.test(e.eventName)) cols.forEach((c) => out.add(c));
+  for (const [src, name, cols] of BY_NAME)
+    if (src.test(e.eventSource) && name.test(e.eventName)) cols.forEach((c) => out.add(c));
   // Tags (CreateTags / DeleteTags) and anything else naming resource IDs.
-  for (const r of e.resources) for (const [re, col] of BY_ID) if (re.test(r.name.split("/").pop() ?? r.name)) out.add(col);
+  for (const r of e.resources)
+    for (const [re, col] of BY_ID) if (re.test(r.name.split("/").pop() ?? r.name)) out.add(col);
   return [...out].filter((c) => collector(c));
 }
 
@@ -121,7 +127,11 @@ export function trailWindow(cursor: Date | null, now: Date): { start: Date; end:
 }
 
 /** Write events of one Region in the window. `complete` false when the page limit stopped the read. */
-export async function lookupWrites(ctx: CollectCtx, start: Date, end: Date): Promise<{ events: TrailEvent[]; complete: boolean }> {
+export async function lookupWrites(
+  ctx: CollectCtx,
+  start: Date,
+  end: Date,
+): Promise<{ events: TrailEvent[]; complete: boolean }> {
   const ct = ctx.client(CloudTrailClient);
   const events: TrailEvent[] = [];
   let token: string | undefined;

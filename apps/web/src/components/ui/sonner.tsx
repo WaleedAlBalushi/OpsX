@@ -1,16 +1,10 @@
-import {
-  CircleCheckIcon,
-  InfoIcon,
-  Loader2Icon,
-  OctagonXIcon,
-  TriangleAlertIcon,
-} from "lucide-react"
-import { Toaster as Sonner, type ToasterProps } from "sonner"
-import { useTheme } from "@/lib/theme"
+import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from "lucide-react";
+import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { useTheme } from "@/lib/theme";
 
 // shadcn/ui sonner wrapper; theme comes from OpsX's own theme state instead of next-themes.
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { dark } = useTheme()
+  const { dark } = useTheme();
 
   return (
     <Sonner
@@ -33,7 +27,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       {...props}
     />
-  )
-}
+  );
+};
 
-export { Toaster }
+export { Toaster };

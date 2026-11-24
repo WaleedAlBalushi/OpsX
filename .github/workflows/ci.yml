@@ -1,0 +1,38 @@
+# Development pipeline, stages 5–7 (docs/rebuild/DEVELOPMENT_PIPELINE.md): the same checks as `scripts/check.sh full`.
+# Runs only for the rebuild branches; it reads code and starts a throwaway PostgreSQL inside the runner. It never
+# reaches AWS, Splunk, the lab or the server, and it holds no secrets.
+name: pipeline-checks
+
+on:
+  push:
+    branches: ["rebuild/**"]
+  pull_request:
+    branches: ["rebuild/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install (npm 10.9.2, lockfile only)
+        run: npx -y npm@10.9.2 ci
+      - name: Pipeline checks (full)
+        run: bash scripts/check.sh full
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-evidence
+          path: .pipeline/
+          retention-days: 30

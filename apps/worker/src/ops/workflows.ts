@@ -48,14 +48,17 @@ export async function operationRun(ref: OpRef): Promise<string> {
   if (info.status === "awaiting_approval") {
     for (;;) {
       const s = await fast.opApprovalState(ref);
-      if (s.rejected) return finish({ status: "rejected", error: "An approver rejected the request. Nothing was sent to AWS." });
+      if (s.rejected)
+        return finish({ status: "rejected", error: "An approver rejected the request. Nothing was sent to AWS." });
       if (s.enough) {
         await fast.opSetStatus(ref, "ready", "approved", "The required approvals are in.");
         break;
       }
-      if (cancelled) return finish({ status: "cancelled", error: null, note: "Cancelled before anything was sent to AWS." });
+      if (cancelled)
+        return finish({ status: "cancelled", error: null, note: "Cancelled before anything was sent to AWS." });
       const left = info.expiresAtMs - Date.now();
-      if (left <= 0) return finish({ status: "expired", error: "Not approved within 24 hours. Nothing was sent to AWS." });
+      if (left <= 0)
+        return finish({ status: "expired", error: "Not approved within 24 hours. Nothing was sent to AWS." });
       wake = false;
       // Woken by the "decided" signal; also re-reads every 5 minutes in case a signal was lost.
       await condition(() => wake || cancelled, Math.min(left, APPROVAL_RECHECK_MS));
@@ -64,13 +67,19 @@ export async function operationRun(ref: OpRef): Promise<string> {
 
   // 2. Precheck and send (the kill switch can stop it at either point; nothing has been sent while paused).
   let sent: Awaited<ReturnType<typeof activities.opExecute>> | null = null;
-  for (let attempt = 1; ; ) {
-    if (cancelled) return finish({ status: "cancelled", error: null, note: "Cancelled before anything was sent to AWS." });
+  for (let attempt = 1; ;) {
+    if (cancelled)
+      return finish({ status: "cancelled", error: null, note: "Cancelled before anything was sent to AWS." });
     if (attempt === 1) {
       const pc = await fast.opPrecheck(ref);
       if (pc.kind === "failed") return finish({ status: "failed", error: pc.error, before: pc.before });
       if (pc.kind === "paused") {
-        await fast.opSetStatus(ref, "paused", "paused", `${pc.reason} Nothing was sent; it continues when operations resume.`);
+        await fast.opSetStatus(
+          ref,
+          "paused",
+          "paused",
+          `${pc.reason} Nothing was sent; it continues when operations resume.`,
+        );
         wake = false;
         await condition(() => wake || cancelled, PAUSE_RECHECK);
         continue;
@@ -83,7 +92,12 @@ export async function operationRun(ref: OpRef): Promise<string> {
       sent = { kind: "no_answer", error: `the worker lost track of the request (${(e as Error).message})` };
     }
     if (sent.kind === "paused") {
-      await fast.opSetStatus(ref, "paused", "paused", `${sent.reason} Nothing was sent; it continues when operations resume.`);
+      await fast.opSetStatus(
+        ref,
+        "paused",
+        "paused",
+        `${sent.reason} Nothing was sent; it continues when operations resume.`,
+      );
       wake = false;
       await condition(() => wake || cancelled, PAUSE_RECHECK);
       attempt = 1; // the resource may have changed while paused: precheck again
@@ -97,7 +111,11 @@ export async function operationRun(ref: OpRef): Promise<string> {
     break;
   }
   if (sent.kind === "refused") return finish({ status: "failed", error: sent.error });
-  if (sent.kind === "no_answer") return finish({ status: "unknown", error: `No clear answer from AWS: ${sent.error}. AWS may have acted; check the resource and its API calls.` });
+  if (sent.kind === "no_answer")
+    return finish({
+      status: "unknown",
+      error: `No clear answer from AWS: ${sent.error}. AWS may have acted; check the resource and its API calls.`,
+    });
 
   // 3. Read back until the expected state or the action's timeout. Only this decides success.
   const since = Date.now();
@@ -130,6 +148,9 @@ export async function operationPreview(p: PreviewInput): Promise<PreviewOutput> 
   return fast.opPreview(p);
 }
 
-export async function operatorCheck(ref: ConnRef, tiers: Array<"routine" | "modify">): Promise<activities.OperatorCheck[]> {
+export async function operatorCheck(
+  ref: ConnRef,
+  tiers: Array<"routine" | "modify">,
+): Promise<activities.OperatorCheck[]> {
   return fast.operatorCheck(ref, tiers);
 }

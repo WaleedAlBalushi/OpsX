@@ -12,7 +12,11 @@ interface Props {
 export function DayBars({ days, unit, label }: Props) {
   const id = useId();
   if (!days.length)
-    return <div className="flex h-36 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">No daily cost read yet.</div>;
+    return (
+      <div className="flex h-36 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
+        No daily cost read yet.
+      </div>
+    );
   const max = Math.max(...days.map((d) => d.amount), 0.01);
   const W = 600;
   const H = 140;
@@ -21,14 +25,27 @@ export function DayBars({ days, unit, label }: Props) {
   const money = (v: number) => `${unit === "USD" ? "$" : ""}${v.toFixed(2)}${unit === "USD" ? "" : ` ${unit}`}`;
   return (
     <figure className="space-y-1.5">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-36 w-full rounded-md border bg-muted/30" role="img" aria-labelledby={id}>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        className="h-36 w-full rounded-md border bg-muted/30"
+        role="img"
+        aria-labelledby={id}
+      >
         <title id={id}>
           {label}: {days.length} days, highest {money(max)}, latest {money(days.at(-1)!.amount)}
         </title>
         {days.map((d, i) => {
           const h = (d.amount / max) * (H - 8);
           return (
-            <rect key={d.day} x={i * step + (step - bar) / 2} y={H - h} width={bar} height={h} className={d.estimated ? "fill-chart-2/40" : "fill-chart-2"}>
+            <rect
+              key={d.day}
+              x={i * step + (step - bar) / 2}
+              y={H - h}
+              width={bar}
+              height={h}
+              className={d.estimated ? "fill-chart-2/40" : "fill-chart-2"}
+            >
               <title>
                 {d.day}: {money(d.amount)}
                 {d.estimated ? " (AWS: estimated, not final)" : ""}

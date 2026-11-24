@@ -31,7 +31,13 @@ export type BillingPartState = "ok" | "denied" | "not_enabled" | "failed" | "cap
 
 /** Cost Intelligence for one connection. `aws` = AWS's own numbers; `opsx` = OpsX's comparisons, labelled. */
 export interface CostOverview {
-  connections: { id: string; tenant_id: string; environment_name: string; tenant_name: string; billing_enabled: boolean }[];
+  connections: {
+    id: string;
+    tenant_id: string;
+    environment_name: string;
+    tenant_name: string;
+    billing_enabled: boolean;
+  }[];
   connectionId: string | null;
   billingEnabled: boolean;
   refreshedAt: string | null;
@@ -43,8 +49,25 @@ export interface CostOverview {
     daily: { day: string; amount: number; estimated: boolean }[];
     services: { service: string; mtd: number; prevSame: number }[];
     recordTypes: { key: string; amount: number }[];
-    forecast: { from: string; to: string; amount: number | null; unit: string; low: number | null; high: number | null; readAt: string } | null;
-    budgets: { name: string; timeUnit: string | null; limit: number | null; unit: string | null; actual: number | null; forecast: number | null }[] | null;
+    forecast: {
+      from: string;
+      to: string;
+      amount: number | null;
+      unit: string;
+      low: number | null;
+      high: number | null;
+      readAt: string;
+    } | null;
+    budgets:
+      | {
+          name: string;
+          timeUnit: string | null;
+          limit: number | null;
+          unit: string | null;
+          actual: number | null;
+          forecast: number | null;
+        }[]
+      | null;
   } | null;
   opsx: {
     prevSame: number;
@@ -81,14 +104,7 @@ export interface AwsDoctorReport {
 }
 
 export type CoverageState =
-  | "complete"
-  | "partial"
-  | "denied"
-  | "not_enabled"
-  | "not_supported"
-  | "failed"
-  | "budget_paused"
-  | "never";
+  "complete" | "partial" | "denied" | "not_enabled" | "not_supported" | "failed" | "budget_paused" | "never";
 
 export interface AwsConnectionRow {
   id: string;
@@ -214,7 +230,11 @@ export interface ResourceListRow {
 export interface ResourceList {
   items: ResourceListRow[];
   total: number;
-  facets: { types: { key: string; n: number }[]; regions: { key: string; n: number }[]; categories: { key: string; n: number }[] };
+  facets: {
+    types: { key: string; n: number }[];
+    regions: { key: string; n: number }[];
+    categories: { key: string; n: number }[];
+  };
   oldestRead: string | null;
 }
 
@@ -252,7 +272,13 @@ export interface ResourceDetail {
   metrics: MetricSeries[];
   alarms: { name: string; state: string | null }[];
   /** CloudTrail write calls that name this resource: API calls, not proof of the resulting change. */
-  apiCalls: { event_time: string; event_name: string; actor: string | null; outcome: "success" | "failed"; error_code: string | null }[];
+  apiCalls: {
+    event_time: string;
+    event_name: string;
+    actor: string | null;
+    outcome: "success" | "failed";
+    error_code: string | null;
+  }[];
 }
 
 export interface MonitoringRow {
@@ -268,7 +294,14 @@ export interface MonitoringRow {
 
 export interface MonitoringSummary {
   instances: MonitoringRow[];
-  alarms: { connection_id: string; region: string; name: string; state: string | null; since: string | null; reason: string | null }[];
+  alarms: {
+    connection_id: string;
+    region: string;
+    name: string;
+    state: string | null;
+    since: string | null;
+    reason: string | null;
+  }[];
   counts: Record<Condition, number>;
   connections: number;
 }

@@ -133,7 +133,10 @@ export const ACTIONS: ActionDef[] = [
       return {
         done: checks === true,
         ok: checks === true,
-        observed: { state: i.state, status_checks: checks === null ? "unknown" : checks ? "passed" : "not passing yet" },
+        observed: {
+          state: i.state,
+          status_checks: checks === null ? "unknown" : checks ? "passed" : "not passing yet",
+        },
         note: "EC2 doesn't report when an instance last rebooted: verified as running with both status checks passing after the request.",
       };
     },
@@ -238,13 +241,18 @@ export const ACTIONS: ActionDef[] = [
     execute: async (p, t, input, opKey) => {
       const already = await p.snapshotByTag("opsx:operation", opKey);
       if (already) return { snapshot_id: already.id, reused: true };
-      const description = typeof input.description === "string" && input.description ? input.description : `OpsX ${opKey}`;
-      const id = await p.createSnapshot(t.resourceId, description, { "opsx:operation": opKey, Name: description.slice(0, 256) });
+      const description =
+        typeof input.description === "string" && input.description ? input.description : `OpsX ${opKey}`;
+      const id = await p.createSnapshot(t.resourceId, description, {
+        "opsx:operation": opKey,
+        Name: description.slice(0, 256),
+      });
       return { snapshot_id: id };
     },
     verify: async (p, _t, _i, result) => {
       const s = await p.snapshot(String(result.snapshot_id));
-      if (!s) return { done: false, ok: false, observed: { snapshot_id: result.snapshot_id, state: "not visible yet" } };
+      if (!s)
+        return { done: false, ok: false, observed: { snapshot_id: result.snapshot_id, state: "not visible yet" } };
       const observed = { snapshot_id: s.id, state: s.state, progress: s.progress };
       if (s.state === "error") return { done: true, ok: false, observed, note: "AWS reports the snapshot failed." };
       return {
@@ -272,10 +280,13 @@ export const ACTIONS: ActionDef[] = [
     pollMs: 30_000,
     inputProblem: (i) =>
       onlyKeys(i, ["name", "no_reboot"]) ??
-      (typeof i.name !== "string" || !IMAGE_NAME.test(i.name) ? "The name is 3–128 letters, digits, spaces or ( ) [ ] . / ' @ _ -." : null) ??
+      (typeof i.name !== "string" || !IMAGE_NAME.test(i.name)
+        ? "The name is 3–128 letters, digits, spaces or ( ) [ ] . / ' @ _ -."
+        : null) ??
       (i.no_reboot !== undefined && typeof i.no_reboot !== "boolean" ? "no_reboot is true or false." : null),
     read: readInstance,
-    precondition: (live) => (live.state === "running" || live.state === "stopped" ? null : `The instance is ${String(live.state)}.`),
+    precondition: (live) =>
+      live.state === "running" || live.state === "stopped" ? null : `The instance is ${String(live.state)}.`,
     plan: (live, i) => ({
       changes: [{ field: "new machine image", from: null, to: String(i.name) }],
       warnings: [
@@ -301,7 +312,8 @@ export const ACTIONS: ActionDef[] = [
       const img = await p.image(String(r.image_id));
       if (!img) return { done: false, ok: false, observed: { image_id: r.image_id, state: "not visible yet" } };
       const observed = { image_id: img.id, state: img.state };
-      if (img.state === "failed" || img.state === "error") return { done: true, ok: false, observed, note: "AWS reports the image failed." };
+      if (img.state === "failed" || img.state === "error")
+        return { done: true, ok: false, observed, note: "AWS reports the image failed." };
       return {
         done: img.state === "available",
         ok: img.state === "available",
@@ -317,13 +329,17 @@ export const ACTIONS: ActionDef[] = [
     tier: "modify",
     risk: "medium",
     iam: ["ec2:ModifyInstanceAttribute"],
-    fields: [{ key: "instance_type", label: "New instance type", type: "text", required: true, placeholder: "t3.small" }],
+    fields: [
+      { key: "instance_type", label: "New instance type", type: "text", required: true, placeholder: "t3.small" },
+    ],
     retrySafe: true,
     timeoutMs: 3 * MINUTE,
     pollMs: 5_000,
     inputProblem: (i) =>
       onlyKeys(i, ["instance_type"]) ??
-      (typeof i.instance_type === "string" && INSTANCE_TYPE.test(i.instance_type) ? null : "Give an instance type like t3.small."),
+      (typeof i.instance_type === "string" && INSTANCE_TYPE.test(i.instance_type)
+        ? null
+        : "Give an instance type like t3.small."),
     read: readInstance,
     precondition: (live, i) =>
       live.state !== "stopped"
@@ -346,7 +362,11 @@ export const ACTIONS: ActionDef[] = [
     verify: async (p, t, i) => {
       const x = await p.instance(t.resourceId);
       if (!x) return gone("instance");
-      return { done: x.type === i.instance_type, ok: x.type === i.instance_type, observed: { type: x.type, state: x.state } };
+      return {
+        done: x.type === i.instance_type,
+        ok: x.type === i.instance_type,
+        observed: { type: x.type, state: x.state },
+      };
     },
   },
 ];

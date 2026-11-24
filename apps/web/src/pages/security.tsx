@@ -1,4 +1,10 @@
-import { AWS_TYPE_LABEL, type ConnectionChoice, type IndicatorView, type SecurityOverview, type SecurityRow } from "@opsx/contracts";
+import {
+  AWS_TYPE_LABEL,
+  type ConnectionChoice,
+  type IndicatorView,
+  type SecurityOverview,
+  type SecurityRow,
+} from "@opsx/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { DataState } from "@/components/opsx/data-state";
@@ -20,7 +26,15 @@ import { useState } from "react";
 const label = (t: string) => AWS_TYPE_LABEL[t] ?? t.replace(/_/g, " ");
 const SEV_TONE: Record<string, Tone> = { high: "bad", critical: "bad", medium: "warn", low: "info", info: "unknown" };
 
-export function ConnectionPicker({ connections, value, onChange }: { connections: ConnectionChoice[]; value: string | null; onChange: (id: string) => void }) {
+export function ConnectionPicker({
+  connections,
+  value,
+  onChange,
+}: {
+  connections: ConnectionChoice[];
+  value: string | null;
+  onChange: (id: string) => void;
+}) {
   if (connections.length < 2) return null;
   return (
     <Select value={value ?? undefined} onValueChange={onChange}>
@@ -49,7 +63,11 @@ export function SecurityPage() {
     <PageHeader
       title="Security & IAM"
       question="What is exposed or over-privileged, and who can do what?"
-      actions={q.data && <ConnectionPicker connections={q.data.connections} value={q.data.connectionId} onChange={setConnection} />}
+      actions={
+        q.data && (
+          <ConnectionPicker connections={q.data.connections} value={q.data.connectionId} onChange={setConnection} />
+        )
+      }
     />
   );
   if (q.isLoading)
@@ -72,7 +90,8 @@ export function SecurityPage() {
       <>
         {header}
         <DataState kind="not-connected" title="No AWS account is connected">
-          Connect one in Customers & Integrations. OpsX shows only what it has read, so nothing here means nothing read, not nothing wrong.
+          Connect one in Customers & Integrations. OpsX shows only what it has read, so nothing here means nothing read,
+          not nothing wrong.
         </DataState>
       </>
     );
@@ -86,7 +105,12 @@ export function SecurityPage() {
   const neverRead = !d.coverage.some((c) => c.last_success);
   // A count is shown only when the read behind it succeeded at least once; otherwise "not read", never 0.
   const read = (...collectors: string[]) => d.coverage.some((c) => collectors.includes(c.collector) && c.last_success);
-  const findingsRead = read("guardduty.findings", "securityhub.findings", "inspector.findings", "accessanalyzer.findings");
+  const findingsRead = read(
+    "guardduty.findings",
+    "securityhub.findings",
+    "inspector.findings",
+    "accessanalyzer.findings",
+  );
   return (
     <>
       {header}
@@ -98,7 +122,12 @@ export function SecurityPage() {
         </DataState>
       )}
       <KpiRow>
-        <Kpi label="Exposure" value={neverRead ? null : `${high} high`} missingReason="Not read yet" context={`${d.exposure.length} indicator(s) from configuration OpsX read`} />
+        <Kpi
+          label="Exposure"
+          value={neverRead ? null : `${high} high`}
+          missingReason="Not read yet"
+          context={`${d.exposure.length} indicator(s) from configuration OpsX read`}
+        />
         <Kpi
           label="AWS findings"
           value={findingsRead ? `${urgent} high` : null}
@@ -115,7 +144,11 @@ export function SecurityPage() {
           label="CloudTrail trails"
           value={read("cloudtrail.trails") ? trails.length : null}
           missingReason="Trails not read yet (see Coverage)"
-          context={d.readAt ? `Last read ${formatAgo(d.readAt)}` : "Event history (90 days) exists without a trail; a trail keeps it longer"}
+          context={
+            d.readAt
+              ? `Last read ${formatAgo(d.readAt)}`
+              : "Event history (90 days) exists without a trail; a trail keeps it longer"
+          }
         />
       </KpiRow>
       <Tabs defaultValue="exposure">
@@ -124,19 +157,30 @@ export function SecurityPage() {
           <TabsTrigger value="findings">AWS findings ({d.findings.length})</TabsTrigger>
           <TabsTrigger value="identities">Identities ({d.identities.length})</TabsTrigger>
           <TabsTrigger value="posture">Posture ({d.posture.length})</TabsTrigger>
-          <TabsTrigger value="coverage">Coverage{gaps.length ? ` (${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"})` : ""}</TabsTrigger>
+          <TabsTrigger value="coverage">
+            Coverage{gaps.length ? ` (${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"})` : ""}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="exposure">
           <ExposureList items={d.exposure} connectionId={d.connectionId} />
         </TabsContent>
         <TabsContent value="findings">
-          <RowsTable rows={d.findings} connectionId={d.connectionId} empty="No open finding read. If GuardDuty, Security Hub or Inspector aren't enabled, the Coverage tab says so." severity />
+          <RowsTable
+            rows={d.findings}
+            connectionId={d.connectionId}
+            empty="No open finding read. If GuardDuty, Security Hub or Inspector aren't enabled, the Coverage tab says so."
+            severity
+          />
         </TabsContent>
         <TabsContent value="identities">
           <RowsTable rows={d.identities} connectionId={d.connectionId} empty="No IAM identity read yet." />
         </TabsContent>
         <TabsContent value="posture">
-          <RowsTable rows={d.posture} connectionId={d.connectionId} empty="No trail, Config recorder, KMS key, WAF ACL or bucket security setting read yet." />
+          <RowsTable
+            rows={d.posture}
+            connectionId={d.connectionId}
+            empty="No trail, Config recorder, KMS key, WAF ACL or bucket security setting read yet."
+          />
         </TabsContent>
         <TabsContent value="coverage">
           <Card className="py-0">
@@ -155,12 +199,22 @@ export function SecurityPage() {
                     <TableCell>{c.title}</TableCell>
                     <TableCell>{c.region}</TableCell>
                     <TableCell>
-                      <StatusText tone={c.state === "complete" ? "ok" : c.state === "denied" || c.state === "failed" ? "bad" : "unknown"}>
+                      <StatusText
+                        tone={
+                          c.state === "complete"
+                            ? "ok"
+                            : c.state === "denied" || c.state === "failed"
+                              ? "bad"
+                              : "unknown"
+                        }
+                      >
                         {c.state.replace(/_/g, " ")}
                         {c.missing_action ? ` · needs ${c.missing_action}` : ""}
                       </StatusText>
                     </TableCell>
-                    <TableCell className="hidden text-sm text-muted-foreground md:table-cell">{formatAgo(c.last_success)}</TableCell>
+                    <TableCell className="hidden text-sm text-muted-foreground md:table-cell">
+                      {formatAgo(c.last_success)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -176,7 +230,8 @@ function ExposureList({ items, connectionId }: { items: IndicatorView[]; connect
   if (!items.length)
     return (
       <DataState kind="empty" title="No exposure indicator">
-        Nothing in the configuration OpsX read matches an exposure rule. This covers what was read only; see Coverage for what wasn't.
+        Nothing in the configuration OpsX read matches an exposure rule. This covers what was read only; see Coverage
+        for what wasn't.
       </DataState>
     );
   return (
@@ -191,7 +246,12 @@ function ExposureList({ items, connectionId }: { items: IndicatorView[]; connect
               <CardDescription>
                 <Link
                   className="underline"
-                  to={resourceHref({ connection_id: connectionId, region: x.resource.region, type: x.resource.type, resource_id: x.resource.id })}
+                  to={resourceHref({
+                    connection_id: connectionId,
+                    region: x.resource.region,
+                    type: x.resource.type,
+                    resource_id: x.resource.id,
+                  })}
                 >
                   {x.resource.name}
                 </Link>{" "}
@@ -203,7 +263,8 @@ function ExposureList({ items, connectionId }: { items: IndicatorView[]; connect
             <ul className="grid gap-1">
               {x.evidence.map((e, i) => (
                 <li key={i} className="break-words">
-                  <span className="font-mono text-xs">{e.source}</span> <span className="text-muted-foreground">· {e.detail}</span>
+                  <span className="font-mono text-xs">{e.source}</span>{" "}
+                  <span className="text-muted-foreground">· {e.detail}</span>
                 </li>
               ))}
             </ul>
@@ -215,7 +276,17 @@ function ExposureList({ items, connectionId }: { items: IndicatorView[]; connect
   );
 }
 
-function RowsTable({ rows, connectionId, empty, severity }: { rows: SecurityRow[]; connectionId: string; empty: string; severity?: boolean }) {
+function RowsTable({
+  rows,
+  connectionId,
+  empty,
+  severity,
+}: {
+  rows: SecurityRow[];
+  connectionId: string;
+  empty: string;
+  severity?: boolean;
+}) {
   if (!rows.length) return <DataState kind="empty">{empty}</DataState>;
   return (
     <Card className="py-0">
@@ -234,12 +305,22 @@ function RowsTable({ rows, connectionId, empty, severity }: { rows: SecurityRow[
             return (
               <TableRow key={`${r.type}|${r.region}|${r.resource_id}`}>
                 <TableCell className="max-w-[28rem]">
-                  <Link className="font-medium hover:underline" to={resourceHref({ connection_id: connectionId, region: r.region, type: r.type, resource_id: r.resource_id })}>
+                  <Link
+                    className="font-medium hover:underline"
+                    to={resourceHref({
+                      connection_id: connectionId,
+                      region: r.region,
+                      type: r.type,
+                      resource_id: r.resource_id,
+                    })}
+                  >
                     {r.name ?? r.resource_id}
                   </Link>
                   <details className="text-xs text-muted-foreground">
                     <summary className="cursor-pointer">Configuration read</summary>
-                    <pre className="mt-1 max-h-60 overflow-auto rounded bg-muted/50 p-2 font-mono whitespace-pre-wrap">{JSON.stringify(r.config, null, 2)}</pre>
+                    <pre className="mt-1 max-h-60 overflow-auto rounded bg-muted/50 p-2 font-mono whitespace-pre-wrap">
+                      {JSON.stringify(r.config, null, 2)}
+                    </pre>
                   </details>
                 </TableCell>
                 <TableCell className="hidden md:table-cell">
@@ -248,8 +329,16 @@ function RowsTable({ rows, connectionId, empty, severity }: { rows: SecurityRow[
                   </Badge>
                   <div className="text-xs text-muted-foreground">{r.region}</div>
                 </TableCell>
-                <TableCell>{severity ? <StatusText tone={SEV_TONE[s] ?? "unknown"}>{s || "not given"}</StatusText> : (r.state ?? "—")}</TableCell>
-                <TableCell className="hidden text-sm text-muted-foreground lg:table-cell">{formatAgo(r.observed_at)}</TableCell>
+                <TableCell>
+                  {severity ? (
+                    <StatusText tone={SEV_TONE[s] ?? "unknown"}>{s || "not given"}</StatusText>
+                  ) : (
+                    (r.state ?? "—")
+                  )}
+                </TableCell>
+                <TableCell className="hidden text-sm text-muted-foreground lg:table-cell">
+                  {formatAgo(r.observed_at)}
+                </TableCell>
               </TableRow>
             );
           })}

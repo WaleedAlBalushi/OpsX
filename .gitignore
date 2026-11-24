@@ -7,3 +7,4 @@ deploy/.smoke.env
 deploy/backups/
 .env
 *.log
+.pipeline/

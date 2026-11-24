@@ -40,7 +40,12 @@ export function trustPolicy(callerArn: string, externalId: string, sid = "OpsXNe
 export const ROLE_NAME = "OpsX-ReadOnly";
 
 /** A CloudFormation template the administrator deploys in the customer account (one stack, one role). */
-export function roleTemplate(input: { callerArn: string; externalId: string; regions: string[] | null; billing?: boolean }) {
+export function roleTemplate(input: {
+  callerArn: string;
+  externalId: string;
+  regions: string[] | null;
+  billing?: boolean;
+}) {
   const policy = policyDocument([], input.regions);
   if (input.billing) (policy.Statement as unknown[]).push(billingStatement());
   return {

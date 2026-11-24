@@ -1,20 +1,11 @@
 import { describe, expect, it } from "vitest";
-import {
-  iamCredentials,
-  principalsOf,
-  securityHub,
-} from "./collectors/security";
+import { iamCredentials, principalsOf, securityHub } from "./collectors/security";
 import type { CollectCtx } from "./collectors/types";
 import { indicators, naclAllows } from "./exposure";
 import type { Row } from "./topology";
 
 let n = 0;
-const row = (
-  type: string,
-  id: string,
-  config: Record<string, unknown> = {},
-  extra: Partial<Row> = {},
-): Row => ({
+const row = (type: string, id: string, config: Record<string, unknown> = {}, extra: Partial<Row> = {}): Row => ({
   id: `r${++n}`,
   region: "eu-north-1",
   type,
@@ -130,12 +121,8 @@ describe("indicators", () => {
         to: null,
       },
     ]);
-    expect(indicators([...base, deny]).map((i) => i.id)).not.toContain(
-      "reachable:i-1",
-    );
-    const reach = indicators([...base, allow]).find(
-      (i) => i.id === "reachable:i-1",
-    )!;
+    expect(indicators([...base, deny]).map((i) => i.id)).not.toContain("reachable:i-1");
+    const reach = indicators([...base, allow]).find((i) => i.id === "reachable:i-1")!;
     expect(reach.severity).toBe("high");
     expect(reach.evidence.map((e) => e.source)).toEqual([
       "ec2:DescribeInstances",
@@ -162,38 +149,21 @@ describe("indicators", () => {
   });
   it("flags root without MFA, console users without MFA, public buckets and missing trails", () => {
     const ids = indicators([
-      row(
-        "iam_account",
-        "1",
-        { rootMfa: false, rootAccessKeys: false, passwordPolicy: {} },
-        { region: "global" },
-      ),
-      row(
-        "iam_credentials",
-        "bob",
-        { consolePassword: true, mfaDevices: 0, keys: [] },
-        { region: "global" },
-      ),
+      row("iam_account", "1", { rootMfa: false, rootAccessKeys: false, passwordPolicy: {} }, { region: "global" }),
+      row("iam_credentials", "bob", { consolePassword: true, mfaDevices: 0, keys: [] }, { region: "global" }),
       row("s3_bucket_security", "b", {
         publicByPolicy: true,
         encryption: "AES256",
       }),
       ...base,
     ]).map((i) => i.id);
-    expect(ids).toEqual(
-      expect.arrayContaining([
-        "root-mfa",
-        "user-mfa:bob",
-        "s3-public:b",
-        "no-trail",
-      ]),
-    );
+    expect(ids).toEqual(expect.arrayContaining(["root-mfa", "user-mfa:bob", "s3-public:b", "no-trail"]));
   });
 
   it("does not report a missing trail when the trail read was denied", () => {
-    const ids = indicators(base, Date.now(), (_r, c) =>
-      c === "cloudtrail.trails" ? "no permission" : null,
-    ).map((i) => i.id);
+    const ids = indicators(base, Date.now(), (_r, c) => (c === "cloudtrail.trails" ? "no permission" : null)).map(
+      (i) => i.id,
+    );
     expect(ids).not.toContain("no-trail");
     expect(indicators(base).map((i) => i.id)).toContain("no-trail");
   });
@@ -239,7 +209,7 @@ describe("identity collectors", () => {
                 return {
                   AccessKeyMetadata: [
                     {
-                      AccessKeyId: "AKIAABCDEFGHIJKLMNOP",
+                      AccessKeyId: "AKIAABCDEFGHIJKLMNOP", // pipeline-allow-secret: fake ID, the test proves it is masked
                       Status: "Active",
                       CreateDate: new Date("2026-01-01"),
                     },
@@ -271,14 +241,10 @@ describe("identity collectors", () => {
     };
     const r = await iamCredentials.collect(ctx);
     const text = JSON.stringify(r);
-    expect(text).not.toContain("AKIAABCDEFGHIJKLMNOP");
+    expect(text).not.toContain("AKIAABCDEFGHIJKLMNOP"); // pipeline-allow-secret: fake ID from the fixture above
     expect(text).toContain("AKIA…MNOP");
-    expect(
-      sent.some((s) => /Secret|Generate|Create|Update|Delete/.test(s)),
-    ).toBe(false);
-    expect(
-      r.rows.find((x) => x.type === "iam_account")!.config.passwordPolicy,
-    ).toBeNull();
+    expect(sent.some((s) => /Secret|Generate|Create|Update|Delete/.test(s))).toBe(false);
+    expect(r.rows.find((x) => x.type === "iam_account")!.config.passwordPolicy).toBeNull();
   });
   it("Security Hub not subscribed is 'not enabled', not 'no findings'", async () => {
     const ctx = {
@@ -288,10 +254,9 @@ describe("identity collectors", () => {
       client: () =>
         ({
           send: async () => {
-            throw Object.assign(
-              new Error("Account is not subscribed to AWS Security Hub"),
-              { name: "InvalidAccessException" },
-            );
+            throw Object.assign(new Error("Account is not subscribed to AWS Security Hub"), {
+              name: "InvalidAccessException",
+            });
           },
           destroy: () => undefined,
         }) as never,

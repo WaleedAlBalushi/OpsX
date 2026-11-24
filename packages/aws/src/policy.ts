@@ -20,20 +20,13 @@ export function policyLines(collectorsOff: string[]): PolicyLine[] {
   for (const [a, by] of BASE_ACTIONS.regional)
     if (!(a.startsWith("cloudtrail:") && collectorsOff.includes("cloudtrail.events"))) add(a, "regional", by);
   for (const [a, by] of BASE_ACTIONS.global) add(a, "global", by);
-  for (const c of COLLECTORS)
-    if (!collectorsOff.includes(c.id))
-      for (const a of c.actions) add(a, c.scope, c.title);
+  for (const c of COLLECTORS) if (!collectorsOff.includes(c.id)) for (const a of c.actions) add(a, c.scope, c.title);
   return [...map.values()].sort((x, y) => x.action.localeCompare(y.action));
 }
 
-export function policyDocument(
-  collectorsOff: string[],
-  regions: string[] | null,
-) {
+export function policyDocument(collectorsOff: string[], regions: string[] | null) {
   const lines = policyLines(collectorsOff);
-  const regional = lines
-    .filter((l) => l.scope === "regional")
-    .map((l) => l.action);
+  const regional = lines.filter((l) => l.scope === "regional").map((l) => l.action);
   const global = lines.filter((l) => l.scope === "global").map((l) => l.action);
   return {
     Version: "2012-10-17",
@@ -43,9 +36,7 @@ export function policyDocument(
         Effect: "Allow",
         Action: regional,
         Resource: "*",
-        ...(regions?.length
-          ? { Condition: { StringEquals: { "aws:RequestedRegion": regions } } }
-          : {}),
+        ...(regions?.length ? { Condition: { StringEquals: { "aws:RequestedRegion": regions } } } : {}),
       },
       ...(global.length
         ? [

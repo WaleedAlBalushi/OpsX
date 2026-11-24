@@ -22,7 +22,17 @@ const NEXT: Record<Stage, string> = {
   full: "/",
 };
 
-function AuthCard({ title, description, children, footer }: { title: string; description: ReactNode; children: ReactNode; footer?: ReactNode }) {
+function AuthCard({
+  title,
+  description,
+  children,
+  footer,
+}: {
+  title: string;
+  description: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
   return (
     <div className="flex min-h-svh items-center justify-center bg-muted/40 p-4">
       <div className="w-full max-w-sm space-y-6">
@@ -45,7 +55,12 @@ function AuthCard({ title, description, children, footer }: { title: string; des
   );
 }
 
-function Field({ id, label, error, ...input }: { id: string; label: string; error?: string } & React.ComponentProps<"input">) {
+function Field({
+  id,
+  label,
+  error,
+  ...input
+}: { id: string; label: string; error?: string } & React.ComponentProps<"input">) {
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>{label}</Label>
@@ -112,26 +127,62 @@ export function SetupPage() {
     onSuccess: (r) => go(r.stage),
   });
   if (state.isLoading) return <DataState kind="loading" className="p-8" />;
+  // Without the setup state the form can't work: say so instead of showing a form that fails on submit.
+  if (state.error)
+    return (
+      <AuthCard title="Set up OpsX Next" description="OpsX can't tell whether setup is still needed.">
+        <DataState
+          kind="error"
+          title="The OpsX API isn't answering"
+          error={state.error}
+          onRetry={() => state.refetch()}
+        />
+      </AuthCard>
+    );
   if (state.data && !state.data.setupNeeded) return <Navigate to="/login" replace />;
   const errors = fieldErrors(setup.error);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    setup.mutate(Object.fromEntries(["setupToken", "organization", "name", "email", "password"].map((k) => [k, String(f.get(k) ?? "")])));
+    setup.mutate(
+      Object.fromEntries(
+        ["setupToken", "organization", "name", "email", "password"].map((k) => [k, String(f.get(k) ?? "")]),
+      ),
+    );
   };
   return (
     <AuthCard
       title="Set up OpsX Next"
       description="Create the organization and its first Platform Admin."
-      footer="The setup token is printed by `cli/opsxctl init` and works only until the first admin exists."
+      footer={
+        <span>
+          The setup token is printed by <code className="font-mono">cli/opsxctl init</code> and works only until the
+          first admin exists.
+        </span>
+      }
     >
       <form onSubmit={submit} className="grid gap-4">
         <FormError error={setup.error && !Object.keys(errors).length ? setup.error : null} />
-        <Field id="setupToken" label="Setup token" type="password" autoComplete="off" required error={errors.setupToken} />
+        <Field
+          id="setupToken"
+          label="Setup token"
+          type="password"
+          autoComplete="off"
+          required
+          error={errors.setupToken}
+        />
         <Field id="organization" label="Organization" placeholder="Your company" required error={errors.organization} />
         <Field id="name" label="Your name" autoComplete="name" required error={errors.name} />
         <Field id="email" label="Email" type="email" autoComplete="username" required error={errors.email} />
-        <Field id="password" label="Password (12+ characters)" type="password" autoComplete="new-password" minLength={12} required error={errors.password} />
+        <Field
+          id="password"
+          label="Password (12+ characters)"
+          type="password"
+          autoComplete="new-password"
+          minLength={12}
+          required
+          error={errors.password}
+        />
         <Button type="submit" disabled={setup.isPending}>
           {setup.isPending ? "Creating…" : "Create organization"}
         </Button>
@@ -157,8 +208,23 @@ export function PasswordChangePage() {
       <AuthCard title="Choose your password" description="Replace the one-time password you were given.">
         <form onSubmit={submit} className="grid gap-4">
           <FormError error={change.error && !Object.keys(errors).length ? change.error : null} />
-          <Field id="current" label="One-time password" type="password" autoComplete="current-password" required error={errors.current} />
-          <Field id="next" label="New password (12+ characters)" type="password" autoComplete="new-password" minLength={12} required error={errors.next} />
+          <Field
+            id="current"
+            label="One-time password"
+            type="password"
+            autoComplete="current-password"
+            required
+            error={errors.current}
+          />
+          <Field
+            id="next"
+            label="New password (12+ characters)"
+            type="password"
+            autoComplete="new-password"
+            minLength={12}
+            required
+            error={errors.next}
+          />
           <Button type="submit" disabled={change.isPending}>
             Save password
           </Button>
@@ -168,7 +234,17 @@ export function PasswordChangePage() {
   );
 }
 
-function CodeForm({ onSubmit, pending, error, label }: { onSubmit: (code: string) => void; pending: boolean; error: unknown; label: string }) {
+function CodeForm({
+  onSubmit,
+  pending,
+  error,
+  label,
+}: {
+  onSubmit: (code: string) => void;
+  pending: boolean;
+  error: unknown;
+  label: string;
+}) {
   const [code, setCode] = useState("");
   return (
     <form
@@ -183,7 +259,15 @@ function CodeForm({ onSubmit, pending, error, label }: { onSubmit: (code: string
         <Label htmlFor="code" className="justify-center">
           {label}
         </Label>
-        <InputOTP id="code" maxLength={6} value={code} onChange={setCode} inputMode="numeric" autoFocus autoComplete="one-time-code">
+        <InputOTP
+          id="code"
+          maxLength={6}
+          value={code}
+          onChange={setCode}
+          inputMode="numeric"
+          autoFocus
+          autoComplete="one-time-code"
+        >
           <InputOTPGroup>
             <InputOTPSlot index={0} />
             <InputOTPSlot index={1} />
@@ -232,11 +316,19 @@ export function MfaEnrollPage() {
                 <KeyRound className="size-3.5" aria-hidden /> Setup key
               </div>
               <code className="block font-mono text-sm break-all select-all">{grouped}</code>
-              <a href={start.data.uri} className="mt-2 block text-xs text-muted-foreground underline underline-offset-4">
+              <a
+                href={start.data.uri}
+                className="mt-2 block text-xs text-muted-foreground underline underline-offset-4"
+              >
                 Open in an authenticator on this device
               </a>
             </div>
-            <CodeForm label="Code from your app" onSubmit={(c) => confirm.mutate(c)} pending={confirm.isPending} error={confirm.error} />
+            <CodeForm
+              label="Code from your app"
+              onSubmit={(c) => confirm.mutate(c)}
+              pending={confirm.isPending}
+              error={confirm.error}
+            />
           </div>
         )}
       </AuthCard>
@@ -253,7 +345,12 @@ export function MfaVerifyPage() {
   return (
     <SignedIn stage="mfa_verify">
       <AuthCard title="Enter your code" description="Open your authenticator app and enter the current 6-digit code.">
-        <CodeForm label="Authenticator code" onSubmit={(c) => verify.mutate(c)} pending={verify.isPending} error={verify.error} />
+        <CodeForm
+          label="Authenticator code"
+          onSubmit={(c) => verify.mutate(c)}
+          pending={verify.isPending}
+          error={verify.error}
+        />
       </AuthCard>
     </SignedIn>
   );

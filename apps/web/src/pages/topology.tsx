@@ -1,4 +1,11 @@
-import { AWS_TYPE_LABEL, type TopologyNode, type TopologyRegion, type TopologyTone, type TopologyView, type TopologyVpc } from "@opsx/contracts";
+import {
+  AWS_TYPE_LABEL,
+  type TopologyNode,
+  type TopologyRegion,
+  type TopologyTone,
+  type TopologyView,
+  type TopologyVpc,
+} from "@opsx/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Globe } from "lucide-react";
 import { useState } from "react";
@@ -20,16 +27,27 @@ import { ConnectionPicker } from "@/pages/security";
 
 const TONE: Record<TopologyTone, Tone> = { ok: "ok", warn: "warn", bad: "bad", unk: "unknown", info: "info" };
 const label = (t: string) => AWS_TYPE_LABEL[t] ?? t.replace(/_/g, " ");
-const TIER: Record<string, string> = { public: "Public", private: "Private", isolated: "Isolated", unknown: "Public or private unknown" };
+const TIER: Record<string, string> = {
+  public: "Public",
+  private: "Private",
+  isolated: "Isolated",
+  unknown: "Public or private unknown",
+};
 
 function NodeChip({ n, connectionId }: { n: TopologyNode; connectionId: string }) {
   const [region, type, id] = n.row ? n.row.split("|") : [];
   const name = n.name || n.id;
   return (
-    <div className="min-w-0 rounded-md border bg-background px-2 py-1.5 text-xs" title={n.missing ?? n.placed ?? n.health}>
+    <div
+      className="min-w-0 rounded-md border bg-background px-2 py-1.5 text-xs"
+      title={n.missing ?? n.placed ?? n.health}
+    >
       <div className="flex items-center justify-between gap-2">
         {region && type && id ? (
-          <Link className="truncate font-medium hover:underline" to={resourceHref({ connection_id: connectionId, region, type, resource_id: id })}>
+          <Link
+            className="truncate font-medium hover:underline"
+            to={resourceHref({ connection_id: connectionId, region, type, resource_id: id })}
+          >
             {name}
           </Link>
         ) : (
@@ -79,7 +97,11 @@ function Vpc({ v, connectionId }: { v: TopologyVpc; connectionId: string }) {
               <div key={s.key} className="grid gap-1.5 rounded-md border bg-card p-2">
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <span className="truncate text-sm font-medium">{s.name || s.id}</span>
-                  <Badge variant={s.tier === "public" ? "outline" : "secondary"} className="font-normal" title={s.tierWhy}>
+                  <Badge
+                    variant={s.tier === "public" ? "outline" : "secondary"}
+                    className="font-normal"
+                    title={s.tierWhy}
+                  >
                     {TIER[s.tier]}
                   </Badge>
                 </div>
@@ -161,7 +183,11 @@ export function TopologyPage() {
     <PageHeader
       title="Architecture & Topology"
       question="How is it connected, and what would a change affect?"
-      actions={q.data && <ConnectionPicker connections={q.data.connections} value={q.data.connectionId} onChange={setConnection} />}
+      actions={
+        q.data && (
+          <ConnectionPicker connections={q.data.connections} value={q.data.connectionId} onChange={setConnection} />
+        )
+      }
     />
   );
   if (q.isLoading)
@@ -198,7 +224,8 @@ export function TopologyPage() {
             .slice(0, 6)
             .map((u) => `${u.collector} in ${u.region}: ${u.why}`)
             .join(" · ")}
-          {d.unread.length > 6 ? ` · and ${d.unread.length - 6} more (connection's Coverage tab)` : ""}. A missing element is unknown, not absent.
+          {d.unread.length > 6 ? ` · and ${d.unread.length - 6} more (connection's Coverage tab)` : ""}. A missing
+          element is unknown, not absent.
         </DataState>
       )}
       {!t ? (
@@ -208,8 +235,8 @@ export function TopologyPage() {
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            Built from OpsX's reads{d.readAt ? `, latest ${formatAgo(d.readAt)}` : ""}. Lines are configuration (routes, attachments, rules), not
-            measured traffic.
+            Built from OpsX's reads{d.readAt ? `, latest ${formatAgo(d.readAt)}` : ""}. Lines are configuration (routes,
+            attachments, rules), not measured traffic.
           </p>
           {t.regions.map((r) => (
             <RegionCard key={r.region} r={r} connectionId={d.connectionId!} />
@@ -217,7 +244,10 @@ export function TopologyPage() {
           <Card>
             <CardHeader>
               <CardTitle>Connections read from AWS ({t.edges.length})</CardTitle>
-              <CardDescription>Each names the API call and field it comes from. Inferred ones are suggestions, never working connections.</CardDescription>
+              <CardDescription>
+                Each names the API call and field it comes from. Inferred ones are suggestions, never working
+                connections.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {!t.edges.length ? (

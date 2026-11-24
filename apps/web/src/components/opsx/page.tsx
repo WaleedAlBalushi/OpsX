@@ -38,7 +38,9 @@ export function Kpi({
         </CardTitle>
         {action && <CardAction>{action}</CardAction>}
       </CardHeader>
-      <CardFooter className="text-sm text-muted-foreground">{value === null && missingReason ? missingReason : context}</CardFooter>
+      <CardFooter className="text-sm text-muted-foreground">
+        {value === null && missingReason ? missingReason : context}
+      </CardFooter>
     </Card>
   );
 }

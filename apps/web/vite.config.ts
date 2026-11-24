@@ -16,7 +16,9 @@ export default defineConfig({
   },
   server: {
     port: 5281,
-    proxy: { "/api": "http://127.0.0.1:3200" },
+    // Default: an API started with `npm start -w apps/api`. Browser checks against the local compose stack use
+    // OPSX_DEV_API=http://127.0.0.1:5280 (DEVELOPMENT_PIPELINE.md, stage 8). Local addresses only.
+    proxy: { "/api": process.env.OPSX_DEV_API ?? "http://127.0.0.1:3200" },
   },
   build: { outDir: "dist", sourcemap: false },
 });

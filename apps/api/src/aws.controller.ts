@@ -48,7 +48,11 @@ async function getConn(a: AuthContext, id: string): Promise<AwsConnectionRow> {
   return row;
 }
 
-const refOf = (a: AuthContext, c: AwsConnectionRow): ConnRef => ({ orgId: a.orgId, tenantId: c.tenant_id, connectionId: c.id });
+const refOf = (a: AuthContext, c: AwsConnectionRow): ConnRef => ({
+  orgId: a.orgId,
+  tenantId: c.tenant_id,
+  connectionId: c.id,
+});
 
 async function ensureDiscovery(ref: ConnRef, kick: boolean): Promise<void> {
   const client = await temporal();
@@ -72,12 +76,15 @@ export class AwsController {
   async create(@Auth() a: AuthContext, @Body() body: unknown): Promise<AwsConnectionRow> {
     const b = parse(CreateAwsConnectionBody, body);
     const env = await inContext(ctxOf(a), (tx) =>
-      tx.one<{ tenant_id: string; kind: string }>("SELECT tenant_id, kind FROM environments WHERE id = $1", [b.environmentId]),
+      tx.one<{ tenant_id: string; kind: string }>("SELECT tenant_id, kind FROM environments WHERE id = $1", [
+        b.environmentId,
+      ]),
     );
     if (!env) throw problems.notFound("That environment");
     if (!can(a.bindings, { kind: "environment.manage", tenantId: env.tenant_id }))
       throw problems.forbidden("Only a Tenant Admin of this customer (or a Platform Admin) can connect AWS.");
-    if (env.kind !== "aws_account") throw problems.invalid("Only an environment of kind “AWS account” can have an AWS connection.");
+    if (env.kind !== "aws_account")
+      throw problems.invalid("Only an environment of kind “AWS account” can have an AWS connection.");
     if (b.regionMode === "list" && !b.regions.includes(b.homeRegion)) b.regions = [b.homeRegion, ...b.regions];
     const externalId = randomBytes(24).toString("hex");
     const roleArn = `arn:aws:iam::${b.awsAccountId}:role/${b.roleName}`;
@@ -86,7 +93,18 @@ export class AwsController {
         `INSERT INTO aws_connections (org_id, tenant_id, environment_id, aws_account_id, role_arn, external_id, home_region,
            region_mode, regions, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-        [a.orgId, env.tenant_id, b.environmentId, b.awsAccountId, roleArn, externalId, b.homeRegion, b.regionMode, b.regions, a.user.id],
+        [
+          a.orgId,
+          env.tenant_id,
+          b.environmentId,
+          b.awsAccountId,
+          roleArn,
+          externalId,
+          b.homeRegion,
+          b.regionMode,
+          b.regions,
+          a.user.id,
+        ],
       );
       await recordBy(tx, a, {
         tenantId: env.tenant_id,
@@ -94,7 +112,13 @@ export class AwsController {
         targetType: "aws_connection",
         targetId: r!.id,
         outcome: "succeeded",
-        detail: { account: b.awsAccountId, role: roleArn, homeRegion: b.homeRegion, regionMode: b.regionMode, regions: b.regions },
+        detail: {
+          account: b.awsAccountId,
+          role: roleArn,
+          homeRegion: b.homeRegion,
+          regionMode: b.regionMode,
+          regions: b.regions,
+        },
       });
       return (await tx.one<AwsConnectionRow>(`${SELECT} WHERE c.id = $1`, [r!.id]))!;
     });
@@ -181,7 +205,13 @@ export class AwsController {
     const c = await getConn(a, id);
     if (!can(a.bindings, { kind: "environment.manage", tenantId: c.tenant_id })) throw problems.forbidden();
     await inContext(ctxOf(a), (tx) =>
-      recordBy(tx, a, { tenantId: c.tenant_id, action: "aws.doctor_requested", targetType: "aws_connection", targetId: id, outcome: "succeeded" }),
+      recordBy(tx, a, {
+        tenantId: c.tenant_id,
+        action: "aws.doctor_requested",
+        targetType: "aws_connection",
+        targetId: id,
+        outcome: "succeeded",
+      }),
     );
     const ref = refOf(a, c);
     let report: AwsDoctorReport;
@@ -207,14 +237,21 @@ export class AwsController {
   async refresh(@Auth() a: AuthContext, @Param("id") id: string) {
     const c = await getConn(a, id);
     if (!can(a.bindings, { kind: "tenant.read", tenantId: c.tenant_id })) throw problems.forbidden();
-    if (c.status !== "ok" && c.status !== "partial") throw problems.conflict("Run the connection doctor first: discovery starts once it passes.");
+    if (c.status !== "ok" && c.status !== "partial")
+      throw problems.conflict("Run the connection doctor first: discovery starts once it passes.");
     try {
       await ensureDiscovery(refOf(a, c), true);
     } catch {
       throw problems.unavailable("The job service (Temporal) isn't reachable.");
     }
     await inContext(ctxOf(a), (tx) =>
-      recordBy(tx, a, { tenantId: c.tenant_id, action: "aws.refresh_requested", targetType: "aws_connection", targetId: id, outcome: "succeeded" }),
+      recordBy(tx, a, {
+        tenantId: c.tenant_id,
+        action: "aws.refresh_requested",
+        targetType: "aws_connection",
+        targetId: id,
+        outcome: "succeeded",
+      }),
     );
     return { queued: true };
   }
@@ -225,11 +262,18 @@ export class AwsController {
   async billingRefresh(@Auth() a: AuthContext, @Param("id") id: string) {
     const c = await getConn(a, id);
     if (!can(a.bindings, { kind: "environment.manage", tenantId: c.tenant_id })) throw problems.forbidden();
-    if (!c.billing_enabled) throw problems.conflict("Cost reading is off for this connection. Turn it on first (Setup tab).");
+    if (!c.billing_enabled)
+      throw problems.conflict("Cost reading is off for this connection. Turn it on first (Setup tab).");
     if (c.status !== "ok" && c.status !== "partial") throw problems.conflict("Run the connection doctor first.");
     await inContext(ctxOf(a), async (tx) => {
       await tx.query("UPDATE aws_connections SET billing_requested_at = now() WHERE id = $1", [id]);
-      await recordBy(tx, a, { tenantId: c.tenant_id, action: "aws.billing_refresh_requested", targetType: "aws_connection", targetId: id, outcome: "succeeded" });
+      await recordBy(tx, a, {
+        tenantId: c.tenant_id,
+        action: "aws.billing_refresh_requested",
+        targetType: "aws_connection",
+        targetId: id,
+        outcome: "succeeded",
+      });
     });
     try {
       await ensureDiscovery(refOf(a, c), true);
@@ -252,10 +296,25 @@ export class AwsController {
            ce_requests_per_day = coalesce($8, ce_requests_per_day),
            enabled_regions_at = CASE WHEN $2 = 'all' THEN NULL ELSE enabled_regions_at END
          WHERE id = $1`,
-        [id, b.regionMode ?? null, b.regions ?? null, b.budgetCallsPerDay ?? null, b.budgetUsdPerDay ?? null, b.paused ?? null,
-          b.billingEnabled ?? null, b.ceRequestsPerDay ?? null],
+        [
+          id,
+          b.regionMode ?? null,
+          b.regions ?? null,
+          b.budgetCallsPerDay ?? null,
+          b.budgetUsdPerDay ?? null,
+          b.paused ?? null,
+          b.billingEnabled ?? null,
+          b.ceRequestsPerDay ?? null,
+        ],
       );
-      await recordBy(tx, a, { tenantId: c.tenant_id, action: "aws.connection_updated", targetType: "aws_connection", targetId: id, outcome: "succeeded", detail: b });
+      await recordBy(tx, a, {
+        tenantId: c.tenant_id,
+        action: "aws.connection_updated",
+        targetType: "aws_connection",
+        targetId: id,
+        outcome: "succeeded",
+        detail: b,
+      });
       return (await tx.one<AwsConnectionRow>(`${SELECT} WHERE c.id = $1`, [id]))!;
     });
   }

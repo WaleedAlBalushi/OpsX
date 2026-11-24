@@ -48,7 +48,12 @@ async function attempt(name: string, send: () => Promise<unknown>, action: strin
   } catch (e) {
     const c = classify(e);
     if (c.code === "DryRunOperation") return { name, state: "ok", detail: "Allowed (dry run, no data read)." };
-    return { name, state: c.kind === "permission" ? "warn" : "fail", detail: `${c.code}: ${c.message}`.slice(0, 600), fix: fixFor(c.kind, action) };
+    return {
+      name,
+      state: c.kind === "permission" ? "warn" : "fail",
+      detail: `${c.code}: ${c.message}`.slice(0, 600),
+      fix: fixFor(c.kind, action),
+    };
   }
 }
 
@@ -61,7 +66,12 @@ export async function runDoctor(input: {
 }): Promise<AwsDoctorResult> {
   const { target, ledger } = input;
   const steps: AwsStep[] = [];
-  const done = (status: AwsDoctorResult["status"], accountId: string | null, identity: string | null, base: string | null) => ({
+  const done = (
+    status: AwsDoctorResult["status"],
+    accountId: string | null,
+    identity: string | null,
+    base: string | null,
+  ) => ({
     status,
     accountId,
     identity,
@@ -75,10 +85,19 @@ export async function runDoctor(input: {
   try {
     const b = await baseIdentity(target.homeRegion);
     base = b.arn;
-    steps.push({ name: "Base identity", state: "ok", detail: `OpsX runs as ${b.arn ? identityText(b.arn) : "unknown"} (account ${b.account}).` });
+    steps.push({
+      name: "Base identity",
+      state: "ok",
+      detail: `OpsX runs as ${b.arn ? identityText(b.arn) : "unknown"} (account ${b.account}).`,
+    });
   } catch (e) {
     const c = classify(e);
-    steps.push({ name: "Base identity", state: "fail", detail: `${c.code}: ${c.message}`.slice(0, 600), fix: fixFor("credentials") });
+    steps.push({
+      name: "Base identity",
+      state: "fail",
+      detail: `${c.code}: ${c.message}`.slice(0, 600),
+      fix: fixFor("credentials"),
+    });
     return done("failed", null, null, null);
   }
 
@@ -90,7 +109,11 @@ export async function runDoctor(input: {
     const me = await sts.send(new GetCallerIdentityCommand({}));
     accountId = me.Account ?? null;
     identity = me.Arn ? identityText(me.Arn) : null;
-    steps.push({ name: "Assume role", state: "ok", detail: `Assumed ${identity ?? target.roleArn} with this connection's external ID.` });
+    steps.push({
+      name: "Assume role",
+      state: "ok",
+      detail: `Assumed ${identity ?? target.roleArn} with this connection's external ID.`,
+    });
   } catch (e) {
     const c = classify(e);
     steps.push({
@@ -125,13 +148,29 @@ export async function runDoctor(input: {
     const cw = instrument(new CloudWatchClient(sdkConfig(target, region, ledger)), ledger, region);
     const ct = instrument(new CloudTrailClient(sdkConfig(target, region, ledger)), ledger, region);
     try {
-      const reach = await attempt(`Region ${region}`, () => ec2.send(new DescribeInstancesCommand({ DryRun: true, MaxResults: 5 })), "ec2:DescribeInstances");
+      const reach = await attempt(
+        `Region ${region}`,
+        () => ec2.send(new DescribeInstancesCommand({ DryRun: true, MaxResults: 5 })),
+        "ec2:DescribeInstances",
+      );
       const ok = reach.state !== "fail";
       steps.push(ok ? { name: `Region ${region}`, state: "ok", detail: "EC2 endpoint answered." } : reach);
       if (ok) {
-        steps.push(await attempt(`${region} · cloudwatch:DescribeAlarms`, () => cw.send(new DescribeAlarmsCommand({ MaxRecords: 1 })), "cloudwatch:DescribeAlarms"));
+        steps.push(
+          await attempt(
+            `${region} · cloudwatch:DescribeAlarms`,
+            () => cw.send(new DescribeAlarmsCommand({ MaxRecords: 1 })),
+            "cloudwatch:DescribeAlarms",
+          ),
+        );
         // Change detection: one event of history, the smallest read. Without it changes are found later, by the scheduled reads.
-        steps.push(await attempt(`${region} · cloudtrail:LookupEvents`, () => ct.send(new LookupEventsCommand({ MaxResults: 1 })), "cloudtrail:LookupEvents"));
+        steps.push(
+          await attempt(
+            `${region} · cloudtrail:LookupEvents`,
+            () => ct.send(new LookupEventsCommand({ MaxResults: 1 })),
+            "cloudtrail:LookupEvents",
+          ),
+        );
       }
     } finally {
       ec2.destroy();
@@ -143,7 +182,13 @@ export async function runDoctor(input: {
   // 5. One permission probe per collector in the home Region. A denied probe is a warning: that part stays unknown.
   if (steps.some((s) => s.name === `Region ${input.regions[0]}` && s.state === "ok"))
     for (const col of input.collectors) {
-      const { ctx, close } = makeCtx(target, accountId, col.scope === "global" ? "global" : input.regions[0]!, target.homeRegion, ledger);
+      const { ctx, close } = makeCtx(
+        target,
+        accountId,
+        col.scope === "global" ? "global" : input.regions[0]!,
+        target.homeRegion,
+        ledger,
+      );
       try {
         const s = await attempt(`Coverage · ${col.title}`, () => col.probe(ctx), col.actions.join(", "));
         steps.push(s.state === "ok" ? { ...s, detail: `${s.detail} (${col.actions.join(", ")})` } : s);

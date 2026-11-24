@@ -87,7 +87,12 @@ async function signal(operationId: string, name: string): Promise<boolean> {
 
 async function getOp(a: AuthContext, id: string): Promise<OperationRow & { input: Record<string, unknown> }> {
   if (!isUuid(id)) throw problems.notFound("That operation");
-  const row = await inContext(ctxOf(a), (tx) => tx.one<OperationRow & { input: Record<string, unknown> }>(`${SELECT_ROW.replace("o.error", "o.error, o.input")} WHERE o.id = $1`, [id]));
+  const row = await inContext(ctxOf(a), (tx) =>
+    tx.one<OperationRow & { input: Record<string, unknown> }>(
+      `${SELECT_ROW.replace("o.error", "o.error, o.input")} WHERE o.id = $1`,
+      [id],
+    ),
+  );
   if (!row) throw problems.notFound("That operation");
   return row;
 }
@@ -147,7 +152,16 @@ export class OperationsController {
       out = await client.workflow.execute(WORKFLOWS.operationPreview, {
         taskQueue: OPERATIONS_TASK_QUEUE,
         workflowId: `operation-preview-${conn.id}-${Date.now()}`,
-        args: [{ ref, region: b.region, resourceType: b.resourceType, resourceId: b.resourceId, action: b.action, input: b.input }],
+        args: [
+          {
+            ref,
+            region: b.region,
+            resourceType: b.resourceType,
+            resourceId: b.resourceId,
+            action: b.action,
+            input: b.input,
+          },
+        ],
         workflowExecutionTimeout: "90 seconds",
       });
     } catch (e) {
@@ -183,15 +197,37 @@ export class OperationsController {
         `INSERT INTO operation_previews (org_id, tenant_id, connection_id, region, resource_type, resource_id, resource_name, action,
            input, live, state_hash, plan, risk, environment, environment_reason, previewed_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id, expires_at`,
-        [a.orgId, conn.tenant_id, conn.id, b.region, b.resourceType, b.resourceId, out.name, b.action, JSON.stringify(b.input),
-          JSON.stringify(out.live), out.stateHash, JSON.stringify(out.plan), risk, env.cls, env.reason, a.user.id],
+        [
+          a.orgId,
+          conn.tenant_id,
+          conn.id,
+          b.region,
+          b.resourceType,
+          b.resourceId,
+          out.name,
+          b.action,
+          JSON.stringify(b.input),
+          JSON.stringify(out.live),
+          out.stateHash,
+          JSON.stringify(out.plan),
+          risk,
+          env.cls,
+          env.reason,
+          a.user.id,
+        ],
       );
       return {
         id: p!.id,
         expiresAt: p!.expires_at,
         action: b.action,
         label: action.label,
-        target: { connectionId: conn.id, region: b.region, resourceType: b.resourceType, resourceId: b.resourceId, name: out.name },
+        target: {
+          connectionId: conn.id,
+          region: b.region,
+          resourceType: b.resourceType,
+          resourceId: b.resourceId,
+          name: out.name,
+        },
         live: out.live,
         plan: out.plan,
         risk,
@@ -206,7 +242,10 @@ export class OperationsController {
   /** Requests the change previewed. Returns at once; the workflow waits for approvals, then prechecks, sends and verifies. */
   @Post()
   @HttpCode(202)
-  async request(@Auth() a: AuthContext, @Body() body: unknown): Promise<{ id: string; number: number; status: string; duplicate: boolean }> {
+  async request(
+    @Auth() a: AuthContext,
+    @Body() body: unknown,
+  ): Promise<{ id: string; number: number; status: string; duplicate: boolean }> {
     const b = parse(CreateOperationBody, body);
     const made = await inContext(ctxOf(a), async (tx) => {
       const p = await tx.one<{
@@ -228,14 +267,18 @@ export class OperationsController {
         expired: boolean;
       }>("SELECT *, expires_at < now() AS expired FROM operation_previews WHERE id = $1", [b.previewId]);
       if (!p) throw problems.notFound("That preview");
-      if (!can(a.bindings, { kind: "operation.request", tenantId: p.tenant_id })) throw problems.forbidden("Only an Engineer of this customer can request a change.");
+      if (!can(a.bindings, { kind: "operation.request", tenantId: p.tenant_id }))
+        throw problems.forbidden("Only an Engineer of this customer can request a change.");
       if (p.previewed_by !== a.user.id) throw problems.forbidden("Request a change from your own preview.");
       const dup = await tx.one<{ id: string; number: number; status: string }>(
         "SELECT id, number::int AS number, status FROM operations WHERE tenant_id = $1 AND requested_by = $2 AND idempotency_key = $3",
         [p.tenant_id, a.user.id, b.idempotencyKey],
       );
       if (dup) return { ...dup, duplicate: true, start: false, tenantId: p.tenant_id };
-      if (p.expired) throw problems.conflict("The preview is older than 15 minutes: preview again so the change is based on what AWS shows now.");
+      if (p.expired)
+        throw problems.conflict(
+          "The preview is older than 15 minutes: preview again so the change is based on what AWS shows now.",
+        );
       const action = ACTION.get(p.action)!;
       const decision = decide(await rulesOf(tx, p.tenant_id), {
         roles: roleOn(a, p.tenant_id),
@@ -257,27 +300,55 @@ export class OperationsController {
         });
         return { denied: decision.reason };
       }
-      const conn = await tx.one<{ operator_tiers: string[] }>("SELECT operator_tiers FROM aws_connections WHERE id = $1", [p.connection_id]);
+      const conn = await tx.one<{ operator_tiers: string[] }>(
+        "SELECT operator_tiers FROM aws_connections WHERE id = $1",
+        [p.connection_id],
+      );
       if (!conn?.operator_tiers.includes(action.tier))
-        throw problems.conflict(`The ${action.tier} Operator role isn't enabled on this connection yet. A Tenant Admin deploys it and checks it in the connection's Setup tab.`);
+        throw problems.conflict(
+          `The ${action.tier} Operator role isn't enabled on this connection yet. A Tenant Admin deploys it and checks it in the connection's Setup tab.`,
+        );
       const op = await tx.one<{ id: string; number: number; status: string }>(
         `INSERT INTO operations (org_id, tenant_id, connection_id, region, resource_type, resource_id, resource_name, action, tier, input,
            risk, environment, environment_reason, state_hash, plan, decision, approvals_required, security_admin_required, requested_by,
            idempotency_key, status, before_state)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
          RETURNING id, number::int AS number, status`,
-        [a.orgId, p.tenant_id, p.connection_id, p.region, p.resource_type, p.resource_id, p.resource_name, p.action, action.tier,
-          JSON.stringify(p.input), p.risk, p.environment, p.environment_reason, p.state_hash, JSON.stringify(p.plan), JSON.stringify(decision),
-          decision.approvals, decision.securityAdmin, a.user.id, b.idempotencyKey, decision.approvals ? "awaiting_approval" : "ready",
-          JSON.stringify(p.live)],
+        [
+          a.orgId,
+          p.tenant_id,
+          p.connection_id,
+          p.region,
+          p.resource_type,
+          p.resource_id,
+          p.resource_name,
+          p.action,
+          action.tier,
+          JSON.stringify(p.input),
+          p.risk,
+          p.environment,
+          p.environment_reason,
+          p.state_hash,
+          JSON.stringify(p.plan),
+          JSON.stringify(decision),
+          decision.approvals,
+          decision.securityAdmin,
+          a.user.id,
+          b.idempotencyKey,
+          decision.approvals ? "awaiting_approval" : "ready",
+          JSON.stringify(p.live),
+        ],
       );
       await tx.query("UPDATE operations SET workflow_id = $2 WHERE id = $1", [op!.id, operationWorkflowId(op!.id)]);
-      await tx.query("INSERT INTO operation_steps (operation_id, org_id, tenant_id, name, detail) VALUES ($1, $2, $3, 'requested', $4)", [
-        op!.id,
-        a.orgId,
-        p.tenant_id,
-        decision.approvals ? `${decision.reason} Waiting for approval.` : decision.reason,
-      ]);
+      await tx.query(
+        "INSERT INTO operation_steps (operation_id, org_id, tenant_id, name, detail) VALUES ($1, $2, $3, 'requested', $4)",
+        [
+          op!.id,
+          a.orgId,
+          p.tenant_id,
+          decision.approvals ? `${decision.reason} Waiting for approval.` : decision.reason,
+        ],
+      );
       await recordBy(tx, a, {
         tenantId: p.tenant_id,
         action: "operation.requested",
@@ -312,19 +383,35 @@ export class OperationsController {
           const closed = await tx.one<{ id: string }>(
             `UPDATE operations SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
              WHERE id = $1 AND status IN ('awaiting_approval', 'ready') RETURNING id`,
-            [made.id, "The job service (Temporal) wasn't reachable, so the request was never started. Nothing was sent to AWS."],
+            [
+              made.id,
+              "The job service (Temporal) wasn't reachable, so the request was never started. Nothing was sent to AWS.",
+            ],
           );
           if (closed)
-            await recordBy(tx, a, { tenantId: made.tenantId, action: "operation.failed", targetType: "operation", targetId: made.id, outcome: "failed", detail: { reason: "job service unreachable" } });
+            await recordBy(tx, a, {
+              tenantId: made.tenantId,
+              action: "operation.failed",
+              targetType: "operation",
+              targetId: made.id,
+              outcome: "failed",
+              detail: { reason: "job service unreachable" },
+            });
         });
-        throw problems.unavailable(`The job service (Temporal) isn't reachable (${(e as Error).message.slice(0, 120)}). Nothing was sent to AWS.`);
+        throw problems.unavailable(
+          `The job service (Temporal) isn't reachable (${(e as Error).message.slice(0, 120)}). Nothing was sent to AWS.`,
+        );
       }
     }
     return { id: made.id, number: made.number, status: made.status, duplicate: made.duplicate };
   }
 
   @Get()
-  async list(@Auth() a: AuthContext, @Query("status") status?: string, @Query("resource") resource?: string): Promise<OperationRow[]> {
+  async list(
+    @Auth() a: AuthContext,
+    @Query("status") status?: string,
+    @Query("resource") resource?: string,
+  ): Promise<OperationRow[]> {
     const open = status === "open";
     return inContext(ctxOf(a), (tx) =>
       tx.query<OperationRow>(
@@ -351,19 +438,42 @@ export class OperationsController {
   @Post("policies")
   async addPolicy(@Auth() a: AuthContext, @Body() body: unknown): Promise<{ id: string }> {
     const b = parse(OperationPolicyBody, body);
-    if (!can(a.bindings, { kind: "operation.policy.manage", tenantId: b.tenantId })) throw problems.forbidden("Only a Security Admin manages operation policies.");
+    if (!can(a.bindings, { kind: "operation.policy.manage", tenantId: b.tenantId }))
+      throw problems.forbidden("Only a Security Admin manages operation policies.");
     for (const x of b.actions) if (!ACTION.get(x)) throw problems.invalid(`Unknown action ${x}.`);
     return inContext(ctxOf(a), async (tx) => {
       const t = await tx.one("SELECT id FROM tenants WHERE id = $1", [b.tenantId]);
       if (!t) throw problems.notFound("That customer");
-      if (b.connectionId && !(await tx.one("SELECT id FROM aws_connections WHERE id = $1 AND tenant_id = $2", [b.connectionId, b.tenantId])))
+      if (
+        b.connectionId &&
+        !(await tx.one("SELECT id FROM aws_connections WHERE id = $1 AND tenant_id = $2", [b.connectionId, b.tenantId]))
+      )
         throw problems.notFound("That AWS connection");
       const r = await tx.one<{ id: string }>(
         `INSERT INTO operation_policies (org_id, tenant_id, effect, roles, actions, connection_id, region, resource_type, environment, note, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-        [a.orgId, b.tenantId, b.effect, b.roles, b.actions, b.connectionId, b.region, b.resourceType, b.environment, b.note, a.user.id],
+        [
+          a.orgId,
+          b.tenantId,
+          b.effect,
+          b.roles,
+          b.actions,
+          b.connectionId,
+          b.region,
+          b.resourceType,
+          b.environment,
+          b.note,
+          a.user.id,
+        ],
       );
-      await recordBy(tx, a, { tenantId: b.tenantId, action: "operation.policy_added", targetType: "operation_policy", targetId: r!.id, outcome: "succeeded", detail: b });
+      await recordBy(tx, a, {
+        tenantId: b.tenantId,
+        action: "operation.policy_added",
+        targetType: "operation_policy",
+        targetId: r!.id,
+        outcome: "succeeded",
+        detail: b,
+      });
       return r!;
     });
   }
@@ -372,11 +482,22 @@ export class OperationsController {
   async removePolicy(@Auth() a: AuthContext, @Param("id") id: string): Promise<{ removed: true }> {
     if (!isUuid(id)) throw problems.notFound("That policy");
     return inContext(ctxOf(a), async (tx) => {
-      const p = await tx.one<{ tenant_id: string; effect: string; note: string }>("SELECT tenant_id, effect, note FROM operation_policies WHERE id = $1", [id]);
+      const p = await tx.one<{ tenant_id: string; effect: string; note: string }>(
+        "SELECT tenant_id, effect, note FROM operation_policies WHERE id = $1",
+        [id],
+      );
       if (!p) throw problems.notFound("That policy");
-      if (!can(a.bindings, { kind: "operation.policy.manage", tenantId: p.tenant_id })) throw problems.forbidden("Only a Security Admin manages operation policies.");
+      if (!can(a.bindings, { kind: "operation.policy.manage", tenantId: p.tenant_id }))
+        throw problems.forbidden("Only a Security Admin manages operation policies.");
       await tx.query("DELETE FROM operation_policies WHERE id = $1", [id]);
-      await recordBy(tx, a, { tenantId: p.tenant_id, action: "operation.policy_removed", targetType: "operation_policy", targetId: id, outcome: "succeeded", detail: p });
+      await recordBy(tx, a, {
+        tenantId: p.tenant_id,
+        action: "operation.policy_removed",
+        targetType: "operation_policy",
+        targetId: id,
+        outcome: "succeeded",
+        detail: p,
+      });
       return { removed: true as const };
     });
   }
@@ -386,19 +507,30 @@ export class OperationsController {
   @Get("kill-switch")
   killSwitch(@Auth() a: AuthContext): Promise<KillSwitchState> {
     return inContext(fullCtxOf(a), async (tx) => {
-      const o = await tx.one<{ operations_paused: boolean; operations_paused_at: string | null; name: string | null; operations_pause_reason: string | null }>(
+      const o = await tx.one<{
+        operations_paused: boolean;
+        operations_paused_at: string | null;
+        name: string | null;
+        operations_pause_reason: string | null;
+      }>(
         `SELECT o.operations_paused, o.operations_paused_at, u.name, o.operations_pause_reason
          FROM organizations o LEFT JOIN users u ON u.id = o.operations_paused_by WHERE o.id = $1`,
         [a.orgId],
       );
-      return { paused: o!.operations_paused, pausedAt: o!.operations_paused_at, pausedBy: o!.name, reason: o!.operations_pause_reason };
+      return {
+        paused: o!.operations_paused,
+        pausedAt: o!.operations_paused_at,
+        pausedBy: o!.name,
+        reason: o!.operations_pause_reason,
+      };
     });
   }
 
   @Put("kill-switch")
   async setKillSwitch(@Auth() a: AuthContext, @Body() body: unknown): Promise<KillSwitchState> {
     const b = parse(KillSwitchBody, body);
-    if (!can(a.bindings, { kind: "operations.kill_switch" })) throw problems.forbidden("Only a Platform Admin uses the kill switch.");
+    if (!can(a.bindings, { kind: "operations.kill_switch" }))
+      throw problems.forbidden("Only a Platform Admin uses the kill switch.");
     const paused = await inContext(fullCtxOf(a), async (tx) => {
       await tx.query(
         `UPDATE organizations SET operations_paused = $2, operations_paused_at = CASE WHEN $2 THEN now() ELSE NULL END,
@@ -439,11 +571,15 @@ export class OperationsController {
         enabled: c.operator_tiers.includes(t),
         permissionsPolicy: operatorPolicy(t, regions),
       })),
-      cloudFormation: raw ? operatorTemplate({ callerArn: raw, externalId: c.external_id, regions, tiers: [...TIERS] }) : null,
+      cloudFormation: raw
+        ? operatorTemplate({ callerArn: raw, externalId: c.external_id, regions, tiers: [...TIERS] })
+        : null,
       demoInstance: demoInstanceTemplate(),
       check: c.operator_check,
       checkedAt: c.operator_checked_at,
-      note: raw ? null : "Run the connection doctor first: the Operator roles must trust OpsX's own AWS identity, which the doctor finds.",
+      note: raw
+        ? null
+        : "Run the connection doctor first: the Operator roles must trust OpsX's own AWS identity, which the doctor finds.",
     };
   }
 
@@ -466,16 +602,17 @@ export class OperationsController {
           workflowExecutionTimeout: "90 seconds",
         });
       } catch (e) {
-        throw problems.unavailable(`The operations worker didn't answer (${(e as Error).message.slice(0, 160)}). Check that worker-operations runs.`);
+        throw problems.unavailable(
+          `The operations worker didn't answer (${(e as Error).message.slice(0, 160)}). Check that worker-operations runs.`,
+        );
       }
     }
     const enabled = check.filter((x) => x.ok).map((x) => x.tier);
     await inContext(ctxOf(a), async (tx) => {
-      await tx.query("UPDATE aws_connections SET operator_tiers = $2, operator_check = $3, operator_checked_at = now() WHERE id = $1", [
-        id,
-        enabled,
-        JSON.stringify(check),
-      ]);
+      await tx.query(
+        "UPDATE aws_connections SET operator_tiers = $2, operator_check = $3, operator_checked_at = now() WHERE id = $1",
+        [id, enabled, JSON.stringify(check)],
+      );
       await recordBy(tx, a, {
         tenantId: c.tenant_id,
         action: "aws.operator_tiers_set",
@@ -507,7 +644,9 @@ export class OperationsController {
          WHERE a.operation_id = $1 ORDER BY a.decided_at`,
         [id],
       );
-      o.steps = await tx.query("SELECT at, name, detail FROM operation_steps WHERE operation_id = $1 ORDER BY id", [id]);
+      o.steps = await tx.query("SELECT at, name, detail FROM operation_steps WHERE operation_id = $1 ORDER BY id", [
+        id,
+      ]);
       o.cloudtrail = await tx.query(
         `SELECT event_time, event_name, outcome, error_code, region FROM aws_cloudtrail_events
          WHERE connection_id = $1 AND actor LIKE $2 ORDER BY event_time`,
@@ -520,7 +659,10 @@ export class OperationsController {
           o.requested_by !== a.user.id &&
           !o.decisions.some((d) => d.user_id === a.user.id) &&
           can(a.bindings, { kind: "operation.approve", tenantId: o.tenant_id }),
-        cancel: open && !["executing", "verifying"].includes(o.status) && (o.requested_by === a.user.id || can(a.bindings, { kind: "operation.approve", tenantId: o.tenant_id })),
+        cancel:
+          open &&
+          !["executing", "verifying"].includes(o.status) &&
+          (o.requested_by === a.user.id || can(a.bindings, { kind: "operation.approve", tenantId: o.tenant_id })),
       };
       return o;
     });
@@ -540,24 +682,33 @@ export class OperationsController {
 
   private async decide(a: AuthContext, id: string, decision: "approve" | "reject", note: string | null) {
     const op = await getOp(a, id);
-    if (!can(a.bindings, { kind: "operation.approve", tenantId: op.tenant_id })) throw problems.forbidden("Only an Approver or Security Admin of this customer can decide.");
-    if (op.requested_by === a.user.id) throw problems.forbidden("You requested this change: another person must approve or reject it.");
-    if (op.status !== "awaiting_approval") throw problems.conflict(`This operation is ${op.status.replace("_", " ")}; it no longer takes approvals.`);
+    if (!can(a.bindings, { kind: "operation.approve", tenantId: op.tenant_id }))
+      throw problems.forbidden("Only an Approver or Security Admin of this customer can decide.");
+    if (op.requested_by === a.user.id)
+      throw problems.forbidden("You requested this change: another person must approve or reject it.");
+    if (op.status !== "awaiting_approval")
+      throw problems.conflict(`This operation is ${op.status.replace("_", " ")}; it no longer takes approvals.`);
     await inContext(ctxOf(a), async (tx) => {
-      const already = await tx.one("SELECT 1 FROM operation_approvals WHERE operation_id = $1 AND user_id = $2", [id, a.user.id]);
+      const already = await tx.one("SELECT 1 FROM operation_approvals WHERE operation_id = $1 AND user_id = $2", [
+        id,
+        a.user.id,
+      ]);
       if (already) throw problems.conflict("You already decided on this operation.");
       await tx.query(
         `INSERT INTO operation_approvals (operation_id, org_id, tenant_id, user_id, requested_by, decision, roles, note)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [id, a.orgId, op.tenant_id, a.user.id, op.requested_by, decision, roleOn(a, op.tenant_id), note],
       );
-      await tx.query("INSERT INTO operation_steps (operation_id, org_id, tenant_id, name, detail) VALUES ($1, $2, $3, $4, $5)", [
-        id,
-        a.orgId,
-        op.tenant_id,
-        decision === "approve" ? "approval" : "rejection",
-        `${a.user.name}${note ? `: ${note}` : ""}`,
-      ]);
+      await tx.query(
+        "INSERT INTO operation_steps (operation_id, org_id, tenant_id, name, detail) VALUES ($1, $2, $3, $4, $5)",
+        [
+          id,
+          a.orgId,
+          op.tenant_id,
+          decision === "approve" ? "approval" : "rejection",
+          `${a.user.name}${note ? `: ${note}` : ""}`,
+        ],
+      );
       await recordBy(tx, a, {
         tenantId: op.tenant_id,
         action: decision === "approve" ? "operation.approved" : "operation.rejected_by_user",
@@ -579,11 +730,23 @@ export class OperationsController {
     if (!mine && !can(a.bindings, { kind: "operation.approve", tenantId: op.tenant_id }))
       throw problems.forbidden("Only the requester or an approver can cancel.");
     if (!["awaiting_approval", "ready", "paused"].includes(op.status))
-      throw problems.conflict(op.status === "executing" || op.status === "verifying" ? "It has been sent to AWS already: it can't be cancelled, only followed to its result." : `This operation is already ${op.status}.`);
+      throw problems.conflict(
+        op.status === "executing" || op.status === "verifying"
+          ? "It has been sent to AWS already: it can't be cancelled, only followed to its result."
+          : `This operation is already ${op.status}.`,
+      );
     await inContext(ctxOf(a), (tx) =>
-      recordBy(tx, a, { tenantId: op.tenant_id, action: "operation.cancel_requested", targetType: "operation", targetId: id, outcome: "succeeded", detail: { number: op.number } }),
+      recordBy(tx, a, {
+        tenantId: op.tenant_id,
+        action: "operation.cancel_requested",
+        targetType: "operation",
+        targetId: id,
+        outcome: "succeeded",
+        detail: { number: op.number },
+      }),
     );
-    if (!(await signal(id, CANCEL_SIGNAL))) throw problems.unavailable("The job service (Temporal) isn't reachable; try again.");
+    if (!(await signal(id, CANCEL_SIGNAL)))
+      throw problems.unavailable("The job service (Temporal) isn't reachable; try again.");
     return { requested: true };
   }
 }

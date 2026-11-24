@@ -3,15 +3,7 @@
 // service is one module plus its IAM actions. Collectors only call read-only Describe / List / Get-metadata APIs.
 
 export type AwsCategory =
-  | "compute"
-  | "network"
-  | "storage"
-  | "database"
-  | "identity"
-  | "security"
-  | "monitoring"
-  | "cost"
-  | "other";
+  "compute" | "network" | "storage" | "database" | "identity" | "security" | "monitoring" | "cost" | "other";
 
 export const CATEGORY_LABEL: Record<AwsCategory, string> = {
   compute: "Compute",
@@ -111,9 +103,7 @@ export interface AwsCollector {
 // Shared helpers.
 export const MAX_PAGES = 10;
 export const tagsOf = (t?: Array<{ Key?: string; Value?: string }>) =>
-  Object.fromEntries(
-    (t ?? []).filter((x) => x.Key).map((x) => [x.Key!, x.Value ?? ""]),
-  ) as Record<string, string>;
+  Object.fromEntries((t ?? []).filter((x) => x.Key).map((x) => [x.Key!, x.Value ?? ""])) as Record<string, string>;
 export const iso = (d?: Date) => (d ? d.toISOString() : null);
 
 // Pages through any token-paged API with a hard page limit. Returns whether the listing finished.

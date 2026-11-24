@@ -1,4 +1,14 @@
-import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+  verify,
+} from "node:crypto";
 import { canonical, open, seal, type Keyring } from "@opsx/crypto";
 import type { ArtifactStore } from "./store";
 
@@ -218,7 +228,12 @@ export async function verifyRecoveryPoint(
   let checkedChunks = 0;
   let checkedBytes = 0;
   if (!signatureValid(m, publicKeyPem))
-    problems.push({ path: null, object: null, issue: "signature", detail: "The manifest's signature doesn't match: it was changed or isn't OpsX's." });
+    problems.push({
+      path: null,
+      object: null,
+      issue: "signature",
+      detail: "The manifest's signature doesn't match: it was changed or isn't OpsX's.",
+    });
   const key = depth === "full" && opts.ring ? openDataKey(m.encryption.keyRef, opts.ring) : null;
   for (const [fi, f] of m.inventory.entries()) {
     const whole = createHash("sha256");
@@ -226,12 +241,22 @@ export async function verifyRecoveryPoint(
     for (const c of f.chunks) {
       const stored = await store.get(c.object);
       if (!stored) {
-        problems.push({ path: f.path, object: c.object, issue: "missing", detail: `Chunk ${c.index} isn't in ${store.label}.` });
+        problems.push({
+          path: f.path,
+          object: c.object,
+          issue: "missing",
+          detail: `Chunk ${c.index} isn't in ${store.label}.`,
+        });
         fileOk = false;
         continue;
       }
       if (sha256(stored) !== c.storedSha256) {
-        problems.push({ path: f.path, object: c.object, issue: "changed", detail: `Chunk ${c.index}'s stored bytes don't match the manifest.` });
+        problems.push({
+          path: f.path,
+          object: c.object,
+          issue: "changed",
+          detail: `Chunk ${c.index}'s stored bytes don't match the manifest.`,
+        });
         fileOk = false;
         continue;
       }
@@ -240,12 +265,22 @@ export async function verifyRecoveryPoint(
         try {
           plain = decryptChunk(key, m.id, fi, c.index, stored);
         } catch {
-          problems.push({ path: f.path, object: c.object, issue: "corrupted", detail: `Chunk ${c.index} fails decryption (authentication tag).` });
+          problems.push({
+            path: f.path,
+            object: c.object,
+            issue: "corrupted",
+            detail: `Chunk ${c.index} fails decryption (authentication tag).`,
+          });
           fileOk = false;
           continue;
         }
         if (sha256(plain) !== c.sha256) {
-          problems.push({ path: f.path, object: c.object, issue: "changed", detail: `Chunk ${c.index}'s content doesn't match the manifest.` });
+          problems.push({
+            path: f.path,
+            object: c.object,
+            issue: "changed",
+            detail: `Chunk ${c.index}'s content doesn't match the manifest.`,
+          });
           fileOk = false;
           continue;
         }
@@ -255,13 +290,23 @@ export async function verifyRecoveryPoint(
       checkedBytes += c.bytes;
     }
     if (key && fileOk && whole.digest("hex") !== f.sha256)
-      problems.push({ path: f.path, object: null, issue: "file_changed", detail: "The file's chunks verify but its whole SHA-256 doesn't." });
+      problems.push({
+        path: f.path,
+        object: null,
+        issue: "file_changed",
+        detail: "The file's chunks verify but its whole SHA-256 doesn't.",
+      });
   }
   return { ok: problems.length === 0, checkedChunks, checkedBytes, problems, store: store.label, depth };
 }
 
 /** Yields a file's plain bytes, chunk by chunk, each checked against the manifest (throws on the first mismatch). */
-export async function* readVerifiedFile(m: Manifest, fileIndex: number, store: ArtifactStore, ring: Keyring): AsyncIterable<Buffer> {
+export async function* readVerifiedFile(
+  m: Manifest,
+  fileIndex: number,
+  store: ArtifactStore,
+  ring: Keyring,
+): AsyncIterable<Buffer> {
   const f = m.inventory[fileIndex]!;
   const key = openDataKey(m.encryption.keyRef, ring);
   for (const c of f.chunks) {
@@ -274,12 +319,18 @@ export async function* readVerifiedFile(m: Manifest, fileIndex: number, store: A
 }
 
 /** Copies every object and the manifest to another store, then checks the copy there (stored bytes + signature). */
-export async function copyRecoveryPoint(m: Manifest, from: ArtifactStore, to: ArtifactStore, publicKeyPem: string): Promise<VerifyReport> {
+export async function copyRecoveryPoint(
+  m: Manifest,
+  from: ArtifactStore,
+  to: ArtifactStore,
+  publicKeyPem: string,
+): Promise<VerifyReport> {
   for (const f of m.inventory)
     for (const c of f.chunks) {
       const b = await from.get(c.object);
       if (!b) throw new Error(`Source chunk ${c.object} is missing: verify the recovery point first.`);
-      if (sha256(b) !== c.storedSha256) throw new Error(`Source chunk ${c.object} doesn't match the manifest: not copied.`);
+      if (sha256(b) !== c.storedSha256)
+        throw new Error(`Source chunk ${c.object} doesn't match the manifest: not copied.`);
       await to.put(c.object, b);
     }
   await to.put(objectKey(m.tenantId, m.id, "manifest.json"), Buffer.from(JSON.stringify(m, null, 2)));

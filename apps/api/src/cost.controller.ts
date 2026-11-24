@@ -33,7 +33,16 @@ export class CostController {
         ce: { usedToday: 0, cap: 0 },
         aws: null,
         opsx: null,
-        own: { days: 0, calls: 0, usd: 0, usdPerMonth: null, eventsPerMonth: null, withinTargets: null, targets: { ...TARGETS }, byService: [] },
+        own: {
+          days: 0,
+          calls: 0,
+          usd: 0,
+          usdPerMonth: null,
+          eventsPerMonth: null,
+          withinTargets: null,
+          targets: { ...TARGETS },
+          byService: [],
+        },
       };
       if (!chosen) return empty;
       const id = chosen.id;
@@ -53,16 +62,22 @@ export class CostController {
       );
       const own = { ...projectOwnCost(ownDays), targets: { ...TARGETS }, byService };
 
-      const conn = await tx.one<{ billing_refreshed_at: string | null; billing_parts: CostOverview["parts"]; ce_requests_per_day: number }>(
-        "SELECT billing_refreshed_at, billing_parts, ce_requests_per_day FROM aws_connections WHERE id = $1",
-        [id],
-      );
+      const conn = await tx.one<{
+        billing_refreshed_at: string | null;
+        billing_parts: CostOverview["parts"];
+        ce_requests_per_day: number;
+      }>("SELECT billing_refreshed_at, billing_parts, ce_requests_per_day FROM aws_connections WHERE id = $1", [id]);
       const usedToday = (await tx.one<{ n: number }>(
         `SELECT coalesce(sum(calls), 0)::int AS n FROM api_call_ledger
          WHERE connection_id = $1 AND day = (now() AT TIME ZONE 'UTC')::date AND service = 'CostExplorer'`,
         [id],
       ))!.n;
-      const base = { ...empty, billingEnabled: chosen.billing_enabled, own, ce: { usedToday, cap: conn!.ce_requests_per_day } };
+      const base = {
+        ...empty,
+        billingEnabled: chosen.billing_enabled,
+        own,
+        ce: { usedToday, cap: conn!.ce_requests_per_day },
+      };
       if (!chosen.billing_enabled) return base;
 
       const days = await tx.query<DayRow>(
@@ -82,9 +97,11 @@ export class CostController {
       );
       const forecastRow = data.find((d) => d.part === "forecast");
       const budgetsRow = data.find((d) => d.part === "budgets");
-      const parts = conn!.billing_parts as Record<string, { state: BillingPartState; error: string | null; requests: number }>;
-      if (!days.length)
-        return { ...base, refreshedAt: conn!.billing_refreshed_at, parts };
+      const parts = conn!.billing_parts as Record<
+        string,
+        { state: BillingPartState; error: string | null; requests: number }
+      >;
+      if (!days.length) return { ...base, refreshedAt: conn!.billing_refreshed_at, parts };
       const s = summarize(days);
       return {
         ...base,
@@ -96,7 +113,12 @@ export class CostController {
           daily: s.daily,
           services: s.services,
           recordTypes,
-          forecast: forecastRow ? { ...(forecastRow.data as NonNullable<NonNullable<CostOverview["aws"]>["forecast"]>), readAt: forecastRow.read_at } : null,
+          forecast: forecastRow
+            ? {
+                ...(forecastRow.data as NonNullable<NonNullable<CostOverview["aws"]>["forecast"]>),
+                readAt: forecastRow.read_at,
+              }
+            : null,
           budgets: (budgetsRow?.data as NonNullable<CostOverview["aws"]>["budgets"]) ?? null,
         },
         opsx: { prevSame: s.prevSame, prevMonth: s.prevMonth, increases: s.increases, window: s.window },

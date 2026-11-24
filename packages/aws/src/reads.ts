@@ -6,10 +6,7 @@ import {
   type InstanceStatus,
   type Volume,
 } from "@aws-sdk/client-ec2";
-import {
-  GetMetricDataCommand,
-  type MetricDataQuery,
-} from "@aws-sdk/client-cloudwatch";
+import { GetMetricDataCommand, type MetricDataQuery } from "@aws-sdk/client-cloudwatch";
 import type { CloudWatchClient } from "@aws-sdk/client-cloudwatch";
 import type { EC2Client } from "@aws-sdk/client-ec2";
 
@@ -81,9 +78,7 @@ export interface StatusRow {
 }
 
 const tagsOf = (t?: Array<{ Key?: string; Value?: string }>) =>
-  Object.fromEntries(
-    (t ?? []).filter((x) => x.Key).map((x) => [x.Key!, x.Value ?? ""]),
-  );
+  Object.fromEntries((t ?? []).filter((x) => x.Key).map((x) => [x.Key!, x.Value ?? ""]));
 const iso = (d?: Date) => (d ? d.toISOString() : null);
 
 export function normalizeInstance(i: Instance): InstanceRow {
@@ -105,9 +100,7 @@ export function normalizeInstance(i: Instance): InstanceRow {
       platform: i.PlatformDetails ?? null,
       launchTime: iso(i.LaunchTime),
       monitoring: i.Monitoring?.State ?? null,
-      securityGroups: (i.SecurityGroups ?? [])
-        .map((g) => g.GroupId ?? "")
-        .filter(Boolean),
+      securityGroups: (i.SecurityGroups ?? []).map((g) => g.GroupId ?? "").filter(Boolean),
       volumes: (i.BlockDeviceMappings ?? [])
         .filter((b) => b.Ebs?.VolumeId)
         .map((b) => ({
@@ -168,35 +161,25 @@ export function normalizeStatus(s: InstanceStatus): StatusRow {
   };
 }
 
-export async function listInstances(
-  c: AwsClients,
-): Promise<{ rows: InstanceRow[]; complete: boolean }> {
+export async function listInstances(c: AwsClients): Promise<{ rows: InstanceRow[]; complete: boolean }> {
   const rows: InstanceRow[] = [];
   let token: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const out = await c.ec2.send(
-      new DescribeInstancesCommand({ MaxResults: 100, NextToken: token }),
-    );
+    const out = await c.ec2.send(new DescribeInstancesCommand({ MaxResults: 100, NextToken: token }));
     for (const r of out.Reservations ?? [])
-      for (const i of r.Instances ?? [])
-        if (i.InstanceId) rows.push(normalizeInstance(i));
+      for (const i of r.Instances ?? []) if (i.InstanceId) rows.push(normalizeInstance(i));
     token = out.NextToken;
     if (!token) return { rows, complete: true };
   }
   return { rows, complete: false };
 }
 
-export async function listVolumes(
-  c: AwsClients,
-): Promise<{ rows: VolumeRow[]; complete: boolean }> {
+export async function listVolumes(c: AwsClients): Promise<{ rows: VolumeRow[]; complete: boolean }> {
   const rows: VolumeRow[] = [];
   let token: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const out = await c.ec2.send(
-      new DescribeVolumesCommand({ MaxResults: 500, NextToken: token }),
-    );
-    for (const v of out.Volumes ?? [])
-      if (v.VolumeId) rows.push(normalizeVolume(v));
+    const out = await c.ec2.send(new DescribeVolumesCommand({ MaxResults: 500, NextToken: token }));
+    for (const v of out.Volumes ?? []) if (v.VolumeId) rows.push(normalizeVolume(v));
     token = out.NextToken;
     if (!token) return { rows, complete: true };
   }
@@ -214,8 +197,7 @@ export async function listStatus(c: AwsClients): Promise<StatusRow[]> {
         NextToken: token,
       }),
     );
-    for (const s of out.InstanceStatuses ?? [])
-      if (s.InstanceId) rows.push(normalizeStatus(s));
+    for (const s of out.InstanceStatuses ?? []) if (s.InstanceId) rows.push(normalizeStatus(s));
     token = out.NextToken;
     if (!token) break;
   }
@@ -245,8 +227,7 @@ export interface MetricPoint {
 }
 
 // The query id encodes metric and instance, so results map back without guessing.
-export const queryId = (metric: MetricKey, index: number) =>
-  `${metric}_${index}`;
+export const queryId = (metric: MetricKey, index: number) => `${metric}_${index}`;
 
 export function metricQueries(instanceIds: string[]): MetricDataQuery[] {
   return instanceIds.flatMap((id, i) =>
@@ -287,12 +268,7 @@ export function pointsFrom(
 }
 
 // One GetMetricData call per batch of instances (CloudWatch allows 500 queries per call; 4 metrics each).
-export async function readMetrics(
-  c: AwsClients,
-  instanceIds: string[],
-  from: Date,
-  to: Date,
-): Promise<MetricPoint[]> {
+export async function readMetrics(c: AwsClients, instanceIds: string[], from: Date, to: Date): Promise<MetricPoint[]> {
   const out: MetricPoint[] = [];
   const perCall = 100;
   for (let i = 0; i < instanceIds.length; i += perCall) {

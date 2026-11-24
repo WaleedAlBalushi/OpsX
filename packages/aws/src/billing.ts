@@ -71,7 +71,13 @@ export function pointsOf(results: ResultByTime[] | undefined, metric = "Unblende
       const m = g.Metrics?.[metric];
       const amount = Number(m?.Amount);
       if (!Number.isFinite(amount)) continue;
-      out.push({ period, key: (g.Keys ?? []).join(" / ") || "(none)", amount, unit: m?.Unit ?? "USD", estimated: !!r.Estimated });
+      out.push({
+        period,
+        key: (g.Keys ?? []).join(" / ") || "(none)",
+        amount,
+        unit: m?.Unit ?? "USD",
+        estimated: !!r.Estimated,
+      });
     }
   }
   return out;
@@ -83,7 +89,10 @@ export function billingFailure(e: unknown): { state: PartState; error: string } 
   if ((e as Error)?.name === "CapReached") return { state: "cap", error: "Daily Cost Explorer request cap reached." };
   const k = classify(e);
   const msg = `${k.code}: ${k.message}`.slice(0, 300);
-  if (/not enabled for cost explorer|DataUnavailable|not enrolled|enroll|opt.?in|not eligible/i.test(k.message) || /DataUnavailable/i.test(k.code))
+  if (
+    /not enabled for cost explorer|DataUnavailable|not enrolled|enroll|opt.?in|not eligible/i.test(k.message) ||
+    /DataUnavailable/i.test(k.code)
+  )
     return { state: "not_enabled", error: msg };
   if (k.kind === "permission") return { state: "denied", error: msg };
   return { state: "failed", error: msg };
@@ -122,7 +131,12 @@ export interface BillingRead {
 }
 
 /** One billing refresh, part by part. A part that fails (or hits the cap) is recorded; the others go on. */
-export async function readBilling(ctx: CollectCtx, accountId: string, gate: ReturnType<typeof requestGate>, now = new Date()): Promise<BillingRead> {
+export async function readBilling(
+  ctx: CollectCtx,
+  accountId: string,
+  gate: ReturnType<typeof requestGate>,
+  now = new Date(),
+): Promise<BillingRead> {
   const ce = ctx.client(CostExplorerClient, BILLING_REGION);
   const budgets = ctx.client(BudgetsClient, BILLING_REGION);
   const today = utcDay(now);
@@ -130,7 +144,15 @@ export async function readBilling(ctx: CollectCtx, accountId: string, gate: Retu
   const monthFrom = ymd(monthStart(today, 1));
   const nextMonth = ymd(monthStart(today, -1));
   const tomorrow = ymd(addDays(today, 1));
-  const out: BillingRead = { daily: null, recordTypes: null, forecast: null, budgets: null, parts: {}, dailyFrom, monthFrom };
+  const out: BillingRead = {
+    daily: null,
+    recordTypes: null,
+    forecast: null,
+    budgets: null,
+    parts: {},
+    dailyFrom,
+    monthFrom,
+  };
 
   const part = async <T>(name: string, fn: () => Promise<T>): Promise<T | null> => {
     const before = gate.used();
@@ -143,7 +165,13 @@ export async function readBilling(ctx: CollectCtx, accountId: string, gate: Retu
       return null;
     }
   };
-  const costQuery = async (start: string, end: string, granularity: "DAILY" | "MONTHLY", groupBy: string, filter?: Expression) => {
+  const costQuery = async (
+    start: string,
+    end: string,
+    granularity: "DAILY" | "MONTHLY",
+    groupBy: string,
+    filter?: Expression,
+  ) => {
     const all: ResultByTime[] = [];
     let token: string | undefined;
     for (let page = 0; page < 5; page++) {
@@ -167,22 +195,37 @@ export async function readBilling(ctx: CollectCtx, accountId: string, gate: Retu
 
   // What each service used, before credits and refunds (those come from the record types).
   out.daily = await part("daily", () =>
-    costQuery(dailyFrom, tomorrow, "DAILY", "SERVICE", { Not: { Dimensions: { Key: "RECORD_TYPE", Values: ["Credit", "Refund"] } } }),
+    costQuery(dailyFrom, tomorrow, "DAILY", "SERVICE", {
+      Not: { Dimensions: { Key: "RECORD_TYPE", Values: ["Credit", "Refund"] } },
+    }),
   );
   out.recordTypes = await part("record_types", () => costQuery(monthFrom, nextMonth, "MONTHLY", "RECORD_TYPE"));
   out.forecast = await part("forecast", async () => {
     gate.take();
     const o = await ce.send(
-      new GetCostForecastCommand({ TimePeriod: { Start: ymd(today), End: nextMonth }, Metric: "UNBLENDED_COST", Granularity: "MONTHLY", PredictionIntervalLevel: 80 }),
+      new GetCostForecastCommand({
+        TimePeriod: { Start: ymd(today), End: nextMonth },
+        Metric: "UNBLENDED_COST",
+        Granularity: "MONTHLY",
+        PredictionIntervalLevel: 80,
+      }),
     );
     const r = o.ForecastResultsByTime?.[0];
     const num = (v: string | undefined) => (v !== undefined && Number.isFinite(Number(v)) ? Number(v) : null);
-    return { from: ymd(today), to: nextMonth, amount: num(o.Total?.Amount), unit: o.Total?.Unit ?? "USD", low: num(r?.PredictionIntervalLowerBound), high: num(r?.PredictionIntervalUpperBound) };
+    return {
+      from: ymd(today),
+      to: nextMonth,
+      amount: num(o.Total?.Amount),
+      unit: o.Total?.Unit ?? "USD",
+      low: num(r?.PredictionIntervalLowerBound),
+      high: num(r?.PredictionIntervalUpperBound),
+    };
   });
   // Budgets: not Cost Explorer, not counted against its cap.
   out.budgets = await part("budgets", async () => {
     const o = await budgets.send(new DescribeBudgetsCommand({ AccountId: accountId, MaxResults: 100 }));
-    const n = (a?: { Amount?: string }) => (a?.Amount !== undefined && Number.isFinite(Number(a.Amount)) ? Number(a.Amount) : null);
+    const n = (a?: { Amount?: string }) =>
+      a?.Amount !== undefined && Number.isFinite(Number(a.Amount)) ? Number(a.Amount) : null;
     return (o.Budgets ?? []).map((x) => ({
       name: x.BudgetName ?? "(unnamed)",
       type: x.BudgetType ?? null,
@@ -273,6 +316,9 @@ export function projectOwnCost(days: { day: string; calls: number; usd: number }
     usd,
     usdPerMonth: usdMonth,
     eventsPerMonth: eventsMonth,
-    withinTargets: n >= 7 && usdMonth !== null && eventsMonth !== null ? usdMonth <= TARGETS.usdPerMonth && eventsMonth <= TARGETS.eventsPerMonth : null,
+    withinTargets:
+      n >= 7 && usdMonth !== null && eventsMonth !== null
+        ? usdMonth <= TARGETS.usdPerMonth && eventsMonth <= TARGETS.eventsPerMonth
+        : null,
   };
 }

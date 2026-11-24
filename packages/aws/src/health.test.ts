@@ -22,7 +22,9 @@ describe("evidence", () => {
     expect(evidenceOf(base({ statusAt: minsAgo(16) }))).toBe("stale");
     expect(evidenceOf(base({ statusAt: null, coverage: null }))).toBe("never");
     expect(evidenceOf(base({ coverage: { state: "denied", lastSuccess: null } }))).toBe("denied");
-    expect(evidenceOf(base({ statusAt: minsAgo(40), coverage: { state: "failed", lastSuccess: minsAgo(40) } }))).toBe("failed");
+    expect(evidenceOf(base({ statusAt: minsAgo(40), coverage: { state: "failed", lastSuccess: minsAgo(40) } }))).toBe(
+      "failed",
+    );
   });
 });
 
@@ -32,7 +34,11 @@ describe("instance health", () => {
   });
 
   it("no fresh evidence is unknown, never healthy, even if the last read was fine", () => {
-    for (const over of [{ statusAt: minsAgo(30) }, { statusAt: null }, { coverage: { state: "denied", lastSuccess: null } }]) {
+    for (const over of [
+      { statusAt: minsAgo(30) },
+      { statusAt: null },
+      { coverage: { state: "denied", lastSuccess: null } },
+    ]) {
       const h = instanceHealth(base(over));
       expect(h.condition).toBe("unknown");
       expect(h.reasons[0]).toBeTruthy();
@@ -57,7 +63,10 @@ describe("instance health", () => {
   it("scheduled events and alarms in ALARM degrade, with their names", () => {
     const h = instanceHealth(
       base({
-        status: { ...ok, events: [{ code: "system-reboot", description: "maintenance", notBefore: "2026-11-25T00:00:00.000Z" }] },
+        status: {
+          ...ok,
+          events: [{ code: "system-reboot", description: "maintenance", notBefore: "2026-11-25T00:00:00.000Z" }],
+        },
         alarms: [
           { name: "cpu-high", state: "ALARM" },
           { name: "disk", state: "INSUFFICIENT_DATA" },
@@ -75,11 +84,14 @@ describe("monitoring reads (ported)", () => {
   it("one query per metric per instance, mapped back by id", () => {
     const q = metricQueries(["i-a", "i-b"]);
     expect(q).toHaveLength(8);
-    const pts = pointsFrom(["i-a", "i-b"], [
-      { Id: "cpu_1", Timestamps: [new Date(now)], Values: [42] },
-      { Id: "net_in_0", Timestamps: [new Date(now)], Values: [Number.NaN] },
-      { Id: "bogus", Timestamps: [new Date(now)], Values: [1] },
-    ]);
+    const pts = pointsFrom(
+      ["i-a", "i-b"],
+      [
+        { Id: "cpu_1", Timestamps: [new Date(now)], Values: [42] },
+        { Id: "net_in_0", Timestamps: [new Date(now)], Values: [Number.NaN] },
+        { Id: "bogus", Timestamps: [new Date(now)], Values: [1] },
+      ],
+    );
     expect(pts).toEqual([{ instanceId: "i-b", metric: "cpu", at: new Date(now).toISOString(), value: 42 }]);
   });
 

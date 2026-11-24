@@ -22,7 +22,9 @@ export interface RecordInput {
   chunkBytes?: number;
 }
 
-export async function recordRecoveryPoint(r: RecordInput): Promise<{ id: string; manifest: Manifest | null; error: string | null }> {
+export async function recordRecoveryPoint(
+  r: RecordInput,
+): Promise<{ id: string; manifest: Manifest | null; error: string | null }> {
   const ctx: DbContext = { orgId: r.orgId, tenantIds: [r.tenantId], orgWide: false, userId: null };
   const store = artifactStore();
   const id = randomUUID();
@@ -62,13 +64,24 @@ export async function recordRecoveryPoint(r: RecordInput): Promise<{ id: string;
         targetType: "recovery_point",
         targetId: id,
         outcome: "succeeded",
-        detail: { label: r.label, provenance: r.provenance, files: manifest.totals.files, bytes: manifest.totals.bytes, signature: manifest.signature?.kid ?? null },
+        detail: {
+          label: r.label,
+          provenance: r.provenance,
+          files: manifest.totals.files,
+          bytes: manifest.totals.bytes,
+          signature: manifest.signature?.kid ?? null,
+        },
       });
     });
     return { id, manifest, error: null };
   } catch (e) {
     const error = (e as Error).message.slice(0, 500);
-    await withContext(pool(), ctx, (tx) => tx.query("UPDATE recovery_points SET status = 'failed', error = $2, completed_at = now() WHERE id = $1", [id, error]));
+    await withContext(pool(), ctx, (tx) =>
+      tx.query("UPDATE recovery_points SET status = 'failed', error = $2, completed_at = now() WHERE id = $1", [
+        id,
+        error,
+      ]),
+    );
     return { id, manifest: null, error };
   }
 }

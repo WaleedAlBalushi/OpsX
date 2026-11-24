@@ -21,7 +21,9 @@ const ctx = (tenantIds: string[], orgWide = false): DbContext => ({ orgId, tenan
 beforeAll(async () => {
   t = await createTestDb();
   const r = await withoutContext(t.app, (tx) =>
-    tx.one<{ org_id: string; user_id: string }>("SELECT * FROM opsx_setup_create('Test Org', 'Admin', 'a@test.local', 'x')"),
+    tx.one<{ org_id: string; user_id: string }>(
+      "SELECT * FROM opsx_setup_create('Test Org', 'Admin', 'a@test.local', 'x')",
+    ),
   );
   orgId = r!.org_id;
   userId = r!.user_id;
@@ -162,10 +164,14 @@ describe("tenant isolation (opsx_app under RLS)", () => {
   });
 
   it("another organization's context sees nothing", async () => {
-    await withContext(t.app, { orgId: "00000000-0000-4000-8000-000000000000", tenantIds: [A, B], orgWide: true, userId: null }, async (tx) => {
-      expect(await tx.query("SELECT id FROM tenants")).toEqual([]);
-      expect(await tx.query("SELECT id FROM environments")).toEqual([]);
-    });
+    await withContext(
+      t.app,
+      { orgId: "00000000-0000-4000-8000-000000000000", tenantIds: [A, B], orgWide: true, userId: null },
+      async (tx) => {
+        expect(await tx.query("SELECT id FROM tenants")).toEqual([]);
+        expect(await tx.query("SELECT id FROM environments")).toEqual([]);
+      },
+    );
   });
 });
 
@@ -190,7 +196,14 @@ describe("evidence chain", () => {
   it("verifies a chain longer than ten events (read in numeric, not text, order: 1, 2 … 10, not 1, 10, 2)", async () => {
     await withContext(t.app, ctx([A]), async (tx) => {
       for (let i = 0; i < 10; i++)
-        await appendEvidence(tx, { tenantId: A, actorType: "system", actorId: null, actorLabel: "test", action: "test.long_chain", outcome: "succeeded" });
+        await appendEvidence(tx, {
+          tenantId: A,
+          actorType: "system",
+          actorId: null,
+          actorLabel: "test",
+          action: "test.long_chain",
+          outcome: "succeeded",
+        });
       const v = await verifyWholeChain(tx, A);
       expect(v).toMatchObject({ ok: true, checked: 13 });
     });
@@ -198,7 +211,9 @@ describe("evidence chain", () => {
 
   it("refuses update and delete, even for a matching row", async () => {
     await expect(
-      withContext(t.app, ctx([A]), (tx) => tx.query("UPDATE activity_events SET outcome = 'failed' WHERE tenant_id = $1", [A])),
+      withContext(t.app, ctx([A]), (tx) =>
+        tx.query("UPDATE activity_events SET outcome = 'failed' WHERE tenant_id = $1", [A]),
+      ),
     ).rejects.toThrow();
     await expect(
       withContext(t.app, ctx([A]), (tx) => tx.query("DELETE FROM activity_events WHERE tenant_id = $1", [A])),

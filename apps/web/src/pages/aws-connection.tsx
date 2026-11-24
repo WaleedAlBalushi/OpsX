@@ -70,10 +70,16 @@ const ACTIVITY_LABEL: Record<RegionRow["activity"], string> = {
 
 export function AwsConnectionsCard() {
   const can = useCan();
-  const conns = useQuery({ queryKey: ["aws-connections"], queryFn: () => api.get<AwsConnectionRow[]>("/aws/connections") });
+  const conns = useQuery({
+    queryKey: ["aws-connections"],
+    queryFn: () => api.get<AwsConnectionRow[]>("/aws/connections"),
+  });
   const envs = useQuery({ queryKey: ["environments"], queryFn: () => api.get<EnvironmentRow[]>("/environments") });
   const connectable = (envs.data ?? []).filter(
-    (e) => e.kind === "aws_account" && !conns.data?.some((c) => c.environment_id === e.id) && can({ kind: "environment.manage", tenantId: e.tenant_id }),
+    (e) =>
+      e.kind === "aws_account" &&
+      !conns.data?.some((c) => c.environment_id === e.id) &&
+      can({ kind: "environment.manage", tenantId: e.tenant_id }),
   );
   return (
     <Card>
@@ -81,7 +87,8 @@ export function AwsConnectionsCard() {
         <div className="space-y-1.5">
           <CardTitle>AWS connections</CardTitle>
           <CardDescription>
-            Read-only: OpsX assumes a role you deploy, with an external ID unique to each connection. Every AWS call it makes is counted.
+            Read-only: OpsX assumes a role you deploy, with an external ID unique to each connection. Every AWS call it
+            makes is counted.
           </CardDescription>
         </div>
         {connectable.length > 0 && <ConnectDialog environments={connectable} />}
@@ -120,9 +127,12 @@ export function AwsConnectionsCard() {
                     <StatusText tone={CONN_TONE[c.status].tone}>{CONN_TONE[c.status].word}</StatusText>
                     <div className="text-xs text-muted-foreground">read {formatAgo(c.last_success)}</div>
                   </TableCell>
-                  <TableCell className="hidden md:table-cell text-right tabular-nums">{c.last_success ? c.resources : "—"}</TableCell>
+                  <TableCell className="hidden md:table-cell text-right tabular-nums">
+                    {c.last_success ? c.resources : "—"}
+                  </TableCell>
                   <TableCell className="hidden lg:table-cell text-right tabular-nums">
-                    {c.calls_today} <span className="text-xs text-muted-foreground">(est. ${Number(c.usd_today).toFixed(4)})</span>
+                    {c.calls_today}{" "}
+                    <span className="text-xs text-muted-foreground">(est. ${Number(c.usd_today).toFixed(4)})</span>
                   </TableCell>
                 </TableRow>
               ))}
@@ -160,7 +170,12 @@ function ConnectDialog({ environments }: { environments: EnvironmentRow[] }) {
       roleName: String(f.get("roleName")).trim() || "OpsX-ReadOnly",
       homeRegion: home,
       regionMode: mode,
-      regions: mode === "list" ? String(f.get("regions") ?? "").split(/[\s,]+/).filter(Boolean) : [],
+      regions:
+        mode === "list"
+          ? String(f.get("regions") ?? "")
+              .split(/[\s,]+/)
+              .filter(Boolean)
+          : [],
     });
   };
   return (
@@ -174,9 +189,13 @@ function ConnectDialog({ environments }: { environments: EnvironmentRow[] }) {
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Connect an AWS account</DialogTitle>
-            <DialogDescription>No credentials are entered here. OpsX generates the role and external ID for your administrator to deploy.</DialogDescription>
+            <DialogDescription>
+              No credentials are entered here. OpsX generates the role and external ID for your administrator to deploy.
+            </DialogDescription>
           </DialogHeader>
-          {create.error && !Object.keys(errors).length && <p className="text-sm text-status-bad">{messageOf(create.error)}</p>}
+          {create.error && !Object.keys(errors).length && (
+            <p className="text-sm text-status-bad">{messageOf(create.error)}</p>
+          )}
           <div className="grid gap-2">
             <Label>Environment</Label>
             <Select value={envId} onValueChange={setEnvId}>
@@ -214,7 +233,13 @@ function ConnectDialog({ environments }: { environments: EnvironmentRow[] }) {
           <div className="grid grid-cols-2 gap-4">
             <div className="grid gap-2">
               <Label htmlFor="home">Home Region</Label>
-              <Input id="home" name="homeRegion" required defaultValue="eu-north-1" aria-invalid={!!errors.homeRegion} />
+              <Input
+                id="home"
+                name="homeRegion"
+                required
+                defaultValue="eu-north-1"
+                aria-invalid={!!errors.homeRegion}
+              />
             </div>
             <div className="grid gap-2">
               <Label>Regions read</Label>
@@ -233,7 +258,9 @@ function ConnectDialog({ environments }: { environments: EnvironmentRow[] }) {
             <div className="grid gap-2">
               <Label htmlFor="regions">Other Regions (optional)</Label>
               <Input id="regions" name="regions" placeholder="eu-west-1, us-east-1" />
-              <p className="text-xs text-muted-foreground">The home Region is always read. Empty Regions are read twice a day only.</p>
+              <p className="text-xs text-muted-foreground">
+                The home Region is always read. Empty Regions are read twice a day only.
+              </p>
             </div>
           )}
           <DialogFooter>
@@ -268,7 +295,11 @@ export function AwsConnectionPage() {
     mutationFn: () => api.post<AwsDoctorReport>(`/aws/connections/${id}/doctor`),
     onSuccess: async (r) => {
       toast[r.status === "failed" ? "error" : "success"](
-        r.status === "ok" ? "Doctor passed: discovery started." : r.status === "partial" ? "Connected with gaps: see the doctor steps." : "Doctor failed: see the steps.",
+        r.status === "ok"
+          ? "Doctor passed: discovery started."
+          : r.status === "partial"
+            ? "Connected with gaps: see the doctor steps."
+            : "Doctor failed: see the steps.",
       );
       await qc.invalidateQueries({ queryKey: ["aws-connection", id] });
       await qc.invalidateQueries({ queryKey: ["aws-setup", id] });
@@ -319,14 +350,20 @@ export function AwsConnectionPage() {
       <KpiRow>
         <Kpi
           label="Connection"
-          value={<StatusText tone={CONN_TONE[c.status].tone} className="text-2xl">{CONN_TONE[c.status].word}</StatusText>}
+          value={
+            <StatusText tone={CONN_TONE[c.status].tone} className="text-2xl">
+              {CONN_TONE[c.status].word}
+            </StatusText>
+          }
           context={c.last_doctor_at ? `Doctor ${formatAgo(c.last_doctor_at)}` : "Doctor never run"}
         />
         <Kpi
           label="Coverage"
           value={total ? `${readable} of ${total}` : null}
           missingReason={
-            c.status === "failed" ? "Nothing is read until the doctor passes: see its failed step" : "Run the doctor to list what OpsX will read"
+            c.status === "failed"
+              ? "Nothing is read until the doctor passes: see its failed step"
+              : "Run the doctor to list what OpsX will read"
           }
           context={`${counts.denied ?? 0} denied · ${counts.never ?? 0} not read yet · ${counts.not_enabled ?? 0} not enabled`}
         />
@@ -376,7 +413,8 @@ function BillingSettings({ conn, manage }: { conn: AwsConnectionRow; manage: boo
   const qc = useQueryClient();
   const [cap, setCap] = useState(String(conn.ce_requests_per_day));
   const save = useMutation({
-    mutationFn: (b: { billingEnabled?: boolean; ceRequestsPerDay?: number }) => api.patch<AwsConnectionRow>(`/aws/connections/${conn.id}`, b),
+    mutationFn: (b: { billingEnabled?: boolean; ceRequestsPerDay?: number }) =>
+      api.patch<AwsConnectionRow>(`/aws/connections/${conn.id}`, b),
     onSuccess: async (r) => {
       toast.success(
         r.billing_enabled
@@ -393,16 +431,24 @@ function BillingSettings({ conn, manage }: { conn: AwsConnectionRow; manage: boo
       <CardHeader className="flex flex-row items-start justify-between gap-4">
         <div className="space-y-1.5">
           <CardTitle className="flex items-center gap-2">
-            Cost reading <StatusText tone={conn.billing_enabled ? "ok" : "unknown"}>{conn.billing_enabled ? "On" : "Off"}</StatusText>
+            Cost reading{" "}
+            <StatusText tone={conn.billing_enabled ? "ok" : "unknown"}>
+              {conn.billing_enabled ? "On" : "Off"}
+            </StatusText>
           </CardTitle>
           <CardDescription>
-            Reads daily cost, credits, AWS's forecast and budgets once a day. Needs ce:GetCostAndUsage, ce:GetCostForecast and
-            budgets:ViewBudget. Cost Explorer charges $0.01 per request; OpsX never exceeds the daily cap.
+            Reads daily cost, credits, AWS's forecast and budgets once a day. Needs ce:GetCostAndUsage,
+            ce:GetCostForecast and budgets:ViewBudget. Cost Explorer charges $0.01 per request; OpsX never exceeds the
+            daily cap.
             {conn.billing_refreshed_at ? ` Last read ${formatAgo(conn.billing_refreshed_at)}.` : ""}
           </CardDescription>
         </div>
         {manage && (
-          <Button variant={conn.billing_enabled ? "outline" : "default"} disabled={save.isPending} onClick={() => save.mutate({ billingEnabled: !conn.billing_enabled })}>
+          <Button
+            variant={conn.billing_enabled ? "outline" : "default"}
+            disabled={save.isPending}
+            onClick={() => save.mutate({ billingEnabled: !conn.billing_enabled })}
+          >
             {conn.billing_enabled ? "Turn off" : "Turn on"}
           </Button>
         )}
@@ -418,12 +464,26 @@ function BillingSettings({ conn, manage }: { conn: AwsConnectionRow; manage: boo
           >
             <div className="grid gap-2">
               <Label htmlFor="ce-cap">Cost Explorer requests per day</Label>
-              <Input id="ce-cap" type="number" min={0} max={100} value={cap} onChange={(e) => setCap(e.target.value)} className="w-32" />
+              <Input
+                id="ce-cap"
+                type="number"
+                min={0}
+                max={100}
+                value={cap}
+                onChange={(e) => setCap(e.target.value)}
+                className="w-32"
+              />
             </div>
-            <Button type="submit" variant="outline" disabled={save.isPending || Number(cap) === conn.ce_requests_per_day}>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={save.isPending || Number(cap) === conn.ce_requests_per_day}
+            >
               Save cap
             </Button>
-            <p className="text-xs text-muted-foreground">A daily refresh uses about 3 requests; the rest allows manual refreshes.</p>
+            <p className="text-xs text-muted-foreground">
+              A daily refresh uses about 3 requests; the rest allows manual refreshes.
+            </p>
           </form>
         </CardContent>
       )}
@@ -432,7 +492,10 @@ function BillingSettings({ conn, manage }: { conn: AwsConnectionRow; manage: boo
 }
 
 function SetupTab({ id }: { id: string }) {
-  const kit = useQuery({ queryKey: ["aws-setup", id], queryFn: () => api.get<AwsSetupKit>(`/aws/connections/${id}/setup`) });
+  const kit = useQuery({
+    queryKey: ["aws-setup", id],
+    queryFn: () => api.get<AwsSetupKit>(`/aws/connections/${id}/setup`),
+  });
   if (kit.isLoading) return <DataState kind="loading" rows={4} />;
   if (kit.error) return <DataState kind="error" error={kit.error} />;
   const k = kit.data!;
@@ -441,7 +504,8 @@ function SetupTab({ id }: { id: string }) {
       <CardHeader>
         <CardTitle>Deploy the read-only role</CardTitle>
         <CardDescription>
-          Your AWS administrator deploys this in account {k.roleArn.split(":")[4]}. OpsX never creates or changes it. Then run the doctor.
+          Your AWS administrator deploys this in account {k.roleArn.split(":")[4]}. OpsX never creates or changes it.
+          Then run the doctor.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
@@ -453,10 +517,26 @@ function SetupTab({ id }: { id: string }) {
           <dt className="text-muted-foreground">Trusted identity</dt>
           <dd className="font-mono text-xs break-all">{k.baseIdentity ?? "unknown until the doctor runs once"}</dd>
         </dl>
-        {k.note && <DataState kind="partial" title="One more step">{k.note}</DataState>}
-        {k.cloudFormation != null && <JsonBlock title="CloudFormation template (role + policy)" value={k.cloudFormation} file="opsx-readonly-role.json" />}
-        {k.trustPolicy != null && <JsonBlock title="Trust policy" value={k.trustPolicy} file="opsx-trust-policy.json" />}
-        <JsonBlock title="Permissions policy (generated, read-only)" value={k.permissionsPolicy} file="opsx-readonly-policy.json" />
+        {k.note && (
+          <DataState kind="partial" title="One more step">
+            {k.note}
+          </DataState>
+        )}
+        {k.cloudFormation != null && (
+          <JsonBlock
+            title="CloudFormation template (role + policy)"
+            value={k.cloudFormation}
+            file="opsx-readonly-role.json"
+          />
+        )}
+        {k.trustPolicy != null && (
+          <JsonBlock title="Trust policy" value={k.trustPolicy} file="opsx-trust-policy.json" />
+        )}
+        <JsonBlock
+          title="Permissions policy (generated, read-only)"
+          value={k.permissionsPolicy}
+          file="opsx-readonly-policy.json"
+        />
       </CardContent>
     </Card>
   );
@@ -469,7 +549,9 @@ function DoctorTab({ report }: { report: AwsDoctorReport | null }) {
     return (
       <Card>
         <CardContent>
-          <DataState kind="empty" title="Doctor never run">Deploy the role, then run the doctor. It checks every step and names the fix.</DataState>
+          <DataState kind="empty" title="Doctor never run">
+            Deploy the role, then run the doctor. It checks every step and names the fix.
+          </DataState>
         </CardContent>
       </Card>
     );
@@ -477,7 +559,9 @@ function DoctorTab({ report }: { report: AwsDoctorReport | null }) {
     <Card>
       <CardHeader>
         <CardTitle>Connection doctor</CardTitle>
-        <CardDescription>Checked {formatAgo(report.checkedAt)} · {report.identity ?? "role not assumed"}</CardDescription>
+        <CardDescription>
+          Checked {formatAgo(report.checkedAt)} · {report.identity ?? "role not assumed"}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <ul className="divide-y">
@@ -485,7 +569,9 @@ function DoctorTab({ report }: { report: AwsDoctorReport | null }) {
             <li key={`${s.name}-${i}`} className="grid gap-1 py-2.5">
               <div className="flex items-start justify-between gap-3">
                 <span className="text-sm font-medium">{s.name}</span>
-                <StatusText tone={STEP_TONE[s.state]}>{s.state === "ok" ? "OK" : s.state === "warn" ? "Gap" : s.state === "fail" ? "Failed" : "Skipped"}</StatusText>
+                <StatusText tone={STEP_TONE[s.state]}>
+                  {s.state === "ok" ? "OK" : s.state === "warn" ? "Gap" : s.state === "fail" ? "Failed" : "Skipped"}
+                </StatusText>
               </div>
               <p className="text-xs break-words text-muted-foreground">{s.detail}</p>
               {s.fix && <p className="text-xs">Fix: {s.fix}</p>}
@@ -502,7 +588,9 @@ function CoverageTab({ rows, types }: { rows: CoverageRow[]; types: Detail["type
     return (
       <Card>
         <CardContent>
-          <DataState kind="not-connected" title="Nothing to read yet">The coverage list appears once the doctor has run.</DataState>
+          <DataState kind="not-connected" title="Nothing to read yet">
+            The coverage list appears once the doctor has run.
+          </DataState>
         </CardContent>
       </Card>
     );
@@ -513,7 +601,9 @@ function CoverageTab({ rows, types }: { rows: CoverageRow[]; types: Detail["type
       <Card>
         <CardHeader>
           <CardTitle>Coverage</CardTitle>
-          <CardDescription>Each collector in each Region. Denied and not enabled are unknowns, never zero.</CardDescription>
+          <CardDescription>
+            Each collector in each Region. Denied and not enabled are unknowns, never zero.
+          </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <Table>
@@ -531,15 +621,27 @@ function CoverageTab({ rows, types }: { rows: CoverageRow[]; types: Detail["type
                   <TableCell className="font-medium">{rows.find((r) => r.collector === col)?.title}</TableCell>
                   {regions.map((region) => {
                     const r = rows.find((x) => x.collector === col && x.region === region);
-                    if (!r) return <TableCell key={region} className="text-muted-foreground">—</TableCell>;
+                    if (!r)
+                      return (
+                        <TableCell key={region} className="text-muted-foreground">
+                          —
+                        </TableCell>
+                      );
                     const t = COV_TONE[r.state];
                     return (
-                      <TableCell key={region} title={[r.missing_action && `Missing: ${r.missing_action}`, r.note, r.error].filter(Boolean).join("\n")}>
+                      <TableCell
+                        key={region}
+                        title={[r.missing_action && `Missing: ${r.missing_action}`, r.note, r.error]
+                          .filter(Boolean)
+                          .join("\n")}
+                      >
                         <StatusText tone={t.tone}>
                           {t.word}
                           {r.count !== null && (r.state === "complete" || r.state === "partial") ? ` · ${r.count}` : ""}
                         </StatusText>
-                        {r.missing_action && <div className="font-mono text-[11px] text-muted-foreground">{r.missing_action}</div>}
+                        {r.missing_action && (
+                          <div className="font-mono text-[11px] text-muted-foreground">{r.missing_action}</div>
+                        )}
                       </TableCell>
                     );
                   })}
@@ -577,7 +679,9 @@ function RegionsTab({ rows }: { rows: RegionRow[] }) {
     <Card>
       <CardHeader>
         <CardTitle>Regions</CardTitle>
-        <CardDescription>Empty Regions are read twice a day, quiet ones less often; a change makes a Region active again.</CardDescription>
+        <CardDescription>
+          Empty Regions are read twice a day, quiet ones less often; a change makes a Region active again.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {!rows.length ? (
@@ -598,7 +702,9 @@ function RegionsTab({ rows }: { rows: RegionRow[] }) {
                   <TableCell className="font-mono text-xs">{r.region}</TableCell>
                   <TableCell>{ACTIVITY_LABEL[r.activity]}</TableCell>
                   <TableCell className="text-right tabular-nums">{r.workload_count ?? "—"}</TableCell>
-                  <TableCell className="text-muted-foreground">{r.last_change_at ? formatAgo(r.last_change_at) : "none seen"}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {r.last_change_at ? formatAgo(r.last_change_at) : "none seen"}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -618,8 +724,9 @@ function UsageTab({ rows }: { rows: LedgerRow[] }) {
       <CardHeader>
         <CardTitle>OpsX's own AWS API usage</CardTitle>
         <CardDescription>
-          Measured: every call OpsX made in the last 7 days ({total} calls, est. ${usd.toFixed(4)}). Prices are AWS list prices per call; logging
-          costs these calls cause in your account (CloudTrail copies, GuardDuty) are not included.
+          Measured: every call OpsX made in the last 7 days ({total} calls, est. ${usd.toFixed(4)}). Prices are AWS list
+          prices per call; logging costs these calls cause in your account (CloudTrail copies, GuardDuty) are not
+          included.
         </CardDescription>
       </CardHeader>
       <CardContent>

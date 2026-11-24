@@ -15,7 +15,10 @@ const FINDING_TYPES = ["guardduty_finding", "securityhub_finding", "inspector_fi
 const IDENTITY_TYPES = ["iam_account", "iam_credentials", "iam_user", "iam_role", "iam_group", "iam_policy"];
 const POSTURE_TYPES = ["cloudtrail_trail", "config_recorder", "kms_key", "waf_web_acl", "s3_bucket_security"];
 
-async function choose(tx: Tx, connection: string | undefined): Promise<{ connections: ConnectionChoice[]; chosen: ConnectionChoice | null }> {
+async function choose(
+  tx: Tx,
+  connection: string | undefined,
+): Promise<{ connections: ConnectionChoice[]; chosen: ConnectionChoice | null }> {
   if (connection && !isUuid(connection)) throw problems.notFound("That AWS connection");
   const connections = await tx.query<ConnectionChoice>(
     `SELECT c.id, c.tenant_id, e.name AS environment_name, t.name AS tenant_name, c.aws_account_id
@@ -27,7 +30,10 @@ async function choose(tx: Tx, connection: string | undefined): Promise<{ connect
 }
 
 /** Why a read is missing, in words, or null when the last read was complete. */
-async function unreadOf(tx: Tx, connectionId: string): Promise<{ fn: Unread; list: { region: string; collector: string; why: string }[] }> {
+async function unreadOf(
+  tx: Tx,
+  connectionId: string,
+): Promise<{ fn: Unread; list: { region: string; collector: string; why: string }[] }> {
   const rows = await tx.query<{ region: string; collector: string; state: string; missing_action: string | null }>(
     "SELECT region, collector, state, missing_action FROM aws_coverage WHERE connection_id = $1",
     [connectionId],
@@ -49,7 +55,9 @@ async function unreadOf(tx: Tx, connectionId: string): Promise<{ fn: Unread; lis
   const map = new Map(rows.map((r) => [`${r.region}|${r.collector}`, why(r)]));
   return {
     fn: (region, c) => map.get(`${region}|${c}`) ?? map.get(`global|${c}`) ?? "not read yet",
-    list: rows.filter((r) => r.state !== "complete").map((r) => ({ region: r.region, collector: r.collector, why: why(r)! })),
+    list: rows
+      .filter((r) => r.state !== "complete")
+      .map((r) => ({ region: r.region, collector: r.collector, why: why(r)! })),
   };
 }
 
@@ -78,7 +86,16 @@ export class SecurityController {
   security(@Auth() a: AuthContext, @Query("connection") connection?: string): Promise<SecurityOverview> {
     return inContext(ctxOf(a), async (tx) => {
       const { connections, chosen } = await choose(tx, connection);
-      const empty: SecurityOverview = { connections, connectionId: null, readAt: null, coverage: [], exposure: [], findings: [], identities: [], posture: [] };
+      const empty: SecurityOverview = {
+        connections,
+        connectionId: null,
+        readAt: null,
+        coverage: [],
+        exposure: [],
+        findings: [],
+        identities: [],
+        posture: [],
+      };
       if (!chosen) return empty;
       const rows = await rowsOf(tx, chosen.id);
       const unread = await unreadOf(tx, chosen.id);
@@ -98,7 +115,10 @@ export class SecurityController {
           .filter((c) => ["identity", "security"].includes(collector(c.collector)?.category ?? ""))
           .map((c) => ({ ...c, title: collector(c.collector)?.title ?? c.collector })),
         exposure: indicators(rows, Date.now(), unread.fn),
-        findings: rows.filter((r) => FINDING_TYPES.includes(r.type)).sort((x, y) => sev(x) - sev(y)).map(view),
+        findings: rows
+          .filter((r) => FINDING_TYPES.includes(r.type))
+          .sort((x, y) => sev(x) - sev(y))
+          .map(view),
         identities: rows.filter((r) => IDENTITY_TYPES.includes(r.type)).map(view),
         posture: rows.filter((r) => POSTURE_TYPES.includes(r.type)).map(view),
       };

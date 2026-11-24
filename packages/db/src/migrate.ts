@@ -42,7 +42,8 @@ export async function migrate(o: MigrateOptions): Promise<string[]> {
       const sum = createHash("sha256").update(sql).digest("hex");
       const prev = done.get(f);
       if (prev) {
-        if (prev !== sum) throw new Error(`Migration ${f} was changed after it was applied. Add a new migration instead.`);
+        if (prev !== sum)
+          throw new Error(`Migration ${f} was changed after it was applied. Add a new migration instead.`);
         continue;
       }
       log(`applying ${f}`);

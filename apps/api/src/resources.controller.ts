@@ -35,11 +35,16 @@ interface StatusCov {
 }
 
 async function statusCoverage(tx: Tx): Promise<Map<string, StatusCov>> {
-  const rows = await tx.query<StatusCov>("SELECT connection_id, region, state, last_success FROM aws_coverage WHERE collector = 'monitor.status'");
+  const rows = await tx.query<StatusCov>(
+    "SELECT connection_id, region, state, last_success FROM aws_coverage WHERE collector = 'monitor.status'",
+  );
   return new Map(rows.map((r) => [`${r.connection_id}|${r.region}`, r]));
 }
 
-async function alarmsByInstance(tx: Tx, connectionId?: string): Promise<Map<string, { name: string; state: string | null }[]>> {
+async function alarmsByInstance(
+  tx: Tx,
+  connectionId?: string,
+): Promise<Map<string, { name: string; state: string | null }[]>> {
   const rows = await tx.query<{ connection_id: string; to_id: string; name: string; state: string | null }>(
     `SELECT l.connection_id, l.to_id, a.resource_id AS name, a.state
      FROM aws_resource_links l
@@ -73,7 +78,14 @@ export class ResourcesController {
     const limit = Math.min(Math.max(Number(limitRaw) || 50, 1), 200);
     const offset = Math.min(Math.max(Number(offsetRaw) || 0, 0), 100_000);
     if (connection && !isUuid(connection)) throw problems.notFound("That AWS connection");
-    const params = [text(type, 60), text(region, 30), text(category, 30), connection ?? null, text(q, 100), gone === "1"];
+    const params = [
+      text(type, 60),
+      text(region, 30),
+      text(category, 30),
+      connection ?? null,
+      text(q, 100),
+      gone === "1",
+    ];
     const where = `WHERE ($1::text IS NULL OR r.type = $1) AND ($2::text IS NULL OR r.region = $2) AND ($3::text IS NULL OR r.category = $3)
       AND ($4::uuid IS NULL OR r.connection_id = $4)
       AND ($5::text IS NULL OR r.resource_id ILIKE '%' || $5 || '%' OR r.name ILIKE '%' || $5 || '%')
@@ -88,13 +100,22 @@ export class ResourcesController {
       const facet = async (col: string, idx: number) => {
         const p = [...params];
         p[idx] = null;
-        return tx.query<{ key: string; n: number }>(`SELECT r.${col} AS key, count(*)::int AS n ${LIST_FROM} ${where} GROUP BY 1 ORDER BY 2 DESC`, p);
+        return tx.query<{ key: string; n: number }>(
+          `SELECT r.${col} AS key, count(*)::int AS n ${LIST_FROM} ${where} GROUP BY 1 ORDER BY 2 DESC`,
+          p,
+        );
       };
-      const oldest = await tx.one<{ at: string | null }>(`SELECT min(r.observed_at) AS at ${LIST_FROM} WHERE r.gone_at IS NULL`);
+      const oldest = await tx.one<{ at: string | null }>(
+        `SELECT min(r.observed_at) AS at ${LIST_FROM} WHERE r.gone_at IS NULL`,
+      );
       return {
         items,
         total,
-        facets: { types: await facet("type", 0), regions: await facet("region", 1), categories: await facet("category", 2) },
+        facets: {
+          types: await facet("type", 0),
+          regions: await facet("region", 1),
+          categories: await facet("category", 2),
+        },
         oldestRead: oldest?.at ?? null,
       };
     });
@@ -108,7 +129,8 @@ export class ResourcesController {
     @Query("type") type: string,
     @Query("id") id: string,
   ): Promise<ResourceDetail> {
-    if (!isUuid(connection) || !text(region, 30) || !text(type, 60) || !text(id, 2048)) throw problems.notFound("That resource");
+    if (!isUuid(connection) || !text(region, 30) || !text(type, 60) || !text(id, 2048))
+      throw problems.notFound("That resource");
     return inContext(ctxOf(a), async (tx) => {
       const resource = await tx.one<ResourceDetail["resource"]>(
         `SELECT ${LIST_COLS}, r.arn, r.tags, r.config, r.status, r.collector, r.service, r.gone_at, r.source_time
@@ -158,7 +180,10 @@ export class ResourcesController {
         );
         const by = new Map<MetricSeries["metric"], MetricSeries["points"]>();
         for (const p of pts) by.set(p.metric, [...(by.get(p.metric) ?? []), { at: p.at, value: p.value }]);
-        metrics = (["cpu", "net_in", "net_out", "status_failed"] as const).map((m) => ({ metric: m, points: by.get(m) ?? [] }));
+        metrics = (["cpu", "net_in", "net_out", "status_failed"] as const).map((m) => ({
+          metric: m,
+          points: by.get(m) ?? [],
+        }));
       }
       const apiCalls = await tx.query<ResourceDetail["apiCalls"][number]>(
         `SELECT event_time, event_name, actor, outcome, error_code FROM aws_cloudtrail_events

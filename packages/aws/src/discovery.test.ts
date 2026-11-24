@@ -87,19 +87,30 @@ describe("engine helpers", () => {
   });
   it("names the missing action and its cause, and never calls a denial an empty account", () => {
     expect(
-      missingAction("User: arn:aws:sts::1:assumed-role/R/i is not authorized to perform: ec2:DescribeVpcs because", ["x"]),
+      missingAction("User: arn:aws:sts::1:assumed-role/R/i is not authorized to perform: ec2:DescribeVpcs because", [
+        "x",
+      ]),
     ).toBe("ec2:DescribeVpcs");
     const f = failureOf(
-      Object.assign(new Error("You are not authorized to perform this operation. ... because no identity-based policy allows the ec2:DescribeSecurityGroups action"), {
-        name: "UnauthorizedOperation",
-      }),
+      Object.assign(
+        new Error(
+          "You are not authorized to perform this operation. ... because no identity-based policy allows the ec2:DescribeSecurityGroups action",
+        ),
+        {
+          name: "UnauthorizedOperation",
+        },
+      ),
       securityGroups,
     );
     expect(f.state).toBe("denied");
     expect(f.missing).toBe("ec2:DescribeSecurityGroups");
     expect(f.cause).toBe("missing_allow");
-    expect(failureOf(Object.assign(new Error("no plan"), { name: "NotEnabled" }), healthEvents).state).toBe("not_enabled");
-    expect(failureOf(Object.assign(new Error("socket hang up"), { name: "TimeoutError" }), securityGroups).state).toBe("failed");
+    expect(failureOf(Object.assign(new Error("no plan"), { name: "NotEnabled" }), healthEvents).state).toBe(
+      "not_enabled",
+    );
+    expect(failureOf(Object.assign(new Error("socket hang up"), { name: "TimeoutError" }), securityGroups).state).toBe(
+      "failed",
+    );
   });
   it("places global rows in their own Region and hashes the bounded config", () => {
     const rows = prepareRows(healthEvents, "global", [
@@ -120,9 +131,21 @@ describe("collectors", () => {
   });
   it("security group rules keep what is allowed and from where", () => {
     const r = rulesOf([
-      { IpProtocol: "tcp", FromPort: 443, ToPort: 443, IpRanges: [{ CidrIp: "0.0.0.0/0" }], UserIdGroupPairs: [{ GroupId: "sg-2" }] },
+      {
+        IpProtocol: "tcp",
+        FromPort: 443,
+        ToPort: 443,
+        IpRanges: [{ CidrIp: "0.0.0.0/0" }],
+        UserIdGroupPairs: [{ GroupId: "sg-2" }],
+      },
     ]);
-    expect(r[0]).toMatchObject({ protocol: "tcp", from: 443, to: 443, cidrs: ["0.0.0.0/0"], groups: [{ id: "sg-2", account: null }] });
+    expect(r[0]).toMatchObject({
+      protocol: "tcp",
+      from: 443,
+      to: 443,
+      cidrs: ["0.0.0.0/0"],
+      groups: [{ id: "sg-2", account: null }],
+    });
   });
   it("instances: links to subnet, VPC and security groups, each with its evidence; no public address", async () => {
     const r = await instances.collect(
@@ -148,12 +171,20 @@ describe("collectors", () => {
     expect(r.complete).toBe(true);
     expect(JSON.stringify(r.rows)).not.toContain("203.0.113.9");
     expect(r.rows[0]!.config.hasPublicIp).toBe(true);
-    expect(r.links.map((l) => `${l.relation}:${l.toId}`).sort()).toEqual(["in_subnet:subnet-1", "in_vpc:vpc-1", "uses:sg-1"]);
+    expect(r.links.map((l) => `${l.relation}:${l.toId}`).sort()).toEqual([
+      "in_subnet:subnet-1",
+      "in_vpc:vpc-1",
+      "uses:sg-1",
+    ]);
     expect(r.links.every((l) => l.evidence.call === "ec2:DescribeInstances")).toBe(true);
   });
   it("subnets: free IPs are status, not configuration", async () => {
     const r = await subnets.collect(
-      ctx({ DescribeSubnetsCommand: () => ({ Subnets: [{ SubnetId: "subnet-1", VpcId: "vpc-1", AvailableIpAddressCount: 250 }] }) }),
+      ctx({
+        DescribeSubnetsCommand: () => ({
+          Subnets: [{ SubnetId: "subnet-1", VpcId: "vpc-1", AvailableIpAddressCount: 250 }],
+        }),
+      }),
     );
     expect(r.rows[0]!.config).not.toHaveProperty("availableIps");
     expect(r.rows[0]!.status).toEqual({ availableIps: 250 });
@@ -173,9 +204,13 @@ describe("collectors", () => {
           ],
         }),
         DescribeVpnGatewaysCommand: () => ({
-          VpnGateways: [{ VpnGatewayId: "vgw-1", State: "available", VpcAttachments: [{ VpcId: "vpc-1", State: "attached" }] }],
+          VpnGateways: [
+            { VpnGatewayId: "vgw-1", State: "available", VpcAttachments: [{ VpcId: "vpc-1", State: "attached" }] },
+          ],
         }),
-        DescribeCustomerGatewaysCommand: () => ({ CustomerGateways: [{ CustomerGatewayId: "cgw-1", IpAddress: "198.51.100.7", BgpAsn: "65000" }] }),
+        DescribeCustomerGatewaysCommand: () => ({
+          CustomerGateways: [{ CustomerGatewayId: "cgw-1", IpAddress: "198.51.100.7", BgpAsn: "65000" }],
+        }),
       }),
     );
     const text = JSON.stringify(r);
@@ -214,7 +249,9 @@ describe("ledger", () => {
         region: "eu-north-1",
         maxAttempts: 1,
         credentials: { accessKeyId: "AKIDTEST", secretAccessKey: "test" },
-        requestHandler: { handle: async () => Promise.reject(Object.assign(new Error("offline"), { name: "NetworkingError" })) },
+        requestHandler: {
+          handle: async () => Promise.reject(Object.assign(new Error("offline"), { name: "NetworkingError" })),
+        },
       }),
       ledger,
       "eu-north-1",
@@ -222,7 +259,15 @@ describe("ledger", () => {
     await expect(cw.send(new DescribeAlarmsCommand({ MaxRecords: 1 }))).rejects.toThrow();
     cw.destroy();
     expect(ledger.drain()).toEqual([
-      { region: "eu-north-1", service: "CloudWatch", operation: "DescribeAlarms", calls: 1, units: 1, errors: 1, estUsd: 0 },
+      {
+        region: "eu-north-1",
+        service: "CloudWatch",
+        operation: "DescribeAlarms",
+        calls: 1,
+        units: 1,
+        errors: 1,
+        estUsd: 0,
+      },
     ]);
   });
 });
@@ -257,7 +302,9 @@ describe("Region activity classes", () => {
     expect([1, 2, 3, 10].map((n) => backoffMinutes("failed", n))).toEqual([5, 10, 20, 240]);
     const last = daysAgo(0);
     expect(nextDue({ lastAttempt: null, intervalMin: 15, backoffUntil: null, now }).getTime()).toBe(now);
-    expect(nextDue({ lastAttempt: last, intervalMin: 15, backoffUntil: new Date(now + 3_600_000), now }).getTime()).toBe(now + 3_600_000);
+    expect(
+      nextDue({ lastAttempt: last, intervalMin: 15, backoffUntil: new Date(now + 3_600_000), now }).getTime(),
+    ).toBe(now + 3_600_000);
   });
 });
 

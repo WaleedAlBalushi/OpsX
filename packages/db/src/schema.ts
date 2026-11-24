@@ -16,7 +16,9 @@ export const tenants = pgTable("tenants", {
   orgId: uuid("org_id").notNull(),
   slug: text("slug").notNull(),
   name: text("name").notNull(),
-  status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
+  status: text("status", { enum: ["active", "suspended"] })
+    .notNull()
+    .default("active"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
@@ -30,7 +32,9 @@ export const users = pgTable("users", {
   totpSecretSealed: text("totp_secret_sealed"),
   totpEnrolledAt: ts("totp_enrolled_at"),
   totpLastStep: bigint("totp_last_step", { mode: "number" }).notNull().default(0),
-  status: text("status", { enum: ["active", "disabled"] }).notNull().default("active"),
+  status: text("status", { enum: ["active", "disabled"] })
+    .notNull()
+    .default("active"),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: ts("locked_until"),
   lastLoginAt: ts("last_login_at"),
@@ -104,7 +108,9 @@ export const verificationRuns = pgTable("verification_runs", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").notNull(),
   workflowId: text("workflow_id").notNull(),
-  status: text("status", { enum: ["running", "completed", "failed"] }).notNull().default("running"),
+  status: text("status", { enum: ["running", "completed", "failed"] })
+    .notNull()
+    .default("running"),
   requestedBy: uuid("requested_by"),
   startedAt: ts("started_at").notNull().defaultNow(),
   finishedAt: ts("finished_at"),

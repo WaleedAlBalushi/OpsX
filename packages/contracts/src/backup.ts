@@ -4,13 +4,21 @@ import { z } from "zod";
 // verified are separate facts in every type below.
 
 export const CreateDestinationBody = z.discriminatedUnion("kind", [
-  z.object({ tenantId: z.uuid(), name: z.string().min(1).max(80), kind: z.literal("folder"), folder: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/, "One folder name: letters, digits, . _ -") }),
+  z.object({
+    tenantId: z.uuid(),
+    name: z.string().min(1).max(80),
+    kind: z.literal("folder"),
+    folder: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/, "One folder name: letters, digits, . _ -"),
+  }),
   z.object({
     tenantId: z.uuid(),
     name: z.string().min(1).max(80),
     kind: z.literal("s3"),
     bucket: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, "An S3 bucket name"),
-    prefix: z.string().regex(/^[\w./-]{0,200}$/).default(""),
+    prefix: z
+      .string()
+      .regex(/^[\w./-]{0,200}$/)
+      .default(""),
     region: z.string().regex(/^[a-z]{2}(-gov)?-[a-z]+-\d$/),
   }),
 ]);
@@ -18,11 +26,22 @@ export const CreateDestinationBody = z.discriminatedUnion("kind", [
 export const CreateWorkloadBody = z.object({
   tenantId: z.uuid(),
   connectionId: z.uuid().nullable().default(null),
-  region: z.string().regex(/^[a-z]{2}(-gov)?-[a-z]+-\d$/).nullable().default(null),
-  resourceId: z.string().regex(/^[\w.:/-]{1,255}$/).nullable().default(null),
+  region: z
+    .string()
+    .regex(/^[a-z]{2}(-gov)?-[a-z]+-\d$/)
+    .nullable()
+    .default(null),
+  resourceId: z
+    .string()
+    .regex(/^[\w.:/-]{1,255}$/)
+    .nullable()
+    .default(null),
   name: z.string().min(1).max(120),
   adapter: z.enum(["files", "splunk-enterprise"]),
-  paths: z.array(z.string().regex(/^\/[\w.@:+/-]{0,500}$/, "Absolute paths only")).max(50).default([]),
+  paths: z
+    .array(z.string().regex(/^\/[\w.@:+/-]{0,500}$/, "Absolute paths only"))
+    .max(50)
+    .default([]),
 });
 
 export const CopyBody = z.object({ destinationId: z.uuid() });

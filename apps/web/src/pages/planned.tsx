@@ -8,14 +8,19 @@ import type { Area } from "@/nav";
 export function PlannedAreaPage({ area }: { area: Area }) {
   return (
     <>
-      <PageHeader title={area.title} question={area.question} actions={<Badge variant="outline">Planned · Phase {area.phase}</Badge>} />
+      <PageHeader
+        title={area.title}
+        question={area.question}
+        actions={<Badge variant="outline">Planned · Phase {area.phase}</Badge>}
+      />
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Clock className="size-4 text-muted-foreground" aria-hidden /> Not built yet
           </CardTitle>
           <CardDescription>
-            This area arrives in Phase {area.phase}. Until then OpsX shows nothing here rather than sample or estimated data.
+            This area arrives in Phase {area.phase}. Until then OpsX shows nothing here rather than sample or estimated
+            data.
           </CardDescription>
         </CardHeader>
         {area.plan && (

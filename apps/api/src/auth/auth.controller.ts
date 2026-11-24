@@ -32,7 +32,9 @@ export class AuthController {
   @Public()
   @Get("state")
   async state() {
-    const setupNeeded = await noContext(async (tx) => (await tx.one<{ n: boolean }>("SELECT opsx_setup_needed() AS n"))!.n);
+    const setupNeeded = await noContext(
+      async (tx) => (await tx.one<{ n: boolean }>("SELECT opsx_setup_needed() AS n"))!.n,
+    );
     return { setupNeeded, version: config.version };
   }
 
@@ -43,7 +45,8 @@ export class AuthController {
   async setup(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const b = parse(SetupBody, body);
     const expected = config.setupToken();
-    if (expected.length < 16 || !safeEqual(b.setupToken, expected)) throw problems.forbidden("The setup token is not valid.");
+    if (expected.length < 16 || !safeEqual(b.setupToken, expected))
+      throw problems.forbidden("The setup token is not valid.");
     const hash = await hashPassword(b.password);
     const created = await noContext(async (tx) => {
       if (!(await tx.one<{ n: boolean }>("SELECT opsx_setup_needed() AS n"))!.n) return null;
@@ -57,14 +60,18 @@ export class AuthController {
     if (!created) throw problems.conflict("Setup is already done. Sign in instead.");
     const ctx: DbContext = { orgId: created.org_id, tenantIds: [], orgWide: true, userId: created.user_id };
     const token = await inContext(ctx, async (tx) => {
-      await recordAs(tx, { id: created.user_id, label: b.email }, {
-        tenantId: null,
-        action: "org.created",
-        targetType: "organization",
-        targetId: created.org_id,
-        outcome: "succeeded",
-        detail: { organization: b.organization, firstAdmin: b.email },
-      });
+      await recordAs(
+        tx,
+        { id: created.user_id, label: b.email },
+        {
+          tenantId: null,
+          action: "org.created",
+          targetType: "organization",
+          targetId: created.org_id,
+          outcome: "succeeded",
+          detail: { organization: b.organization, firstAdmin: b.email },
+        },
+      );
       return createSession(tx, created.user_id, created.org_id, meta(req));
     });
     res.setHeader("Set-Cookie", cookieFor(token, maxAge()));
@@ -98,28 +105,41 @@ export class AuthController {
              WHERE id = $1`,
             [u.id, LOCK_AFTER_FAILURES, LOCK_MINUTES],
           );
-        await recordAs(tx, { id: u.id, label: b.email }, {
-          tenantId: null,
-          action: "auth.login",
-          targetType: "user",
-          targetId: u.id,
-          outcome: "denied",
-          detail: { reason: locked ? "locked" : u.status !== "active" ? "disabled" : "wrong_password", ip: req.ip ?? null },
-        });
+        await recordAs(
+          tx,
+          { id: u.id, label: b.email },
+          {
+            tenantId: null,
+            action: "auth.login",
+            targetType: "user",
+            targetId: u.id,
+            outcome: "denied",
+            detail: {
+              reason: locked ? "locked" : u.status !== "active" ? "disabled" : "wrong_password",
+              ip: req.ip ?? null,
+            },
+          },
+        );
       });
       if (locked) throw problems.rateLimited("This account is locked after too many failed attempts. Try again later.");
       throw wrong;
     }
     const token = await inContext(ctx, async (tx) => {
-      await tx.query("UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE id = $1", [u.id]);
-      await recordAs(tx, { id: u.id, label: b.email }, {
-        tenantId: null,
-        action: "auth.login",
-        targetType: "user",
-        targetId: u.id,
-        outcome: "succeeded",
-        detail: { ip: req.ip ?? null, step: "password" },
-      });
+      await tx.query("UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE id = $1", [
+        u.id,
+      ]);
+      await recordAs(
+        tx,
+        { id: u.id, label: b.email },
+        {
+          tenantId: null,
+          action: "auth.login",
+          targetType: "user",
+          targetId: u.id,
+          outcome: "succeeded",
+          detail: { ip: req.ip ?? null, step: "password" },
+        },
+      );
       return createSession(tx, u.id, u.org_id, meta(req));
     });
     loginByEmail.reset(b.email);
@@ -140,7 +160,13 @@ export class AuthController {
   async logout(@Auth() a: AuthContext, @Res({ passthrough: true }) res: Response) {
     await inContext(selfCtx(a), async (tx) => {
       await tx.query("DELETE FROM sessions WHERE id = $1", [a.sessionId]);
-      await recordBy(tx, a, { tenantId: null, action: "auth.logout", targetType: "user", targetId: a.user.id, outcome: "succeeded" });
+      await recordBy(tx, a, {
+        tenantId: null,
+        action: "auth.logout",
+        targetType: "user",
+        targetId: a.user.id,
+        outcome: "succeeded",
+      });
     });
     res.setHeader("Set-Cookie", clearCookie());
     return { ok: true };
@@ -149,12 +175,12 @@ export class AuthController {
   @AnyStage()
   @Get("me")
   async me(@Auth() a: AuthContext): Promise<Me> {
-    const tenants = a.stage === "full"
-      ? await inContext(
-          { orgId: a.orgId, tenantIds: a.visibleTenantIds, orgWide: false, userId: a.user.id },
-          (tx) => tx.query<{ id: string; name: string; slug: string }>("SELECT id, name, slug FROM tenants ORDER BY name"),
-        )
-      : [];
+    const tenants =
+      a.stage === "full"
+        ? await inContext({ orgId: a.orgId, tenantIds: a.visibleTenantIds, orgWide: false, userId: a.user.id }, (tx) =>
+            tx.query<{ id: string; name: string; slug: string }>("SELECT id, name, slug FROM tenants ORDER BY name"),
+          )
+        : [];
     return {
       user: { id: a.user.id, name: a.user.name, email: a.user.email },
       organization: { id: a.orgId, name: a.orgName },
@@ -180,7 +206,13 @@ export class AuthController {
       ]);
       // Other sessions end: a changed password must lock out whoever else had it.
       await tx.query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2", [a.user.id, a.sessionId]);
-      await recordBy(tx, a, { tenantId: null, action: "auth.password_changed", targetType: "user", targetId: a.user.id, outcome: "succeeded" });
+      await recordBy(tx, a, {
+        tenantId: null,
+        action: "auth.password_changed",
+        targetType: "user",
+        targetId: a.user.id,
+        outcome: "succeeded",
+      });
     });
     return { stage: a.user.totpEnrolled ? "mfa_verify" : "mfa_enroll" };
   }
@@ -209,12 +241,20 @@ export class AuthController {
     if (a.stage !== "mfa_enroll") throw problems.forbidden("Multi-factor sign-in is already set up for this account.");
     if (!mfaBySession.hit(a.sessionId)) throw problems.rateLimited("Too many codes. Wait a few minutes.");
     const token = await inContext(selfCtx(a), async (tx) => {
-      const u = await tx.one<{ s: string | null }>("SELECT totp_secret_sealed AS s FROM users WHERE id = $1", [a.user.id]);
+      const u = await tx.one<{ s: string | null }>("SELECT totp_secret_sealed AS s FROM users WHERE id = $1", [
+        a.user.id,
+      ]);
       if (!u?.s) throw problems.invalid("Start enrolment first.");
       const step = verifyTotp(open(u.s, config.keyring()), code, 0);
       if (step === null) throw problems.invalid("That code doesn't match. Check the time on your phone and try again.");
       await tx.query("UPDATE users SET totp_enrolled_at = now(), totp_last_step = $2 WHERE id = $1", [a.user.id, step]);
-      await recordBy(tx, a, { tenantId: null, action: "auth.mfa_enrolled", targetType: "user", targetId: a.user.id, outcome: "succeeded" });
+      await recordBy(tx, a, {
+        tenantId: null,
+        action: "auth.mfa_enrolled",
+        targetType: "user",
+        targetId: a.user.id,
+        outcome: "succeeded",
+      });
       return this.elevate(tx, a);
     });
     mfaBySession.reset(a.sessionId);
@@ -236,11 +276,23 @@ export class AuthController {
       );
       const step = u ? verifyTotp(open(u.s, config.keyring()), code, Number(u.last)) : null;
       if (step === null) {
-        await recordBy(tx, a, { tenantId: null, action: "auth.mfa", targetType: "user", targetId: a.user.id, outcome: "denied" });
+        await recordBy(tx, a, {
+          tenantId: null,
+          action: "auth.mfa",
+          targetType: "user",
+          targetId: a.user.id,
+          outcome: "denied",
+        });
         return null;
       }
       await tx.query("UPDATE users SET totp_last_step = $2 WHERE id = $1", [a.user.id, step]);
-      await recordBy(tx, a, { tenantId: null, action: "auth.mfa", targetType: "user", targetId: a.user.id, outcome: "succeeded" });
+      await recordBy(tx, a, {
+        tenantId: null,
+        action: "auth.mfa",
+        targetType: "user",
+        targetId: a.user.id,
+        outcome: "succeeded",
+      });
       return this.elevate(tx, a);
     });
     if (!token) throw problems.invalid("That code doesn't match (or was already used).");
@@ -252,7 +304,10 @@ export class AuthController {
   /** MFA passed: the session gets a new token (no fixation) and full access. */
   private async elevate(tx: Parameters<Parameters<typeof inContext>[1]>[0], a: AuthContext): Promise<string> {
     const token = newToken();
-    await tx.query("UPDATE sessions SET mfa_passed = true, token_hash = $2 WHERE id = $1", [a.sessionId, tokenHash(token)]);
+    await tx.query("UPDATE sessions SET mfa_passed = true, token_hash = $2 WHERE id = $1", [
+      a.sessionId,
+      tokenHash(token),
+    ]);
     return token;
   }
 }

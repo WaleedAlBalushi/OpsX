@@ -26,11 +26,18 @@ export const DecideOperationBody = z.object({ note: z.string().max(500).optional
 export const OperationPolicyBody = z.object({
   tenantId: z.uuid(),
   effect: z.enum(["allow", "approve", "deny"]),
-  roles: z.array(z.enum(["engineer"])).min(1).default(["engineer"]),
+  roles: z
+    .array(z.enum(["engineer"]))
+    .min(1)
+    .default(["engineer"]),
   actions: z.array(z.string().regex(ACTION_ID)).max(20).default([]),
   connectionId: z.uuid().nullable().default(null),
   region: z.string().regex(AWS_REGION).nullable().default(null),
-  resourceType: z.string().regex(/^[a-z0-9_]{2,60}$/).nullable().default(null),
+  resourceType: z
+    .string()
+    .regex(/^[a-z0-9_]{2,60}$/)
+    .nullable()
+    .default(null),
   environment: z.enum(["production", "non_production"]).nullable().default(null),
   note: z.string().min(1).max(300),
 });
@@ -52,7 +59,13 @@ export type OperationStatus =
   | "expired"
   | "cancelled";
 
-export const OPEN_STATUSES: readonly OperationStatus[] = ["awaiting_approval", "ready", "paused", "executing", "verifying"];
+export const OPEN_STATUSES: readonly OperationStatus[] = [
+  "awaiting_approval",
+  "ready",
+  "paused",
+  "executing",
+  "verifying",
+];
 
 export interface PlanView {
   changes: { field: string; from: unknown; to: unknown }[];
@@ -74,7 +87,15 @@ export interface CatalogAction {
   resourceTypes: string[];
   tier: "routine" | "modify";
   risk: "low" | "medium" | "high" | "critical";
-  fields: { key: string; label: string; type: string; options?: string[]; required?: boolean; placeholder?: string; help?: string }[];
+  fields: {
+    key: string;
+    label: string;
+    type: string;
+    options?: string[];
+    required?: boolean;
+    placeholder?: string;
+    help?: string;
+  }[];
   retrySafe: boolean;
 }
 
@@ -132,7 +153,13 @@ export interface OperationDetail extends OperationRow {
   expires_at: string;
   approved_at: string | null;
   sent_at: string | null;
-  decisions: { user_id: string; name: string; decision: "approve" | "reject"; note: string | null; decided_at: string }[];
+  decisions: {
+    user_id: string;
+    name: string;
+    decision: "approve" | "reject";
+    note: string | null;
+    decided_at: string;
+  }[];
   steps: { at: string; name: string; detail: string | null }[];
   /** CloudTrail events whose actor session is this operation's (opsx-op-<number>). */
   cloudtrail: { event_time: string; event_name: string; outcome: string; error_code: string | null; region: string }[];
@@ -163,7 +190,14 @@ export interface OperatorCheckRow {
 
 /** What the customer's administrator deploys so OpsX can make approved changes, and the last check of it. */
 export interface OperatorSetup {
-  tiers: { tier: "routine" | "modify"; label: string; roleName: string; roleArn: string; enabled: boolean; permissionsPolicy: unknown }[];
+  tiers: {
+    tier: "routine" | "modify";
+    label: string;
+    roleName: string;
+    roleArn: string;
+    enabled: boolean;
+    permissionsPolicy: unknown;
+  }[];
   cloudFormation: unknown | null;
   demoInstance: unknown;
   check: OperatorCheckRow[] | null;

@@ -102,9 +102,7 @@ interface SessionRow {
 /** Resolves a session cookie to an AuthContext, or null (expired, idle, revoked, disabled user). */
 export async function loadSession(token: string | undefined, scope: string | undefined): Promise<AuthContext | null> {
   if (!token || token.length > 100) return null;
-  const s = await noContext((tx) =>
-    tx.one<SessionRow>("SELECT * FROM opsx_auth_find_session($1)", [tokenHash(token)]),
-  );
+  const s = await noContext((tx) => tx.one<SessionRow>("SELECT * FROM opsx_auth_find_session($1)", [tokenHash(token)]));
   if (!s) return null;
   if (Date.now() - new Date(s.last_seen_at).getTime() > config.idleMinutes * 60_000) return null;
 
@@ -129,9 +127,9 @@ export async function loadSession(token: string | undefined, scope: string | und
         [s.user_id],
       )
     ).map((b) => ({ role: b.role, tenantId: b.tenant_id }));
-    const all = (await tx.query<{ id: string }>("SELECT opsx_org_tenant_ids AS id FROM opsx_org_tenant_ids($1)", [s.org_id])).map(
-      (r) => r.id,
-    );
+    const all = (
+      await tx.query<{ id: string }>("SELECT opsx_org_tenant_ids AS id FROM opsx_org_tenant_ids($1)", [s.org_id])
+    ).map((r) => r.id);
     const visible = visibleTenants(bindings, all);
     const hasOrgWideBinding = bindings.some((b) => b.tenantId === null);
     let scoped = visible;

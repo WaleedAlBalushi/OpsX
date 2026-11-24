@@ -1,6 +1,13 @@
 import { mkdir, readFile, rm, stat, writeFile, rename } from "node:fs/promises";
 import { dirname, join, normalize, sep } from "node:path";
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  type S3Client,
+} from "@aws-sdk/client-s3";
 
 // Where backup objects live (docs/03-workload-mobility.md D6 §5). One interface, several drivers: the OpsX host's
 // disk (first), an S3 bucket the owner chooses. Keys are relative paths like `t/<tenant>/rp/<id>/0-0.bin`.
@@ -17,7 +24,8 @@ export interface ArtifactStore {
 
 const KEY = /^[A-Za-z0-9._\-/]+$/;
 export function checkKey(key: string): string {
-  if (!KEY.test(key) || key.startsWith("/") || key.split("/").some((p) => p === ".." || p === "")) throw new Error(`Invalid object key: ${key}`);
+  if (!KEY.test(key) || key.startsWith("/") || key.split("/").some((p) => p === ".." || p === ""))
+    throw new Error(`Invalid object key: ${key}`);
   return key;
 }
 
@@ -74,7 +82,9 @@ export class S3Store implements ArtifactStore {
     return `${this.prefix ? `${this.prefix.replace(/\/+$/, "")}/` : ""}${checkKey(k)}`;
   }
   async put(key: string, body: Buffer): Promise<void> {
-    await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: this.key(key), Body: body, ServerSideEncryption: "AES256" }));
+    await this.s3.send(
+      new PutObjectCommand({ Bucket: this.bucket, Key: this.key(key), Body: body, ServerSideEncryption: "AES256" }),
+    );
   }
   async get(key: string): Promise<Buffer | null> {
     try {
@@ -90,7 +100,8 @@ export class S3Store implements ArtifactStore {
       await this.s3.send(new HeadObjectCommand({ Bucket: this.bucket, Key: this.key(key) }));
       return true;
     } catch (e) {
-      if ((e as { name?: string; $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return false;
+      if ((e as { name?: string; $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404)
+        return false;
       throw e;
     }
   }

@@ -35,7 +35,11 @@ export async function readStatusChecks(ctx: CollectCtx): Promise<StatusRow[]> {
   return listStatus({ ec2: ctx.client(EC2Client), cloudwatch: ctx.client(CloudWatchClient) });
 }
 
-export async function readInstanceMetrics(ctx: CollectCtx, instanceIds: string[], now = new Date()): Promise<MetricPoint[]> {
+export async function readInstanceMetrics(
+  ctx: CollectCtx,
+  instanceIds: string[],
+  now = new Date(),
+): Promise<MetricPoint[]> {
   if (!instanceIds.length) return [];
   const from = new Date(now.getTime() - METRIC_WINDOW_MIN * 60_000);
   return readMetrics({ ec2: ctx.client(EC2Client), cloudwatch: ctx.client(CloudWatchClient) }, instanceIds, from, now);
