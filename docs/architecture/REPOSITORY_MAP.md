@@ -277,6 +277,8 @@ API of the local stack on `:5280`).
 | `packages/aws` | AWS client with credential cache and ledger, collectors, doctor, role templates |
 | `packages/operations` | typed operation catalog, policy engine with the D9 approval floor, run semantics |
 | `packages/backup` | encrypted, signed recovery points, verification, stores |
+| `packages/splunk` (new, milestone 1) | `main`'s `connectors/http.ts`, `splunk.ts`, `splunk-reads.ts` + tests and fixtures (`test/fixtures/`) |
+| `packages/assurance` (new, milestone 1) | `main`'s pure `assurance/` rules: `checks`, `states` (+ server resources), `baseline` (+ `reportingProposal`), `situations`, `known`, `investigate`, `kpis`, `lab`, `notify-format` + tests |
 | `apps/api`, `apps/worker`, `apps/web`, `deploy/`, `cli/opsxctl` | NestJS API, Temporal worker queues, React + Tailwind + shadcn/ui, compose, CLI |
 
 ## 13. Rebuild documents and prototype (this repository)

@@ -12,6 +12,8 @@ const alias = [
   { find: /^@opsx\/aws$/, replacement: src("./packages/aws/src/index.ts") },
   { find: /^@opsx\/operations$/, replacement: src("./packages/operations/src/index.ts") },
   { find: /^@opsx\/backup$/, replacement: src("./packages/backup/src/index.ts") },
+  { find: /^@opsx\/splunk$/, replacement: src("./packages/splunk/src/index.ts") },
+  { find: /^@opsx\/assurance$/, replacement: src("./packages/assurance/src/index.ts") },
 ];
 
 export default defineConfig({

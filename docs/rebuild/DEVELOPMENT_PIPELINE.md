@@ -135,7 +135,7 @@ Rules:
 - **Stop if:** the change grows beyond the design. Go back to 3.3.
 
 ### 3.5 Code quality
-- **Run:** `scripts/check.sh` (the quick level: secrets, format, typecheck, unit; about 1.5 minutes). Fix formatting with `npx prettier --write <files>`.
+- **Run:** `scripts/check.sh` (the quick level: secrets, format, build, unit; about 1.5 minutes). Fix formatting with `npx prettier --write <files>`.
 - **Self-review the diff against this list:**
   - correctness and consistency with the architecture;
   - types (no `any`; `unknown` and narrowing instead);
@@ -162,7 +162,7 @@ Rules:
 
 - **Run:**
   - Focused tests while coding (`npx vitest run <file>`).
-  - `scripts/check.sh full` before setting **Locally Verified** (adds build, integration on a throwaway PostgreSQL, and the dependency audit; about 5.5 minutes).
+  - `scripts/check.sh full` before setting **Locally Verified** (adds integration on a throwaway PostgreSQL and the dependency audit; about 3.5 minutes).
   - `scripts/check.sh smoke` before a server package.
 - **Evidence:** the summary file `check.sh` writes to `.pipeline/`. Paste it into the report, with the test counts.
 - **Stop if:** any step fails or a needed test is missing. A known failing test is fixed or listed in `OPEN_ISSUES.md` with the owner's OK; it is never skipped silently.
@@ -251,7 +251,7 @@ The developers have no access to the AWS server. The owner runs a **server packa
 ### 3.11 Documentation & handoff
 - **Do, in the same change as the code:**
   - `REPOSITORY_MAP.md`: new or moved files, endpoints, tables and recipes.
-  - `FEATURE_PARITY.md`: row status, in the "Rebuild" column, added with the first ported capability.
+  - The milestone file (for example `MILESTONE_1.md`): the slice's status. Link it from `FEATURE_PARITY.md` when a capability is fully ported.
   - `OPEN_ISSUES.md`: new risks and gaps.
   - `SHIFT_HANDOFF.md`: an entry using its template.
   - The task report in `docs/rebuild/reports/`.
@@ -261,8 +261,8 @@ The developers have no access to the AWS server. The owner runs a **server packa
 
 | Command | Runs | When | Time (this host) |
 |---|---|---|---|
-| `scripts/check.sh` | secret scan, prettier check, typecheck (all workspaces), unit tests | while coding, before every commit | ~1.5 min (measured 24 Nov) |
-| `scripts/check.sh full` | quick + build, integration tests (throwaway PostgreSQL in Docker), `npm audit --audit-level=high` | before **Locally Verified**; CI runs it on every push | ~5.5 min (measured 24 Nov) |
+| `scripts/check.sh` | secret scan, prettier check, build of every workspace (this is the type check: packages read each other's built types), unit tests | while coding, before every commit | ~1.5 min (measured 24 Nov) |
+| `scripts/check.sh full` | quick + integration tests (throwaway PostgreSQL in Docker), `npm audit --audit-level=high` | before **Locally Verified**; CI runs it on every push | ~3.5 min (measured 24 Nov) |
 | `scripts/check.sh smoke` | full + `deploy/smoke-test.sh` (throwaway stack, kills the worker mid-run) | once per milestone, before a server package | not measured yet |
 | `npx vitest run <file>` | one test file | while coding | seconds |
 | `node scripts/check-secrets.mjs` | secret scan only | docs-only changes | seconds |
@@ -300,7 +300,7 @@ Read the latest entry and its commits before starting. Never guess what the othe
 
 | Check | Old OpsX (`main` `0d33fee`) | `opsx-next` before the pipeline | Pipeline now |
 |---|---|---|---|
-| Type checking | `tsc` in build (server, web) | `tsc` strict + `noUncheckedIndexedAccess`, per workspace | reused (`typecheck`) |
+| Type checking | `tsc` in build (server, web) | `tsc` strict + `noUncheckedIndexedAccess`, per workspace | reused, through the build step (a fresh clone has no built types to check against) |
 | Unit tests | vitest: server 52 files (529 tests), web 2 files (14) | vitest `unit` project | reused |
 | Integration tests | — (unit tests with fakes) | vitest `integration` on throwaway PostgreSQL 17, RLS schema test | reused |
 | End to end | `deploy/smoke-test.sh` | `deploy/smoke-test.sh` (throwaway stack, worker killed mid-run) | reused (smoke level) |

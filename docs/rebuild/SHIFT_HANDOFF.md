@@ -25,6 +25,26 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-24, late morning (Bahrain) — Developer 1
+
+Branch: `rebuild/unified-soc-platform` @ `ff4d3dd` + this slice (commit pending the owner's OK)
+Goal: milestone 1, slice 1 (`docs/rebuild/MILESTONE_1.md`).
+
+Completed:
+- `packages/splunk` and `packages/assurance`: the old SOC rules and Splunk reads, ported with their tests.
+- `scripts/check.sh` now builds instead of running `tsc --noEmit`. That fixes a fresh-clone and CI failure, and stale types.
+
+Tests:
+- Old tests on `main` `0d33fee`: 157/157 (baseline).
+- The same tests here: 157/157.
+- `check.sh` quick: PASS, unit 283/283.
+
+Not tested: integration (no database change in this slice); no live Splunk read yet (slice 3, server only).
+Next task: slice 2, migration `0008_soc`, once the owner confirms "customer = tenant".
+Files not to edit concurrently: `packages/assurance/src/*`, `packages/splunk/src/*`.
+
+---
+
 # Shift handoff — 2026-11-24, morning (Bahrain) — Developer 1
 
 Branch: `rebuild/unified-soc-platform` (local, created from `825bc16` = `origin/opsx-next`); nothing committed yet

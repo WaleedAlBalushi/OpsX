@@ -1,0 +1,23 @@
+{
+  "preview": false,
+  "init_offset": 0,
+  "messages": [],
+  "fields": [
+    { "name": "index" },
+    { "name": "events" },
+    { "name": "last_bucket" },
+    { "name": "max_gap_s" },
+    { "name": "active_minutes" }
+  ],
+  "results": [
+    {
+      "index": "opsx_aster",
+      "events": "53075",
+      "last_bucket": "1793170740",
+      "max_gap_s": "60",
+      "active_minutes": "1440"
+    },
+    { "index": "bad name!", "events": "1" }
+  ],
+  "highlighted": {}
+}

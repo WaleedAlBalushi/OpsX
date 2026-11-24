@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Development pipeline checks (docs/rebuild/DEVELOPMENT_PIPELINE.md §4). One command, three levels:
-#   scripts/check.sh            quick : secrets, format, typecheck, unit tests            (during development)
-#   scripts/check.sh full       full  : quick + build, integration tests, dependency audit (before "Locally Verified")
+#   scripts/check.sh            quick : secrets, format, build (= type check), unit tests (during development)
+#   scripts/check.sh full       full  : quick + integration tests, dependency audit      (before "Locally Verified")
 #   scripts/check.sh smoke      smoke : full + end-to-end smoke test on a throwaway stack  (before a server package)
 # Every step runs even if an earlier one fails, so one run shows every problem. Exit 1 if any step failed.
 # Evidence: a summary in .pipeline/<UTC time>-<level>.md and one log per step in .pipeline/<UTC time>/ (gitignored).
@@ -45,10 +45,12 @@ step() {
 echo "OpsX pipeline checks: $LEVEL"
 step secrets node scripts/check-secrets.mjs
 step format npx prettier --check .
-step typecheck "${NPM[@]}" run typecheck
+# The build is the type check: packages resolve each other through their built types (dist/), so a plain
+# `tsc --noEmit` would read stale or missing types. Building in dependency order checks every package against the
+# current code (and works on a fresh clone, as in CI).
+step build "${NPM[@]}" run build
 step unit npx vitest run --project unit
 if [[ $LEVEL != quick ]]; then
-  step build "${NPM[@]}" run build
   step integration bash scripts/integration.sh
   step audit "${NPM[@]}" audit --audit-level=high
 fi
