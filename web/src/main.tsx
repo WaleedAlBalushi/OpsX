@@ -30,6 +30,7 @@ import { DeliveryPage } from "./app/pages/Delivery";
 import { EnvironmentPage, EnvironmentsPage } from "./app/pages/Splunk";
 import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerformancePage } from "./app/pages/SplunkOps";
 import { ArchitecturePage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
+import { AwsSection } from "./app/pages/Aws";
 import {
   ChangePassword,
   Enroll,
@@ -224,8 +225,10 @@ function Routed() {
         <Route path="/issues/changed" element={<WhatChanged />} />
         <Route path="/splunk/forwarders" element={<ForwardersPage />} />
         <Route path="/classic/splunk/forwarders" element={<Forwarders />} />
-        <Route path="/aws" element={<AwsPage />} />
-        <Route path="/aws/:tab" element={<AwsPage />} />
+        <Route path="/aws" element={<AwsSection />} />
+        <Route path="/classic/aws" element={<AwsPage />} />
+        <Route path="/aws/:tab" element={<AwsSection />} />
+        <Route path="/classic/aws/:tab" element={<AwsPage />} />
         <Route path="/aws/resource/:rowId" element={<AwsResource360Page />} />
         <Route path="/aws/investigate/:id" element={<AwsInvestigationPage />} />
         <Route

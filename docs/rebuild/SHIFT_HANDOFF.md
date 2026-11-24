@@ -42,8 +42,12 @@ Later: 4b done (`web/src/app/pages/Topology.tsx`): fleet, architecture, telemetr
 Customer 360° topology tab in the V3 frame. `pages/Topology.tsx` now exports `toCanvas`, `linkLabels`, `useDraft`,
 `impactDrawing`, `CLASS_WORD` for reuse; its `ImpactPanel` is still used inside the situation page.
 
-Exact next task: 4c, AWS command center and explore (`pages/AwsOperations.tsx`, `AwsCommandCenter.tsx`,
-`AwsDiscovery.tsx`, `AwsTopology.tsx`, `AwsChanges.tsx`).
+Later: 4c done (`web/src/app/pages/Aws.tsx`): AWS frame, command center, explore compute / storage / alarms. The
+inventory, map and changes views are embedded. `pages/AwsOperations.tsx` now exports `Account`, `Resource`,
+`instanceView` and `MOVED`.
+
+Exact next task: 4d, AWS Resource 360° and investigation (`pages/AwsResource360.tsx`, `AwsResourceWorkspace.tsx`,
+`AwsInvestigation.tsx`), or 4c-2 if the owner prefers the inventory first.
 
 ---
 

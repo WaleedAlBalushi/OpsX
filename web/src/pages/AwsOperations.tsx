@@ -46,7 +46,7 @@ export const AWS_TABS = [
   { label: "Operations", to: "/aws/operations" },
   { label: "Accounts & Access", short: "Accounts", to: "/aws/accounts" },
 ];
-const MOVED: Record<string, string> = {
+export const MOVED: Record<string, string> = {
   network: "/aws/explore?category=network",
   compute: "/aws/explore?view=compute",
   storage: "/aws/explore?view=storage",
@@ -64,7 +64,7 @@ interface Step {
   detail: string;
   fix?: string;
 }
-interface Account {
+export interface Account {
   id: string;
   name: string;
   auth_mode: "default_chain" | "assume_role";
@@ -96,7 +96,7 @@ interface Status {
     notBefore: string | null;
   }>;
 }
-interface Resource {
+export interface Resource {
   id: string;
   account_id: string;
   account: string;
@@ -136,7 +136,7 @@ const bytes = (v: number | null) =>
           : `${Math.round(v)} B`;
 
 // The instance in OpsX's words: AWS's own state and status checks only. Never a statement about Splunk.
-function instanceView(r: Resource): {
+export function instanceView(r: Resource): {
   tone: DeckTone;
   word: string;
   line: string;

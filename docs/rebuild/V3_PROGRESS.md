@@ -50,7 +50,8 @@ How it is built, so any developer can continue:
 | 4a-1 | Splunk: environments, environment detail (overview, performance, health), Customer 360° Splunk tab | **Locally Verified**, 25 Nov | See below |
 | 4a-2 | Splunk: server performance list, diagnostics (splunkd.log), scheduled searches, forwarders | **Locally Verified**, 25 Nov | See below |
 | 4b | Topology: the views in the V3 frame (fleet, architecture, flow, impact, dependencies) | **Locally Verified**, 25 Nov | See below |
-| 4c | AWS: command center and explore (inventory, map, compute, storage, alarms, changes) | Planned | About 4,000 lines |
+| 4c | AWS: command center and explore (compute, storage, alarms rebuilt; inventory, map, changes embedded) | **Locally Verified**, 25 Nov | See below |
+| 4c-2 | AWS: explore inventory, map toolbar and changes rebuilt | Planned | The existing views inside the V3 frame today |
 | 4d | AWS: Resource 360° and investigation | Planned | About 2,900 lines |
 | 4e | AWS: security, cost, accounts & regions | Planned | About 4,800 lines |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
@@ -413,6 +414,26 @@ Investigations frame:
 
 **Tested:** clean build OK, web tests 20/20; browser on real lab data after the owner signed in again: the form,
 recent checks, and stored proof DC-0009 (750 events, delivered). Running a new check (a write) not tried.
+
+### 4c · AWS command center and explore (25 Nov)
+
+**Rebuilt** (`app/pages/Aws.tsx`; `/aws` and `/aws/:tab` go through `AwsSection`; old pages at `/classic/aws` and
+`/classic/aws/:tab`):
+- **AWS frame**: header and the seven AWS section tabs. Security, Cost, Recovery, Operations and Accounts still open the
+  existing pages (their own milestones: 4e and 7).
+- **Command Center** (`/aws`): account picker, account line (ID, Regions, last read, visible checks, collector and
+  shared-account warnings), 4 figures (situations, instances running, proven recoverable, spend this month), the most
+  urgent situation (flags, why, what it touches: network path, affected resources or refused checks; what OpsX can't
+  confirm; next actions; the investigation), other situations as tiles, and four panels: spend (bars with AWS
+  estimates marked, budget with forecast mark, biggest services), availability, recovery, what changed.
+  "Not attributed to this customer" when the header's customer doesn't own the account.
+- **Explore** (`/aws/explore`, `?view=`): Compute health (3 figures, one card per instance with AWS state and status
+  checks, CPU, network), Storage (4 figures, searchable volume table), Alarms (3 figures, searchable table, unread
+  Regions named). Inventory, Map (the interactive AWS diagram) and Changes are the existing views inside the frame.
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data: 5 situations (lead: SSH open to the internet on
+3 instances, with its network path), $118.34 spent, 3 instances running with checks passed, 3 volumes, no alarms
+read, inventory 78 resources. No console errors. Not tried: the next-action buttons (they open operation previews).
 
 ### 4b · Topology (25 Nov)
 
