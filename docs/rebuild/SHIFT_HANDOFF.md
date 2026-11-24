@@ -36,7 +36,12 @@ situation detail and alarm page (`web/src/app/pages/InvestigationDetail.tsx`). `
 Tests: clean build OK, web tests 20/20, browser on real lab data (read only), no console errors.
 Not tested: the write buttons on these pages; phone width.
 
-Exact next task: 3c, the delivery check (`/telemetry/delivery`, `web/src/pages/Delivery.tsx`, about 600 lines).
+Later the same night: 3c done. The delivery check is in V3 (`web/src/app/pages/Delivery.tsx`, old page at
+`/classic/telemetry/delivery`). Clean build and tests pass; not browser-checked (the session expired, and the
+read-only proxy can't sign in).
+
+Exact next task: milestone 4. Its content needs the owner's word: the plan still says "Automation Studio
+rebuild", which came from the automation misunderstanding (see V3_PROGRESS row A).
 
 ---
 

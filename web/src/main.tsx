@@ -26,6 +26,7 @@ import { IngestionDetailPage } from "./app/pages/IngestionDetail";
 import { BaselinesPage } from "./app/pages/Baselines";
 import { AlarmsPage, SituationsPage } from "./app/pages/Investigations";
 import { AlarmPage, SituationPage } from "./app/pages/InvestigationDetail";
+import { DeliveryPage } from "./app/pages/Delivery";
 import {
   ChangePassword,
   Enroll,
@@ -236,7 +237,8 @@ function Routed() {
           path="/telemetry/coverage"
           element={<Navigate to="/telemetry/blindspots" replace />}
         />
-        <Route path="/telemetry/delivery" element={<Delivery />} />
+        <Route path="/telemetry/delivery" element={<DeliveryPage />} />
+        <Route path="/classic/telemetry/delivery" element={<Delivery />} />
         <Route path="/splunk" element={<Environments />} />
         <Route path="/splunk/performance" element={<Infrastructure />} />
         <Route path="/splunk/diagnostics" element={<SplunkLogs />} />

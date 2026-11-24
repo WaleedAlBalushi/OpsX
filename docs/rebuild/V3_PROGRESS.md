@@ -46,7 +46,7 @@ How it is built, so any developer can continue:
 | A | Automation and Operations get their own workspaces; Command Center shows automation status | **Locally Verified**, 25 Nov | See "Automation and operations" below. **Owner clarified (25 Nov):** "automation" meant UI motion and interactive visuals, not workflow automation. Milestones 3–6 below still carry the workflow wording until the owner confirms the plan for 3. |
 | M | Interaction and motion: shared motion tokens, page/tab transitions, hover and press feedback, chart tooltips, linked hover on the Command Center, interactive topology (hover card, lit path, smooth zoom), AWS diagram hover | **Locally Verified**, 25 Nov | See "Interaction and motion" below; the patterns apply to every later milestone |
 | 3a–b | Investigations: open alarms, situations & maintenance, situation detail, alarm (Why) page | **Locally Verified**, 25 Nov | Plain rebuild (owner, 25 Nov), no new workflow actions. See below |
-| 3c | Investigations: delivery check (`/telemetry/delivery`) | Next | Today: the existing page inside the shell |
+| 3c | Investigations: delivery check (`/telemetry/delivery`) | **Built**, 25 Nov (not browser-checked) | See below |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
 | 5 | **Operations:** change requests and approvals, scheduled operations, AWS operations, bulk actions with safeguards, job tracking and failures, activity log, operational history per customer and resource | Planned | Change management is about 4,000 lines |
 | 6 | Infrastructure & Cloud: Splunk, AWS, topology, Resource 360°. Actions go only through the operation engine (preview → approval → precheck → sent once → read-back) | Planned | |
@@ -389,6 +389,24 @@ The page is in `web/src/app/pages/Ingestion.tsx`; `Runway` moved to `app/charts.
 **Not verified:**
 - Phone width.
 - The "Customer detail" tab: that is still the old page, rebuilt in 2f.
+
+### 3c · Delivery check (25 Nov)
+
+**Rebuilt** (`/telemetry/delivery`, `app/pages/Delivery.tsx`; old page at `/classic/telemetry/delivery`), inside the
+Investigations frame:
+- Form: customer (when no header filter), source type with counts, source, from/to in the customer's time zone.
+  Engineers and up run it; others see why they can't.
+- Proof: status (delivered, arrived late, missing, nothing received), verdict, five figures (happened, received,
+  arrived late, missing even now, indexing delay), the event bars with hover tooltips (received, late, missing;
+  hatched = older than the index keeps, never zero), late periods, gaps, what OpsX recorded at the time, the server,
+  SHA-256 fingerprint (intact or changed), the Ed25519 signature (valid or not), the searches (folded), CSV, print,
+  and the signed proof file.
+- Recent checks: open any one again (re-checks its fingerprint).
+
+**Preserved:** the same APIs, the time-zone conversion, the 96-bar grouping, every sentence that carries meaning.
+
+**Tested:** clean build OK, web tests 20/20. **Not browser-checked:** the session expired while I worked, and the
+read-only proxy can't sign in. Owner: open the page on the server and open one recent check.
 
 ### 3a–b · Investigations (25 Nov)
 
