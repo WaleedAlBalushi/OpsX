@@ -4,7 +4,6 @@ import { ArrowRight, ChevronLeft, ChevronRight, Plug, Plus } from "lucide-react"
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { crossingTime, size } from "../../console/deck";
-import { TopbarOff } from "../../kit";
 import { typing, usePortfolio, type PortfolioRow } from "../../portfolio";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
@@ -12,7 +11,7 @@ import { AwsCustomerNote } from "../../pages/AwsOperations";
 import { Baseline } from "../../pages/Baseline";
 import { CustomerTelemetry } from "../../pages/CustomerTelemetry";
 import { CustomerSplunk } from "../../pages/Environments";
-import { IngestionOverview } from "../../pages/Ingestion";
+import { CustomerIngestion } from "./Ingestion";
 import { GapDoc, type GapCustomer } from "../../pages/Reports";
 import { CustomerTopologyTab } from "../../pages/Topology";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +20,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { Runway } from "../charts";
 import {
   EmptyNote,
   ErrorBlock,
@@ -609,14 +609,10 @@ export function CustomerPage() {
           }}
         />
       )}
-      {tab !== "profile" && tab !== "setup" && (
+      {tab === "ingestion" && <CustomerIngestion customerId={id} />}
+      {tab !== "profile" && tab !== "setup" && tab !== "ingestion" && (
         <div className="legacy flex flex-col gap-4">
           {tab === "telemetry" && <CustomerTelemetry customerId={id} />}
-          {tab === "ingestion" && (
-            <TopbarOff.Provider value={true}>
-              <IngestionOverview customerId={id} embedded />
-            </TopbarOff.Provider>
-          )}
           {tab === "siem" && <CustomerSplunk customerId={id} />}
           {tab === "aws" && <AwsCustomerNote customerId={id} />}
           {tab === "topology" && <CustomerTopologyTab customerId={id} />}
@@ -893,7 +889,7 @@ function Overview({ customerId }: { customerId: string }) {
               <div className="font-heading text-3xl font-medium tabular-nums text-foreground">
                 {size(top.usedMib)} <span className="text-sm text-muted-foreground">of {size(top.allowedMib)}</span>
               </div>
-              <Runway used={top.usedMib} estimate={top.projection?.value ?? null} allowance={top.allowedMib} licence={licenceMib ? licenceMib / 1024 / 1024 : null} />
+              <Runway used={top.usedMib} estimate={top.projection?.value ?? null} allowance={top.allowedMib} licence={licenceMib ? licenceMib / 1024 / 1024 : null} format={size} />
               <dl className="grid grid-cols-2 gap-2 text-sm">
                 <div className="rounded-lg border px-3 py-2">
                   <dt className="text-xs text-muted-foreground">By midnight</dt>
@@ -1109,28 +1105,6 @@ function Overview({ customerId }: { customerId: string }) {
           </Table>
         )}
       </Section>
-    </div>
-  );
-}
-
-/** Today's use against the allowance (and the Splunk licence when it is known): used, estimate to midnight, limits. */
-function Runway({ used, estimate, allowance, licence }: { used: number | null; estimate: number | null; allowance: number; licence: number | null }) {
-  const max = Math.max(allowance, licence ?? 0, estimate ?? 0, used ?? 0) * 1.08 || 1;
-  const pct = (v: number) => `${(v / max) * 100}%`;
-  return (
-    <div className="space-y-1">
-      <div className="relative h-3 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label={`Used ${size(used)}, estimate ${size(estimate)}, allowance ${size(allowance)}`}>
-        {estimate !== null && <div className="absolute inset-y-0 left-0 bg-status-info/30" style={{ width: pct(estimate) }} />}
-        {used !== null && <div className={cn("absolute inset-y-0 left-0", used > allowance ? "bg-status-warn" : "bg-status-info")} style={{ width: pct(used) }} />}
-        <div className="absolute inset-y-0 w-0.5 bg-status-bad" style={{ left: pct(allowance) }} title={`Allowance ${size(allowance)}`} />
-        {licence !== null && <div className="absolute inset-y-0 w-0.5 bg-foreground/60" style={{ left: pct(licence) }} title={`Splunk licence ${size(licence)}`} />}
-      </div>
-      <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm bg-status-info" />Used</span>
-        <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm bg-status-info/30" />Estimate to midnight</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-0.5 bg-status-bad" />Allowance</span>
-        {licence !== null && <span className="inline-flex items-center gap-1"><span className="h-2 w-0.5 bg-foreground/60" />Splunk licence</span>}
-      </div>
     </div>
   );
 }

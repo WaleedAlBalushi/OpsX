@@ -131,6 +131,44 @@ export function LineChart({
   );
 }
 
+/** Today's use against the allowance (and the Splunk licence when known): used, estimate to midnight, limits. */
+export function Runway({
+  used,
+  estimate,
+  allowance,
+  licence,
+  format,
+  legend = true,
+}: {
+  used: number | null;
+  estimate: number | null;
+  allowance: number;
+  licence: number | null;
+  format: (v: number | null) => string;
+  legend?: boolean;
+}) {
+  const max = Math.max(allowance, licence ?? 0, estimate ?? 0, used ?? 0) * 1.08 || 1;
+  const pct = (v: number) => `${(v / max) * 100}%`;
+  return (
+    <div className="space-y-1">
+      <div className="relative h-3 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label={`Used ${format(used)}, estimate ${format(estimate)}, allowance ${format(allowance)}`}>
+        {estimate !== null && <div className="absolute inset-y-0 left-0 bg-status-info/30" style={{ width: pct(estimate) }} />}
+        {used !== null && <div className={cn("absolute inset-y-0 left-0", used > allowance ? "bg-status-warn" : "bg-status-info")} style={{ width: pct(used) }} />}
+        <div className="absolute inset-y-0 w-0.5 bg-status-bad" style={{ left: pct(allowance) }} title={`Allowance ${format(allowance)}`} />
+        {licence !== null && <div className="absolute inset-y-0 w-0.5 bg-foreground/60" style={{ left: pct(licence) }} title={`Splunk licence ${format(licence)}`} />}
+      </div>
+      {legend && (
+        <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm bg-status-info" />Used</span>
+          <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm bg-status-info/30" />Estimate to midnight</span>
+          <span className="inline-flex items-center gap-1"><span className="h-2 w-0.5 bg-status-bad" />Allowance</span>
+          {licence !== null && <span className="inline-flex items-center gap-1"><span className="h-2 w-0.5 bg-foreground/60" />Splunk licence</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Legend({ items }: { items: Array<{ name: string; tone: Tone | "primary"; kind?: "box" | "line" | "dash" | "limit" }> }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">

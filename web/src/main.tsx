@@ -21,6 +21,7 @@ import { CustomerPage, CustomersPage } from "./app/pages/Customers";
 import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./app/pages/Telemetry";
 import { TelemetrySourcesPage } from "./app/pages/TelemetrySources";
 import { SourceDetailPage } from "./app/pages/SourceDetail";
+import { CapacityPage, IngestionPage } from "./app/pages/Ingestion";
 import {
   ChangePassword,
   Enroll,
@@ -187,9 +188,11 @@ function Routed() {
         />
         <Route path="/telemetry" element={<TelemetrySourcesPage />} />
         <Route path="/classic/telemetry" element={<TelemetrySources />} />
-        <Route path="/ingestion" element={<IngestionOverview />} />
+        <Route path="/ingestion" element={<IngestionPage />} />
         <Route path="/ingestion/detail" element={<TelemetryLicence />} />
-        <Route path="/ingestion/capacity" element={<IngestionCapacity />} />
+        <Route path="/ingestion/capacity" element={<CapacityPage />} />
+        <Route path="/classic/ingestion" element={<IngestionOverview />} />
+        <Route path="/classic/ingestion/capacity" element={<IngestionCapacity />} />
         <Route path="/telemetry/source/:customerId/:type/:name" element={<SourceDetailPage />} />
         <Route path="/classic/telemetry/source/:customerId/:type/:name" element={<SourceDetail />} />
         <Route path="/workflows" element={<WorkflowStudio />} />

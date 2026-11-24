@@ -25,6 +25,23 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, midday (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`.
+Completed: milestone 2e, which covers:
+- the ingestion overview, the allowance analysis and the capacity warnings (`app/pages/Ingestion.tsx`);
+- the Customer 360° ingestion tab, now using them;
+- `Runway`, shared in `app/charts.tsx`.
+
+Tests: web build and tests 19/19, audit 0; browser on lab data (read only), no console errors.
+Findings for the owner:
+- Cedar's allowance was passed on 16 of 30 days (35 MiB allowed, about 62 MiB a day sent).
+- BGIST-L flaps under a Critical level (from 2d).
+
+Next: 2f, the ingestion customer detail (`pages/Telemetry.tsx` `TelemetryLicence`, `LicenceView.tsx`, `AllowanceEditor.tsx`) and Baselines (`Baselines.tsx`, `Baseline.tsx`).
+
+---
+
 # Shift handoff — 2026-11-25, morning (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`.

@@ -38,7 +38,8 @@ How it is built, so any developer can continue:
 | 2b | Telemetry frame + Matrix, History, Volume & quality, Blind spots | **Locally Verified**, 24 Nov | See below |
 | 2c | Telemetry Sources (main list, decisions, cards, table, expected log types, gaps) | **Locally Verified**, 24 Nov | See below |
 | 2d | Source detail page and the limit (level/role) editor | **Locally Verified**, 25 Nov | See below |
-| 2e | Ingestion & licensing (overview, detail, capacity, allowance editor), Baselines | Next | Today: the existing views inside the shell |
+| 2e | Ingestion overview, allowance analysis, capacity warnings, Customer 360° ingestion tab | **Locally Verified**, 25 Nov | See below |
+| 2f | Ingestion customer detail (`/ingestion/detail`), allowance editor, Baselines | Next | Today: the existing views inside the shell |
 | 3 | Investigations (alarms, situations, Why page, playbooks, delivery) | Planned | |
 | 4 | Infrastructure & Cloud (Splunk, AWS, topology, Resource 360°) | Planned | |
 | 5 | Changes & Automation (change requests, AWS operations, workflows) | Planned | |
@@ -296,3 +297,48 @@ The pages are in `web/src/app/pages/SourceDetail.tsx` and `LevelSheet.tsx`. Old 
 **Not verified:**
 - Saving a level and running a delivery check: both write, so check them on the server.
 - Phone width.
+
+### Milestone 2e: Ingestion & licensing (overview, analysis, capacity)
+
+The page is in `web/src/app/pages/Ingestion.tsx`; `Runway` moved to `app/charts.tsx`, which both pages use. Old pages for comparison: `/classic/ingestion` and `/classic/ingestion/capacity`.
+
+**Rebuilt:**
+- **Ingestion frame:** header and tabs (All customers, Customer detail, Capacity warnings).
+- **All customers:**
+  - The headline: over, may pass, unusual, or within limits.
+  - "Today across customers", closest to its allowance first, one row per allowance:
+    - a runway bar (used, estimate, allowance) and the share used;
+    - the end-of-day estimate and when the allowance would be passed;
+    - a 30-day spark, and a link to the analysis.
+  - Splunk licence capacity, folded away, kept separate from allowances.
+- **Allowance analysis** (one customer, or a single allowance):
+  - 4 figures: used, estimate by midnight, allowance, licence.
+  - The runway bar and a one-sentence action.
+  - A 30-day bar chart against the allowance, with today's estimate.
+  - "Compared with usual".
+  - Today hour by hour as a running total, with the estimate to midnight and the allowance line.
+  - Top contributors by sourcetype or host, against yesterday.
+  - "How the estimate is made".
+  - With several allowances: a picker and a searchable table, 15 rows per page.
+- **Capacity warnings:**
+  - 3 figures: allowances passing, licences over 80%, disks near Splunk's floor.
+  - The same three panels as before, each saying when there isn't enough history to estimate.
+- **Customer 360° ingestion tab:** the same analysis in compact form, with a picker. It replaces the old embedded page.
+
+**Improved:** one design and one chart set, and the two limits kept visibly apart. The capacity page now leads with the three counts.
+
+**Preserved:** every number, estimate rule, sentence, picker and table. The 4-hour rule and the confidence levels are unchanged.
+
+**Tested:**
+- tsc and build pass; web tests 19/19; npm audit 0.
+- **Browser, on real lab data through the read-only proxy:**
+  - All customers: Cedar at 64% and Aster at 60%, both may pass.
+  - Aster's analysis: the hourly running total with the estimate, contributors (`osquery:results` 38%), and how the estimate is made.
+  - Capacity: 1 warning; the licence shows "not readable" (R10); the disk trend.
+  - Cedar's Customer 360° ingestion tab.
+  - No console errors in a fresh tab.
+- **Real finding:** Cedar's 35 MiB daily allowance was passed on 16 of the last 30 days, with about 62 MiB a day. The allowance looks too low for what Cedar sends. This is the owner's decision.
+
+**Not verified:**
+- Phone width.
+- The "Customer detail" tab: that is still the old page, rebuilt in 2f.
