@@ -1,0 +1,127 @@
+# Shift handoff
+
+Rules: at the start of a session read `MASTER_PLAN.md`, `FEATURE_REGISTER.md`, the latest entry below and the code
+map for what you'll touch. At the end, add an entry on top (newest first), update `FEATURE_REGISTER.md` and
+`OPEN_ISSUES.md`. Never guess what the other developer changed: read their entry and the commits. Work on
+short-lived feature branches into the one integration branch; never push to `main`; never merge, deploy or touch
+AWS without the owner's approval.
+
+## Template
+
+```
+# Shift handoff — YYYY-MM-DD HH:mm (Bahrain) — Developer 1 or 2
+Branch:
+Base commit:
+Goal for this shift:
+Completed (file paths and evidence):
+Actual UX/demo result:
+Tests run and results:
+Not tested / uncertain:
+Open risks or blockers:
+Files that must not be edited concurrently:
+Exact next task (small and testable):
+Owner decisions needed:
+```
+
+---
+
+# Shift handoff — 2026-11-24, morning (Bahrain) — Developer 1
+
+Branch: `rebuild/unified-soc-platform` (local, created from `825bc16` = `origin/opsx-next`); nothing committed yet
+Base commit: `825bc16` (foundation, owner direction 24 Nov: `opsx-next` + old OpsX `main` `0d33fee` as functional baseline)
+Goal for this shift: the development pipeline before any new feature (owner approval 24 Nov).
+
+Completed:
+- `docs/rebuild/DEVELOPMENT_PIPELINE.md`: normal flow in 5 steps, 11 stages, change classes, status words, server package template, tooling audit.
+- `TASK_CHECKLIST.md` and `reports/`.
+- `scripts/check.sh` (quick / full / smoke) and `scripts/check-secrets.mjs`.
+- prettier 3.9.10. It reformatted 129 code files once; formatting only, verified by the full checks.
+- `.github/workflows/ci.yml`.
+- `.claude/launch.json` (browser checks) and `OPSX_DEV_API` in `apps/web/vite.config.ts`.
+- `AGENTS.md` pipeline section; repository map §12 and §13.
+- Demo task: the setup page footer, and the setup page saying when the API is down (`reports/2026-11-24-setup-page-states.md`).
+
+Tests run and results:
+- `check.sh full`: PASS (unit 126/126, integration 75/75, build, audit 0 vulnerabilities).
+- `check.sh quick` after the demo: PASS.
+- Browser: setup page at 1440 px and 960 px, plus the API-down state and its retry. No unexpected console errors.
+
+Not tested / uncertain:
+- CI has not run (not pushed).
+- The smoke level has not run since the pipeline was added.
+- No server validation.
+
+Open risks or blockers: R11 (skills describe old paths), R12 (no ESLint, no web unit tests, no Playwright).
+Files that must not be edited concurrently: `scripts/check.sh`, `docs/rebuild/DEVELOPMENT_PIPELINE.md`.
+Exact next task: the owner OKs commit and push, then pulls and tests. Then milestone 1: port the Splunk/SOC checks from `main` with their tests.
+Owner decisions needed: commit and push; ESLint and Playwright (pipeline §7).
+
+---
+
+# Shift handoff — 2026-11-23, night (Bahrain) — Developer 1
+
+Branch: `opsx-next` working tree (docs and `prototype/` uncommitted); no rebuild branch
+Base commit: `main` `0d33fee` (GitHub = server; local `/home/stone/OpsX` is older, `7c2e3e7`) · `opsx-next` `825bc16`
+Goal for this shift: owner's direction "reshape the existing OpsX, keep everything": explore the live platform, one
+complete connected prototype on real lab data, a repository map. No feature code, no AWS change.
+Completed: `PLATFORM_EXPLORATION.md` (every page and tab of the live lab OpsX, read-only); `FEATURE_PARITY.md`
+108 → 116 rows, §11a; `docs/architecture/REPOSITORY_MAP.md` (features → web, server, API, tables, tests; runtime;
+recipes); `prototype/` (one connected app, 8 workspaces, 30 pages) published at
+https://claude.ai/artifact/MSwiV3FNxPustUZc1RCUDV; `DECISIONS_FOR_APPROVAL.md` A1 note; `OPEN_ISSUES.md` Q4 closed,
+R8–R10, Q7.
+Actual UX/demo result: the prototype opens on the shift overview; every number is from the lab capture (23 Nov
+20:37 UTC), labelled; views not captured say so.
+Tests run and results: headless server-render of all 121 prototype routes × 4 role/customer combinations: 0 errors,
+no "undefined"/"NaN" in output (`render-test.js` in the session scratchpad, React 19 from `node_modules`).
+Not tested / uncertain: visual check of the published page (the browser pane can't open claude.ai); the owner
+declined a full snapshot download, so the prototype uses a curated extract (`prototype/data.js`).
+Open risks or blockers: R1–R10.
+Files that must not be edited concurrently: `prototype/*.js` (one app), `docs/rebuild/FEATURE_PARITY.md`.
+Exact next task: owner reviews the prototype; then the decisions review (A1 first, given Q7).
+Owner decisions needed: Q7 (rebuild base), A1–A7, B1–B6, D1–D5.
+
+---
+
+# Shift handoff — 2026-11-23, later (Bahrain) — Developer 1
+
+Branch: `opsx-next` working tree (docs uncommitted); no rebuild branch
+Base commit: `main` `0d33fee` (= the server) · `opsx-next` `825bc16`
+Goal for this shift: the owner's Gate 0 review: parity and gap analysis, full prototypes, integration transition,
+one connected workflow on a real problem, decisions for approval. No feature code.
+Completed: `FEATURE_PARITY.md` (108 rows), `INTEGRATION_TRANSITION.md`, `DECISIONS_FOR_APPROVAL.md`, `GATE0_REPORT.md`
+§9, `OPEN_ISSUES.md` R6–R7, Q4–Q6; prototypes v15 (7 boards).
+Actual UX/demo result: boards linked; the connected workflow follows the 5 Nov lab run (FYODOR-L) from Command Center
+to verified recovery. Lab facts carry dated LAB chips; the rest is illustrative.
+Tests run and results: headless check of all 7 boards (renders, every button clicked, every template value resolves,
+no broken links): pass. Parity counts recomputed from the table.
+Not tested / uncertain: visual check in a browser (the pane needed a claude.ai sign-in); which notification and
+automation connections exist on the server (Q4).
+Open risks or blockers: R1–R7.
+Files that must not be edited concurrently: `docs/rebuild/FEATURE_PARITY.md` (the Platform map board is generated
+from it).
+Exact next task: owner reviews the revision; on approval, create `rebuild/unified-soc-platform` from `825bc16`, commit
+`docs/rebuild/`, start G2 with the Splunk connector port and its tests.
+Owner decisions needed: `DECISIONS_FOR_APPROVAL.md` A1–A7, B1–B6, questions D1–D5.
+
+---
+
+# Shift handoff — 2026-11-23 (Bahrain) — Developer 1
+
+Branch: `opsx-next` working tree (Gate 0 docs uncommitted); no rebuild branch yet
+Base commit: `main` `0d33fee` · `opsx-next` `825bc16`
+Goal for this shift: Gate 0 (audit both branches, register, recommendation, domain model, design system, prototypes,
+handoff system), no feature code.
+Completed: `docs/rebuild/GATE0_REPORT.md`, `FEATURE_REGISTER.md`, `ARCHITECTURE.md`, `DESIGN_SYSTEM.md`,
+`PRODUCT_CHARTER.md`, `MASTER_PLAN.md`, `DECISIONS.md`, `OPEN_ISSUES.md`, this file; prototypes at
+https://claude.ai/artifact/CZVox8LYZEXZjM4qmTCF7f (Command Center → Investigation Room → Customer 360° →
+Resource 360°, illustrative data). Re-themed on owner direction with the old platform's palette and fonts (`main`
+`styles.css`) and meaningful motion (`DESIGN_SYSTEM.md` §1b).
+Actual UX/demo result: prototypes clickable and linked; not yet task-tested with engineers.
+Tests run and results: `main` server 529/529, web 14/14 (web build blocked by a case-insensitive scratch folder);
+`opsx-next` unit 126, integration 75, smoke 32.
+Not tested / uncertain: the server's actual branch and unpushed work; nothing live re-checked since 18 Nov.
+Open risks or blockers: see `OPEN_ISSUES.md` R1–R5.
+Files that must not be edited concurrently: none yet (no code changes).
+Exact next task: owner reviews Gate 0; then create `rebuild/unified-soc-platform` from `825bc16` and start Gate 1
+prototype iteration from the owner's comments.
+Owner decisions needed: `MASTER_PLAN.md` decisions 1–8; `OPEN_ISSUES.md` Q1, Q3.
