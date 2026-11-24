@@ -130,6 +130,9 @@
   /* A skeleton appears only when loading takes longer than a blink, so fast pages don't flash. */
   .v3-delayed { animation: v3-fade-in var(--dur-2) ease-out 150ms both; }
   .v3-fade { animation: v3-fade-in var(--dur-2) var(--ease-out) both; }
+  /* Scrolls sideways (tabs on a narrow screen) without drawing a scrollbar. */
+  .v3-noscrollbar { scrollbar-width: none; }
+  .v3-noscrollbar::-webkit-scrollbar { display: none; }
 }
 /* In the first (legacy) layer on purpose: for !important rules the first layer wins, so this beats every page. */
 @layer legacy {

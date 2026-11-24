@@ -46,7 +46,13 @@ How it is built, so any developer can continue:
 | A | Automation and Operations get their own workspaces; Command Center shows automation status | **Locally Verified**, 25 Nov | See "Automation and operations" below. **Owner clarified (25 Nov):** "automation" meant UI motion and interactive visuals, not workflow automation. Milestones 3–6 below still carry the workflow wording until the owner confirms the plan for 3. |
 | M | Interaction and motion: shared motion tokens, page/tab transitions, hover and press feedback, chart tooltips, linked hover on the Command Center, interactive topology (hover card, lit path, smooth zoom), AWS diagram hover | **Locally Verified**, 25 Nov | See "Interaction and motion" below; the patterns apply to every later milestone |
 | 3a–b | Investigations: open alarms, situations & maintenance, situation detail, alarm (Why) page | **Locally Verified**, 25 Nov | Plain rebuild (owner, 25 Nov), no new workflow actions. See below |
-| 3c | Investigations: delivery check (`/telemetry/delivery`) | **Built**, 25 Nov (not browser-checked) | See below |
+| 3c | Investigations: delivery check (`/telemetry/delivery`) | **Locally Verified**, 25 Nov | See below |
+| 4a-1 | Splunk: environments, environment detail (overview, performance, health), Customer 360° Splunk tab | **Locally Verified**, 25 Nov | See below |
+| 4a-2 | Splunk: server performance list, diagnostics (splunkd.log), scheduled searches, forwarders | Next | Today: the existing pages inside the shell |
+| 4b | Topology: the views in the V3 frame (fleet, architecture, flow, impact, dependencies) | Planned | Canvas already interactive (milestone M) |
+| 4c | AWS: command center and explore (inventory, map, compute, storage, alarms, changes) | Planned | About 4,000 lines |
+| 4d | AWS: Resource 360° and investigation | Planned | About 2,900 lines |
+| 4e | AWS: security, cost, accounts & regions | Planned | About 4,800 lines |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
 | 5 | **Operations:** change requests and approvals, scheduled operations, AWS operations, bulk actions with safeguards, job tracking and failures, activity log, operational history per customer and resource | Planned | Change management is about 4,000 lines |
 | 6 | Infrastructure & Cloud: Splunk, AWS, topology, Resource 360°. Actions go only through the operation engine (preview → approval → precheck → sent once → read-back) | Planned | |
@@ -405,8 +411,26 @@ Investigations frame:
 
 **Preserved:** the same APIs, the time-zone conversion, the 96-bar grouping, every sentence that carries meaning.
 
-**Tested:** clean build OK, web tests 20/20. **Not browser-checked:** the session expired while I worked, and the
-read-only proxy can't sign in. Owner: open the page on the server and open one recent check.
+**Tested:** clean build OK, web tests 20/20; browser on real lab data after the owner signed in again: the form,
+recent checks, and stored proof DC-0009 (750 events, delivered). Running a new check (a write) not tried.
+
+### 4a-1 · Splunk environments and environment detail (25 Nov)
+
+**Rebuilt** (`app/pages/Splunk.tsx`; old pages at `/classic/splunk` and `/classic/infrastructure/:id`):
+- **Environments** (`/splunk`): Splunk frame with its five tabs; 4 figures (reachable, Splunk health warnings,
+  servers near a limit, scheduler falling behind); filter, search, cards or table. Each card: connection, the
+  one-sentence meaning, application and server judged apart, CPU / memory / disk meters, scheduler, red and yellow
+  features in plain words, last read.
+- **Environment** (`/infrastructure/:id`): URL tabs (`?tab=`, old `?view=` still works). Overview: what OpsX reads
+  (application, server, open problems, last read, features) and one card each for performance, diagnostics,
+  scheduled searches, forwarders and problems. Performance: verdict, three figures, what OpsX found, a line chart
+  with crosshair (CPU, memory or disk; 6 h, 24 h, 7 d; gaps for missing readings; 90% or Splunk's 5 GB line), the
+  disk estimate, top disk users or top processes, and what OpsX checked. Health & queues: the existing view.
+- **Customer 360° · Splunk tab** uses the same overview.
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data: environments (2 of 2 need attention: low disk
+space warnings), Splunk-02 – Cedar overview and performance (18.5 GB free, indexes by size), Cedar's Splunk tab. No
+console errors. Tab bars scroll sideways on narrow screens without a scrollbar.
 
 ### 3a–b · Investigations (25 Nov)
 

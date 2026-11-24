@@ -27,6 +27,7 @@ import { BaselinesPage } from "./app/pages/Baselines";
 import { AlarmsPage, SituationsPage } from "./app/pages/Investigations";
 import { AlarmPage, SituationPage } from "./app/pages/InvestigationDetail";
 import { DeliveryPage } from "./app/pages/Delivery";
+import { EnvironmentPage, EnvironmentsPage } from "./app/pages/Splunk";
 import {
   ChangePassword,
   Enroll,
@@ -239,7 +240,8 @@ function Routed() {
         />
         <Route path="/telemetry/delivery" element={<DeliveryPage />} />
         <Route path="/classic/telemetry/delivery" element={<Delivery />} />
-        <Route path="/splunk" element={<Environments />} />
+        <Route path="/splunk" element={<EnvironmentsPage />} />
+        <Route path="/classic/splunk" element={<Environments />} />
         <Route path="/splunk/performance" element={<Infrastructure />} />
         <Route path="/splunk/diagnostics" element={<SplunkLogs />} />
         <Route path="/splunk/searches" element={<SearchesPage />} />
@@ -283,7 +285,8 @@ function Routed() {
           path="/infrastructure/logs"
           element={<Navigate to="/splunk/diagnostics" replace />}
         />
-        <Route path="/infrastructure/:id" element={<ServerWhy />} />
+        <Route path="/infrastructure/:id" element={<EnvironmentPage />} />
+        <Route path="/classic/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/reports/kpis" element={<Kpis />} />
         <Route path="/kpis" element={<Navigate to="/reports/kpis" replace />} />

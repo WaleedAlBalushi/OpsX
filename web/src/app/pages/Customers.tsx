@@ -10,7 +10,7 @@ import { useLoad } from "../../ui";
 import { AwsCustomerNote } from "../../pages/AwsOperations";
 import { CustomerBaseline } from "./Baselines";
 import { CustomerTelemetry } from "../../pages/CustomerTelemetry";
-import { CustomerSplunk } from "../../pages/Environments";
+import { CustomerSplunkV3 } from "./Splunk";
 import { CustomerIngestion } from "./Ingestion";
 import { GapDoc, type GapCustomer } from "../../pages/Reports";
 import { CustomerTopologyTab } from "../../pages/Topology";
@@ -610,10 +610,10 @@ export function CustomerPage() {
         />
       )}
       {tab === "ingestion" && <CustomerIngestion customerId={id} />}
-      {tab !== "profile" && tab !== "setup" && tab !== "ingestion" && (
+      {tab === "siem" && <CustomerSplunkV3 customerId={id} />}
+      {tab !== "profile" && tab !== "setup" && tab !== "ingestion" && tab !== "siem" && (
         <div className="legacy flex flex-col gap-4">
           {tab === "telemetry" && <CustomerTelemetry customerId={id} />}
-          {tab === "siem" && <CustomerSplunk customerId={id} />}
           {tab === "aws" && <AwsCustomerNote customerId={id} />}
           {tab === "topology" && <CustomerTopologyTab customerId={id} />}
           {tab === "evidence" && (
