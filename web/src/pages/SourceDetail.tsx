@@ -6,7 +6,7 @@ import { Topbar } from "../kit";
 import { EmptyState, Skeleton } from "../console/ds";
 import { TimeChart } from "../console/TimeChart";
 import { sourceOf, sourcePath, type SourceType } from "../console/SourceTable";
-import { sinceAgo } from "../console/ui";
+import { sinceAgo, STATE_WORD } from "../console/ui";
 import { levelLabel } from "./LevelEditor";
 import {
   Card,
@@ -95,12 +95,6 @@ const KIND_WORD: Record<string, string> = {
   telemetry_quality: "On time and well-formed",
   index_retention: "Retention",
   ingestion_allowance: "Daily allowance",
-};
-const STATE_WORD: Record<string, string> = {
-  healthy: "OK",
-  degraded: "Late or partial",
-  broken: "Failing",
-  unknown: "No evidence",
 };
 const SLOT: Record<string, SlotState> = {
   healthy: "ok",

@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, useLoad } from "../ui";
 import { Block, Disclosure } from "./ds";
-import { since } from "./ui";
+import { since, STATE_WORD } from "./ui";
 
 // Investigation: evidence from every source on one time axis, so an engineer can compare observations. Sources that aren't
 // connected are shown as such. Lining up in time supports a hypothesis and never confirms a cause.
@@ -30,12 +30,7 @@ interface Evidence {
 const clock = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-const CELL_WORD: Record<string, string> = {
-  healthy: "Fine",
-  degraded: "Degraded",
-  broken: "Broken",
-  unknown: "Unknown",
-};
+const CELL_WORD = STATE_WORD;
 
 function LaneRow({ label, lane, e }: { label: string; lane: Lane[]; e: Evidence }) {
   const from = new Date(e.from).getTime();

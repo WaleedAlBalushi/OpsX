@@ -29,7 +29,7 @@ import { INFRA_TABS } from "./Infrastructure";
 import { INGESTION_TABS } from "./ingestion-tabs";
 import { SourceCards } from "../console/SourceCards";
 import { Disclosure, Hint, Skeleton, SummaryCards, useView, ViewTabs } from "../console/ds";
-import { Heading } from "../console/ui";
+import { Heading, SOURCE_WORD } from "../console/ui";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
 
@@ -386,11 +386,7 @@ const state = (r: Row) =>
       ? "unknown"
       : r.condition;
 // Reporting words for silence checks: Reporting · Late, needs a check · Not reporting.
-const REPORTING: Record<string, string> = {
-  healthy: "Reporting",
-  degraded: "Late",
-  broken: "Not reporting",
-};
+const REPORTING = SOURCE_WORD;
 // What the row shows: maintenance, never-seen and not-watched are told apart from plain Unknown.
 const shownState = (r: Row): { value: string; label?: string } =>
   r.sensitivity === "not_watched"

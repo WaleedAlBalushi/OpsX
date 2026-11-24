@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { Server } from "lucide-react";
 import { api } from "../api";
-import { Heading, Pill, since, sinceAgo } from "../console/ui";
+import { Heading, Pill, since, sinceAgo, STATE_WORD, TONE_WORD } from "../console/ui";
 import { Topbar } from "../kit";
 import { usePortfolio } from "../portfolio";
 import { useScope } from "../scope";
@@ -153,7 +153,7 @@ function EnvCard({ e, customer, info, sched }: { e: Env; customer: string; info:
       </span>
       <span className="dk-cust-line">{meaningOf(e)}</span>
       <span className="dk-areas">
-        <span className="dk-area"><span className="dk-area-name">Splunk application</span><Tag tone={app}>{app === "unk" ? "Unknown" : app === "ok" ? "Healthy" : app === "bad" ? "Failing" : "Warning"}</Tag></span>
+        <span className="dk-area"><span className="dk-area-name">Splunk application</span><Tag tone={app}>{TONE_WORD[app] ?? "Unknown"}</Tag></span>
         <span className="dk-area"><span className="dk-area-name">Server under Splunk</span><Tag tone={srv}>{srv === "unk" ? "No reading" : srv === "ok" ? "Within limits" : srv === "bad" ? "Over a limit" : "Near a limit"}</Tag></span>
       </span>
       {r ? (
@@ -253,7 +253,7 @@ export function CustomerSplunkEnv({ e, here }: { e: Env; here?: boolean }) {
         action={here ? undefined : <Go to={`/infrastructure/${e.id}`}>View environment</Go>}>
         <p className="dk-sentence">{meaningOf(e)}</p>
         <div className="dk-tiles">
-          <span className="dk-tile">Splunk application<Tag tone={appTone}>{!e.reachable ? "Unknown" : e.health === "healthy" ? "Healthy" : e.health === "broken" ? "Failing" : e.health === "degraded" ? "Warning" : "Unknown"}</Tag><span>{h?.actual ?? "health report not read"}</span></span>
+          <span className="dk-tile">Splunk application<Tag tone={appTone}>{!e.reachable ? STATE_WORD.unknown : (STATE_WORD[e.health ?? "unknown"] ?? STATE_WORD.unknown)}</Tag><span>{h?.actual ?? "health report not read"}</span></span>
           <span className="dk-tile">Server under Splunk<Tag tone={srvTone}>{srvTone === "unk" ? "No reading" : srvTone === "ok" ? "Within limits" : srvTone === "bad" ? "Over a limit" : "Near a limit"}</Tag><span>{res ? `${d.data?.metrics?.value.hosts.length ?? 1} host read` : "no fresh reading"}</span></span>
           <span className="dk-tile">Open problems<b className={open.length ? "t-bad" : undefined}>{open.length}</b><span>on this Splunk</span></span>
           <span className="dk-tile">Last read<b>{e.lastRead ? `${sinceAgo(e.lastRead)}` : "never"}</b><span>health every 5 min</span></span>

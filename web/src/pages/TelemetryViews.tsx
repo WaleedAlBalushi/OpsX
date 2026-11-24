@@ -5,7 +5,7 @@ import { Topbar } from "../kit";
 import { useScope } from "../scope";
 import { ErrorNote, useLoad } from "../ui";
 import { Block, EmptyState, Skeleton, SummaryCards, Term } from "../console/ds";
-import { Heading, since } from "../console/ui";
+import { Heading, since, SOURCE_WORD } from "../console/ui";
 import { TERMS } from "../meaning";
 import { sourceOf, sourcePath } from "../console/SourceTable";
 import { Go, Tag } from "../console/deck";
@@ -262,7 +262,7 @@ interface History {
   episodes: Episode[];
 }
 
-const HISTORY_WORD: Record<string, string> = { healthy: "Reporting", degraded: "Late or partial", broken: "Not reporting", unknown: "Couldn't evaluate" };
+const HISTORY_WORD = SOURCE_WORD;
 const nameOf = (kind: string, subject: string) => {
   const v = subject.slice(subject.indexOf("/") + 1);
   return kind === "telemetry_logtype" ? v.replace("|", " · ") : v;

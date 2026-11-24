@@ -9,17 +9,12 @@ import {
   type SourceRow,
 } from "./SourceTable";
 import { Go, StateStrip, Tag, toneOfCondition, type SlotState } from "./deck";
-import { sinceAgo } from "./ui";
+import { sinceAgo, SOURCE_WORD } from "./ui";
 
 // Telemetry · Sources as cards: one card per source (host, index or sourcetype), each showing what matters for its
 // type, grouped the way the engineer asks. The table stays available for dense work.
 
-const WORD: Record<string, string> = {
-  healthy: "Reporting",
-  degraded: "Late or partial",
-  broken: "Not reporting",
-  unknown: "Can't evaluate",
-};
+const WORD = SOURCE_WORD;
 const TYPE_WORD = {
   host: "Host",
   index: "Index",
@@ -221,7 +216,7 @@ function SourceCard({
                   ).length
                 }
               </b>
-              Failing
+              Late or not reporting
             </span>
           </>
         )}

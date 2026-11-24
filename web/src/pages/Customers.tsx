@@ -16,7 +16,7 @@ import { IngestionOverview } from "./Ingestion";
 import { CustomerTelemetry } from "./CustomerTelemetry";
 import { AwsCustomerNote } from "./AwsOperations";
 import { Topbar, TopbarOff, Verdict } from "../kit";
-import { Panel, Pill, since, sinceAgo } from "../console/ui";
+import { Panel, Pill, since, sinceAgo, STATE_WORD } from "../console/ui";
 import { CustomerSplunk } from "./Environments";
 import { GapDoc, type GapCustomer } from "./Reports";
 import { useScope } from "../scope";
@@ -40,8 +40,8 @@ export interface MatrixRow {
   infrastructure?: { condition: string | null; note: string };
   active: number;
 }
-const OVERALL_WORD: Record<string, string> = { healthy: "Healthy", degraded: "Degraded", broken: "Broken", unknown: "Unknown" };
-const AREA_WORD: Record<string, string> = { healthy: "OK", degraded: "Degraded", broken: "Failing", unknown: "No evidence" };
+const OVERALL_WORD = STATE_WORD;
+const AREA_WORD = STATE_WORD;
 
 // One area of a customer: its own state word and a one-line note. Never folded into "Healthy" just because Splunk answers.
 function Area({ name, a }: { name: string; a?: { condition: string | null; note: string } }) {

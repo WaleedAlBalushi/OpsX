@@ -4,11 +4,27 @@ import { CircleCheck, CircleHelp, OctagonX, TriangleAlert } from "lucide-react";
 
 // The console's building blocks. State always has an icon and a word, never colour alone.
 
+// The one vocabulary for a monitored thing's state. Every page uses these words (live defect 23 Nov: the same
+// Splunk read "Degraded", "Failing" and "Broken" on different pages). Pages never define their own state words.
 export const STATE_WORD: Record<string, string> = {
   healthy: "Healthy",
   degraded: "Degraded",
   broken: "Broken",
   unknown: "Unknown",
+};
+// The same four states, said as reporting words for telemetry sources (silence and lateness checks).
+export const SOURCE_WORD: Record<string, string> = {
+  healthy: "Reporting",
+  degraded: "Late or partial",
+  broken: "Not reporting",
+  unknown: "Can't evaluate",
+};
+// For places that only hold a tone (ok / warn / bad / unk).
+export const TONE_WORD: Record<string, string> = {
+  ok: "Healthy",
+  warn: "Degraded",
+  bad: "Broken",
+  unk: "Unknown",
 };
 export const toneFor = (c: string | null | undefined) =>
   c === "healthy"

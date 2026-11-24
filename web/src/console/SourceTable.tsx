@@ -5,7 +5,7 @@ import { useScope } from "../scope";
 import { useLoad } from "../ui";
 import { TimeChart } from "./TimeChart";
 import { DataTable, Drawer, type Column } from "./ds";
-import { Pill, since } from "./ui";
+import { Pill, since, SOURCE_WORD } from "./ui";
 
 // Telemetry · Sources: one searchable table of everything expected. Index, host and log type stay separate things,
 // and a host can appear in several indexes. Selecting a row opens its evidence in a side panel.
@@ -307,7 +307,7 @@ function SourcePanel({
   );
 }
 
-const WORD: Record<string, string> = { broken: "Not reporting", degraded: "Late", unknown: "Cannot evaluate", healthy: "Reporting" };
+const WORD = SOURCE_WORD;
 
 // What an engineer asks first: is it reporting, has it stopped, is a log type missing, or can't OpsX tell.
 export const CATEGORY = {
