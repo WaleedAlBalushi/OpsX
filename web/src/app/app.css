@@ -1,0 +1,153 @@
+/* OpsX V3 design system: Tailwind v4 + shadcn/ui on the OpsX palette and fonts.
+   Layer order: the old stylesheets (styles.css, console/*.css, pages/aws.css) sit in "legacy", the lowest layer,
+   so new components always win and old pages keep their look until each is rebuilt. Tailwind only scans the new
+   code (components/, app/, hooks/, lib/), so no utility class can leak into an old page. */
+@layer legacy, theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "tw-animate-css";
+
+@source "../components";
+@source "../app";
+@source "../hooks";
+@source "../lib";
+
+/* The theme switch sets data-theme on <html> (theme-init.js, useTheme). Dark is the default. */
+@custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
+
+/* shadcn tokens, defined from the existing OpsX tokens (styles.css), so both themes follow one source. */
+:root {
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --card-foreground: var(--fg);
+  --popover: var(--card);
+  --popover-foreground: var(--fg);
+  --primary-foreground: var(--primary-fg);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--fg);
+  --muted-foreground: var(--muted-fg);
+  --accent: rgb(var(--line) / 7%);
+  --accent-foreground: var(--fg);
+  --destructive: var(--bad);
+  --input: var(--border-strong);
+  --ring: var(--primary);
+  --sidebar: var(--canvas);
+  --sidebar-foreground: var(--fg-2);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-fg);
+  --sidebar-accent: rgb(var(--line) / 7%);
+  --sidebar-accent-foreground: var(--fg);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--primary);
+  --chart-1: var(--primary);
+  --chart-2: var(--info);
+  --chart-3: var(--ok);
+  --chart-4: var(--warn);
+  --chart-5: var(--bad);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  /* One status palette for every page (Healthy / Degraded / Broken / Unknown / info). */
+  --color-status-ok: var(--ok);
+  --color-status-warn: var(--warn);
+  --color-status-bad: var(--bad);
+  --color-status-unknown: var(--dim);
+  --color-status-info: var(--info);
+  --font-sans: var(--font);
+  --font-heading: var(--font-head);
+  --font-mono: var(--mono);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: calc(var(--radius) - 2px);
+  --radius-xl: var(--radius);
+}
+
+/* The shell's second row holds an old page's breadcrumb and area tabs; it disappears when a page has none. */
+@layer base {
+  .topbar:has(> #topbar-slot:empty) {
+    display: none;
+  }
+}
+
+/* A scoped preflight. It applies inside new V3 surfaces (class "v3": the shell's sidebar and header, every rebuilt
+   page) and inside shadcn pop-ups portaled to <body> (menus, sheets, tooltips, dialogs: data-slot "…-content").
+   It never reaches an old page rendered in the shell's content area, nor an old component placed inside a new page
+   with class "legacy". */
+@layer base {
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]),
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :not(.legacy, .legacy *),
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) ::before,
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) ::after {
+    border-color: var(--color-border);
+    outline-color: color-mix(in oklab, var(--color-ring) 50%, transparent);
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(h1, h2, h3, h4, p, ol, ul, figure):not(.legacy *) {
+    margin: 0;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(ol, ul):not(.legacy *) {
+    list-style: none;
+    padding: 0;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(button, input, select, textarea):not(.legacy *) {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0 solid;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(button, [role="button"]):not(.legacy *) {
+    cursor: pointer;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(a):not(.legacy *) {
+    color: inherit;
+    text-decoration: inherit;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(table):not(.legacy *) {
+    border-collapse: collapse;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(th, td):not(.legacy *) {
+    padding: 0;
+    border-bottom: 0;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(img, svg):not(.legacy *) {
+    display: block;
+    vertical-align: middle;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(h1, h2, h3):not(.legacy *) {
+    font-family: var(--font-head);
+  }
+}

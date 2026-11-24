@@ -25,6 +25,28 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-24, evening (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3` (V3 rebuild authorised by the owner, 24 Nov). Progress: `docs/rebuild/V3_PROGRESS.md`.
+
+Completed: milestone 1, which covers:
+- the design system: Tailwind and shadcn/ui, with the old CSS in `@layer legacy`;
+- the new shell and 8-workspace navigation (`web/src/app/`);
+- the Command Center, rebuilt on real APIs with Splunk and AWS in one queue;
+- the old Overview kept at `/classic/overview`.
+
+Tests:
+- web: build OK, tests 19/19.
+- server: 529/529.
+- Browser, on real lab data through `web/scripts/readonly-proxy.ps1` (GET only): 1440, 960 and 375 px, dark and light. No console errors.
+
+Not tested: the server build and a session there, other old pages inside the shell, keyboard-only navigation.
+Server test (owner): `cd ~/OpsX && git pull && cli/opsxctl start`. The branch is already checked out there.
+Next: milestone 2, Customers & Services (Customer 360°, telemetry, ingestion, baselines), including the checks vs sources count mismatch.
+Files not to edit concurrently: `web/src/app/*`, `web/src/main.tsx`, `web/src/components/ui/*`.
+
+---
+
 # Shift handoff — 2026-11-24, afternoon (Bahrain) — Developer 1
 
 **Base changed (owner, 24 Nov):**

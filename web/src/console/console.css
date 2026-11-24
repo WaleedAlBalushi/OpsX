@@ -1,3 +1,4 @@
+@layer legacy {
 /* OpsX console: the operational design used across the rebuilt screens. */
 .sidebar { width: 252px; background: var(--bg); }
 .logo { border-radius: 6px; }
@@ -1060,4 +1061,5 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
   aside, nav, .topbar, header, .cm-actions, .cm-print, .cm-decide, button, .btn, .cm-ev-remove { display: none !important; }
   .page { padding: 0 !important; }
   .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #ccc; }
+}
 }

@@ -1,0 +1,88 @@
+import { CircleCheck, CircleHelp, OctagonX, TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { STATE_WORD } from "../console/ui";
+
+// One status vocabulary and one status look for every V3 page: an icon and a word, never colour alone.
+// Words come from STATE_WORD (console/ui.tsx), shared with the old pages, so old and new never disagree.
+
+export type Tone = "ok" | "warn" | "bad" | "unk" | "info";
+
+export const toneOf = (condition: string | null | undefined): Tone =>
+  condition === "healthy" ? "ok" : condition === "degraded" ? "warn" : condition === "broken" ? "bad" : "unk";
+
+const TEXT: Record<Tone, string> = {
+  ok: "text-status-ok",
+  warn: "text-status-warn",
+  bad: "text-status-bad",
+  unk: "text-status-unknown",
+  info: "text-status-info",
+};
+const SOFT: Record<Tone, string> = {
+  ok: "bg-status-ok/12 text-status-ok ring-status-ok/25",
+  warn: "bg-status-warn/12 text-status-warn ring-status-warn/25",
+  bad: "bg-status-bad/12 text-status-bad ring-status-bad/25",
+  unk: "bg-muted text-muted-foreground ring-border",
+  info: "bg-status-info/12 text-status-info ring-status-info/25",
+};
+const DOT: Record<Tone, string> = {
+  ok: "bg-status-ok",
+  warn: "bg-status-warn",
+  bad: "bg-status-bad",
+  unk: "bg-status-unknown",
+  info: "bg-status-info",
+};
+export const toneText = (t: Tone) => TEXT[t];
+
+export function StatusIcon({ tone, className }: { tone: Tone; className?: string }) {
+  const Icon = tone === "ok" ? CircleCheck : tone === "warn" ? TriangleAlert : tone === "bad" ? OctagonX : CircleHelp;
+  return <Icon aria-hidden className={cn("size-4 shrink-0", TEXT[tone], className)} />;
+}
+
+/** A state as a small pill: icon + word. `label` overrides the word (e.g. "Integration unavailable"). */
+export function StatusBadge({
+  condition,
+  tone,
+  label,
+  className,
+}: {
+  condition?: string | null;
+  tone?: Tone;
+  label?: string;
+  className?: string;
+}) {
+  const t = tone ?? toneOf(condition);
+  const word = label ?? (condition ? (STATE_WORD[condition] ?? condition) : "Not checked");
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset",
+        SOFT[t],
+        className,
+      )}
+    >
+      <StatusIcon tone={t} className="size-3.5" />
+      {word}
+    </span>
+  );
+}
+
+export function StatusDot({ tone, label }: { tone: Tone; label?: string }) {
+  return (
+    <span
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      className={cn("inline-block size-2 shrink-0 rounded-full", DOT[tone])}
+    />
+  );
+}
+
+/** Age of an ISO time in words, from now: "now", "4 min", "3 h", "2 d". */
+export function ago(iso: string | null | undefined, now = Date.now()): string | null {
+  if (!iso) return null;
+  const min = Math.round((now - new Date(iso).getTime()) / 60_000);
+  if (min < 1) return "now";
+  if (min < 60) return `${min} min`;
+  if (min < 48 * 60) return `${Math.round(min / 60)} h`;
+  return `${Math.round(min / 1440)} d`;
+}

@@ -13,8 +13,10 @@ import {
   Routes,
   useNavigate,
 } from "react-router-dom";
+import "./app/app.css"; // first: declares the CSS layer order (old styles lowest)
 import { AuthProvider, useAuth } from "./auth";
-import { Shell } from "./Shell";
+import { AppShell } from "./app/AppShell";
+import { CommandCenter } from "./app/pages/CommandCenter";
 import {
   ChangePassword,
   Enroll,
@@ -157,10 +159,12 @@ function Routed() {
   const admin = role === "admin";
   const lead = admin || role === "soc_lead";
   return (
-    <Shell>
+    <AppShell>
       <ReturnAfterLogin />
       <Routes>
-        <Route path="/" element={<Overview />} />
+        <Route path="/" element={<CommandCenter />} />
+        {/* The old overview, kept during the rebuild for side-by-side comparison. */}
+        <Route path="/classic/overview" element={<Overview />} />
         <Route path="/issues" element={<Issues />} />
         <Route path="/issues/situations" element={<Situations />} />
         <Route path="/issues/situations/:id" element={<SituationDetail />} />
@@ -293,7 +297,7 @@ function Routed() {
         <Route path="/:area" element={<Pending />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </Shell>
+    </AppShell>
   );
 }
 

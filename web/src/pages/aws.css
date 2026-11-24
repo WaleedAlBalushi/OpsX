@@ -1,3 +1,4 @@
+@layer legacy {
 /* AWS Account Intelligence: coverage matrix, resource explorer, topology. Uses the OpsX tokens from styles.css. */
 
 .aws-cov { display: grid; gap: 12px; }
@@ -149,3 +150,4 @@ button.aws-g-title:hover { text-decoration: underline; }
 .aws-cause { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px dashed var(--border); }
 .aws-cause p { margin: 0; }
 .aws-err { overflow-wrap: anywhere; color: var(--muted-fg); margin: 4px 0; }
+}

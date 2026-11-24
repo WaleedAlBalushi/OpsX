@@ -144,6 +144,25 @@ Grouped by the eight workspaces of the redesign (left column) so a feature is fo
 
 ## 4. Frontend structure (`web/src`)
 
+**V3 (branch `rebuild/opsx-v3`), how to work in it** (details in `docs/rebuild/V3_PROGRESS.md`):
+- **Shell and shared code** in `app/`:
+  - `AppShell.tsx` (sidebar, header);
+  - `nav.ts` (the 8 workspaces; every route's home; search extras);
+  - `status.tsx` (state badge, icon, dot, age);
+  - `page.tsx` (`V3Page`, `PageHeader`, `Section`, `Kpi`, `Meter`, `SegmentBar`, `DayBars`, and the loading, empty and error blocks).
+- **Rebuilt pages** in `app/pages/`, for example `CommandCenter.tsx`.
+- **Components:** shadcn components in `components/ui/`; `lib/utils.ts` (`cn`); `hooks/use-mobile.ts`. The `@/` alias points to `src/`.
+- **CSS:**
+  - `app/app.css` declares the layer order: `legacy` lowest, then Tailwind.
+  - The old `styles.css`, `console/*.css` and `pages/aws.css` are wrapped in `@layer legacy`.
+- **Rebuilding a page:**
+  1. Write it in `app/pages/`.
+  2. Point its route in `main.tsx` at it.
+  3. Keep the old page under `/classic/...` until the owner accepts the new one.
+  4. Add or adjust its entry in `app/nav.ts`, and its test in `nav.test.ts`.
+
+**Old structure** (still serving pages that are not rebuilt yet):
+
 - `main.tsx`: routes (about 75) and sign-in redirects. `Shell.tsx`: sidebar groups, live counters, theme, user card.
 - Shared building blocks, three generations side by side (cleanup target): `kit.tsx`, `ui.tsx` (load/error/empty),
   `console/ds.tsx` (drawer, table, tabs), `console/deck.tsx` ("Signal Deck"), `console/ops.tsx` (redesign

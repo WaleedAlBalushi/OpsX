@@ -1,0 +1,268 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, ArrowRight, Inbox } from "lucide-react";
+import { ApiError } from "../api";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { StatusIcon, toneText, type Tone } from "./status";
+
+// V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers
+// the page's question, sections as cards, figures with a unit and a source, and the four non-happy states
+// (loading, empty, error, denied) always handled. A missing value is a dash with a reason, never 0.
+
+export function V3Page({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("v3 mx-auto flex w-full max-w-[1500px] flex-col gap-5", className)}>{children}</div>;
+}
+
+export function PageHeader({
+  eyebrow,
+  title,
+  sub,
+  tone,
+  actions,
+}: {
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  sub?: ReactNode;
+  tone?: Tone;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0 space-y-1">
+        {eyebrow && <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{eyebrow}</div>}
+        <h1 className="flex items-center gap-2 font-heading text-2xl font-medium text-foreground md:text-[28px]">
+          {tone && <StatusIcon tone={tone} className="size-6" />}
+          <span className="min-w-0">{title}</span>
+        </h1>
+        {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function MoreLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="inline-flex items-center gap-1 text-sm whitespace-nowrap text-primary underline-offset-4 hover:underline"
+    >
+      {children}
+      <ArrowRight className="size-3.5" aria-hidden />
+    </Link>
+  );
+}
+
+export function Section({
+  title,
+  description,
+  action,
+  children,
+  className,
+  flush,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  /** No inner padding: for tables that run edge to edge. */
+  flush?: boolean;
+}) {
+  return (
+    <Card className={cn("gap-4 py-5", className)}>
+      <CardHeader className="px-5">
+        <CardTitle className="font-heading text-base font-medium">{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+        {action && <CardAction>{action}</CardAction>}
+      </CardHeader>
+      <CardContent className={cn("px-5", flush && "px-0")}>{children}</CardContent>
+    </Card>
+  );
+}
+
+/** One figure: label, value with unit, a state, and one line saying where it comes from or what it means. */
+export function Kpi({
+  label,
+  value,
+  unit,
+  tone,
+  state,
+  note,
+  to,
+  children,
+}: {
+  label: string;
+  value: ReactNode;
+  unit?: ReactNode;
+  tone?: Tone;
+  state?: ReactNode;
+  note?: ReactNode;
+  to?: string;
+  children?: ReactNode;
+}) {
+  const body = (
+    <Card className="h-full gap-3 py-4 transition-colors group-hover/kpi:border-primary/50">
+      <CardHeader className="px-4">
+        <CardDescription className="text-xs font-medium tracking-wide uppercase">{label}</CardDescription>
+        {state && <CardAction>{state}</CardAction>}
+      </CardHeader>
+      <CardContent className="space-y-2 px-4">
+        <div className="flex flex-wrap items-baseline gap-x-1.5">
+          <span className={cn("font-heading text-3xl font-medium whitespace-nowrap tabular-nums", tone ? toneText(tone) : "text-foreground")}>
+            {value}
+          </span>
+          {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
+        </div>
+        {children}
+        {note && <p className="text-xs leading-snug text-muted-foreground">{note}</p>}
+      </CardContent>
+    </Card>
+  );
+  return to ? (
+    <Link to={to} className="group/kpi block h-full rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
+      {body}
+    </Link>
+  ) : (
+    body
+  );
+}
+
+const BAR: Record<Tone, string> = {
+  ok: "bg-status-ok",
+  warn: "bg-status-warn",
+  bad: "bg-status-bad",
+  unk: "bg-status-unknown",
+  info: "bg-status-info",
+};
+
+/** A percentage bar. `null` shows an empty track and the caller says why in words. */
+export function Meter({ percent, tone, label }: { percent: number | null; tone: Tone; label: string }) {
+  const p = percent === null ? 0 : Math.max(0, Math.min(100, percent));
+  return (
+    <div
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent === null ? undefined : Math.round(p)}
+      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+    >
+      <div className={cn("h-full rounded-full transition-[width] duration-500", BAR[tone])} style={{ width: `${p}%` }} />
+    </div>
+  );
+}
+
+/** Parts of a whole as one stacked bar, with a legend. */
+export function SegmentBar({ parts, label }: { parts: Array<{ value: number; tone: Tone; name: string }>; label: string }) {
+  const total = parts.reduce((n, p) => n + p.value, 0);
+  return (
+    <div className="space-y-1.5">
+      <div role="img" aria-label={`${label}: ${parts.map((p) => `${p.value} ${p.name}`).join(", ")}`} className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        {total > 0 &&
+          parts.map((p) =>
+            p.value ? <div key={p.name} className={BAR[p.tone]} style={{ width: `${(p.value / total) * 100}%` }} /> : null,
+          )}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+        {parts.map((p) => (
+          <span key={p.name} className="inline-flex items-center gap-1">
+            <span className={cn("size-2 rounded-full", BAR[p.tone])} aria-hidden />
+            {p.value} {p.name}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function LoadingBlock({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading…</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <Skeleton key={i} className="h-10 w-full" />
+      ))}
+    </div>
+  );
+}
+
+export function EmptyNote({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div role="status" className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center">
+      <Inbox className="size-6 text-muted-foreground" aria-hidden />
+      <p className="text-sm font-medium text-foreground">{title}</p>
+      {children && <div className="max-w-md text-sm text-muted-foreground">{children}</div>}
+      {action}
+    </div>
+  );
+}
+
+/** A failed read, said plainly. 403 is "not allowed", not "broken". */
+export function ErrorBlock({ error, what }: { error: unknown; what: string }) {
+  if (!error) return null;
+  const denied = error instanceof ApiError && error.status === 403;
+  return (
+    <div role="alert" className="flex items-start gap-2 rounded-lg border border-status-bad/30 bg-status-bad/8 px-4 py-3 text-sm">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-bad" aria-hidden />
+      <div>
+        <div className="font-medium text-foreground">{denied ? `Your role can't open ${what}` : `Couldn't read ${what}`}</div>
+        <div className="text-muted-foreground">
+          {denied ? "Ask an administrator for access." : error instanceof Error ? error.message : "Unexpected error."}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Daily bars against a limit line; the last bar can carry an estimate to the end of the day. Null days are hatched. */
+export function DayBars({
+  days,
+  limit,
+  today,
+  height = 160,
+  format,
+}: {
+  days: Array<{ day: string; value: number | null }>;
+  limit: number | null;
+  today?: { used: number | null; estimate: number | null };
+  height?: number;
+  format: (v: number | null) => string;
+}) {
+  const values = days.map((d) => d.value ?? 0);
+  const max = Math.max(1, limit ?? 0, ...values, today?.estimate ?? 0) * 1.1;
+  const w = 100 / Math.max(1, days.length);
+  const y = (v: number) => height - (v / max) * height;
+  return (
+    <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="h-40 w-full overflow-visible" role="img" aria-label="Daily volume against the allowance">
+      <defs>
+        <pattern id="v3-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="3" stroke="var(--color-border)" strokeWidth="1" />
+        </pattern>
+      </defs>
+      {days.map((d, i) => {
+        const last = i === days.length - 1 && today;
+        const v = last ? (today.used ?? 0) : d.value;
+        const over = limit !== null && (v ?? 0) > limit;
+        return (
+          <g key={d.day}>
+            <title>{`${d.day}: ${format(last ? today.used : d.value)}${last && today.estimate !== null ? `, estimate ${format(today.estimate)} by midnight` : ""}`}</title>
+            {last && today.estimate !== null && (
+              <rect x={i * w + w * 0.15} width={w * 0.7} y={y(today.estimate)} height={height - y(today.estimate)} fill="var(--color-status-info)" opacity="0.25" rx="0.6" />
+            )}
+            {v === null ? (
+              <rect x={i * w + w * 0.15} width={w * 0.7} y={height * 0.6} height={height * 0.4} fill="url(#v3-hatch)" />
+            ) : (
+              <rect x={i * w + w * 0.15} width={w * 0.7} y={y(v)} height={height - y(v)} rx="0.6" fill={over ? "var(--color-status-warn)" : "var(--color-status-info)"} />
+            )}
+          </g>
+        );
+      })}
+      {limit !== null && (
+        <line x1="0" x2="100" y1={y(limit)} y2={y(limit)} stroke="var(--color-status-bad)" strokeDasharray="1.5 1" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />
+      )}
+    </svg>
+  );
+}

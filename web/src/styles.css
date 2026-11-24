@@ -1,3 +1,4 @@
+@layer legacy {
 :root {
   /* Type scale and spacing (redesign foundation). Use these, not raw pixel sizes, in rebuilt pages. */
   --fs-meta: 13px;
@@ -2602,4 +2603,5 @@ select {
     order: 4;
     flex: 1 1 100%;
   }
+}
 }

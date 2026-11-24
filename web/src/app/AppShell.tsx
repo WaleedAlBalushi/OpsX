@@ -1,0 +1,494 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
+import { api, ROLE_LABEL } from "../api";
+import { useAuth, useTheme } from "../auth";
+import { Palette, type PageLink } from "../Palette";
+import { PortfolioProvider, typing, usePortfolio, worstFirst } from "../portfolio";
+import { ControlsProvider, ScopeProvider, usePageControlsState, useScope, WINDOWS } from "../scope";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { allowed, locate, SEARCH_EXTRA, WORKSPACES, type Counter } from "./nav";
+import { ago, StatusDot, toneOf } from "./status";
+
+// OpsX V3 application shell: one sidebar with the eight workspaces, one header with the controls every page shares
+// (customer, time window, evidence freshness, Splunk reachability, search), and the content area. Old pages keep
+// their own breadcrumb and area tabs: they render them into #topbar-slot under the header until they are rebuilt.
+
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <PortfolioProvider>
+      <ScopeProvider>
+        <ControlsProvider>
+          <SidebarProvider>
+            <Frame>{children}</Frame>
+          </SidebarProvider>
+        </ControlsProvider>
+      </ScopeProvider>
+    </PortfolioProvider>
+  );
+}
+
+// Open alarms and changes waiting for a decision, refreshed every minute.
+function useCounters(): Record<Counter, number> {
+  const [c, setC] = useState<Record<Counter, number>>({ issues: 0, changes: 0 });
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api
+        .get<{ counts: Record<string, number> }>("/overview")
+        .then(
+          (o) => alive && setC({ issues: o.counts.open_issues ?? 0, changes: o.counts.changes_waiting ?? 0 }),
+        )
+        .catch(() => undefined);
+    load();
+    const t = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  return c;
+}
+
+// On a phone every old table row shows as a block with each value under its column name (styles.css): the names
+// are copied from each table's header into its cells.
+function useTableLabels() {
+  useEffect(() => {
+    const page = document.querySelector(".page");
+    if (!page) return;
+    const label = () =>
+      page.querySelectorAll<HTMLTableElement>(".flush-table table, .card.flush > table").forEach((t) => {
+        const heads = [...t.querySelectorAll("thead th")].map((th) => th.textContent?.trim() ?? "");
+        if (!heads.length) return;
+        t.querySelectorAll("tbody tr").forEach((tr) => {
+          let col = 0;
+          for (const td of tr.children) {
+            const name = heads[col] ?? "";
+            if (td.getAttribute("data-label") !== name) td.setAttribute("data-label", name);
+            col += (td as HTMLTableCellElement).colSpan || 1;
+          }
+        });
+      });
+    label();
+    const obs = new MutationObserver(label);
+    obs.observe(page, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, []);
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  const { me } = useAuth();
+  const { tick } = useScope();
+  const [searching, setSearching] = useState(false);
+  const { pathname, search } = useLocation();
+  const { setOpenMobile } = useSidebar();
+  useEffect(() => setOpenMobile(false), [pathname, search, setOpenMobile]);
+  useTableLabels();
+  // Ctrl+K / Cmd+K anywhere, or "/" outside a text field, opens search.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearching((s) => !s);
+      } else if (e.key === "/" && !typing(e) && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setSearching(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  if (!me) return null;
+  const role = me.user.role;
+  const pages: PageLink[] = [
+    ...WORKSPACES.flatMap((w) =>
+      w.items.filter((i) => allowed(i, role)).map((i) => ({ label: i.label, to: i.to, group: w.label })),
+    ),
+    ...SEARCH_EXTRA.filter((i) => allowed(i, role)).map(({ label, to, group }) => ({ label, to, group })),
+  ];
+  return (
+    <>
+      <AppSidebar onSearch={() => setSearching(true)} />
+      <SidebarInset className="min-w-0">
+        <Header onSearch={() => setSearching(true)} />
+        <header className="topbar">
+          <div id="topbar-slot" />
+        </header>
+        <main className="page" key={tick}>
+          {children}
+        </main>
+      </SidebarInset>
+      {searching && <Palette pages={pages} onClose={() => setSearching(false)} />}
+    </>
+  );
+}
+
+function AppSidebar({ onSearch }: { onSearch: () => void }) {
+  const { me } = useAuth();
+  const { pathname } = useLocation();
+  const counters = useCounters();
+  const here = locate(pathname);
+  if (!me) return null;
+  const role = me.user.role;
+  return (
+    <Sidebar collapsible="icon" className="v3">
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild tooltip="OpsX">
+              <Link to="/">
+                <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary font-heading text-sm font-semibold text-primary-foreground">
+                  Ox
+                </span>
+                <span className="grid flex-1 text-left leading-tight">
+                  <span className="font-heading text-base font-medium text-foreground">OpsX</span>
+                  <span className="text-xs text-muted-foreground">SOC Engineering</span>
+                </span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton tooltip="Search (Ctrl K)" onClick={onSearch} className="text-muted-foreground">
+              <Search />
+              <span className="flex-1">Search everything…</span>
+              <kbd className="rounded border px-1.5 font-mono text-[10px] group-data-[collapsible=icon]:hidden">
+                Ctrl K
+              </kbd>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>Workspaces</SidebarGroupLabel>
+          <SidebarMenu>
+            {WORKSPACES.map((w) => {
+              const items = w.items.filter((i) => allowed(i, role));
+              if (!items.length) return null;
+              const active = here?.workspace.id === w.id;
+              const total = items.reduce((n, i) => n + (i.counter ? counters[i.counter] : 0), 0);
+              return (
+                <Collapsible key={w.id} asChild defaultOpen={active} className="group/ws">
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton tooltip={w.label} isActive={active}>
+                        <w.icon />
+                        <span>{w.label}</span>
+                        <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/ws:rotate-90" />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    {total > 0 && (
+                      <SidebarMenuBadge className="mr-5 text-status-bad group-data-[state=open]/ws:hidden">
+                        {total}
+                      </SidebarMenuBadge>
+                    )}
+                    <CollapsibleContent>
+                      <SidebarMenuSub>
+                        {items.map((i) => {
+                          const n = i.counter ? counters[i.counter] : 0;
+                          return (
+                            <SidebarMenuSubItem key={i.to}>
+                              <SidebarMenuSubButton asChild isActive={here?.item === i}>
+                                <NavLink to={i.to} end={i.to === "/"}>
+                                  <span>{i.label}</span>
+                                  {n > 0 && (
+                                    <Badge
+                                      variant="outline"
+                                      className={cn(
+                                        "ml-auto h-5 px-1.5 text-[11px]",
+                                        i.counter === "issues" ? "text-status-bad" : "text-status-warn",
+                                      )}
+                                    >
+                                      {n}
+                                    </Badge>
+                                  )}
+                                </NavLink>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          );
+                        })}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
+              );
+            })}
+          </SidebarMenu>
+        </SidebarGroup>
+        <CustomerLinks />
+      </SidebarContent>
+      <SidebarFooter>
+        <UserMenu />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
+}
+
+// Customers one click from anywhere: all of them while the list is short, otherwise the ones needing attention.
+const SIDE_MAX = 8;
+function CustomerLinks() {
+  const { rows } = usePortfolio();
+  const { pathname } = useLocation();
+  if (!rows?.length) return null;
+  const shown = rows.length <= SIDE_MAX ? rows : [...rows].sort(worstFirst).slice(0, SIDE_MAX - 1);
+  return (
+    <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+      <SidebarGroupLabel>Customers</SidebarGroupLabel>
+      <SidebarMenu>
+        {shown.map((c) => (
+          <SidebarMenuItem key={c.id}>
+            <SidebarMenuButton asChild size="sm" isActive={pathname.startsWith(`/customers/${c.id}`)}>
+              <Link to={`/customers/${c.id}`} title={`${c.name} · ${c.overall ?? "not checked yet"}`}>
+                <StatusDot tone={c.overall ? toneOf(c.overall) : "unk"} label={c.overall ?? "not checked"} />
+                <span className="truncate">{c.name}</span>
+              </Link>
+            </SidebarMenuButton>
+            {c.issues.open > 0 && (
+              <SidebarMenuBadge className={c.issues.broken ? "text-status-bad" : "text-status-warn"}>
+                {c.issues.open}
+              </SidebarMenuBadge>
+            )}
+          </SidebarMenuItem>
+        ))}
+        {rows.length > shown.length && (
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild size="sm">
+              <Link to="/customers">All {rows.length} customers</Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        )}
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}
+
+function UserMenu() {
+  const { me, logout } = useAuth();
+  const [theme, toggle] = useTheme();
+  const navigate = useNavigate();
+  if (!me) return null;
+  const initials = me.user.name
+    .split(/\s+/)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        {/* Non-modal: a modal menu locks scrolling with an injected <style>, which the CSP (style-src 'self') blocks. */}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton size="lg" tooltip={me.user.name}>
+              <Avatar className="size-8 rounded-lg">
+                <AvatarFallback className="rounded-lg bg-primary/15 text-primary">{initials}</AvatarFallback>
+              </Avatar>
+              <span className="grid flex-1 text-left text-sm leading-tight">
+                <span className="truncate font-medium text-foreground">{me.user.name}</span>
+                <span className="truncate text-xs text-muted-foreground">{ROLE_LABEL[me.user.role]}</span>
+              </span>
+              <ChevronsUpDown className="ml-auto size-4" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-60">
+            <DropdownMenuLabel className="font-normal">
+              <div className="text-sm font-medium">{me.user.name}</div>
+              <div className="truncate text-xs text-muted-foreground">{me.user.email}</div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => navigate("/account")}>
+              <UserRound /> My account
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={toggle}>
+              {theme === "light" ? <Moon /> : <Sun />} {theme === "light" ? "Dark mode" : "Light mode"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => logout()}>
+              <LogOut /> Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+}
+
+// The header every page shares: where you are, which customer and period, and how fresh the evidence is.
+function Header({ onSearch }: { onSearch: () => void }) {
+  const { pathname } = useLocation();
+  const here = locate(pathname);
+  const { rows } = usePortfolio();
+  const { scope, customer, setScope, hours, setHours, refresh, tick } = useScope();
+  const controls = usePageControlsState();
+  const navigate = useNavigate();
+  const [env, setEnv] = useState<{ total: number; reachable: number; last: string | null } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api
+        .get<{
+          environments: Array<{ reachable: boolean }>;
+          lastCheck: string | null;
+        }>(`/console/overview${scope ? `?customerId=${scope}` : ""}`)
+        .then(
+          (o) =>
+            alive &&
+            setEnv({
+              total: o.environments.length,
+              reachable: o.environments.filter((e) => e.reachable).length,
+              last: o.lastCheck,
+            }),
+        )
+        .catch(() => undefined);
+    load();
+    const t = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [scope, tick]);
+  const age = ago(env?.last);
+  const fresh = !!env?.last && Date.now() - new Date(env.last).getTime() < 15 * 60_000;
+  const customerOff = !!controls && !controls.customer;
+  const timeOff = !!controls && !controls.time;
+  const pick = (id: string) => {
+    const next = id || null;
+    setScope(next);
+    // On a customer's own page the picker moves between customers.
+    if (pathname.startsWith("/customers/")) navigate(next ? `/customers/${next}` : "/customers");
+  };
+  return (
+    <header className="v3 sticky top-0 z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <SidebarTrigger className="-ml-1" />
+      <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
+      <div className="min-w-0">
+        <div className="truncate text-sm font-medium text-foreground">{here?.workspace.label ?? "OpsX"}</div>
+        <div className="hidden truncate text-xs text-muted-foreground md:block">{here?.workspace.question}</div>
+      </div>
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        {rows?.length ? (
+          <label
+            className={cn(
+              "flex h-8 items-center gap-2 rounded-md border px-2 text-sm",
+              scope && !customerOff && "border-primary/60 bg-primary/10",
+              customerOff && "opacity-60",
+            )}
+            title={
+              customerOff
+                ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}`
+                : "Customer shown on every page"
+            }
+          >
+            <StatusDot tone={customer?.overall ? toneOf(customer.overall) : "unk"} />
+            <span className="sr-only">Customer</span>
+            <select
+              className="max-w-44 bg-transparent outline-none"
+              value={scope ?? ""}
+              disabled={customerOff}
+              onChange={(e) => pick(e.target.value)}
+            >
+              <option value="">All customers</option>
+              {rows.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                  {r.issues.open ? ` · ${r.issues.open} open` : ""}
+                </option>
+              ))}
+            </select>
+            {scope && !customerOff && (
+              <button
+                type="button"
+                className="text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => pick("")}
+              >
+                Clear
+              </button>
+            )}
+          </label>
+        ) : null}
+        <div
+          role="group"
+          aria-label="Time window"
+          className={cn("flex h-8 items-center rounded-md border p-0.5", timeOff && "opacity-60")}
+          title={timeOff ? (controls?.note ?? "This page uses its own periods") : "Time window for every page"}
+        >
+          {WINDOWS.map((w) => (
+            <button
+              key={w.hours}
+              type="button"
+              disabled={timeOff}
+              aria-pressed={hours === w.hours}
+              onClick={() => setHours(w.hours)}
+              className={cn(
+                "h-full rounded px-2 text-xs text-muted-foreground transition-colors",
+                hours === w.hours && !timeOff && "bg-accent text-foreground",
+              )}
+            >
+              {w.label}
+            </button>
+          ))}
+        </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="hidden h-8 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground lg:flex">
+              <StatusDot tone={!env?.last ? "unk" : fresh ? "ok" : "bad"} />
+              Last check <b className="font-medium text-foreground">{age ?? "none yet"}</b>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>Latest successful check run. Older than 15 minutes is stale, never Healthy.</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="hidden h-8 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground lg:flex">
+              <StatusDot tone={!env?.total ? "unk" : env.reachable === env.total ? "ok" : "bad"} />
+              Splunk{" "}
+              <b className="font-medium text-foreground">{env ? `${env.reachable} of ${env.total}` : "—"}</b>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>Splunk environments OpsX could read in the last 15 minutes.</TooltipContent>
+        </Tooltip>
+        <Button variant="outline" size="icon-sm" aria-label="Read the latest results" onClick={refresh}>
+          <RefreshCw />
+        </Button>
+        <Button variant="outline" size="icon-sm" className="md:hidden" aria-label="Search" onClick={onSearch}>
+          <Search />
+        </Button>
+      </div>
+    </header>
+  );
+}
