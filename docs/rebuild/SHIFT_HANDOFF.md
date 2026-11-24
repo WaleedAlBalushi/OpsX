@@ -25,6 +25,24 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, late (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`.
+
+Owner clarified: "automation" meant UI motion and interactive visuals. Done (details in `V3_PROGRESS.md`, "M"):
+motion tokens and reduced-motion rule (`web/src/app/app.css`, `web/src/app/motion.ts`), page/tab transitions,
+hover and press feedback, chart tooltips (`web/src/app/charts.tsx`, `web/src/app/page.tsx`), linked hover on the
+Command Center, interactive topology (`web/src/topology/Canvas.tsx`, styles in `web/src/console/console.css`),
+AWS diagram hover (`web/src/pages/AwsTopology.tsx`, `web/src/pages/aws.css`).
+Fixed: Command Center blank page when the header's customer doesn't own the AWS account.
+
+Tests: clean build OK, web tests 20/20, browser on real lab data (read only).
+Not tested: reduced motion in a browser, light theme, phone width.
+
+Owner decision needed: what milestone 3 should contain now that "automation" meant motion (see V3_PROGRESS row A).
+
+---
+
 # Shift handoff — 2026-11-25, evening (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`.

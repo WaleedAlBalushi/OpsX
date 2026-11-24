@@ -43,7 +43,8 @@ How it is built, so any developer can continue:
 | 2d | Source detail page and the limit (level/role) editor | **Locally Verified**, 25 Nov | See below |
 | 2e | Ingestion overview, allowance analysis, capacity warnings, Customer 360° ingestion tab | **Locally Verified**, 25 Nov | See below |
 | 2f | Ingestion customer detail (`/ingestion/detail`), allowance editor, Baselines, Customer 360° baseline | **Locally Verified**, 25 Nov | See below |
-| A | Automation and Operations get their own workspaces; Command Center shows automation status | **Locally Verified**, 25 Nov | See "Automation and operations" below |
+| A | Automation and Operations get their own workspaces; Command Center shows automation status | **Locally Verified**, 25 Nov | See "Automation and operations" below. **Owner clarified (25 Nov):** "automation" meant UI motion and interactive visuals, not workflow automation. Milestones 3–6 below still carry the workflow wording until the owner confirms the plan for 3. |
+| M | Interaction and motion: shared motion tokens, page/tab transitions, hover and press feedback, chart tooltips, linked hover on the Command Center, interactive topology (hover card, lit path, smooth zoom), AWS diagram hover | **Locally Verified**, 25 Nov | See "Interaction and motion" below; the patterns apply to every later milestone |
 | 3 | Investigations: alarms, situations, the Why page, delivery check. Each problem gets **suggested playbooks and workflows**, an approval request, a run, and recovery verification in place | Planned | Actions in place (rule below) |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
 | 5 | **Operations:** change requests and approvals, scheduled operations, AWS operations, bulk actions with safeguards, job tracking and failures, activity log, operational history per customer and resource | Planned | Change management is about 4,000 lines |
@@ -387,6 +388,45 @@ The page is in `web/src/app/pages/Ingestion.tsx`; `Runway` moved to `app/charts.
 **Not verified:**
 - Phone width.
 - The "Customer detail" tab: that is still the old page, rebuilt in 2f.
+
+### M · Interaction and motion (25 Nov)
+
+Owner's requirement: the platform should feel interactive and smooth, with motion that explains, never decorates.
+
+**Shared (every V3 page gets it):**
+- **Motion tokens** in `app/app.css`: `--dur-1` 120 ms (hover, press), `--dur-2` 200 ms (open, close, page), `--dur-3`
+  420 ms (charts growing in), `--ease-out`. Classes `v3-grow-x`, `v3-grow-y`, `v3-fade`, `v3-delayed`.
+- **Reduced motion:** one rule in the first CSS layer turns every animation and transition off when the system asks
+  for reduced motion (`app/app.css`); script motion checks it too (`app/motion.ts`).
+- **Page and tab change:** a 200 ms fade and lift of the content area (`useEnter`, Web Animations API, CSP-safe), not
+  on first load and not when only a filter changes.
+- **Expandable sections** (sidebar groups, every Collapsible) open and close with height animation.
+- **Feedback:** buttons press (scale 0.97), KPI and customer cards lift on hover, tab underlines preview on hover,
+  "more" arrows nudge, skeletons appear only after 150 ms (no flash on fast loads), error and empty notes fade in.
+- **Charts** (`app/charts.tsx`, `DayBars` in `app/page.tsx`): bars and meters grow from their baseline; hover or
+  arrow keys show a tooltip (date, value, share of the limit; a missing day says "gap, not zero"); line charts get a
+  crosshair with every series' value at that time.
+
+**Command Center:** hover or focus a customer anywhere (queue, what changed, customer table): that customer's rows
+stay lit and the rest fades. AWS rows have no customer, so they never pretend to belong to one.
+
+**Topology** (`topology/Canvas.tsx`, used by Fleet, Architecture, Telemetry flow, Impact, Dependencies and the
+Customer 360° tab): hover or focus a box for a card with kind, health word and icon, evidence type, checks, open
+problems, last evidence and facts, and "Open details" to its own page. Its upstream and downstream path stays lit
+with a moving dash; the rest fades. Double-click or Shift+Enter opens the resource; +, − and 0 zoom and fit; zoom
+buttons and fit glide; a broken box pulses three times when it appears. Only links OpsX recorded or observed are
+drawn; links never get a health colour (OpsX doesn't measure link health).
+
+**AWS diagram** (`pages/AwsTopology.tsx`, React Flow): hover a resource and its discovered relationships stay lit and
+animate; everything else fades. Zoom buttons follow the theme.
+
+**Fixed on the way:** with a customer chosen in the header, the Command Center went blank when the AWS account
+belongs to another customer (the API answers `notAttributed`). It now says "No AWS account for this customer".
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data (read only): topology hover card and lit path
+(Cedar architecture), chart tooltip (Cedar's ingestion), linked hover (Aster), AWS diagram hover (internet gateway).
+
+**Not verified:** the reduced-motion setting in a browser (the rule is in place), light theme, phone width.
 
 ### 2f · Ingestion customer detail, allowance editor, Baselines (25 Nov)
 

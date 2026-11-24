@@ -157,6 +157,35 @@ a.cx-metric:hover { background: var(--muted); }
 .tp-node.mark-confirmed rect { stroke: var(--bad); stroke-width: 2.4; }
 .tp-node.mark-possible rect { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 6 4; }
 .tp-node.mark-clear rect { stroke: var(--ok); stroke-width: 1.8; }
+/* Interaction (V3 motion tokens from app/app.css; prefers-reduced-motion stops all of it there). */
+.tp-view { transform-origin: 0 0; }
+.tp-view.glide { transition: transform 300ms var(--ease-out, ease-out); }
+.tp-node rect, .tp-link path { transition: stroke var(--dur-1, 120ms) ease-out, stroke-width var(--dur-1, 120ms) ease-out, opacity var(--dur-2, 200ms) ease-out; }
+.tp-node, .tp-link { transition: opacity var(--dur-2, 200ms) ease-out; }
+.tp-node.hover rect { stroke: var(--primary); stroke-width: 2; filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.25)); }
+.tp-node.faded, .tp-link.faded { opacity: 0.18; }
+.tp-link.flow path { stroke: var(--primary); stroke-width: 2.2; stroke-dasharray: 6 12; animation: v3-flow 0.9s linear infinite; }
+.tp-link.flow.logical path { stroke-dasharray: 1.5 4; }
+.tp-pulse { fill: var(--bad); transform-box: fill-box; transform-origin: center; animation: v3-ring 1.6s var(--ease-out, ease-out) 3; opacity: 0; }
+.tp-zoom-k { align-self: center; min-width: 40px; text-align: right; font-size: 11px; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+.tp-card {
+  position: absolute; z-index: 5; width: 250px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: linear-gradient(var(--card), var(--card)), var(--bg); color: var(--fg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); font-size: 12px; cursor: default;
+  animation: v3-fade-in var(--dur-2, 200ms) var(--ease-out, ease-out) both;
+}
+.tp-card-kind { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-fg); }
+.tp-card-name { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.tp-card-sub { color: var(--muted-fg); overflow-wrap: anywhere; }
+.tp-card-row { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; color: var(--muted-fg); }
+.tp-card-state { font-weight: 600; }
+.tp-card-state.ok { color: var(--ok); } .tp-card-state.warn { color: var(--warn); } .tp-card-state.bad { color: var(--bad); } .tp-card-state.muted { color: var(--muted-fg); }
+.tp-card-facts { display: grid; gap: 2px; margin: 6px 0 0; }
+.tp-card-facts > div { display: flex; justify-content: space-between; gap: 8px; }
+.tp-card-facts dt { color: var(--muted-fg); }
+.tp-card-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.tp-card-path { margin-top: 6px; color: var(--muted-fg); }
+.tp-card-open { display: inline-block; margin-top: 8px; color: var(--primary); font-weight: 600; }
+.tp-card-open:hover { text-decoration: underline; }
 .tp-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 14px; border-top: 1px solid var(--border); }
 .tp-swatch { display: inline-block; width: 20px; height: 10px; border-radius: 3px; border: 1.5px solid var(--dim); vertical-align: -1px; }
 .tp-swatch.observed { border-color: var(--border-strong); }

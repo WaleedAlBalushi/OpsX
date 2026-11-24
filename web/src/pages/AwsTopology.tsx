@@ -411,6 +411,8 @@ function Diagram({
   });
   const [open, setOpen] = useState<string | null>(null);
   const [edge, setEdge] = useState<TEdge | null>(null);
+  // Hover a resource: its discovered relationships stay lit (and flow), everything else fades back.
+  const [hot, setHot] = useState<string | null>(null);
   const viewKey = `${view}:${region || "all"}`;
   const [saved, setSaved] = useState<Record<string, [number, number]>>(
     data.layouts[viewKey] ?? {},
@@ -527,6 +529,22 @@ function Diagram({
         };
       });
   }, [data.edges, layout, layers, view]);
+  const near = useMemo(() => {
+    if (!hot) return null;
+    const ids = new Set([hot]);
+    for (const e of edges) if (e.source === hot || e.target === hot) ids.add(e.source).add(e.target);
+    return ids.size > 1 ? ids : null;
+  }, [hot, edges]);
+  const shownNodes = near
+    ? nodes.map((n) => (n.type === "awsgroup" ? n : { ...n, className: near.has(n.id) ? "aws-n-on" : "aws-n-off" }))
+    : nodes;
+  const shownEdges = near
+    ? edges.map((e) =>
+        e.source === hot || e.target === hot
+          ? { ...e, className: `${e.className ?? ""} aws-e-on`, animated: true, zIndex: 3 }
+          : { ...e, className: `${e.className ?? ""} aws-e-off` },
+      )
+    : edges;
   const { fitView } = useReactFlow();
   const saveTimer = useMemo(() => ({ t: 0 as number | undefined }), []);
   const persist = (next: Record<string, [number, number]>) => {
@@ -709,10 +727,13 @@ function Diagram({
           aria-label="AWS architecture diagram"
         >
           <ReactFlow
-            nodes={nodes}
-            edges={edges}
+            nodes={shownNodes}
+            edges={shownEdges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
+            onNodeMouseEnter={(_, n) => n.type !== "awsgroup" && setHot(n.id)}
+            onNodeMouseLeave={() => setHot(null)}
+            onNodeDragStart={() => setHot(null)}
             onNodeDragStop={(_, n) => {
               const next = {
                 ...saved,

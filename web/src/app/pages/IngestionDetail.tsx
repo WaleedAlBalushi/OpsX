@@ -317,7 +317,7 @@ function PickBars({ bars, lines, picked, onPick, label, axis, small }: { bars: B
             b.value === null ? (
               <span className="block h-1/3 w-full rounded-sm border border-dashed border-border" />
             ) : (
-              <span className={cn("block w-full rounded-sm", FILL[b.tone])} style={{ height: pct(b.value) }} />
+              <span className={cn("v3-grow-y block w-full rounded-sm transition-[height] duration-(--dur-2)", FILL[b.tone])} style={{ height: pct(b.value) }} />
             );
           return onPick ? (
             <button key={b.key} type="button" title={tip} aria-label={tip} aria-pressed={picked === b.key} onClick={() => onPick(b.key)} className={cn("flex h-full min-w-0 flex-1 items-end rounded-sm outline-offset-1 hover:bg-accent/60", picked === b.key && "bg-accent ring-1 ring-primary/50")}>

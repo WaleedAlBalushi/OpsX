@@ -24,7 +24,14 @@
 
 /* Architecture diagram (A2). Group colours follow the AWS diagram convention, on OpsX tokens. */
 .aws-canvas { height: min(78vh, 900px); min-height: 480px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--canvas); overflow: hidden; }
-.aws-canvas .react-flow__node { font-family: var(--font); }
+.aws-canvas .react-flow__node { font-family: var(--font); transition: opacity var(--dur-2, 200ms) ease-out; }
+.aws-canvas .react-flow__edge { transition: opacity var(--dur-2, 200ms) ease-out; }
+.aws-canvas .react-flow__node.aws-n-off, .aws-canvas .react-flow__edge.aws-e-off { opacity: 0.2; }
+.aws-canvas .react-flow__edge.aws-e-on .react-flow__edge-path { stroke-width: 2.4; }
+.aws-canvas .react-flow__controls { box-shadow: none; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.aws-canvas .react-flow__controls-button { background: var(--card); border-bottom: 1px solid var(--border); color: var(--fg); fill: var(--fg); transition: background var(--dur-1, 120ms) ease-out; }
+.aws-canvas .react-flow__controls-button:hover { background: var(--muted); }
+.aws-canvas .react-flow__controls-button svg { fill: currentColor; }
 .aws-canvas .react-flow__attribution { display: none; }
 .aws-h { opacity: 0; width: 6px; height: 6px; min-width: 0; min-height: 0; border: 0; pointer-events: none; }
 .aws-topo-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 8px; }

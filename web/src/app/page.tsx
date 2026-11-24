@@ -5,6 +5,7 @@ import { ApiError } from "../api";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { ChartTip, useSlots } from "./charts";
 import { StatusIcon, toneText, type Tone } from "./status";
 
 // V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers
@@ -47,10 +48,10 @@ export function MoreLink({ to, children }: { to: string; children: ReactNode }) 
   return (
     <Link
       to={to}
-      className="inline-flex items-center gap-1 text-sm whitespace-nowrap text-primary underline-offset-4 hover:underline"
+      className="group/more inline-flex items-center gap-1 text-sm whitespace-nowrap text-primary underline-offset-4 hover:underline"
     >
       {children}
-      <ArrowRight className="size-3.5" aria-hidden />
+      <ArrowRight className="size-3.5 transition-transform duration-(--dur-1) group-hover/more:translate-x-0.5" aria-hidden />
     </Link>
   );
 }
@@ -104,7 +105,7 @@ export function Kpi({
   children?: ReactNode;
 }) {
   const body = (
-    <Card className="h-full gap-3 py-4 transition-colors group-hover/kpi:border-primary/50">
+    <Card className="h-full gap-3 py-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) group-hover/kpi:-translate-y-0.5 group-hover/kpi:border-primary/50 group-hover/kpi:shadow-md group-active/kpi:translate-y-0">
       <CardHeader className="px-4">
         <CardDescription className="text-xs font-medium tracking-wide uppercase">{label}</CardDescription>
         {state && <CardAction>{state}</CardAction>}
@@ -150,7 +151,7 @@ export function Meter({ percent, tone, label }: { percent: number | null; tone: 
       aria-valuenow={percent === null ? undefined : Math.round(p)}
       className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
     >
-      <div className={cn("h-full rounded-full transition-[width] duration-500", BAR[tone])} style={{ width: `${p}%` }} />
+      <div className={cn("v3-grow-x h-full rounded-full transition-[width] duration-500", BAR[tone])} style={{ width: `${p}%` }} />
     </div>
   );
 }
@@ -160,7 +161,7 @@ export function SegmentBar({ parts, label }: { parts: Array<{ value: number; ton
   const total = parts.reduce((n, p) => n + p.value, 0);
   return (
     <div className="space-y-1.5">
-      <div role="img" aria-label={`${label}: ${parts.map((p) => `${p.value} ${p.name}`).join(", ")}`} className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <div role="img" aria-label={`${label}: ${parts.map((p) => `${p.value} ${p.name}`).join(", ")}`} className="v3-grow-x flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
         {total > 0 &&
           parts.map((p) =>
             p.value ? <div key={p.name} className={BAR[p.tone]} style={{ width: `${(p.value / total) * 100}%` }} /> : null,
@@ -191,7 +192,7 @@ export function LinkTabs({ tabs, label }: { tabs: Array<{ label: string; to: str
             "-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors",
             t.active
               ? "border-primary font-medium text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground",
+              : "border-transparent text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground",
           )}
         >
           {t.label}
@@ -246,7 +247,7 @@ export function Initials({ name, className }: { name: string; className?: string
 
 export function LoadingBlock({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="space-y-2" aria-busy="true" aria-live="polite">
+    <div className="v3-delayed space-y-2" aria-busy="true" aria-live="polite">
       <span className="sr-only">Loading…</span>
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} className="h-10 w-full" />
@@ -257,7 +258,7 @@ export function LoadingBlock({ rows = 3 }: { rows?: number }) {
 
 export function EmptyNote({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div role="status" className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center">
+    <div role="status" className="v3-fade flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center">
       <Inbox className="size-6 text-muted-foreground" aria-hidden />
       <p className="text-sm font-medium text-foreground">{title}</p>
       {children && <div className="max-w-md text-sm text-muted-foreground">{children}</div>}
@@ -271,7 +272,7 @@ export function ErrorBlock({ error, what }: { error: unknown; what: string }) {
   if (!error) return null;
   const denied = error instanceof ApiError && error.status === 403;
   return (
-    <div role="alert" className="flex items-start gap-2 rounded-lg border border-status-bad/30 bg-status-bad/8 px-4 py-3 text-sm">
+    <div role="alert" className="v3-fade flex items-start gap-2 rounded-lg border border-status-bad/30 bg-status-bad/8 px-4 py-3 text-sm">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-bad" aria-hidden />
       <div>
         <div className="font-medium text-foreground">{denied ? `Your role can't open ${what}` : `Couldn't read ${what}`}</div>
@@ -301,7 +302,22 @@ export function DayBars({
   const max = Math.max(1, limit ?? 0, ...values, today?.estimate ?? 0) * 1.1;
   const w = 100 / Math.max(1, days.length);
   const y = (v: number) => height - (v / max) * height;
+  const { i: hot, handlers } = useSlots(days.length);
+  const hd = hot === null ? null : days[hot];
+  const isToday = hot === days.length - 1 && !!today;
   return (
+    <div role="group" className="relative rounded-sm outline-offset-2" aria-label="Daily volume against the allowance. Use the arrow keys to read each day." {...handlers}>
+    {hd && (
+      <ChartTip at={(hot! + 0.5) * w}>
+        <div className="font-medium text-foreground">{isToday ? `Today (${hd.day})` : hd.day}</div>
+        <div className="tabular-nums">
+          {isToday ? `${format(today!.used)} so far${today!.estimate !== null ? ` · ≈ ${format(today!.estimate)} by midnight` : ""}` : hd.value === null ? "No data that day (a gap, not zero)" : format(hd.value)}
+        </div>
+        {limit !== null && (isToday ? today!.used : hd.value) !== null && (
+          <div className="text-muted-foreground tabular-nums">{Math.round((((isToday ? today!.used : hd.value) ?? 0) / limit) * 100)}% of {format(limit)}</div>
+        )}
+      </ChartTip>
+    )}
     <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="h-40 w-full overflow-visible" role="img" aria-label="Daily volume against the allowance">
       <defs>
         <pattern id="v3-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -313,15 +329,14 @@ export function DayBars({
         const v = last ? (today.used ?? 0) : d.value;
         const over = limit !== null && (v ?? 0) > limit;
         return (
-          <g key={d.day}>
-            <title>{`${d.day}: ${format(last ? today.used : d.value)}${last && today.estimate !== null ? `, estimate ${format(today.estimate)} by midnight` : ""}`}</title>
+          <g key={d.day} opacity={hot !== null && hot !== i ? 0.55 : 1} className="transition-opacity duration-(--dur-1)">
             {last && today.estimate !== null && (
               <rect x={i * w + w * 0.15} width={w * 0.7} y={y(today.estimate)} height={height - y(today.estimate)} fill="var(--color-status-info)" opacity="0.25" rx="0.6" />
             )}
             {v === null ? (
               <rect x={i * w + w * 0.15} width={w * 0.7} y={height * 0.6} height={height * 0.4} fill="url(#v3-hatch)" />
             ) : (
-              <rect x={i * w + w * 0.15} width={w * 0.7} y={y(v)} height={height - y(v)} rx="0.6" fill={over ? "var(--color-status-warn)" : "var(--color-status-info)"} />
+              <rect className="v3-grow-y" x={i * w + w * 0.15} width={w * 0.7} y={y(v)} height={height - y(v)} rx="0.6" fill={over ? "var(--color-status-warn)" : "var(--color-status-info)"} />
             )}
           </g>
         );
@@ -330,5 +345,6 @@ export function DayBars({
         <line x1="0" x2="100" y1={y(limit)} y2={y(limit)} stroke="var(--color-status-bad)" strokeDasharray="1.5 1" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />
       )}
     </svg>
+    </div>
   );
 }

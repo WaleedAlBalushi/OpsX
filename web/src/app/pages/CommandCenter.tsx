@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Cloud, Radio } from "lucide-react";
 import { api } from "../../api";
@@ -93,6 +94,10 @@ interface Allowance {
   normal: number | null;
   days: Array<{ day: string; mib: number | null }>;
 }
+interface NotAttributed {
+  notAttributed: true;
+  scope: { customerId: string; owners: Array<{ id: string; name: string }>; shared: boolean };
+}
 interface AwsCC {
   account: { id: string; name: string; awsAccount: string | null; regions: string[] };
   freshness: { lastSuccess: string | null; collectorAlive: boolean };
@@ -136,6 +141,8 @@ interface QueueRow {
   title: string;
   provider: "Splunk" | "AWS";
   where: string;
+  /** The customer it belongs to, when it belongs to one (links the row with the customer table on hover). */
+  customer: string | null;
   what: string;
   who: string;
   at: string | null;
@@ -161,6 +168,11 @@ export function CommandCenter() {
     [account, hours, scope, tick],
   );
   const { rows: portfolio } = usePortfolio();
+  // Hover (or focus) a customer anywhere on the page: its problems, changes and row stay lit, the rest fades back.
+  const [hot, setHot] = useState<string | null>(null);
+  const link = (name: string | null) =>
+    name ? { onMouseEnter: () => setHot(name), onMouseLeave: () => setHot(null), onFocus: () => setHot(name), onBlur: () => setHot(null) } : {};
+  const fade = (name: string | null | undefined) => cn("transition-opacity duration-(--dur-2)", hot !== null && name !== hot && "opacity-35");
   const openOf = (m: { id: string; active: number }) => portfolio?.find((p) => p.id === m.id)?.issues.open ?? m.active;
 
   const data = ov.data;
@@ -176,7 +188,9 @@ export function CommandCenter() {
   const atRisk = allowances.filter((a) => riskOf(a) >= 2).length;
   const recovered = (week.data?.activity ?? []).filter((e) => e.kind === "recovered");
   const healthyEnvs = envs.filter((e) => e.reachable && e.health === "healthy").length;
-  const awsData = aws.data;
+  // With a customer chosen, an AWS account that belongs to someone else answers "not attributed", not figures.
+  const notMine = aws.data && "notAttributed" in aws.data ? (aws.data as unknown as NotAttributed) : null;
+  const awsData = notMine ? null : aws.data;
   const awsQueue = awsData?.queue ?? [];
   const waiting = counts.data?.counts.changes_waiting ?? null;
 
@@ -188,6 +202,7 @@ export function CommandCenter() {
       title: x.title,
       provider: "Splunk",
       where: x.customer_name ?? "Shared Splunk",
+      customer: x.customer_name ?? null,
       what: LEVEL_LABEL[x.analysis.level ?? x.root_level ?? ""] ?? "Level not known",
       who: x.assigned_to_name ? `With ${x.assigned_to_name}` : x.acknowledged_at ? "Acknowledged" : "Not taken yet",
       at: x.opened_at,
@@ -199,6 +214,7 @@ export function CommandCenter() {
       title: x.title,
       provider: "AWS",
       where: awsData?.account.name ?? "AWS",
+      customer: null,
       what: x.kind.charAt(0).toUpperCase() + x.kind.slice(1),
       who: x.certainty,
       at: null,
@@ -208,7 +224,7 @@ export function CommandCenter() {
 
   const broken = queue.some((x) => x.tone === "bad");
   // Until AWS has answered, the headline must not read as complete.
-  const awsPending = !!account && !awsData && !aws.error;
+  const awsPending = !!account && !awsData && !notMine && !aws.error;
   const title = !s
     ? ""
     : queue.length
@@ -259,7 +275,7 @@ export function CommandCenter() {
           to="/issues"
           value={queue.length}
           unit={`${situations.length} Splunk · ${
-            awsData ? `${awsQueue.length} AWS` : accounts.data && !accounts.data.length ? "no AWS account" : aws.error ? "AWS not read" : "AWS reading…"
+            awsData ? `${awsQueue.length} AWS` : (accounts.data && !accounts.data.length) || notMine ? "no AWS account" : aws.error ? "AWS not read" : "AWS reading…"
           }`}
           tone={queue.length ? (broken ? "bad" : "warn") : "ok"}
           note={`${recovered.length} verified recover${recovered.length === 1 ? "y" : "ies"} in 7 days${recovered[0] ? `, last ${ago(recovered[0].at)} ago` : ""}`}
@@ -314,7 +330,9 @@ export function CommandCenter() {
           note={
             accounts.data && !accounts.data.length
               ? "No AWS account connected"
-              : awsData
+              : notMine
+                ? "No AWS account for this customer"
+                : awsData
                 ? `${awsData.account.name} · read ${ago(awsData.freshness.lastSuccess) ?? "never"} ago`
                 : aws.error
                   ? "AWS read failed"
@@ -346,8 +364,8 @@ export function CommandCenter() {
           ) : (
             <ul className="divide-y">
               {queue.slice(0, 8).map((x) => (
-                <li key={x.key}>
-                  <Link to={x.to} className="flex items-start gap-3 px-5 py-3 transition-colors hover:bg-accent">
+                <li key={x.key} className={fade(x.customer)}>
+                  <Link to={x.to} {...link(x.customer)} className="flex items-start gap-3 px-5 py-3 transition-colors hover:bg-accent">
                     <StatusIcon tone={x.tone} className="mt-0.5" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-foreground">{x.title}</span>
@@ -379,8 +397,8 @@ export function CommandCenter() {
           ) : (
             <ul className="divide-y">
               {data.activity.slice(0, 7).map((e) => (
-                <li key={e.key}>
-                  <Link to={e.to} className="flex items-start gap-3 px-5 py-2.5 transition-colors hover:bg-accent">
+                <li key={e.key} className={fade(e.customer)}>
+                  <Link to={e.to} {...link(e.customer)} className="flex items-start gap-3 px-5 py-2.5 transition-colors hover:bg-accent">
                     <StatusIcon tone={e.kind === "recovered" ? "ok" : e.kind === "review" ? "unk" : toneOf(e.condition)} className="mt-0.5" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-foreground">{e.title}</span>
@@ -436,7 +454,7 @@ export function CommandCenter() {
             </div>
           )}
         </Section>
-        <AwsSection data={awsData} error={aws.error} connected={accounts.data ? accounts.data.length > 0 : null} />
+        <AwsSection data={awsData} error={aws.error} connected={accounts.data ? accounts.data.length > 0 : null} notMine={notMine} />
       </div>
 
       <AutomationSection waitingChanges={waiting} tick={tick} />
@@ -462,7 +480,7 @@ export function CommandCenter() {
               {[...data.matrix]
                 .sort((a, b) => openOf(b) - openOf(a) || a.name.localeCompare(b.name))
                 .map((m) => (
-                  <TableRow key={m.id}>
+                  <TableRow key={m.id} {...link(m.name)} className={cn(fade(m.name), hot === m.name && "bg-muted/50")}>
                     <TableCell className="pl-5 font-medium">
                       <Link className="hover:underline" to={`/customers/${m.id}`}>{m.name}</Link>
                       <div className="text-xs font-normal text-muted-foreground">{m.status.charAt(0).toUpperCase() + m.status.slice(1)}</div>
@@ -681,11 +699,15 @@ function Fact({ label, value, sub, tone }: { label: string; value: string; sub?:
   );
 }
 
-function AwsSection({ data, error, connected }: { data: AwsCC | null; error: unknown; connected: boolean | null }) {
+function AwsSection({ data, error, connected, notMine }: { data: AwsCC | null; error: unknown; connected: boolean | null; notMine: NotAttributed | null }) {
   return (
     <Section title={data ? `AWS · ${data.account.name}` : "AWS"} description={data ? `${data.account.awsAccount ?? ""} · ${data.account.regions.join(", ")}` : undefined} action={<MoreLink to="/aws">AWS Command Center</MoreLink>}>
       {connected === false ? (
         <EmptyNote title="No AWS account connected" action={<Button asChild size="sm" variant="outline"><Link to="/aws/accounts">Accounts & Access</Link></Button>} />
+      ) : notMine ? (
+        <EmptyNote title="No AWS account for this customer">
+          The connected AWS account belongs to {notMine.scope.owners.map((o) => o.name).join(", ") || "another customer"}. Clear the customer filter to see it.
+        </EmptyNote>
       ) : error ? (
         <ErrorBlock error={error} what="AWS" />
       ) : !data ? (

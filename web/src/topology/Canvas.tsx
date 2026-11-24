@@ -7,11 +7,15 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Maximize, Minus, Plus } from "lucide-react";
-import { KIND_LABEL, NODE_H, NODE_W, type Evidence, type Point } from "./model";
+import { EVIDENCE_LABEL, KIND_LABEL, NODE_H, NODE_W, type Evidence, type Point } from "./model";
 
 // Topology canvas: the one drawing surface for fleet, architecture, relationships and impact. Zoom, pan, drag. A box
 // shows its kind, its state as a word and an icon, and a border that says how OpsX knows about it.
+// Hover (or keyboard focus) a box: a card with its health and evidence, and the path data takes through it stays lit
+// (everything upstream and downstream along recorded or observed links); the rest fades. Double-click, or "Open" on
+// the card, goes to the resource's own page. Links never get a health colour: OpsX doesn't measure a link's health.
 
 export interface CanvasNode {
   key: string;
@@ -22,6 +26,11 @@ export interface CanvasNode {
   evidence: Evidence;
   mark?: "start" | "confirmed" | "possible" | "clear" | "dim";
   issues?: number;
+  /** The resource's own page (Resource 360°, Splunk environment, customer), when it has one. */
+  to?: string | null;
+  facts?: Array<[string, string]>;
+  lastEvidence?: string | null;
+  checks?: number;
 }
 
 export interface CanvasLink {
@@ -44,6 +53,12 @@ const NOT_CHECKED = { icon: "–", word: "Not checked", tone: "muted" };
 
 const clip = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n - 1)}…` : s;
+
+const since = (iso: string | null | undefined) => {
+  if (!iso) return null;
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  return min < 1 ? "just now" : min < 120 ? `${min} min ago` : min < 2880 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`;
+};
 
 function curve(a: Point, b: Point) {
   const leftToRight = b.x >= a.x + NODE_W;
@@ -71,6 +86,26 @@ function curve(a: Point, b: Point) {
   };
 }
 
+// Everything reachable from `start` following link direction (down) and against it (up).
+function reach(start: string, links: CanvasLink[]) {
+  const walk = (next: (l: CanvasLink) => [string, string]) => {
+    const seen = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+      const at = queue.shift()!;
+      for (const l of links) {
+        const [a, b] = next(l);
+        if (a === at && !seen.has(b)) {
+          seen.add(b);
+          queue.push(b);
+        }
+      }
+    }
+    return seen;
+  };
+  return { down: walk((l) => [l.from, l.to]), up: walk((l) => [l.to, l.from]) };
+}
+
 export function Canvas({
   nodes,
   links,
@@ -95,10 +130,34 @@ export function Canvas({
   fill?: boolean; // Take all the height the workspace gives it.
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
   const [view, setView] = useState({ x: 20, y: 20, k: 1 });
   const viewRef = useRef(view);
   viewRef.current = view;
+  // Smooth only for jumps the user asked for (buttons, fit, find); wheel and drag follow the hand directly.
+  const [gliding, setGliding] = useState(false);
+  const glide = useRef<number | undefined>(undefined);
+  const jump = (next: (v: typeof view) => typeof view) => {
+    setGliding(true);
+    window.clearTimeout(glide.current);
+    glide.current = window.setTimeout(() => setGliding(false), 320);
+    setView(next);
+  };
   const [hover, setHover] = useState<string | null>(null);
+  const leave = useRef<number | undefined>(undefined);
+  const enter = (key: string) => {
+    window.clearTimeout(leave.current);
+    setHover(key);
+  };
+  // A short grace period, so the pointer can travel from the box onto its card.
+  const exit = () => {
+    window.clearTimeout(leave.current);
+    leave.current = window.setTimeout(() => setHover(null), 160);
+  };
+  useEffect(() => () => {
+    window.clearTimeout(leave.current);
+    window.clearTimeout(glide.current);
+  }, []);
   const drag = useRef<
     | {
         mode: "pan" | "node";
@@ -126,45 +185,51 @@ export function Canvas({
       (el.clientWidth - pad * 2) / (maxX - minX || 1),
       (el.clientHeight - pad * 2) / (maxY - minY || 1),
     );
-    setView({
+    return {
       k,
       x: (el.clientWidth - (maxX - minX) * k) / 2 - minX * k,
       y: (el.clientHeight - (maxY - minY) * k) / 2 - minY * k,
-    });
+    };
   }, [positions]);
 
   // Fit when the set of boxes changes, never while someone is dragging one.
   const shape = useMemo(() => nodes.map((n) => n.key).join("|"), [nodes]);
-  useEffect(fit, [shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const v = fit();
+    if (v) setView(v);
+  }, [shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  const refit = () => {
+    const v = fit();
+    if (v) jump(() => v);
+  };
 
   useEffect(() => {
     const p = center ? positions.get(center) : null;
     const el = box.current;
     if (!p || !el) return;
-    setView((v) => ({
+    jump((v) => ({
       ...v,
       x: el.clientWidth / 2 - (p.x + NODE_W / 2) * v.k,
       y: el.clientHeight / 2 - (p.y + NODE_H / 2) * v.k,
     }));
   }, [center]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const zoomAt = (factor: number, cx: number, cy: number) =>
-    setView((v) => {
-      const k = Math.min(2.5, Math.max(0.15, v.k * factor));
-      const r = k / v.k;
-      return { k, x: cx - (cx - v.x) * r, y: cy - (cy - v.y) * r };
-    });
+  const zoomBy = (factor: number, cx: number, cy: number) => (v: typeof view) => {
+    const k = Math.min(2.5, Math.max(0.15, v.k * factor));
+    const r = k / v.k;
+    return { k, x: cx - (cx - v.x) * r, y: cy - (cy - v.y) * r };
+  };
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      zoomAt(e.deltaY < 0 ? 1.12 : 0.89, e.clientX - r.left, e.clientY - r.top);
+      setView(zoomBy(e.deltaY < 0 ? 1.12 : 0.89, e.clientX - r.left, e.clientY - r.top));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const down = (e: ReactPointerEvent, key?: string) => {
     if (e.button !== 0) return;
@@ -188,6 +253,7 @@ export function Canvas({
     const dy = e.clientY - d.sy;
     if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
     if (!d.moved) return;
+    setHover(null);
     if (d.mode === "pan") setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
     else if (onMove && d.key)
       onMove(d.key, {
@@ -201,7 +267,17 @@ export function Canvas({
     if (!d || d.moved) return;
     onSelect(d.mode === "node" && d.key ? (d.key === selected ? null : d.key) : null);
   };
+  const byKey = useMemo(() => new Map(nodes.map((n) => [n.key, n])), [nodes]);
+  const open = (key: string) => {
+    const to = byKey.get(key)?.to;
+    if (to) navigate(to);
+  };
   const keys = (e: ReactKeyboardEvent, key: string) => {
+    if (e.key === "Enter" && e.shiftKey) {
+      e.preventDefault();
+      open(key);
+      return;
+    }
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       onSelect(key === selected ? null : key);
@@ -218,37 +294,82 @@ export function Canvas({
     (box.current?.clientWidth ?? 800) / 2,
     (box.current?.clientHeight ?? height) / 2,
   ] as const;
+  // Zoom keys anywhere inside the diagram (a box or a zoom button has focus).
+  const zoomKeys = (e: ReactKeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "+" || e.key === "=") jump(zoomBy(1.25, ...center0()));
+    else if (e.key === "-") jump(zoomBy(0.8, ...center0()));
+    else if (e.key === "0") refit();
+    else return;
+    e.preventDefault();
+  };
+
+  // The lit path: what the hovered (else selected) box sends to and receives from.
+  const focus = hover ?? selected;
+  const path = useMemo(() => {
+    if (!focus || !byKey.has(focus)) return null;
+    const { down: dn, up: upward } = reach(focus, links);
+    const nodesOn = new Set([...dn, ...upward]);
+    const linksOn = new Set(
+      links.filter((l) => (dn.has(l.from) && dn.has(l.to)) || (upward.has(l.from) && upward.has(l.to))).map((l) => l.key),
+    );
+    return { nodesOn, linksOn };
+  }, [focus, links, byKey]);
+  const lit = path && path.nodesOn.size > 1 ? path : null;
+
+  const hovered = hover ? byKey.get(hover) : null;
+  const hp = hover ? positions.get(hover) : null;
+  const card = (() => {
+    if (!hovered || !hp || !box.current) return null;
+    const w = box.current.clientWidth;
+    const h = box.current.clientHeight;
+    const right = view.x + (hp.x + NODE_W) * view.k + 10;
+    const left = view.x + hp.x * view.k - 10;
+    const flip = right + 260 > w;
+    // Kept inside the diagram: about 230 px tall at most.
+    return { x: flip ? Math.max(8, left - 260) : right, y: Math.max(8, Math.min(view.y + hp.y * view.k, h - 238)) };
+  })();
+
   return (
     <div
       ref={box}
       className="tp-canvas"
       style={fill ? undefined : { height }}
       data-fill={fill || undefined}
+      data-lit={lit ? "" : undefined}
       onPointerDown={(e) => down(e)}
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={() => (drag.current = null)}
+      onKeyDown={zoomKeys}
     >
-      <svg width="100%" height="100%" role="group" aria-label={label}>
+      <svg width="100%" height="100%" role="group" aria-label={`${label}. Plus and minus zoom, 0 fits; Enter selects a box, Shift+Enter opens it.`}>
         <defs>
           <marker id="tp-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L8,4 L0,8 z" className="tp-arrow" />
           </marker>
         </defs>
-        <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+        <g
+          className={gliding ? "tp-view glide" : "tp-view"}
+          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}
+        >
           {links.map((l) => {
             const a = positions.get(l.from);
             const b = positions.get(l.to);
             if (!a || !b) return null;
             const { d, mid } = curve(a, b);
-            const near =
-              l.hot || l.from === selected || l.to === selected || l.from === hover || l.to === hover;
+            const onPath = !!lit?.linksOn.has(l.key);
+            const near = l.hot || onPath || l.from === selected || l.to === selected;
+            const named = l.from === focus || l.to === focus || (l.hot && !lit);
             return (
-              <g key={l.key} className={`tp-link${near ? " hot" : ""}${l.evidence === "configured" ? " configured" : ""}${l.logical ? " logical" : ""}`}>
+              <g
+                key={l.key}
+                className={`tp-link${near ? " hot" : ""}${onPath ? " flow" : ""}${lit && !onPath ? " faded" : ""}${l.evidence === "configured" ? " configured" : ""}${l.logical ? " logical" : ""}`}
+              >
                 <path d={d} markerEnd="url(#tp-arrow)">
                   <title>{l.label}</title>
                 </path>
-                {near && (
+                {named && (
                   <text x={mid.x} y={mid.y - 5} textAnchor="middle">
                     {l.label}
                   </text>
@@ -261,21 +382,24 @@ export function Canvas({
             if (!p) return null;
             const s = n.state ? (STATE[n.state] ?? NOT_CHECKED) : NOT_CHECKED;
             const showState = n.evidence !== "configured" && n.kind !== "opsx";
+            const faded = lit && !lit.nodesOn.has(n.key);
             return (
               <g
                 key={n.key}
                 transform={`translate(${p.x},${p.y})`}
-                className={`tp-node ev-${n.evidence}${n.key === selected ? " on" : ""}${n.mark ? ` mark-${n.mark}` : ""}`}
+                className={`tp-node ev-${n.evidence}${n.key === selected ? " on" : ""}${n.key === hover ? " hover" : ""}${faded ? " faded" : ""}${n.mark ? ` mark-${n.mark}` : ""}`}
                 role="button"
                 tabIndex={0}
                 aria-pressed={n.key === selected}
                 aria-label={`${KIND_LABEL[n.kind] ?? n.kind} ${n.name}, ${n.evidence === "configured" ? "recorded by a person, health unknown" : s.word}${n.issues ? `, ${n.issues} open issues` : ""}`}
                 onPointerDown={(e) => down(e, n.key)}
-                onPointerEnter={() => setHover(n.key)}
-                onPointerLeave={() => setHover(null)}
+                onPointerEnter={() => !drag.current && enter(n.key)}
+                onPointerLeave={exit}
+                onFocus={() => enter(n.key)}
+                onBlur={exit}
+                onDoubleClick={() => open(n.key)}
                 onKeyDown={(e) => keys(e, n.key)}
               >
-                <title>{`${n.name}${n.sub ? ` · ${n.sub}` : ""}`}</title>
                 <rect width={NODE_W} height={NODE_H} rx={7} />
                 <text x={12} y={16} className="tp-kind">
                   {(KIND_LABEL[n.kind] ?? n.kind).toUpperCase()}
@@ -288,6 +412,8 @@ export function Canvas({
                 </text>
                 {showState && (
                   <g transform={`translate(${NODE_W - 16},15)`} className={`tp-state ${s.tone}`}>
+                    {/* A broken resource draws the eye once when it appears; reduced motion keeps it still. */}
+                    {s.tone === "bad" && <circle r={8} className="tp-pulse" />}
                     <circle r={8} />
                     <text textAnchor="middle" y={3.5}>
                       {s.icon}
@@ -304,16 +430,67 @@ export function Canvas({
           })}
         </g>
       </svg>
+      {hovered && card && (
+        <div
+          className="tp-card"
+          role="tooltip"
+          style={{ left: card.x, top: card.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerEnter={() => enter(hovered.key)}
+          onPointerLeave={exit}
+        >
+          <div className="tp-card-kind">{KIND_LABEL[hovered.kind] ?? hovered.kind}</div>
+          <div className="tp-card-name">{hovered.name}</div>
+          {hovered.sub && <div className="tp-card-sub">{hovered.sub}</div>}
+          <div className="tp-card-row">
+            {hovered.evidence === "configured" || hovered.kind === "opsx" ? (
+              <span className="tp-card-state muted">Health unknown</span>
+            ) : (
+              <span className={`tp-card-state ${(hovered.state ? (STATE[hovered.state] ?? NOT_CHECKED) : NOT_CHECKED).tone}`}>
+                {(hovered.state ? (STATE[hovered.state] ?? NOT_CHECKED) : NOT_CHECKED).icon}{" "}
+                {(hovered.state ? (STATE[hovered.state] ?? NOT_CHECKED) : NOT_CHECKED).word}
+              </span>
+            )}
+            <span title={EVIDENCE_LABEL[hovered.evidence].means}>{EVIDENCE_LABEL[hovered.evidence].word}</span>
+          </div>
+          <dl className="tp-card-facts">
+            {[
+              ...(hovered.checks !== undefined ? [["Checks", String(hovered.checks || "none")]] : []),
+              ["Open problems", String(hovered.issues ?? 0)],
+              ...(since(hovered.lastEvidence) ? [["Last evidence", since(hovered.lastEvidence)!]] : []),
+              ...(hovered.facts ?? []).slice(0, 3),
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd title={v}>{clip(v ?? "", 32)}</dd>
+              </div>
+            ))}
+          </dl>
+          {lit && (
+            <div className="tp-card-path">
+              Path: {lit.nodesOn.size - 1} connected resource{lit.nodesOn.size === 2 ? "" : "s"} lit
+            </div>
+          )}
+          {hovered.to ? (
+            <Link className="tp-card-open" to={hovered.to}>
+              Open details →
+            </Link>
+          ) : (
+            <div className="tp-card-path">Click to select</div>
+          )}
+        </div>
+      )}
       <div className="tp-zoom" onPointerDown={(e) => e.stopPropagation()}>
-        <button type="button" className="btn btn-sm" aria-label="Zoom in" onClick={() => zoomAt(1.25, ...center0())}>
+        <button type="button" className="btn btn-sm" aria-label="Zoom in (+)" title="Zoom in (+)" onClick={() => jump(zoomBy(1.25, ...center0()))}>
           <Plus size={14} aria-hidden="true" />
         </button>
-        <button type="button" className="btn btn-sm" aria-label="Zoom out" onClick={() => zoomAt(0.8, ...center0())}>
+        <button type="button" className="btn btn-sm" aria-label="Zoom out (−)" title="Zoom out (−)" onClick={() => jump(zoomBy(0.8, ...center0()))}>
           <Minus size={14} aria-hidden="true" />
         </button>
-        <button type="button" className="btn btn-sm" aria-label="Fit to view" onClick={fit}>
+        <button type="button" className="btn btn-sm" aria-label="Fit to screen (0)" title="Fit to screen (0)" onClick={refit}>
           <Maximize size={14} aria-hidden="true" />
         </button>
+        <span className="tp-zoom-k" aria-live="polite">{Math.round(view.k * 100)}%</span>
       </div>
     </div>
   );
@@ -329,6 +506,7 @@ export function CanvasLegend() {
       <span><i className="tp-swatch configured" /> Configured · recorded by a person, health unknown</span>
       <span>··· Logical: logs arrive here, the path isn't recorded</span>
       <span>✓ Healthy · ! Degraded · ✕ Broken · ? Unknown · – Not checked</span>
+      <span>Hover a box: its upstream and downstream path stays lit. Double-click opens it. Links show a relationship, never a health.</span>
     </div>
     </details>
   );

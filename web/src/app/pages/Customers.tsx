@@ -253,7 +253,7 @@ function CustomerCard({ p, m }: { p: PortfolioRow; m: MatrixRow | null }) {
     <article
       aria-label={p.name}
       className={cn(
-        "flex flex-col gap-4 rounded-xl border bg-card p-4 transition-colors",
+        "flex flex-col gap-4 rounded-xl border bg-card p-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md",
         tone === "bad" && "border-status-bad/40",
         tone === "warn" && "border-status-warn/40",
       )}

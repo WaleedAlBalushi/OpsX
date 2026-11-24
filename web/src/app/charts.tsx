@@ -1,5 +1,45 @@
+import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { Tone } from "./status";
+
+/** A chart tooltip anchored above a horizontal position (0–100%). Kept inside the chart's edges. */
+export function ChartTip({ at, children }: { at: number; children: ReactNode }) {
+  return (
+    <div
+      role="status"
+      className="v3-fade pointer-events-none absolute bottom-full z-20 mb-1.5 w-max max-w-64 -translate-x-1/2 rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
+      style={{ left: `${Math.min(88, Math.max(12, at))}%` }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Hover and arrow-key navigation over `count` evenly spaced slots. Returns the active slot and the handlers. */
+export function useSlots(count: number) {
+  const [i, setI] = useState<number | null>(null);
+  const fromPointer = (e: PointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setI(Math.min(count - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * count))));
+  };
+  const keys = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      setI((v) => Math.min(count - 1, Math.max(0, (v ?? count - 1) + (e.key === "ArrowRight" ? 1 : -1))));
+    } else if (e.key === "Escape") setI(null);
+  };
+  return {
+    i,
+    handlers: {
+      tabIndex: 0,
+      onPointerMove: fromPointer,
+      onPointerDown: fromPointer,
+      onPointerLeave: () => setI(null),
+      onBlur: () => setI(null),
+      onKeyDown: keys,
+    },
+  };
+}
 
 // V3 charts: small, dependency-free SVG charts that read the theme tokens, so dark and light both work.
 // A missing value is drawn as a gap (never as zero), and every chart has a text label for screen readers.
@@ -30,8 +70,11 @@ export function BandBars({
   const max = Math.max(1, band?.high ?? 0, ...points.map((p) => p.value ?? 0)) * 1.1;
   const w = 100 / Math.max(1, points.length);
   const y = (v: number) => height - (v / max) * height;
+  const { i: hot, handlers } = useSlots(points.length);
   return (
     <div className="space-y-1">
+      <div role="group" className="relative rounded-sm outline-offset-2" {...handlers} aria-label={`${label}. Use the arrow keys to read each bar.`}>
+      {hot !== null && points[hot] && <ChartTip at={(hot + 0.5) * w}>{points[hot].tip}</ChartTip>}
       <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="w-full overflow-visible" style={{ height }} role="img" aria-label={label}>
         <defs>
           <pattern id="v3-gap" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -43,17 +86,18 @@ export function BandBars({
             <title>{band.label}</title>
           </rect>
         )}
+        {hot !== null && <rect x={hot * w} width={w} y={0} height={height} fill="var(--color-foreground)" opacity="0.06" />}
         {points.map((p, i) => (
-          <g key={p.key}>
-            <title>{p.tip}</title>
+          <g key={p.key} opacity={hot !== null && hot !== i ? 0.55 : 1} className="transition-opacity duration-(--dur-1)">
             {p.value === null ? (
               <rect x={i * w + w * 0.15} width={w * 0.7} y={height - 6} height={6} fill="url(#v3-gap)" />
             ) : (
-              <rect x={i * w + w * 0.15} width={w * 0.7} y={y(p.value)} height={Math.max(0.5, height - y(p.value))} rx="0.4" fill={FILL[p.tone]} />
+              <rect className="v3-grow-y" x={i * w + w * 0.15} width={w * 0.7} y={y(p.value)} height={Math.max(0.5, height - y(p.value))} rx="0.4" fill={FILL[p.tone]} />
             )}
           </g>
         ))}
       </svg>
+      </div>
       {axis && (
         <div className="flex justify-between text-[11px] text-muted-foreground">
           <span>{axis[0]}</span>
@@ -98,13 +142,59 @@ export function LineChart({
     }
     return d.trim();
   };
+  // Crosshair: the nearest measured time under the pointer (or chosen with the arrow keys), every series at it.
+  const times = [...new Set(all.filter((p) => p.v !== null).map((p) => p.t))].sort((a, b) => a - b);
+  const [at, setAt] = useState<number | null>(null);
   if (!all.length || !all.some((p) => p.v !== null))
     return <p className="text-sm text-muted-foreground">Nothing measured in this period yet.</p>;
   const fmt = (t: number) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const nearest = (t: number) => times.reduce((best, x, i) => (Math.abs(x - t) < Math.abs(times[best]! - t) ? i : best), 0);
+  const hoverT = at === null ? null : (times[at] ?? null);
+  const valueAt = (s: (typeof series)[number], t: number) => {
+    const p = s.points.reduce<{ t: number; v: number | null } | null>((b, q) => (q.v !== null && (!b || Math.abs(q.t - t) < Math.abs(b.t - t)) ? q : b), null);
+    // Only a point close to the crosshair counts; a series without data there shows a dash, not a borrowed value.
+    return p && Math.abs(p.t - t) <= (t1 - t0) / Math.max(8, times.length) ? p.v : null;
+  };
+  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setAt(nearest(t0 + ((e.clientX - r.left) / r.width) * (t1 - t0)));
+  };
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return e.key === "Escape" && setAt(null);
+    e.preventDefault();
+    setAt((v) => Math.min(times.length - 1, Math.max(0, (v ?? times.length - 1) + (e.key === "ArrowRight" ? 1 : -1))));
+  };
   return (
     <div className="space-y-1.5">
-      <div className="relative">
-        <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="w-full overflow-visible" style={{ height }} role="img" aria-label={label}>
+      <div
+        role="group"
+        tabIndex={0}
+        aria-label={`${label}. Use the arrow keys to read each point.`}
+        className="relative rounded-sm outline-offset-2"
+        onPointerMove={onMove}
+        onPointerDown={onMove}
+        onPointerLeave={() => setAt(null)}
+        onBlur={() => setAt(null)}
+        onKeyDown={onKey}
+      >
+        {hoverT !== null && (
+          <ChartTip at={x(hoverT)}>
+            <div className="mb-1 font-medium text-foreground">{fmt(hoverT)}</div>
+            {series.map((s) => {
+              const v = valueAt(s, hoverT);
+              return (
+                <div key={s.name} className="flex items-center justify-between gap-3">
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <span className="h-0.5 w-3" style={{ background: FILL[s.tone] }} aria-hidden />
+                    {s.name}
+                  </span>
+                  <span className="tabular-nums">{v === null ? "—" : `${Math.round(v * 10) / 10} ${unit}`}</span>
+                </div>
+              );
+            })}
+          </ChartTip>
+        )}
+        <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="v3-fade w-full overflow-visible" style={{ height }} role="img" aria-label={label}>
           {[0.25, 0.5, 0.75].map((f) => (
             <line key={f} x1="0" x2="100" y1={height * f} y2={height * f} stroke="var(--color-border)" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />
           ))}
@@ -114,7 +204,22 @@ export function LineChart({
           {series.map((s) => (
             <path key={s.name} d={path(s.points)} fill="none" stroke={FILL[s.tone]} strokeWidth="1.8" strokeDasharray={s.dashed ? "3 2" : undefined} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
           ))}
+          {hoverT !== null && (
+            <line x1={x(hoverT)} x2={x(hoverT)} y1="0" y2={height} stroke="var(--color-muted-foreground)" strokeWidth="1" strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
+          )}
         </svg>
+        {hoverT !== null &&
+          series.map((s) => {
+            const v = valueAt(s, hoverT);
+            return v === null ? null : (
+              <span
+                key={s.name}
+                aria-hidden
+                className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card"
+                style={{ left: `${x(hoverT)}%`, top: y(v), background: FILL[s.tone] }}
+              />
+            );
+          })}
         <span className="absolute top-0 left-0 text-[11px] text-muted-foreground">{Math.round(vmax)} {unit}</span>
       </div>
       <div className="flex justify-between text-[11px] text-muted-foreground">
@@ -152,8 +257,8 @@ export function Runway({
   return (
     <div className="space-y-1">
       <div className="relative h-3 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label={`Used ${format(used)}, estimate ${format(estimate)}, allowance ${format(allowance)}`}>
-        {estimate !== null && <div className="absolute inset-y-0 left-0 bg-status-info/30" style={{ width: pct(estimate) }} />}
-        {used !== null && <div className={cn("absolute inset-y-0 left-0", used > allowance ? "bg-status-warn" : "bg-status-info")} style={{ width: pct(used) }} />}
+        {estimate !== null && <div className="v3-grow-x absolute inset-y-0 left-0 bg-status-info/30" style={{ width: pct(estimate) }} />}
+        {used !== null && <div className={cn("v3-grow-x absolute inset-y-0 left-0", used > allowance ? "bg-status-warn" : "bg-status-info")} style={{ width: pct(used) }} />}
         <div className="absolute inset-y-0 w-0.5 bg-status-bad" style={{ left: pct(allowance) }} title={`Allowance ${format(allowance)}`} />
         {licence !== null && <div className="absolute inset-y-0 w-0.5 bg-foreground/60" style={{ left: pct(licence) }} title={`Splunk licence ${format(licence)}`} />}
       </div>

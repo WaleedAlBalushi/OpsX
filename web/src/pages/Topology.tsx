@@ -73,6 +73,10 @@ const toCanvas = (n: TopoNode, mark?: CanvasNode["mark"]): CanvasNode => ({
   evidence: n.evidence,
   issues: n.issues.length,
   mark,
+  to: n.to,
+  facts: n.facts,
+  lastEvidence: n.lastEvidence,
+  checks: n.checks.length,
 });
 
 // The customer a view is about: the link, then the global scope, then the only customer there is.

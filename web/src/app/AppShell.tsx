@@ -42,6 +42,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { allowed, locate, SEARCH_EXTRA, WORKSPACES, type Counter } from "./nav";
+import { useEnter } from "./motion";
 import { ago, StatusDot, toneOf } from "./status";
 
 // OpsX V3 application shell: one sidebar with the eight workspaces, one header with the controls every page shares
@@ -121,6 +122,8 @@ function Frame({ children }: { children: ReactNode }) {
   const { setOpenMobile } = useSidebar();
   useEffect(() => setOpenMobile(false), [pathname, search, setOpenMobile]);
   useTableLabels();
+  // A short fade when the page or its tab changes, so the eye follows the switch. Same page, new filter: no motion.
+  const main = useEnter<HTMLElement>(`${pathname}|${new URLSearchParams(search).get("tab") ?? ""}`);
   // Ctrl+K / Cmd+K anywhere, or "/" outside a text field, opens search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -151,7 +154,7 @@ function Frame({ children }: { children: ReactNode }) {
         <header className="topbar">
           <div id="topbar-slot" />
         </header>
-        <main className="page" key={tick}>
+        <main className="page" key={tick} ref={main}>
           {children}
         </main>
       </SidebarInset>

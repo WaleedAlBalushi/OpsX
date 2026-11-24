@@ -94,6 +94,56 @@
   --radius-xl: var(--radius);
 }
 
+/* Motion. One timing scale for the whole app, so every hover, panel and chart moves alike. Motion only explains a
+   change (something opened, arrived, grew, is selected); nothing loops except a flow along a highlighted path.
+   prefers-reduced-motion turns all of it off. */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-1: 120ms; /* hover, press */
+  --dur-2: 200ms; /* open, close, page enter */
+  --dur-3: 420ms; /* charts growing in */
+}
+@keyframes v3-collapse-down {
+  from { height: 0; opacity: 0; }
+  to { height: var(--radix-collapsible-content-height); opacity: 1; }
+}
+@keyframes v3-collapse-up {
+  from { height: var(--radix-collapsible-content-height); opacity: 1; }
+  to { height: 0; opacity: 0; }
+}
+@keyframes v3-grow-x { from { transform: scaleX(0); } }
+@keyframes v3-grow-y { from { transform: scaleY(0); } }
+@keyframes v3-fade-in { from { opacity: 0; } }
+@keyframes v3-flow { to { stroke-dashoffset: -18; } }
+@keyframes v3-ring {
+  0% { opacity: 0.55; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+@layer components {
+  [data-slot="collapsible-content"] { overflow: hidden; }
+  [data-slot="collapsible-content"][data-state="open"] { animation: v3-collapse-down var(--dur-2) var(--ease-out); }
+  [data-slot="collapsible-content"][data-state="closed"] { animation: v3-collapse-up var(--dur-2) var(--ease-out); }
+  /* Bars and meters grow from their baseline when they first appear. */
+  .v3-grow-x { transform-origin: left center; animation: v3-grow-x var(--dur-3) var(--ease-out) both; }
+  .v3-grow-y { transform-box: fill-box; transform-origin: bottom; animation: v3-grow-y var(--dur-3) var(--ease-out) both; }
+  /* A skeleton appears only when loading takes longer than a blink, so fast pages don't flash. */
+  .v3-delayed { animation: v3-fade-in var(--dur-2) ease-out 150ms both; }
+  .v3-fade { animation: v3-fade-in var(--dur-2) var(--ease-out) both; }
+}
+/* In the first (legacy) layer on purpose: for !important rules the first layer wins, so this beats every page. */
+@layer legacy {
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      animation-delay: 0ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
 /* The shell's second row holds an old page's breadcrumb and area tabs; it disappears when a page has none. */
 @layer base {
   .topbar:has(> #topbar-slot:empty) {
