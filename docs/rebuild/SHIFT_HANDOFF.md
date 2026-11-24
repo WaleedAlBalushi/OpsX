@@ -25,6 +25,19 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, morning (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`.
+Completed: milestone 2d, which covers:
+- the source detail page (`app/pages/SourceDetail.tsx`);
+- the limit editor as a side panel (`app/pages/LevelSheet.tsx`), which Sources now uses.
+
+Tests: web build and tests 19/19, audit 0. Browser on lab data, read only: BGIST-L's tabs, and the editor opened but not saved.
+Finding for the owner: BGIST-L (Cedar) repeats an 18-minute silence about every 16 minutes under a Critical level. An exception decision is likely needed.
+Next: 2e, Ingestion & licensing (`pages/Ingestion.tsx`, `LicenceView.tsx`, `AllowanceEditor.tsx`) and Baselines (`Baselines.tsx`, `Baseline.tsx`).
+
+---
+
 # Shift handoff — 2026-11-25, early (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`.

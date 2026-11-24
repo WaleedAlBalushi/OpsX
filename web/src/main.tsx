@@ -20,6 +20,7 @@ import { CommandCenter } from "./app/pages/CommandCenter";
 import { CustomerPage, CustomersPage } from "./app/pages/Customers";
 import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./app/pages/Telemetry";
 import { TelemetrySourcesPage } from "./app/pages/TelemetrySources";
+import { SourceDetailPage } from "./app/pages/SourceDetail";
 import {
   ChangePassword,
   Enroll,
@@ -189,10 +190,8 @@ function Routed() {
         <Route path="/ingestion" element={<IngestionOverview />} />
         <Route path="/ingestion/detail" element={<TelemetryLicence />} />
         <Route path="/ingestion/capacity" element={<IngestionCapacity />} />
-        <Route
-          path="/telemetry/source/:customerId/:type/:name"
-          element={<SourceDetail />}
-        />
+        <Route path="/telemetry/source/:customerId/:type/:name" element={<SourceDetailPage />} />
+        <Route path="/classic/telemetry/source/:customerId/:type/:name" element={<SourceDetail />} />
         <Route path="/workflows" element={<WorkflowStudio />} />
         <Route path="/workflows/servers" element={<ServersAccess />} />
         <Route path="/workflows/commands" element={<AllowedCommands />} />

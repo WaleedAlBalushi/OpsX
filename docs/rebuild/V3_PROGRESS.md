@@ -37,8 +37,8 @@ How it is built, so any developer can continue:
 | 2a | Customers list and Customer 360° (frame, Overview and Setup tabs) | **Locally Verified**, 24 Nov | See below |
 | 2b | Telemetry frame + Matrix, History, Volume & quality, Blind spots | **Locally Verified**, 24 Nov | See below |
 | 2c | Telemetry Sources (main list, decisions, cards, table, expected log types, gaps) | **Locally Verified**, 24 Nov | See below |
-| 2d | Source detail page (`/telemetry/source/...`, 1,088 lines) and the limit editor | Next | Today: the existing views |
-| 2e | Ingestion & licensing (overview, detail, capacity, allowance editor), Baselines | Planned | Today: the existing views inside the shell |
+| 2d | Source detail page and the limit (level/role) editor | **Locally Verified**, 25 Nov | See below |
+| 2e | Ingestion & licensing (overview, detail, capacity, allowance editor), Baselines | Next | Today: the existing views inside the shell |
 | 3 | Investigations (alarms, situations, Why page, playbooks, delivery) | Planned | |
 | 4 | Infrastructure & Cloud (Splunk, AWS, topology, Resource 360°) | Planned | |
 | 5 | Changes & Automation (change requests, AWS operations, workflows) | Planned | |
@@ -252,3 +252,47 @@ The page is in `web/src/app/pages/TelemetrySources.tsx`. Old page for comparison
 **Not verified:**
 - The decision buttons and "Change limit" save, because they write. They're the same API calls as before, but need checking on the server.
 - Phone width for this page.
+
+### Milestone 2d: Source detail and the limit editor
+
+The pages are in `web/src/app/pages/SourceDetail.tsx` and `LevelSheet.tsx`. Old page for comparison: `/classic/telemetry/source/...`.
+
+**Rebuilt:**
+- **Source detail header:**
+  - Type initial, name, worst state, customer link, Splunk and time zone.
+  - Its own 6 h / 24 h / 7 d window.
+  - URL tabs: Overview, Log types (hosts only), Reporting history, Volume & quality, Delivery, Alarms & evidence, Related.
+  - The page answers its question in one sentence.
+- **Overview:**
+  - 4 or 5 figures: last event, expectation and level, log types arriving, evidence age, open alarms.
+  - The expectations list, with proposed items shown as "waiting for approval, not judged".
+  - The events chart against the usual band, and a compact hourly history.
+- **Reporting history:** interruptions written as sentences, plus a check-by-check grid by hour.
+- **Volume & quality:** the events chart, the checks, or links to the index that holds them.
+- **Delivery:**
+  - The bounded verification form, its result with a link to the signed record, and earlier verifications.
+- **Alarms & evidence:** open and earlier alarms, and the latest evidence per check.
+- **Related:** indexes, hosts and sourcetypes with their states, plus the Splunk environment and topology links.
+- **Limit editor:** a non-modal side panel, used from Sources.
+  - The level choices with their limits and hints, and the security/health role for log types.
+  - A required reason, and a warning for "Not watched".
+  - The versioned history: who, when and why.
+
+**Improved:**
+- **Same design as the other rebuilt pages.** Status badges, charts and the hourly grid.
+- **The editor works with the strict security policy.** It's a non-modal panel; the old editor was a hand-made modal overlay.
+- **The window choice sits next to the page it affects,** and the tabs are links you can share.
+
+**Preserved:** every tab and its content, the `meaning()` sentence, the level choices and the role rules. The delivery check uses the same API call, with its 31-day limit.
+
+**Tested:**
+- tsc and build pass; web tests 19/19; npm audit 0.
+- **Browser, on real lab data through the read-only proxy:**
+  - Cedar's host BGIST-L: Overview with the chart and expectations, history over 7 days (20 recorded interruptions), alarms and evidence.
+  - The limit editor, opened from Expected log types: levels, role, reason, history. **It was not saved.**
+  - No console errors.
+- **Real finding:** BGIST-L goes silent about every 16 minutes for about 18 minutes under a Critical (10-minute) level. That looks like its normal batch rhythm causing repeated alarms, so the exception decision on Sources is the right tool.
+
+**Not verified:**
+- Saving a level and running a delivery check: both write, so check them on the server.
+- Phone width.

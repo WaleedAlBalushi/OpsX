@@ -6,7 +6,8 @@ import { useAuth } from "../../auth";
 import { useInScope, useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { duration, readResult } from "../../facts";
-import { LevelEditor, levelLabel } from "../../pages/LevelEditor";
+import { levelLabel } from "../../pages/LevelEditor";
+import { LevelSheet } from "./LevelSheet";
 import {
   CATEGORY,
   categoryOf,
@@ -264,25 +265,25 @@ export function TelemetrySourcesPage() {
           {view === "quality" && <Gaps rows={gaps} />}
         </>
       )}
-      {editing && (
-        <div className="legacy">
-          <LevelEditor
-            item={{
-              id: editing.id,
-              name: nameOf(editing),
-              customer: editing.customer_name,
-              sensitivity: editing.sensitivity ?? null,
-              value: editing.value,
-              role: editing.kind === "telemetry_logtype" ? ((editing.log_role as "security" | "health" | null) ?? "security") : null,
-            }}
-            onClose={() => setEditing(null)}
-            onSaved={() => {
-              setEditing(null);
-              all.reload();
-            }}
-          />
-        </div>
-      )}
+      <LevelSheet
+        item={
+          editing
+            ? {
+                id: editing.id,
+                name: nameOf(editing),
+                customer: editing.customer_name,
+                sensitivity: editing.sensitivity ?? null,
+                value: editing.value,
+                role: editing.kind === "telemetry_logtype" ? ((editing.log_role as "security" | "health" | null) ?? "security") : null,
+              }
+            : null
+        }
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          all.reload();
+        }}
+      />
     </TelemetryFrame>
   );
 }
