@@ -19,6 +19,13 @@ import { AppShell } from "./app/AppShell";
 import { CommandCenter } from "./app/pages/CommandCenter";
 import { CustomerPage, CustomersPage } from "./app/pages/Customers";
 import {
+  BlindSpotsPage,
+  HistoryPage,
+  MatrixPage,
+  TelemetrySourcesPage,
+  VolumeQualityPage,
+} from "./app/pages/Telemetry";
+import {
   ChangePassword,
   Enroll,
   Login,
@@ -182,7 +189,8 @@ function Routed() {
           path="/packages/*"
           element={<Navigate to="/telemetry/blindspots" replace />}
         />
-        <Route path="/telemetry" element={<TelemetrySources />} />
+        <Route path="/telemetry" element={<TelemetrySourcesPage />} />
+        <Route path="/classic/telemetry" element={<TelemetrySources />} />
         <Route path="/ingestion" element={<IngestionOverview />} />
         <Route path="/ingestion/detail" element={<TelemetryLicence />} />
         <Route path="/ingestion/capacity" element={<IngestionCapacity />} />
@@ -196,9 +204,13 @@ function Routed() {
         <Route path="/workflows/integrations" element={<ApiIntegrations />} />
         <Route path="/workflows/activity" element={<WorkflowActivity />} />
         <Route path="/workflows/:id" element={<WorkflowStudio />} />
-        <Route path="/telemetry/matrix" element={<SourceMatrix />} />
-        <Route path="/telemetry/history" element={<ReportingHistory />} />
-        <Route path="/telemetry/blindspots" element={<BlindSpots />} />
+        <Route path="/telemetry/matrix" element={<MatrixPage />} />
+        <Route path="/telemetry/history" element={<HistoryPage />} />
+        <Route path="/telemetry/blindspots" element={<BlindSpotsPage />} />
+        <Route path="/classic/telemetry/matrix" element={<SourceMatrix />} />
+        <Route path="/classic/telemetry/history" element={<ReportingHistory />} />
+        <Route path="/classic/telemetry/blindspots" element={<BlindSpots />} />
+        <Route path="/classic/telemetry/volume" element={<VolumeQuality />} />
         <Route path="/issues/changed" element={<WhatChanged />} />
         <Route path="/splunk/forwarders" element={<Forwarders />} />
         <Route path="/aws" element={<AwsPage />} />
@@ -213,7 +225,7 @@ function Routed() {
           path="/telemetry/siem"
           element={<Navigate to="/splunk" replace />}
         />
-        <Route path="/telemetry/volume" element={<VolumeQuality />} />
+        <Route path="/telemetry/volume" element={<VolumeQualityPage />} />
         <Route
           path="/telemetry/coverage"
           element={<Navigate to="/telemetry/blindspots" replace />}

@@ -35,7 +35,9 @@ How it is built, so any developer can continue:
 |---|---|---|---|
 | 1 | Shell, navigation, design system, Command Center | **Locally Verified**, 24 Nov | See below |
 | 2a | Customers list and Customer 360° (frame, Overview and Setup tabs) | **Locally Verified**, 24 Nov | See below |
-| 2b | Telemetry (sources, matrix, history, volume, blind spots), Ingestion & licensing, Baselines | Next | Today these are the existing views, inside the new shell and the Customer 360° tabs |
+| 2b | Telemetry frame + Matrix, History, Volume & quality, Blind spots | **Locally Verified**, 24 Nov | See below |
+| 2c | Telemetry Sources (main list, approvals, exceptions, expected log types) and source detail | Next | Today: the existing view inside the V3 telemetry frame |
+| 2d | Ingestion & licensing (overview, detail, capacity, allowance editor), Baselines | Planned | Today: the existing views inside the shell |
 | 3 | Investigations (alarms, situations, Why page, playbooks, delivery) | Planned | |
 | 4 | Infrastructure & Cloud (Splunk, AWS, topology, Resource 360°) | Planned | |
 | 5 | Changes & Automation (change requests, AWS operations, workflows) | Planned | |
@@ -146,7 +148,55 @@ How it is built, so any developer can continue:
   - no console errors, no security-policy errors, no sideways scroll on phones;
   - no write was sent. The settings dropdowns were not changed, and the proxy would have blocked a write anyway.
 
-**Not verified:**
+**Not verified (2a):**
 - The Splunk, AWS, Topology and Evidence tabs inside the new frame. They use the same mechanism, but I haven't looked at them.
 - The table layout.
 - Adding a customer and changing settings: both need write access, which the read-only proxy blocks by design. To verify on the server.
+
+### Milestone 2b: Telemetry frame, Matrix, History, Volume & quality, Blind spots
+
+The pages are in `web/src/app/pages/Telemetry.tsx`; the shared charts are in `web/src/app/charts.tsx` (`BandBars`, `LineChart`, `Legend`).
+Old pages for comparison: `/classic/telemetry`, `/classic/telemetry/matrix`, `…/history`, `…/volume` and `…/blindspots`.
+
+**Rebuilt:**
+- **Telemetry frame:** one header and one set of tabs for every telemetry view. The tabs are Sources, Matrix, History, Volume & quality, Blind spots and Delivery check.
+- **Matrix:**
+  - Hosts × log types, with a sticky host column and vertical column names.
+  - Focus cards (not reporting, can't evaluate, unchecked) that filter on click.
+  - Search, index and role filters.
+  - An inspector for a selected cell or a whole column, and a legend.
+- **History:**
+  - 5 figures and the observed interruptions, written as sentences.
+  - A timeline grid with one row per source and one square per period, worst result shown. The legend keeps "no check result" apart from "can't evaluate".
+  - It follows the header's time window.
+- **Volume & quality:**
+  - 4 figures.
+  - Events-per-hour bars per source, with the normal band, alarm-below and above-double colours, and gaps for unmeasured hours.
+  - Indexing-delay lines: p95 and median, with the allowed limit.
+  - Parsing facts.
+- **Blind spots:**
+  - 4 categories, each with its count, why it matters, a "to restore visibility" fix with a link, and its items.
+  - "Known, but not monitored" kept separate and not counted.
+- **Sources:** the existing page, with its approve and exception actions, inside the new frame until 2c.
+
+**Improved:**
+- **Volume no longer contradicts itself.** The old Volume page counted a check that is still learning (Unknown) as "unusual". With real data, its headline said "1 source with unusual volume" while the card said "Not measured, within normal range". Now only Degraded or Broken counts as unusual.
+- **Charts use the design system.** The same colours and legends in dark and light, gaps drawn as gaps, never as zero.
+- **One telemetry header.** The time window and customer come from the shell header, and each view keeps its own customer selector as a fallback.
+
+**Preserved:** every filter, focus, inspector, sentence, legend, link to source detail, and the "show all" toggle.
+
+**Tested:**
+- tsc and build pass; web tests 19/19; npm audit 0.
+- Browser, on real lab data through the read-only proxy:
+  - Matrix: Aster, 13 hosts × 22 log types; selecting a cell opens the inspector.
+  - History: 24 h, and 7 d with 69 recovered interruptions from the 21–22 Nov outage, shown in the timeline grid.
+  - Volume & quality: bars, the delay line and facts.
+  - Blind spots: shows the real `license_read` permission gap on Splunk 01.
+  - Sources inside the frame.
+  - Phone width (375 px) with no page sideways scroll; the matrix scrolls inside its own card.
+  - No console errors in a fresh tab.
+
+**Known:**
+- The Sources page shows two headings (the frame's and the old page's) until 2c rebuilds it.
+- The matrix's index filter only appears when a customer has more than one index, as before.

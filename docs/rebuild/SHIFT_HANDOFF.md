@@ -25,6 +25,23 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-24, late night (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`.
+Completed: milestone 2b, which covers:
+- the Telemetry frame;
+- Matrix, History, Volume & quality and Blind spots, rebuilt (`app/pages/Telemetry.tsx`);
+- shared charts (`app/charts.tsx`).
+
+Tests: web build and tests 19/19, audit 0; browser on lab data (read only), desktop and phone, no console errors.
+Next: 2c, the Telemetry Sources page:
+- `pages/Telemetry.tsx` `TelemetrySources`, plus `console/SourceCards.tsx`, `SourceTable.tsx`, `SourceDetail.tsx`;
+- the approve and exception actions (writes, to check on the server).
+
+Files not to edit concurrently: `web/src/app/*`, `web/src/main.tsx`.
+
+---
+
 # Shift handoff — 2026-11-24, night (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`.
