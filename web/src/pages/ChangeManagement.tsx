@@ -391,7 +391,7 @@ function ChangeList({ section }: { section: Section }) {
 }
 
 // Retention (C6) and OpsX's address for email links (C5). Everyone sees them; admins change them.
-function Retention({ admin }: { admin: boolean }) {
+export function Retention({ admin }: { admin: boolean }) {
   const st = useLoad(() =>
     api.get<{
       keep_change_days: number;

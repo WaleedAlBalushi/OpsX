@@ -18,7 +18,7 @@ interface Res {
   id: string;
   name?: string | null;
 }
-interface Ev {
+export interface Ev {
   id: string;
   occurred_at: string;
   observed_at: string;
@@ -47,7 +47,7 @@ interface Detail extends Ev {
   prev_hash: string | null;
   related: Ev[];
 }
-interface Visibility {
+export interface Visibility {
   opsx_since: string | null;
   retention_days: number;
   copied: Array<{ source: string; updated_at: string }>;
@@ -62,7 +62,7 @@ interface Visibility {
   }>;
   limits: string[];
 }
-interface Facets {
+export interface Facets {
   actors: string[];
   accounts: string[];
   regions: string[];
@@ -459,7 +459,7 @@ function Row({ e, onOpen }: { e: Ev; onOpen: (id: string) => void }) {
   );
 }
 
-function VisibilityStrip({
+export function VisibilityStrip({
   v,
   error,
   lead,
@@ -581,7 +581,7 @@ const runLink = (e: Ev) => {
 };
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
-function EventDrawer({
+export function EventDrawer({
   id,
   onClose,
   onOpen,

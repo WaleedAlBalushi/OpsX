@@ -52,8 +52,12 @@ Later: 4d done (`web/src/app/pages/AwsResource.tsx`): Resource 360° frame and t
 Later: 4e done. Every AWS section is in the V3 frame; Security has a V3 shell (`pages/AwsSecurity.tsx` exports its
 helpers and views; `pages/AwsOperations.tsx` exports `AccountsView`). Milestone 4 is complete at frame level.
 
-Exact next task: owner decides between milestone 5 (Operations), 7 (Backup & Recovery), 8 (Reports), 9 (Admin), or
-the inner AWS rebuilds (4c-2, 4d-2, 4e-2).
+Later: 5a done (`web/src/app/pages/Operations.tsx`): change requests, scheduled changes, change history and the
+activity log. `pages/Activity.tsx` exports `VisibilityStrip`, `EventDrawer` and its types; `pages/ChangeManagement.tsx`
+exports `Retention`.
+
+Exact next task: 5b, change detail (`pages/ChangeDetail.tsx`, `ChangeEvidence.tsx`), the form (`ChangeForm.tsx`) and
+the decide page (`ChangeDecide.tsx`).
 Owner decision noted: opsx-splunk-02 is attributed to Aster (account-level) but monitored as Cedar's Splunk.
 
 ---

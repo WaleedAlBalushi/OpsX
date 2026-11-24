@@ -32,6 +32,7 @@ import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerforman
 import { ArchitecturePage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
+import { ActivityPage, ChangesPage } from "./app/pages/Operations";
 import {
   ChangePassword,
   Enroll,
@@ -308,19 +309,14 @@ function Routed() {
         <Route path="/reports/kpis" element={<Kpis />} />
         <Route path="/kpis" element={<Navigate to="/reports/kpis" replace />} />
         <Route path="/playbooks" element={<Playbooks />} />
-        <Route path="/activity" element={<Activity />} />
-        <Route
-          path="/changes"
-          element={<ChangeManagement section="pending" />}
-        />
-        <Route
-          path="/changes/scheduled"
-          element={<ChangeManagement section="scheduled" />}
-        />
-        <Route
-          path="/changes/history"
-          element={<ChangeManagement section="history" />}
-        />
+        <Route path="/activity" element={<ActivityPage />} />
+        <Route path="/classic/activity" element={<Activity />} />
+        <Route path="/changes" element={<ChangesPage section="pending" />} />
+        <Route path="/classic/changes" element={<ChangeManagement section="pending" />} />
+        <Route path="/changes/scheduled" element={<ChangesPage section="scheduled" />} />
+        <Route path="/classic/changes/scheduled" element={<ChangeManagement section="scheduled" />} />
+        <Route path="/changes/history" element={<ChangesPage section="history" />} />
+        <Route path="/classic/changes/history" element={<ChangeManagement section="history" />} />
         <Route path="/changes/new" element={<ChangeForm />} />
         <Route path="/changes/:id" element={<ChangeDetail />} />
         <Route path="/changes/:id/edit" element={<ChangeForm />} />

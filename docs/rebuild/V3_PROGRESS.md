@@ -57,7 +57,8 @@ How it is built, so any developer can continue:
 | 4e | AWS: security (V3 shell), cost, accounts & regions, recovery, operations in the V3 AWS frame | **Locally Verified**, 25 Nov | See below |
 | 4e-2 | AWS: cost, accounts & regions, recovery and operations content rebuilt inside | Planned | The existing views inside the V3 frame today |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
-| 5 | **Operations:** change requests and approvals, scheduled operations, AWS operations, bulk actions with safeguards, job tracking and failures, activity log, operational history per customer and resource | Planned | Change management is about 4,000 lines |
+| 5a | Operations: change requests, scheduled changes, change history, activity log | **Locally Verified**, 25 Nov | See below. Plain rebuild, no new features |
+| 5b | Operations: change detail, new / edit form, decide page (email link) | Next | The existing pages today |
 | 6 | Infrastructure & Cloud: Splunk, AWS, topology, Resource 360°. Actions go only through the operation engine (preview → approval → precheck → sent once → read-back) | Planned | |
 | 7 | Backup & Recovery | Planned | |
 | 8 | Reports & Evidence: reports, KPIs | Planned | The activity log moved to Operations |
@@ -416,6 +417,26 @@ Investigations frame:
 
 **Tested:** clean build OK, web tests 20/20; browser on real lab data after the owner signed in again: the form,
 recent checks, and stored proof DC-0009 (750 events, delivered). Running a new check (a write) not tried.
+
+### 5a · Operations: change lists and activity log (25 Nov)
+
+**Rebuilt** (`app/pages/Operations.tsx`; old pages at `/classic/changes`, `/classic/changes/scheduled`,
+`/classic/changes/history`, `/classic/activity`):
+- **Operations frame**: Change requests, Scheduled changes, AWS operations, Change history, Activity log; "New change
+  request" for everyone but viewers.
+- **Change requests**: 4 figures (waiting for your decision, your drafts and returned, approved not yet done, waiting
+  for verification), your drafts with Continue / Change and resubmit, and the waiting list.
+- **Scheduled changes**: 4 figures (no window yet, scheduled, in the window now, to verify) and the open list.
+- **Change history**: submitted-from/to range, CSV download, status / customer / risk filters and search, retention.
+- One table for all three: number and title, targets and customer, status, type and risk, window, who and when.
+- **Activity log**: what this log can and can't see (existing strip), search, period, kind, result, approval, who,
+  account, Region, customer and resource filters, 3 figures (records shown, failed, AWS calls with no approved change,
+  never called "unauthorized"), the day-grouped timeline, older activity, the event detail (existing drawer), CSV and
+  JSON export.
+
+**Tested:** clean build OK, web tests 20/20; browser on real lab data: nothing waiting, history with 2 changes
+(CHG-002 closed, high-risk upgrade), activity log 69 records in 7 days, 3 failed, 4 AWS calls with no approved change.
+No console errors. Not tried: retention change (admin write).
 
 ### 4e · AWS security, cost, accounts, recovery, operations (25 Nov)
 
