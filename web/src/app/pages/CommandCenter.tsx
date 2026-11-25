@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import {
   DayBars,
   EmptyNote,
+  HealthStrip,
   ErrorBlock,
   Kpi,
   LoadingBlock,
@@ -25,6 +26,7 @@ import {
   PageHeader,
   Section,
   SegmentBar,
+  StatStrip,
   V3Page,
 } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
@@ -330,111 +332,71 @@ export function CommandCenter() {
       />
       <ErrorBlock error={prob.error} what="open problems" />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
-        <Kpi
-          label="Open problems"
-          to="/issues"
-          value={problemsPending ? "—" : headCount}
-          unit={scope ? scopeWord : `${split.own.length} customer-owned · ${sharedSplunk} shared`}
-          tone={problemsPending ? "unk" : headCount ? (broken ? "bad" : "warn") : "ok"}
-          title={PROBLEM_DEFINITION}
-          note={
-            <>
-              {scope && sharedSplunk ? (
-                <span className="block text-status-warn">Also {sharedSplunk} on a shared Splunk, listed below, not counted.</span>
-              ) : null}
-              <span className="block">
-                AWS counted apart:{" "}
-                {awsData
-                  ? `${awsQueue.length} condition${awsQueue.length === 1 ? "" : "s"}${awsFindings.length ? ` + ${awsFindings.length} configuration finding${awsFindings.length === 1 ? "" : "s"}` : ""}`
-                  : (accounts.data && !accounts.data.length) || notMine
-                    ? "no AWS account in scope"
+      {/* The shift's figures in one strip (was six big cards). Same numbers and links; the detail is on hover. */}
+      <StatStrip
+        className="lg:grid-cols-6"
+        items={[
+          {
+            label: "Open problems",
+            to: "/issues",
+            value: problemsPending ? "—" : headCount,
+            unit: scope ? "own" : undefined,
+            tone: problemsPending ? "unk" : headCount ? (broken ? "bad" : "warn") : "ok",
+            title: `${PROBLEM_DEFINITION} ${recovering ? `${recovering} recovering (still open). ` : ""}${recoveredCapped ? "At least " : ""}${recovered.length} verified recoveries in 7 days.`,
+            note: scope ? (sharedSplunk ? `+${sharedSplunk} shared, not counted` : checked) : `${split.own.length} customers' · ${sharedSplunk} shared`,
+          },
+          {
+            label: "AWS conditions",
+            to: "/aws",
+            value: awsData ? awsQueue.length : "—",
+            tone: !awsData ? "unk" : awsQueue.some((x) => x.tone === "bad") ? "bad" : awsQueue.length ? "warn" : "ok",
+            title: "One AWS condition per root cause, as on the AWS page. Not in the problem count. Configuration hygiene findings are listed on AWS Security.",
+            note:
+              accounts.data && !accounts.data.length
+                ? "no AWS account"
+                : notMine
+                  ? "not this customer's account"
+                  : awsData
+                    ? `${awsFindings.length} findings apart · read ${agoText(awsData.freshness.lastSuccess) ?? "never"}`
                     : aws.error
-                      ? "AWS not read"
-                      : "reading…"}
-              </span>
-              <span className="block">
-                {recovering ? `${recovering} recovering (still open) · ` : ""}
-                {/* The 7-day activity list stops at 60 events (server), so a full list means "at least", never exact. */}
-                {recoveredCapped ? "at least " : ""}
-                {recovered.length} verified recover{recovered.length === 1 ? "y" : "ies"} in 7 days · {checked}
-              </span>
-            </>
-          }
-        />
-        <Kpi
-          label="Telemetry checks"
-          to="/telemetry"
-          value={c ? c.reporting : "—"}
-          unit={c ? `of ${expected} checks reporting` : undefined}
-          tone={!c ? "unk" : c.not_reporting ? "bad" : c.cannot_evaluate || c.no_check ? "unk" : "ok"}
-          note={
-            c
-              ? `Checks, not sources: one source can have several (silence, log types).${c.proposed ? ` ${c.proposed} proposed checks wait for review.` : ""}`
-              : "Reading…"
-          }
-        >
-          {c && (
-            <SegmentBar
-              label="Expected checks"
-              parts={[
-                { value: c.reporting, tone: "ok", name: "reporting" },
-                { value: c.not_reporting, tone: "bad", name: "not reporting" },
-                { value: c.cannot_evaluate + c.no_check, tone: "unk", name: "no evidence" },
-              ]}
-            />
-          )}
-        </Kpi>
-        <Kpi
-          label="Splunk health"
-          to="/splunk"
-          value={healthyEnvs}
-          unit={`of ${envs.length} healthy`}
-          tone={healthyEnvs === envs.length ? "ok" : envs.some((e) => !e.reachable) ? "unk" : "warn"}
-          note={envs.some((e) => !e.reachable) ? "Some environments can't be read: Unknown, not Healthy" : "Splunk's own health report, read every 5 min"}
-        />
-        <Kpi
-          label="Ingestion today"
-          to="/ingestion"
-          value={focus ? size(focus.usedMib) : "—"}
-          unit={focus ? `of ${size(focus.allowedMib)}` : undefined}
-          tone={focus ? riskTone(riskOf(focus)) : "unk"}
-          note={focus ? `${focus.customer} · ${focus.index}` : fleet.data ? "No allowance approved yet" : "Reading…"}
-        >
-          {focus && <Meter percent={focus.percent} tone={riskTone(riskOf(focus)) === "ok" ? "info" : riskTone(riskOf(focus))} label="Used today" />}
-        </Kpi>
-        <Kpi
-          label="AWS"
-          to="/aws"
-          value={awsData ? awsQueue.length : "—"}
-          unit={awsData ? `open condition${awsQueue.length === 1 ? "" : "s"}` : undefined}
-          title="One AWS condition per root cause, as on the AWS command center. Configuration hygiene findings are not counted."
-          tone={!awsData ? "unk" : awsQueue.some((x) => x.tone === "bad") ? "bad" : awsQueue.length ? "warn" : "ok"}
-          note={
-            accounts.data && !accounts.data.length
-              ? "No AWS account connected"
-              : notMine
-                ? "No AWS account for this customer"
-                : awsData
-                ? `${awsData.account.name} · ${
-                    awsData.scope?.shared && awsData.scope.owners.length
-                      ? `shared by ${awsData.scope.owners.map((o) => o.name).join(", ")}`
-                      : (awsWhose ?? "")
-                  } · not in the problem count · read ${agoText(awsData.freshness.lastSuccess) ?? "never"}`
-                : aws.error
-                  ? "AWS read failed"
-                  : "Reading…"
-          }
-        />
-        <Kpi
-          label="Changes waiting"
-          to="/changes"
-          value={waiting ?? "—"}
-          unit="for a decision"
-          tone={waiting ? "warn" : waiting === 0 ? "ok" : "unk"}
-          note="Change requests that need an approver"
-        />
-      </div>
+                      ? "AWS read failed"
+                      : "reading…",
+          },
+          {
+            label: "Telemetry checks",
+            to: "/telemetry",
+            value: c ? c.reporting : "—",
+            unit: c ? `/ ${expected}` : undefined,
+            tone: !c ? "unk" : c.not_reporting ? "bad" : c.cannot_evaluate || c.no_check ? "unk" : "ok",
+            title: "Checks, not sources: one source can have several (silence, log types).",
+            note: c ? `${c.not_reporting} not reporting · ${c.cannot_evaluate + c.no_check} no evidence` : "reading…",
+          },
+          {
+            label: "Splunk health",
+            to: "/splunk",
+            value: healthyEnvs,
+            unit: `/ ${envs.length} healthy`,
+            tone: healthyEnvs === envs.length ? "ok" : envs.some((e) => !e.reachable) ? "unk" : "warn",
+            title: "Splunk's own health report, read every 5 min. Unreadable is Unknown, never Healthy.",
+            note: envs.some((e) => !e.reachable) ? "some can't be read" : `read ${ago(data.lastCheck) ?? "never"} ago`,
+          },
+          {
+            label: "Ingestion today",
+            to: "/ingestion",
+            value: focus ? size(focus.usedMib) : "—",
+            unit: focus ? `/ ${size(focus.allowedMib)}` : undefined,
+            tone: focus ? riskTone(riskOf(focus)) : "unk",
+            note: focus ? `${focus.customer} · ${RISK_WORD[riskOf(focus)]}` : fleet.data ? "no allowance yet" : "reading…",
+          },
+          {
+            label: "Waiting for a decision",
+            to: "/changes",
+            value: waiting ?? "—",
+            tone: waiting ? "warn" : waiting === 0 ? "ok" : "unk",
+            note: "change requests",
+          },
+        ]}
+      />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         <Section
@@ -446,7 +408,10 @@ export function CommandCenter() {
           action={<MoreLink to="/issues">All alarms</MoreLink>}
           flush
         >
-          {queue.length === 0 ? (
+          {queue.length === 0 && (problemsPending || awsPending) ? (
+            // Still reading: never say "nothing open" before the answer is in.
+            <div className="px-5"><LoadingBlock rows={4} /></div>
+          ) : queue.length === 0 ? (
             <div className="px-5">
               <EmptyNote title="Nothing open">No situation or AWS condition needs you in the current scope.</EmptyNote>
             </div>
@@ -571,50 +536,53 @@ export function CommandCenter() {
       <AutomationSection waitingChanges={waiting} tick={tick} />
       <ProblemPanel problem={opened} onClose={() => openPanel(null)} />
 
-      <Section title="Customers" description="Each area judged from fresh evidence; no evidence is Unknown, never Healthy." action={<MoreLink to="/customers">All customers</MoreLink>} flush>
+      {/* Customers as tiles (was a wide table): standing, open problems, each area at a glance, 14 days of checks. */}
+      <section aria-labelledby="cc-customers" className="space-y-2">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id="cc-customers" className="font-heading text-base font-medium text-foreground">Customers</h2>
+          <MoreLink to="/customers">All customers</MoreLink>
+        </div>
         {data.matrix.length === 0 ? (
-          <div className="px-5">
-            <EmptyNote title="No customers yet" action={<Button asChild size="sm"><Link to="/connections">Register a customer</Link></Button>} />
-          </div>
+          <EmptyNote title="No customers yet" action={<Button asChild size="sm"><Link to="/connections">Register a customer</Link></Button>} />
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-5">Customer</TableHead>
-                <TableHead>Telemetry</TableHead>
-                <TableHead>Splunk</TableHead>
-                <TableHead>Ingestion</TableHead>
-                <TableHead>Infrastructure</TableHead>
-                <TableHead className="pr-5 text-right" title="The customer's own open problems; shared problems are not included">Open problems</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {[...data.matrix]
-                .sort((a, b) => openOf(b) - openOf(a) || a.name.localeCompare(b.name))
-                .map((m) => (
-                  <TableRow key={m.id} {...link(m.name)} className={cn(fade(m.name), hot === m.name && "bg-muted/50")}>
-                    <TableCell className="pl-5 font-medium">
-                      <Link className="hover:underline" to={`/customers/${m.id}`}>{m.name}</Link>
-                      <div className="text-xs font-normal text-muted-foreground">{m.status.charAt(0).toUpperCase() + m.status.slice(1)}</div>
-                    </TableCell>
-                    {[m.telemetry, m.siem, m.ingestion, m.infrastructure].map((cell, i) => (
-                      <TableCell key={i}>
-                        <Link to={cell.to} title={cell.note} className="inline-flex max-w-56 flex-col gap-0.5">
-                          <StatusBadge condition={cell.condition} />
-                          {cell.condition && cell.condition !== "healthy" && <span className="truncate text-xs text-muted-foreground">{cell.note}</span>}
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
+            {[...data.matrix]
+              .sort((a, b) => openOf(b) - openOf(a) || a.name.localeCompare(b.name))
+              .map((m) => {
+                const p = portfolio?.find((x) => x.id === m.id);
+                const areas: Array<[string, Cell]> = [["Telemetry", m.telemetry], ["Splunk", m.siem], ["Ingestion", m.ingestion], ["Servers", m.infrastructure]];
+                return (
+                  <li key={m.id} {...link(m.name)} className={cn("group/tile relative rounded-xl border bg-card p-4 transition-[border-color,background-color] duration-(--dur-1) hover:border-primary/40", fade(m.name))}>
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <Link to={`/customers/${m.id}`} className="block truncate font-medium text-foreground after:absolute after:inset-0 focus-visible:underline focus-visible:outline-none">
+                          {m.name}
                         </Link>
-                      </TableCell>
-                    ))}
-                    {/* Open alarms from the portfolio: the same number as the sidebar badge and the customer card. */}
-                    <TableCell className={cn("pr-5 text-right tabular-nums", openOf(m) ? "text-status-bad" : "text-muted-foreground")}>
-                      <Link to="/issues">{openOf(m)}</Link>
-                    </TableCell>
-                  </TableRow>
-                ))}
-            </TableBody>
-          </Table>
+                        <div className="text-xs text-muted-foreground">{m.status.charAt(0).toUpperCase() + m.status.slice(1)}{m.splunk ? ` · ${m.splunk}` : ""}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className={cn("font-heading text-xl font-medium tabular-nums", openOf(m) ? "text-status-bad" : "text-muted-foreground")}>{openOf(m)}</div>
+                        <div className="text-[11px] text-muted-foreground">open</div>
+                      </div>
+                    </div>
+                    <ul className="mt-3 grid grid-cols-4 gap-2">
+                      {areas.map(([name, cell]) => (
+                        <li key={name} title={`${name}: ${cell.note}`} className="min-w-0">
+                          <div className="flex items-center gap-1 text-[11px] text-muted-foreground"><StatusIcon tone={cell.condition ? toneOf(cell.condition) : "unk"} className="size-3" /><span className="truncate">{name}</span></div>
+                        </li>
+                      ))}
+                    </ul>
+                    {p && p.days.length > 0 && (
+                      <div className="mt-3" title="Share of healthy checks per day, last 14 days; a grey day had no checks">
+                        <HealthStrip days={p.days} label={`${m.name}, 14 days`} />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+          </ul>
         )}
-      </Section>
+      </section>
 
       <Section title="Splunk environments" description="Read from Splunk REST. Amber from 85%, red from 95%. A dash means no fresh reading, not zero." action={<MoreLink to="/splunk/performance">Server performance</MoreLink>} flush>
         <Table>
