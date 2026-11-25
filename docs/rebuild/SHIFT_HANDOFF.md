@@ -55,8 +55,10 @@ Later: I1 done and browser-checked: problems open in a resizable side panel besi
 `app/pages/ProblemPanel.tsx`). Then the Command Center queue uses it, and topology detail uses it under 1280 px.
 Then related infrastructure on a small map in the problem panel (topology impact model).
 Then Q1: keyboard, reduced-motion and half-screen passes (skip link, panel focus in and out fixed; reduced motion by
-code check only). Next without decisions: P2 quiet headers (one-line `PageHeader`, explanation behind "?", all-zero
-figure rows collapsed). Owner decisions (UX plan §7) unblock the menu restructure (P1) and elkjs layout (P4).
+code check only). Then P2b quiet headers (one-line `PageHeader`, all-zero rows collapsed, Telemetry sources vs
+checks labelled). Next without decisions: R15 (serve the open-problem definition from one API so `opsxctl` and old
+pages agree) and R17 (AWS budget cause text), both server work for the owner to deploy. Owner decisions (UX plan §7)
+unblock the menu restructure (P1) and elkjs layout (P4).
 Files not to edit concurrently: `web/src/app/problems*.ts*`, `web/src/topology/Canvas.tsx`, `web/src/topology/model.ts`.
 Exact next task: browser check of P0/T1 on real data; then P1 without decisions: customer and time window in the URL
 (Back/Forward and shared links keep them).

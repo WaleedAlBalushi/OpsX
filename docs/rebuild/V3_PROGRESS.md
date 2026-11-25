@@ -76,6 +76,7 @@ How it is built, so any developer can continue:
 | P1a | UX plan P1, first step (no decision needed): customer and time window in the address, so Back/Forward, reload and shared links keep them | **Locally Verified**, 25 Nov, Dev 2 | See "P1a · Customer and time window in the address" below; browser-checked on real data |
 | P2a | Long lists: shared sort, paging and copy-ID building block; Audit log and What changed page at 50 with sortable columns and a time-zone note | **Locally Verified**, 25 Nov, Dev 2 | See "P2a · Long lists" below; browser-checked on real data |
 | I1 | Context-aware investigation, first step: a problem opens in a resizable side panel beside the Open alarms queue | **Locally Verified**, 25 Nov, Dev 2 | See "I1 · Problem side panel" below; browser-checked on real data |
+| P2b | Quiet headers: one-line `PageHeader` (no eyebrow, explanation one line with "More"), all-zero figure rows collapsed to one line | **Locally Verified**, 25 Nov, Dev 2 | See "P2b · Quiet headers" below; browser-checked on real data |
 | Q1 | Keyboard, reduced-motion and half-screen passes over the screens changed in P0–I1 | **Locally Verified**, 25 Nov, Dev 2 | See "Q1 · Accessibility and width passes" below |
 | T1 | Topology data trust: no traffic animation on links, folded host groups take their worst member's state, source → Splunk hop delivery state, connections and their evidence in the hover card | **Locally Verified**, 25 Nov, Dev 2 | See "T1 · Topology data trust" below; browser-checked (Cedar telemetry flow) |
 
@@ -762,6 +763,24 @@ is fine, with counts, "follows recorded and observed links only", and "Full impa
 problems say why they have no customer map. The small map leaves the mouse wheel to the panel (new `Canvas`
 `wheelZoom={false}`; zoom stays on its buttons and +/− keys). Checked on Cedar's "sources stopped together": index
 (start), Splunk-02 (confirmed), 52 may be affected, 17 fine; wheel over the map scrolled the panel, zoom unchanged.
+
+### P2b · Quiet headers (25 Nov, Developer 2)
+
+Problem (UX plan §2.3): every page opened with eyebrow, big title, long sentence, tabs, then 4–7 figure cards, often
+all zero; content started far down.
+
+Change (`web/src/app/page.tsx`, every V3 page at once):
+- `PageHeader`: the eyebrow is no longer drawn (the shell header names the workspace, the tabs name the view); the
+  title is one size smaller; the subtitle shows one line, and "More"/"Less" opens the rest in place only when it is
+  cut (inline, never a floating box, so nothing is clipped at a screen edge). Subtitles written for P0 put scope and
+  freshness first, so they stay visible.
+- `ZeroOr`: a figure row whose values are all real zeros becomes one line ("Nothing waits: …"); an unknown value (null)
+  keeps the full row. Used on Change requests, Scheduled changes and Runs & approvals.
+- Telemetry Sources: the title counts sources (86) and the cards counted checks (138) without saying so. The subtitle
+  now says "(86 sources, 138 checks)" and each card "of 138 checks".
+
+Measured on the lab: Command Center header 145 → 86 px, content 59 px higher; Change requests and Runs & approvals
+show one line instead of four zeros.
 
 ### Q1 · Accessibility and width passes (25 Nov, Developer 2)
 

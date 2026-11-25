@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ZeroOr } from "../page";
 import { StatusBadge, type Tone } from "../status";
 
 // Operations (V3). Change requests: "What waits for a decision?" Scheduled: "What is approved, and what still has to
@@ -140,20 +140,30 @@ function Changes({ section }: { section: Section }) {
       {all.data && (
         <>
           {section === "pending" && (
+            <ZeroOr
+              values={[lead ? forMe.length : waiting.length, mineOpen.length, scheduled.filter((r) => r.status === "approved" || r.status === "scheduled").length, toVerify.length]}
+              summary="Nothing waits: no decision, no draft or returned request, nothing approved but not done, nothing to verify."
+            >
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <Kpi label={lead ? "Waiting for your decision" : "Waiting for a decision"} value={lead ? forMe.length : waiting.length} tone={(lead ? forMe.length : waiting.length) ? "warn" : "ok"} note={lead ? "you can't decide your own requests" : "a SOC lead or admin decides"} />
               <Kpi label="Your drafts and returned" value={mineOpen.length} tone={mineOpen.length ? "warn" : undefined} note="continue or change and resubmit" />
               <Kpi label="Approved, not yet done" value={scheduled.filter((r) => r.status === "approved" || r.status === "scheduled").length} note="in Scheduled changes" to="/changes/scheduled" />
               <Kpi label="Waiting for verification" value={toVerify.length} tone={toVerify.length ? "info" : undefined} note="implemented, not yet proven" to="/changes/scheduled" />
             </div>
+            </ZeroOr>
           )}
           {section === "scheduled" && (
+            <ZeroOr
+              values={[scheduled.filter((r) => r.status === "approved").length, scheduled.filter((r) => r.status === "scheduled").length, inWindow.length, toVerify.length]}
+              summary="Nothing approved is open: none without a window, none scheduled, none in its window, none to verify."
+            >
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <Kpi label="Approved, no window yet" value={scheduled.filter((r) => r.status === "approved").length} note="needs a time" />
               <Kpi label="Scheduled" value={scheduled.filter((r) => r.status === "scheduled").length} note="with a window" />
               <Kpi label="In the window now" value={inWindow.length} tone={inWindow.length ? "warn" : undefined} note="being carried out" />
               <Kpi label="Implemented, to verify" value={toVerify.length} tone={toVerify.some((r) => r.status === "verification_failed") ? "bad" : toVerify.length ? "info" : undefined} note="or close" />
             </div>
+            </ZeroOr>
           )}
           {section === "pending" && mineOpen.length > 0 && (
             <Section title="Your drafts and returned requests" flush className="border-status-warn/40">

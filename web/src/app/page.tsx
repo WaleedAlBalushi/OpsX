@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Inbox } from "lucide-react";
 import { ApiError } from "../api";
@@ -16,8 +16,11 @@ export function V3Page({ children, className }: { children: ReactNode; className
   return <div className={cn("v3 mx-auto flex w-full max-w-[1500px] flex-col gap-5", className)}>{children}</div>;
 }
 
+// The page header is quiet (UX plan P2): the answer as the title with its status, one line under it, actions on the
+// right. The eyebrow is no longer drawn: the shell header already names the workspace and the tabs name the view
+// (it stays in the API for older callers). A longer explanation shows one line, with "More" to read the rest in place
+// (inline, never a floating box, so it is never clipped at a screen edge). Subtitles put scope and freshness first.
 export function PageHeader({
-  eyebrow,
   title,
   sub,
   tone,
@@ -30,16 +33,41 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0 space-y-1">
-        {eyebrow && <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{eyebrow}</div>}
-        <h1 className="flex items-center gap-2 font-heading text-2xl font-medium text-foreground md:text-[28px]">
-          {tone && <StatusIcon tone={tone} className="size-6" />}
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <h1 className="flex items-center gap-2 font-heading text-xl font-medium text-foreground md:text-2xl">
+          {tone && <StatusIcon tone={tone} className="size-5" />}
           <span className="min-w-0">{title}</span>
         </h1>
-        {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
+        {sub && <OneLine>{sub}</OneLine>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+/** One line of muted text; when it doesn't fit, "More" opens the rest in place. */
+function OneLine({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setCut(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [children]);
+  return (
+    <div className="flex min-w-0 items-start gap-2 text-sm text-muted-foreground">
+      <p ref={ref} className={cn("min-w-0", open ? "whitespace-normal" : "truncate")}>{children}</p>
+      {(cut || open) && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="shrink-0 text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none">
+          {open ? "Less" : "More"}
+        </button>
+      )}
     </div>
   );
 }
@@ -131,6 +159,21 @@ export function Kpi({
     </Link>
   ) : (
     body
+  );
+}
+
+/**
+ * A row of figures that are all zero says so in one line instead of four big zeros (UX plan P2). Only real zeros
+ * collapse: a missing or unknown value (null) keeps the full row, because unknown is not nothing.
+ */
+export function ZeroOr({ values, summary, children }: { values: Array<number | null | undefined>; summary: ReactNode; children: ReactNode }) {
+  const allZero = values.length > 0 && values.every((v) => v === 0);
+  if (!allZero) return <>{children}</>;
+  return (
+    <div role="status" className="flex items-center gap-2 rounded-lg border bg-card px-4 py-2.5 text-sm text-muted-foreground">
+      <StatusIcon tone="ok" />
+      <span className="min-w-0">{summary}</span>
+    </div>
   );
 }
 

@@ -194,7 +194,7 @@ export function TelemetrySourcesPage() {
     <TelemetryFrame
       title={data && sources.length ? headline : "Telemetry sources"}
       tone={tone}
-      sub={`Scope: ${customer ? `${customer.name}'s own sources` : "every customer's sources"} · newest check ${agoText(newest) ?? "none yet"}. Late means later than its usual rhythm; not reporting means silent past its limit. A stopped log isn't a stopped host.${tz ? ` Times in ${tz}.` : ""}`}
+      sub={`Scope: ${customer ? `${customer.name}'s own sources` : "every customer's sources"} (${watched.length} sources, ${monitored.length} checks) · newest check ${agoText(newest) ?? "none yet"}. A source (host, index or log type) can have several checks. Late means later than its usual rhythm; not reporting means silent past its limit. A stopped log isn't a stopped host.${tz ? ` Times in ${tz}.` : ""}`}
       actions={
         sources.length > 0 && (
           <Button size="sm" variant="outline" onClick={() => exportCsv(sources)}>
@@ -253,7 +253,12 @@ export function TelemetrySourcesPage() {
                       className={cn("rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/50", category === k && "border-primary ring-1 ring-primary")}
                     >
                       <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{CATEGORY[k]}</div>
-                      <div className={cn("font-heading text-3xl font-medium tabular-nums", count && t !== "ok" ? (t === "bad" ? "text-status-bad" : "text-status-unknown") : "text-foreground")}>{count}</div>
+                      {/* Checks, not sources: hosts, indexes, log types, expected log types and forwarders each count, so
+                          these add up to more than the "N sources" in the title. Said on the card. */}
+                      <div className="flex items-baseline gap-1.5">
+                        <span className={cn("font-heading text-3xl font-medium tabular-nums", count && t !== "ok" ? (t === "bad" ? "text-status-bad" : "text-status-unknown") : "text-foreground")}>{count}</span>
+                        <span className="text-xs text-muted-foreground">of {monitored.length} checks</span>
+                      </div>
                       <div className="text-xs text-muted-foreground">{category === k ? "Showing only these · click to clear" : "Click to show only these"}</div>
                     </button>
                   );
