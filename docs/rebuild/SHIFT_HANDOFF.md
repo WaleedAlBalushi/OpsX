@@ -50,8 +50,10 @@ Later: P1a done and browser-checked: customer and time window in the address (`w
 reload and shared links keep them.
 Later: P2a done and browser-checked: shared table block (`web/src/app/table.tsx`: sort, 50-row pages, copy ID, time
 zone); Audit log and What changed use it. Then change lists and the Telemetry Sources table too; Activity log figures
-say when they cover only the loaded records. Next: the Open alarms queue as a list with a side panel (Splunk ES /
-Cloudscape split view pattern), so a problem opens without leaving the queue.
+say when they cover only the loaded records.
+Later: I1 done and browser-checked: problems open in a resizable side panel beside the queue (`app/panel.tsx`,
+`app/pages/ProblemPanel.tsx`). Next: the same panel on the Command Center queue and the topology; then related
+infrastructure and changes in context (task 6), and keyboard-only / reduced-motion passes still to do.
 Files not to edit concurrently: `web/src/app/problems*.ts*`, `web/src/topology/Canvas.tsx`, `web/src/topology/model.ts`.
 Exact next task: browser check of P0/T1 on real data; then P1 without decisions: customer and time window in the URL
 (Back/Forward and shared links keep them).

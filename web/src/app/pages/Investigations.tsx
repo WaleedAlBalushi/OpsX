@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
@@ -17,6 +17,7 @@ import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, PageHeader, 
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { problems as nProblems, PROBLEM_DEFINITION, splitOpen, type Problem, type ProblemState } from "../problems";
 import { useProblems } from "../problems-context";
+import { ProblemPanel } from "./ProblemPanel";
 
 // Investigations (V3). Open alarms: "What failed, and what should I open first?" One row per problem (a situation
 // groups related alarms under one probable cause); every alarm is one click below. Situations: "Which problems share
@@ -68,6 +69,20 @@ export function AlarmsPage() {
   const [owner, setOwner] = useState("");
   const [text, setText] = useState("");
   const rows = prob.rows ?? [];
+  // The open side panel lives in the address (?open=<problem>), so Back closes it and a link opens it.
+  const [params, setParams] = useSearchParams();
+  const openKey = params.get("open");
+  const opened = rows.find((r) => r.key === openKey) ?? null;
+  const openPanel = (key: string | null) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        if (key) n.set("open", key);
+        else n.delete("open");
+        return n;
+      },
+      { replace: !key || !!openKey }, // opening from the list adds a Back step; switching or closing doesn't
+    );
   const scoped = rows.filter((r) => !scope || r.customerId === scope || !r.customerId);
   const cutoff = Date.now() - hours * 3_600_000;
   const inWindow = (r: Row) => r.state !== "resolved" || new Date(r.opened).getTime() > cutoff;
@@ -171,12 +186,19 @@ export function AlarmsPage() {
           ) : (
             <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
               {shown.map((r) => (
-                <ProblemCard key={r.key} r={r} />
+                <ProblemCard key={r.key} r={r} selected={r.key === openKey} onOpen={() => openPanel(r.key)} />
               ))}
             </ul>
           )}
         </>
       )}
+      {openKey && prob.rows && !opened && (
+        <p role="status" className="text-sm text-muted-foreground">
+          The problem in this link isn't in the current list (it may have closed more than 24 h ago).{" "}
+          <button type="button" className="text-primary hover:underline" onClick={() => openPanel(null)}>Dismiss</button>
+        </p>
+      )}
+      <ProblemPanel problem={opened} onClose={() => openPanel(null)} />
     </InvestigationsFrame>
   );
 }
@@ -191,7 +213,7 @@ function Select({ label, value, onChange, options }: { label: string; value: str
   );
 }
 
-function ProblemCard({ r }: { r: Row }) {
+function ProblemCard({ r, selected, onOpen }: { r: Row; selected: boolean; onOpen: () => void }) {
   const tone: Tone = r.state === "resolved" ? "ok" : r.state === "recovering" ? "info" : toneOf(r.condition);
   const label = r.state === "resolved" ? "Recovered" : r.state === "recovering" ? "Recovering" : undefined;
   const openFor = ago(r.opened);
@@ -199,6 +221,7 @@ function ProblemCard({ r }: { r: Row }) {
     <li
       className={cn(
         "group/card flex flex-col gap-3 rounded-xl border border-l-4 bg-card p-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) hover:-translate-y-0.5 hover:shadow-md",
+        selected && "ring-2 ring-primary/60",
         tone === "bad" ? "border-l-status-bad" : tone === "warn" ? "border-l-status-warn" : tone === "info" ? "border-l-status-info" : tone === "ok" ? "border-l-status-ok" : "border-l-status-unknown",
       )}
     >
@@ -221,9 +244,16 @@ function ProblemCard({ r }: { r: Row }) {
               {r.situationId ? ` · ${ref(r.situationId)}` : " · single alarm"}
             </span>
           </div>
-          <Link to={r.to} className="mt-0.5 block font-heading text-base font-medium text-foreground hover:underline">
+          {/* Opens the side panel; the list stays in place. "Investigate" below opens the full page. */}
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-haspopup="dialog"
+            aria-expanded={selected}
+            className="mt-0.5 block text-left font-heading text-base font-medium text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
+          >
             {r.title}
-          </Link>
+          </button>
         </div>
         <StatusBadge condition={r.condition} tone={tone} label={label} />
       </div>
@@ -280,9 +310,12 @@ function ProblemCard({ r }: { r: Row }) {
         <span className="text-xs text-muted-foreground">
           {r.owner ? `Taken by ${r.owner}` : r.acknowledged ? "Acknowledged" : r.state === "active" ? "Not taken yet" : r.closed ? `Closed ${agoText(r.closed)}` : ""}
         </span>
-        <Button asChild size="sm" variant={r.state === "active" ? "default" : "outline"}>
-          <Link to={r.to}>{r.state === "active" ? "Investigate" : "Open"}</Link>
-        </Button>
+        <span className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={onOpen} aria-haspopup="dialog">Details</Button>
+          <Button asChild size="sm" variant={r.state === "active" ? "default" : "outline"}>
+            <Link to={r.to}>{r.state === "active" ? "Investigate" : "Open"}</Link>
+          </Button>
+        </span>
       </div>
     </li>
   );

@@ -100,6 +100,7 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Slack / email messages | `notify.ts` | — | `notify.test.ts` |
 | Background jobs | `worker.ts` (jobs and timing) | — | — |
 | Global customer / time controls | — | `scope.tsx` (`usePageControls`: a page declares whether it uses the time window and customer filter; `ControlsProvider`), `Shell.tsx` (`GlobalBar` disables what a page doesn't use); `scope-url.ts` (customer and window live in the address, `?customer=<id>` or `all`, `&hours=6/24/168`; pages read `?customer=` only through `customerParam`) | — |
+| Side panel beside a list or map | `/api/issues/:id` (problem panel) | `app/panel.tsx` (`SidePanel`: non-modal, resizable, `PanelBlock`), `app/pages/ProblemPanel.tsx` (Open alarms, `?open=`) | — |
 | Long lists: sort, paging, copy ID | — | `app/table.tsx` (`useTable`, `SortHead`, `Pager`, `CopyId`, `localZone`; rules in `app/table-logic.ts`, tested) | — |
 | Open-problem counts (one definition) | `/api/situations`, `/api/issues` | `app/problems.ts` (rules, tested), `app/problems-context.tsx` (`useProblems`: sidebar, header picker, customer cards, Command Center, Open alarms) | — |
 | App core | `main.ts` (controllers), `config.ts` (env), `db.ts` (`query`, `one`, `tx`), `validate.ts` (body checks), `migrate.ts` | `main.tsx` (routes), `Shell.tsx` (menu), `api.ts`, `auth.tsx`, `scope.tsx` (customer scope), `portfolio.tsx` (customers, shared), `Palette.tsx` (Ctrl+K) | — |

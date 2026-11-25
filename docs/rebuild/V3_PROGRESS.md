@@ -75,6 +75,7 @@ How it is built, so any developer can continue:
 | P0 | UX plan P0, numbers you can trust: one definition of "open problem", explicit scope (customer's own vs shared), AWS counted once as AWS conditions, Telemetry headline agrees with the customer's state | **Locally Verified**, 25 Nov, Dev 2 | See "P0 · Numbers you can trust" below; browser-checked on real lab data |
 | P1a | UX plan P1, first step (no decision needed): customer and time window in the address, so Back/Forward, reload and shared links keep them | **Locally Verified**, 25 Nov, Dev 2 | See "P1a · Customer and time window in the address" below; browser-checked on real data |
 | P2a | Long lists: shared sort, paging and copy-ID building block; Audit log and What changed page at 50 with sortable columns and a time-zone note | **Locally Verified**, 25 Nov, Dev 2 | See "P2a · Long lists" below; browser-checked on real data |
+| I1 | Context-aware investigation, first step: a problem opens in a resizable side panel beside the Open alarms queue | **Locally Verified**, 25 Nov, Dev 2 | See "I1 · Problem side panel" below; browser-checked on real data |
 | T1 | Topology data trust: no traffic animation on links, folded host groups take their worst member's state, source → Splunk hop delivery state, connections and their evidence in the hover card | **Locally Verified**, 25 Nov, Dev 2 | See "T1 · Topology data trust" below; browser-checked (Cedar telemetry flow) |
 
 **Rule for every milestone from now on (owner, 25 Nov 2026), "actions in place":**
@@ -720,6 +721,30 @@ Second batch (same day):
 - Activity log keeps its server paging ("Show older activity"). Its "Failed" and "AWS calls with no approved change"
   counted only the loaded records without saying so; while older records remain they now read "3+" with "among the
   N loaded". Time-zone note added. `customer=all` is never sent to `/api/activity` (checked in the network log).
+
+### I1 · Problem side panel (25 Nov, Developer 2)
+
+Problem: every problem card opened its full page, so going through the queue meant leaving it and coming back each
+time. Pattern kept from research (UX plan §7c): select in the queue, read the detail in a side panel, select the next.
+
+Change:
+- `web/src/app/panel.tsx` `SidePanel`: non-modal (the CSP blocks a modal sheet's scroll lock), stays open while you
+  click the list behind it, closes with ✕, Escape or Back; resizable by dragging its left edge or with the arrow keys
+  on it (`role="separator"`), width remembered per browser; full width on a phone. Reusable for other lists and maps.
+- `web/src/app/pages/ProblemPanel.tsx`: what happened, check and times; expected vs observed (limit, last event seen,
+  first failed check, in the customer's zone); where (customer, Splunk, checked item with copy); probable cause marked
+  as a hypothesis, with OpsX's next checks; who may be affected; recent change requests (or "none recorded; changes
+  outside OpsX can't show here"); the alarms inside; how recovery is verified (n of N healthy checks). Read only:
+  `GET /api/issues/:id` for the root alarm (`Problem.rootAlarmId`). Acknowledge, assign and confirm-cause stay on the
+  full page with their role checks and audit; the panel says so and links there, and to the impact map.
+- Open alarms: the card title and a "Details" button open the panel (`?open=<problem>` in the address: opening adds a
+  Back step, switching doesn't, Back closes); "Investigate" still opens the full page; a stale `?open=` link says the
+  problem isn't in the list.
+
+Browser check (real lab data): opened "3 sources stopped together" (expected 10 min of silence allowed; last event
+10:17; first failed check 10:30, UTC), switched to "Splunk health · Splunk-02" with the panel open, Back closed it,
+Escape closed it, arrow key widened it 520 → 544 px, a shared `?open=` link on a phone opened it full width. No
+console errors from the app (only tunnel hiccups).
 
 ### T1 · Topology data trust (25 Nov, Developer 2)
 

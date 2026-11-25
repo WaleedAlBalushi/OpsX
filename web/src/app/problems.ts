@@ -55,6 +55,8 @@ export interface Problem {
   levelLabel: string | null;
   /** "aws": an OpsX alarm on AWS facts; counted with the AWS conditions, not as a problem. */
   source: "splunk" | "aws";
+  /** The alarm that best explains it (a situation's root, else its first open member), for detail reads. */
+  rootAlarmId: string | null;
 }
 
 const AWS_AREA = "AWS Operations";
@@ -86,6 +88,7 @@ export function buildProblems(
       customer: s.customer_name ?? sharedName(area, s.connection_name),
       area,
       source: area === AWS_AREA ? "aws" : "splunk",
+      rootAlarmId: s.root_issue_id ?? live[0]?.id ?? s.members[0]?.id ?? null,
       state: resolved ? "resolved" : recovering ? "recovering" : "active",
       opened: s.opened_at,
       owner: s.assigned_to_name,
@@ -115,6 +118,7 @@ export function buildProblems(
         customer: a.customer_name ?? sharedName(areaOf(a.kind), a.connection_name),
         area: areaOf(a.kind),
         source: areaOf(a.kind) === AWS_AREA ? "aws" : "splunk",
+        rootAlarmId: a.id,
         state: a.closed_at ? "resolved" : a.healthy_streak > 0 ? "recovering" : "active",
         opened: a.opened_at,
         owner: null,
