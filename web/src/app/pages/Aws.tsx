@@ -74,7 +74,14 @@ function AwsFrame({ title, tone, sub, actions, children }: { title: ReactNode; t
         sub={sub}
         actions={actions}
       />
-      <LinkTabs label="AWS sections" tabs={AWS_TABS.map((t) => ({ label: t.label, to: t.to, active: pathname === t.to }))} />
+      {/* Backup & DR and AWS operations have their own sidebar entries (Platforms, Changes): they don't get the AWS
+          tab row, and the AWS tab row doesn't repeat them (one tab row, never a copy of the menu). */}
+      {!pathname.startsWith("/aws/recovery") && !pathname.startsWith("/aws/operations") && (
+        <LinkTabs
+          label="AWS sections"
+          tabs={AWS_TABS.filter((t) => !t.to.startsWith("/aws/recovery") && !t.to.startsWith("/aws/operations")).map((t) => ({ label: t.label, to: t.to, active: pathname === t.to }))}
+        />
+      )}
       {children}
     </V3Page>
   );
@@ -235,7 +242,7 @@ function SecurityV3({ list }: { list: Account[] }) {
               to={to("logging")}
             />
           </div>
-          <LinkTabs label="Security views" tabs={SEC_VIEWS.map((k) => ({ label: `${SEC_LABEL[k]}${note[k] !== undefined ? ` · ${note[k]}` : ""}`, to: to(k), active: k === view }))} />
+          <LinkTabs variant="pills" label="Security views" tabs={SEC_VIEWS.map((k) => ({ label: `${SEC_LABEL[k]}${note[k] !== undefined ? ` · ${note[k]}` : ""}`, to: to(k), active: k === view }))} />
           <div className="legacy flex flex-col gap-3">
             <ReadGaps what={VIEW_INPUTS[view]![0]} gaps={x.coverage.filter((c) => VIEW_INPUTS[view]![1].includes(c.collector) && !readable(c.state))} />
             {view === "investigations" ? (
@@ -271,7 +278,7 @@ function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
       title="Accounts & Regions"
       sub="Where your AWS accounts run and how OpsX reads them. For every Region: enabled in the account, monitored by OpsX, and affected by an AWS service event, shown separately. Read-only."
     >
-      <LinkTabs
+      <LinkTabs variant="pills"
         label="Accounts views"
         tabs={[
           ...(list.length ? [{ label: "Regions map", to: to("regions" as never), active: view === "regions" }] : []),
@@ -644,7 +651,7 @@ function Explore({ list, rows }: { list: Account[]; rows: Resource[] }) {
       tone={failing ? "bad" : undefined}
       sub="Everything OpsX discovered in AWS: a searchable inventory, a map of how it connects, health by type, alarms and changes. Open any resource for its Resource 360°."
     >
-      <LinkTabs label="Explore views" tabs={VIEWS.map((v) => ({ label: count[v.key] !== undefined ? `${v.label} · ${count[v.key]}` : v.label, to: `${pathname}?view=${v.key}`, active: v.key === view }))} />
+      <LinkTabs variant="pills" label="Explore views" tabs={VIEWS.map((v) => ({ label: count[v.key] !== undefined ? `${v.label} · ${count[v.key]}` : v.label, to: `${pathname}?view=${v.key}`, active: v.key === view }))} />
       {view === "inventory" ? (
         <div className="legacy"><ResourceExplorerView accounts={list} initialCategory={params.get("category") ?? undefined} /></div>
       ) : view === "map" ? (

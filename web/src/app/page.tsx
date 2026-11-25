@@ -274,7 +274,26 @@ export function SegmentBar({ parts, label }: { parts: Array<{ value: number; ton
 }
 
 /** Tabs that are links (the tab lives in the URL, so it can be shared and survives a reload). */
-export function LinkTabs({ tabs, label }: { tabs: Array<{ label: string; to: string; active: boolean }>; label: string }) {
+export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ label: string; to: string; active: boolean }>; label: string; variant?: "tabs" | "pills" }) {
+  // A view inside a tab is a small pill group, never a second underlined tab row (one tab row per page).
+  if (variant === "pills")
+    return (
+      <nav aria-label={label} className="v3-noscrollbar flex gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
+        {tabs.map((t) => (
+          <Link
+            key={t.to}
+            to={t.to}
+            aria-current={t.active ? "page" : undefined}
+            className={cn(
+              "rounded-md px-3 py-1 text-sm whitespace-nowrap text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground",
+              t.active && "bg-accent font-medium text-foreground",
+            )}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+    );
   return (
     <nav aria-label={label} className="v3-noscrollbar -mx-1 flex gap-1 overflow-x-auto overflow-y-hidden border-b px-1">
       {tabs.map((t) => (
