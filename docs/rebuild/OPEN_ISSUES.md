@@ -19,6 +19,7 @@
 | ~~Q7~~ | **Answered 24 Nov:** `opsx-next` is the foundation; old OpsX `main` is the functional baseline, ported with its tests. Branch `rebuild/unified-soc-platform` from `825bc16` | Closed | Owner | 23 Nov |
 | R11 | OpsX skills (`opsx-*`) live in the old repository's `.claude/skills` and describe `main`'s paths; adapt and copy them into this repository so both developers share them | Tooling | Dev 1 | 24 Nov |
 | R12 | Pipeline gaps: no ESLint, no web unit tests (`apps/web`), no automated browser tests (Playwright), no shellcheck or container scan (`DEVELOPMENT_PIPELINE.md` §7) | Tooling | Owner OK for new deps | 24 Nov |
+| R14 | **Temporary sign-in switch** `OPSX_DEV_AUTO_LOGIN` (owner's request, 25 Nov): when set, requests without a session act as that user, no password or MFA. Off by default, refused unless `OPSX_BIND` is 127.0.0.1, banner shown while on. Must be unset on the server and the code removed (`server/src/auth/dev-login.ts` and its two call sites, the banner in `web/src/app/AppShell.tsx`, the compose lines) before OpsX is used for anything real | Security | Owner | 25 Nov |
 | R13 | `server` dev dependencies: vitest pulls vite 8.3.0–8.3.2 (2 high, 2 moderate advisories), test tooling only, already in `main`. `npm audit fix` crashes on this host (`edgesOut` error with npm 9.2 and 10.9.2); bump vitest by hand in a separate change | Security (dev) | Dev 1 | 24 Nov |
 | Q5 | Server instance size, to run both stacks | Question | Owner | 23 Nov |
 | Q6 | Decisions A1–A7, B1–B6 in `DECISIONS_FOR_APPROVAL.md` | Decision | Owner | 23 Nov |

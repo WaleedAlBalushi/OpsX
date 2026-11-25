@@ -32,7 +32,7 @@ import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerforman
 import { ArchitecturePage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
-import { ActivityPage, ChangesPage } from "./app/pages/Operations";
+import { ActivityPage, ChangeShell, ChangesPage } from "./app/pages/Operations";
 import {
   ChangePassword,
   Enroll,
@@ -317,10 +317,14 @@ function Routed() {
         <Route path="/classic/changes/scheduled" element={<ChangeManagement section="scheduled" />} />
         <Route path="/changes/history" element={<ChangesPage section="history" />} />
         <Route path="/classic/changes/history" element={<ChangeManagement section="history" />} />
-        <Route path="/changes/new" element={<ChangeForm />} />
-        <Route path="/changes/:id" element={<ChangeDetail />} />
-        <Route path="/changes/:id/edit" element={<ChangeForm />} />
-        <Route path="/changes/decide/:token" element={<ChangeDecide />} />
+        <Route path="/changes/new" element={<ChangeShell page="form" />} />
+        <Route path="/classic/changes/new" element={<ChangeForm />} />
+        <Route path="/changes/:id" element={<ChangeShell page="detail" />} />
+        <Route path="/classic/changes/:id" element={<ChangeDetail />} />
+        <Route path="/changes/:id/edit" element={<ChangeShell page="form" />} />
+        <Route path="/classic/changes/:id/edit" element={<ChangeForm />} />
+        <Route path="/changes/decide/:token" element={<ChangeShell page="decide" />} />
+        <Route path="/classic/changes/decide/:token" element={<ChangeDecide />} />
         <Route path="/lab" element={<Lab />} />
         <Route path="/connections" element={<Onboarding />} />
         <Route path="/connections/integrations" element={<Integrations />} />

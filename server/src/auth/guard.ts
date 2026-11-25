@@ -18,6 +18,7 @@ import {
   Stage,
   UserRow,
 } from "./session";
+import { devAutoLogin } from "./dev-login";
 
 const PUBLIC = "opsx:public";
 const ROLES = "opsx:roles";
@@ -34,6 +35,8 @@ export interface AuthContext {
   user: UserRow;
   session: SessionRow;
   stage: Stage;
+  /** TEMPORARY: true when the request was let in by OPSX_DEV_AUTO_LOGIN (dev-login.ts), not a real session. */
+  dev?: boolean;
 }
 
 export type AuthedRequest = Request & { auth: AuthContext };
@@ -57,12 +60,15 @@ export class AuthGuard implements CanActivate {
     }
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC, targets)) return true;
 
-    const loaded = await loadSession(
+    const real = await loadSession(
       parseCookies(req.headers.cookie)[SESSION_COOKIE],
     );
+    // TEMPORARY (dev-login.ts): with OPSX_DEV_AUTO_LOGIN set, a request without a session acts as that user.
+    const dev = real ? null : await devAutoLogin();
+    const loaded = real ?? dev;
     if (!loaded) throw new UnauthorizedException("Sign in required.");
-    const stage = nextStage(loaded.user, loaded.session.mfa_passed);
-    req.auth = { ...loaded, stage };
+    const stage = dev ? "full" : nextStage(loaded.user, loaded.session.mfa_passed);
+    req.auth = { ...loaded, stage, dev: !!dev };
 
     if (
       stage !== "full" &&

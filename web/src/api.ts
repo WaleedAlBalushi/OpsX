@@ -51,6 +51,8 @@ export interface Me {
     mfaEnabled: boolean;
   };
   stage: Stage;
+  /** TEMPORARY: the server let this request in without sign-in (OPSX_DEV_AUTO_LOGIN). */
+  devAutoLogin?: boolean;
 }
 
 export const ROLE_LABEL: Record<Role, string> = {

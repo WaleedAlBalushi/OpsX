@@ -58,7 +58,9 @@ How it is built, so any developer can continue:
 | 4e-2 | AWS: cost, accounts & regions, recovery and operations content rebuilt inside | Planned | The existing views inside the V3 frame today |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
 | 5a | Operations: change requests, scheduled changes, change history, activity log | **Locally Verified**, 25 Nov | See below. Plain rebuild, no new features |
-| 5b | Operations: change detail, new / edit form, decide page (email link) | Next | The existing pages today |
+| 5b | Operations: change detail, new / edit form, decide page in the V3 Operations frame | **Locally Verified**, 25 Nov | Content still the existing pages |
+| 5b-2 | Operations: change detail, form and decide content rebuilt inside | Planned | About 2,800 lines |
+| D | Temporary sign-in switch for development (`OPSX_DEV_AUTO_LOGIN`) | Built, 25 Nov | Owner's request; OPEN_ISSUES R14 says how to remove it |
 | 6 | Infrastructure & Cloud: Splunk, AWS, topology, Resource 360°. Actions go only through the operation engine (preview → approval → precheck → sent once → read-back) | Planned | |
 | 7 | Backup & Recovery | Planned | |
 | 8 | Reports & Evidence: reports, KPIs | Planned | The activity log moved to Operations |
@@ -417,6 +419,25 @@ Investigations frame:
 
 **Tested:** clean build OK, web tests 20/20; browser on real lab data after the owner signed in again: the form,
 recent checks, and stored proof DC-0009 (750 events, delivered). Running a new check (a write) not tried.
+
+### 5b · Change detail, form, decide; temporary sign-in switch (25 Nov)
+
+**5b**: `/changes/:id`, `/changes/new`, `/changes/:id/edit` and `/changes/decide/:token` open inside the V3 Operations
+frame (breadcrumb, Operations tabs, the old top bar switched off), through `ChangeShell` in `app/pages/Operations.tsx`.
+Their content is still the existing pages (5b-2 rebuilds it). Old pages at `/classic/changes/...`.
+
+**Temporary sign-in switch** (owner, 25 Nov: "it wastes my time while we are fixing; I'll take it back later"):
+- Server setting `OPSX_DEV_AUTO_LOGIN=<e-mail of an existing, enabled user>` in `deploy/.env`. Empty or absent: normal
+  sign-in. Set: every request without a session acts as that user; roles, approvals ("nobody approves their own
+  request") and the audit log work as before, under that user's name. No password, no MFA.
+- Refused (and logged) unless `OPSX_BIND` is 127.0.0.1, so it only applies through the SSH tunnel.
+- While it's on, the API logs a warning and every page shows a banner naming the user.
+- Code: `server/src/auth/dev-login.ts` (+ test), two lines in `server/src/auth/guard.ts`, `devAutoLogin` in `/auth/me`,
+  the banner in `web/src/app/AppShell.tsx`, two lines in `deploy/docker-compose.yml`. Removal: OPEN_ISSUES R14.
+
+**Tested:** server build OK, server tests 529/529 plus the 3 switch tests; web clean build OK, web tests 20/20;
+browser: CHG-002 detail and the new-change form in the frame, no console errors. The switch itself is not tested on
+the server yet (the owner turns it on there).
 
 ### 5a · Operations: change lists and activity log (25 Nov)
 

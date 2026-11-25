@@ -151,6 +151,11 @@ function Frame({ children }: { children: ReactNode }) {
       <AppSidebar onSearch={() => setSearching(true)} />
       <SidebarInset className="min-w-0">
         <Header onSearch={() => setSearching(true)} />
+        {me.devAutoLogin && (
+          <div role="status" className="v3 border-b border-status-warn/40 bg-status-warn/10 px-4 py-1.5 text-center text-xs text-foreground">
+            Sign-in is turned off for development: every visitor acts as <strong>{me.user.name}</strong> ({me.user.email}). Unset OPSX_DEV_AUTO_LOGIN on the server to restore sign-in.
+          </div>
+        )}
         <header className="topbar">
           <div id="topbar-slot" />
         </header>

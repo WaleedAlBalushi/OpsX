@@ -188,7 +188,7 @@ export class AuthController {
   @AnyStage()
   @Get("me")
   me(@Req() req: AuthedRequest) {
-    return { user: publicUser(req.auth.user), stage: req.auth.stage };
+    return { user: publicUser(req.auth.user), stage: req.auth.stage, devAutoLogin: !!req.auth.dev };
   }
 
   @AnyStage()

@@ -8,6 +8,10 @@ import { useLoad } from "../../ui";
 import { fmt, KIND_WORD, ref, windowText, type ChangeRow, type Status } from "../../pages/ChangeShared";
 import { Retention } from "../../pages/ChangeManagement";
 import { actionLabel, EventDrawer, VisibilityStrip, type Ev, type Facets, type Visibility } from "../../pages/Activity";
+import { ChangeDetail } from "../../pages/ChangeDetail";
+import { ChangeForm } from "../../pages/ChangeForm";
+import { ChangeDecide } from "../../pages/ChangeDecide";
+import { TopbarOff } from "../../kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -245,6 +249,30 @@ function Changes({ section }: { section: Section }) {
         </>
       )}
     </OperationsFrame>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// One change: detail, new / edit form, decide (email link). The existing pages inside the Operations frame; their
+// own title stays, the old top bar is switched off. Same APIs, approval rules and audit.
+
+export function ChangeShell({ page }: { page: "detail" | "form" | "decide" }) {
+  const { pathname } = useLocation();
+  const here = page === "form" ? (pathname.endsWith("/new") ? "New change request" : "Edit change request") : page === "decide" ? "Decision" : "Change request";
+  return (
+    <V3Page>
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
+        <Link to="/changes" className="hover:text-foreground">Operations</Link>
+        <span aria-hidden>›</span>
+        <Link to="/changes" className="hover:text-foreground">Change requests</Link>
+        <span aria-hidden>›</span>
+        <span className="text-foreground">{here}</span>
+      </nav>
+      <LinkTabs label="Operations views" tabs={TABS.map((t) => ({ ...t, active: false }))} />
+      <div className="legacy">
+        <TopbarOff.Provider value={true}>{page === "detail" ? <ChangeDetail /> : page === "form" ? <ChangeForm /> : <ChangeDecide />}</TopbarOff.Provider>
+      </div>
+    </V3Page>
   );
 }
 

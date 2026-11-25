@@ -56,8 +56,10 @@ Later: 5a done (`web/src/app/pages/Operations.tsx`): change requests, scheduled 
 activity log. `pages/Activity.tsx` exports `VisibilityStrip`, `EventDrawer` and its types; `pages/ChangeManagement.tsx`
 exports `Retention`.
 
-Exact next task: 5b, change detail (`pages/ChangeDetail.tsx`, `ChangeEvidence.tsx`), the form (`ChangeForm.tsx`) and
-the decide page (`ChangeDecide.tsx`).
+25 Nov: 5b done at frame level (`ChangeShell`); temporary sign-in switch `OPSX_DEV_AUTO_LOGIN` added at the owner's
+request (see V3_PROGRESS 5b and OPEN_ISSUES R14: it must be removed before real use).
+
+Exact next task: the owner chooses from the remaining plan (V3_PROGRESS milestones table).
 Owner decision noted: opsx-splunk-02 is attributed to Aster (account-level) but monitored as Cedar's Splunk.
 
 ---
