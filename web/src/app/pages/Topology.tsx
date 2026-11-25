@@ -7,6 +7,7 @@ import { useScope } from "../../scope";
 import { customerParam } from "../../scope-url";
 import { useLoad } from "../../ui";
 import { Canvas, CanvasLegend, type CanvasNode } from "../../topology/Canvas";
+import { useElk } from "../../topology/elk";
 import { NodeForm, NodePanel, useCanEdit } from "../../topology/NodePanel";
 import {
   architectureView,
@@ -218,7 +219,7 @@ export function FleetPage() {
   const vocabulary = useLoad(loadVocabulary).data ?? null;
   const nodes = useMemo(() => data?.nodes ?? [], [data]);
   const finder = useFinder(nodes);
-  const draft = useDraft("fleet", nodes, data, true, reload);
+  const draft = useDraft("fleet", nodes, data, true, reload, data?.links);
   const canEdit = useCanEdit();
   const connect = useConnect(null, reload);
   const [adding, setAdding] = useState(false);
@@ -277,7 +278,7 @@ export function FleetPage() {
               label="Fleet topology of customers, Splunk environments, indexes and OpsX"
               nodes={nodes.map((n) => toCanvas(n, finder.active && !finder.fits(n) ? "dim" : undefined))}
               links={linkLabels(data.links, vocabulary, data.nodes)}
-              positions={draft.positions}
+              positions={draft.positions} fitKey={draft.laidOut ? "auto" : "columns"}
               selected={sel}
               onSelect={pick}
               onMove={canEdit ? draft.move : undefined}
@@ -306,7 +307,7 @@ export function ArchitectureCanvas({ customerId, embedded }: { customerId: strin
   const connect = useConnect(customerId, reload);
   const view = useMemo(() => (data ? architectureView(data, expanded) : { nodes: [], links: [] }), [data, expanded]);
   const finder = useFinder(view.nodes);
-  const draft = useDraft(customerId, view.nodes, data, false, reload);
+  const draft = useDraft(customerId, view.nodes, data, false, reload, view.links);
   const hosts = data?.nodes.filter((n) => n.kind === "host").length ?? 0;
   const node = view.nodes.find((n) => n.key === sel) ?? data?.nodes.find((n) => n.key === sel);
   const pick = (key: string | null) => {
@@ -384,7 +385,7 @@ export function ArchitectureCanvas({ customerId, embedded }: { customerId: strin
           label="Customer architecture diagram"
           nodes={view.nodes.map((n) => toCanvas(n, marks ? (n.key === sel ? "start" : (marks.get(n.key) ?? "dim")) : finder.active && !finder.fits(n) ? "dim" : undefined))}
           links={linkLabels(view.links, vocabulary, view.nodes)}
-          positions={draft.positions}
+          positions={draft.positions} fitKey={draft.laidOut ? "auto" : "columns"}
           selected={sel}
           onSelect={pick}
           onMove={canEdit ? draft.move : undefined}
@@ -426,7 +427,8 @@ export function FlowPage() {
   const [sel, setSel] = useState<string | null>(null);
   const view = useMemo(() => (data ? flowView(data, open) : { nodes: [], links: [] }), [data, open]);
   const finder = useFinder(view.nodes);
-  const positions = useMemo(() => autoLayout(view.nodes, false, true), [view.nodes]);
+  const columns = useMemo(() => autoLayout(view.nodes, false, true), [view.nodes]);
+  const { positions, laidOut } = useElk(view.nodes, view.links, columns);
   const node = view.nodes.find((n) => n.key === sel) ?? data?.nodes.find((n) => n.key === sel);
   const pick = (key: string | null) => {
     if (key?.startsWith("group:")) {
@@ -465,7 +467,7 @@ export function FlowPage() {
             label="Telemetry flow: hosts, indexes and Splunk"
             nodes={view.nodes.map((n) => toCanvas(n, finder.active && !finder.fits(n) ? "dim" : undefined))}
             links={linkLabels(view.links, vocabulary, view.nodes)}
-            positions={positions}
+            positions={positions} fitKey={laidOut ? "auto" : "columns"}
             selected={sel}
             onSelect={pick}
             center={finder.first}

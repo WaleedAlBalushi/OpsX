@@ -130,6 +130,7 @@ export function Canvas({
   center,
   fill,
   wheelZoom = true,
+  fitKey,
 }: {
   nodes: CanvasNode[];
   links: CanvasLink[];
@@ -143,6 +144,8 @@ export function Canvas({
   fill?: boolean; // Take all the height the workspace gives it.
   /** False inside a scrolling panel: the wheel scrolls the panel; zoom stays on the buttons and the +/− keys. */
   wheelZoom?: boolean;
+  /** Changes when the positions are replaced wholesale (the automatic layout arrived): fit again. */
+  fitKey?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -186,6 +189,22 @@ export function Canvas({
     | null
   >(null);
 
+  // Fill mode: exactly the room left on screen below the map's top (was a fixed guess, so the map ran past the bottom
+  // edge and fit centred the drawing out of sight). At least 420 px; re-measured on resize.
+  const [fillH, setFillH] = useState<number | null>(null);
+  useEffect(() => {
+    if (!fill) return;
+    const measure = () => {
+      const el = box.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setFillH(Math.max(420, Math.round(window.innerHeight - top - 16)));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [fill]);
+
   const fit = useCallback(() => {
     const el = box.current;
     if (!el || !positions.size) return;
@@ -212,7 +231,7 @@ export function Canvas({
   useEffect(() => {
     const v = fit();
     if (v) setView(v);
-  }, [shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shape, fitKey, fillH]); // eslint-disable-line react-hooks/exhaustive-deps
   const refit = () => {
     const v = fit();
     if (v) jump(() => v);
@@ -353,7 +372,7 @@ export function Canvas({
     <div
       ref={box}
       className="tp-canvas"
-      style={fill ? undefined : { height }}
+      style={fill ? (fillH ? { height: fillH } : undefined) : { height }}
       data-fill={fill || undefined}
       data-lit={lit ? "" : undefined}
       onPointerDown={(e) => down(e)}

@@ -10,6 +10,7 @@ import { Hint } from "../console/ds";
 import { Heading, Metric, Panel } from "../console/ui";
 import { X } from "lucide-react";
 import { Canvas, CanvasLegend, type CanvasLink, type CanvasNode } from "../topology/Canvas";
+import { elkLayout } from "../topology/elk";
 import { NodeForm, NodePanel, useCanEdit } from "../topology/NodePanel";
 
 import {
@@ -238,15 +239,31 @@ export function useDraft(
   graph: Graph | null,
   fleet: boolean,
   reload: () => void,
+  // With links, boxes nobody placed get ELK's automatic layout (topology/elk.ts); without, the simple columns.
+  links?: Array<{ from: string; to: string; relation?: string }>,
 ) {
   const [moved, setMoved] = useState<Map<string, Point>>(new Map());
   const [err, setErr] = useState<unknown>(null);
+  const [auto, setAuto] = useState<Map<string, Point> | null>(null);
   useEffect(() => setMoved(new Map()), [view]);
+  const shapeKey = `${nodes.map((n) => n.key).join("|")}#${(links ?? []).map((l) => `${l.from}>${l.to}:${l.relation ?? ""}`).join("|")}`;
+  useEffect(() => {
+    if (!links) return;
+    let alive = true;
+    elkLayout(nodes, links)
+      .then((p) => alive && setAuto(p))
+      .catch(() => alive && setAuto(null)); // the simple columns stay
+    return () => {
+      alive = false;
+    };
+  }, [shapeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const positions = useMemo(() => {
     const pos = placed(nodes, graph?.layout ?? [], fleet);
+    const saved = new Set((graph?.layout ?? []).map((l) => l.node_key));
+    if (auto) for (const [k, p] of auto) if (pos.has(k) && !saved.has(k)) pos.set(k, p);
     for (const [k, p] of moved) if (pos.has(k)) pos.set(k, p);
     return pos;
-  }, [nodes, graph, moved, fleet]);
+  }, [nodes, graph, moved, fleet, auto]);
   const move = (key: string, p: Point) =>
     setMoved((m) => new Map(m).set(key, p));
   const save = async () => {
@@ -272,7 +289,7 @@ export function useDraft(
       setErr(e);
     }
   };
-  return { positions, move, save, reset, dirty: moved.size > 0, err };
+  return { positions, move, save, reset, dirty: moved.size > 0, err, laidOut: !!auto };
 }
 
 function LayoutButtons({
