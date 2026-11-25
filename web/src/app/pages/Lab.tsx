@@ -92,7 +92,7 @@ export function LabPage() {
       {data && ids.length === 0 && <EmptyNote title="No scenario defined" />}
       {data && s && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Scenarios" value={ids.length} note="each with its expected reactions" />
             <Kpi label="Passed" value={passed} tone={passed ? "ok" : undefined} note="on their last run" />
             <Kpi label="Failed" value={failed} tone={failed ? "bad" : undefined} note="on their last run" />

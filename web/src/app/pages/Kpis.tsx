@@ -82,7 +82,7 @@ export function KpisPage() {
           <p className="text-sm text-muted-foreground">
             {data.snapshotAt ? `${monthLabel(data.month)} · frozen snapshot taken ${when(data.snapshotAt)}` : k.period.complete ? `${monthLabel(data.month)} · finished, snapshot not taken yet (computed now)` : `${monthLabel(data.month)} so far · live`}
           </p>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Time to detect (MTTD)" value={dur(k.mttd.avg)} tone={k.mttd.count ? (k.mttd.met === k.mttd.count ? "ok" : "warn") : "unk"} note={k.mttd.count ? `${pct(k.mttd.met, k.mttd.count)} within target · ${k.mttd.count} alarm(s)` : "no reporting alarm"} />
             <Kpi
               label="Time to acknowledge (MTTA)"

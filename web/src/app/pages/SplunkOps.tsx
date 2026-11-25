@@ -359,7 +359,7 @@ export function ScheduledSearchesPage() {
       {!d.data && !d.error && <LoadingBlock rows={6} />}
       {d.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Approved" value={approved.length} note="watched every 5 min" />
             <Kpi label="Not running as approved" value={bad.length} tone={bad.length ? "bad" : "ok"} note="late, skipped or failing" />
             <Kpi label="Waiting for approval" value={waiting.length} tone={waiting.length ? "warn" : undefined} note="found by discovery" />
@@ -645,7 +645,7 @@ export function DiagnosticsPage() {
       )}
       {t && d && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Error lines" value={num(t.errors)} tone={t.errors ? "warn" : "ok"} note="FATAL, CRIT and ERROR" />
             <Kpi label="Worth a look" value={t.worth} tone={t.worth ? "warn" : "ok"} note={`of ${t.patterns} patterns${d.capped ? " (top 300)" : ""}`} />
             <Kpi label="New or rising" value={t.fresh} tone={t.fresh ? "bad" : "ok"} note={short && range !== "3d" ? "needs a range over 1 day" : "started or jumped in 24 h"} />

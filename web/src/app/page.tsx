@@ -136,14 +136,16 @@ export function Kpi({
   children?: ReactNode;
 }) {
   const body = (
-    <Card title={to ? undefined : title} className="h-full gap-3 py-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) group-hover/kpi:-translate-y-0.5 group-hover/kpi:border-primary/50 group-hover/kpi:shadow-md group-active/kpi:translate-y-0">
+    // Compact (redesign, 25 Nov): a figure is read, not admired. Smaller value, sentence-case label, tight padding, no
+    // lift; a linked figure shows its link on hover with the border only.
+    <Card title={to ? undefined : title} className="h-full gap-1.5 py-3 shadow-none transition-colors duration-(--dur-1) group-hover/kpi:border-primary/50">
       <CardHeader className="px-4">
-        <CardDescription className="text-xs font-medium tracking-wide uppercase">{label}</CardDescription>
+        <CardDescription className="text-xs">{label}</CardDescription>
         {state && <CardAction>{state}</CardAction>}
       </CardHeader>
-      <CardContent className="space-y-2 px-4">
+      <CardContent className="space-y-1.5 px-4">
         <div className="flex flex-wrap items-baseline gap-x-1.5">
-          <span className={cn("font-heading text-3xl font-medium whitespace-nowrap tabular-nums", tone ? toneText(tone) : "text-foreground")}>
+          <span className={cn("font-heading text-2xl font-medium whitespace-nowrap tabular-nums", tone ? toneText(tone) : "text-foreground")}>
             {value}
           </span>
           {unit && <span className="text-sm text-muted-foreground">{unit}</span>}

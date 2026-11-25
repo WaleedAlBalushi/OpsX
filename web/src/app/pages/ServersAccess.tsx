@@ -144,7 +144,7 @@ export function ServersAccessPage() {
       {(!servers.data || !binds.data) && !servers.error && !binds.error && <LoadingBlock rows={5} />}
       {servers.data && binds.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {cards.map(([k, l, n, t, note]) => (
               <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)} className={cn("rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", state === k && "ring-2 ring-primary/60")}>
                 <Kpi label={l} value={n} tone={t} note={note} />

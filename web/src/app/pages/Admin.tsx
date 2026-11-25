@@ -99,7 +99,7 @@ export function UsersPage() {
       {!data && !error && <LoadingBlock rows={5} />}
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Users" value={list.filter((u) => !u.disabled).length} note={`${list.filter((u) => u.disabled).length} disabled`} />
             <Kpi label="Admins" value={admins} tone={admins < 2 ? "warn" : "ok"} note={admins < 2 ? "one admin is a single point of failure" : "can manage users and secrets"} />
             <Kpi label="Without MFA" value={noMfa} tone={noMfa ? "warn" : "ok"} note="they set it up at first sign-in" />
@@ -363,7 +363,7 @@ export function PlatformPage() {
               The worker is not running. Nothing is evaluated until it is back: treat every result as stale.
             </p>
           )}
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Version" value={data.version} note={`${data.migrations.length} migrations applied`} />
             <Kpi label="Worker" value={data.worker.ok ? "Running" : "Stopped"} tone={data.worker.ok ? "ok" : "bad"} note={data.worker.beat ? `last heartbeat ${data.worker.beat.age} s ago` : "never seen"} />
             <Kpi label="Slow or failed windows" value={slow} unit="of 144" tone={slow ? "warn" : "ok"} note={`${missed} windows with no cycle, last 24 h`} />

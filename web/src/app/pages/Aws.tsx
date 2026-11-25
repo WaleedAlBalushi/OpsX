@@ -204,7 +204,7 @@ function SecurityV3({ list }: { list: Account[] }) {
             })}
             <Link to="/aws/accounts?view=accounts" className="text-primary hover:underline">Coverage details</Link>
           </div>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi
               label="Exposure indicators"
               value={!exp!.read ? "Unknown" : `${high} high${exp!.blind ? "+" : ""}`}
@@ -403,7 +403,7 @@ function CommandCenter({ list }: { list: Account[] }) {
       }
       actions={picker}
     >
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Situations" value={main.length} tone={lead ? lead.tone : "ok"} note={hygiene.length ? `plus ${hygiene.length} hygiene rule${hygiene.length === 1 ? "" : "s"}` : "worst first below"} />
         <Kpi label="Instances running" value={running} unit={`of ${x.instances.length}`} tone={failingChecks ? "bad" : "ok"} note={failingChecks ? `${failingChecks} failing status checks` : "status checks from AWS"} to="/aws/explore?view=compute" />
         <Kpi label="Proven recoverable" value={x.backup.readable ? x.backup.verified : "—"} unit={x.backup.readable ? `of ${x.backup.volumes} volumes` : undefined} tone={!x.backup.readable ? "unk" : x.backup.none ? "warn" : "ok"} note={x.backup.readable ? `${x.backup.none} without a snapshot` : "snapshots can't be read"} />
@@ -731,7 +731,7 @@ function Storage({ rows, instances }: { rows: Resource[]; instances: Resource[] 
   const shown = live.filter((r) => !q || `${r.resource_id} ${r.name ?? ""} ${atts(r).map((a) => name(a.instanceId)).join(" ")}`.toLowerCase().includes(q));
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Volumes" value={live.length} note={`${total} GiB provisioned`} />
         <Kpi label="Attached" value={live.filter((r) => r.state === "in-use").length} note="in use" />
         <Kpi label="Not attached" value={live.filter((r) => r.state === "available").length} tone={live.some((r) => r.state === "available") ? "warn" : undefined} note="available, paid for, unused" />

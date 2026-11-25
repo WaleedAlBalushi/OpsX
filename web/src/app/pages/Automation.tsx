@@ -80,7 +80,7 @@ export function AllowedCommandsPage() {
       {!rules.data && !rules.error && <LoadingBlock rows={5} />}
       {rules.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {([["", "Rules", list.length, undefined], ["approved", "Approved", count("approved"), "ok"], ["draft", "Waiting for approval", count("draft"), count("draft") ? "warn" : undefined], ["disabled", "Disabled", count("disabled"), undefined]] as Array<[string, string, number, Tone | undefined]>).map(([k, l, n, t]) => (
               <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)} className={cn("rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", state === k && "ring-2 ring-primary/60")}>
                 <Kpi label={l} value={n} tone={t} note={k ? "select to filter" : "select to show all"} />
@@ -397,7 +397,7 @@ export function ApiIntegrationsPage() {
       {!pkgs.data && !pkgs.error && <LoadingBlock rows={5} />}
       {pkgs.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {([["", "Packages", list.length, undefined], ["approved", "Approved", count("approved"), "ok"], ["draft", "Waiting for approval", count("draft"), count("draft") ? "warn" : undefined], ["disabled", "Disabled", count("disabled"), undefined]] as Array<[string, string, number, Tone | undefined]>).map(([k, l, n, t]) => (
               <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)} className={cn("rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", state === k && "ring-2 ring-primary/60")}>
                 <Kpi label={l} value={n} tone={t} note={k ? "select to filter" : "select to show all"} />
@@ -663,7 +663,7 @@ export function RunsApprovalsPage() {
             values={[pending.length, decided.length, activity.data ? activity.data.length : null]}
             summary="No approvals waiting or decided recently, and no calls or commands in 7 days (from the audit log)."
           >
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Waiting for a decision" value={pending.length} tone={pending.length ? "warn" : undefined} note={`${byRun.size} run${byRun.size === 1 ? "" : "s"}`} />
             <Kpi label="Approved (recent)" value={decided.filter((a) => a.status === "approved").length} note="the last 30 decisions" />
             <Kpi label="Rejected or expired" value={decided.filter((a) => a.status !== "approved").length} note="the last 30 decisions" />

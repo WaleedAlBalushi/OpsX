@@ -108,7 +108,7 @@ export function EnvironmentsPage() {
       )}
       {list.length > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Reachable" value={list.length - unreachable} unit={`of ${list.length}`} tone={unreachable ? "unk" : "ok"} note={unreachable ? "unreachable is Unknown, not down" : "OpsX can read every Splunk"} />
             <Kpi label="Splunk health warnings" value={appWarn} tone={appWarn ? "warn" : "ok"} note="Splunk's own health report" />
             <Kpi label="Servers near a limit" value={srvWarn} tone={srvWarn ? "warn" : "ok"} note="CPU, memory or disk" />

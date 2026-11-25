@@ -143,7 +143,7 @@ function Changes({ section }: { section: Section }) {
               values={[lead ? forMe.length : waiting.length, mineOpen.length, scheduled.filter((r) => r.status === "approved" || r.status === "scheduled").length, toVerify.length]}
               summary="Nothing waits: no decision, no draft or returned request, nothing approved but not done, nothing to verify."
             >
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Kpi label={lead ? "Waiting for your decision" : "Waiting for a decision"} value={lead ? forMe.length : waiting.length} tone={(lead ? forMe.length : waiting.length) ? "warn" : "ok"} note={lead ? "you can't decide your own requests" : "a SOC lead or admin decides"} />
               <Kpi label="Your drafts and returned" value={mineOpen.length} tone={mineOpen.length ? "warn" : undefined} note="continue or change and resubmit" />
               <Kpi label="Approved, not yet done" value={scheduled.filter((r) => r.status === "approved" || r.status === "scheduled").length} note="in Scheduled changes" to="/changes/scheduled" />
@@ -156,7 +156,7 @@ function Changes({ section }: { section: Section }) {
               values={[scheduled.filter((r) => r.status === "approved").length, scheduled.filter((r) => r.status === "scheduled").length, inWindow.length, toVerify.length]}
               summary="Nothing approved is open: none without a window, none scheduled, none in its window, none to verify."
             >
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Kpi label="Approved, no window yet" value={scheduled.filter((r) => r.status === "approved").length} note="needs a time" />
               <Kpi label="Scheduled" value={scheduled.filter((r) => r.status === "scheduled").length} note="with a window" />
               <Kpi label="In the window now" value={inWindow.length} tone={inWindow.length ? "warn" : undefined} note="being carried out" />
