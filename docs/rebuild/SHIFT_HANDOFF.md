@@ -25,6 +25,20 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, night (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`. Owner: the platform is noisy, tabs repeat, no planned map, diagrams weak; review it as a
+user and make a plan. The owner continues in another account.
+
+Completed: walk through all 53 pages on the server (read only) and the redesign plan,
+**`docs/rebuild/UX_REDESIGN_PLAN.md`** (findings with numbers, new map, screen sketches, phases P0–P5, decisions).
+No code changed.
+
+Exact next task: get the owner's 4 decisions (plan section 7), then P0: one definition of "open problem" so every
+screen shows the same, scope-labelled numbers.
+
+---
+
 # Shift handoff — 2026-11-25, late evening (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`. Owner: "go through them all, let's finish them" (the remaining rebuild items).
