@@ -315,6 +315,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .ds-table { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ds-scroll { overflow-x: auto; background: var(--card); border-radius: var(--ds-r); }
 .ds-scroll table { width: 100%; }
+/* Short values (type, Region, state, dates) never break mid-word ("eu-north-1" over three lines); the first column,
+   usually a name with its ID, may wrap. Wide tables scroll inside their own box. */
+.ds-scroll td:not(:first-child), .ds-scroll th { white-space: nowrap; }
 .ds-scroll th button { all: unset; cursor: pointer; display: inline-flex; gap: 3px; align-items: center; }
 .ds-scroll th button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ds-pick tbody tr:not(.ds-group) { cursor: pointer; }

@@ -40,6 +40,8 @@
 .aws-layers { display: inline-flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
 .aws-layers label { display: inline-flex; gap: 5px; align-items: center; }
 .aws-topo-fresh { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted-fg); margin: 0 0 8px; }
+.aws-gaps { flex-wrap: wrap; }
+.aws-gaps-detail { flex-basis: 100%; line-height: 1.5; }
 /* Layers: a small menu over the map instead of a row of checkboxes. */
 .aws-layer-menu { position: relative; }
 .aws-layer-menu > summary { list-style: none; cursor: pointer; }

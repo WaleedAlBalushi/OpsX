@@ -197,6 +197,7 @@ export interface Gap {
 // Shown above any list or counter built from discovery: a read without permission (or failed, or not done yet) means
 // that part of the account is unknown. It must never read as "nothing there".
 export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
+  const [open, setOpen] = useState(false);
   if (!gaps.length) return null;
   const of = (s: CovState) => [
     ...new Set(gaps.filter((g) => g.state === s).map((g) => g.title)),
@@ -209,19 +210,27 @@ export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
     ["not_supported", "not available in the Region"],
   ];
   const blind = of("denied").length + of("failed").length + of("never").length;
+  // One line by default (redesign): the verdict and "unknown, not empty"; which reads, and why, behind Details.
   return (
-    <p className="aws-topo-fresh" role="status">
+    <div className="aws-topo-fresh aws-gaps" role="status">
       <Tag tone={blind ? "warn" : "unk"}>
         {blind ? "Incomplete picture" : "Some services not enabled"}
       </Tag>
       <span>
-        {blind > 0 && (
+        {blind > 0 ? (
           <>
-            {what} below is missing {blind} read
-            {blind === 1 ? "" : "s"}: what exists there is{" "}
-            <b>unknown, not empty</b>.{" "}
+            {blind} read{blind === 1 ? "" : "s"} missing: what exists there is <b>unknown, not empty</b>.{" "}
           </>
+        ) : (
+          "Not enabled in AWS: nothing to read there. "
         )}
+        <button type="button" className="aws-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "Hide details" : "Details"}
+        </button>
+      </span>
+      {open && (
+      <span className="aws-gaps-detail">
+        {blind > 0 && <>{what} below is affected. </>}
         {parts.map(([s, word]) => {
           const list = of(s);
           return list.length ? (
@@ -235,7 +244,8 @@ export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
           <Link to="/aws/accounts?view=accounts">See the permissions to add</Link>
         )}
       </span>
-    </p>
+      )}
+    </div>
   );
 }
 
