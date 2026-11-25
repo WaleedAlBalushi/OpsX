@@ -55,36 +55,35 @@ export function ReportsPage() {
       {!entry && customers.data && (list.length === 0 ? (
         <EmptyNote title="No customers yet">Reports are built from check results. Add a customer and approve its baseline first.</EmptyNote>
       ) : (
-        <div className="flex flex-col gap-6">
+        // One grouped list (was a column of near-empty cards, one group each): a report per row, what it covers and for
+        // whom beside it. KPIs has its own menu entry, so it isn't repeated here.
+        <div className="overflow-hidden rounded-xl border bg-card">
           {groups.map((g) => (
-            <section key={g} className="space-y-2">
-              <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{g}</h2>
-              <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <section key={g} aria-labelledby={`rg-${g}`}>
+              <h2 id={`rg-${g}`} className="border-b bg-muted/30 px-4 py-1.5 text-xs font-medium text-muted-foreground">{g}</h2>
+              <ul className="divide-y border-b last:border-b-0">
                 {CATALOG.filter((i) => i.group === g).map((i) => (
                   <li key={i.key}>
                     <button
                       type="button"
                       onClick={() => set({ report: i.key })}
-                      className="group/r flex h-full w-full flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md"
+                      className="group/r grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3 text-left transition-colors duration-(--dur-1) hover:bg-accent/50 focus-visible:bg-accent focus-visible:outline-none md:grid-cols-[auto_minmax(0,1fr)_11rem_auto]"
                     >
-                      <span className="flex items-center gap-2 font-heading text-base font-medium text-foreground"><FileText className="size-4 text-primary" /> {i.title}</span>
-                      <span className="text-sm text-muted-foreground">{i.sub}</span>
-                      <span className="mt-auto flex items-center justify-between pt-2 text-xs text-muted-foreground">
-                        <span>{i.customer ? "per customer" : "all customers"}{i.period ? " · 7 or 30 days" : ""}</span>
-                        <span className="inline-flex items-center gap-1 text-primary">Build <ArrowRight className="size-3.5 transition-transform group-hover/r:translate-x-0.5" /></span>
+                      <FileText className="size-4 text-primary" aria-hidden />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium text-foreground">{i.title}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{i.sub}</span>
+                      </span>
+                      <span className="hidden text-xs text-muted-foreground md:block">
+                        {i.customer ? "Per customer" : "All customers"}
+                        {i.period ? " · 7 or 30 days" : ""}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-sm text-primary">
+                        Build <ArrowRight className="size-3.5 transition-transform duration-(--dur-1) group-hover/r:translate-x-0.5" aria-hidden />
                       </span>
                     </button>
                   </li>
                 ))}
-                {g === groups.at(-1) && (
-                  <li>
-                    <Link to="/reports/kpis" className="group/r flex h-full flex-col gap-2 rounded-xl border bg-card p-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md">
-                      <span className="flex items-center gap-2 font-heading text-base font-medium"><FileText className="size-4 text-primary" /> KPIs</span>
-                      <span className="text-sm text-muted-foreground">Detection and recovery times, with each formula and its limits</span>
-                      <span className="mt-auto flex items-center justify-between pt-2 text-xs text-muted-foreground"><span>all customers</span><span className="inline-flex items-center gap-1 text-primary">Open <ArrowRight className="size-3.5" /></span></span>
-                    </Link>
-                  </li>
-                )}
               </ul>
             </section>
           ))}
