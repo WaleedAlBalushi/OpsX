@@ -33,6 +33,8 @@ import { ArchitecturePage, DependenciesPage, FleetPage, FlowPage, ImpactPage } f
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
 import { ActivityPage, ChangeShell, ChangesPage } from "./app/pages/Operations";
+import { WhatChangedPage } from "./app/pages/WhatChanged";
+import { AccountPage, AuditPage, EmailSignInPage, PlatformPage, UsersPage } from "./app/pages/Admin";
 import {
   ChangePassword,
   Enroll,
@@ -224,7 +226,8 @@ function Routed() {
         <Route path="/classic/telemetry/history" element={<ReportingHistory />} />
         <Route path="/classic/telemetry/blindspots" element={<BlindSpots />} />
         <Route path="/classic/telemetry/volume" element={<VolumeQuality />} />
-        <Route path="/issues/changed" element={<WhatChanged />} />
+        <Route path="/issues/changed" element={<WhatChangedPage />} />
+        <Route path="/classic/issues/changed" element={<WhatChanged />} />
         <Route path="/splunk/forwarders" element={<ForwardersPage />} />
         <Route path="/classic/splunk/forwarders" element={<Forwarders />} />
         <Route path="/aws" element={<AwsSection />} />
@@ -332,12 +335,12 @@ function Routed() {
         <Route path="/connections/manage" element={<Connections />} />
         <Route path="/connections/baselines" element={<BaselinesPage />} />
         <Route path="/classic/connections/baselines" element={<Baselines />} />
-        <Route path="/account" element={<Account />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="/account/mail/callback" element={<MailCallback />} />
-        {admin && <Route path="/admin/users" element={<Users />} />}
-        {admin && <Route path="/admin/email" element={<EmailSignIn />} />}
-        {lead && <Route path="/admin/audit" element={<Audit />} />}
-        {lead && <Route path="/admin/platform" element={<Platform />} />}
+        {admin && <Route path="/admin/users" element={<UsersPage />} />}
+        {admin && <Route path="/admin/email" element={<EmailSignInPage />} />}
+        {lead && <Route path="/admin/audit" element={<AuditPage />} />}
+        {lead && <Route path="/admin/platform" element={<PlatformPage />} />}
         <Route path="/:area" element={<Pending />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
