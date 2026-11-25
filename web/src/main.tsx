@@ -37,7 +37,8 @@ import { WhatChangedPage } from "./app/pages/WhatChanged";
 import { AccountPage, AuditPage, EmailSignInPage, PlatformPage, UsersPage } from "./app/pages/Admin";
 import { KpisPage } from "./app/pages/Kpis";
 import { ReportsPage } from "./app/pages/Reports";
-import { AllowedCommandsPage, ApiIntegrationsPage, PlaybooksPage } from "./app/pages/Automation";
+import { AllowedCommandsPage, ApiIntegrationsPage, PlaybooksPage, RunsApprovalsPage } from "./app/pages/Automation";
+import { ServersAccessPage } from "./app/pages/ServersAccess";
 import {
   ChangePassword,
   Enroll,
@@ -217,12 +218,14 @@ function Routed() {
         <Route path="/telemetry/source/:customerId/:type/:name" element={<SourceDetailPage />} />
         <Route path="/classic/telemetry/source/:customerId/:type/:name" element={<SourceDetail />} />
         <Route path="/workflows" element={<WorkflowStudio />} />
-        <Route path="/workflows/servers" element={<ServersAccess />} />
+        <Route path="/workflows/servers" element={<ServersAccessPage />} />
+        <Route path="/classic/workflows/servers" element={<ServersAccess />} />
         <Route path="/workflows/commands" element={<AllowedCommandsPage />} />
         <Route path="/classic/workflows/commands" element={<AllowedCommands />} />
         <Route path="/workflows/integrations" element={<ApiIntegrationsPage />} />
         <Route path="/classic/workflows/integrations" element={<ApiIntegrations />} />
-        <Route path="/workflows/activity" element={<WorkflowActivity />} />
+        <Route path="/workflows/activity" element={<RunsApprovalsPage />} />
+        <Route path="/classic/workflows/activity" element={<WorkflowActivity />} />
         <Route path="/workflows/:id" element={<WorkflowStudio />} />
         <Route path="/telemetry/matrix" element={<MatrixPage />} />
         <Route path="/telemetry/history" element={<HistoryPage />} />

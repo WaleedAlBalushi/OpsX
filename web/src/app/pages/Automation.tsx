@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
-import { StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Automation Studio (V3). Workflows, runs and approvals, playbooks, servers and access, allowed commands, API
 // integrations. Nothing here runs by itself: every run on a server or API goes through an approved rule and, where the
@@ -557,5 +557,241 @@ function ProposeRule({ onDone }: { onDone: () => void }) {
         <Button type="submit">Propose</Button>
       </form>
     </Section>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Runs & approvals: "What waits for my decision, and what did workflows do outside OpsX?" GET /api/workflow-approvals,
+// GET /api/workflow-activity?days=7 (from the audit log). A run pauses at a step that needs approval; a SOC lead or
+// admin who didn't start it decides. Undecided requests expire.
+
+interface WfApproval {
+  id: string;
+  run_id: string;
+  run_number: number;
+  mode: string;
+  workflow_id: string;
+  workflow_name: string;
+  node_id: string;
+  item_label: string | null;
+  reason: string;
+  request: Record<string, unknown>;
+  status: "pending" | "approved" | "rejected" | "expired";
+  note: string;
+  created_at: string;
+  expires_at: string;
+  decided_at: string | null;
+  requested_by: string | null;
+  requested_by_name: string | null;
+  decided_by_name: string | null;
+}
+interface WfActivity {
+  id: number;
+  at: string;
+  action: "exec.command" | "http.request";
+  detail: Record<string, unknown>;
+  workflow_name: string | null;
+  run_number: number | null;
+  mode: string | null;
+  started_by_name: string | null;
+}
+const DECIDED: Record<WfApproval["status"], { tone: Tone; word: string }> = {
+  approved: { tone: "ok", word: "Approved" },
+  rejected: { tone: "bad", word: "Rejected" },
+  expired: { tone: "unk", word: "Expired" },
+  pending: { tone: "warn", word: "Waiting" },
+};
+const leftOf = (iso: string) => {
+  const m = Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 60000));
+  return m >= 120 ? `${Math.round(m / 60)} h` : `${m} min`;
+};
+
+function RequestText({ r }: { r: Record<string, unknown> }) {
+  if (r.kind === "command")
+    return (
+      <span>
+        <code className="font-mono text-xs">{String(r.command)}</code> on <strong>{String(r.server)}</strong>
+        <span className="text-xs text-muted-foreground"> · rule {String(r.rule)} · {String(r.via)}</span>
+      </span>
+    );
+  if (r.kind === "integration")
+    return (
+      <span>
+        <code className="font-mono text-xs">{String(r.method)} {String(r.path)}</code>
+        <span className="text-xs text-muted-foreground"> · {String(r.operation)} ({String(r.package)}) · {String(r.connection)}</span>
+        {r.body ? <pre className="mt-1.5 max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs">{JSON.stringify(r.body, null, 2)}</pre> : null}
+      </span>
+    );
+  return <span>{String(r.message ?? "")}</span>;
+}
+
+export function RunsApprovalsPage() {
+  const me = useAuth().me?.user;
+  const lead = me?.role === "admin" || me?.role === "soc_lead";
+  const approvals = useLoad(() => api.get<WfApproval[]>("/workflow-approvals"));
+  const activity = useLoad(() => api.get<WfActivity[]>("/workflow-activity?days=7"));
+  const [note, setNote] = useState<Record<string, string>>({});
+  const [error, setError] = useState<unknown>(null);
+  const [kind, setKind] = useState("");
+  const [q, setQ] = useState("");
+  const decide = async (path: string, decision: "approve" | "reject", key: string) => {
+    setError(null);
+    try {
+      await api.post(path, { decision, note: note[key] || undefined });
+      approvals.reload();
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const all = approvals.data ?? [];
+  const pending = all.filter((a) => a.status === "pending");
+  const byRun = new Map<string, WfApproval[]>();
+  for (const a of pending) byRun.set(a.run_id, [...(byRun.get(a.run_id) ?? []), a]);
+  const decided = all.filter((a) => a.status !== "pending").slice(0, 30);
+  const needle = q.trim().toLowerCase();
+  const acts = (activity.data ?? []).filter((a) => (!kind || a.action === kind) && (!needle || `${a.workflow_name ?? ""} ${JSON.stringify(a.detail)}`.toLowerCase().includes(needle)));
+  return (
+    <AutomationFrame
+      title={pending.length ? `${pending.length} step${pending.length === 1 ? "" : "s"} waiting for a decision` : "Runs & approvals"}
+      tone={pending.length ? "warn" : undefined}
+      sub="What waits for a decision, and what did workflows do outside OpsX? A run pauses where a step needs approval and continues once a SOC lead or admin who didn't start it decides. Undecided requests expire."
+    >
+      <ErrorBlock error={approvals.error ?? activity.error ?? error} what="approvals and activity" />
+      {(!approvals.data || !activity.data) && !approvals.error && !activity.error && <LoadingBlock rows={5} />}
+      {approvals.data && (
+        <>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <Kpi label="Waiting for a decision" value={pending.length} tone={pending.length ? "warn" : undefined} note={`${byRun.size} run${byRun.size === 1 ? "" : "s"}`} />
+            <Kpi label="Approved (recent)" value={decided.filter((a) => a.status === "approved").length} note="the last 30 decisions" />
+            <Kpi label="Rejected or expired" value={decided.filter((a) => a.status !== "approved").length} note="the last 30 decisions" />
+            <Kpi label="Calls and commands" value={activity.data ? activity.data.length : "—"} note="7 days, from the audit log" />
+          </div>
+          <Section title="Waiting for a decision" description={byRun.size ? `${pending.length} step${pending.length === 1 ? "" : "s"} in ${byRun.size} run${byRun.size === 1 ? "" : "s"}` : undefined}>
+            {byRun.size === 0 ? (
+              <p className="text-sm text-muted-foreground">Nothing waits. Runs that need a person show up here.</p>
+            ) : (
+              <ul className="space-y-4">
+                {[...byRun.entries()].map(([runId, list]) => {
+                  const first = list[0]!;
+                  const mine = first.requested_by === me?.id;
+                  return (
+                    <li key={runId} className="rounded-lg border p-4">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <Link to={`/workflows/${first.workflow_id}?run=${runId}`} className="font-medium text-primary hover:underline">
+                          {first.workflow_name} · run #{first.run_number}
+                        </Link>
+                        <span className="text-xs text-muted-foreground">
+                          {first.mode === "test" ? "Test run" : "Run"} started by {first.requested_by_name ?? "—"} · asked {ago(first.created_at)} ago · expires in {leftOf(first.expires_at)}
+                        </span>
+                      </div>
+                      <ul className="mt-3 divide-y">
+                        {list.map((a) => (
+                          <li key={a.id} className="flex items-start gap-3 py-2.5">
+                            <StatusBadge tone="warn" label="Waiting" />
+                            <div className="min-w-0 flex-1 space-y-1 text-sm">
+                              <RequestText r={a.request} />
+                              <div className="text-xs text-muted-foreground">step {a.node_id}{a.item_label ? ` · ${a.item_label}` : ""}</div>
+                            </div>
+                            {lead && !mine && list.length > 1 && (
+                              <Button size="sm" variant="outline" onClick={() => decide(`/workflow-approvals/${a.id}/decide`, "approve", a.id)}>Approve</Button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                      {lead && !mine && (
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <Input className="min-w-60 flex-1" aria-label="Decision note" placeholder="Note (required to reject)" value={note[runId] ?? ""} onChange={(e) => setNote({ ...note, [runId]: e.target.value })} />
+                          <Button size="sm" onClick={() => decide(`/workflow-approvals/run/${runId}/decide`, "approve", runId)}>{list.length > 1 ? `Approve all ${list.length}` : "Approve"}</Button>
+                          <Button size="sm" variant="outline" onClick={() => decide(`/workflow-approvals/run/${runId}/decide`, "reject", runId)}>{list.length > 1 ? `Reject all ${list.length}` : "Reject"}</Button>
+                        </div>
+                      )}
+                      {mine && <p className="mt-3 text-xs text-muted-foreground">You started this run; another SOC lead or admin decides.</p>}
+                      {!lead && !mine && <p className="mt-3 text-xs text-muted-foreground">A SOC lead or admin decides.</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
+          {decided.length > 0 && (
+            <Section title="Recently decided" description="The last 30 decisions">
+              <ul className="divide-y">
+                {decided.map((a) => (
+                  <li key={a.id} className="flex items-start gap-3 py-2.5">
+                    <StatusBadge tone={DECIDED[a.status].tone} label={DECIDED[a.status].word} />
+                    <div className="min-w-0 flex-1 space-y-1 text-sm">
+                      <RequestText r={a.request} />
+                      <div className="text-xs text-muted-foreground">
+                        {a.workflow_name} · run #{a.run_number} · {a.decided_by_name ?? (a.status === "expired" ? "nobody decided" : "—")}
+                        {a.note ? ` · "${a.note}"` : ""}
+                        {a.decided_at ? ` · ${ago(a.decided_at)} ago` : ""}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+        </>
+      )}
+      {activity.data && (
+        <Section
+          title="What workflows did outside OpsX"
+          description="Every command on a server and every API call in the last 7 days, from the audit log"
+          action={
+            activity.data.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className="h-8 rounded-md border bg-transparent px-2 text-sm">
+                  <option value="">All kinds</option>
+                  <option value="exec.command">Commands</option>
+                  <option value="http.request">API calls</option>
+                </select>
+                <Input className="h-8 w-56" aria-label="Search calls and commands" placeholder="Search calls and commands" value={q} onChange={(e) => setQ(e.target.value)} />
+              </div>
+            )
+          }
+          flush
+        >
+          {activity.data.length === 0 ? (
+            <div className="px-5"><EmptyNote title="No command or API call yet" /></div>
+          ) : acts.length === 0 ? (
+            <p className="px-5 text-sm text-muted-foreground">Nothing matches this filter.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-5">When</TableHead>
+                  <TableHead>What</TableHead>
+                  <TableHead>Result</TableHead>
+                  <TableHead>Through</TableHead>
+                  <TableHead className="pr-5">Workflow · run · started by</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {acts.map((a) => {
+                  const cmd = a.action === "exec.command";
+                  const ok = cmd ? Number(a.detail.exitCode) === 0 : Number(a.detail.status) < 400;
+                  return (
+                    <TableRow key={a.id}>
+                      <TableCell className="pl-5 text-sm whitespace-nowrap" title={new Date(a.at).toLocaleString()}>{ago(a.at)} ago</TableCell>
+                      <TableCell className="max-w-96 whitespace-normal">
+                        {cmd ? (
+                          <span className="text-sm"><code className="font-mono text-xs break-all">{String(a.detail.command)}</code> on <strong>{String(a.detail.server)}</strong></span>
+                        ) : (
+                          <code className="font-mono text-xs break-all">{String(a.detail.method)} {String(a.detail.path)}{a.detail.operation ? ` · ${String(a.detail.operation)}` : ""}</code>
+                        )}
+                      </TableCell>
+                      <TableCell><StatusBadge tone={ok ? "ok" : "warn"} label={cmd ? `exit ${String(a.detail.exitCode)}` : `HTTP ${String(a.detail.status)}`} /></TableCell>
+                      <TableCell className="text-sm">{String(a.detail.connection ?? "—")}</TableCell>
+                      <TableCell className="pr-5 text-sm">{a.workflow_name ? `${a.workflow_name} · #${a.run_number} · ${a.started_by_name ?? "—"}` : "—"}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+      )}
+    </AutomationFrame>
   );
 }
