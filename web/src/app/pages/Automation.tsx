@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ZeroOr } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ZeroOr, FilterChips } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Automation Studio (V3). Workflows, runs and approvals, playbooks, servers and access, allowed commands, API
@@ -80,13 +80,12 @@ export function AllowedCommandsPage() {
       {!rules.data && !rules.error && <LoadingBlock rows={5} />}
       {rules.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {([["", "Rules", list.length, undefined], ["approved", "Approved", count("approved"), "ok"], ["draft", "Waiting for approval", count("draft"), count("draft") ? "warn" : undefined], ["disabled", "Disabled", count("disabled"), undefined]] as Array<[string, string, number, Tone | undefined]>).map(([k, l, n, t]) => (
-              <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)} className={cn("rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", state === k && "ring-2 ring-primary/60")}>
-                <Kpi label={l} value={n} tone={t} note={k ? "select to filter" : "select to show all"} />
-              </button>
-            ))}
-          </div>
+          <FilterChips
+            label="Filter rules by state"
+            value={state}
+            onChange={setState}
+            options={([["", "Rules", list.length, undefined], ["approved", "Approved", count("approved"), "ok"], ["draft", "Waiting for approval", count("draft"), count("draft") ? "warn" : undefined], ["disabled", "Disabled", count("disabled"), undefined]] as Array<[string, string, number, Tone | undefined]>).map(([key, label, count, tone]) => ({ key, label: key ? label : "All", count, tone }))}
+          />
           <TryCommand />
           {list.length === 0 ? (
             <EmptyNote title="No rule yet">
@@ -397,13 +396,12 @@ export function ApiIntegrationsPage() {
       {!pkgs.data && !pkgs.error && <LoadingBlock rows={5} />}
       {pkgs.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {([["", "Packages", list.length, undefined], ["approved", "Approved", count("approved"), "ok"], ["draft", "Waiting for approval", count("draft"), count("draft") ? "warn" : undefined], ["disabled", "Disabled", count("disabled"), undefined]] as Array<[string, string, number, Tone | undefined]>).map(([k, l, n, t]) => (
-              <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)} className={cn("rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", state === k && "ring-2 ring-primary/60")}>
-                <Kpi label={l} value={n} tone={t} note={k ? "select to filter" : "select to show all"} />
-              </button>
-            ))}
-          </div>
+          <FilterChips
+            label="Filter packages by state"
+            value={state}
+            onChange={setState}
+            options={([["", "Packages", list.length, undefined], ["approved", "Approved", count("approved"), "ok"], ["draft", "Waiting for approval", count("draft"), count("draft") ? "warn" : undefined], ["disabled", "Disabled", count("disabled"), undefined]] as Array<[string, string, number, Tone | undefined]>).map(([key, label, count, tone]) => ({ key, label: key ? label : "All", count, tone }))}
+          />
           {list.length === 0 && <EmptyNote title="No integration package yet">An admin imports a package (JSON) below. To read an API without a package, use the HTTP request node (GET and HEAD only).</EmptyNote>}
           {shown.map((p) => (
             <Section

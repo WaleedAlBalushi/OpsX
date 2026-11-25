@@ -210,6 +210,39 @@ export function StatStrip({
   );
 }
 
+/** A filter as one row of chips with counts (was a grid of big clickable figure cards). "" is "all". */
+export function FilterChips({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (k: string) => void;
+  options: Array<{ key: string; label: string; count: number; tone?: Tone }>;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          aria-pressed={value === o.key}
+          onClick={() => onChange(value === o.key && o.key ? "" : o.key)}
+          className={cn(
+            "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:border-primary/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            value === o.key && "border-primary/60 bg-primary/10 text-foreground",
+          )}
+        >
+          {o.label}
+          <span className={cn("font-medium tabular-nums", o.count && o.tone ? toneText(o.tone) : "text-foreground")}>{o.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * A row of figures that are all zero says so in one line instead of four big zeros (UX plan P2). Only real zeros
  * collapse: a missing or unknown value (null) keeps the full row, because unknown is not nothing.
