@@ -37,6 +37,7 @@ import { WhatChangedPage } from "./app/pages/WhatChanged";
 import { AccountPage, AuditPage, EmailSignInPage, PlatformPage, UsersPage } from "./app/pages/Admin";
 import { KpisPage } from "./app/pages/Kpis";
 import { ReportsPage } from "./app/pages/Reports";
+import { AllowedCommandsPage, ApiIntegrationsPage, PlaybooksPage } from "./app/pages/Automation";
 import {
   ChangePassword,
   Enroll,
@@ -217,8 +218,10 @@ function Routed() {
         <Route path="/classic/telemetry/source/:customerId/:type/:name" element={<SourceDetail />} />
         <Route path="/workflows" element={<WorkflowStudio />} />
         <Route path="/workflows/servers" element={<ServersAccess />} />
-        <Route path="/workflows/commands" element={<AllowedCommands />} />
-        <Route path="/workflows/integrations" element={<ApiIntegrations />} />
+        <Route path="/workflows/commands" element={<AllowedCommandsPage />} />
+        <Route path="/classic/workflows/commands" element={<AllowedCommands />} />
+        <Route path="/workflows/integrations" element={<ApiIntegrationsPage />} />
+        <Route path="/classic/workflows/integrations" element={<ApiIntegrations />} />
         <Route path="/workflows/activity" element={<WorkflowActivity />} />
         <Route path="/workflows/:id" element={<WorkflowStudio />} />
         <Route path="/telemetry/matrix" element={<MatrixPage />} />
@@ -315,7 +318,8 @@ function Routed() {
         <Route path="/reports/kpis" element={<KpisPage />} />
         <Route path="/classic/reports/kpis" element={<Kpis />} />
         <Route path="/kpis" element={<Navigate to="/reports/kpis" replace />} />
-        <Route path="/playbooks" element={<Playbooks />} />
+        <Route path="/playbooks" element={<PlaybooksPage />} />
+        <Route path="/classic/playbooks" element={<Playbooks />} />
         <Route path="/activity" element={<ActivityPage />} />
         <Route path="/classic/activity" element={<Activity />} />
         <Route path="/changes" element={<ChangesPage section="pending" />} />

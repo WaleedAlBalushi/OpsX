@@ -57,6 +57,7 @@ How it is built, so any developer can continue:
 | 4e | AWS: security (V3 shell), cost, accounts & regions, recovery, operations in the V3 AWS frame | **Locally Verified**, 25 Nov | See below |
 | 4e-2 | AWS: cost, accounts & regions, recovery and operations content rebuilt inside | Planned | The existing views inside the V3 frame today |
 | 4 | **Automation Studio:** the visual builder (nodes, triggers, conditions, branches), templates, versions, dry run and target preview, runs with logs, errors, retries and approvals, playbooks, plus servers, commands and API integrations | Planned | Rebuild of Workflow Studio: about 2,700 UI lines, plus the engine |
+| 6a | Automation Studio: allowed commands, API integrations, playbooks | **Locally Verified**, 25 Nov | `app/pages/Automation.tsx`; plain rebuild, same API calls; old at `/classic/workflows/commands`, `/classic/workflows/integrations`, `/classic/playbooks` |
 | 5a | Operations: change requests, scheduled changes, change history, activity log | **Locally Verified**, 25 Nov | See below. Plain rebuild, no new features |
 | 5b | Operations: change detail, new / edit form, decide page in the V3 Operations frame | **Locally Verified**, 25 Nov | Content still the existing pages |
 | 5b-2 | Operations: change detail, form and decide content rebuilt inside | Planned | About 2,800 lines |
