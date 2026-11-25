@@ -13,7 +13,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, PageHeader, Section, StatStrip, V3Page } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { problems as nProblems, PROBLEM_DEFINITION, splitOpen, type Problem, type ProblemState } from "../problems";
 import { useProblems } from "../problems-context";
@@ -137,12 +137,14 @@ export function AlarmsPage() {
       {loading && !prob.error && <LoadingBlock rows={6} />}
       {!loading && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <Kpi label="Active" value={active.length} tone={broken ? "bad" : active.length ? "warn" : "ok"} title={PROBLEM_DEFINITION} note={`${openAlarms} open alarm${openAlarms === 1 ? "" : "s"} inside · ${broken} broken · ${active.length - broken} degraded or unknown`} />
-            <Kpi label="Not taken yet" value={untaken} tone={untaken ? "warn" : "ok"} note="nobody acknowledged or assigned" />
-            <Kpi label="Recovering" value={open.length - active.length} tone={open.length - active.length ? "info" : undefined} note="still open: healthy checks adding up, not verified yet" />
-            <Kpi label="Median to verified recovery" value={median ?? "—"} note={median ? `problems opened in the last ${windowWord}` : `no verified recovery in the last ${windowWord}`} />
-          </div>
+          <StatStrip
+            items={[
+              { label: "Active", value: active.length, tone: broken ? "bad" : active.length ? "warn" : "ok", title: PROBLEM_DEFINITION, note: `${broken} broken · ${openAlarms} alarm${openAlarms === 1 ? "" : "s"} inside` },
+              { label: "Not taken yet", value: untaken, tone: untaken ? "warn" : undefined, note: "nobody acknowledged or assigned" },
+              { label: "Recovering", value: open.length - active.length, tone: open.length - active.length ? "info" : undefined, note: "healthy checks adding up" },
+              { label: "To verified recovery", value: median ?? "—", unit: median ? "median" : undefined, note: median ? `opened in the last ${windowWord}` : `none verified in ${windowWord}` },
+            ]}
+          />
           <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="State" className="flex h-9 rounded-md border p-0.5">
               {(["active", "recovering", "resolved"] as const).map((s) => (
@@ -183,7 +185,7 @@ export function AlarmsPage() {
           ) : shown.length === 0 ? (
             <EmptyNote title="Nothing matches">Change the filters. Resolved problems follow the time window at the top.</EmptyNote>
           ) : (
-            <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            <ul className="divide-y overflow-hidden rounded-xl border bg-card">
               {shown.map((r) => (
                 <ProblemCard key={r.key} r={r} selected={r.key === openKey} onOpen={() => openPanel(r.key)} />
               ))}
@@ -212,113 +214,74 @@ function Select({ label, value, onChange, options }: { label: string; value: str
   );
 }
 
+// One problem as one dense row (a queue, not a wall of cards): severity edge, title, where, the probable cause on one
+// line, how long, recovery progress, who has it. Clicking the row opens the side panel; "Investigate" opens the page.
 function ProblemCard({ r, selected, onOpen }: { r: Row; selected: boolean; onOpen: () => void }) {
   const tone: Tone = r.state === "resolved" ? "ok" : r.state === "recovering" ? "info" : toneOf(r.condition);
   const label = r.state === "resolved" ? "Recovered" : r.state === "recovering" ? "Recovering" : undefined;
   const openFor = ago(r.opened);
+  const edge = tone === "bad" ? "before:bg-status-bad" : tone === "warn" ? "before:bg-status-warn" : tone === "info" ? "before:bg-status-info" : tone === "ok" ? "before:bg-status-ok" : "before:bg-status-unknown";
   return (
     <li
       className={cn(
-        "group/card flex flex-col gap-3 rounded-xl border border-l-4 bg-card p-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) hover:-translate-y-0.5 hover:shadow-md",
-        selected && "ring-2 ring-primary/60",
-        tone === "bad" ? "border-l-status-bad" : tone === "warn" ? "border-l-status-warn" : tone === "info" ? "border-l-status-info" : tone === "ok" ? "border-l-status-ok" : "border-l-status-unknown",
+        "group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3 pr-4 pl-5 transition-colors duration-(--dur-1) hover:bg-accent/50 lg:grid-cols-[minmax(0,1fr)_6rem_8rem_auto]",
+        "before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r",
+        edge,
+        selected && "bg-accent/70",
       )}
     >
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {r.source === "aws" ? (
-              <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]" title="An OpsX alarm on AWS facts: counted once, with the AWS conditions, not as a problem">
-                AWS
-              </Badge>
-            ) : (
-              !r.customerId && (
-                <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]" title="Not owned by one customer: never counted as one customer's problem">
-                  Shared
-                </Badge>
-              )
-            )}
-            <span className="truncate">
-              {r.customer} · {r.area}
-              {r.situationId ? ` · ${ref(r.situationId)}` : " · single alarm"}
-            </span>
-          </div>
-          {/* Opens the side panel; the list stays in place. "Investigate" below opens the full page. */}
+      <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-2">
+          {/* The title is the row's button; it opens the side panel, the queue stays in place. */}
           <button
             type="button"
             onClick={onOpen}
             aria-haspopup="dialog"
             aria-expanded={selected}
-            className="mt-0.5 block text-left font-heading text-base font-medium text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
+            className="min-w-0 truncate text-left text-sm font-medium text-foreground after:absolute after:inset-0 hover:underline focus-visible:underline focus-visible:outline-none"
           >
             {r.title}
           </button>
+          <StatusBadge condition={r.condition} tone={tone} label={label} className="shrink-0" />
         </div>
-        <StatusBadge condition={r.condition} tone={tone} label={label} />
+        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {r.source === "aws" ? (
+            <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]" title="An OpsX alarm on AWS facts: counted once, with the AWS conditions, not as a problem">AWS</Badge>
+          ) : !r.customerId ? (
+            <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]" title="Not owned by one customer: never counted as one customer's problem">Shared</Badge>
+          ) : null}
+          <span className="truncate">
+            {r.customer} · {r.area}
+            {r.situationId ? ` · ${ref(r.situationId)}` : ""}
+            {r.alarms.length > 1 ? ` · ${r.alarms.length} alarms` : ""}
+            {r.cause ? ` · ${r.cause.confirmed ? "cause" : "probably"}: ${r.cause.text}` : ""}
+          </span>
+        </div>
       </div>
-      {r.cause ? (
-        <div className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
-          <div className="text-xs text-muted-foreground">{r.cause.confirmed ? "Cause, confirmed by an engineer" : "Probable cause, not confirmed"}</div>
-          {cap(r.cause.text)}
-        </div>
-      ) : (
-        r.summary && <p className="text-sm text-muted-foreground">{r.summary}</p>
-      )}
-      <dl className="grid grid-cols-3 gap-2 text-sm">
-        <div>
-          <dt className="text-xs text-muted-foreground">{r.state === "resolved" ? "Opened" : "Open for"}</dt>
-          <dd className="tabular-nums">{openFor ? (r.state === "resolved" ? `${openFor} ago` : openFor) : "—"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Alarms</dt>
-          <dd className="tabular-nums">{r.alarms.length || 1}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">May be affected</dt>
-          <dd className={cn("tabular-nums", r.impact > 0 && "text-status-warn")}>{r.impact}</dd>
-        </div>
-      </dl>
-      {r.recovery && r.state !== "resolved" && (
-        <div className="space-y-1">
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <span>Recovery check</span>
-            <span className="tabular-nums">{r.recovery.streak} of {r.recovery.needed} healthy</span>
+      <div className="hidden text-xs text-muted-foreground lg:block">
+        <div className="tabular-nums text-foreground">{openFor ? (r.state === "resolved" ? `${openFor} ago` : openFor) : "—"}</div>
+        <div>{r.state === "resolved" ? "opened" : "open"}</div>
+      </div>
+      <div className="hidden lg:block">
+        {r.recovery && r.state !== "resolved" ? (
+          <div className="space-y-1" title="Consecutive healthy checks toward verified recovery">
+            <div className="text-xs tabular-nums text-muted-foreground">{r.recovery.streak} of {r.recovery.needed} healthy</div>
+            <Meter percent={Math.min(100, (r.recovery.streak / Math.max(1, r.recovery.needed)) * 100)} tone="ok" label="Healthy checks toward verified recovery" />
           </div>
-          <Meter percent={Math.min(100, (r.recovery.streak / Math.max(1, r.recovery.needed)) * 100)} tone="ok" label="Healthy checks toward verified recovery" />
-        </div>
-      )}
-      {r.alarms.length > 1 && (
-        <Collapsible>
-          <CollapsibleTrigger className="group/al flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <ChevronRight className="size-3.5 transition-transform duration-(--dur-2) group-data-[state=open]/al:rotate-90" />
-            {r.alarms.length} alarms in this problem
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <ul className="mt-2 space-y-1">
-              {r.alarms.map((a) => (
-                <li key={a.id} className="flex items-center gap-2 text-sm">
-                  <StatusIcon tone={a.closed_at ? "ok" : toneOf(a.condition)} />
-                  <Link to={`/issues/${a.id}`} className="truncate hover:underline">{a.title}</Link>
-                </li>
-              ))}
-            </ul>
-          </CollapsibleContent>
-        </Collapsible>
-      )}
-      <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
-        <span className="text-xs text-muted-foreground">
-          {r.owner ? `Taken by ${r.owner}` : r.acknowledged ? "Acknowledged" : r.state === "active" ? "Not taken yet" : r.closed ? `Closed ${agoText(r.closed)}` : ""}
-        </span>
-        <span className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={onOpen} aria-haspopup="dialog">Details</Button>
-          <Button asChild size="sm" variant={r.state === "active" ? "default" : "outline"}>
-            <Link to={r.to}>{r.state === "active" ? "Investigate" : "Open"}</Link>
-          </Button>
-        </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">{r.closed ? `closed ${agoText(r.closed)}` : ""}</span>
+        )}
+      </div>
+      <div className="relative z-10 flex items-center gap-2">
+        <span className="hidden text-xs text-muted-foreground xl:inline">{r.owner ? r.owner : r.acknowledged ? "Acknowledged" : r.state === "active" ? "Not taken" : ""}</span>
+        <Button asChild size="sm" variant={r.state === "active" ? "default" : "outline"}>
+          <Link to={r.to}>{r.state === "active" ? "Investigate" : "Open"}</Link>
+        </Button>
       </div>
     </li>
   );
 }
+
 
 // ---------------------------------------------------------------------------------------------------------------
 // Situations & maintenance

@@ -163,6 +163,52 @@ export function Kpi({
 }
 
 /**
+ * Several figures in one quiet strip instead of a grid of big identical cards: label, value, one short note each,
+ * separated by thin rules. Wraps to two columns on a narrow screen. A figure with `to` is a link.
+ */
+export function StatStrip({
+  items,
+  className,
+}: {
+  items: Array<{ label: string; value: ReactNode; unit?: ReactNode; tone?: Tone; note?: ReactNode; title?: string; to?: string }>;
+  className?: string;
+}) {
+  return (
+    // Hairline rules from a 1px gap over the border colour: no per-cell border logic, correct at any column count.
+    <dl
+      className={cn(
+        "grid gap-px overflow-hidden rounded-xl border bg-border",
+        items.length >= 4 ? "grid-cols-2 lg:grid-cols-4" : items.length === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
+        className,
+      )}
+    >
+      {items.map((s) => {
+        const body = (
+          <>
+            <dt className="text-xs text-muted-foreground">{s.label}</dt>
+            <dd className="flex items-baseline gap-1.5">
+              <span className={cn("font-heading text-xl font-medium tabular-nums", s.tone ? toneText(s.tone) : "text-foreground")}>{s.value}</span>
+              {s.unit && <span className="text-xs text-muted-foreground">{s.unit}</span>}
+            </dd>
+            {s.note && <dd className="truncate text-xs text-muted-foreground" title={typeof s.note === "string" ? s.note : undefined}>{s.note}</dd>}
+          </>
+        );
+        const cls = "min-w-0 bg-card px-4 py-2.5";
+        return s.to ? (
+          <Link key={s.label} to={s.to} title={s.title} className={cn(cls, "block transition-colors hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none")}>
+            {body}
+          </Link>
+        ) : (
+          <div key={s.label} title={s.title} className={cls}>
+            {body}
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+/**
  * A row of figures that are all zero says so in one line instead of four big zeros (UX plan P2). Only real zeros
  * collapse: a missing or unknown value (null) keeps the full row, because unknown is not nothing.
  */

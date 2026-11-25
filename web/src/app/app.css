@@ -169,7 +169,7 @@
     border-color: var(--color-border);
     outline-color: color-mix(in oklab, var(--color-ring) 50%, transparent);
   }
-  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(h1, h2, h3, h4, p, ol, ul, figure):not(.legacy *) {
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(h1, h2, h3, h4, p, ol, ul, figure, dl, dd):not(.legacy *) {
     margin: 0;
   }
   :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(ol, ul):not(.legacy *) {
@@ -180,7 +180,9 @@
     font: inherit;
     color: inherit;
     background: transparent;
-    border: 0 solid;
+    /* Width and style only: the "border" shorthand would reset the colour to the text colour (white selects on dark). */
+    border-width: 0;
+    border-style: solid;
     border-radius: 0;
     padding: 0;
     margin: 0;
