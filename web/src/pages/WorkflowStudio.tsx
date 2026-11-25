@@ -65,7 +65,7 @@ import {
 // Workflow Studio: build a workflow visually, choose its targets, save, test and run it, and read the real results.
 // Owner APIs: /api/workflows, /api/workflows/catalog, /api/workflow-runs. Design: docs/WORKFLOW_STUDIO_DESIGN.md.
 
-interface ListItem {
+export interface ListItem {
   id: string;
   name: string;
   description: string;
@@ -434,7 +434,7 @@ function toFlow(def: Definition, catalog: Catalog) {
   return { nodes, edges };
 }
 
-function Editor({
+export function Editor({
   id,
   catalog,
   onSaved,

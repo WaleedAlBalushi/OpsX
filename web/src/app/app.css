@@ -133,6 +133,9 @@
   /* Scrolls sideways (tabs on a narrow screen) without drawing a scrollbar. */
   .v3-noscrollbar { scrollbar-width: none; }
   .v3-noscrollbar::-webkit-scrollbar { display: none; }
+  /* Workflow editor (old canvas) inside the V3 frame: no library column, a framed canvas that fills the screen. */
+  .v3-wf .wf-studio { grid-template-columns: minmax(0, 1fr) 340px; margin: 0; height: calc(100vh - 240px); min-height: 560px; border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; }
+  @media (max-width: 1200px) { .v3-wf .wf-studio { grid-template-columns: minmax(0, 1fr); height: auto; } .v3-wf .wf-canvas { min-height: 60vh; } }
 }
 /* In the first (legacy) layer on purpose: for !important rules the first layer wins, so this beats every page. */
 @layer legacy {
