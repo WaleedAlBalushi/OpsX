@@ -672,87 +672,58 @@ function AutomationSection({ waitingChanges, tick }: { waitingChanges: number | 
     .filter((w) => w.last_run)
     .sort((a, b) => (b.last_run!.queued_at ?? "").localeCompare(a.last_run!.queued_at ?? ""))
     .slice(0, 5);
+  // One quiet section (was two big cards, one of them an empty "nothing waits" box): the figures in a strip, then
+  // only what has content: approvals waiting, recent runs. Change requests are already in the strip at the top.
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-      <Section
-        className="xl:col-span-2"
-        title="Automation & operations"
-        description="What OpsX runs by itself, and what waits for a person. Every action opens its own page, with its approvals."
-        action={<MoreLink to="/workflows">Automation Studio</MoreLink>}
-      >
-        {wf.error ? <ErrorBlock error={wf.error} what="workflows" /> : null}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <AutoFig label="Approvals waiting" value={ap.data ? pending.length : "—"} tone={pending.length ? "warn" : ap.data ? "ok" : "unk"} to="/workflows/activity" note="workflow steps" />
-          <AutoFig label="Changes waiting" value={waitingChanges ?? "—"} tone={waitingChanges ? "warn" : waitingChanges === 0 ? "ok" : "unk"} to="/changes" note="for a decision" />
-          <AutoFig label="Last run failed" value={wf.data ? failed.length : "—"} tone={failed.length ? "bad" : wf.data ? "ok" : "unk"} to="/workflows" note="workflows" />
-          <AutoFig label="Active workflows" value={wf.data ? active : "—"} to="/workflows" note={wf.data ? `${list.length - active} draft or disabled` : "reading…"} />
-        </div>
-        <div className="mt-4">
-          <h3 className="mb-2 text-sm font-medium text-foreground">Recent runs</h3>
-          {!wf.data ? (
-            <LoadingBlock rows={3} />
-          ) : recent.length === 0 ? (
-            <EmptyNote title="No workflow has run yet" action={<Button asChild size="sm" variant="outline"><Link to="/workflows">Open Automation Studio</Link></Button>}>
-              Build a workflow, test it with a dry run, then publish it.
-            </EmptyNote>
-          ) : (
-            <ul className="divide-y rounded-lg border">
-              {recent.map((w) => (
-                <li key={w.id}>
-                  <Link to={`/workflows/${w.id}`} className="flex items-center gap-3 px-3 py-2 text-sm hover:bg-accent">
-                    <StatusIcon tone={runTone(w.last_run!.status)} />
-                    <span className="min-w-0 flex-1 truncate text-foreground">{w.name}</span>
-                    <span className="text-xs text-muted-foreground">#{w.last_run!.number} · {w.last_run!.mode === "test" ? "dry run" : w.last_run!.mode}</span>
-                    <StatusBadge tone={runTone(w.last_run!.status)} label={RUN_WORD[w.last_run!.status] ?? w.last_run!.status} />
-                    <span className="w-12 text-right text-xs text-muted-foreground tabular-nums">{ago(w.last_run!.queued_at)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          {running.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{running.length} running or queued now.</p>}
-        </div>
-      </Section>
-      <Section title="Waiting for you" description="Workflow steps that need an approver. Nobody approves their own request." action={<MoreLink to="/workflows/activity">Runs & approvals</MoreLink>} flush>
-        {ap.error ? (
-          <div className="px-5"><ErrorBlock error={ap.error} what="approvals" /></div>
-        ) : !ap.data ? (
-          <div className="px-5"><LoadingBlock rows={3} /></div>
-        ) : pending.length === 0 ? (
-          <div className="px-5"><EmptyNote title="Nothing waits for approval" /></div>
-        ) : (
-          <ul className="divide-y">
-            {pending.slice(0, 6).map((a) => (
-              <li key={a.id}>
-                <Link to="/workflows/activity" className="flex items-start gap-3 px-5 py-2.5 hover:bg-accent">
-                  <StatusIcon tone="warn" className="mt-0.5" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-foreground">{a.workflow_name} · run #{a.run_number}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{a.reason}{a.requested_by_name ? ` · asked by ${a.requested_by_name}` : ""}</span>
-                  </span>
-                  <span className="text-xs text-muted-foreground">expires {new Date(a.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex flex-wrap gap-2 px-5 pt-3">
-          <Button asChild size="sm" variant="outline"><Link to="/workflows">New workflow</Link></Button>
-          <Button asChild size="sm" variant="outline"><Link to="/changes/new">New change request</Link></Button>
-          <Button asChild size="sm" variant="outline"><Link to="/playbooks">Playbooks</Link></Button>
-        </div>
-      </Section>
-    </div>
-  );
-}
-
-function AutoFig({ label, value, tone, to, note }: { label: string; value: number | string; tone?: Tone; to: string; note: string }) {
-  return (
-    <Link to={to} className="rounded-lg border px-3 py-2 transition-colors hover:border-primary/50">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={cn("font-heading text-2xl font-medium tabular-nums", tone === "bad" ? "text-status-bad" : tone === "warn" ? "text-status-warn" : "text-foreground")}>{value}</div>
-      <div className="text-xs text-muted-foreground">{note}</div>
-    </Link>
+    <Section
+      title="Automation"
+      description="What OpsX runs by itself and what waits for a person. Every action opens its own page, with its approvals."
+      action={<MoreLink to="/workflows">Automation</MoreLink>}
+    >
+      {wf.error ? <ErrorBlock error={wf.error} what="workflows" /> : null}
+      {ap.error ? <ErrorBlock error={ap.error} what="approvals" /> : null}
+      <StatStrip
+        items={[
+          { label: "Approvals waiting", to: "/workflows/activity", value: ap.data ? pending.length : "—", tone: pending.length ? "warn" : undefined, note: "nobody approves their own" },
+          { label: "Last run failed", to: "/workflows", value: wf.data ? failed.length : "—", tone: failed.length ? "bad" : undefined, note: "workflows" },
+          { label: "Running or queued", to: "/workflows/activity", value: wf.data ? running.length : "—", tone: running.length ? "info" : undefined, note: "now" },
+          { label: "Active workflows", to: "/workflows", value: wf.data ? active : "—", note: wf.data ? `${list.length - active} draft or disabled` : "reading…" },
+        ]}
+      />
+      {pending.length > 0 && (
+        <ul className="mt-3 divide-y rounded-lg border">
+          {pending.slice(0, 5).map((a) => (
+            <li key={a.id}>
+              <Link to="/workflows/activity" className="flex items-center gap-3 px-3 py-2 text-sm hover:bg-accent">
+                <StatusIcon tone="warn" />
+                <span className="min-w-0 flex-1 truncate text-foreground">{a.workflow_name} · run #{a.run_number} · {a.reason}</span>
+                <span className="text-xs text-muted-foreground">expires {new Date(a.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {wf.data && recent.length > 0 && (
+        <ul className="mt-3 divide-y rounded-lg border">
+          {recent.map((w) => (
+            <li key={w.id}>
+              <Link to={`/workflows/${w.id}`} className="flex items-center gap-3 px-3 py-2 text-sm hover:bg-accent">
+                <StatusIcon tone={runTone(w.last_run!.status)} />
+                <span className="min-w-0 flex-1 truncate text-foreground">{w.name}</span>
+                <span className="text-xs text-muted-foreground">#{w.last_run!.number} · {w.last_run!.mode === "test" ? "dry run" : w.last_run!.mode}</span>
+                <StatusBadge tone={runTone(w.last_run!.status)} label={RUN_WORD[w.last_run!.status] ?? w.last_run!.status} />
+                <span className="w-12 text-right text-xs text-muted-foreground tabular-nums">{ago(w.last_run!.queued_at)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {wf.data && recent.length === 0 && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          No workflow has run yet. <Link to="/workflows" className="text-primary hover:underline">Open Automation</Link> to build one and test it with a dry run.
+        </p>
+      )}
+    </Section>
   );
 }
 

@@ -169,12 +169,16 @@ export function TelemetrySourcesPage() {
   const gapProblems = gaps.filter((r) => state(r) === "broken" || state(r) === "degraded").length;
   const tz = sources[0]?.timezone;
   const monitored = rows.filter((r) => ["telemetry_index", "telemetry_host", "telemetry_sourcetype", "telemetry_logtype", "telemetry_forwarder"].includes(r.kind));
+  // A silent sourcetype is a log type missing (as the condition chips count it, console/SourceTable categoryOf), not
+  // a source "not reporting": the title and the chips used to disagree (2 not reporting vs 0, 25 Nov lab).
+  const nSource = (s: string) => sources.filter((r) => r.kind !== "telemetry_sourcetype" && state(r) === s).length;
+  const typesSilent = sources.filter((r) => r.kind === "telemetry_sourcetype" && (state(r) === "broken" || state(r) === "degraded")).length;
   const headline = telemetryHeadline({
-    notReporting: n("broken"),
-    late: n("degraded"),
+    notReporting: nSource("broken"),
+    late: nSource("degraded"),
     unknown: n("unknown"),
     watched: watched.length,
-    logTypes: logTypeProblems,
+    logTypes: logTypeProblems + typesSilent,
     gaps: gapProblems,
   });
   const judged = [...sources, ...logTypes, ...gaps].map(state).filter((s) => s !== "not_watched");
@@ -240,7 +244,10 @@ export function TelemetrySourcesPage() {
           </div>
           {view === "sources" && (
             <>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {/* Filter by condition: one chip row (was four big cards). Counts are checks, not sources: hosts, indexes,
+                  log types, expected log types and forwarders each count, so they add up to more than "N sources". */}
+              <div role="group" aria-label={`Filter ${monitored.length} checks by condition`} className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs text-muted-foreground">{monitored.length} checks:</span>
                 {(Object.keys(CATEGORY) as Category[]).map((k) => {
                   const count = monitored.filter((r) => categoryOf(r) === k).length;
                   const t: Tone = k === "reporting" ? "ok" : k === "unknown" ? "unk" : "bad";
@@ -250,16 +257,16 @@ export function TelemetrySourcesPage() {
                       type="button"
                       aria-pressed={category === k}
                       onClick={() => setCategory(category === k ? "" : k)}
-                      className={cn("rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/50", category === k && "border-primary ring-1 ring-primary")}
+                      title={category === k ? "Showing only these · click to clear" : "Show only these"}
+                      className={cn(
+                        "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:border-primary/50 hover:text-foreground",
+                        category === k && "border-primary/60 bg-primary/10 text-foreground",
+                        !count && "opacity-60",
+                      )}
                     >
-                      <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{CATEGORY[k]}</div>
-                      {/* Checks, not sources: hosts, indexes, log types, expected log types and forwarders each count, so
-                          these add up to more than the "N sources" in the title. Said on the card. */}
-                      <div className="flex items-baseline gap-1.5">
-                        <span className={cn("font-heading text-3xl font-medium tabular-nums", count && t !== "ok" ? (t === "bad" ? "text-status-bad" : "text-status-unknown") : "text-foreground")}>{count}</span>
-                        <span className="text-xs text-muted-foreground">of {monitored.length} checks</span>
-                      </div>
-                      <div className="text-xs text-muted-foreground">{category === k ? "Showing only these · click to clear" : "Click to show only these"}</div>
+                      <StatusIcon tone={t} className="size-3.5" />
+                      {CATEGORY[k]}
+                      <span className={cn("tabular-nums font-medium", count && t === "bad" ? "text-status-bad" : count && t === "unk" ? "text-status-unknown" : "text-foreground")}>{count}</span>
                     </button>
                   );
                 })}

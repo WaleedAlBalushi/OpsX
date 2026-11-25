@@ -93,7 +93,8 @@ export function CustomersPage() {
   const [state, setState] = useState("all");
   const [sort, setSort] = useState<SortKey>("worst");
   const matrix = (id: string) => ov.data?.matrix.find((x) => x.id === id) ?? null;
-  const view = layout ?? ((rows?.length ?? 0) > 8 ? "table" : "cards");
+  // A table by default (one row per customer, every area side by side); cards are one click away.
+  const view = layout ?? "table";
   const q = text.trim().toLowerCase();
   const list = (rows ?? [])
     .filter((r) => state === "all" || (r.overall ?? "unknown") === state)
