@@ -712,6 +712,15 @@ events a page; a day split over pages says "50 of 200 events on this page").
 Browser check (real lab data): Audit log 2,363 px (was 22,961), sort both ways, page 2 shows 51–100, detail expands,
 no page overflow at 375 px (the table scrolls in its own box); What changed 7 days: "1–50 of 200 events".
 
+Second batch (same day):
+- Change requests / scheduled / history: 50 a page, newest submitted first; number, status, window and submitted time
+  sort; time-zone note. (2 changes on the lab: one page, sort checked.)
+- Telemetry Sources table: its own paging moved onto the shared block; every column sorts (worst condition first by
+  default); each row says when it was last checked ("1–20 of 138 sources" on the lab).
+- Activity log keeps its server paging ("Show older activity"). Its "Failed" and "AWS calls with no approved change"
+  counted only the loaded records without saying so; while older records remain they now read "3+" with "among the
+  N loaded". Time-zone note added. `customer=all` is never sent to `/api/activity` (checked in the network log).
+
 ### T1 · Topology data trust (25 Nov, Developer 2)
 
 - **No traffic claims:** the lit path on hover was a moving dash, and the AWS diagram animated lit relationships. OpsX

@@ -5,6 +5,7 @@ import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useInScope } from "../../scope";
 import { customerParam } from "../../scope-url";
+import { localZone, Pager, SortHead, useTable } from "../table";
 import { useLoad } from "../../ui";
 import { fmt, KIND_WORD, ref, windowText, type ChangeRow, type Status } from "../../pages/ChangeShared";
 import { Retention } from "../../pages/ChangeManagement";
@@ -107,6 +108,12 @@ function Changes({ section }: { section: Section }) {
     .filter((r) => !risk || r.risk === risk)
     .filter((r) => !q || `${ref(r.number)} ${r.title} ${r.reason} ${r.customer_name ?? ""} ${(r.targets ?? []).map((t) => t.name).join(" ")} ${r.requested_by_name ?? ""}`.toLowerCase().includes(q));
   const customers = [...new Set(base.map((r) => r.customer_name ?? "No customer"))].sort();
+  // 50 a page; newest submitted first; number, status, window and submitted time sort (app/table.tsx).
+  const table = useTable(
+    shown,
+    (r, k) => (k === "number" ? r.number : k === "status" ? r.label : k === "window" ? r.window_start : (r.submitted_at ?? r.requested_at)),
+    { initial: { key: "submitted", dir: "desc" }, resetOn: [status, customer, risk, text, range, section] },
+  );
   const title =
     section === "pending"
       ? !all.data
@@ -205,15 +212,15 @@ function Changes({ section }: { section: Section }) {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="pl-5">Change</TableHead>
-                      <TableHead>Status</TableHead>
+                      <SortHead table={table} k="number" first="desc" className="pl-5">Change</SortHead>
+                      <SortHead table={table} k="status">Status</SortHead>
                       <TableHead>Type · risk</TableHead>
-                      <TableHead>Window</TableHead>
-                      <TableHead className="pr-5">{section === "history" ? "Requested · decided by" : "Requested by"}</TableHead>
+                      <SortHead table={table} k="window">Window</SortHead>
+                      <SortHead table={table} k="submitted" first="desc" className="pr-5">{section === "history" ? "Requested · decided by" : "Requested by"}</SortHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {shown.map((r) => (
+                    {table.rows.map((r) => (
                       <TableRow key={r.id} className="cursor-pointer" onClick={() => navigate(`/changes/${r.id}`)}>
                         <TableCell className="max-w-96 min-w-64 pl-5 whitespace-normal">
                           <Link to={`/changes/${r.id}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">
@@ -244,6 +251,10 @@ function Changes({ section }: { section: Section }) {
                   </TableBody>
                 </Table>
               )}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-3">
+                <span className="text-xs text-muted-foreground">Times in {localZone()}.</span>
+                <Pager table={table} noun="changes" className="flex-1 justify-end" />
+              </div>
             </Section>
           )}
           {section === "history" && <div className="legacy"><Retention admin={me?.role === "admin"} /></div>}
@@ -404,8 +415,19 @@ export function ActivityPage() {
       {d.data && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Kpi label="Records shown" value={rows.length} note={next ? "more are older: load them below" : "all in this period"} />
-          <Kpi label="Failed" value={failed} tone={failed ? "bad" : "ok"} note="refused or errored, as the source reports" />
-          <Kpi label="AWS calls with no approved change" value={noChange} tone={noChange ? "warn" : undefined} note="not covered by a change, not 'unauthorized'" />
+          {/* These two count only the records loaded so far: with older ones still on the server they are a floor. */}
+          <Kpi
+            label="Failed"
+            value={next ? `${failed}+` : failed}
+            tone={failed ? "bad" : next ? "unk" : "ok"}
+            note={`refused or errored, as the source reports${next ? ` · among the ${rows.length} loaded, older not counted yet` : ""}`}
+          />
+          <Kpi
+            label="AWS calls with no approved change"
+            value={next ? `${noChange}+` : noChange}
+            tone={noChange ? "warn" : undefined}
+            note={`not covered by a change, not 'unauthorized'${next ? ` · among the ${rows.length} loaded` : ""}`}
+          />
         </div>
       )}
       {d.data && !rows.length && (
@@ -439,6 +461,7 @@ export function ActivityPage() {
         </Section>
       ))}
       {next && <Button variant="outline" size="sm" className="self-start" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Show older activity"}</Button>}
+      {rows.length > 0 && <p className="text-xs text-muted-foreground">Times in {localZone()}.</p>}
       {open && <div className="legacy"><EventDrawer id={open} onClose={() => setOpen(null)} onOpen={setOpen} /></div>}
     </OperationsFrame>
   );

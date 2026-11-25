@@ -30,6 +30,7 @@ import { EmptyNote, ErrorBlock, LoadingBlock, MoreLink, Section } from "../page"
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { TelemetryFrame } from "./Telemetry";
 import { telemetryHeadline } from "../problems";
+import { Pager, SortHead, useTable } from "../table";
 
 // Telemetry · Sources (V3). Question: "Is every expected source sending?"
 // Reads: GET /api/telemetry (expected sources and their latest results), /baseline/visibility (proposals waiting),
@@ -676,22 +677,32 @@ function SourcesTable({ rows, category, onCategory, onEdit }: { rows: Row[]; cat
   const [type, setType] = useState("");
   const [index, setIndex] = useState("");
   const [customer, setCustomer] = useState("");
-  const [page, setPage] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
   const base = rows.filter((r) => TYPE[r.kind]);
-  const list = base
-    .filter((r) => !category || categoryOf(r) === category)
-    .filter((r) => !type || TYPE[r.kind] === type)
-    .filter((r) => !index || parse(r.kind, r.subject).index === index)
-    .filter((r) => !customer || r.customer_name === customer)
-    .filter((r) => !term.trim() || `${r.subject} ${r.customer_name}`.toLowerCase().includes(term.trim().toLowerCase()))
-    .sort((a, b) => ORDER.indexOf(stateOf(a)) - ORDER.indexOf(stateOf(b)) || a.subject.localeCompare(b.subject));
-  const pages = Math.max(1, Math.ceil(list.length / PAGE));
-  const at = Math.min(page, pages - 1);
+  const list = useMemo(
+    () =>
+      base
+        .filter((r) => !category || categoryOf(r) === category)
+        .filter((r) => !type || TYPE[r.kind] === type)
+        .filter((r) => !index || parse(r.kind, r.subject).index === index)
+        .filter((r) => !customer || r.customer_name === customer)
+        .filter((r) => !term.trim() || `${r.subject} ${r.customer_name}`.toLowerCase().includes(term.trim().toLowerCase()))
+        .sort((a, b) => a.subject.localeCompare(b.subject)),
+    [rows, category, type, index, customer, term], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Worst first by default; every column sorts (the shared table block, app/table.tsx).
+  const table = useTable(
+    list,
+    (r, k) => {
+      const p = parse(r.kind, r.subject);
+      return k === "condition" ? ORDER.indexOf(stateOf(r)) : k === "source" ? p.host || p.type || p.index : k === "type" ? TYPE[r.kind] : k === "index" ? p.index : r.evaluated_at;
+    },
+    { size: PAGE, initial: { key: "condition", dir: "asc" }, resetOn: [category, type, index, customer, term] },
+  );
   const opts = (f: (r: Row) => string) => [...new Set(base.map(f))].sort();
   const selected = base.find((r) => r.id === sel) ?? null;
   const select = (label: string, value: string, set: (v: string) => void, values: string[]) => (
-    <select aria-label={label} className="h-8 rounded-md border bg-transparent px-2 text-sm" value={value} onChange={(e) => { set(e.target.value); setPage(0); }}>
+    <select aria-label={label} className="h-8 rounded-md border bg-transparent px-2 text-sm" value={value} onChange={(e) => set(e.target.value)}>
       <option value="">{label}: all</option>
       {values.map((v) => <option key={v}>{v}</option>)}
     </select>
@@ -699,8 +710,8 @@ function SourcesTable({ rows, category, onCategory, onEdit }: { rows: Row[]; cat
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Input type="search" aria-label="Search host, index or log type" placeholder="Search host, index or log type" className="h-8 w-64" value={term} onChange={(e) => { setTerm(e.target.value); setPage(0); }} />
-        <select aria-label="Condition" className="h-8 rounded-md border bg-transparent px-2 text-sm" value={category} onChange={(e) => { onCategory(e.target.value as Category | ""); setPage(0); }}>
+        <Input type="search" aria-label="Search host, index or log type" placeholder="Search host, index or log type" className="h-8 w-64" value={term} onChange={(e) => setTerm(e.target.value)} />
+        <select aria-label="Condition" className="h-8 rounded-md border bg-transparent px-2 text-sm" value={category} onChange={(e) => onCategory(e.target.value as Category | "")}>
           <option value="">Condition: all</option>
           {(Object.keys(CATEGORY) as Category[]).map((k) => <option key={k} value={k}>{CATEGORY[k]}</option>)}
         </select>
@@ -713,15 +724,15 @@ function SourcesTable({ rows, category, onCategory, onEdit }: { rows: Row[]; cat
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="pl-4">Source</TableHead>
-              <TableHead>Condition</TableHead>
-              <TableHead>Last result</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead className="pr-4">Index</TableHead>
+              <SortHead table={table} k="source" className="pl-4">Source</SortHead>
+              <SortHead table={table} k="condition">Condition</SortHead>
+              <SortHead table={table} k="checked" first="desc">Last result</SortHead>
+              <SortHead table={table} k="type">Type</SortHead>
+              <SortHead table={table} k="index" className="pr-4">Index</SortHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {list.slice(at * PAGE, at * PAGE + PAGE).map((r) => {
+            {table.rows.map((r) => {
               const p = parse(r.kind, r.subject);
               return (
                 <TableRow key={r.id} className={cn("cursor-pointer", sel === r.id && "bg-accent")} onClick={() => setSel(r.id)} aria-label={`${r.subject}, ${SOURCE_WORD[stateOf(r)]}`}>
@@ -733,7 +744,10 @@ function SourcesTable({ rows, category, onCategory, onEdit }: { rows: Row[]; cat
                     <div className="text-xs text-muted-foreground">{r.customer_name}</div>
                   </TableCell>
                   <TableCell><StatusBadge condition={stateOf(r)} label={SOURCE_WORD[stateOf(r)]} /></TableCell>
-                  <TableCell className="max-w-80 truncate text-sm">{r.actual ?? "—"}</TableCell>
+                  <TableCell className="max-w-80 text-sm">
+                    <span className="block truncate" title={r.actual ?? undefined}>{r.actual ?? "—"}</span>
+                    <span className="block text-xs text-muted-foreground">{r.evaluated_at ? `checked ${agoText(r.evaluated_at)}` : "never checked"}</span>
+                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{TYPE[r.kind]}</TableCell>
                   <TableCell className="pr-4 font-mono text-xs text-muted-foreground">{p.index}</TableCell>
                 </TableRow>
@@ -743,13 +757,7 @@ function SourcesTable({ rows, category, onCategory, onEdit }: { rows: Row[]; cat
         </Table>
         {list.length === 0 && <div className="p-4"><EmptyNote title="No source matches these filters" /></div>}
       </div>
-      {pages > 1 && (
-        <div className="flex items-center justify-end gap-2 text-sm">
-          <Button size="sm" variant="outline" disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</Button>
-          <span className="text-muted-foreground">Page {at + 1} of {pages}</span>
-          <Button size="sm" variant="outline" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</Button>
-        </div>
-      )}
+      <Pager table={table} noun="sources" />
       <SourcePanel row={selected} rows={base} onClose={() => setSel(null)} onEdit={onEdit} />
     </div>
   );
