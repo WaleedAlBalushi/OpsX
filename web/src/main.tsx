@@ -35,6 +35,8 @@ import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
 import { ActivityPage, ChangeShell, ChangesPage } from "./app/pages/Operations";
 import { WhatChangedPage } from "./app/pages/WhatChanged";
 import { AccountPage, AuditPage, EmailSignInPage, PlatformPage, UsersPage } from "./app/pages/Admin";
+import { KpisPage } from "./app/pages/Kpis";
+import { ReportsPage } from "./app/pages/Reports";
 import {
   ChangePassword,
   Enroll,
@@ -308,8 +310,10 @@ function Routed() {
         />
         <Route path="/infrastructure/:id" element={<EnvironmentPage />} />
         <Route path="/classic/infrastructure/:id" element={<ServerWhy />} />
-        <Route path="/reports" element={<Reports />} />
-        <Route path="/reports/kpis" element={<Kpis />} />
+        <Route path="/reports" element={<ReportsPage />} />
+        <Route path="/classic/reports" element={<Reports />} />
+        <Route path="/reports/kpis" element={<KpisPage />} />
+        <Route path="/classic/reports/kpis" element={<Kpis />} />
         <Route path="/kpis" element={<Navigate to="/reports/kpis" replace />} />
         <Route path="/playbooks" element={<Playbooks />} />
         <Route path="/activity" element={<ActivityPage />} />

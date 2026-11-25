@@ -14,7 +14,7 @@ import { KpiSummary, type Kpis as KpiData } from "./Kpis";
 // Reports. Primary question: "What did we deliver to this customer on this day, and what proves it?"
 // Owner API: GET /api/reports/daily?customerId=&day=
 
-interface Customer {
+export interface Customer {
   id: string;
   name: string;
   timezone: string;
@@ -198,7 +198,7 @@ function View({ customerId, day }: { customerId: string; day: string }) {
   );
 }
 
-function DailyReport({ customer }: { customer: Customer }) {
+export function DailyReport({ customer }: { customer: Customer }) {
   const [day, setDay] = useState(today(customer.timezone));
   return (
     <div className="stack">
@@ -335,7 +335,7 @@ export function Doc({
   );
 }
 
-function ServiceDoc({ customer }: { customer: Customer }) {
+export function ServiceDoc({ customer }: { customer: Customer }) {
   const { data, error } = useLoad(
     () => api.get<ServiceReport>(`/reports/service?customerId=${customer.id}`),
     [customer.id],
@@ -426,7 +426,7 @@ function ServiceDoc({ customer }: { customer: Customer }) {
   );
 }
 
-function HostDoc() {
+export function HostDoc() {
   const { data, error } = useLoad(() => api.get<HostReport>("/reports/hosts"));
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
@@ -471,7 +471,7 @@ function HostDoc() {
   );
 }
 
-function EvidenceDoc({ id }: { id: string }) {
+export function EvidenceDoc({ id }: { id: string }) {
   const { data, error } = useLoad(
     () => api.get<Evidence>(`/reports/evidence/${id}`),
     [id],
@@ -673,7 +673,7 @@ interface OpsReport {
   }>;
 }
 
-function OperationsDoc({ customer, period = 7 }: { customer: Customer; period?: number }) {
+export function OperationsDoc({ customer, period = 7 }: { customer: Customer; period?: number }) {
   const { data, error } = useLoad(
     () => api.get<OpsReport>(`/reports/operations?customerId=${customer.id}&days=${period}`),
     [customer.id, period],
@@ -738,10 +738,10 @@ export const REPORT_TABS = [
   { label: "KPIs", to: "/reports/kpis" },
 ];
 
-type ReportKey = "service" | "gaps" | "operations" | "daily" | "ingestion" | "coverage" | "hosts" | "evidence" | "aws";
+export type ReportKey = "service" | "gaps" | "operations" | "daily" | "ingestion" | "coverage" | "hosts" | "evidence" | "aws";
 
 
-const CATALOG: Array<{ key: ReportKey; title: string; sub: string; group: string; customer?: boolean; period?: boolean }> = [
+export const CATALOG: Array<{ key: ReportKey; title: string; sub: string; group: string; customer?: boolean; period?: boolean }> = [
   { key: "gaps", group: "Telemetry", title: "Host not reporting", sub: "Which sources stopped, when, and for how long", customer: true, period: true },
   { key: "ingestion", group: "Ingestion", title: "Ingestion & licensing", sub: "Daily use against each allowance, last 30 days" },
   { key: "operations", group: "Splunk", title: "Operational health", sub: "Splunk problems, unknown periods and verified recoveries", customer: true, period: true },
@@ -758,7 +758,7 @@ interface FleetDays {
 }
 
 // Ingestion over a period, as a report: one row per day and allowance. The live analysis stays in Ingestion & Licensing.
-function IngestionDoc() {
+export function IngestionDoc() {
   const { scope } = useScope();
   const { data, error } = useLoad(() => api.get<FleetDays>(`/ingestion/fleet${scope ? `?customerId=${scope}` : ""}`), [scope]);
   if (error) return <ErrorNote error={error} />;
@@ -819,7 +819,7 @@ const money = (n: number, unit: string) => `${n.toLocaleString("en-GB", { minimu
 
 // AWS accounts over a period. Every number is an AWS read (or a count of them); what OpsX couldn't read is listed
 // first, so a short list is never mistaken for a complete account.
-function AwsDoc() {
+export function AwsDoc() {
   const [days, setDays] = useState(30);
   const { data, error } = useLoad(() => api.get<AwsReport>(`/reports/aws?days=${days}`), [days]);
   if (error) return <ErrorNote error={error} />;
