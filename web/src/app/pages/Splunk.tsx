@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { LineChart } from "../charts";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Infrastructure & Cloud · Splunk (V3). Environments: "Is each customer's Splunk reachable and working?" Environment:
@@ -108,27 +108,26 @@ export function EnvironmentsPage() {
       )}
       {list.length > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi label="Reachable" value={list.length - unreachable} unit={`of ${list.length}`} tone={unreachable ? "unk" : "ok"} note={unreachable ? "unreachable is Unknown, not down" : "OpsX can read every Splunk"} />
-            <Kpi label="Splunk health warnings" value={appWarn} tone={appWarn ? "warn" : "ok"} note="Splunk's own health report" />
-            <Kpi label="Servers near a limit" value={srvWarn} tone={srvWarn ? "warn" : "ok"} note="CPU, memory or disk" />
-            <Kpi label="Scheduler falling behind" value={sched.data ? schedBad : "—"} tone={schedBad ? "warn" : sched.data ? "ok" : "unk"} note="errored or skipped searches" to="/splunk/searches" />
-          </div>
+          <StatStrip
+            items={[
+              { label: "Reachable", value: list.length - unreachable, unit: `of ${list.length}`, tone: unreachable ? "unk" : "ok", note: unreachable ? "unreachable is Unknown, not down" : "OpsX can read every Splunk" },
+              { label: "Splunk health warnings", value: appWarn, tone: appWarn ? "warn" : "ok", note: "Splunk's own health report" },
+              { label: "Servers near a limit", value: srvWarn, tone: srvWarn ? "warn" : "ok", note: "CPU, memory or disk", to: "/splunk/performance" },
+              { label: "Scheduler falling behind", value: sched.data ? schedBad : "—", tone: schedBad ? "warn" : sched.data ? "ok" : "unk", note: "errored or skipped searches", to: "/splunk/searches" },
+            ]}
+          />
           <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="Filter" className="flex h-9 rounded-md border p-0.5">
-              {(["all", "attention", "unreachable"] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={filter === k}
-                  onClick={() => setFilter(k)}
-                  className={cn("rounded px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", filter === k && "bg-accent text-foreground")}
-                >
-                  {k === "all" ? `All ${list.length}` : k === "attention" ? `Needs attention ${bad}` : `Unreachable ${unreachable}`}
-                </button>
-              ))}
-            </div>
-            <Input type="search" aria-label="Find an environment" placeholder="Find an environment or customer…" className="h-9 min-w-56 flex-1" value={text} onChange={(e) => setText(e.target.value)} />
+            <FilterChips
+              label="Filter"
+              value={filter}
+              onChange={(k) => setFilter(k as typeof filter)}
+              options={[
+                { key: "all", label: "All", count: list.length },
+                { key: "attention", label: "Needs attention", count: bad, tone: bad ? "warn" : undefined },
+                { key: "unreachable", label: "Unreachable", count: unreachable, tone: unreachable ? "unk" : undefined },
+              ]}
+            />
+            <Input type="search" aria-label="Find an environment" placeholder="Find environment or customer" className="h-9 min-w-60 flex-1" value={text} onChange={(e) => setText(e.target.value)} />
             <div role="group" aria-label="Layout" className="flex h-9 rounded-md border p-0.5">
               {(["cards", "table"] as const).map((m) => (
                 <button key={m} type="button" aria-pressed={shown === m} aria-label={m === "cards" ? "Cards" : "Table"} title={m === "cards" ? "Cards" : "Table"} onClick={() => setMode(m)} className={cn("rounded px-2 text-muted-foreground transition-colors hover:text-foreground", shown === m && "bg-accent text-foreground")}>
@@ -207,10 +206,13 @@ function EnvCard({ e, customer, notGreen, sched }: { e: Env; customer: string; n
   const app = appTone(e);
   const srv = srvTone(e);
   const tone: Tone | undefined = app === "bad" || srv === "bad" ? "bad" : app === "warn" || srv === "warn" ? "warn" : !e.reachable ? "unk" : undefined;
+  // The card's sentence already names one warning; list only the others.
+  const said = meaningOf(e);
+  const others = notGreen.filter((f) => !said.startsWith(healthMeaning(f.name)));
   return (
     <li
       className={cn(
-        "flex flex-col gap-4 rounded-xl border border-l-4 bg-card p-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) hover:-translate-y-0.5 hover:shadow-md",
+        "flex flex-col gap-3 rounded-xl border border-l-4 bg-card p-4 transition-colors duration-(--dur-1) hover:border-foreground/20",
         tone === "bad" ? "border-l-status-bad" : tone === "warn" ? "border-l-status-warn" : tone === "unk" ? "border-l-status-unknown" : "border-l-status-ok",
       )}
     >
@@ -222,17 +224,18 @@ function EnvCard({ e, customer, notGreen, sched }: { e: Env; customer: string; n
         </div>
         <StatusBadge tone={e.reachable ? "ok" : "unk"} label={e.reachable ? "Connected" : "Unavailable"} />
       </div>
-      <p className="line-clamp-2 min-h-10 text-sm text-foreground/90">{meaningOf(e)}</p>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-lg border px-3 py-2">
-          <div className="text-xs text-muted-foreground">Splunk application</div>
-          <StatusBadge tone={app} className="mt-1" label={!e.reachable ? "Unknown" : undefined} condition={e.reachable ? e.health : "unknown"} />
+      <p className="line-clamp-2 text-sm text-foreground/90">{said}</p>
+      {/* Two answers on one line, no boxes: Splunk's own health and the server under it. */}
+      <dl className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm">
+        <div className="flex items-center gap-2">
+          <dt className="text-muted-foreground">Splunk</dt>
+          <dd><StatusBadge tone={app} label={!e.reachable ? "Unknown" : undefined} condition={e.reachable ? e.health : "unknown"} /></dd>
         </div>
-        <div className="rounded-lg border px-3 py-2">
-          <div className="text-xs text-muted-foreground">Server under Splunk</div>
-          <StatusBadge tone={srv} className="mt-1" label={SRV_WORD[srv]} />
+        <div className="flex items-center gap-2">
+          <dt className="text-muted-foreground">Server</dt>
+          <dd><StatusBadge tone={srv} label={SRV_WORD[srv]} /></dd>
         </div>
-      </div>
+      </dl>
       {e.resources ? <ResourceRows r={e.resources} /> : <p className="text-sm text-muted-foreground">No fresh CPU, memory or disk reading.</p>}
       <div className="flex justify-between gap-2 text-sm">
         <span className="text-muted-foreground">Scheduled searches</span>
@@ -240,9 +243,9 @@ function EnvCard({ e, customer, notGreen, sched }: { e: Env; customer: string; n
           {sched ? (sched.condition === "healthy" ? `keeping up · ${sched.runs} runs` : `${sched.errored} errored, ${sched.skipped} skipped`) : "no reading"}
         </span>
       </div>
-      {notGreen.length > 0 && (
+      {others.length > 0 && (
         <ul className="space-y-1 text-sm">
-          {notGreen.slice(0, 2).map((f) => (
+          {others.slice(0, 2).map((f) => (
             <li key={f.name} className="flex items-start gap-2">
               <StatusIcon tone={f.health === "red" ? "bad" : "warn"} className="mt-0.5" />
               <span>{healthMeaning(f.name)}</span>
