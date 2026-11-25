@@ -746,6 +746,14 @@ Browser check (real lab data): opened "3 sources stopped together" (expected 10 
 Escape closed it, arrow key widened it 520 → 544 px, a shared `?open=` link on a phone opened it full width. No
 console errors from the app (only tunnel hiccups).
 
+Second step (same day):
+- Command Center "Needs attention": a problem row opens the same panel (`?open=`, Back closes it); AWS rows still
+  open their AWS page. Rows keep the linked hover with the customer table.
+- Topology (Architecture, Fleet, Telemetry flow, Dependencies): the selected resource's detail was beside the map only
+  from 1280 px; below that it dropped under the diagram, out of sight. Under 1280 px it now opens in the side panel
+  over the map (`app/pages/Topology.tsx` `Inspector`). Checked on Cedar's architecture at 949 px: Splunk-02 selected
+  by keyboard (Enter), panel open beside the map, the broken host's hop drawn red dotted.
+
 ### T1 · Topology data trust (25 Nov, Developer 2)
 
 - **No traffic claims:** the lit path on hover was a moving dash, and the AWS diagram animated lit relationships. OpsX

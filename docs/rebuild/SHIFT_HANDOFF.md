@@ -52,8 +52,9 @@ Later: P2a done and browser-checked: shared table block (`web/src/app/table.tsx`
 zone); Audit log and What changed use it. Then change lists and the Telemetry Sources table too; Activity log figures
 say when they cover only the loaded records.
 Later: I1 done and browser-checked: problems open in a resizable side panel beside the queue (`app/panel.tsx`,
-`app/pages/ProblemPanel.tsx`). Next: the same panel on the Command Center queue and the topology; then related
-infrastructure and changes in context (task 6), and keyboard-only / reduced-motion passes still to do.
+`app/pages/ProblemPanel.tsx`). Then the Command Center queue uses it, and topology detail uses it under 1280 px.
+Next: related infrastructure in the problem panel (the affected resources on a small map, from the topology model;
+task 6), then keyboard-only and reduced-motion passes.
 Files not to edit concurrently: `web/src/app/problems*.ts*`, `web/src/topology/Canvas.tsx`, `web/src/topology/model.ts`.
 Exact next task: browser check of P0/T1 on real data; then P1 without decisions: customer and time window in the URL
 (Back/Forward and shared links keep them).

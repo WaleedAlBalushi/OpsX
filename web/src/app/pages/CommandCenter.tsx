@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Cloud, Radio } from "lucide-react";
 import { api } from "../../api";
 import { crossingTime, size } from "../../console/deck";
@@ -9,6 +9,7 @@ import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { awsOwnership, awsSplit, problems as nProblems, PROBLEM_DEFINITION, splitOpen, type AwsScopeInfo } from "../problems";
 import { useProblems } from "../problems-context";
+import { ProblemPanel } from "./ProblemPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -147,6 +148,8 @@ interface QueueRow {
   customer: string | null;
   /** Shared: a Splunk or AWS account that no single customer owns. Shown, never counted as the customer's. */
   shared: boolean;
+  /** Set for an OpsX problem: the row opens it in the side panel. */
+  problemKey?: string;
   what: string;
   who: string;
   at: string | null;
@@ -159,6 +162,20 @@ export function CommandCenter() {
   const ov = useLoad(() => api.get<Overview>(`/console/overview?hours=${hours}${q ? `&${q}` : ""}`), [scope, hours, tick]);
   const week = useLoad(() => api.get<Overview>(`/console/overview?hours=168${q ? `&${q}` : ""}`), [scope, tick]);
   const prob = useProblems();
+  // A problem from the queue opens in the side panel; it lives in the address (?open=), so Back closes it.
+  const [params, setParams] = useSearchParams();
+  const openKey = params.get("open");
+  const opened = (prob.rows ?? []).find((r) => r.key === openKey) ?? null;
+  const openPanel = (key: string | null) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        if (key) n.set("open", key);
+        else n.delete("open");
+        return n;
+      },
+      { replace: !key || !!openKey },
+    );
   const states = useLoad(() => api.get<States>(`/monitoring-states${q ? `?${q}` : ""}`), [scope, tick]);
   const fleet = useLoad(() => api.get<{ allowances: Allowance[] }>(`/ingestion/fleet${q ? `?${q}` : ""}`), [scope, tick]);
   const counts = useLoad(() => api.get<{ counts: Record<string, number> }>("/overview"), [tick]);
@@ -214,6 +231,7 @@ export function CommandCenter() {
   const queue: QueueRow[] = [
     ...[...split.own, ...split.shared, ...awsStandIns].map<QueueRow>((x) => ({
       key: `p-${x.key}`,
+      problemKey: x.key,
       tone: x.state === "recovering" ? "info" : toneOf(x.condition),
       title: x.title,
       provider: x.source === "aws" ? "AWS" : "Splunk",
@@ -434,9 +452,25 @@ export function CommandCenter() {
             </div>
           ) : (
             <ul className="divide-y">
-              {queue.slice(0, 8).map((x) => (
+              {queue.slice(0, 8).map((x) => {
+                // A problem opens in the side panel (the board stays); an AWS condition opens its AWS page.
+                const cls = cn(
+                  "flex w-full items-start gap-3 px-5 py-3 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none",
+                  x.problemKey && x.problemKey === openKey && "bg-accent",
+                );
+                const wrap = (children: ReactNode) =>
+                  x.problemKey ? (
+                    <button type="button" onClick={() => openPanel(x.problemKey!)} aria-haspopup="dialog" aria-expanded={x.problemKey === openKey} {...link(x.customer)} className={cls}>
+                      {children}
+                    </button>
+                  ) : (
+                    <Link to={x.to} {...link(x.customer)} className={cls}>
+                      {children}
+                    </Link>
+                  );
+                return (
                 <li key={x.key} className={fade(x.customer)}>
-                  <Link to={x.to} {...link(x.customer)} className="flex items-start gap-3 px-5 py-3 transition-colors hover:bg-accent">
+                  {wrap(<>
                     <StatusIcon tone={x.tone} className="mt-0.5" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-foreground">{x.title}</span>
@@ -454,9 +488,10 @@ export function CommandCenter() {
                       {x.provider}
                     </Badge>
                     <span className="w-12 text-right text-xs text-muted-foreground tabular-nums">{x.at ? ago(x.at) : ""}</span>
-                  </Link>
+                  </>)}
                 </li>
-              ))}
+                );
+              })}
               {queue.length > 8 && (
                 <li className="px-5 py-2 text-sm text-muted-foreground">
                   {queue.length - 8} more: <MoreLink to="/issues">all alarms</MoreLink>
@@ -534,6 +569,7 @@ export function CommandCenter() {
       </div>
 
       <AutomationSection waitingChanges={waiting} tick={tick} />
+      <ProblemPanel problem={opened} onClose={() => openPanel(null)} />
 
       <Section title="Customers" description="Each area judged from fresh evidence; no evidence is Unknown, never Healthy." action={<MoreLink to="/customers">All customers</MoreLink>} flush>
         {data.matrix.length === 0 ? (

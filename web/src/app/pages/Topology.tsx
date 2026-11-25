@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { Link2, Plus, RotateCcw, Save, X } from "lucide-react";
 import { api } from "../../api";
@@ -28,6 +28,7 @@ import { CLASS_WORD, impactDrawing, linkLabels, toCanvas, useDraft } from "../..
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { SidePanel } from "../panel";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 
 // Infrastructure & Cloud · Topology (V3). One graph from /api/topology for every view, so the fleet, a customer's
@@ -163,8 +164,28 @@ function LayoutButtons({ dirty, save, reset, saved }: { dirty: boolean; save: ()
   );
 }
 
-// The selected resource, beside the diagram (below it on a narrow screen). Its detail is the existing panel.
+// The selected resource, beside the diagram on a wide screen; on a narrower one (half-screen, laptop) in the side
+// panel over the map, so the detail never drops below the diagram out of sight. Its detail is the existing panel.
+function useWide() {
+  const q = "(min-width: 1280px)";
+  const [wide, setWide] = useState(() => typeof window === "undefined" || window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setWide(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
 function Inspector({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
+  const wide = useWide();
+  if (!wide)
+    return (
+      <SidePanel open onClose={onClose} title={title}>
+        <div className="legacy">{children}</div>
+      </SidePanel>
+    );
   return (
     <aside aria-label="Selected resource" className="v3-fade flex max-h-[calc(100vh-180px)] min-w-0 flex-col overflow-hidden rounded-xl border bg-card xl:sticky xl:top-20">
       <header className="flex items-start gap-2 border-b px-4 py-3">
