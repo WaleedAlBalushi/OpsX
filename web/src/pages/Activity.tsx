@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { Topbar, KeyValues } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
+import { customerParam } from "../scope-url";
 import { sinceAgo } from "../console/ui";
 import { Disclosure, Drawer, EmptyState } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
@@ -153,7 +154,8 @@ const resLabel = (r: Res) =>
 function params(sp: URLSearchParams): URLSearchParams {
   const p = new URLSearchParams();
   for (const k of FILTER_KEYS) {
-    const v = sp.get(k);
+    // The customer is the app-wide one from the address: only a real id goes to the API ("all" means no filter).
+    const v = k === "customer" ? customerParam(sp) : sp.get(k);
     if (v && k !== "days") p.set(k, v);
   }
   const days = Number(sp.get("days") ?? 7);
@@ -185,6 +187,8 @@ export function Activity() {
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(sp);
     if (v) n.set(k, v);
+    // The customer filter is the app-wide customer (scope-url.ts): "All" is written out, or the address would refill it.
+    else if (k === "customer") n.set(k, "all");
     else n.delete(k);
     setSp(n, { replace: true });
   };
@@ -347,7 +351,7 @@ export function Activity() {
           {f && f.customers.length > 0 && (
             <select
               aria-label="Customer"
-              value={sp.get("customer") ?? ""}
+              value={customerParam(sp) ?? ""}
               onChange={(e) => set("customer", e.target.value)}
             >
               <option value="">All customers</option>

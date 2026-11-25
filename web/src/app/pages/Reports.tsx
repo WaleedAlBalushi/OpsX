@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, FileText, Printer } from "lucide-react";
 import { api } from "../../api";
 import { TopbarOff } from "../../kit";
 import { useInScope, useScope } from "../../scope";
+import { customerParam } from "../../scope-url";
 import { useLoad } from "../../ui";
 import { Coverage } from "../../pages/Coverage";
 import { AwsDoc, CATALOG, DailyReport, EvidenceDoc, GapDoc, HostDoc, IngestionDoc, OperationsDoc, ServiceDoc, type Customer, type ReportKey } from "../../pages/Reports";
@@ -38,7 +39,7 @@ export function ReportsPage() {
     }
     setParams(next, { replace: true });
   };
-  const customer = list.find((c) => c.id === (params.get("customer") ?? scope)) ?? (list.length === 1 ? list[0] : undefined);
+  const customer = list.find((c) => c.id === (customerParam(params) ?? scope)) ?? (list.length === 1 ? list[0] : undefined);
   const period = Number(params.get("days")) === 30 ? 30 : 7;
   const proof = params.get("change");
   const ready = entry && (!entry.customer || customer) && (entry.key !== "evidence" || proof);

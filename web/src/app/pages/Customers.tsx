@@ -566,7 +566,8 @@ export function CustomerPage() {
         <ErrorBlock error={customer.error} what="this customer" />
       </V3Page>
     );
-  const c = customer.data;
+  // While the next customer loads, the previous one's record must not show under the new one's state.
+  const c = customer.data?.id === id ? customer.data : null;
   if (!c)
     return (
       <V3Page>

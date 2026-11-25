@@ -73,6 +73,7 @@ How it is built, so any developer can continue:
 | 9c | Sign-in screens: sign in, first admin, MFA code, MFA set-up, change password; My account's password form | **Locally Verified**, 25 Nov | `app/pages/Auth.tsx`; same API calls; no classic route (they show before sign-in); the old `pages/AuthPages.tsx` stays for the old account page. Checked signed out through a second test proxy with no API; the forms were not submitted |
 | 10 | Remove the old shell, old building blocks and `/classic/*` | After 2–9 are accepted | Owner's OK before deleting |
 | P0 | UX plan P0, numbers you can trust: one definition of "open problem", explicit scope (customer's own vs shared), AWS counted once as AWS conditions, Telemetry headline agrees with the customer's state | **Locally Verified**, 25 Nov, Dev 2 | See "P0 · Numbers you can trust" below; browser-checked on real lab data |
+| P1a | UX plan P1, first step (no decision needed): customer and time window in the address, so Back/Forward, reload and shared links keep them | **Locally Verified**, 25 Nov, Dev 2 | See "P1a · Customer and time window in the address" below; browser-checked on real data |
 | T1 | Topology data trust: no traffic animation on links, folded host groups take their worst member's state, source → Splunk hop delivery state, connections and their evidence in the hover card | **Locally Verified**, 25 Nov, Dev 2 | See "T1 · Topology data trust" below; browser-checked (Cedar telemetry flow) |
 
 **Rule for every milestone from now on (owner, 25 Nov 2026), "actions in place":**
@@ -665,6 +666,32 @@ server's `/portfolio` and `/overview` still count alarms (old pages and `opsxctl
 
 Also checked: light theme at 375 px (no page overflow), dark theme at desktop, no console errors, every API call a GET
 with 200. Not checked: half-screen width, keyboard-only pass, reduced motion, signed-out and denied states.
+
+### P1a · Customer and time window in the address (25 Nov, Developer 2)
+
+Problem: the header's customer lived in browser storage and the time window in memory. Back and Forward didn't undo a
+choice, a reload reset the window to 24 h, and a copied link opened with the receiver's own customer. The Activity log
+showed the header's customer but ignored it.
+
+Change (`web/src/scope-url.ts`, `web/src/scope.tsx`):
+- Every page address carries `?customer=<id>` (or `customer=all`) and `?hours=6|24|168`. A bare address is filled in
+  from the current choice by replacing the entry (no extra Back step).
+- A person's choice in the header (customer, window, the customer-page picker, Ingestion's "Days & hours") is a new
+  history entry; a page syncing itself (opening a customer page) replaces it.
+- Browser storage still remembers the customer for a visit that starts without one.
+- A `customer` value that isn't an id is ignored and replaced; only ids reach the API.
+- Pages that read `?customer=` (Topology, Reports, Activity log, old and V3) use `customerParam`, so `all` means none.
+  The Activity log now follows the header's customer; "Clear filters" keeps it (it is the app-wide choice).
+- Customer page: while the next customer loads it shows loading, not the previous customer's name under the new one's
+  state (seen for about 2 s on the lab).
+
+Kept: every existing `?customer=` link (customer cards, topology, delivery), the per-page "not used here" controls, the
+remembered customer. Tests: `web/src/scope-url.test.ts` (6 cases).
+
+Browser check (real lab data): `/` filled to `?customer=all&hours=24`; 6 h → Aster → a plain link to `/telemetry` kept
+both; Back three times restored Aster/6 h, All/6 h, All/24 h with the right headlines; Forward redid it; a shared link
+with Cedar and 7 d reloaded as Cedar and 7 d; the customer-page picker moved to Aster in one step and Back returned to
+Cedar; `customer=<script>` was replaced by the real id. No console errors.
 
 ### T1 · Topology data trust (25 Nov, Developer 2)
 

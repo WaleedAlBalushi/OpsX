@@ -414,11 +414,11 @@ function Header({ onSearch }: { onSearch: () => void }) {
   const fresh = !!env?.last && Date.now() - new Date(env.last).getTime() < 15 * 60_000;
   const customerOff = !!controls && !controls.customer;
   const timeOff = !!controls && !controls.time;
+  // A person's choice goes into the address as a new history entry, so Back undoes it. On a customer's own page the
+  // picker moves between customers in the same step.
   const pick = (id: string) => {
     const next = id || null;
-    setScope(next);
-    // On a customer's own page the picker moves between customers.
-    if (pathname.startsWith("/customers/")) navigate(next ? `/customers/${next}` : "/customers");
+    setScope(next, "push", pathname.startsWith("/customers/") ? (next ? `/customers/${next}` : "/customers") : undefined);
   };
   return (
     <header className="v3 sticky top-0 z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80">
@@ -481,7 +481,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
               type="button"
               disabled={timeOff}
               aria-pressed={hours === w.hours}
-              onClick={() => setHours(w.hours)}
+              onClick={() => setHours(w.hours, "push")}
               className={cn(
                 "h-full rounded px-2 text-xs text-muted-foreground transition-colors",
                 hours === w.hours && !timeOff && "bg-accent text-foreground",

@@ -96,7 +96,7 @@ function Summary() {
                           <Button size="sm" variant={l ? "outline" : "default"} onClick={() => setEditing({ customerId: r.id, index: l?.index, used: l?.usedMib })}>
                             {l ? "Edit limit" : "Add allowance"}
                           </Button>
-                          {l && <Button size="sm" variant="ghost" onClick={() => setScope(r.id)}>Days & hours →</Button>}
+                          {l && <Button size="sm" variant="ghost" onClick={() => setScope(r.id, "push")}>Days & hours →</Button>}
                         </div>
                       </TableCell>
                     </TableRow>

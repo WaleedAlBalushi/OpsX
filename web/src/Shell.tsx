@@ -369,7 +369,7 @@ function GlobalBar() {
               type="button"
               className={hours === w.hours ? "on" : undefined}
               aria-pressed={hours === w.hours}
-              onClick={() => setHours(w.hours)}
+              onClick={() => setHours(w.hours, "push")}
             >
               {w.label}
             </button>

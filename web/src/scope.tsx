@@ -3,12 +3,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePortfolio, type PortfolioRow } from "./portfolio";
 import { toneOf } from "./kit";
+import { customerOf, fillScope, hoursOf, withScope } from "./scope-url";
 
 // Customer scope for the whole app: "All customers" (summary of everyone) or one customer.
 // Remembered per browser; pages filter their own rows with inScope().
@@ -28,13 +30,15 @@ export const WINDOWS = [
   { hours: 168, label: "7 d" },
 ];
 
+/** "push" adds a history entry (a person chose it, so Back undoes it); "replace" doesn't (a page syncing itself). */
+type HistoryMode = "push" | "replace";
 interface Scope {
   scope: string | null;
   customer: PortfolioRow | null;
-  setScope: (id: string | null) => void;
+  setScope: (id: string | null, mode?: HistoryMode, to?: string) => void;
   // The time window shown on every page, and a counter that makes pages read fresh data.
   hours: number;
-  setHours: (h: number) => void;
+  setHours: (h: number, mode?: HistoryMode) => void;
   tick: number;
   refresh: () => void;
 }
@@ -50,11 +54,14 @@ const Ctx = createContext<Scope>({
 
 export function ScopeProvider({ children }: { children: ReactNode }) {
   const { rows } = usePortfolio();
-  const [raw, setRaw] = useState<string | null>(read);
-  const [hours, setHours] = useState(24);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [raw, setRaw] = useState<string | null>(() => customerOf(new URLSearchParams(location.search)) ?? read());
+  const [hours, setHoursRaw] = useState(() => hoursOf(new URLSearchParams(location.search)) ?? 24);
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
-  const setScope = useCallback((id: string | null) => {
+  // Remembered per browser, for a visit that starts without ?customer= in the address.
+  const apply = useCallback((id: string | null) => {
     setRaw(id);
     try {
       if (id) localStorage.setItem(KEY, id);
@@ -63,12 +70,53 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
       // storage blocked: the scope still works for this visit
     }
   }, []);
-  // A link with ?customer=<id> (from a customer's summary card) opens the page scoped to that customer.
-  const { search } = useLocation();
-  const linked = new URLSearchParams(search).get("customer");
+  // The address is the source of truth (scope-url.ts): Back, Forward, reload and shared links all carry the choice.
+  const here = useRef(location);
+  here.current = location;
+  // navigate can change identity on every navigation; through a ref, setScope/setHours stay stable, so a page that
+  // calls setScope in an effect (the customer page) doesn't loop.
+  const nav = useRef(navigate);
+  nav.current = navigate;
+  const go = useCallback((customer: string | null, h: number, mode: HistoryMode, to?: string) => {
+    const l = here.current;
+    const target = to
+      ? // `to` moves to another page in the same step (the picker on a customer's own page goes to the next customer).
+        { pathname: to, search: withScope("", customer, h) }
+      : { pathname: l.pathname, search: withScope(l.search, customer, h), hash: l.hash };
+    if (!to && target.search === l.search) return; // already there: no navigation, no history entry
+    nav.current(target, { replace: mode === "replace", state: to ? undefined : l.state });
+  }, []);
+  const hoursRef = useRef(hours);
+  hoursRef.current = hours;
+  const rawRef = useRef(raw);
+  rawRef.current = raw;
+  const setScope = useCallback(
+    (id: string | null, mode: HistoryMode = "replace", to?: string) => {
+      apply(id);
+      go(id, hoursRef.current, mode, to);
+    },
+    [apply, go],
+  );
+  const setHours = useCallback(
+    (h: number, mode: HistoryMode = "replace") => {
+      setHoursRaw(h);
+      go(rawRef.current, h, mode);
+    },
+    [go],
+  );
+  // Address → choice: a link with ?customer=<id> (a customer card), Back and Forward.
   useEffect(() => {
-    if (linked) setScope(linked);
-  }, [linked, setScope]);
+    const p = new URLSearchParams(location.search);
+    const c = customerOf(p);
+    if (c !== undefined && c !== rawRef.current) apply(c);
+    const h = hoursOf(p);
+    if (h !== undefined && h !== hoursRef.current) setHoursRaw(h);
+  }, [location.search, apply]);
+  // Choice → address: a page address without them gets them, replacing the entry (no extra Back step).
+  useEffect(() => {
+    const next = fillScope(location.search, raw, hours);
+    if (next !== null) nav.current({ pathname: location.pathname, search: next, hash: location.hash }, { replace: true, state: location.state });
+  }, [location.pathname, location.search, location.hash, location.state, raw, hours]);
   // A remembered customer that no longer exists falls back to All.
   const customer = rows?.find((r) => r.id === raw) ?? null;
   const scope = rows ? (customer?.id ?? null) : raw;
@@ -122,15 +170,12 @@ export function ScopePicker() {
   const { scope, customer, setScope } = useScope();
   const controls = usePageControlsState();
   const off = controls && !controls.customer;
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   if (!rows?.length) return null;
   const pick = (id: string) => {
     const next = id || null;
-    setScope(next);
-    // On a customer's own page the picker moves between customers.
-    if (pathname.startsWith("/customers/"))
-      navigate(next ? `/customers/${next}` : "/customers");
+    // A person's choice: Back undoes it. On a customer's own page the picker moves between customers.
+    setScope(next, "push", pathname.startsWith("/customers/") ? (next ? `/customers/${next}` : "/customers") : undefined);
   };
   return (
     <span className={`scope${scope ? " on" : ""}`}>

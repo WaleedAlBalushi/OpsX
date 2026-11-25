@@ -4,6 +4,7 @@ import { Download, Plus } from "lucide-react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useInScope } from "../../scope";
+import { customerParam } from "../../scope-url";
 import { useLoad } from "../../ui";
 import { fmt, KIND_WORD, ref, windowText, type ChangeRow, type Status } from "../../pages/ChangeShared";
 import { Retention } from "../../pages/ChangeManagement";
@@ -305,7 +306,8 @@ const resLabel = (r: Ev["resources"][number]) => r.name || (r.type && /^[0-9a-f-
 function query(sp: URLSearchParams): URLSearchParams {
   const p = new URLSearchParams();
   for (const k of FILTER_KEYS) {
-    const v = sp.get(k);
+    // The customer is the app-wide one from the address: only a real id goes to the API ("all" means no filter).
+    const v = k === "customer" ? customerParam(sp) : sp.get(k);
     if (v && k !== "days") p.set(k, v);
   }
   p.set("from", new Date(Date.now() - Number(sp.get("days") ?? 7) * 86_400_000).toISOString());
@@ -333,6 +335,8 @@ export function ActivityPage() {
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(sp);
     if (v) n.set(k, v);
+    // The customer filter is the app-wide customer (scope-url.ts): "All" is written out, or the address would refill it.
+    else if (k === "customer") n.set(k, "all");
     else n.delete(k);
     setSp(n, { replace: true });
   };
@@ -354,11 +358,12 @@ export function ActivityPage() {
     }
   };
   const f = facets.data;
-  const active = FILTER_KEYS.some((k) => k !== "days" && sp.get(k));
+  // The customer is the app-wide one (header), so it is not a page filter here and "Clear filters" keeps it.
+  const active = FILTER_KEYS.some((k) => k !== "days" && k !== "customer" && sp.get(k));
   const failed = rows.filter((e) => e.result === "failed").length;
   const noChange = rows.filter((e) => e.platform === "aws" && e.category === "aws_call" && !e.change).length;
   const sel = (label: string, k: string, options: Array<[string, string]>) => (
-    <select aria-label={label} value={sp.get(k) ?? ""} onChange={(e) => set(k, e.target.value)} className="h-9 max-w-56 truncate rounded-md border bg-transparent px-2 text-sm">
+    <select aria-label={label} value={(k === "customer" ? customerParam(sp) : sp.get(k)) ?? ""} onChange={(e) => set(k, e.target.value)} className="h-9 max-w-56 truncate rounded-md border bg-transparent px-2 text-sm">
       {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select>
   );
@@ -389,7 +394,7 @@ export function ActivityPage() {
         {f && f.customers.length > 0 && sel("Customer", "customer", [["", "All customers"], ...f.customers.map((c) => [c.id, c.name] as [string, string])])}
         {sp.get("resource") && <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => set("resource", "")}>Resource {sp.get("resource")} ✕</Button>}
         {active && (
-          <Button type="button" size="sm" variant="ghost" className="h-9" onClick={() => { setQ(""); setSp(new URLSearchParams(sp.get("days") ? { days: sp.get("days")! } : {}), { replace: true }); }}>
+          <Button type="button" size="sm" variant="ghost" className="h-9" onClick={() => { setQ(""); const keep = new URLSearchParams(); for (const k of ["days", "customer", "hours"]) if (sp.get(k)) keep.set(k, sp.get(k)!); setSp(keep, { replace: true }); }}>
             Clear filters
           </Button>
         )}

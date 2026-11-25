@@ -3,6 +3,7 @@ import { FileText, Printer } from "lucide-react";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope, useScope } from "../scope";
+import { customerParam } from "../scope-url";
 import { useSearchParams } from "react-router-dom";
 import { Block, EmptyState } from "../console/ds";
 import { Heading } from "../console/ui";
@@ -948,7 +949,7 @@ export function Reports() {
     }
     setParams(next, { replace: true });
   };
-  const customer = list.find((c) => c.id === (params.get("customer") ?? scope)) ?? (list.length === 1 ? list[0] : undefined);
+  const customer = list.find((c) => c.id === (customerParam(params) ?? scope)) ?? (list.length === 1 ? list[0] : undefined);
   const period = Number(params.get("days")) === 30 ? 30 : 7;
   const proof = params.get("change");
   const ready = entry && (!entry.customer || customer) && (entry.key !== "evidence" || proof);

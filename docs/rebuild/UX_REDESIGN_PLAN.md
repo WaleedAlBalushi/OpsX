@@ -206,6 +206,8 @@ document has everything it had.)
 - **P0 started** (no owner decision needed): one definition of "open problem", scope on every changed figure, AWS
   hygiene apart, Telemetry headline fixed. Details: `V3_PROGRESS.md` "P0". Server-side single API: `OPEN_ISSUES.md` R15.
 - **P4 first step without a new library:** topology data trust (`V3_PROGRESS.md` "T1"). elkjs still needs decision 3.
+- **P1 first step (no decision needed):** customer and time window in the address; Back/Forward, reload and shared
+  links keep them (`V3_PROGRESS.md` "P1a"). The menu restructure still waits for decision 1.
 
 ## 7b. Review of the new map (section 4) against the parity matrix — Developer 2, 25 Nov
 

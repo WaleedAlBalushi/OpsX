@@ -4,6 +4,7 @@ import { api } from "../api";
 import { Topbar, TopbarOff } from "../kit";
 import { usePortfolio } from "../portfolio";
 import { useScope } from "../scope";
+import { customerParam } from "../scope-url";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Hint } from "../console/ds";
 import { Heading, Metric, Panel } from "../console/ui";
@@ -86,7 +87,7 @@ export function useCustomer(): [string | null, (id: string) => void] {
   const { scope } = useScope();
   const { rows } = usePortfolio();
   const id =
-    params.get("customer") ?? scope ?? (rows?.length === 1 ? rows[0]!.id : null);
+    customerParam(params) ?? scope ?? (rows?.length === 1 ? rows[0]!.id : null);
   const set = (next: string) => {
     params.set("customer", next);
     params.delete("node");

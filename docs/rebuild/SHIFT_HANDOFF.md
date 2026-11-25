@@ -46,6 +46,8 @@ Later the same night, after the owner signed in: browser check on real lab data 
 capped "verified recoveries" figure, "now ago" in 49 places, the topology card running off-screen.
 Not tested: half-screen width, keyboard-only pass, reduced motion, signed-out and denied states.
 Open risks: OPEN_ISSUES R15 (server endpoints still count alarms), R17 (AWS budget's cause text is Splunk wording).
+Later: P1a done and browser-checked: customer and time window in the address (`web/src/scope-url.ts`); Back/Forward,
+reload and shared links keep them. Next: P1/P2 items without decisions (tables: sort, search, paging on the long lists).
 Files not to edit concurrently: `web/src/app/problems*.ts*`, `web/src/topology/Canvas.tsx`, `web/src/topology/model.ts`.
 Exact next task: browser check of P0/T1 on real data; then P1 without decisions: customer and time window in the URL
 (Back/Forward and shared links keep them).

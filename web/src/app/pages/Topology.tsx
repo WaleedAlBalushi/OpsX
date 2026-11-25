@@ -4,6 +4,7 @@ import { Link2, Plus, RotateCcw, Save, X } from "lucide-react";
 import { api } from "../../api";
 import { usePortfolio } from "../../portfolio";
 import { useScope } from "../../scope";
+import { customerParam } from "../../scope-url";
 import { useLoad } from "../../ui";
 import { Canvas, CanvasLegend, type CanvasNode } from "../../topology/Canvas";
 import { NodeForm, NodePanel, useCanEdit } from "../../topology/NodePanel";
@@ -58,7 +59,7 @@ function useCustomer(): [string | null, (id: string) => void] {
   const [params, setParams] = useSearchParams();
   const { scope } = useScope();
   const { rows } = usePortfolio();
-  const id = params.get("customer") ?? scope ?? (rows?.length === 1 ? rows[0]!.id : null);
+  const id = customerParam(params) ?? scope ?? (rows?.length === 1 ? rows[0]!.id : null);
   const set = (next: string) => {
     params.set("customer", next);
     params.delete("node");
