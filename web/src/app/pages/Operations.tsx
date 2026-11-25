@@ -41,7 +41,6 @@ function OperationsFrame({ title, tone, sub, actions, children }: { title: React
   return (
     <V3Page>
       <PageHeader eyebrow="Operations" title={title} tone={tone} sub={sub} actions={actions} />
-      <LinkTabs label="Operations views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to }))} />
       {children}
     </V3Page>
   );
@@ -290,7 +289,6 @@ export function ChangeShell({ page }: { page: "detail" | "form" | "decide" }) {
         <span aria-hidden>›</span>
         <span className="text-foreground">{here}</span>
       </nav>
-      <LinkTabs label="Operations views" tabs={TABS.map((t) => ({ ...t, active: false }))} />
       <div className="legacy">
         <TopbarOff.Provider value={true}>{page === "detail" ? <ChangeDetail /> : page === "form" ? <ChangeForm /> : <ChangeDecide />}</TopbarOff.Provider>
       </div>

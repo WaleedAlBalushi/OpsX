@@ -28,7 +28,6 @@ export function AdminFrame({ title, tone, sub, actions, children }: { title: Rea
   return (
     <V3Page>
       <PageHeader eyebrow="Administration" title={title} tone={tone} sub={sub} actions={actions} />
-      <LinkTabs label="Administration views" tabs={items.map((i) => ({ label: i.label, to: i.to, active: pathname === i.to }))} />
       {children}
     </V3Page>
   );

@@ -203,7 +203,6 @@ export function WorkflowEditorPage() {
         <span aria-hidden>›</span>
         <span className="text-foreground">{name}</span>
       </nav>
-      <LinkTabs label="Automation views" tabs={tabs.map((t) => ({ label: t.label, to: t.to, active: t.to === "/workflows" }))} />
       <ErrorBlock error={catalog.error} what="the node catalog" />
       {!catalog.data && !catalog.error && <LoadingBlock rows={8} />}
       {catalog.data && id && (

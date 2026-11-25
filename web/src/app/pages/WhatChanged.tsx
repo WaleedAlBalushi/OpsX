@@ -63,7 +63,6 @@ export function WhatChangedPage() {
         title={data ? `${data.rows.length}${data.rows.length >= data.limit ? "+" : ""} change${data.rows.length === 1 ? "" : "s"} in the last ${span}` : "What changed?"}
         sub="Monitoring, Splunk, AWS and OpsX events on one timeline. Something changing at the same time isn't proof it caused a problem."
       />
-      <LinkTabs label="Command Center views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to }))} />
       <ErrorBlock error={error} what="what changed" />
       {!data && !error && <LoadingBlock rows={6} />}
       {data && (

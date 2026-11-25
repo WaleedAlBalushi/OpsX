@@ -98,7 +98,6 @@ export function ConnectionsFrame({ title, tone, sub, actions, children }: { titl
   return (
     <V3Page>
       <PageHeader eyebrow="Administration · Connections" title={title} tone={tone} sub={sub} actions={actions} />
-      <LinkTabs label="Administration views" tabs={items.map((i) => ({ label: i.label, to: i.to, active: i.to === "/connections" }))} />
       <nav aria-label="Connection views" className="v3-noscrollbar -mt-2 flex gap-1 overflow-x-auto">
         {VIEWS.map((v) => (
           <Link

@@ -26,7 +26,6 @@ export function ReportsFrame({ title, tone, sub, actions, children }: { title: R
   return (
     <V3Page>
       <PageHeader eyebrow="Reports & Evidence" title={title} tone={tone} sub={sub} actions={actions} />
-      <LinkTabs label="Reports views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to || (t.to === "/reports/kpis" && pathname === "/kpis") }))} />
       {children}
     </V3Page>
   );

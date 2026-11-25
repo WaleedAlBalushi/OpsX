@@ -36,7 +36,6 @@ export function InvestigationsFrame({ title, tone, sub, actions, children }: { t
   return (
     <V3Page>
       <PageHeader eyebrow="Investigations" title={title} tone={tone} sub={sub} actions={actions} />
-      <LinkTabs label="Investigation views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to }))} />
       {children}
     </V3Page>
   );

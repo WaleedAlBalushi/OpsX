@@ -24,7 +24,6 @@ export function AutomationFrame({ title, tone, sub, actions, children }: { title
   return (
     <V3Page>
       <PageHeader eyebrow="Automation Studio" title={title} tone={tone} sub={sub} actions={actions} />
-      <LinkTabs label="Automation views" tabs={items.map((i) => ({ label: i.label, to: i.to, active: pathname === i.to }))} />
       {children}
     </V3Page>
   );

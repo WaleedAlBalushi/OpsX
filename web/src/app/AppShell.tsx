@@ -226,10 +226,23 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
           <SidebarGroupLabel>Workspaces</SidebarGroupLabel>
           <SidebarMenu>
             {WORKSPACES.map((w) => {
-              const items = w.items.filter((i) => allowed(i, role));
+              const items = w.items.filter((i) => allowed(i, role) && !i.hidden);
               if (!items.length) return null;
               const active = here?.workspace.id === w.id;
               const total = items.reduce((n, i) => n + (i.counter ? counters[i.counter] : 0), 0);
+              // One entry: the section is the link (no fold-out list that repeats its own name).
+              if (items.length === 1)
+                return (
+                  <SidebarMenuItem key={w.id}>
+                    <SidebarMenuButton asChild tooltip={w.label} isActive={active}>
+                      <NavLink to={items[0]!.to} end={items[0]!.to === "/"}>
+                        <w.icon />
+                        <span>{w.label}</span>
+                      </NavLink>
+                    </SidebarMenuButton>
+                    {total > 0 && <SidebarMenuBadge className="text-status-bad">{total}</SidebarMenuBadge>}
+                  </SidebarMenuItem>
+                );
               return (
                 <Collapsible key={w.id} asChild defaultOpen={active} className="group/ws">
                   <SidebarMenuItem>
