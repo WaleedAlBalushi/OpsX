@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { LineChart } from "../charts";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Infrastructure & Cloud · Splunk (V3). Environments: "Is each customer's Splunk reachable and working?" Environment:
@@ -566,6 +566,8 @@ function Seg<T extends string>({ label, value, onChange, options }: { label: str
   );
 }
 
+const UNDESCRIBED = /^No general description/;
+
 /** What OpsX reads from one Splunk: application, server, problems, last read, then one card per Splunk view. */
 export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
   const d = useLoad(() => api.get<ServerData>(`/infrastructure/${e.id}?hours=24`), [e.id]);
@@ -597,6 +599,7 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
     .slice(0, 3);
   const open = d.data?.issues.filter((i) => !i.closed_at) ?? [];
   const toTab = (t: string) => `/infrastructure/${e.id}?tab=${t}`;
+  const problemsTo = e.customerId ? `/issues?customer=${e.customerId}` : "/issues";
   return (
     <div className="flex flex-col gap-5">
       <Section
@@ -606,36 +609,31 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
       >
         <div className="space-y-4">
           <p className="text-sm text-foreground/90">{meaningOf(e)}</p>
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-lg border px-3 py-2">
-              <dt className="text-xs text-muted-foreground">Splunk application</dt>
-              <dd className="mt-1"><StatusBadge condition={e.reachable ? e.health : "unknown"} /></dd>
-              <dd className="mt-1 truncate text-xs text-muted-foreground" title={h?.actual}>{h?.actual ?? "health report not read"}</dd>
-            </div>
-            <div className="rounded-lg border px-3 py-2">
-              <dt className="text-xs text-muted-foreground">Server under Splunk</dt>
-              <dd className="mt-1"><StatusBadge tone={srv} label={SRV_WORD[srv]} /></dd>
-              <dd className="mt-1 text-xs text-muted-foreground">{e.resources ? `${d.data?.metrics?.value.hosts.length ?? 1} host read` : "no fresh reading"}</dd>
-            </div>
-            <div className="rounded-lg border px-3 py-2">
-              <dt className="text-xs text-muted-foreground">Open problems</dt>
-              <dd className={cn("font-heading text-xl font-medium tabular-nums", open.length ? "text-status-bad" : "text-foreground")}>{d.data ? open.length : "—"}</dd>
-              <dd className="text-xs text-muted-foreground">on this Splunk</dd>
-            </div>
-            <div className="rounded-lg border px-3 py-2">
-              <dt className="text-xs text-muted-foreground">Last read</dt>
-              <dd className="font-heading text-xl font-medium text-foreground">{e.lastRead ? `${agoText(e.lastRead)}` : "never"}</dd>
-              <dd className="text-xs text-muted-foreground">health every 5 min</dd>
-            </div>
-          </dl>
-          {notGreen.length > 0 && (
+          <StatStrip
+            items={[
+              { label: "Splunk application", value: <StatusBadge condition={e.reachable ? e.health : "unknown"} />, note: h?.actual ?? "health report not read" },
+              { label: "Server under Splunk", value: <StatusBadge tone={srv} label={SRV_WORD[srv]} />, note: e.resources ? `${d.data?.metrics?.value.hosts.length ?? 1} host read` : "no fresh reading" },
+              { label: "Open problems", value: d.data ? open.length : "—", tone: open.length ? "bad" : undefined, note: "on this Splunk", to: problemsTo },
+              { label: "Last read", value: e.lastRead ? agoText(e.lastRead) : "never", note: "health every 5 min" },
+            ]}
+          />
+          {/* Status first: the open problems sit here, under the figures, instead of in a card at the bottom. */}
+          {(notGreen.length > 0 || open.length > 0 || !!d.error) && (
             <ul className="space-y-1.5 text-sm">
+              {open.slice(0, 4).map((i) => (
+                <li key={i.id} className="flex items-start gap-2">
+                  <StatusIcon tone={toneOf(i.condition)} className="mt-0.5" />
+                  <Link to={`/issues/${i.id}`} className="hover:underline">{i.title}</Link>
+                </li>
+              ))}
+              {open.length > 4 && <li className="pl-6"><Link to={problemsTo} className="text-xs text-muted-foreground hover:underline">{open.length - 4} more open</Link></li>}
               {notGreen.slice(0, 3).map((f) => (
                 <li key={f.name} className="flex items-start gap-2">
                   <StatusIcon tone={f.health === "red" ? "bad" : "warn"} className="mt-0.5" />
                   <span>{healthMeaning(f.name)} <span className="text-xs text-muted-foreground">· {f.name.split(/›|>/).pop()!.trim()}</span></span>
                 </li>
               ))}
+              {!!d.error && <li className="text-muted-foreground">Couldn't read this environment's problems.</li>}
             </ul>
           )}
         </div>
@@ -673,7 +671,8 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
                   {worth.map((p) => (
                     <li key={p.id} className="flex items-start gap-2" title={p.components.join(", ")}>
                       <StatusIcon tone={p.level === "WARN" ? "warn" : "bad"} className="mt-0.5" />
-                      <span className="min-w-0 flex-1">{p.harm}</span>
+                      {/* The server's fallback text is a placeholder; name the component instead so the line says something. */}
+                      <span className="min-w-0 flex-1">{UNDESCRIBED.test(p.harm) ? <><span className="font-mono text-xs">{p.components.join(", ")}</span> <span className="text-muted-foreground">· not described in OpsX yet</span></> : p.harm}</span>
                       <span className="text-xs text-muted-foreground tabular-nums">{p.count}×</span>
                     </li>
                   ))}
@@ -723,24 +722,6 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
                 ))}
               </ul>
             </div>
-          )}
-        </Section>
-        <Section title="Problems on this Splunk" description="Problems OpsX opened for it" action={<MoreLink to="/issues">Open alarms</MoreLink>} className={cn("2xl:col-span-2", open.length && "border-status-bad/40")}>
-          {d.error ? (
-            <p className="text-sm text-muted-foreground">Couldn't read this environment.</p>
-          ) : !d.data ? (
-            <LoadingBlock rows={2} />
-          ) : open.length ? (
-            <ul className="space-y-1.5 text-sm">
-              {open.slice(0, 4).map((i) => (
-                <li key={i.id} className="flex items-start gap-2">
-                  <StatusIcon tone={toneOf(i.condition)} className="mt-0.5" />
-                  <Link to={`/issues/${i.id}`} className="hover:underline">{i.title}</Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm">{d.data.conclusion ?? "No open problem on this Splunk."}</p>
           )}
         </Section>
       </div>
