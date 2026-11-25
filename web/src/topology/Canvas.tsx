@@ -129,6 +129,7 @@ export function Canvas({
   label,
   center,
   fill,
+  wheelZoom = true,
 }: {
   nodes: CanvasNode[];
   links: CanvasLink[];
@@ -140,6 +141,8 @@ export function Canvas({
   label: string;
   center?: string | null; // Bring this box into view.
   fill?: boolean; // Take all the height the workspace gives it.
+  /** False inside a scrolling panel: the wheel scrolls the panel; zoom stays on the buttons and the +/− keys. */
+  wheelZoom?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -233,7 +236,7 @@ export function Canvas({
   };
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || !wheelZoom) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();

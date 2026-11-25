@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { api } from "../../api";
 import { useLoad } from "../../ui";
 import { ref } from "../../pages/Situations";
 import type { IssueData } from "../../pages/IssueWhy";
+import { CLASS_WORD, impactDrawing } from "../../pages/Topology";
+import { Canvas } from "../../topology/Canvas";
+import type { Graph, ImpactEntry } from "../../topology/model";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorBlock, LoadingBlock, Meter } from "../page";
@@ -119,6 +122,18 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
             </PanelBlock>
           )}
 
+          {r.customerId && r.rootAlarmId ? (
+            <ProblemMap customerId={r.customerId} issueId={r.rootAlarmId} />
+          ) : (
+            <PanelBlock title="Related infrastructure">
+              <p className="text-sm text-muted-foreground">
+                {r.source === "aws"
+                  ? "An AWS account-level alarm: its resources are on the AWS map, not on a customer's topology."
+                  : "Shared, so not on one customer's topology. Open the full investigation for what it touches."}
+              </p>
+            </PanelBlock>
+          )}
+
           {data && data.impact.length > 0 && (
             <PanelBlock title={`May be affected (${data.impact.length})`}>
               <ul className="divide-y rounded-lg border text-sm">
@@ -164,6 +179,47 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
         </>
       )}
     </SidePanel>
+  );
+}
+
+// What the problem touches, drawn from the topology model (GET /api/topology/customers/:id and its /impact?issue=):
+// the start, confirmed problems, what may be affected and what evidence says is fine. Only links OpsX recorded or
+// observed are followed; a nearby problem isn't proof of cause. Hover a box for its card; the full map is one click.
+function ProblemMap({ customerId, issueId }: { customerId: string; issueId: string }) {
+  const graph = useLoad(() => api.get<Graph>(`/topology/customers/${customerId}`), [customerId]);
+  const impact = useLoad(() => api.get<{ start: string | null; entries: ImpactEntry[] }>(`/topology/customers/${customerId}/impact?issue=${issueId}`), [customerId, issueId]);
+  const [sel, setSel] = useState<string | null>(null);
+  const start = impact.data?.start ?? null;
+  const entries = useMemo(() => impact.data?.entries ?? [], [impact.data]);
+  const drawing = useMemo(() => (graph.data && start ? impactDrawing(graph.data, start, entries) : null), [graph.data, start, entries]);
+  const count = (c: ImpactEntry["class"]) => entries.filter((e) => e.class === c).length;
+  return (
+    <PanelBlock
+      title="Related infrastructure"
+      action={
+        <Link to={`/topology/impact?customer=${customerId}&issue=${issueId}`} className="text-xs text-primary hover:underline">
+          Full impact map
+        </Link>
+      }
+    >
+      {graph.error || impact.error ? (
+        <ErrorBlock error={graph.error ?? impact.error} what="the topology" />
+      ) : !graph.data || !impact.data ? (
+        <LoadingBlock rows={3} />
+      ) : !drawing ? (
+        <p className="text-sm text-muted-foreground">This problem isn't tied to a resource on the topology, so OpsX can't show what it touches.</p>
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {count("confirmed")} {CLASS_WORD.confirmed.toLowerCase()} · {count("possible")} {CLASS_WORD.possible.toLowerCase()} · {count("clear")}{" "}
+            {CLASS_WORD.clear.toLowerCase()} · follows recorded and observed links only
+          </p>
+          <div className="legacy overflow-hidden rounded-lg border">
+            <Canvas label="Resources this problem touches" nodes={drawing.items} links={drawing.links} positions={drawing.positions} selected={sel} onSelect={setSel} height={260} wheelZoom={false} />
+          </div>
+        </>
+      )}
+    </PanelBlock>
   );
 }
 

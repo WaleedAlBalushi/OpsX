@@ -754,6 +754,14 @@ Second step (same day):
   over the map (`app/pages/Topology.tsx` `Inspector`). Checked on Cedar's architecture at 949 px: Splunk-02 selected
   by keyboard (Enter), panel open beside the map, the broken host's hop drawn red dotted.
 
+Third step (same day): **related infrastructure in the problem panel.** A small map of what the problem touches,
+from the same topology model and impact read as the Impact page (`GET /api/topology/customers/:id`,
+`/impact?issue=`; `impactDrawing` reused): the start, confirmed problems, what may be affected and what evidence says
+is fine, with counts, "follows recorded and observed links only", and "Full impact map". Shared and AWS-account
+problems say why they have no customer map. The small map leaves the mouse wheel to the panel (new `Canvas`
+`wheelZoom={false}`; zoom stays on its buttons and +/− keys). Checked on Cedar's "sources stopped together": index
+(start), Splunk-02 (confirmed), 52 may be affected, 17 fine; wheel over the map scrolled the panel, zoom unchanged.
+
 ### T1 · Topology data trust (25 Nov, Developer 2)
 
 - **No traffic claims:** the lit path on hover was a moving dash, and the AWS diagram animated lit relationships. OpsX
