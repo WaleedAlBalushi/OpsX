@@ -72,6 +72,8 @@ How it is built, so any developer can continue:
 | 9b | Administration: connections (onboarding & doctor, connections, notifications, integrations), lab & scenarios | **Locally Verified**, 25 Nov | `app/pages/Connections.tsx`, `app/pages/Lab.tsx`; the add-connection form (secrets) is the existing one, embedded; the integration catalog now follows the connection types OpsX has (AWS, email, HTTP, SSH/SSM and the AWS operator role were listed as planned or locked); old at `/classic/connections...`, `/classic/lab` |
 | 9c | Sign-in screens: sign in, first admin, MFA code, MFA set-up, change password; My account's password form | **Locally Verified**, 25 Nov | `app/pages/Auth.tsx`; same API calls; no classic route (they show before sign-in); the old `pages/AuthPages.tsx` stays for the old account page. Checked signed out through a second test proxy with no API; the forms were not submitted |
 | 10 | Remove the old shell, old building blocks and `/classic/*` | After 2–9 are accepted | Owner's OK before deleting |
+| P0 | UX plan P0, numbers you can trust: one definition of "open problem", explicit scope (customer's own vs shared), AWS hygiene apart, Telemetry headline agrees with the customer's state | **Locally Verified** (unit tests, build), 25 Nov, Dev 2 | See "P0 · Numbers you can trust" below. Browser check on real data pending the owner's sign-in |
+| T1 | Topology data trust: no traffic animation on links, folded host groups take their worst member's state, source → Splunk hop delivery state, connections and their evidence in the hover card | **Locally Verified** (unit tests, build), 25 Nov, Dev 2 | See "T1 · Topology data trust" below |
 
 **Rule for every milestone from now on (owner, 25 Nov 2026), "actions in place":**
 - **Where an engineer meets a problem or a resource, OpsX offers the next action right there.** That covers Command Center, Investigations, Customer 360°, Resource 360°, Splunk and telemetry, and Infrastructure & Cloud. The actions are: run a playbook, start a workflow, request a change, or open the operation.
@@ -610,6 +612,47 @@ Owner's choice: a plain rebuild of Investigations, without the workflow actions 
 (stream:arp silent 14 of 10 min). No console errors.
 
 **Not verified:** acknowledge, assign, merge, split, notes, cause, maintenance and re-run (writes); phone width.
+
+### P0 · Numbers you can trust (25 Nov, Developer 2)
+
+Problem (UX plan §2.1): the same moment showed "13 problems" (Command Center), "2 active problems" (Open alarms),
+"5 situations" (AWS), "3 open" (customer card) and Broken telemetry next to "All 43 sources reporting". Causes found in code:
+- Four units were all called problems: alarms (sidebar badge, header picker, customer card: `issues` rows), situations
+  only (Command Center queue: ungrouped alarms missing), situations + ungrouped alarms (Open alarms page), and AWS
+  conditions **including hygiene rules** (Command Center; the AWS page leaves hygiene out: that was most of 13 vs 5).
+- With a customer chosen, shared Splunk problems and the shared AWS account's conditions were added to the customer's
+  count with no label (`aws/command-center` already returned `scope.shared`; the page ignored it).
+- The Telemetry headline only looked at silence and log-type checks; the customer's Telemetry state is the worst of
+  every telemetry check, including volume, quality and forwarders.
+
+Fix (web only; same APIs, read only):
+- `web/src/app/problems.ts`: the one definition (`PROBLEM_DEFINITION`): a problem is a situation or an ungrouped open
+  alarm; open = active or recovering (recovering is not verified); shared problems are never one customer's; AWS root
+  causes are problems, hygiene rules are findings; `telemetryHeadline` agrees with the customer's state.
+- `web/src/app/problems-context.tsx`: one read of `/situations` + `/issues` for the whole app (every minute and on
+  refresh), so the sidebar badge, header picker, sidebar customer badges, customer cards and table, Customer 360°,
+  Command Center and Open alarms show the same numbers at the same time.
+- Every changed figure says what it counts (hover: the definition), its scope (customer's own / all customers / shared,
+  listed and marked "Shared" but not counted) and when it was read.
+- Tests: `web/src/app/problems.test.ts` (10 cases: grouping, recovering stays open, resolved not counted, shared never a
+  customer's, AWS hygiene apart, shared AWS account, the Telemetry headline contradiction).
+
+Kept: every link, filter and state of these pages; the Situations page; the AWS page's own figures. Not changed: the
+server's `/portfolio` and `/overview` still count alarms (old pages and `opsxctl` use them); see OPEN_ISSUES R15.
+
+### T1 · Topology data trust (25 Nov, Developer 2)
+
+- **No traffic claims:** the lit path on hover was a moving dash, and the AWS diagram animated lit relationships. OpsX
+  measures no traffic on a link, so both are now still, stronger lines (`console/console.css`, `pages/AwsTopology.tsx`).
+- **Folded groups:** a box like "12 hosts" was drawn Healthy whenever no member was Unknown, even with broken hosts
+  folded inside (always in Telemetry flow, past 8 problem hosts in Architecture). It now takes the worst member's state;
+  a member with no result makes it "not checked", never Healthy (`topology/model.ts` `worstState`).
+- **Hop delivery state:** a source → index/Splunk link shows late (amber dashes), not arriving (red dots) or can't be
+  verified (grey dots), from the sending host's own checks, the only links a check measures (`hopState`). Every other
+  link keeps no health. Legend updated; the link's tooltip names both ends, how OpsX knows it, and the state.
+- **Hover card:** lists the box's direct connections with direction and evidence (checked, seen in data, recorded by a
+  person) or delivery state; it scrolls inside short diagrams.
+- Tests: `web/src/topology/model.test.ts` (7 cases).
 
 ### M · Interaction and motion (25 Nov)
 

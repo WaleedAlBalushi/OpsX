@@ -164,8 +164,21 @@ a.cx-metric:hover { background: var(--muted); }
 .tp-node, .tp-link { transition: opacity var(--dur-2, 200ms) ease-out; }
 .tp-node.hover rect { stroke: var(--primary); stroke-width: 2; filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.25)); }
 .tp-node.faded, .tp-link.faded { opacity: 0.18; }
-.tp-link.flow path { stroke: var(--primary); stroke-width: 2.2; stroke-dasharray: 6 12; animation: v3-flow 0.9s linear infinite; }
-.tp-link.flow.logical path { stroke-dasharray: 1.5 4; }
+/* The lit path is a still, stronger line: a moving dash would claim traffic, and OpsX doesn't measure traffic on a link. */
+.tp-link.flow path { stroke: var(--primary); stroke-width: 2.4; }
+/* Delivery state of a hop, only where a check measures it (the source's silence check: is its data arriving in Splunk?).
+   Colour plus dash pattern plus the word in the card, so it never relies on colour alone. */
+.tp-link.st-late path { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 8 3; }
+.tp-link.st-stopped path { stroke: var(--bad); stroke-width: 2.2; stroke-dasharray: 3 3; }
+.tp-link.st-unknown path { stroke: var(--muted-fg); stroke-dasharray: 1 4; stroke-linecap: round; }
+.tp-card { max-height: calc(100% - 16px); overflow-y: auto; }
+.tp-swatch-line { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--muted-fg); vertical-align: 3px; }
+.tp-swatch-line.late { border-top: 2px dashed var(--warn); }
+.tp-swatch-line.stopped { border-top: 2px dotted var(--bad); }
+.tp-swatch-line.unknown { border-top: 2px dotted var(--muted-fg); }
+.tp-card-links { margin: 6px 0 0; padding: 6px 0 0; border-top: 1px solid var(--border); display: grid; gap: 3px; list-style: none; }
+.tp-card-links li { display: flex; justify-content: space-between; gap: 8px; }
+.tp-card-links span:last-child { color: var(--muted-fg); white-space: nowrap; }
 .tp-pulse { fill: var(--bad); transform-box: fill-box; transform-origin: center; animation: v3-ring 1.6s var(--ease-out, ease-out) 3; opacity: 0; }
 .tp-zoom-k { align-self: center; min-width: 40px; text-align: right; font-size: 11px; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
 .tp-card {

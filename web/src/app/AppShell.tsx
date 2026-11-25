@@ -43,6 +43,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { allowed, locate, SEARCH_EXTRA, WORKSPACES, type Counter } from "./nav";
 import { useEnter } from "./motion";
+import { PROBLEM_DEFINITION, isOpen } from "./problems";
+import { ProblemsProvider, useProblems } from "./problems-context";
 import { ago, StatusDot, toneOf } from "./status";
 
 // OpsX V3 application shell: one sidebar with the eight workspaces, one header with the controls every page shares
@@ -53,25 +55,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <PortfolioProvider>
       <ScopeProvider>
-        <ControlsProvider>
-          <SidebarProvider>
-            <Frame>{children}</Frame>
-          </SidebarProvider>
-        </ControlsProvider>
+        <ProblemsProvider>
+          <ControlsProvider>
+            <SidebarProvider>
+              <Frame>{children}</Frame>
+            </SidebarProvider>
+          </ControlsProvider>
+        </ProblemsProvider>
       </ScopeProvider>
     </PortfolioProvider>
   );
 }
 
-// Open alarms, changes waiting for a decision and workflow steps waiting for approval, refreshed every minute.
+// Open problems (the shared definition in problems.ts, all customers plus shared), changes waiting for a decision and
+// workflow steps waiting for approval, refreshed every minute.
 function useCounters(): Record<Counter, number> {
   const [c, setC] = useState<Record<Counter, number>>({ issues: 0, changes: 0, approvals: 0 });
+  const { rows } = useProblems();
+  const open = rows ? rows.filter(isOpen).length : 0;
   useEffect(() => {
     let alive = true;
     const load = () => {
       api
         .get<{ counts: Record<string, number> }>("/overview")
-        .then((o) => alive && setC((p) => ({ ...p, issues: o.counts.open_issues ?? 0, changes: o.counts.changes_waiting ?? 0 })))
+        .then((o) => alive && setC((p) => ({ ...p, changes: o.counts.changes_waiting ?? 0 })))
         .catch(() => undefined);
       api
         .get<Array<{ status: string }>>("/workflow-approvals")
@@ -85,7 +92,7 @@ function useCounters(): Record<Counter, number> {
       clearInterval(t);
     };
   }, []);
-  return c;
+  return { ...c, issues: open };
 }
 
 // On a phone every old table row shows as a block with each value under its column name (styles.css): the names
@@ -239,6 +246,11 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
                                   {n > 0 && (
                                     <Badge
                                       variant="outline"
+                                      title={
+                                        i.counter === "issues"
+                                          ? `${n} open problem${n === 1 ? "" : "s"}, all customers and shared. ${PROBLEM_DEFINITION}`
+                                          : undefined
+                                      }
                                       className={cn(
                                         "ml-auto h-5 px-1.5 text-[11px]",
                                         i.counter === "issues" ? "text-status-bad" : "text-status-warn",
@@ -274,6 +286,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
 const SIDE_MAX = 8;
 function CustomerLinks() {
   const { rows } = usePortfolio();
+  const { byCustomer } = useProblems();
   const { pathname } = useLocation();
   if (!rows?.length) return null;
   const shown = rows.length <= SIDE_MAX ? rows : [...rows].sort(worstFirst).slice(0, SIDE_MAX - 1);
@@ -289,9 +302,12 @@ function CustomerLinks() {
                 <span className="truncate">{c.name}</span>
               </Link>
             </SidebarMenuButton>
-            {c.issues.open > 0 && (
-              <SidebarMenuBadge className={c.issues.broken ? "text-status-bad" : "text-status-warn"}>
-                {c.issues.open}
+            {(byCustomer.get(c.id)?.open ?? 0) > 0 && (
+              <SidebarMenuBadge
+                className={byCustomer.get(c.id)?.broken ? "text-status-bad" : "text-status-warn"}
+                title={`${byCustomer.get(c.id)!.open} open problem${byCustomer.get(c.id)!.open === 1 ? "" : "s"} owned by ${c.name}; shared problems are not included`}
+              >
+                {byCustomer.get(c.id)!.open}
               </SidebarMenuBadge>
             )}
           </SidebarMenuItem>
@@ -364,6 +380,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
   const here = locate(pathname);
   const { rows } = usePortfolio();
+  const { byCustomer } = useProblems();
   const { scope, customer, setScope, hours, setHours, refresh, tick } = useScope();
   const controls = usePageControlsState();
   const navigate = useNavigate();
@@ -422,7 +439,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
             title={
               customerOff
                 ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}`
-                : "Customer shown on every page"
+                : "Customer shown on every page. The number is that customer's own open problems; shared problems are counted apart."
             }
           >
             <StatusDot tone={customer?.overall ? toneOf(customer.overall) : "unk"} />
@@ -437,7 +454,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
               {rows.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}
-                  {r.issues.open ? ` · ${r.issues.open} open` : ""}
+                  {byCustomer.get(r.id)?.open ? ` · ${byCustomer.get(r.id)!.open} open` : ""}
                 </option>
               ))}
             </select>

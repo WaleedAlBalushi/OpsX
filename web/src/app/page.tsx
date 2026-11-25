@@ -93,6 +93,7 @@ export function Kpi({
   state,
   note,
   to,
+  title,
   children,
 }: {
   label: string;
@@ -102,10 +103,12 @@ export function Kpi({
   state?: ReactNode;
   note?: ReactNode;
   to?: string;
+  /** What the figure counts, shown on hover (the definition behind a number). */
+  title?: string;
   children?: ReactNode;
 }) {
   const body = (
-    <Card className="h-full gap-3 py-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) group-hover/kpi:-translate-y-0.5 group-hover/kpi:border-primary/50 group-hover/kpi:shadow-md group-active/kpi:translate-y-0">
+    <Card title={to ? undefined : title} className="h-full gap-3 py-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) group-hover/kpi:-translate-y-0.5 group-hover/kpi:border-primary/50 group-hover/kpi:shadow-md group-active/kpi:translate-y-0">
       <CardHeader className="px-4">
         <CardDescription className="text-xs font-medium tracking-wide uppercase">{label}</CardDescription>
         {state && <CardAction>{state}</CardAction>}
@@ -123,7 +126,7 @@ export function Kpi({
     </Card>
   );
   return to ? (
-    <Link to={to} className="group/kpi block h-full rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
+    <Link to={to} title={title} className="group/kpi block h-full rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
       {body}
     </Link>
   ) : (

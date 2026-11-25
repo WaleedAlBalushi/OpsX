@@ -541,7 +541,8 @@ function Diagram({
   const shownEdges = near
     ? edges.map((e) =>
         e.source === hot || e.target === hot
-          ? { ...e, className: `${e.className ?? ""} aws-e-on`, animated: true, zIndex: 3 }
+          ? // Lit, not animated: these are configuration relationships, not measured traffic.
+            { ...e, className: `${e.className ?? ""} aws-e-on`, zIndex: 3 }
           : { ...e, className: `${e.className ?? ""} aws-e-off` },
       )
     : edges;

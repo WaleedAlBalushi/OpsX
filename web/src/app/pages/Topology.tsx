@@ -254,7 +254,7 @@ export function FleetPage() {
             <Canvas
               label="Fleet topology of customers, Splunk environments, indexes and OpsX"
               nodes={nodes.map((n) => toCanvas(n, finder.active && !finder.fits(n) ? "dim" : undefined))}
-              links={linkLabels(data.links, vocabulary)}
+              links={linkLabels(data.links, vocabulary, data.nodes)}
               positions={draft.positions}
               selected={sel}
               onSelect={pick}
@@ -361,7 +361,7 @@ export function ArchitectureCanvas({ customerId, embedded }: { customerId: strin
         <Canvas
           label="Customer architecture diagram"
           nodes={view.nodes.map((n) => toCanvas(n, marks ? (n.key === sel ? "start" : (marks.get(n.key) ?? "dim")) : finder.active && !finder.fits(n) ? "dim" : undefined))}
-          links={linkLabels(view.links, vocabulary)}
+          links={linkLabels(view.links, vocabulary, view.nodes)}
           positions={draft.positions}
           selected={sel}
           onSelect={pick}
@@ -442,7 +442,7 @@ export function FlowPage() {
           <Canvas
             label="Telemetry flow: hosts, indexes and Splunk"
             nodes={view.nodes.map((n) => toCanvas(n, finder.active && !finder.fits(n) ? "dim" : undefined))}
-            links={linkLabels(view.links, vocabulary)}
+            links={linkLabels(view.links, vocabulary, view.nodes)}
             positions={positions}
             selected={sel}
             onSelect={pick}
@@ -631,7 +631,7 @@ export function DependenciesPage() {
                   <Canvas
                     label={`Relationships of ${node.name}`}
                     nodes={ego.nodes.map((n) => toCanvas(n, n.key === key ? "start" : undefined))}
-                    links={linkLabels(ego.links, vocabulary).map((l) => ({ ...l, hot: true }))}
+                    links={linkLabels(ego.links, vocabulary, ego.nodes).map((l) => ({ ...l, hot: true }))}
                     positions={ego.pos}
                     selected={null}
                     onSelect={select}

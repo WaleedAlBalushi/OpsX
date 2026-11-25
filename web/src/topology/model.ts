@@ -210,6 +210,38 @@ const PROBLEM = new Set(["broken", "degraded"]);
 export const inTrouble = (n: TopoNode) =>
   PROBLEM.has(n.state ?? "") || n.issues.length > 0;
 
+/**
+ * A folded group's state is the worst of its members: Broken, then Degraded, then Unknown. Healthy only when every
+ * member has a Healthy result; a member with no result at all makes it "not checked" (null), never Healthy.
+ */
+export function worstState(members: Array<Pick<TopoNode, "state">>): string | null {
+  const s = members.map((m) => m.state);
+  if (!s.length) return null;
+  for (const w of ["broken", "degraded", "unknown"]) if (s.includes(w)) return w;
+  return s.every((x) => x === "healthy") ? "healthy" : null;
+}
+
+/**
+ * Delivery state of a source → index/Splunk hop. Only measured where the source's own checks measure it (silence and
+ * log-type checks: is its data arriving in Splunk?), so it is derived from the sending node's state and only for
+ * reports_to / received_by links from a host or a folded host group. Every other link has no delivery state.
+ */
+export type HopState = "arriving" | "late" | "stopped" | "unknown";
+export function hopState(relation: string, from: Pick<TopoNode, "kind" | "state"> | undefined): HopState | null {
+  if (!from || (relation !== "reports_to" && relation !== "received_by")) return null;
+  if (from.kind !== "host" && from.kind !== "group") return null;
+  if (from.state === "broken") return "stopped";
+  if (from.state === "degraded") return "late";
+  if (from.state === "healthy") return "arriving";
+  return "unknown";
+}
+export const HOP_WORD: Record<HopState, string> = {
+  arriving: "Arriving: the source's checks pass",
+  late: "Late or partial: a source check is degraded",
+  stopped: "Not arriving: a source check is broken",
+  unknown: "Can't be verified: no current check result",
+};
+
 const SHOWN_HOSTS = 8;
 export const EXPAND_MAX = 80;
 
@@ -230,7 +262,9 @@ const groupNode = (
     evidence: members.some((m) => m.evidence === "monitored")
       ? "monitored"
       : "observed",
-    state: unknown ? "unknown" : members.every((m) => m.state) ? "healthy" : null,
+    // Worst member wins: a group holding a broken host is never drawn Healthy (it used to be, when no member was
+    // Unknown, because only Unknown was looked at).
+    state: worstState(members),
     customerId,
     lastEvidence: null,
     checks: [],

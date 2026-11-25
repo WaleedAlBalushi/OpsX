@@ -9,7 +9,15 @@ import {
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Maximize, Minus, Plus } from "lucide-react";
-import { EVIDENCE_LABEL, KIND_LABEL, NODE_H, NODE_W, type Evidence, type Point } from "./model";
+import { EVIDENCE_LABEL, HOP_WORD, KIND_LABEL, NODE_H, NODE_W, type Evidence, type HopState, type Point } from "./model";
+
+// How OpsX knows a link exists, in words for the hover card. A link never carries a health of its own; a source → Splunk
+// hop carries a delivery state only because the source's silence check measures it.
+const LINK_EVIDENCE: Record<Evidence, string> = {
+  monitored: "checked",
+  observed: "seen in data",
+  configured: "recorded by a person",
+};
 
 // Topology canvas: the one drawing surface for fleet, architecture, relationships and impact. Zoom, pan, drag. A box
 // shows its kind, its state as a word and an icon, and a border that says how OpsX knows about it.
@@ -41,6 +49,10 @@ export interface CanvasLink {
   evidence: Evidence;
   hot?: boolean;
   logical?: boolean; // Seen in the data, not a recorded path.
+  /** Delivery state of a source → Splunk hop, only where a check measures it (model.ts hopState). */
+  state?: HopState;
+  /** A person's note on a recorded link. */
+  note?: string | null;
 }
 
 const STATE: Record<string, { icon: string; word: string; tone: string }> = {
@@ -326,8 +338,8 @@ export function Canvas({
     const right = view.x + (hp.x + NODE_W) * view.k + 10;
     const left = view.x + hp.x * view.k - 10;
     const flip = right + 260 > w;
-    // Kept inside the diagram: about 230 px tall at most.
-    return { x: flip ? Math.max(8, left - 260) : right, y: Math.max(8, Math.min(view.y + hp.y * view.k, h - 238)) };
+    // Kept inside the diagram: the card is at most about 330 px tall (it scrolls inside when the diagram is shorter).
+    return { x: flip ? Math.max(8, left - 260) : right, y: Math.max(8, Math.min(view.y + hp.y * view.k, h - 338)) };
   })();
 
   return (
@@ -364,10 +376,12 @@ export function Canvas({
             return (
               <g
                 key={l.key}
-                className={`tp-link${near ? " hot" : ""}${onPath ? " flow" : ""}${lit && !onPath ? " faded" : ""}${l.evidence === "configured" ? " configured" : ""}${l.logical ? " logical" : ""}`}
+                className={`tp-link${near ? " hot" : ""}${onPath ? " flow" : ""}${lit && !onPath ? " faded" : ""}${l.evidence === "configured" ? " configured" : ""}${l.logical ? " logical" : ""}${l.state && l.state !== "arriving" ? ` st-${l.state}` : ""}`}
               >
                 <path d={d} markerEnd="url(#tp-arrow)">
-                  <title>{l.label}</title>
+                  <title>
+                    {`${byKey.get(l.from)?.name ?? l.from} ${l.label} ${byKey.get(l.to)?.name ?? l.to} · ${LINK_EVIDENCE[l.evidence]}${l.logical ? ", logical (not a recorded network path)" : ""}${l.state ? ` · ${HOP_WORD[l.state]}` : ""}`}
+                  </title>
                 </path>
                 {named && (
                   <text x={mid.x} y={mid.y - 5} textAnchor="middle">
@@ -466,6 +480,26 @@ export function Canvas({
               </div>
             ))}
           </dl>
+          {(() => {
+            // Its direct connections and how OpsX knows each one (at most 4; the rest stay on the diagram).
+            const mine = links.filter((l) => l.from === hovered.key || l.to === hovered.key);
+            if (!mine.length) return <div className="tp-card-path">No recorded or observed connection</div>;
+            return (
+              <ul className="tp-card-links" aria-label="Connections">
+                {mine.slice(0, 4).map((l) => {
+                  const out = l.from === hovered.key;
+                  const other = byKey.get(out ? l.to : l.from)?.name ?? (out ? l.to : l.from);
+                  return (
+                    <li key={l.key} title={l.note ?? undefined}>
+                      <span>{clip(`${out ? "→" : "←"} ${out ? l.label : `from`} ${other}`, 30)}</span>
+                      <span>{l.state ? HOP_WORD[l.state].split(":")[0] : LINK_EVIDENCE[l.evidence]}</span>
+                    </li>
+                  );
+                })}
+                {mine.length > 4 && <li><span>{mine.length - 4} more on the diagram</span><span /></li>}
+              </ul>
+            );
+          })()}
           {lit && (
             <div className="tp-card-path">
               Path: {lit.nodesOn.size - 1} connected resource{lit.nodesOn.size === 2 ? "" : "s"} lit
@@ -505,8 +539,9 @@ export function CanvasLegend() {
       <span><i className="tp-swatch observed" /> Observed · seen, no check</span>
       <span><i className="tp-swatch configured" /> Configured · recorded by a person, health unknown</span>
       <span>··· Logical: logs arrive here, the path isn't recorded</span>
+      <span><i className="tp-swatch-line late" /> Late or partial · <i className="tp-swatch-line stopped" /> Not arriving · <i className="tp-swatch-line unknown" /> Can't be verified (source → Splunk only, from the source's checks)</span>
       <span>✓ Healthy · ! Degraded · ✕ Broken · ? Unknown · – Not checked</span>
-      <span>Hover a box: its upstream and downstream path stays lit. Double-click opens it. Links show a relationship, never a health.</span>
+      <span>Hover a box: its connections and how OpsX knows each one; its upstream and downstream path stays lit. Click selects, double-click opens. Other links show a relationship, never a health, and never animate: OpsX doesn't measure traffic.</span>
     </div>
     </details>
   );

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { api, when } from "../../api";
@@ -15,6 +15,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
 import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { problems as nProblems, PROBLEM_DEFINITION, splitOpen, type Problem, type ProblemState } from "../problems";
+import { useProblems } from "../problems-context";
 
 // Investigations (V3). Open alarms: "What failed, and what should I open first?" One row per problem (a situation
 // groups related alarms under one probable cause); every alarm is one click below. Situations: "Which problems share
@@ -39,44 +41,9 @@ export function InvestigationsFrame({ title, tone, sub, actions, children }: { t
   );
 }
 
-interface Alarm {
-  id: string;
-  title: string;
-  condition: string;
-  opened_at: string;
-  closed_at: string | null;
-  healthy_streak: number;
-  recovery_needed: number;
-  kind: string | null;
-  customer_id: string | null;
-  customer_name: string | null;
-  connection_name: string | null;
-  situation_id: string | null;
-}
-type State = "active" | "recovering" | "resolved";
-interface Row {
-  key: string;
-  to: string;
-  title: string;
-  ref: string | null;
-  condition: string;
-  customerId: string | null;
-  customer: string;
-  area: string;
-  state: State;
-  opened: string;
-  owner: string | null;
-  acknowledged: boolean;
-  alarms: Array<{ id: string; title: string; condition: string; closed_at: string | null }>;
-  summary: string | null;
-  cause: { text: string; confirmed: boolean } | null;
-  impact: number;
-  recovery: { streak: number; needed: number } | null;
-  closed: string | null;
-}
+type State = ProblemState;
+type Row = Problem;
 
-const areaOf = (k: string | null | undefined) =>
-  k === "aws" ? "AWS Operations" : k?.startsWith("telemetry") || k === "ingestion_allowance" ? "Telemetry" : "Splunk Operations";
 const STATE_LABEL: Record<State, string> = { active: "Active", recovering: "Recovering", resolved: "Resolved" };
 const cap = (s: string) => (s ? `${s[0]!.toUpperCase()}${s.slice(1)}` : s);
 
@@ -92,74 +59,15 @@ function medianRecovery(rows: Row[], cutoff: number): string | null {
 }
 
 export function AlarmsPage() {
-  const { scope, hours, tick } = useScope();
-  const sit = useLoad(() => api.get<{ situations: Situation[]; resolved: Situation[] }>("/situations"), [tick]);
-  const iss = useLoad(() => api.get<{ open: Alarm[]; closed: Alarm[] }>("/issues"), [tick]);
+  const { scope, customer, hours } = useScope();
+  // The shared open-problem list (app/problems.ts): the same rows the sidebar, header and Command Center count.
+  const prob = useProblems();
   const [state, setState] = useState<State>("active");
   const [severity, setSeverity] = useState("");
   const [area, setArea] = useState("");
   const [owner, setOwner] = useState("");
   const [text, setText] = useState("");
-  const rows = useMemo(() => {
-    const alarms = [...(iss.data?.open ?? []), ...(iss.data?.closed ?? [])];
-    const byId = new Map(alarms.map((a) => [a.id, a]));
-    const fromSituation = (s: Situation, resolved: boolean): Row => {
-      const live = s.members.filter((m) => !m.closed_at);
-      const recovering = !resolved && live.length > 0 && live.every((m) => (byId.get(m.id)?.healthy_streak ?? 0) > 0);
-      return {
-        key: s.id,
-        to: `/issues/situations/${s.id}`,
-        title: s.title,
-        ref: ref(s.id),
-        condition: resolved ? "healthy" : s.condition,
-        customerId: s.customer_id,
-        customer: s.customer_name ?? "Shared Splunk",
-        area: areaOf(byId.get(s.root_issue_id ?? "")?.kind ?? byId.get(s.members[0]?.id ?? "")?.kind),
-        state: resolved ? "resolved" : recovering ? "recovering" : "active",
-        opened: s.opened_at,
-        owner: s.assigned_to_name,
-        acknowledged: !!s.acknowledged_at,
-        alarms: s.members,
-        summary: s.analysis.summary ?? null,
-        cause: s.cause ? { text: s.cause, confirmed: true } : s.analysis.cause ? { text: s.analysis.cause, confirmed: false } : null,
-        impact: s.analysis.potential?.total ?? s.analysis.impact?.length ?? 0,
-        recovery: live.length
-          ? { streak: Math.min(...live.map((m) => byId.get(m.id)?.healthy_streak ?? 0)), needed: byId.get(live[0]!.id)?.recovery_needed ?? 3 }
-          : null,
-        closed: s.closed_at,
-      };
-    };
-    const grouped = new Set([...(sit.data?.situations ?? []), ...(sit.data?.resolved ?? [])].flatMap((s) => s.members.map((m) => m.id)));
-    const loose = alarms
-      .filter((a) => !grouped.has(a.id))
-      .map(
-        (a): Row => ({
-          key: a.id,
-          to: `/issues/${a.id}`,
-          title: a.title,
-          ref: null,
-          condition: a.closed_at ? "healthy" : a.condition,
-          customerId: a.customer_id,
-          customer: a.customer_name ?? a.connection_name ?? "Shared Splunk",
-          area: areaOf(a.kind),
-          state: a.closed_at ? "resolved" : a.healthy_streak > 0 ? "recovering" : "active",
-          opened: a.opened_at,
-          owner: null,
-          acknowledged: false,
-          alarms: [],
-          summary: null,
-          cause: null,
-          impact: 0,
-          recovery: a.closed_at ? null : { streak: a.healthy_streak, needed: a.recovery_needed },
-          closed: a.closed_at,
-        }),
-      );
-    return [
-      ...(sit.data?.situations ?? []).map((s) => fromSituation(s, false)),
-      ...(sit.data?.resolved ?? []).map((s) => fromSituation(s, true)),
-      ...loose,
-    ];
-  }, [sit.data, iss.data]);
+  const rows = prob.rows ?? [];
   const scoped = rows.filter((r) => !scope || r.customerId === scope || !r.customerId);
   const cutoff = Date.now() - hours * 3_600_000;
   const inWindow = (r: Row) => r.state !== "resolved" || new Date(r.opened).getTime() > cutoff;
@@ -169,32 +77,50 @@ export function AlarmsPage() {
     .filter((r) => !severity || r.condition === severity)
     .filter((r) => !area || r.area === area)
     .filter((r) => !owner || (r.owner ?? "") === owner)
-    .filter((r) => !q || [r.title, r.customer, r.ref ?? "", ...r.alarms.map((a) => a.title)].some((x) => x.toLowerCase().includes(q)))
+    .filter((r) => !q || [r.title, r.customer, ref(r.situationId ?? "") ?? "", ...r.alarms.map((a) => a.title)].some((x) => x.toLowerCase().includes(q)))
     .sort((a, b) => Number(b.condition === "broken") - Number(a.condition === "broken") || new Date(a.opened).getTime() - new Date(b.opened).getTime());
   const count = (s: State) => scoped.filter((r) => r.state === s && inWindow(r)).length;
-  const active = scoped.filter((r) => r.state === "active");
+  const split = splitOpen(rows, scope);
+  const open = scope ? split.own : [...split.own, ...split.shared];
+  const active = open.filter((r) => r.state === "active");
   const broken = active.filter((r) => r.condition === "broken").length;
   const untaken = active.filter((r) => !r.owner && !r.acknowledged).length;
   const owners = [...new Set(scoped.flatMap((r) => (r.owner ? [r.owner] : [])))];
   const median = medianRecovery(scoped, cutoff);
-  // The sidebar counts alarms; this page counts problems (alarms grouped by cause). Say both.
-  const openAlarms = (iss.data?.open ?? []).filter((a) => !scope || a.customer_id === scope || !a.customer_id).length;
-  const loading = !sit.data || !iss.data;
+  // The sidebar counts problems too; alarms are the checks inside them. Say both.
+  const openAlarms = (prob.issues?.open ?? []).filter((a) => !scope || a.customer_id === scope).length;
+  const loading = !prob.rows;
+  const checkedAgo = prob.checkedAt ? ago(prob.checkedAt.toISOString()) : null;
+  const checked = !checkedAgo ? "not read yet" : checkedAgo === "now" ? "read just now" : `read ${checkedAgo} ago`;
   const windowWord = hours === 168 ? "7 days" : `${hours} h`;
   return (
     <InvestigationsFrame
-      title={loading ? "Open alarms" : active.length ? `${active.length} active problem${active.length > 1 ? "s" : ""}` : "No active problems"}
-      tone={loading ? undefined : broken ? "bad" : active.length ? "warn" : "ok"}
-      sub="Related alarms are grouped into one problem with one probable cause. A cause stays a hypothesis until an engineer confirms it."
+      title={
+        loading
+          ? "Open alarms"
+          : open.length
+            ? `${nProblems(open.length)} open${customer ? ` for ${customer.name}` : ""}`
+            : `No open problems${customer ? ` for ${customer.name}` : ""}`
+      }
+      tone={loading ? undefined : broken ? "bad" : open.length ? "warn" : scope && split.shared.length ? "warn" : "ok"}
+      sub={
+        <span title={PROBLEM_DEFINITION}>
+          {scope
+            ? `Scope: ${customer?.name ?? "this customer"}'s own problems${split.shared.length ? `; ${split.shared.length} shared problem${split.shared.length === 1 ? "" : "s"} listed too, marked Shared, not counted` : ""}`
+            : `Scope: all customers (${split.own.length}) and shared (${split.shared.length})`}
+          {" · "}
+          {checked}. A situation groups related alarms under one probable cause, which stays a hypothesis until an engineer confirms it.
+        </span>
+      }
     >
-      <ErrorBlock error={sit.error ?? iss.error} what="alarms" />
-      {loading && !sit.error && !iss.error && <LoadingBlock rows={6} />}
+      <ErrorBlock error={prob.error} what="alarms" />
+      {loading && !prob.error && <LoadingBlock rows={6} />}
       {!loading && (
         <>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <Kpi label="Active" value={active.length} tone={broken ? "bad" : active.length ? "warn" : "ok"} note={`${openAlarms} open alarm${openAlarms === 1 ? "" : "s"} · ${broken} broken · ${active.length - broken} degraded or unknown`} />
+            <Kpi label="Active" value={active.length} tone={broken ? "bad" : active.length ? "warn" : "ok"} title={PROBLEM_DEFINITION} note={`${openAlarms} open alarm${openAlarms === 1 ? "" : "s"} inside · ${broken} broken · ${active.length - broken} degraded or unknown`} />
             <Kpi label="Not taken yet" value={untaken} tone={untaken ? "warn" : "ok"} note="nobody acknowledged or assigned" />
-            <Kpi label="Recovering" value={count("recovering")} tone={count("recovering") ? "info" : undefined} note="healthy checks adding up, not verified yet" />
+            <Kpi label="Recovering" value={open.length - active.length} tone={open.length - active.length ? "info" : undefined} note="still open: healthy checks adding up, not verified yet" />
             <Kpi label="Median to verified recovery" value={median ?? "—"} note={median ? `problems opened in the last ${windowWord}` : `no verified recovery in the last ${windowWord}`} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -269,9 +195,16 @@ function ProblemCard({ r }: { r: Row }) {
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-xs text-muted-foreground">
-            {r.customer} · {r.area}
-            {r.ref ? ` · ${r.ref}` : " · single alarm"}
+          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {!r.customerId && (
+              <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]" title="Not owned by one customer: never counted as one customer's problem">
+                Shared
+              </Badge>
+            )}
+            <span className="truncate">
+              {r.customer} · {r.area}
+              {r.situationId ? ` · ${ref(r.situationId)}` : " · single alarm"}
+            </span>
           </div>
           <Link to={r.to} className="mt-0.5 block font-heading text-base font-medium text-foreground hover:underline">
             {r.title}

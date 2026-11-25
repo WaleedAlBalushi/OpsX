@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { Runway } from "../charts";
+import { useProblems } from "../problems-context";
 import {
   EmptyNote,
   ErrorBlock,
@@ -84,6 +85,8 @@ export function CustomersPage() {
   const canEdit = useCanEdit();
   const [adding, setAdding] = useState(false);
   const { rows, error, reload } = usePortfolio();
+  const { byCustomer } = useProblems();
+  const openOf = (id: string) => byCustomer.get(id)?.open ?? 0;
   const ov = useLoad(() => api.get<{ matrix: MatrixRow[] }>("/console/overview"));
   const [layout, setLayout] = useState<"cards" | "table" | null>(null);
   const [text, setText] = useState("");
@@ -105,7 +108,7 @@ export function CustomersPage() {
         return (b.licence?.percent ?? -1) - (a.licence?.percent ?? -1) || a.name.localeCompare(b.name);
       if (sort === "evidence")
         return (a.lastEvidence ?? "").localeCompare(b.lastEvidence ?? "") || a.name.localeCompare(b.name);
-      return RANK(a.overall) - RANK(b.overall) || b.issues.open - a.issues.open || a.name.localeCompare(b.name);
+      return RANK(a.overall) - RANK(b.overall) || openOf(b.id) - openOf(a.id) || a.name.localeCompare(b.name);
     });
   const counts = (["broken", "degraded", "unknown", "healthy"] as const)
     .map((k) => [k, (rows ?? []).filter((r) => (r.overall ?? "unknown") === k).length] as const)
@@ -204,11 +207,11 @@ export function CustomersPage() {
           {list.length === 0 ? (
             <EmptyNote title="No customer matches this filter" />
           ) : view === "table" ? (
-            <CustomerTable rows={list} matrix={matrix} />
+            <CustomerTable rows={list} matrix={matrix} open={(id) => byCustomer.get(id) ?? null} />
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
               {list.map((r) => (
-                <CustomerCard key={r.id} p={r} m={matrix(r.id)} />
+                <CustomerCard key={r.id} p={r} m={matrix(r.id)} open={byCustomer.get(r.id) ?? null} />
               ))}
             </div>
           )}
@@ -243,7 +246,7 @@ function cardLine(m: MatrixRow | null, p: PortfolioRow): string {
   return "No checks have run yet.";
 }
 
-function CustomerCard({ p, m }: { p: PortfolioRow; m: MatrixRow | null }) {
+function CustomerCard({ p, m, open }: { p: PortfolioRow; m: MatrixRow | null; open: { open: number; broken: number } | null }) {
   const tone = p.overall ? toneOf(p.overall) : "unk";
   const ck = p.checks;
   const failing = Math.max(0, ck.total - ck.healthy - ck.unknown);
@@ -304,12 +307,20 @@ function CustomerCard({ p, m }: { p: PortfolioRow; m: MatrixRow | null }) {
             </dd>
           </div>
         ))}
-        {/* One source for open alarms everywhere (portfolio): the sidebar badge, this card and the table agree. */}
-        <div className="space-y-1 rounded-lg border px-2.5 py-2">
-          <dt className="text-muted-foreground">Open alarms</dt>
-          <dd className={cn("font-heading text-lg tabular-nums", p.issues.open ? "text-status-bad" : "text-foreground")}>
-            {p.issues.open}
-            {p.issues.broken ? <span className="block font-sans text-xs text-muted-foreground">{p.issues.broken} broken</span> : null}
+        {/* One definition of open problems everywhere (app/problems.ts): the sidebar, the header picker, this card,
+            the Command Center and Investigations agree. Shared problems are not this customer's. */}
+        <div
+          title="Open problems owned by this customer: situations plus alarms not grouped yet, active or recovering. Shared problems are not included."
+          className="relative space-y-1 rounded-lg border px-2.5 py-2 transition-colors hover:border-primary/50"
+        >
+          <dt className="text-muted-foreground">
+            <Link to={`/issues?customer=${p.id}`} className="after:absolute after:inset-0 focus-visible:underline">
+              Open problems
+            </Link>
+          </dt>
+          <dd className={cn("font-heading text-lg tabular-nums", open?.open ? "text-status-bad" : "text-foreground")}>
+            {open ? open.open : "—"}
+            {open?.broken ? <span className="block font-sans text-xs text-muted-foreground">{open.broken} broken</span> : null}
           </dd>
         </div>
       </dl>
@@ -345,7 +356,15 @@ function CustomerCard({ p, m }: { p: PortfolioRow; m: MatrixRow | null }) {
   );
 }
 
-function CustomerTable({ rows, matrix }: { rows: PortfolioRow[]; matrix: (id: string) => MatrixRow | null }) {
+function CustomerTable({
+  rows,
+  matrix,
+  open,
+}: {
+  rows: PortfolioRow[];
+  matrix: (id: string) => MatrixRow | null;
+  open: (id: string) => { open: number; broken: number } | null;
+}) {
   return (
     <div className="rounded-xl border bg-card">
       <Table>
@@ -358,7 +377,7 @@ function CustomerTable({ rows, matrix }: { rows: PortfolioRow[]; matrix: (id: st
             <TableHead>Splunk health</TableHead>
             <TableHead>Splunk servers</TableHead>
             <TableHead className="w-40">Ingestion</TableHead>
-            <TableHead className="text-right">Open alarms</TableHead>
+            <TableHead className="text-right" title="Owned by the customer; shared problems are not included">Open problems</TableHead>
             <TableHead className="pr-4">Last evidence</TableHead>
           </TableRow>
         </TableHeader>
@@ -400,7 +419,7 @@ function CustomerTable({ rows, matrix }: { rows: PortfolioRow[]; matrix: (id: st
                     <StatusBadge condition={m?.ingestion.condition ?? null} />
                   )}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{r.issues.open}</TableCell>
+                <TableCell className="text-right tabular-nums">{open(r.id)?.open ?? "—"}</TableCell>
                 <TableCell className="pr-4 text-sm text-muted-foreground">
                   {r.lastEvidence ? `${ago(r.lastEvidence)} ago` : "never"}
                 </TableCell>
@@ -698,6 +717,9 @@ const usageTone = (v: number | null | undefined): Tone => (v == null ? "unk" : v
 
 function Overview({ customerId }: { customerId: string }) {
   const prof = useLoad(() => api.get<Profile>(`/customers/${customerId}/profile`), [customerId]);
+  // Open problems use the shared definition (app/problems.ts), so this tile matches the card, header and queues.
+  const mine = useProblems().byCustomer.get(customerId) ?? { open: 0, broken: 0 };
+  const problemsReady = useProblems().rows !== null;
   const ov = useLoad(
     () =>
       api.get<{
@@ -761,10 +783,10 @@ function Overview({ customerId }: { customerId: string }) {
       value: `${n("healthy")} healthy · ${n("broken") + n("degraded")} not · ${n("unknown")} unknown`,
       tone: n("broken") ? "bad" : n("degraded") || n("unknown") ? "warn" : undefined,
     },
-    { title: "Situation", value: data.openIssues ? `${data.openIssues} open` : "none open", tone: data.openIssues ? "bad" : undefined },
+    { title: "Situation", value: mine.open ? `${mine.open} open problem${mine.open === 1 ? "" : "s"}` : "none open", tone: mine.open ? "bad" : undefined },
     {
       title: "Recovery",
-      value: data.verifiedRecoveries ? `${data.verifiedRecoveries} verified · 7 d` : data.openIssues ? "not verified yet" : "nothing to recover",
+      value: data.verifiedRecoveries ? `${data.verifiedRecoveries} verified · 7 d` : mine.open ? "not verified yet" : "nothing to recover",
     },
   ];
   const shown = showHealthy ? items : items.filter((i) => i.state !== "healthy");
@@ -822,11 +844,15 @@ function Overview({ customerId }: { customerId: string }) {
           note={envs.some((e) => !e.reachable) ? "Integration unavailable" : envs.map((e) => e.name).join(", ") || "Not connected"}
         />
         <Kpi
-          label="Open alarms"
-          to="/issues"
-          value={data.openIssues}
-          tone={data.openIssues ? "bad" : "ok"}
-          note={data.openIssues ? "In Investigations" : "Nothing open"}
+          label="Open problems"
+          to={`/issues?customer=${customerId}`}
+          value={problemsReady ? mine.open : "—"}
+          tone={!problemsReady ? "unk" : mine.broken ? "bad" : mine.open ? "warn" : "ok"}
+          note={
+            problemsReady
+              ? `This customer's own, active or recovering · ${data.openIssues} open alarm${data.openIssues === 1 ? "" : "s"} · shared problems not included`
+              : "Reading…"
+          }
         />
         <Kpi
           label="Verified recoveries"

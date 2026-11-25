@@ -29,6 +29,7 @@ import { LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, MoreLink, Section } from "../page";
 import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { TelemetryFrame } from "./Telemetry";
+import { telemetryHeadline } from "../problems";
 
 // Telemetry · Sources (V3). Question: "Is every expected source sending?"
 // Reads: GET /api/telemetry (expected sources and their latest results), /baseline/visibility (proposals waiting),
@@ -161,26 +162,38 @@ export function TelemetrySourcesPage() {
     .sort((a, b) => ORDER.indexOf(state(a)) - ORDER.indexOf(state(b)) || a.subject.localeCompare(b.subject));
   const n = (s: string) => sources.filter((r) => state(r) === s).length;
   const watched = sources.filter((r) => state(r) !== "not_watched");
-  // A host can report while its security logs have stopped: the headline never hides that.
-  const logTypeProblems = logTypes.filter((r) => r.condition === "broken" || r.condition === "degraded").length;
+  // A host can report while its security logs, volume, data quality or forwarder have failed: the headline never hides
+  // that, so it agrees with the customer's Telemetry state (the worst of every telemetry check, as on Customers).
+  const logTypeProblems = logTypes.filter((r) => state(r) === "broken" || state(r) === "degraded").length;
+  const gapProblems = gaps.filter((r) => state(r) === "broken" || state(r) === "degraded").length;
   const tz = sources[0]?.timezone;
   const monitored = rows.filter((r) => ["telemetry_index", "telemetry_host", "telemetry_sourcetype", "telemetry_logtype", "telemetry_forwarder"].includes(r.kind));
-  const headline = n("broken")
-    ? `${n("broken")} of ${watched.length} not reporting`
-    : n("degraded")
-      ? `${n("degraded")} of ${watched.length} late`
-      : n("unknown")
-        ? `${n("unknown")} of ${watched.length} can't be checked now`
-        : logTypeProblems
-          ? `Hosts reporting, ${logTypeProblems} log type${logTypeProblems > 1 ? "s" : ""} missing`
-          : `All ${watched.length} sources reporting`;
-  const tone: Tone | undefined = !data ? undefined : n("broken") ? "bad" : n("degraded") || logTypeProblems ? "warn" : n("unknown") ? "unk" : sources.length ? "ok" : undefined;
+  const headline = telemetryHeadline({
+    notReporting: n("broken"),
+    late: n("degraded"),
+    unknown: n("unknown"),
+    watched: watched.length,
+    logTypes: logTypeProblems,
+    gaps: gapProblems,
+  });
+  const judged = [...sources, ...logTypes, ...gaps].map(state).filter((s) => s !== "not_watched");
+  const tone: Tone | undefined = !data || !judged.length
+    ? undefined
+    : judged.includes("broken")
+      ? "bad"
+      : judged.includes("degraded")
+        ? "warn"
+        : judged.includes("unknown")
+          ? "unk"
+          : "ok";
+  const newest = rows.map((r) => r.evaluated_at).filter((x): x is string => !!x).sort().at(-1) ?? null;
+  const { customer } = useScope();
   const view2 = layout ?? (monitored.length > 150 ? "table" : "cards");
   return (
     <TelemetryFrame
       title={data && sources.length ? headline : "Telemetry sources"}
       tone={tone}
-      sub={`Late means later than its usual rhythm. Not reporting means silent past its limit. A stopped log isn't a stopped host.${tz ? ` Times in ${tz}.` : ""}`}
+      sub={`Scope: ${customer ? `${customer.name}'s own sources` : "every customer's sources"} · newest check ${newest ? `${ago(newest) === "now" ? "just now" : `${ago(newest)} ago`}` : "none yet"}. Late means later than its usual rhythm; not reporting means silent past its limit. A stopped log isn't a stopped host.${tz ? ` Times in ${tz}.` : ""}`}
       actions={
         sources.length > 0 && (
           <Button size="sm" variant="outline" onClick={() => exportCsv(sources)}>

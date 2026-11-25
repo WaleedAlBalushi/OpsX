@@ -201,6 +201,62 @@ document has everything it had.)
 
 ---
 
+## 7a. Progress (Developer 2, 25 Nov)
+
+- **P0 started** (no owner decision needed): one definition of "open problem", scope on every changed figure, AWS
+  hygiene apart, Telemetry headline fixed. Details: `V3_PROGRESS.md` "P0". Server-side single API: `OPEN_ISSUES.md` R15.
+- **P4 first step without a new library:** topology data trust (`V3_PROGRESS.md` "T1"). elkjs still needs decision 3.
+
+## 7b. Review of the new map (section 4) against the parity matrix — Developer 2, 25 Nov
+
+Coverage check (every area the owner listed has a home):
+
+| Area | Section 4 home | Verdict |
+|---|---|---|
+| Investigations, SOC operations | Problems | OK |
+| Splunk and telemetry | Telemetry; Platforms › Splunk | OK (two homes by design: data vs servers) |
+| Customers and services | Customers | OK |
+| AWS and infrastructure | Platforms › AWS | OK |
+| Topology | Map | OK |
+| Changes and approvals | Changes; workflow approvals inside Automation | OK, but the approvals counter must show on both |
+| Workflow Studio automation | Automation | OK (separate from UI motion; both stay) |
+| Backup, recovery and DR | folded into Platforms › AWS › Backup | **Gap**: parity rows 6.3–6.8 include Splunk backup (6.6), restore rehearsal (6.7) and Splunk migration (6.8), which are not AWS. Under AWS they get lost |
+| Reports and evidence | Reports | OK |
+| Admin | Settings | OK |
+
+Tradeoffs:
+- Fewer entries (24) and one tab row max cut the repeats measured in §2.2. Cost: every moved URL needs a redirect and
+  the nav tests change; bookmarks and the owner's muscle memory move.
+- Folding Backup & Recovery under AWS hides DR, which is a promise OpsX makes per customer, not an AWS feature.
+- Delivery check as a button on a source loses its menu entry; search (Ctrl K) must still find it.
+
+**Recommendation:** approve section 4 with one change: **Platforms › Backup & DR** as its own entry (not under AWS),
+so 25 entries. Build P1 in two steps: (1) menu only: new sections, labels and grouping, every URL unchanged, no
+redirects, low risk; (2) URL moves with redirects, one section at a time. Nothing is restructured until the owner
+approves (decision 1).
+
+## 7c. Patterns kept from the platform research (25 Nov)
+
+Only patterns that solve a measured OpsX problem; no platform's look is copied.
+
+| Pattern (where seen) | OpsX problem it solves | Status |
+|---|---|---|
+| Select a row or node → side panel with details, the list or map stays (Splunk ES Mission Control finding side panel; Cloudscape split view) | Clicking a problem or a node loses context | Topology already does it (NodePanel); next: the Open alarms queue |
+| Entity side panel scoped to the incident's time window, "similar" items with the reason shown (Sentinel incident page) | Related evidence without invented links | For context-aware investigation (task 6): show why something is related, never just "related" |
+| Relationship type and direction, one level up and down (Dynatrace Smartscape vertical vs horizontal) | Diagram links without meaning | Hover card now lists each connection with direction and evidence (T1) |
+| Links that carry the time range and filters explicitly (Grafana data links, `${__url_time_range}`) | Customer and time window lost on Back/Forward and in shared links | Planned: customer and window in the URL (P1, no decision needed) |
+| Filters kept in the URL, property filter for many fields (Cloudscape filter persistence, property filter) | Filters lost on navigation; one-off selects per page | Planned with the tables work |
+| Focusable nodes, Enter/Space select, Escape clears, `ariaLabelConfig` (React Flow 12.7+, we have 12.12) | Keyboard and screen-reader use of maps | Custom canvas already does Enter/Shift+Enter; AWS diagram (React Flow) to get `ariaLabelConfig` |
+
+Sources: [Splunk ES Mission Control](https://help.splunk.com/en/splunk-enterprise-security-8/user-guide/8.3/mission-control),
+[Sentinel incidents](https://learn.microsoft.com/azure/sentinel/investigate-incidents),
+[Dynatrace Smartscape topology](https://docs.dynatrace.com/docs/analyze-explore-automate/smartscape/smartscape-modals/smartscape-view-topology),
+[Grafana data links](https://grafana.com/docs/grafana/latest/panels-visualizations/configure-data-links/),
+[Cloudscape split view](https://cloudscape.design/patterns/resource-management/view/split-view/),
+[Cloudscape filter persistence](https://cloudscape.design/patterns/general/filter-patterns/filter-persistence-in-collection-views/),
+[React Flow accessibility](https://reactflow.dev/learn/advanced-use/accessibility). Elastic Security, Sumo Logic Insights,
+Wazuh and the Datadog service page were not re-checked this shift.
+
 ## 8. Sources
 
 - Cisco, progressive disclosure in security design: https://blogs.cisco.com/security/from-frustration-to-clarity-embracing-progressive-disclosure-in-security-design/

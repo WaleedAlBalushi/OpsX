@@ -14,6 +14,7 @@ import { NodeForm, NodePanel, useCanEdit } from "../topology/NodePanel";
 import {
   architectureView,
   flowView,
+  hopState,
   LOGICAL,
   EXPAND_MAX,
   autoLayout,
@@ -137,7 +138,9 @@ export function NeedCustomer({ onPick }: { onPick: (id: string) => void }) {
   );
 }
 
-export function linkLabels(links: TopoLink[], v: Vocabulary | null): CanvasLink[] {
+// `nodes` (optional) lets a source → Splunk hop carry its delivery state, taken from the source's own checks.
+export function linkLabels(links: TopoLink[], v: Vocabulary | null, nodes?: TopoNode[]): CanvasLink[] {
+  const byKey = new Map((nodes ?? []).map((n) => [n.key, n]));
   return links.map((l) => ({
     key: l.key,
     from: l.from,
@@ -145,6 +148,8 @@ export function linkLabels(links: TopoLink[], v: Vocabulary | null): CanvasLink[
     label: l.relation === "received_by" ? "logs arrive in" : l.relation === "stored_on" ? "stored on" : relationLabel(v, l.relation),
     evidence: l.evidence,
     logical: LOGICAL.has(l.relation),
+    state: hopState(l.relation, byKey.get(l.from)) ?? undefined,
+    note: l.note,
   }));
 }
 
