@@ -376,7 +376,37 @@ export function ResourceWorkspace({
             onSelect={setSel}
           />
         </div>
-        <Inspector x={x} sel={sel} onSelect={setSel} groups={groups} />
+        <Inspector
+          x={x}
+          sel={sel}
+          onSelect={setSel}
+          groups={groups}
+          // Actions in place (redesign): what you can do to this resource sits beside the map, not at the page end.
+          operate={
+            <section className="ws2-operate" aria-label="Operate">
+              <h3>Operate {r.name}</h3>
+              {!cat.data ? (
+                <p className="ox-muted">Loading…</p>
+              ) : (
+                <OperateGroups actions={cat.data.actions} usable={usable} blockedWhy={blockedWhy} onPick={setRequest} state={r.type === "ec2_instance" ? r.state : null} />
+              )}
+              {(ops.data ?? []).length > 0 && (
+                <Fold label={`Recent operations (${ops.data!.length})`}>
+                  <ul className="ox-evidence">
+                    {ops.data!.slice(0, 6).map((o) => (
+                      <li key={o.id}>
+                        <button type="button" className="aws-link" onClick={() => setOp(o.id)}>
+                          #{o.number} {o.action}
+                        </button>{" "}
+                        {o.status} · {sinceAgo(o.requested_at)}
+                      </li>
+                    ))}
+                  </ul>
+                </Fold>
+              )}
+            </section>
+          }
+        />
       </section>
 
       {isInstance && <HealthCharts x={x} hours={hours} />}
@@ -450,32 +480,6 @@ export function ResourceWorkspace({
             </p>
           )}
         </section>
-        <section className="ws2-panel" aria-label="Operate">
-          <h2>Operate</h2>
-          {!cat.data ? (
-            <p className="ox-muted">Loading…</p>
-          ) : (
-            <OperateGroups actions={cat.data.actions} usable={usable} blockedWhy={blockedWhy} onPick={setRequest} state={r.type === "ec2_instance" ? r.state : null} />
-          )}
-          {(ops.data ?? []).length > 0 && (
-            <Fold label={`Recent operations (${ops.data!.length})`}>
-              <ul className="ox-evidence">
-                {ops.data!.slice(0, 6).map((o) => (
-                  <li key={o.id}>
-                    <button
-                      type="button"
-                      className="aws-link"
-                      onClick={() => setOp(o.id)}
-                    >
-                      #{o.number} {o.action}
-                    </button>{" "}
-                    {o.status} · {sinceAgo(o.requested_at)}
-                  </li>
-                ))}
-              </ul>
-            </Fold>
-          )}
-        </section>
       </div>
 
       {request && (
@@ -507,11 +511,14 @@ function Inspector({
   sel,
   onSelect,
   groups,
+  operate,
 }: {
   x: R360;
   sel: string;
   onSelect: (id: string) => void;
   groups: NonNullable<R360["network"]>["securityGroups"];
+  /** The resource's own actions, always shown under the selected part. */
+  operate?: ReactNode;
 }) {
   const r = x.resource;
   const backup = new Map((x.backup?.volumes ?? []).map((v) => [v.volume, v]));
@@ -790,6 +797,7 @@ function Inspector({
       </p>
       <h2>{title}</h2>
       {body}
+      {operate}
     </aside>
   );
 }

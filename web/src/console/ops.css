@@ -1209,12 +1209,14 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 .ws2-health { display: grid; gap: 10px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
 .ws2-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
 .ws2-mem { margin: 0; }
-.ws2-lower { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); }
+.ws2-lower { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--sp-3); }
+/* Operate sits in the inspector column, under the selected part, separated by a rule. */
+.ws2-operate { display: grid; gap: 8px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ws2-operate h3 { margin: 0; font-size: var(--fs-h3, 15px); overflow-wrap: anywhere; }
 .ws2-panel { display: grid; gap: 10px; align-content: start; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; min-width: 0; }
 .ws2-evbar { margin: 0 0 12px; font-size: 14px; }
 @media (max-width: 1279px) {
   .ws2-lower { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .ws2-lower > :first-child { grid-column: 1 / -1; }
 }
 @media (max-width: 1100px) {
   .ws2-stage { grid-template-columns: minmax(0, 1fr); }
