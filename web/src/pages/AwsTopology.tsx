@@ -618,6 +618,11 @@ function Diagram({
           </button>
         </form>
         {view === "architecture" ? (
+          // One "Layers" menu instead of a row of checkboxes (redesign: the map starts higher).
+          <details className="aws-layer-menu">
+            <summary className="btn btn-sm">
+              Layers · {(["route", "lb", "connectivity", "inferred"] as const).filter((k) => layers[k]).length} on
+            </summary>
           <span className="aws-layers">
             {(
               [
@@ -643,6 +648,7 @@ function Diagram({
               collected)
             </label>
           </span>
+          </details>
         ) : (
           <span className="aws-layers">
             <label>
@@ -690,12 +696,8 @@ function Diagram({
                 ? "Read in full"
                 : "Not read yet"}
         </Tag>
-        <span>
-          {oldest
-            ? `Diagram as of ${sinceAgo(oldest)} (oldest part). `
-            : "Some parts have never been read. "}
-          Updates by itself: network and compute are re-read every 15 minutes.
-          AWS changes can take a few minutes to appear; this isn't real time.
+        <span title="Updates by itself: network and compute are re-read every 15 minutes. AWS changes can take a few minutes to appear; this isn't real time.">
+          {oldest ? `As of ${sinceAgo(oldest)} (oldest part)` : "Some parts never read"}
           {gaps.length > 0 && (
             <>
               {" "}
