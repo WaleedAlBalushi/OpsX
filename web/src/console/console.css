@@ -1077,6 +1077,17 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .cm-text p { margin: 4px 0 0; white-space: pre-line; font-size: 13.5px; }
 .cm-note { padding: 10px 12px; border-radius: 10px; background: color-mix(in oklab, var(--warn, #d9a400) 8%, var(--card)); font-size: 13px; }
 .cm-decide { border: 1px solid color-mix(in oklab, var(--primary) 40%, transparent); }
+/* Change page: the change on the left, what to do now (decision, next step, timeline) on the right, sticky. One
+   column below 1200 px, with the actions first. */
+.cm-layout { display: grid; gap: 16px; align-items: start; }
+.cm-side, .cm-main { min-width: 0; }
+@media (min-width: 1200px) {
+  .cm-layout { grid-template-columns: minmax(0, 1fr) 380px; }
+  .cm-side { grid-column: 2; grid-row: 1; position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow-y: auto; }
+  .cm-main { grid-column: 1; grid-row: 1; }
+  .cm-side .cm-grid { grid-template-columns: 1fr; }
+}
+@media print { .cm-layout { display: block; } .cm-side { position: static; max-height: none; } }
 .cm-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .cm-timeline > li { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; font-size: 13px; }
 .cm-timeline > li > p { grid-column: 2; margin: 0; white-space: pre-line; }

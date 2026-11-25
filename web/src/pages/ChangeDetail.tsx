@@ -223,6 +223,9 @@ export function ChangeDetail() {
         />
         <ErrorNote error={error} />
         {notice && <p className="cm-note">{notice}</p>}
+        {/* Two columns on a wide screen (redesign): what to do now on the right, sticky; the change itself on the left. */}
+        <div className="cm-layout">
+        <aside className="cm-side stack">
 
         {decide && (
           <section className="card stack cm-decide">
@@ -453,6 +456,15 @@ export function ChangeDetail() {
           </section>
         )}
 
+        <Timeline
+          c={c}
+          onComment={async (text) => {
+            await api.post(`/changes/${c.id}/comment`, { note: text });
+            d.reload();
+          }}
+        />
+        </aside>
+        <div className="cm-main stack">
         <section className="card stack">
           <h2>The proposal</h2>
           <div className="cm-grid">
@@ -615,13 +627,8 @@ export function ChangeDetail() {
           lead={me?.role === "admin" || me?.role === "soc_lead"}
         />
 
-        <Timeline
-          c={c}
-          onComment={async (text) => {
-            await api.post(`/changes/${c.id}/comment`, { note: text });
-            d.reload();
-          }}
-        />
+        </div>
+        </div>
       </div>
     </>
   );
