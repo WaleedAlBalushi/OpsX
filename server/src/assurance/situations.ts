@@ -52,6 +52,9 @@ export interface Member {
   late?: boolean;
   // A Splunk server issue about its search scheduler (R2), not its health report.
   scheduler?: boolean;
+  // An OpsX alarm on AWS facts (issue key "aws:…": status check, CloudWatch alarm, finding, unreadable check, budget).
+  // It has no baseline kind either, but it is not a Splunk health report: its cause and impact are worded for AWS.
+  aws?: boolean;
 }
 
 export interface Node extends Member {
@@ -435,7 +438,9 @@ function potentialOf(
 ): Analysis["potential"] {
   const indexes = new Set(members.map((m) => m.index).filter(Boolean));
   const telemetry = items.filter((i) => i.kind.startsWith("telemetry_"));
-  const pick = root.scheduler
+  // An AWS alarm reaches no Splunk source by any link OpsX holds: listing "every source this Splunk indexes" would
+  // invent a dependency.
+  const pick = root.scheduler || root.aws
     ? { list: [], why: "" }
     : level === "server"
       ? {
@@ -600,6 +605,16 @@ export function explainCause(input: {
       };
     }
     case "server":
+      // R17 (25 Nov): an AWS budget was explained as "a health warning reported by the Splunk server".
+      if (root.aws)
+        return {
+          cause: "a condition AWS reports on the account (a budget, an alarm, a status check or a finding), not a Splunk or data-path problem",
+          evidence: [root.explanation],
+          unknown: [
+            "What changed in AWS to cause it: the AWS pages show the resources, their recent changes and the cost.",
+            "Whether any customer's monitoring is affected. Nothing links this alarm to a Splunk server or a source.",
+          ],
+        };
       if (root.scheduler)
         return {
           cause: `the search scheduler on ${splunk} is overloaded or stopped`,

@@ -351,6 +351,26 @@ describe("situations · analysis", () => {
     expect(p.top.map((x) => x.itemId)).toEqual(["b", "a"]);
     expect(p.top[0].note).toBe("last event 12 min ago · alarm at 15 min");
   });
+  it("an AWS alarm is worded for AWS, never as a Splunk health warning, and reaches no source (R17)", () => {
+    const budget = health({
+      aws: true,
+      customerId: null,
+      connectionId: null,
+      condition: "degraded",
+      title: "AWS budget · My Monthly Cost Budget",
+      explanation: "Budget My Monthly Cost Budget is 120% used.",
+    });
+    const items = [
+      { id: "a", kind: "telemetry_host", subject: "opsx_aster/h2", threshold: 15, condition: "healthy", silentMinutes: 3 },
+    ];
+    const a = analyse({ ...base, members: [budget], items });
+    expect(a.cause).toMatch(/condition AWS reports on the account/);
+    expect(a.cause).not.toMatch(/Splunk server|health warning/);
+    expect(a.potential.total).toBe(0);
+    // A Splunk health report without the AWS mark keeps its own wording.
+    const splunk = analyse({ ...base, members: [health({ notGreen: ["IOWait"] })], items: [] });
+    expect(splunk.cause).toMatch(/health warning reported by/);
+  });
   it("one unreadable Splunk: named plainly, never called an outage", () => {
     const a = analyse({
       ...base,
