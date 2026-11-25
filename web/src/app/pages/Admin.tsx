@@ -14,6 +14,7 @@ import { BandBars } from "../charts";
 import { allowed, WORKSPACES } from "../nav";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
+import { localZone, Pager, SortHead, useTable } from "../table";
 
 // Administration (V3). Users & roles (admin): "Who can see and do what?" Audit log (leads): "Who did what, when?"
 // (append-only). Platform health (leads): "Is OpsX itself working? If OpsX is blind, it says so." My account. Email
@@ -233,6 +234,11 @@ export function AuditPage() {
     () => (data ?? []).filter((r) => (!area || r.action.startsWith(`${area}.`)) && (!q || `${r.actor_label} ${r.action} ${JSON.stringify(r.detail)}`.toLowerCase().includes(q.toLowerCase()))),
     [data, q, area],
   );
+  // 50 rows a page, newest first; Time, Who and Action sort (the page used to draw all 500 at once).
+  const table = useTable(rows, (r, k) => (k === "at" ? r.at : k === "who" ? r.actor_label : r.action), {
+    initial: { key: "at", dir: "desc" },
+    resetOn: [q, area],
+  });
   return (
     <AdminFrame
       title="Audit log"
@@ -258,32 +264,56 @@ export function AuditPage() {
           {rows.length === 0 ? (
             <p className="px-5 text-sm text-muted-foreground">No entries match.</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="pl-5">Time</TableHead>
-                  <TableHead>Who</TableHead>
-                  <TableHead>Action</TableHead>
-                  <TableHead>Detail</TableHead>
-                  <TableHead className="pr-5">From</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="pl-5 font-mono text-xs whitespace-nowrap">{when(r.at)}</TableCell>
-                    <TableCell className="text-sm">{r.actor_label}</TableCell>
-                    <TableCell className="font-mono text-xs">{r.action}</TableCell>
-                    <TableCell className="max-w-96 text-xs break-all whitespace-normal text-muted-foreground">{Object.keys(r.detail).length ? JSON.stringify(r.detail) : "—"}</TableCell>
-                    <TableCell className="pr-5 font-mono text-xs text-muted-foreground">{r.ip ?? "—"}</TableCell>
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortHead table={table} k="at" first="desc" className="pl-5">Time</SortHead>
+                    <SortHead table={table} k="who">Who</SortHead>
+                    <SortHead table={table} k="action">Action</SortHead>
+                    <TableHead>Detail</TableHead>
+                    <TableHead className="pr-5">From</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {table.rows.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell className="pl-5 font-mono text-xs whitespace-nowrap">{when(r.at)}</TableCell>
+                      <TableCell className="text-sm">{r.actor_label}</TableCell>
+                      <TableCell className="font-mono text-xs">{r.action}</TableCell>
+                      <TableCell className="max-w-96 text-xs whitespace-normal text-muted-foreground">
+                        {/* Long detail stays one line until opened, so a page of 50 rows stays readable. */}
+                        {Object.keys(r.detail).length ? <Detail value={r.detail} /> : "—"}
+                      </TableCell>
+                      <TableCell className="pr-5 font-mono text-xs text-muted-foreground">{r.ip ?? "—"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-3">
+                <span className="text-xs text-muted-foreground">Times in {localZone()}.</span>
+                <Pager table={table} noun="entries" className="flex-1 justify-end" />
+              </div>
+            </>
           )}
         </Section>
       )}
     </AdminFrame>
+  );
+}
+
+// A JSON detail: one clipped line; "more" opens the full, wrapped text in place.
+function Detail({ value }: { value: Record<string, unknown> }) {
+  const [open, setOpen] = useState(false);
+  const text = JSON.stringify(value);
+  if (text.length <= 90) return <span className="break-all">{text}</span>;
+  return (
+    <span className="flex items-start gap-1">
+      <span className={open ? "break-all" : "truncate"} title={open ? undefined : text}>{text}</span>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="shrink-0 text-primary underline-offset-2 hover:underline">
+        {open ? "less" : "more"}
+      </button>
+    </span>
   );
 }
 

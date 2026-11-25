@@ -5,6 +5,7 @@ import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { localZone, Pager, useTable } from "../table";
 
 // Command Center · What changed (V3). "What changed around the time something went wrong?" One timeline of
 // monitoring, Splunk, AWS and OpsX events. A change at the same time isn't proof it caused anything.
@@ -38,12 +39,22 @@ export function WhatChangedPage() {
     return [...m].sort((a, b) => b[1] - a[1]);
   }, [data]);
   const q = text.trim().toLowerCase();
-  const rows = (data?.rows ?? []).filter((r) => (!source || r.source === source) && (!q || `${r.what} ${r.detail ?? ""} ${r.customer ?? ""}`.toLowerCase().includes(q)));
+  const rows = useMemo(
+    () => (data?.rows ?? []).filter((r) => (!source || r.source === source) && (!q || `${r.what} ${r.detail ?? ""} ${r.customer ?? ""}`.toLowerCase().includes(q))),
+    [data, source, q],
+  );
+  // Newest first, 50 events a page (the page used to draw every event at once, about 6,000 px for a day).
+  const table = useTable(rows, (r) => r.at, { resetOn: [source, q, scope, hours] });
   const days = useMemo(() => {
     const m = new Map<string, typeof rows>();
-    for (const r of rows) m.set(dayOf(r.at), [...(m.get(dayOf(r.at)) ?? []), r]);
+    for (const r of table.rows) m.set(dayOf(r.at), [...(m.get(dayOf(r.at)) ?? []), r]);
     return [...m];
-  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [table.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const perDay = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of rows) m.set(dayOf(r.at), (m.get(dayOf(r.at)) ?? 0) + 1);
+    return m;
+  }, [rows]);
   const span = hours === 168 ? "7 days" : `${hours} hours`;
   return (
     <V3Page>
@@ -76,7 +87,11 @@ export function WhatChangedPage() {
             <EmptyNote title="Nothing recorded">Nothing changed in this period{source || q ? " that matches" : ""}. Choose a longer window at the top.</EmptyNote>
           ) : (
             days.map(([label, items]) => (
-              <Section key={label} title={label} description={`${items.length} event${items.length === 1 ? "" : "s"}`} flush>
+              <Section key={label} title={label} description={
+                (perDay.get(label) ?? items.length) > items.length
+                  ? `${items.length} of ${perDay.get(label)} events on this page`
+                  : `${items.length} event${items.length === 1 ? "" : "s"}`
+              } flush>
                 <ol className="divide-y border-t">
                   {items.map((r, i) => {
                     const body = (
@@ -104,7 +119,11 @@ export function WhatChangedPage() {
               </Section>
             ))
           )}
-          {data.rows.length >= data.limit && <p className="text-xs text-muted-foreground">Showing the newest {data.limit}. Choose a shorter window or a customer to see the rest.</p>}
+          <Pager table={table} noun="events" />
+          <p className="text-xs text-muted-foreground">
+            Times in {localZone()}.
+            {data.rows.length >= data.limit ? ` Showing the newest ${data.limit}. Choose a shorter window or a customer to see the rest.` : ""}
+          </p>
         </>
       )}
     </V3Page>

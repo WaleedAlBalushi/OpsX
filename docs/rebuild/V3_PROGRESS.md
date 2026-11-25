@@ -74,6 +74,7 @@ How it is built, so any developer can continue:
 | 10 | Remove the old shell, old building blocks and `/classic/*` | After 2–9 are accepted | Owner's OK before deleting |
 | P0 | UX plan P0, numbers you can trust: one definition of "open problem", explicit scope (customer's own vs shared), AWS counted once as AWS conditions, Telemetry headline agrees with the customer's state | **Locally Verified**, 25 Nov, Dev 2 | See "P0 · Numbers you can trust" below; browser-checked on real lab data |
 | P1a | UX plan P1, first step (no decision needed): customer and time window in the address, so Back/Forward, reload and shared links keep them | **Locally Verified**, 25 Nov, Dev 2 | See "P1a · Customer and time window in the address" below; browser-checked on real data |
+| P2a | Long lists: shared sort, paging and copy-ID building block; Audit log and What changed page at 50 with sortable columns and a time-zone note | **Locally Verified**, 25 Nov, Dev 2 | See "P2a · Long lists" below; browser-checked on real data |
 | T1 | Topology data trust: no traffic animation on links, folded host groups take their worst member's state, source → Splunk hop delivery state, connections and their evidence in the hover card | **Locally Verified**, 25 Nov, Dev 2 | See "T1 · Topology data trust" below; browser-checked (Cedar telemetry flow) |
 
 **Rule for every milestone from now on (owner, 25 Nov 2026), "actions in place":**
@@ -692,6 +693,24 @@ Browser check (real lab data): `/` filled to `?customer=all&hours=24`; 6 h → A
 both; Back three times restored Aster/6 h, All/6 h, All/24 h with the right headlines; Forward redid it; a shared link
 with Cedar and 7 d reloaded as Cedar and 7 d; the customer-page picker moved to Aster in one step and Back returned to
 Cedar; `customer=<script>` was replaced by the real id. No console errors.
+
+### P2a · Long lists (25 Nov, Developer 2)
+
+Problem (UX plan §2.3): the Audit log drew all 500 entries at once (22,961 px) with long JSON wrapping every row;
+What changed drew every event (about 6,000 px a day); no column sorted; times had no zone.
+
+Shared building block (`web/src/app/table.tsx`, rules in `table-logic.ts`, tests `table-logic.test.ts`, 7 cases):
+- `useTable`: sort and 50-row pages; a filter or search goes back to page 1; the page is clamped when the list shrinks.
+- `SortHead`: a real button in the header with `aria-sort`; the first click uses the column's natural direction (times:
+  newest first). Missing values always sort last (a dash is not a zero); text sorts case-insensitively and numerically.
+- `Pager`: "1–50 of 500 entries", Previous / Next (disabled at the ends), back to the top of the page on change.
+- `CopyId` (copy an ID, says "copied") and `localZone()` ("Times in Asia/Bahrain") for the next tables.
+
+Applied: Audit log (Time, Who, Action sort; long detail clipped to one line with "more"/"less"); What changed (50
+events a page; a day split over pages says "50 of 200 events on this page").
+
+Browser check (real lab data): Audit log 2,363 px (was 22,961), sort both ways, page 2 shows 51–100, detail expands,
+no page overflow at 375 px (the table scrolls in its own box); What changed 7 days: "1–50 of 200 events".
 
 ### T1 · Topology data trust (25 Nov, Developer 2)
 
