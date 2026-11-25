@@ -25,6 +25,33 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, late night (Bahrain) — Developer 2
+
+Branch: `rebuild/opsx-v3`. Base commit: `1eae8be`. Worked in a separate worktree (`~/OpsX-v3`), so `~/OpsX` (main) and
+Developer 1's `~/OpsX-Next` were not touched.
+Goal: UX plan P0 (trust and consistency), then topology, interaction details and the navigation review.
+
+Completed (details: `V3_PROGRESS.md` rows P0 and T1):
+- P0: one definition of "open problem" (`web/src/app/problems.ts`, provider `problems-context.tsx`) used by the sidebar,
+  header picker, customer cards and table, Customer 360°, Command Center and Open alarms; shared problems listed, marked
+  and never counted as a customer's; AWS hygiene apart; Telemetry headline agrees with the customer's state.
+- T1: no traffic animation on topology links; folded host groups no longer drawn Healthy over broken members; source →
+  Splunk hop delivery state; connections with their evidence in the hover card.
+- Navigation review and research patterns: `UX_REDESIGN_PLAN.md` §7b, §7c. Recommendation: approve the map with
+  Backup & DR as its own entry; build P1 menu-only first.
+
+Tests: web 36/36 (17 new), type-check clean, clean build OK (as on the server).
+Not tested: browser on real data (the session wasn't signed in; the read-only proxy can't sign in). The owner can check
+on the server: Command Center, Open alarms, Customers, Telemetry with Aster, Cedar and All customers chosen; Topology ›
+Telemetry flow hover.
+Open risks: OPEN_ISSUES R15 (server endpoints still count alarms), R16 (possible AWS double count with All customers).
+Files not to edit concurrently: `web/src/app/problems*.ts*`, `web/src/topology/Canvas.tsx`, `web/src/topology/model.ts`.
+Exact next task: browser check of P0/T1 on real data; then P1 without decisions: customer and time window in the URL
+(Back/Forward and shared links keep them).
+Owner decisions needed: UX plan §7 decisions 1–4 (map, with the §7b change; customer page; elkjs; order).
+
+---
+
 # Shift handoff — 2026-11-25, night (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`. Owner: the platform is noisy, tabs repeat, no planned map, diagrams weak; review it as a
