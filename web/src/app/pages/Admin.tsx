@@ -4,7 +4,7 @@ import { Copy, RefreshCw } from "lucide-react";
 import { api, ROLE_LABEL, when, type Role } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
-import { ChangePasswordForm } from "../../pages/AuthPages";
+import { ChangePasswordFields } from "./Auth";
 import { MailAccountsCard, MailApps } from "../../pages/MailAccounts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -406,9 +406,7 @@ export function AccountPage() {
           {me.devAutoLogin ? (
             <EmptyNote title="Not while sign-in is off">Sign-in is turned off for development, so there is no session to change a password from.</EmptyNote>
           ) : (
-            <div className="legacy">
-              <ChangePasswordForm onDone={async () => { setDone(true); await refresh(); }} />
-            </div>
+            <ChangePasswordFields onDone={async () => { setDone(true); await refresh(); }} />
           )}
         </Section>
       </div>

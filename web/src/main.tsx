@@ -42,13 +42,7 @@ import { ServersAccessPage } from "./app/pages/ServersAccess";
 import { WorkflowEditorPage, WorkflowsPage } from "./app/pages/Workflows";
 import { ConnectionsPage, IntegrationsPage, NotificationsPage, OnboardingPage } from "./app/pages/Connections";
 import { LabPage } from "./app/pages/Lab";
-import {
-  ChangePassword,
-  Enroll,
-  Login,
-  MfaVerify,
-  Setup,
-} from "./pages/AuthPages";
+import { ChangePasswordScreen, EnrollScreen, LoginScreen, MfaScreen, SetupScreen } from "./app/pages/Auth";
 import { Overview } from "./pages/Overview";
 import { Issues } from "./pages/Issues";
 import { IssueWhy } from "./pages/IssueWhy";
@@ -152,11 +146,11 @@ function Routed() {
       <Routes>
         <Route
           path="/setup"
-          element={needsSetup ? <Setup /> : <Navigate to="/login" replace />}
+          element={needsSetup ? <SetupScreen /> : <Navigate to="/login" replace />}
         />
         <Route
           path="/login"
-          element={needsSetup ? <Navigate to="/setup" replace /> : <Login />}
+          element={needsSetup ? <Navigate to="/setup" replace /> : <LoginScreen />}
         />
         <Route
           path="*"
@@ -169,9 +163,9 @@ function Routed() {
   if (me.stage !== "full") {
     return (
       <Routes>
-        <Route path="/login/mfa" element={<MfaVerify />} />
-        <Route path="/login/password" element={<ChangePassword forced />} />
-        <Route path="/login/enroll" element={<Enroll />} />
+        <Route path="/login/mfa" element={<MfaScreen />} />
+        <Route path="/login/password" element={<ChangePasswordScreen forced />} />
+        <Route path="/login/enroll" element={<EnrollScreen />} />
         <Route
           path="*"
           element={<Navigate to={STAGE_PATH[me.stage]} replace />}
