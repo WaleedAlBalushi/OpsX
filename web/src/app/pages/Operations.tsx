@@ -283,7 +283,7 @@ export function ChangeShell({ page }: { page: "detail" | "form" | "decide" }) {
   return (
     <V3Page>
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link to="/changes" className="hover:text-foreground">Operations</Link>
+        <Link to="/changes" className="hover:text-foreground">Changes</Link>
         <span aria-hidden>›</span>
         <Link to="/changes" className="hover:text-foreground">Change requests</Link>
         <span aria-hidden>›</span>
