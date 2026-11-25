@@ -76,6 +76,7 @@ How it is built, so any developer can continue:
 | P1a | UX plan P1, first step (no decision needed): customer and time window in the address, so Back/Forward, reload and shared links keep them | **Locally Verified**, 25 Nov, Dev 2 | See "P1a · Customer and time window in the address" below; browser-checked on real data |
 | P2a | Long lists: shared sort, paging and copy-ID building block; Audit log and What changed page at 50 with sortable columns and a time-zone note | **Locally Verified**, 25 Nov, Dev 2 | See "P2a · Long lists" below; browser-checked on real data |
 | I1 | Context-aware investigation, first step: a problem opens in a resizable side panel beside the Open alarms queue | **Locally Verified**, 25 Nov, Dev 2 | See "I1 · Problem side panel" below; browser-checked on real data |
+| Q1 | Keyboard, reduced-motion and half-screen passes over the screens changed in P0–I1 | **Locally Verified**, 25 Nov, Dev 2 | See "Q1 · Accessibility and width passes" below |
 | T1 | Topology data trust: no traffic animation on links, folded host groups take their worst member's state, source → Splunk hop delivery state, connections and their evidence in the hover card | **Locally Verified**, 25 Nov, Dev 2 | See "T1 · Topology data trust" below; browser-checked (Cedar telemetry flow) |
 
 **Rule for every milestone from now on (owner, 25 Nov 2026), "actions in place":**
@@ -761,6 +762,29 @@ is fine, with counts, "follows recorded and observed links only", and "Full impa
 problems say why they have no customer map. The small map leaves the mouse wheel to the panel (new `Canvas`
 `wheelZoom={false}`; zoom stays on its buttons and +/− keys). Checked on Cedar's "sources stopped together": index
 (start), Splunk-02 (confirmed), 52 may be affected, 17 fine; wheel over the map scrolled the panel, zoom unchanged.
+
+### Q1 · Accessibility and width passes (25 Nov, Developer 2)
+
+Real lab data, read-only proxy.
+- **Keyboard only:** Tab order on Open alarms is logical (sidebar, header picker and window, tabs, state filter,
+  filters, then each card's title, alarms, Details, Investigate); every stop shows focus. Found and fixed:
+  - No way past the sidebar and header (23 stops before the page): a "Skip to content" link is now the first stop
+    (`app/AppShell.tsx`; `main#main`), two keystrokes reach the page's tabs, the address doesn't change.
+  - Opening the side panel put focus on its resize handle; it now goes to the panel title, Tab reaches "Open the full
+    investigation" (`app/panel.tsx`).
+  - Closing it (Escape) left focus on the removed panel, losing the place in the list; focus now returns to the last
+    thing used outside the panel (the card or row that opened it, or the next one chosen while it was open).
+  - Sort headers are buttons with `aria-sort`; pager buttons are disabled at the ends; the panel's resize handle takes
+    arrow keys.
+- **Reduced motion:** the global rule (`app/app.css`, `@media (prefers-reduced-motion: reduce)`, `!important`, so it
+  wins over every layer) stops all CSS animation and transition, which covers the side panel's slide, the map's glide
+  and pulse and every V3 fade; script motion checks the same setting (`app/motion.ts`). The new work adds no script
+  animation and removed the moving dash. The browser pane can't emulate the setting, so this is a code check
+  (confidence MEDIUM).
+- **Half-screen (960 px):** no page overflow on Command Center, Customers, Telemetry, Audit log, What changed, change
+  history, Activity log and Telemetry flow; tables and maps scroll in their own boxes; topology detail opens in the side
+  panel under 1280 px (I1). Earlier: phone width (375 px) on Command Center, Audit log and the panel; light theme at
+  375 px.
 
 ### T1 · Topology data trust (25 Nov, Developer 2)
 

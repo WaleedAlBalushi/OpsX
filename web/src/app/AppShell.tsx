@@ -155,6 +155,17 @@ function Frame({ children }: { children: ReactNode }) {
   ];
   return (
     <>
+      {/* Keyboard: the first Tab offers to jump past the sidebar and header (about 20 stops) to the page itself. */}
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+        className="v3 sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Skip to content
+      </a>
       <AppSidebar onSearch={() => setSearching(true)} />
       <SidebarInset className="min-w-0">
         <Header onSearch={() => setSearching(true)} />
@@ -166,7 +177,7 @@ function Frame({ children }: { children: ReactNode }) {
         <header className="topbar">
           <div id="topbar-slot" />
         </header>
-        <main className="page" key={tick} ref={main}>
+        <main id="main" tabIndex={-1} className="page outline-none" key={tick} ref={main}>
           {children}
         </main>
       </SidebarInset>
