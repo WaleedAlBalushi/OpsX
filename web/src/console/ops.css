@@ -1228,6 +1228,8 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 .ws2-chart figcaption { font-size: var(--fs-meta); font-weight: 600; color: var(--fg); }
 /* Page grids never grow past the viewport: one flexible column, content shrinks. */
 .sr, .inv, .ws2 { grid-template-columns: minmax(0, 1fr); }
+/* Inside a V3 frame the frame gives the page its padding: no second page margin (it left a ~50 px empty band). */
+.legacy > .sr, .legacy > .inv, .legacy > .ws2 { padding: 0; }
 .ws2-charts { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
 .sr-strip { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
 .ws2-canvas { align-content: start; }
