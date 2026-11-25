@@ -38,7 +38,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Infrastructure & Cloud · AWS (V3). Read-only: OpsX never changes AWS from these views; every number was read from
 // AWS by OpsX, nothing is sampled. Command Center: "What in this AWS account needs me now, and what is it touching?"
@@ -395,7 +395,7 @@ function CommandCenter({ list }: { list: Account[] }) {
           <span className="font-medium text-foreground">{x.account.name}</span>
           <span>· {x.account.awsAccount ?? "account ID not read"}</span>
           <span>· {x.account.regions.join(", ")}</span>
-          <span>· read {x.freshness.lastSuccess ? `${ago(x.freshness.lastSuccess)} ago` : "never"}</span>
+          <span>· read {x.freshness.lastSuccess ? `${agoText(x.freshness.lastSuccess)}` : "never"}</span>
           {visible && <Link to="/aws/accounts?view=accounts" className="text-primary hover:underline">· {visible.value} of {visible.of} checks visible</Link>}
           {!x.freshness.collectorAlive && <span className="font-medium text-status-warn">· collector not running: figures may be old</span>}
           {customerId && x.scope.shared && <span className="font-medium text-status-warn">· account shared by {x.scope.owners.map((o) => o.name).join(", ") || "no customer"}: figures cover the whole account</span>}
@@ -554,7 +554,7 @@ function CommandCenter({ list }: { list: Account[] }) {
                   <span aria-hidden className={cn("absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-card", t.failed ? "bg-status-bad" : "bg-status-info")} />
                   {t.row ? <Link to={`/aws/resource/${t.row}`} className="hover:underline">{t.title}</Link> : <span>{t.title}</span>}
                   <span className="block text-xs text-muted-foreground">
-                    {ago(t.at)} ago · {t.who ? `by ${t.who}` : "who: not recorded"}{t.call ? ` · ${t.call}` : ""}{t.failed ? " · refused by AWS" : ""}
+                    {agoText(t.at)} · {t.who ? `by ${t.who}` : "who: not recorded"}{t.call ? ` · ${t.call}` : ""}{t.failed ? " · refused by AWS" : ""}
                   </span>
                 </li>
               ))}
@@ -708,7 +708,7 @@ function Compute({ rows }: { rows: Resource[] }) {
                   <span className="tabular-nums">{bytes(r.latest?.net_in?.value ?? null)} / {bytes(r.latest?.net_out?.value ?? null)}</span>
                 </div>
                 <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
-                  <span className="text-xs text-muted-foreground">Read {ago(r.observed_at)} ago{r.status_at ? ` · checks ${ago(r.status_at)} ago` : ""}</span>
+                  <span className="text-xs text-muted-foreground">Read {agoText(r.observed_at)}{r.status_at ? ` · checks ${agoText(r.status_at)}` : ""}</span>
                   <Button asChild size="sm" variant="outline"><Link to={`/aws/resource/${r.id}`}>Resource 360°</Link></Button>
                 </div>
               </li>
@@ -775,7 +775,7 @@ function Storage({ rows, instances }: { rows: Resource[]; instances: Resource[] 
                   </TableCell>
                   <TableCell className="text-sm">{r.config.encrypted === true ? "Yes" : r.config.encrypted === false ? "No" : "—"}</TableCell>
                   <TableCell className="text-sm">{str(r.config.zone) ?? "—"}</TableCell>
-                  <TableCell className="pr-5 text-sm text-muted-foreground">{ago(r.observed_at)} ago</TableCell>
+                  <TableCell className="pr-5 text-sm text-muted-foreground">{agoText(r.observed_at)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Section, V3Page } from "../page";
-import { ago, StatusBadge, type Tone } from "../status";
+import { ago, agoText, StatusBadge, type Tone } from "../status";
 import { AutomationFrame } from "./Automation";
 
 // Automation Studio · Workflows (V3). "Which workflows do we have, are they live, and how did they last run?"
@@ -143,7 +143,7 @@ export function WorkflowsPage() {
                                 {w.last_run ? (
                                   <span className="flex flex-wrap items-center gap-2">
                                     <StatusBadge tone={runTone(w.last_run.status)} label={RUN_WORD[w.last_run.status] ?? w.last_run.status} />
-                                    <span className="text-xs text-muted-foreground">{MODE_WORD[w.last_run.mode] ?? w.last_run.mode} · {ago(w.last_run.queued_at)} ago · {w.runs} run{w.runs === 1 ? "" : "s"}</span>
+                                    <span className="text-xs text-muted-foreground">{MODE_WORD[w.last_run.mode] ?? w.last_run.mode} · {agoText(w.last_run.queued_at)} · {w.runs} run{w.runs === 1 ? "" : "s"}</span>
                                   </span>
                                 ) : (
                                   <span className="text-muted-foreground">never run</span>

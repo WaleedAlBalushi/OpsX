@@ -37,7 +37,7 @@ import {
   SegmentBar,
   V3Page,
 } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Customers & Services (V3): the customer list and Customer 360°.
 // List: GET /api/portfolio (via usePortfolio) + /api/console/overview (areas per customer). Add: POST /api/customers.
@@ -344,7 +344,7 @@ function CustomerCard({ p, m, open }: { p: PortfolioRow; m: MatrixRow | null; op
       )}
       <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
         <span className="text-xs text-muted-foreground">
-          {p.lastEvidence ? `Evidence ${ago(p.lastEvidence)} ago` : "No evidence yet"}
+          {p.lastEvidence ? `Evidence ${agoText(p.lastEvidence)}` : "No evidence yet"}
         </span>
         <Button asChild size="sm" variant="outline">
           <Link to={`/customers/${p.id}`}>
@@ -421,7 +421,7 @@ function CustomerTable({
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{open(r.id)?.open ?? "—"}</TableCell>
                 <TableCell className="pr-4 text-sm text-muted-foreground">
-                  {r.lastEvidence ? `${ago(r.lastEvidence)} ago` : "never"}
+                  {r.lastEvidence ? `${agoText(r.lastEvidence)}` : "never"}
                 </TableCell>
               </TableRow>
             );
@@ -1113,7 +1113,7 @@ function Overview({ customerId }: { customerId: string }) {
                   <TableCell className="text-sm">
                     {i.evidence ? (EVIDENCE[i.evidence] ?? i.evidence) : "—"}
                     <div className="text-xs text-muted-foreground">
-                      {i.evaluated_at ? `checked ${ago(i.evaluated_at)} ago` : i.state === "none" ? "change detection only" : "waiting"}
+                      {i.evaluated_at ? `checked ${agoText(i.evaluated_at)}` : i.state === "none" ? "change detection only" : "waiting"}
                     </div>
                   </TableCell>
                   <TableCell className="max-w-64 text-sm whitespace-normal">{i.actual ?? `expected ${i.value} ${i.unit}`}</TableCell>

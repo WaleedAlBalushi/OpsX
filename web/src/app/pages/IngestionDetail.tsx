@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { Legend } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, Section } from "../page";
-import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { AllowanceSheet, type AllowanceTarget } from "./AllowanceSheet";
 import { IngestionFrame } from "./Ingestion";
 
@@ -185,7 +185,7 @@ function AllowanceDetail({ a, customer, onEdit }: { a: LicenceAllowance; custome
     <>
       <Section
         title={`${customer} · ${a.index}`}
-        description={a.latest ? `checked ${ago(a.latest.evaluated_at)} ago` : "not checked yet"}
+        description={a.latest ? `checked ${agoText(a.latest.evaluated_at)}` : "not checked yet"}
         action={
           <div className="flex items-center gap-2">
             <StatusBadge condition={a.latest?.condition ?? "unknown"} />

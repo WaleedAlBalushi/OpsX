@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Administration · Connections (V3). Onboarding & doctor, the connections themselves, notifications and the
 // integration catalog. Owner APIs: /api/connections (+ /test, /discover, /notify-test, /trust-certificate),
@@ -259,7 +259,7 @@ export function OnboardingPage() {
               {doctorConn && (
                 <Section
                   title={`Connection Doctor · ${doctorConn.name}`}
-                  description={`Step by step, where the connection fails · tested ${doctorConn.last_test_at ? `${ago(doctorConn.last_test_at)} ago` : "never"}`}
+                  description={`Step by step, where the connection fails · tested ${doctorConn.last_test_at ? `${agoText(doctorConn.last_test_at)}` : "never"}`}
                   action={role !== "viewer" && <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => api.post(`/connections/${doctorConn.id}/test`))}>{busy ? "Testing…" : "Run again"}</Button>}
                 >
                   {doctorConn.last_test_result ? <DoctorChecks checks={doctorConn.last_test_result} /> : <p className="text-sm text-muted-foreground">Not tested yet.</p>}
@@ -291,7 +291,7 @@ export function OnboardingPage() {
                             </TableCell>
                             <TableCell className="text-sm">{METHOD[k.kind] ?? k.kind}</TableCell>
                             <TableCell><StatusBadge tone={st.tone} label={st.word} /></TableCell>
-                            <TableCell className="text-sm">{last ? `${ago(last)} ago` : "never"}</TableCell>
+                            <TableCell className="text-sm">{last ? `${agoText(last)}` : "never"}</TableCell>
                             <TableCell className="pr-5 text-right">
                               {role !== "viewer" && (
                                 <Button size="sm" variant="outline" disabled={busy} onClick={() => { setDoc(k.id); void act(() => api.post(`/connections/${k.id}/test`)); }}>Test</Button>
@@ -648,7 +648,7 @@ export function IntegrationsPage() {
                   <div className="space-y-1.5 text-sm">
                     <p><span className="text-muted-foreground">Reads:</span> {c.reads}</p>
                     <p><span className="text-muted-foreground">Permission:</span> {c.permission}</p>
-                    <p className="text-xs text-muted-foreground">{!c.built ? "Not built yet." : last ? `last success ${ago(last)} ago` : "no successful read yet"}</p>
+                    <p className="text-xs text-muted-foreground">{!c.built ? "Not built yet." : last ? `last success ${agoText(last)}` : "no successful read yet"}</p>
                   </div>
                 </Section>
               </li>

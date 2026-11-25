@@ -2,7 +2,7 @@
 // Regression tests for P0 (docs/rebuild/UX_REDESIGN_PLAN.md §2.1): every screen counts open problems the same way and
 // says whether a problem is the customer's own or shared.
 import type { Situation } from "../pages/Situations";
-import { awsOwnership, awsSplit, buildProblems, openByCustomer, splitOpen, telemetryHeadline, type Alarm } from "./problems";
+import { awsOwnership, awsSplit, buildProblems, openByCustomer, openCount, splitOpen, telemetryHeadline, type Alarm } from "./problems";
 
 declare const describe: (name: string, fn: () => void) => void;
 declare const it: (name: string, fn: () => void) => void;
@@ -89,6 +89,19 @@ describe("open problems: one definition for every screen", () => {
     // Another customer sees the shared one too, never Aster's own.
     expect(splitOpen(rows, CEDAR).own.length).toBe(0);
     expect(splitOpen(rows, CEDAR).shared.length).toBe(1);
+  });
+
+  it("counts an AWS alarm once, with the AWS conditions, never as a problem or as 'Shared Splunk' (25 Nov lab budget)", () => {
+    const budget = alarm("b1", { kind: "aws", customer_id: null, customer_name: null, connection_name: null, condition: "degraded", situation_id: "s9" });
+    const host = alarm("a1");
+    const rows = buildProblems({ situations: [situation("s9", [budget], { customer_id: null, customer_name: null })], resolved: [] }, { open: [budget, host], closed: [] });
+    const all = splitOpen(rows, null);
+    expect(all.own.length).toBe(1);
+    expect(all.shared.length).toBe(0);
+    expect(all.aws.length).toBe(1);
+    expect(all.aws[0]!.customer).toBe("AWS account");
+    expect(openCount(rows)).toBe(1);
+    expect(openByCustomer(rows).get(CEDAR)).toEqual({ open: 1, broken: 1 });
   });
 
   it("All customers: own = every customer-owned problem, shared counted apart", () => {

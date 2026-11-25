@@ -338,8 +338,12 @@ export function Canvas({
     const right = view.x + (hp.x + NODE_W) * view.k + 10;
     const left = view.x + hp.x * view.k - 10;
     const flip = right + 260 > w;
-    // Kept inside the diagram: the card is at most about 330 px tall (it scrolls inside when the diagram is shorter).
-    return { x: flip ? Math.max(8, left - 260) : right, y: Math.max(8, Math.min(view.y + hp.y * view.k, h - 338)) };
+    // Kept inside the part of the diagram that is on screen (the canvas can run past the window's bottom edge or be
+    // scrolled up past its top). The card is at most about 330 px tall and scrolls inside when there is less room.
+    const r = box.current.getBoundingClientRect();
+    const top = Math.max(8, 8 - r.top);
+    const bottom = Math.min(h, window.innerHeight - r.top) - 8;
+    return { x: flip ? Math.max(8, left - 260) : right, y: Math.max(top, Math.min(view.y + hp.y * view.k, bottom - 330)) };
   })();
 
   return (

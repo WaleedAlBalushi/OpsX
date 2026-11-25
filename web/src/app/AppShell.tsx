@@ -43,7 +43,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { allowed, locate, SEARCH_EXTRA, WORKSPACES, type Counter } from "./nav";
 import { useEnter } from "./motion";
-import { PROBLEM_DEFINITION, isOpen } from "./problems";
+import { PROBLEM_DEFINITION, openCount } from "./problems";
 import { ProblemsProvider, useProblems } from "./problems-context";
 import { ago, StatusDot, toneOf } from "./status";
 
@@ -72,7 +72,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 function useCounters(): Record<Counter, number> {
   const [c, setC] = useState<Record<Counter, number>>({ issues: 0, changes: 0, approvals: 0 });
   const { rows } = useProblems();
-  const open = rows ? rows.filter(isOpen).length : 0;
+  const open = rows ? openCount(rows) : 0;
   useEffect(() => {
     let alive = true;
     const load = () => {

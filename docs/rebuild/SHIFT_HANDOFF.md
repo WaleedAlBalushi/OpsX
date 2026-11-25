@@ -40,11 +40,12 @@ Completed (details: `V3_PROGRESS.md` rows P0 and T1):
 - Navigation review and research patterns: `UX_REDESIGN_PLAN.md` §7b, §7c. Recommendation: approve the map with
   Backup & DR as its own entry; build P1 menu-only first.
 
-Tests: web 36/36 (17 new), type-check clean, clean build OK (as on the server).
-Not tested: browser on real data (the session wasn't signed in; the read-only proxy can't sign in). The owner can check
-on the server: Command Center, Open alarms, Customers, Telemetry with Aster, Cedar and All customers chosen; Topology ›
-Telemetry flow hover.
-Open risks: OPEN_ISSUES R15 (server endpoints still count alarms), R16 (possible AWS double count with All customers).
+Tests: web 37/37 (18 new), type-check clean, clean build OK (as on the server).
+Later the same night, after the owner signed in: browser check on real lab data through the read-only proxy (table in
+`V3_PROGRESS.md` P0). It found and fixed: AWS budget counted twice (R16, AWS now counted once as AWS conditions), a
+capped "verified recoveries" figure, "now ago" in 49 places, the topology card running off-screen.
+Not tested: half-screen width, keyboard-only pass, reduced motion, signed-out and denied states.
+Open risks: OPEN_ISSUES R15 (server endpoints still count alarms), R17 (AWS budget's cause text is Splunk wording).
 Files not to edit concurrently: `web/src/app/problems*.ts*`, `web/src/topology/Canvas.tsx`, `web/src/topology/model.ts`.
 Exact next task: browser check of P0/T1 on real data; then P1 without decisions: customer and time window in the URL
 (Back/Forward and shared links keep them).

@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { Legend, LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, MoreLink, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Telemetry · Source detail (V3). Question: "Is this source delivering everything OpsX expects from it, and since when not?"
 // A source is a host, an index or a sourcetype of one customer, with every expectation OpsX holds about it.
@@ -196,7 +196,7 @@ function Overview({ d, watched, base }: { d: Detail; watched: Item[]; base: stri
   return (
     <>
       <div className={cn("grid grid-cols-2 gap-3", d.type === "host" ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
-        <Kpi label="Last event seen" value={lastEvent ? `${ago(lastEvent)} ago` : "—"} note={lastEvent ? clock(lastEvent, d.customer.timezone) : (main?.actual ?? "no event time recorded")} />
+        <Kpi label="Last event seen" value={lastEvent ? `${agoText(lastEvent)}` : "—"} note={lastEvent ? clock(lastEvent, d.customer.timezone) : (main?.actual ?? "no event time recorded")} />
         <Kpi
           label="Expectation"
           value={main?.value != null ? (/^min/.test(main.unit ?? "min") ? `${main.value} min` : `${main.value} ${main.unit}`) : "—"}
@@ -210,7 +210,7 @@ function Overview({ d, watched, base }: { d: Detail; watched: Item[]; base: stri
             note={`${d.seen.length} more seen, not expected`}
           />
         )}
-        <Kpi label="Evidence" value={newest ? `${ago(newest)} ago` : "none"} tone={stale ? "warn" : undefined} note={stale ? `${stale} check${stale === 1 ? "" : "s"} stale` : "last check result"} />
+        <Kpi label="Evidence" value={newest ? `${agoText(newest)}` : "none"} tone={stale ? "warn" : undefined} note={stale ? `${stale} check${stale === 1 ? "" : "s"} stale` : "last check result"} />
         <Kpi label="Open alarms" value={open.length} tone={open.length ? "bad" : undefined} note={`${d.issues.length - open.length} closed`} />
       </div>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
@@ -487,7 +487,7 @@ function Delivery({ d, onDone }: { d: Detail; onDone: () => void }) {
               <li key={p.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
                 <StatusBadge tone={proofTone(p.verdict)} label={proofWord(p.verdict)} />
                 <span className="min-w-0 flex-1">#{p.number} · {clock(p.window_from, d.customer.timezone)} – {clock(p.window_to, d.customer.timezone)}</span>
-                <span className="text-xs text-muted-foreground">{ago(p.created_at)} ago</span>
+                <span className="text-xs text-muted-foreground">{agoText(p.created_at)}</span>
               </li>
             ))}
           </ul>
@@ -546,7 +546,7 @@ function Issues({ d }: { d: Detail }) {
                   <TableCell><StatusBadge tone={toneOfState(stateOf(i))} label={wordOf(stateOf(i))} /></TableCell>
                   <TableCell className="max-w-72 text-sm whitespace-normal">{i.actual ?? "—"}</TableCell>
                   <TableCell className="text-sm">{i.evidence?.replace("_", " ") ?? "—"}{i.stale ? " · stale" : ""}</TableCell>
-                  <TableCell className="pr-5 text-sm text-muted-foreground">{i.evaluated_at ? `${ago(i.evaluated_at)} ago` : "never"}</TableCell>
+                  <TableCell className="pr-5 text-sm text-muted-foreground">{i.evaluated_at ? `${agoText(i.evaluated_at)}` : "never"}</TableCell>
                 </TableRow>
               ))}
           </TableBody>

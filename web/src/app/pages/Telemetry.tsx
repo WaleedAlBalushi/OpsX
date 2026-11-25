@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { BandBars, Legend, LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, MoreLink, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Rebuilt here: Matrix, History,
 // Volume & quality, Blind spots. Sources (the main list with its approval actions) is the existing view inside
@@ -718,7 +718,7 @@ const items = (list: BlindItem[], n = 6) => (
     {list.slice(0, n).map((i) => (
       <li key={i.id} className="truncate">
         <span className="font-mono text-xs text-foreground">{i.subject}</span>
-        <span className="text-muted-foreground"> · {i.customer}{i.evidence ? ` · ${i.evidence.replace("_", " ")}` : ""}{i.evaluatedAt ? ` · last check ${ago(i.evaluatedAt)} ago` : ""}</span>
+        <span className="text-muted-foreground"> · {i.customer}{i.evidence ? ` · ${i.evidence.replace("_", " ")}` : ""}{i.evaluatedAt ? ` · last check ${agoText(i.evaluatedAt)}` : ""}</span>
       </li>
     ))}
     {list.length > n && <li className="text-muted-foreground">{list.length - n} more</li>}

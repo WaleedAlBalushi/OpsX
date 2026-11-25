@@ -27,7 +27,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, MoreLink, Section } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { TelemetryFrame } from "./Telemetry";
 import { telemetryHeadline } from "../problems";
 
@@ -193,7 +193,7 @@ export function TelemetrySourcesPage() {
     <TelemetryFrame
       title={data && sources.length ? headline : "Telemetry sources"}
       tone={tone}
-      sub={`Scope: ${customer ? `${customer.name}'s own sources` : "every customer's sources"} · newest check ${newest ? `${ago(newest) === "now" ? "just now" : `${ago(newest)} ago`}` : "none yet"}. Late means later than its usual rhythm; not reporting means silent past its limit. A stopped log isn't a stopped host.${tz ? ` Times in ${tz}.` : ""}`}
+      sub={`Scope: ${customer ? `${customer.name}'s own sources` : "every customer's sources"} · newest check ${agoText(newest) ?? "none yet"}. Late means later than its usual rhythm; not reporting means silent past its limit. A stopped log isn't a stopped host.${tz ? ` Times in ${tz}.` : ""}`}
       actions={
         sources.length > 0 && (
           <Button size="sm" variant="outline" onClick={() => exportCsv(sources)}>
@@ -650,7 +650,7 @@ function SourceCard({ g, buckets, cells }: { g: SourceGroup; buckets: string[]; 
       <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2.5">
         <span className="text-xs text-muted-foreground">
           {level ? `Level ${level} · ` : ""}
-          {g.main?.evaluated_at ? `checked ${ago(g.main.evaluated_at)} ago` : "not checked yet"}
+          {g.main?.evaluated_at ? `checked ${agoText(g.main.evaluated_at)}` : "not checked yet"}
         </span>
         <MoreLink to={sourcePath(g.customerId, g.type, g.name)}>Details</MoreLink>
       </div>
@@ -826,7 +826,7 @@ function SourcePanel({ row, rows, onClose, onEdit }: { row: Row | null; rows: Ro
                       return (
                         <li key={t.subject} className="flex items-center gap-2 px-3 py-2">
                           <span className="min-w-0 flex-1 truncate font-mono text-xs">{t.subject.slice(t.subject.indexOf("|") + 1)}</span>
-                          <span className="text-xs text-muted-foreground">{(t.pattern ?? "—").replace("_", " ")} · {t.last_bucket ? `${ago(t.last_bucket)} ago` : "—"}</span>
+                          <span className="text-xs text-muted-foreground">{(t.pattern ?? "—").replace("_", " ")} · {t.last_bucket ? `${agoText(t.last_bucket)}` : "—"}</span>
                           {w ? <StatusBadge condition={stateOf(w)} /> : <span className="text-xs text-muted-foreground">{t.pattern === "event_driven" ? "Silence proves nothing" : "Not monitored"}</span>}
                         </li>
                       );
@@ -1081,7 +1081,7 @@ function Gaps({ rows }: { rows: Row[] }) {
                   <TableCell className="whitespace-normal">
                     <div className="text-sm font-medium text-foreground">{r.condition ? rd.verdict : "Not checked yet"}</div>
                     {rd.limit && <LimitBar {...rd.limit} tone={st === "healthy" ? "ok" : st === "unknown" ? "unk" : "bad"} />}
-                    <div className="mt-1 text-xs text-muted-foreground">{[rd.limit?.label, r.evaluated_at && `checked ${ago(r.evaluated_at)} ago`].filter(Boolean).join(" · ")}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">{[rd.limit?.label, r.evaluated_at && `checked ${agoText(r.evaluated_at)}`].filter(Boolean).join(" · ")}</div>
                   </TableCell>
                   <TableCell className="pr-5">
                     {st !== "healthy" && <Link to={r.issue_id ? `/issues/${r.issue_id}` : "/issues"} className="text-sm whitespace-nowrap text-primary hover:underline">Why? →</Link>}

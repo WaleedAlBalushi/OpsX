@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Automation Studio (V3). Workflows, runs and approvals, playbooks, servers and access, allowed commands, API
 // integrations. Nothing here runs by itself: every run on a server or API goes through an approved rule and, where the
@@ -681,7 +681,7 @@ export function RunsApprovalsPage() {
                           {first.workflow_name} · run #{first.run_number}
                         </Link>
                         <span className="text-xs text-muted-foreground">
-                          {first.mode === "test" ? "Test run" : "Run"} started by {first.requested_by_name ?? "—"} · asked {ago(first.created_at)} ago · expires in {leftOf(first.expires_at)}
+                          {first.mode === "test" ? "Test run" : "Run"} started by {first.requested_by_name ?? "—"} · asked {agoText(first.created_at)} · expires in {leftOf(first.expires_at)}
                         </span>
                       </div>
                       <ul className="mt-3 divide-y">
@@ -724,7 +724,7 @@ export function RunsApprovalsPage() {
                       <div className="text-xs text-muted-foreground">
                         {a.workflow_name} · run #{a.run_number} · {a.decided_by_name ?? (a.status === "expired" ? "nobody decided" : "—")}
                         {a.note ? ` · "${a.note}"` : ""}
-                        {a.decided_at ? ` · ${ago(a.decided_at)} ago` : ""}
+                        {a.decided_at ? ` · ${agoText(a.decided_at)}` : ""}
                       </div>
                     </div>
                   </li>
@@ -773,7 +773,7 @@ export function RunsApprovalsPage() {
                   const ok = cmd ? Number(a.detail.exitCode) === 0 : Number(a.detail.status) < 400;
                   return (
                     <TableRow key={a.id}>
-                      <TableCell className="pl-5 text-sm whitespace-nowrap" title={new Date(a.at).toLocaleString()}>{ago(a.at)} ago</TableCell>
+                      <TableCell className="pl-5 text-sm whitespace-nowrap" title={new Date(a.at).toLocaleString()}>{agoText(a.at)}</TableCell>
                       <TableCell className="max-w-96 whitespace-normal">
                         {cmd ? (
                           <span className="text-sm"><code className="font-mono text-xs break-all">{String(a.detail.command)}</code> on <strong>{String(a.detail.server)}</strong></span>

@@ -6,7 +6,7 @@ import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Section } from "../page";
-import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { AdminFrame } from "./Admin";
 
 // Administration · Lab & scenarios (V3). "Does OpsX react correctly when we break things on purpose?" You cause the
@@ -115,7 +115,7 @@ export function LabPage() {
                         >
                           <span>
                             <span className="block text-sm font-medium">{data.scenarios[k]!.title}</span>
-                            <span className="block text-xs text-muted-foreground">{r ? `last run ${ago(r.started_at)} ago` : "not run yet"}</span>
+                            <span className="block text-xs text-muted-foreground">{r ? `last run ${agoText(r.started_at)}` : "not run yet"}</span>
                           </span>
                           {o && <StatusBadge tone={o.tone} label={o.word} />}
                         </button>

@@ -10,11 +10,13 @@ import type { Situation } from "../pages/Situations";
 //   Acknowledged is not recovered.
 // - Scope is always explicit: a problem belongs to one customer, or it is shared (a Splunk or AWS account that serves
 //   several customers, or none). Shared problems never count as one customer's.
-// - AWS: one condition per root cause from the AWS command center. Configuration hygiene rules are findings, not
-//   problems, so they are counted apart.
+// - AWS is counted once, as AWS conditions: one per root cause from the AWS command center. OpsX's own AWS alarms
+//   (status checks, CloudWatch alarms, findings, unreadable checks, budgets) are the same facts, so they are listed with
+//   the alarms but never added to the problem count (25 Nov lab: the budget was counted twice). Configuration hygiene
+//   rules are findings, not conditions.
 
 export const PROBLEM_DEFINITION =
-  "A problem is one situation (related alarms grouped under one probable cause) or one open alarm not grouped yet. Open means not verified recovered: active or recovering. Shared problems (a Splunk or AWS account serving several customers) are counted apart, never as one customer's.";
+  "A problem is one situation (related alarms grouped under one probable cause) or one open Splunk or telemetry alarm not grouped yet. Open means not verified recovered: active or recovering. Shared problems (a Splunk serving several customers) are counted apart, never as one customer's. AWS is counted once, as AWS conditions.";
 
 export interface Alarm {
   id: string;
@@ -51,7 +53,13 @@ export interface Problem {
   recovery: { streak: number; needed: number } | null;
   closed: string | null;
   levelLabel: string | null;
+  /** "aws": an OpsX alarm on AWS facts; counted with the AWS conditions, not as a problem. */
+  source: "splunk" | "aws";
 }
+
+const AWS_AREA = "AWS Operations";
+const sharedName = (area: string, connection: string | null) =>
+  area === AWS_AREA ? "AWS account" : connection ? `Shared · ${connection}` : "Shared Splunk";
 
 export const areaOf = (k: string | null | undefined) =>
   k === "aws" ? "AWS Operations" : k?.startsWith("telemetry") || k === "ingestion_allowance" ? "Telemetry" : "Splunk Operations";
@@ -67,6 +75,7 @@ export function buildProblems(
   const fromSituation = (s: Situation, resolved: boolean): Problem => {
     const live = s.members.filter((m) => !m.closed_at);
     const recovering = !resolved && live.length > 0 && live.every((m) => (byId.get(m.id)?.healthy_streak ?? 0) > 0);
+    const area = areaOf(byId.get(s.root_issue_id ?? "")?.kind ?? byId.get(s.members[0]?.id ?? "")?.kind);
     return {
       key: s.id,
       to: `/issues/situations/${s.id}`,
@@ -74,8 +83,9 @@ export function buildProblems(
       situationId: s.id,
       condition: resolved ? "healthy" : s.condition,
       customerId: s.customer_id,
-      customer: s.customer_name ?? (s.connection_name ? `Shared · ${s.connection_name}` : "Shared Splunk"),
-      area: areaOf(byId.get(s.root_issue_id ?? "")?.kind ?? byId.get(s.members[0]?.id ?? "")?.kind),
+      customer: s.customer_name ?? sharedName(area, s.connection_name),
+      area,
+      source: area === AWS_AREA ? "aws" : "splunk",
       state: resolved ? "resolved" : recovering ? "recovering" : "active",
       opened: s.opened_at,
       owner: s.assigned_to_name,
@@ -102,8 +112,9 @@ export function buildProblems(
         situationId: null,
         condition: a.closed_at ? "healthy" : a.condition,
         customerId: a.customer_id,
-        customer: a.customer_name ?? (a.connection_name ? `Shared · ${a.connection_name}` : "Shared Splunk"),
+        customer: a.customer_name ?? sharedName(areaOf(a.kind), a.connection_name),
         area: areaOf(a.kind),
+        source: areaOf(a.kind) === AWS_AREA ? "aws" : "splunk",
         state: a.closed_at ? "resolved" : a.healthy_streak > 0 ? "recovering" : "active",
         opened: a.opened_at,
         owner: null,
@@ -131,22 +142,29 @@ export interface Split<T> {
   own: T[];
   /** Shared: no single customer owns it. Shown with a customer chosen, but never counted as theirs. */
   shared: T[];
+  /** Open alarms on AWS facts: listed, but counted once with the AWS conditions. */
+  aws: T[];
 }
 
-/** Open problems in scope, split into the customer's own and shared. scope null = All customers. */
+/** Open problems in scope, split into the customer's own, shared, and AWS alarms. scope null = All customers. */
 export function splitOpen(rows: Problem[], scope: string | null): Split<Problem> {
   const open = rows.filter(isOpen);
+  const counted = open.filter((r) => r.source !== "aws");
   return {
-    own: open.filter((r) => (scope ? r.customerId === scope : !!r.customerId)),
-    shared: open.filter((r) => !r.customerId),
+    own: counted.filter((r) => (scope ? r.customerId === scope : !!r.customerId)),
+    shared: counted.filter((r) => !r.customerId),
+    aws: open.filter((r) => r.source === "aws" && (!scope || !r.customerId || r.customerId === scope)),
   };
 }
+
+/** The number the sidebar badge shows: every open problem, all customers and shared, AWS alarms excluded. */
+export const openCount = (rows: Problem[]) => rows.filter((r) => isOpen(r) && r.source !== "aws").length;
 
 /** Open problems per customer (own only), for the header picker, the sidebar and the customer cards. */
 export function openByCustomer(rows: Problem[]): Map<string, { open: number; broken: number }> {
   const out = new Map<string, { open: number; broken: number }>();
   for (const r of rows) {
-    if (!isOpen(r) || !r.customerId) continue;
+    if (!isOpen(r) || !r.customerId || r.source === "aws") continue;
     const c = out.get(r.customerId) ?? { open: 0, broken: 0 };
     c.open += 1;
     if (r.condition === "broken" && r.state === "active") c.broken += 1;

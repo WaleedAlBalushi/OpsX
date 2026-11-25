@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { problems as nProblems, PROBLEM_DEFINITION, splitOpen, type Problem, type ProblemState } from "../problems";
 import { useProblems } from "../problems-context";
 
@@ -80,6 +80,9 @@ export function AlarmsPage() {
     .filter((r) => !q || [r.title, r.customer, ref(r.situationId ?? "") ?? "", ...r.alarms.map((a) => a.title)].some((x) => x.toLowerCase().includes(q)))
     .sort((a, b) => Number(b.condition === "broken") - Number(a.condition === "broken") || new Date(a.opened).getTime() - new Date(b.opened).getTime());
   const count = (s: State) => scoped.filter((r) => r.state === s && inWindow(r)).length;
+  // Of those, the ones counted as this scope's problems (the rest are shared or AWS alarms, listed but not counted).
+  const counted = (s: State) =>
+    scoped.filter((r) => r.state === s && inWindow(r) && r.source !== "aws" && (!scope || r.customerId === scope)).length;
   const split = splitOpen(rows, scope);
   const open = scope ? split.own : [...split.own, ...split.shared];
   const active = open.filter((r) => r.state === "active");
@@ -88,7 +91,10 @@ export function AlarmsPage() {
   const owners = [...new Set(scoped.flatMap((r) => (r.owner ? [r.owner] : [])))];
   const median = medianRecovery(scoped, cutoff);
   // The sidebar counts problems too; alarms are the checks inside them. Say both.
-  const openAlarms = (prob.issues?.open ?? []).filter((a) => !scope || a.customer_id === scope).length;
+  const openAlarms = (prob.issues?.open ?? []).filter((a) => a.kind !== "aws" && (scope ? a.customer_id === scope : true)).length;
+  const awsNote = split.aws.length
+    ? ` ${split.aws.length} AWS alarm${split.aws.length === 1 ? " is" : "s are"} listed too, counted once with the AWS conditions.`
+    : "";
   const loading = !prob.rows;
   const checkedAgo = prob.checkedAt ? ago(prob.checkedAt.toISOString()) : null;
   const checked = !checkedAgo ? "not read yet" : checkedAgo === "now" ? "read just now" : `read ${checkedAgo} ago`;
@@ -104,12 +110,12 @@ export function AlarmsPage() {
       }
       tone={loading ? undefined : broken ? "bad" : open.length ? "warn" : scope && split.shared.length ? "warn" : "ok"}
       sub={
-        <span title={PROBLEM_DEFINITION}>
+        loading ? undefined : <span title={PROBLEM_DEFINITION}>
           {scope
             ? `Scope: ${customer?.name ?? "this customer"}'s own problems${split.shared.length ? `; ${split.shared.length} shared problem${split.shared.length === 1 ? "" : "s"} listed too, marked Shared, not counted` : ""}`
             : `Scope: all customers (${split.own.length}) and shared (${split.shared.length})`}
           {" · "}
-          {checked}. A situation groups related alarms under one probable cause, which stays a hypothesis until an engineer confirms it.
+          {checked}.{awsNote} A situation groups related alarms under one probable cause, which stays a hypothesis until an engineer confirms it.
         </span>
       }
     >
@@ -133,7 +139,10 @@ export function AlarmsPage() {
                   onClick={() => setState(s)}
                   className={cn("rounded px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", state === s && "bg-accent text-foreground")}
                 >
-                  {STATE_LABEL[s]} <span className="tabular-nums">({count(s)})</span>
+                  {STATE_LABEL[s]}{" "}
+                  <span className="tabular-nums" title={count(s) > counted(s) ? `${counted(s)} counted, plus ${count(s) - counted(s)} shared or AWS listed but not counted` : undefined}>
+                    ({counted(s)}{count(s) > counted(s) ? ` + ${count(s) - counted(s)}` : ""})
+                  </span>
                 </button>
               ))}
             </div>
@@ -196,10 +205,16 @@ function ProblemCard({ r }: { r: Row }) {
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {!r.customerId && (
-              <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]" title="Not owned by one customer: never counted as one customer's problem">
-                Shared
+            {r.source === "aws" ? (
+              <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]" title="An OpsX alarm on AWS facts: counted once, with the AWS conditions, not as a problem">
+                AWS
               </Badge>
+            ) : (
+              !r.customerId && (
+                <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]" title="Not owned by one customer: never counted as one customer's problem">
+                  Shared
+                </Badge>
+              )
             )}
             <span className="truncate">
               {r.customer} · {r.area}
@@ -263,7 +278,7 @@ function ProblemCard({ r }: { r: Row }) {
       )}
       <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
         <span className="text-xs text-muted-foreground">
-          {r.owner ? `Taken by ${r.owner}` : r.acknowledged ? "Acknowledged" : r.state === "active" ? "Not taken yet" : r.closed ? `Closed ${ago(r.closed)} ago` : ""}
+          {r.owner ? `Taken by ${r.owner}` : r.acknowledged ? "Acknowledged" : r.state === "active" ? "Not taken yet" : r.closed ? `Closed ${agoText(r.closed)}` : ""}
         </span>
         <Button asChild size="sm" variant={r.state === "active" ? "default" : "outline"}>
           <Link to={r.to}>{r.state === "active" ? "Investigate" : "Open"}</Link>
@@ -371,7 +386,7 @@ export function SituationsPage() {
                       <TableCell className="text-sm">{s.assigned_to_name ?? <span className="text-muted-foreground">—</span>}</TableCell>
                       <TableCell className="pr-5 text-right text-sm tabular-nums">
                         <Link to={`/issues/situations/${s.id}`} className="inline-flex items-center gap-1 text-muted-foreground group-hover/row:text-foreground">
-                          {ago(s.opened_at)} ago <ChevronRight className="size-3.5 transition-transform duration-(--dur-1) group-hover/row:translate-x-0.5" />
+                          {agoText(s.opened_at)} <ChevronRight className="size-3.5 transition-transform duration-(--dur-1) group-hover/row:translate-x-0.5" />
                         </Link>
                       </TableCell>
                     </TableRow>
@@ -402,7 +417,7 @@ export function SituationsPage() {
                       <TableCell className="text-sm">{who(r)}</TableCell>
                       <TableCell><StatusBadge condition={r.condition} /></TableCell>
                       <TableCell className="text-sm">
-                        {r.closed_at ? `${ago(r.closed_at)} ago` : "—"}
+                        {r.closed_at ? `${agoText(r.closed_at)}` : "—"}
                         {r.analysis.closedBy && r.analysis.closedBy !== "verified" && <div className="text-xs text-status-warn">not a verified recovery</div>}
                         {r.analysis.closedBy === "verified" && <div className="inline-flex items-center gap-1 text-xs text-status-ok"><ShieldCheck className="size-3" /> verified</div>}
                       </TableCell>

@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { Legend, LineChart, Runway } from "../charts";
 import { DayBars, EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Ingestion & licensing (V3). Two different limits stay apart: the allowance approved for the customer, and the
 // capacity of the Splunk licence. Neither is derived from the other. Reads only: GET /api/ingestion/fleet,
@@ -342,7 +342,7 @@ export function AllowanceFocus({ r, licenceMib, compact }: { r: Allowance; licen
             <li>Today's measured pace over {Math.floor(r.hoursElapsed)} hours, carried to midnight.</li>
             <li>Needs at least 4 hours of today; more hours, more confidence.</li>
             <li>Median day from {r.normal === null ? `history still learning (${r.needDays} more days)` : "earlier finished days"}.</li>
-            <li>Passes the allowance: {cross ? `≈ ${cross}` : risk >= 3 ? "already" : "not today"} · last check {r.evaluatedAt ? `${ago(r.evaluatedAt)} ago` : "none"}.</li>
+            <li>Passes the allowance: {cross ? `≈ ${cross}` : risk >= 3 ? "already" : "not today"} · last check {r.evaluatedAt ? `${agoText(r.evaluatedAt)}` : "none"}.</li>
           </ul>
           <p className="mt-2 text-sm">{r.explanation}</p>
         </Section>
@@ -467,7 +467,7 @@ function CapacityTable({ capacity }: { capacity: Capacity[] }) {
                     {k.usedBytes !== null ? gib(k.usedBytes) : <span className="text-muted-foreground">Not available</span>}
                     {k.usedBytes !== null && k.quotaBytes ? ` · ${Math.round((k.usedBytes / k.quotaBytes) * 100)}%` : ""}
                   </TableCell>
-                  <TableCell className="max-w-80 pr-5 text-xs whitespace-normal text-muted-foreground">{k.error ?? (k.observedAt ? `${ago(k.observedAt)} ago` : "—")}</TableCell>
+                  <TableCell className="max-w-80 pr-5 text-xs whitespace-normal text-muted-foreground">{k.error ?? (k.observedAt ? `${agoText(k.observedAt)}` : "—")}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

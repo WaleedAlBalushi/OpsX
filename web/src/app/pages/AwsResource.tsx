@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // AWS Resource 360° and investigation (V3).
 // Resource 360° (/aws/resource/:rowId): "What is this resource, how does it fit, is it healthy, what changed, and what
@@ -103,7 +103,7 @@ function Resource({ x }: { x: R360 }) {
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <StatusBadge tone={tone} label={x.goneAt ? "Deleted" : x.health.word} />
             <span className="font-mono text-xs">{r.id}</span>
-            <span>· read {ago(r.observedAt)} ago</span>
+            <span>· read {agoText(r.observedAt)}</span>
             <span>· {x.customer.name ? `customer ${x.customer.name}` : "no customer attributed"}</span>
             <span>· {x.opsx?.connections.length ? `monitored by OpsX (${x.opsx.connections.map((c) => c.connection.name).join(", ")})` : "not monitored by OpsX"}</span>
           </span>

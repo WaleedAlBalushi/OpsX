@@ -86,3 +86,9 @@ export function ago(iso: string | null | undefined, now = Date.now()): string | 
   if (min < 48 * 60) return `${Math.round(min / 60)} h`;
   return `${Math.round(min / 1440)} d`;
 }
+
+/** For sentences: "just now", "5 min ago", "3 h ago" (ago() + " ago" read "now ago"). Null when there is no time. */
+export function agoText(iso: string | null | undefined, now = Date.now()): string | null {
+  const a = ago(iso, now);
+  return a === null ? null : a === "now" ? "just now" : `${a} ago`;
+}

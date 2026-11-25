@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Infrastructure & Cloud · Splunk (V3). Environments: "Is each customer's Splunk reachable and working?" Environment:
 // "What does OpsX read from this Splunk, and why is it under pressure?" Lost access is "Integration unavailable",
@@ -170,7 +170,7 @@ export function EnvironmentsPage() {
                       <TableCell className="text-right tabular-nums">{pct(e.resources?.cpuPercent)}</TableCell>
                       <TableCell className="text-right tabular-nums">{pct(e.resources?.memPercent)}</TableCell>
                       <TableCell className="text-right tabular-nums">{pct(e.resources?.disk?.usedPercent)}</TableCell>
-                      <TableCell className="pr-5 text-sm text-muted-foreground">{e.lastRead ? `${ago(e.lastRead)} ago` : "Never"}</TableCell>
+                      <TableCell className="pr-5 text-sm text-muted-foreground">{e.lastRead ? `${agoText(e.lastRead)}` : "Never"}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -251,7 +251,7 @@ function EnvCard({ e, customer, notGreen, sched }: { e: Env; customer: string; n
         </ul>
       )}
       <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
-        <span className="text-xs text-muted-foreground">{e.lastRead ? `Read ${ago(e.lastRead)} ago` : "Never read"}</span>
+        <span className="text-xs text-muted-foreground">{e.lastRead ? `Read ${agoText(e.lastRead)}` : "Never read"}</span>
         <Button asChild size="sm" variant="outline"><Link to={`/infrastructure/${e.id}`}>View environment <ChevronRight /></Link></Button>
       </div>
     </li>
@@ -348,7 +348,7 @@ export function EnvironmentPage() {
           <>
             <span className="font-mono">{host ?? data.host}</span>
             {env ? ` · ${env.reachable ? "connected" : "integration unavailable"}` : ""}
-            {env?.lastRead ? ` · read ${ago(env.lastRead)} ago` : ""}
+            {env?.lastRead ? ` · read ${agoText(env.lastRead)}` : ""}
           </>
         }
         actions={
@@ -521,7 +521,7 @@ function Performance({
               <dt className="text-muted-foreground">Memory now</dt>
               <dd>{memPct(now) !== null ? `${Math.round(memPct(now)!)}%` : "not reported"}</dd>
               <dt className="text-muted-foreground">Read</dt>
-              <dd>{d.health ? `${ago(d.health.observed_at)} ago` : "—"}</dd>
+              <dd>{d.health ? `${agoText(d.health.observed_at)}` : "—"}</dd>
             </dl>
             {notGreen.length > 0 && (
               <ul className="space-y-1.5 border-t pt-3">
@@ -624,7 +624,7 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
             </div>
             <div className="rounded-lg border px-3 py-2">
               <dt className="text-xs text-muted-foreground">Last read</dt>
-              <dd className="font-heading text-xl font-medium text-foreground">{e.lastRead ? `${ago(e.lastRead)} ago` : "never"}</dd>
+              <dd className="font-heading text-xl font-medium text-foreground">{e.lastRead ? `${agoText(e.lastRead)}` : "never"}</dd>
               <dd className="text-xs text-muted-foreground">health every 5 min</dd>
             </div>
           </dl>

@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Investigation detail pages (V3).
 // Alarm (/issues/:id): "Why is this not Healthy, what did OpsX already check, and what next?" GET /api/issues/:id.
@@ -824,7 +824,7 @@ function WorkOnIt({ s, reload }: { s: Detail; reload: () => void }) {
           <ul className="space-y-2 border-t pt-3">
             {s.notes.map((n, k) => (
               <li key={k} className="text-sm">
-                <span className="text-xs text-muted-foreground">{n.author ?? "—"} · {ago(n.created_at)} ago</span>
+                <span className="text-xs text-muted-foreground">{n.author ?? "—"} · {agoText(n.created_at)}</span>
                 <span className="block">{n.text}</span>
               </li>
             ))}

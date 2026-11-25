@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, Section } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { SplunkFrame } from "./Splunk";
 
 // Infrastructure & Cloud · Splunk (V3), the other four views. Every read is read-only on the customer's Splunk.
@@ -164,7 +164,7 @@ export function ServerPerformancePage() {
                       <dt className="text-muted-foreground">Load (1 min, per CPU)</dt>
                       <dd>{h.load1m ?? "not reported"}</dd>
                       <dt className="text-muted-foreground">Measured</dt>
-                      <dd>{h.time ? `${ago(h.time)} ago` : "—"}</dd>
+                      <dd>{h.time ? `${agoText(h.time)}` : "—"}</dd>
                     </dl>
                     {h.partitions.map((p) => (
                       <div key={p.mount} className="space-y-1">
@@ -254,7 +254,7 @@ export function ForwardersPage() {
                           <span className="text-xs text-muted-foreground">{f.status === "proposed" ? "Waiting for approval" : "No check"}</span>
                         )}
                       </TableCell>
-                      <TableCell className="pr-5 text-sm text-muted-foreground">{ago(f.observed_at)} ago</TableCell>
+                      <TableCell className="pr-5 text-sm text-muted-foreground">{agoText(f.observed_at)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -434,7 +434,7 @@ export function ScheduledSearchesPage() {
                           <div className="text-sm font-medium">{i.condition ? rd.verdict : "Not checked yet"}</div>
                           {lp !== null && <div className="my-1"><Meter percent={lp} tone={st(i) === "healthy" ? "ok" : toneOf(st(i))} label={rd.limit!.label} /></div>}
                           <div className="text-xs text-muted-foreground">
-                            {[rd.facts[2] && `${rd.facts[2].value} recent runs · ${rd.facts[2].note}`, i.evaluated_at && `checked ${ago(i.evaluated_at)} ago`].filter(Boolean).join(" · ")}
+                            {[rd.facts[2] && `${rd.facts[2].value} recent runs · ${rd.facts[2].note}`, i.evaluated_at && `checked ${agoText(i.evaluated_at)}`].filter(Boolean).join(" · ")}
                           </div>
                         </TableCell>
                         <TableCell className="pr-5 text-right">
@@ -630,7 +630,7 @@ export function DiagnosticsPage() {
             />
             days
           </label>
-          {d && <span className="ml-auto text-xs text-muted-foreground">read {ago(d.readAt)} ago · kept 3 min</span>}
+          {d && <span className="ml-auto text-xs text-muted-foreground">read {agoText(d.readAt)} · kept 3 min</span>}
         </div>
       )}
       <ErrorBlock error={sum.error} what="splunkd.log" />

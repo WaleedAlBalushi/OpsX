@@ -7,7 +7,7 @@ import type { QueueItem } from "../../console/ops";
 import { usePortfolio } from "../../portfolio";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
-import { awsOwnership, awsSplit, isOpen, problems as nProblems, PROBLEM_DEFINITION, splitOpen, type AwsScopeInfo } from "../problems";
+import { awsOwnership, awsSplit, problems as nProblems, PROBLEM_DEFINITION, splitOpen, type AwsScopeInfo } from "../problems";
 import { useProblems } from "../problems-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ import {
   SegmentBar,
   V3Page,
 } from "../page";
-import { ago, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Command Center (V3). Question: "What needs me now, across every customer and provider?"
 // Everything the old Overview showed (situations, telemetry visibility, Splunk health and server resources,
@@ -192,23 +192,31 @@ export function CommandCenter() {
   const focus = allowances[0];
   const atRisk = allowances.filter((a) => riskOf(a) >= 2).length;
   const recovered = (week.data?.activity ?? []).filter((e) => e.kind === "recovered");
+  const recoveredCapped = (week.data?.activity ?? []).filter((e) => e.kind !== "review").length >= 60;
   const healthyEnvs = envs.filter((e) => e.reachable && e.health === "healthy").length;
   // With a customer chosen, an AWS account that belongs to someone else answers "not attributed", not figures.
   const notMine = aws.data && "notAttributed" in aws.data ? (aws.data as unknown as NotAttributed) : null;
   const awsData = notMine ? null : aws.data;
-  // AWS: root-cause conditions are problems; hygiene rules are configuration findings, counted apart (as on /aws).
+  // AWS is counted once, as AWS conditions (one per root cause, as on /aws). Hygiene rules are configuration findings.
+  // OpsX's own AWS alarms describe the same facts, so they are not added again; if the AWS read failed they stand in.
   const { problems: awsQueue, findings: awsFindings } = awsSplit(awsData?.queue ?? []);
-  // Whose AWS conditions these are: the chosen customer's only when the account belongs to them alone.
+  // Whose AWS account this is, in words. AWS conditions are never added to a customer's problem count.
   const awsOwner = awsOwnership(awsData?.scope, scope);
+  const awsWhose = !awsData
+    ? null
+    : awsData.scope?.shared || !awsData.scope?.owners.length
+      ? "shared account"
+      : `${awsData.scope.owners[0]!.name}'s account`;
   const waiting = counts.data?.counts.changes_waiting ?? null;
 
-  // One queue: open Splunk problems (situations and ungrouped alarms) and AWS conditions, worst first, then oldest.
+  // One queue: open problems (situations and ungrouped alarms) and AWS conditions, worst first, then oldest.
+  const awsStandIns = awsData ? [] : split.aws;
   const queue: QueueRow[] = [
-    ...[...split.own, ...split.shared].map<QueueRow>((x) => ({
+    ...[...split.own, ...split.shared, ...awsStandIns].map<QueueRow>((x) => ({
       key: `p-${x.key}`,
       tone: x.state === "recovering" ? "info" : toneOf(x.condition),
       title: x.title,
-      provider: "Splunk",
+      provider: x.source === "aws" ? "AWS" : "Splunk",
       where: x.customer,
       customer: x.customerId ? x.customer : null,
       shared: !x.customerId,
@@ -222,9 +230,9 @@ export function CommandCenter() {
       tone: x.tone,
       title: x.title,
       provider: "AWS",
-      where: `${awsData?.account.name ?? "AWS"}${awsOwner === "shared" ? " (shared account)" : ""}`,
+      where: `${awsData?.account.name ?? "AWS"}${awsWhose ? ` · ${awsWhose}` : ""}`,
       customer: null,
-      shared: awsOwner === "shared",
+      shared: awsOwner !== "customer" && !!scope,
       what: x.kind.charAt(0).toUpperCase() + x.kind.slice(1),
       who: x.certainty,
       at: null,
@@ -232,41 +240,37 @@ export function CommandCenter() {
     })),
   ].sort((a, b) => RANK[a.tone] - RANK[b.tone] || (a.at ?? "").localeCompare(b.at ?? ""));
 
-  // The counts every figure on this page uses. With a customer chosen, "own" is theirs; shared is never added to it.
-  const awsCount = awsData ? awsQueue.length : 0;
-  const ownCount = split.own.length + (awsOwner === "customer" ? awsCount : 0);
+  // The counts every figure on this page uses: the same as the sidebar, header picker and Open alarms.
+  // With a customer chosen, "own" is theirs; shared problems are listed, never added to it.
+  const awsCount = awsData ? awsQueue.length : null;
   const sharedSplunk = split.shared.length;
-  const sharedAws = awsOwner === "shared" ? awsCount : 0;
-  const allAws = awsOwner === "all" ? awsCount : 0;
-  const headCount = scope ? ownCount : ownCount + sharedSplunk + allAws;
-  const recovering = (prob.rows ?? []).filter((r) => isOpen(r) && r.state === "recovering" && (!scope || r.customerId === scope)).length;
-  const broken = queue.some((x) => x.tone === "bad" && (!scope || !x.shared));
+  const headCount = scope ? split.own.length : split.own.length + sharedSplunk;
+  const recovering = [...split.own, ...(scope ? [] : split.shared)].filter((r) => r.state === "recovering").length;
+  const broken = [...split.own, ...(scope ? [] : split.shared)].some((r) => r.state === "active" && r.condition === "broken");
   // Until AWS and the problem list have answered, the headline must not read as complete.
   const awsPending = !!account && !awsData && !notMine && !aws.error;
   const problemsPending = !prob.rows && !prob.error;
-  const sharedNote = [sharedSplunk ? `${sharedSplunk} on a shared Splunk` : "", sharedAws ? `${sharedAws} on the shared AWS account` : ""].filter(Boolean).join(" · ");
+  const awsClause = awsCount ? ` · ${awsCount} AWS condition${awsCount === 1 ? "" : "s"}` : "";
   const title = !s
     ? ""
     : problemsPending
       ? "Reading open problems…"
       : headCount
-      ? scope && customer
-        ? `${nProblems(headCount)} for ${customer.name}`
-        : `${nProblems(headCount)} need${headCount === 1 ? "s" : ""} you`
-      : scope && sharedSplunk + sharedAws
-        ? `Nothing open for ${customer?.name ?? "this customer"}. Shared: ${sharedNote}`
-      : atRisk
-        ? `Nothing failing. ${atRisk === 1 ? "One ingestion risk is" : `${atRisk} ingestion risks are`} building.`
-        : s.unverifiable
-          ? `Nothing failing, ${s.unverifiable} check${s.unverifiable > 1 ? "s" : ""} can't be verified`
-          : "Nothing needs you now";
+        ? `${nProblems(headCount)} ${scope && customer ? `for ${customer.name}` : `need${headCount === 1 ? "s" : ""} you`}${awsClause}`
+        : scope && sharedSplunk
+          ? `Nothing open for ${customer?.name ?? "this customer"} · ${sharedSplunk} on a shared Splunk${awsClause}`
+          : awsCount
+            ? `No open problem${scope && customer ? ` for ${customer.name}` : ""}${awsClause}`
+            : atRisk
+              ? `Nothing failing. ${atRisk === 1 ? "One ingestion risk is" : `${atRisk} ingestion risks are`} building.`
+              : s.unverifiable
+                ? `Nothing failing, ${s.unverifiable} check${s.unverifiable > 1 ? "s" : ""} can't be verified`
+                : "Nothing needs you now";
   const heroTone: Tone = problemsPending
     ? "unk"
-    : headCount
-      ? broken
-        ? "bad"
-        : "warn"
-      : sharedSplunk + sharedAws || atRisk
+    : broken || awsQueue.some((x) => x.tone === "bad")
+      ? "bad"
+      : headCount || sharedSplunk || awsCount || atRisk
         ? "warn"
         : s?.unverifiable
           ? "unk"
@@ -291,7 +295,7 @@ export function CommandCenter() {
             {s.environments} Splunk environment{s.environments === 1 ? "" : "s"}
             {awsData ? ` · ${/^aws\b/i.test(awsData.account.name) ? "" : "AWS "}${awsData.account.name}` : ""}
             {expected ? ` · ${expected} expected checks` : ""}
-            {data.lastCheck ? ` · last successful check ${ago(data.lastCheck)} ago` : " · no successful check yet"}
+            {data.lastCheck ? ` · last successful check ${agoText(data.lastCheck)}` : " · no successful check yet"}
             {awsPending ? " · AWS still loading" : ""}
           </>
         }
@@ -313,25 +317,28 @@ export function CommandCenter() {
           label="Open problems"
           to="/issues"
           value={problemsPending ? "—" : headCount}
-          unit={
-            scope
-              ? `${scopeWord}${awsOwner === "customer" ? ` · ${split.own.length} Splunk · ${awsCount} AWS` : ""}`
-              : `${split.own.length} customers' · ${sharedSplunk} shared Splunk · ${
-                  awsData ? `${allAws} AWS` : (accounts.data && !accounts.data.length) || notMine ? "no AWS account" : aws.error ? "AWS not read" : "AWS reading…"
-                }`
-          }
+          unit={scope ? scopeWord : `${split.own.length} customer-owned · ${sharedSplunk} shared`}
           tone={problemsPending ? "unk" : headCount ? (broken ? "bad" : "warn") : "ok"}
           title={PROBLEM_DEFINITION}
           note={
             <>
-              {scope && sharedSplunk + sharedAws ? <span className="block text-status-warn">Also shared, not counted: {sharedNote}.</span> : null}
-              {awsFindings.length ? (
-                <span className="block">
-                  {awsFindings.length} AWS configuration finding{awsFindings.length === 1 ? "" : "s"} not counted (AWS Security)
-                </span>
+              {scope && sharedSplunk ? (
+                <span className="block text-status-warn">Also {sharedSplunk} on a shared Splunk, listed below, not counted.</span>
               ) : null}
               <span className="block">
+                AWS counted apart:{" "}
+                {awsData
+                  ? `${awsQueue.length} condition${awsQueue.length === 1 ? "" : "s"}${awsFindings.length ? ` + ${awsFindings.length} configuration finding${awsFindings.length === 1 ? "" : "s"}` : ""}`
+                  : (accounts.data && !accounts.data.length) || notMine
+                    ? "no AWS account in scope"
+                    : aws.error
+                      ? "AWS not read"
+                      : "reading…"}
+              </span>
+              <span className="block">
                 {recovering ? `${recovering} recovering (still open) · ` : ""}
+                {/* The 7-day activity list stops at 60 events (server), so a full list means "at least", never exact. */}
+                {recoveredCapped ? "at least " : ""}
                 {recovered.length} verified recover{recovered.length === 1 ? "y" : "ies"} in 7 days · {checked}
               </span>
             </>
@@ -391,11 +398,11 @@ export function CommandCenter() {
               : notMine
                 ? "No AWS account for this customer"
                 : awsData
-                ? `${awsData.account.name}${
-                    awsData.scope?.shared
-                      ? ` · shared account${awsData.scope.owners.length ? ` (${awsData.scope.owners.map((o) => o.name).join(", ")})` : ", no customer attributed"}`
-                      : ""
-                  } · read ${ago(awsData.freshness.lastSuccess) ?? "never"} ago`
+                ? `${awsData.account.name} · ${
+                    awsData.scope?.shared && awsData.scope.owners.length
+                      ? `shared by ${awsData.scope.owners.map((o) => o.name).join(", ")}`
+                      : (awsWhose ?? "")
+                  } · not in the problem count · read ${agoText(awsData.freshness.lastSuccess) ?? "never"}`
                 : aws.error
                   ? "AWS read failed"
                   : "Reading…"
@@ -597,7 +604,7 @@ export function CommandCenter() {
                 <TableRow key={e.id}>
                   <TableCell className="pl-5 font-medium">
                     <Link className="hover:underline" to={`/infrastructure/${e.id}`}>{e.name}</Link>
-                    <div className="text-xs font-normal text-muted-foreground">{e.lastRead ? `read ${ago(e.lastRead)} ago` : "never read"}</div>
+                    <div className="text-xs font-normal text-muted-foreground">{e.lastRead ? `read ${agoText(e.lastRead)}` : "never read"}</div>
                   </TableCell>
                   <TableCell title={e.healthNote ?? undefined}>
                     <StatusBadge condition={e.reachable ? e.health : "unknown"} label={e.reachable ? undefined : "Integration unavailable"} />
@@ -812,7 +819,7 @@ function AwsSection({ data, error, connected, notMine }: { data: AwsCC | null; e
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            Last AWS read {ago(data.freshness.lastSuccess) ?? "never"} ago{data.freshness.collectorAlive ? "" : " · collector not running"}. Cost figures are stored readings, not a live Cost Explorer call.
+            Last AWS read {agoText(data.freshness.lastSuccess) ?? "never"}{data.freshness.collectorAlive ? "" : " · collector not running"}. Cost figures are stored readings, not a live Cost Explorer call.
           </p>
         </div>
       )}

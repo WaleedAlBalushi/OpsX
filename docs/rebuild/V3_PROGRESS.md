@@ -72,8 +72,8 @@ How it is built, so any developer can continue:
 | 9b | Administration: connections (onboarding & doctor, connections, notifications, integrations), lab & scenarios | **Locally Verified**, 25 Nov | `app/pages/Connections.tsx`, `app/pages/Lab.tsx`; the add-connection form (secrets) is the existing one, embedded; the integration catalog now follows the connection types OpsX has (AWS, email, HTTP, SSH/SSM and the AWS operator role were listed as planned or locked); old at `/classic/connections...`, `/classic/lab` |
 | 9c | Sign-in screens: sign in, first admin, MFA code, MFA set-up, change password; My account's password form | **Locally Verified**, 25 Nov | `app/pages/Auth.tsx`; same API calls; no classic route (they show before sign-in); the old `pages/AuthPages.tsx` stays for the old account page. Checked signed out through a second test proxy with no API; the forms were not submitted |
 | 10 | Remove the old shell, old building blocks and `/classic/*` | After 2–9 are accepted | Owner's OK before deleting |
-| P0 | UX plan P0, numbers you can trust: one definition of "open problem", explicit scope (customer's own vs shared), AWS hygiene apart, Telemetry headline agrees with the customer's state | **Locally Verified** (unit tests, build), 25 Nov, Dev 2 | See "P0 · Numbers you can trust" below. Browser check on real data pending the owner's sign-in |
-| T1 | Topology data trust: no traffic animation on links, folded host groups take their worst member's state, source → Splunk hop delivery state, connections and their evidence in the hover card | **Locally Verified** (unit tests, build), 25 Nov, Dev 2 | See "T1 · Topology data trust" below |
+| P0 | UX plan P0, numbers you can trust: one definition of "open problem", explicit scope (customer's own vs shared), AWS counted once as AWS conditions, Telemetry headline agrees with the customer's state | **Locally Verified**, 25 Nov, Dev 2 | See "P0 · Numbers you can trust" below; browser-checked on real lab data |
+| T1 | Topology data trust: no traffic animation on links, folded host groups take their worst member's state, source → Splunk hop delivery state, connections and their evidence in the hover card | **Locally Verified**, 25 Nov, Dev 2 | See "T1 · Topology data trust" below; browser-checked (Cedar telemetry flow) |
 
 **Rule for every milestone from now on (owner, 25 Nov 2026), "actions in place":**
 - **Where an engineer meets a problem or a resource, OpsX offers the next action right there.** That covers Command Center, Investigations, Customer 360°, Resource 360°, Splunk and telemetry, and Infrastructure & Cloud. The actions are: run a playbook, start a workflow, request a change, or open the operation.
@@ -639,6 +639,32 @@ Fix (web only; same APIs, read only):
 
 Kept: every link, filter and state of these pages; the Situations page; the AWS page's own figures. Not changed: the
 server's `/portfolio` and `/overview` still count alarms (old pages and `opsxctl` use them); see OPEN_ISSUES R15.
+
+**Second pass after the real-data check (same day):**
+- OpsX's own AWS alarms (status, CloudWatch alarm, finding, unreadable, budget) are the same facts the AWS command
+  center groups by root cause; the lab's budget was counted twice and labelled "Shared Splunk". Rule now: AWS is
+  counted once, as AWS conditions, a separate figure never added to a customer's problem count; AWS alarms stay listed
+  on Open alarms with an "AWS" mark and "AWS account" (`Problem.source`, `splitOpen().aws`, `openCount`).
+- Open alarms' state toggle shows "counted + listed" (e.g. "Active (1 + 1)"), so it matches the figures.
+- "Verified recoveries in 7 days" came from a 7-day activity list the server caps at 60 events (31 for All but 46 for
+  Aster); it now says "at least" when the list is full.
+- `agoText()` in `app/status.tsx`: 49 places in V3 pages read "now ago" or "never ago"; now "just now" / "5 min ago".
+- Topology hover card stays inside the visible part of the window when the canvas runs past the bottom edge.
+
+**Browser check, real lab data, read-only proxy (25 Nov):**
+
+| Screen | Before | After |
+|---|---|---|
+| Command Center, All customers | "13 problems need you" (2 Splunk + 11 AWS) | "3 problems need you · 5 AWS conditions"; AWS figure 5 = AWS page; "6 configuration findings" named apart |
+| Header picker | Aster · 1, Cedar · 4 (alarms) | Aster · 1, Cedar · 2 (problems) |
+| Command Center, Aster | 13 | "1 problem for Aster Finance · 5 AWS conditions"; AWS rows say "Aster Finance's account" |
+| Open alarms, Aster | "2 active problems" | "1 problem open for Aster Finance"; AWS budget listed with "AWS", not counted |
+| Customer cards | Cedar 4, Aster 1 "open alarms" | Cedar 2 (1 broken), Aster 1 "open problems" |
+| Telemetry, Cedar | "All 43 sources reporting" next to Broken | "2 of 43 not reporting" with scope and check time |
+| Topology › Telemetry flow, Cedar | moving dash on hover | still line; card lists "← from 17 hosts · Arriving", "→ stored on Splunk-02 · seen in data" |
+
+Also checked: light theme at 375 px (no page overflow), dark theme at desktop, no console errors, every API call a GET
+with 200. Not checked: half-screen width, keyboard-only pass, reduced motion, signed-out and denied states.
 
 ### T1 · Topology data trust (25 Nov, Developer 2)
 

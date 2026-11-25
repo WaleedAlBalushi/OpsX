@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
-import { ago, StatusBadge, StatusIcon, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { LevelSheet, type LevelItem } from "./LevelSheet";
 
 // Technical baselines (V3). "What must OpsX monitor, and what is waiting for a decision?" Discovery proposes, an
@@ -274,7 +274,7 @@ function Source({ item }: { item: Item }) {
     <span className="block text-xs text-muted-foreground">
       {item.provenance_note}
       <span className="block">
-        Source: {item.connection_name ?? "connection removed"} · read {item.observed_at ? `${ago(item.observed_at)} ago` : "—"}
+        Source: {item.connection_name ?? "connection removed"} · read {item.observed_at ? `${agoText(item.observed_at)}` : "—"}
         {item.source_time && ` · record time ${when(item.source_time)}`}
       </span>
     </span>
@@ -288,7 +288,7 @@ function ResultLine({ kind, result }: { kind?: Kind; result?: Result }) {
     return (
       <span className="flex items-start gap-2 text-xs">
         <StatusBadge condition="unknown" />
-        <span className="text-muted-foreground">Last check {ago(result.evaluated_at)} ago. Checks aren't running, so the current state isn't known.</span>
+        <span className="text-muted-foreground">Last check {agoText(result.evaluated_at)}. Checks aren't running, so the current state isn't known.</span>
       </span>
     );
   return (
@@ -296,7 +296,7 @@ function ResultLine({ kind, result }: { kind?: Kind; result?: Result }) {
       <span className="flex flex-wrap items-center gap-2 text-xs">
         <StatusBadge condition={result.condition} />
         {result.actual && <strong className="text-foreground">{result.actual}</strong>}
-        <span className="text-muted-foreground">{EVIDENCE[result.evidence] ?? result.evidence} · {ago(result.evaluated_at)} ago</span>
+        <span className="text-muted-foreground">{EVIDENCE[result.evidence] ?? result.evidence} · {agoText(result.evaluated_at)}</span>
       </span>
       {typeof result.detail?.percent === "number" && (
         <Meter percent={result.detail.percent} tone={result.detail.percent >= 100 ? "bad" : result.detail.percent >= 80 ? "warn" : "info"} label={`${Math.round(result.detail.percent)}% used`} />
