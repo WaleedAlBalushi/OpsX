@@ -69,7 +69,7 @@ How it is built, so any developer can continue:
 | 7 | Backup & Recovery | Planned | |
 | 8 | Reports & Evidence: reports catalog and builder, KPIs | **Locally Verified**, 25 Nov | `app/pages/Reports.tsx`, `app/pages/Kpis.tsx`; the print-ready report documents are embedded as they are; old at `/classic/reports...` |
 | 9a | Administration: users & roles, audit log, platform health, my account, email sign-in; What changed | **Locally Verified**, 25 Nov | `app/pages/Admin.tsx`, `app/pages/WhatChanged.tsx`; old at `/classic/admin/...`, `/classic/account`, `/classic/issues/changed` |
-| 9b | Administration: connections (onboarding, integrations, notifications, manage), lab & scenarios | Planned | |
+| 9b | Administration: connections (onboarding & doctor, connections, notifications, integrations), lab & scenarios | **Locally Verified**, 25 Nov | `app/pages/Connections.tsx`, `app/pages/Lab.tsx`; the add-connection form (secrets) is the existing one, embedded; the integration catalog now follows the connection types OpsX has (AWS, email, HTTP, SSH/SSM and the AWS operator role were listed as planned or locked); old at `/classic/connections...`, `/classic/lab` |
 | 10 | Remove the old shell, old building blocks and `/classic/*` | After 2–9 are accepted | Owner's OK before deleting |
 
 **Rule for every milestone from now on (owner, 25 Nov 2026), "actions in place":**

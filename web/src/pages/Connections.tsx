@@ -107,7 +107,7 @@ export function Doctor({
   );
 }
 
-function NewConnection({
+export function NewConnection({
   customers,
   onDone,
 }: {

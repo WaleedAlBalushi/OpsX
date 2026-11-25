@@ -40,6 +40,8 @@ import { ReportsPage } from "./app/pages/Reports";
 import { AllowedCommandsPage, ApiIntegrationsPage, PlaybooksPage, RunsApprovalsPage } from "./app/pages/Automation";
 import { ServersAccessPage } from "./app/pages/ServersAccess";
 import { WorkflowEditorPage, WorkflowsPage } from "./app/pages/Workflows";
+import { ConnectionsPage, IntegrationsPage, NotificationsPage, OnboardingPage } from "./app/pages/Connections";
+import { LabPage } from "./app/pages/Lab";
 import {
   ChangePassword,
   Enroll,
@@ -342,11 +344,16 @@ function Routed() {
         <Route path="/classic/changes/:id/edit" element={<ChangeForm />} />
         <Route path="/changes/decide/:token" element={<ChangeShell page="decide" />} />
         <Route path="/classic/changes/decide/:token" element={<ChangeDecide />} />
-        <Route path="/lab" element={<Lab />} />
-        <Route path="/connections" element={<Onboarding />} />
-        <Route path="/connections/integrations" element={<Integrations />} />
-        <Route path="/connections/notifications" element={<Notifications />} />
-        <Route path="/connections/manage" element={<Connections />} />
+        <Route path="/lab" element={<LabPage />} />
+        <Route path="/classic/lab" element={<Lab />} />
+        <Route path="/connections" element={<OnboardingPage />} />
+        <Route path="/connections/integrations" element={<IntegrationsPage />} />
+        <Route path="/connections/notifications" element={<NotificationsPage />} />
+        <Route path="/connections/manage" element={<ConnectionsPage />} />
+        <Route path="/classic/connections" element={<Onboarding />} />
+        <Route path="/classic/connections/integrations" element={<Integrations />} />
+        <Route path="/classic/connections/notifications" element={<Notifications />} />
+        <Route path="/classic/connections/manage" element={<Connections />} />
         <Route path="/connections/baselines" element={<BaselinesPage />} />
         <Route path="/classic/connections/baselines" element={<Baselines />} />
         <Route path="/account" element={<AccountPage />} />
