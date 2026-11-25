@@ -611,9 +611,12 @@ export function CustomerPage() {
           </div>
         )}
       </div>
+      {/* One page per customer (redesign, decision 2): Overview links into each section for this customer, Setup holds
+          its settings. The other views stay reachable by their old ?tab= address (shown here only while open), so no
+          link breaks and nothing is lost; they are no longer seven copies of whole workspaces in the tab row. */}
       <LinkTabs
         label="Customer areas"
-        tabs={TABS.map(([key, label]) => ({
+        tabs={TABS.filter(([key]) => key === "profile" || key === "setup" || key === tab).map(([key, label]) => ({
           label,
           to: key === "profile" ? `/customers/${id}` : `/customers/${id}?tab=${key}`,
           active: tab === key,
@@ -798,7 +801,7 @@ function Overview({ customerId }: { customerId: string }) {
       value: sources.length ? `${okOf(sources)}/${sources.length}` : "—",
       state: sources.length ? `${badOf(sources)} not healthy` : "none approved",
       tone: toneList(sources),
-      to: `/customers/${id}?tab=telemetry`,
+      to: `/telemetry?customer=${id}`,
     },
     ...(envs.length
       ? envs.map((e) => ({
@@ -823,7 +826,7 @@ function Overview({ customerId }: { customerId: string }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Kpi
           label="Telemetry checks"
-          to={`/customers/${id}?tab=telemetry`}
+          to={`/telemetry?customer=${id}`}
           value={t.total ? `${t.healthy}/${t.total}` : "—"}
           unit="healthy"
           tone={!t.total ? "unk" : t.healthy === t.total ? "ok" : "warn"}
@@ -831,7 +834,7 @@ function Overview({ customerId }: { customerId: string }) {
         />
         <Kpi
           label="Ingestion by midnight"
-          to={`/customers/${id}?tab=ingestion`}
+          to={`/ingestion?customer=${id}`}
           value={estPct !== null ? `${estPct}%` : "—"}
           unit={estPct !== null ? "of allowance" : top ? "too early" : "no allowance"}
           tone={estTone}
@@ -839,7 +842,7 @@ function Overview({ customerId }: { customerId: string }) {
         />
         <Kpi
           label="Splunk health"
-          to={`/customers/${id}?tab=siem`}
+          to={`/splunk?customer=${id}`}
           value={envs.length ? `${healthyEnvs}/${envs.length}` : "—"}
           unit="healthy"
           tone={!envs.length ? "unk" : healthyEnvs === envs.length ? "ok" : envs.some((e) => !e.reachable) ? "unk" : "warn"}
@@ -857,13 +860,25 @@ function Overview({ customerId }: { customerId: string }) {
           }
         />
         <Kpi
-          label="Verified recoveries"
-          to="/issues"
+          // The server counts closed alarms (issues), not problems: a source that flaps closes an alarm every time,
+          // so this can be thousands. Said plainly.
+          label="Alarms recovered"
+          to={`/issues?customer=${id}`}
           value={data.verifiedRecoveries}
           unit="in 7 days"
-          note="Each confirmed by fresh healthy checks"
+          note="each closed by fresh healthy checks; a flapping source counts every time"
         />
       </div>
+      {/* Every other view of this customer is one click into its own section, already scoped to them. */}
+      <nav aria-label="This customer in other sections" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <span className="text-xs text-muted-foreground">For {data.customer.name}:</span>
+        <MoreLink to={`/telemetry?customer=${id}`}>Telemetry</MoreLink>
+        <MoreLink to={`/ingestion?customer=${id}`}>Ingestion</MoreLink>
+        <MoreLink to={`/splunk?customer=${id}`}>Splunk</MoreLink>
+        <MoreLink to={`/aws?customer=${id}`}>AWS</MoreLink>
+        <MoreLink to={`/topology/architecture?customer=${id}`}>Map</MoreLink>
+        <MoreLink to={`/customers/${id}?tab=evidence`}>Evidence report</MoreLink>
+      </nav>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         <Section
@@ -899,7 +914,7 @@ function Overview({ customerId }: { customerId: string }) {
         </Section>
         <Section
           title="Ingestion today"
-          action={<MoreLink to={`/customers/${id}?tab=ingestion`}>Details</MoreLink>}
+          action={<MoreLink to={`/ingestion?customer=${id}`}>Details</MoreLink>}
           description={
             top ? (
               <StatusBadge tone={estTone} label={estTone === "bad" ? "Over allowance" : estTone === "warn" ? (cross ? `May pass ≈ ${cross}` : "May pass") : "Within allowance"} />
