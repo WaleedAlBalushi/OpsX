@@ -25,6 +25,45 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-25, late evening (Bahrain) — Developer 1
+
+Branch: `rebuild/opsx-v3`. Owner: "go through them all, let's finish them" (the remaining rebuild items).
+
+Completed (rows in `V3_PROGRESS.md`):
+- 8 Reports and KPIs; 9a Administration and What changed (earlier today).
+- 6a–6c, the whole Automation Studio:
+  - allowed commands, API integrations, playbooks, runs & approvals and servers & access (`app/pages/Automation.tsx`,
+    `app/pages/ServersAccess.tsx`);
+  - the workflows list (`app/pages/Workflows.tsx`);
+  - the visual editor, in the V3 frame with its old canvas inside (`pages/WorkflowStudio.tsx` exports `Editor`).
+- 9b Connections (onboarding & doctor, connections, notifications, integrations) and Lab (`app/pages/Connections.tsx`,
+  `app/pages/Lab.tsx`). The add-connection form (secrets) is the old one, embedded. The integration catalog listed AWS,
+  email, HTTP and SSH/SSM as planned or locked; it now follows the connection types OpsX has.
+- 9c Sign-in screens (`app/pages/Auth.tsx`); My account uses the V3 password form.
+- Every page now opens in the V3 shell. Old pages are under `/classic/...`.
+
+Tests:
+- Clean build (as on the server) OK; web tests 20/20.
+- Each page browser-checked on real lab data, read only, with no console errors.
+- The sign-in screen was checked signed out through a second test proxy with no API (`-Port 5191 -Api http://127.0.0.1:9`).
+
+Not tested: every write button on these pages (the test proxy passes GET only). Owner: try them on the server.
+
+Still embedded (old content inside the V3 frame), each with real write flows that need server testing:
+- 5b-2: change detail, form and decide.
+- 4c-2: AWS inventory, map and changes.
+- 4d-2: Resource 360° workspace.
+- 4e-2 / 7: AWS cost, accounts, recovery (plans, drills, templates), operations.
+- 6c-2: the workflow canvas.
+
+Lab findings:
+- 8 of 15 lab scenarios failed on their last run (20–27 days ago); 7 have never run.
+- 3 of 5 connections are "Partly": AWS change, AWS lab, Lab billing.
+
+Exact next task: the owner tests this batch on the server. Then the "-2" rebuilds one at a time, read-only parts first.
+
+---
+
 # Shift handoff — 2026-11-25, after midnight (Bahrain) — Developer 1
 
 Branch: `rebuild/opsx-v3`. Owner chose Infrastructure & Cloud for milestone 4, split into 4a–4e (`V3_PROGRESS.md`).

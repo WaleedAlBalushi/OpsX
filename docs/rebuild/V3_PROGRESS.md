@@ -66,7 +66,7 @@ How it is built, so any developer can continue:
 | 5b-2 | Operations: change detail, form and decide content rebuilt inside | Planned | About 2,800 lines |
 | D | Temporary sign-in switch for development (`OPSX_DEV_AUTO_LOGIN`) | Built, 25 Nov | Owner's request; OPEN_ISSUES R14 says how to remove it |
 | 6 | Infrastructure & Cloud: Splunk, AWS, topology, Resource 360°. Actions go only through the operation engine (preview → approval → precheck → sent once → read-back) | Planned | |
-| 7 | Backup & Recovery | Planned | |
+| 7 | Backup & Recovery | Frame done (4e), content Planned | `/aws/recovery` opens in the V3 frame; protection, restore tests, plans and drills inside are the existing views (≈800 lines, with drill and plan writes) |
 | 8 | Reports & Evidence: reports catalog and builder, KPIs | **Locally Verified**, 25 Nov | `app/pages/Reports.tsx`, `app/pages/Kpis.tsx`; the print-ready report documents are embedded as they are; old at `/classic/reports...` |
 | 9a | Administration: users & roles, audit log, platform health, my account, email sign-in; What changed | **Locally Verified**, 25 Nov | `app/pages/Admin.tsx`, `app/pages/WhatChanged.tsx`; old at `/classic/admin/...`, `/classic/account`, `/classic/issues/changed` |
 | 9b | Administration: connections (onboarding & doctor, connections, notifications, integrations), lab & scenarios | **Locally Verified**, 25 Nov | `app/pages/Connections.tsx`, `app/pages/Lab.tsx`; the add-connection form (secrets) is the existing one, embedded; the integration catalog now follows the connection types OpsX has (AWS, email, HTTP, SSH/SSM and the AWS operator role were listed as planned or locked); old at `/classic/connections...`, `/classic/lab` |
