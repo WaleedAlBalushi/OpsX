@@ -213,7 +213,7 @@ export function OnboardingPage() {
             <Kpi label="Connections healthy" value={healthy.length} unit={`of ${all.length}`} tone={broken ? "warn" : all.length ? "ok" : undefined} note="pass the Connection Doctor" />
             <Kpi label="Doctor not run in 30 days" value={stale.length} tone={stale.length ? "warn" : undefined} note="test again to keep them honest" />
           </KpiStrip>
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             {customer ? (
               <Section
                 className="self-start"

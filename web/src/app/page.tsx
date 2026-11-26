@@ -34,7 +34,9 @@ export function PageHeader({
 }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-      <div className="min-w-0 flex-1 space-y-0.5">
+      {/* The title keeps at least 20rem (or the full width on a phone); the actions wrap below it instead of
+          squeezing it into a narrow column. */}
+      <div className="min-w-[min(100%,20rem)] flex-1 space-y-0.5">
         <h1 className="flex items-center gap-2 font-heading text-xl font-medium text-foreground md:text-2xl">
           {tone && <StatusIcon tone={tone} className="size-5" />}
           <span className="min-w-0">{title}</span>

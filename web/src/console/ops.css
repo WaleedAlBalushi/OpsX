@@ -1233,7 +1233,10 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 /* Inside a V3 frame the frame gives the page its padding: no second page margin (it left a ~50 px empty band). */
 .legacy > .sr, .legacy > .inv, .legacy > .ws2 { padding: 0; }
 /* An old page placed straight in a V3 page lost the gap its old page container gave between sections. */
-.v3 > .legacy { display: flex; flex-direction: column; gap: 16px; }
+.v3 > .legacy { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* Long AWS IDs and ARNs in old components break at a phone's edge instead of pushing the page sideways. */
+.legacy { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .legacy .aws-timeline a { white-space: normal; } }
 /* An old page whose own title repeats the V3 frame's title (only where the old head holds no actions). */
 .legacy-nohead .page-head { display: none; }
 /* Old figure tiles inside V3 read like the V3 strip (StatStrip / KpiStrip): one bordered strip with hairline rules,

@@ -450,7 +450,7 @@ export function ActivityPage() {
                   <StatusBadge tone={RESULT_TONE[e.result] ?? "unk"} label={e.result} />
                   <span className="min-w-0">
                     <span className="font-medium text-foreground">{actionLabel(e)}</span>
-                    {e.resources.length > 0 && <span className="ml-1.5 font-mono text-xs">{e.resources.slice(0, 2).map(resLabel).join(", ")}</span>}
+                    {e.resources.length > 0 && <span className="ml-1.5 font-mono text-xs [overflow-wrap:anywhere]">{e.resources.slice(0, 2).map(resLabel).join(", ")}</span>}
                     <span className="block truncate text-xs text-muted-foreground">
                       {SOURCE_WORD[e.source] ?? e.source} · {who(e.actor)}
                       {e.aws_account && ` · ${e.aws_account}`}
