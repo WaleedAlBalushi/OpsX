@@ -13,7 +13,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, PageHeader, Section, StatStrip, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, PageHeader, Section, StatStrip, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { problems as nProblems, PROBLEM_DEFINITION, splitOpen, type Problem, type ProblemState } from "../problems";
 import { useProblems } from "../problems-context";
@@ -345,11 +345,11 @@ export function SituationsPage() {
       {!data && !all.error && <LoadingBlock rows={5} />}
       {data && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <KpiStrip>
             <Kpi label="Broken" value={broken} tone={broken ? "bad" : "ok"} note="a promise is not met now" />
             <Kpi label="Not acknowledged" value={open.filter((x) => !x.acknowledged_at).length} tone={open.some((x) => !x.acknowledged_at) ? "warn" : "ok"} note="nobody has taken it yet" />
             <Kpi label="Fewer things to chase" value={Math.max(0, alarms - open.length)} note="alarms grouped under a cause" />
-          </div>
+          </KpiStrip>
           {data.waiting > 0 && <p className="text-sm text-muted-foreground">{data.waiting} new alarm{data.waiting === 1 ? "" : "s"} not grouped yet. The worker groups them within a minute; they show in Open alarms meanwhile.</p>}
           <Section title="Open situations" description="Worst first. Each row is one probable root cause and the alarms that follow from it." flush>
             {open.length === 0 ? (

@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Infrastructure & Cloud · AWS (V3). Read-only: OpsX never changes AWS from these views; every number was read from
@@ -410,12 +410,12 @@ function CommandCenter({ list }: { list: Account[] }) {
       }
       actions={picker}
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <KpiStrip>
         <Kpi label="Situations" value={main.length} tone={lead ? lead.tone : "ok"} note={hygiene.length ? `plus ${hygiene.length} hygiene rule${hygiene.length === 1 ? "" : "s"}` : "worst first below"} />
         <Kpi label="Instances running" value={running} unit={`of ${x.instances.length}`} tone={failingChecks ? "bad" : "ok"} note={failingChecks ? `${failingChecks} failing status checks` : "status checks from AWS"} to="/aws/explore?view=compute" />
         <Kpi label="Proven recoverable" value={x.backup.readable ? x.backup.verified : "—"} unit={x.backup.readable ? `of ${x.backup.volumes} volumes` : undefined} tone={!x.backup.readable ? "unk" : x.backup.none ? "warn" : "ok"} note={x.backup.readable ? `${x.backup.none} without a snapshot` : "snapshots can't be read"} />
         <Kpi label="Spend this month" value={x.cost ? fmtMoney(x.cost.mtd, x.cost.unit) : "—"} tone={x.cost ? undefined : "unk"} note={x.cost ? "used so far, before credits" : "no billing connection"} to="/aws/cost" />
-      </div>
+      </KpiStrip>
 
       {lead ? (
         <section aria-labelledby="aws-lead" className={cn("v3-fade grid grid-cols-1 overflow-hidden rounded-xl border border-l-4 bg-card lg:grid-cols-[minmax(0,1fr)_300px]", lead.tone === "bad" ? "border-l-status-bad" : lead.tone === "warn" ? "border-l-status-warn" : "border-l-status-unknown")}>
@@ -675,11 +675,11 @@ function Compute({ rows }: { rows: Resource[] }) {
   const running = shown.filter((r) => r.state === "running").length;
   return (
     <>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <KpiStrip>
         <Kpi label="Instances" value={shown.length} note={`${running} running`} />
         <Kpi label="Status checks failing" value={views.filter((v) => v.tone === "bad").length} tone={views.some((v) => v.tone === "bad") ? "bad" : "ok"} note="as AWS reports them" />
         <Kpi label="Evidence old or unread" value={views.filter((v) => v.tone === "unk").length} tone={views.some((v) => v.tone === "unk") ? "unk" : undefined} note="current state unknown" />
-      </div>
+      </KpiStrip>
       <p className="text-sm text-muted-foreground">Each instance as AWS reports it, with CPU from CloudWatch. Open one for its Resource 360° (network, storage, role, alarms, metrics, cost, activity, dependencies).</p>
       {shown.length === 0 ? (
         <EmptyNote title="No instance stored">Check Accounts & Regions: if the inventory read failed or hasn't run, this says nothing about AWS.</EmptyNote>
@@ -738,12 +738,12 @@ function Storage({ rows, instances }: { rows: Resource[]; instances: Resource[] 
   const shown = live.filter((r) => !q || `${r.resource_id} ${r.name ?? ""} ${atts(r).map((a) => name(a.instanceId)).join(" ")}`.toLowerCase().includes(q));
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <KpiStrip>
         <Kpi label="Volumes" value={live.length} note={`${total} GiB provisioned`} />
         <Kpi label="Attached" value={live.filter((r) => r.state === "in-use").length} note="in use" />
         <Kpi label="Not attached" value={live.filter((r) => r.state === "available").length} tone={live.some((r) => r.state === "available") ? "warn" : undefined} note="available, paid for, unused" />
         <Kpi label="Not encrypted" value={live.filter((r) => r.config.encrypted === false).length} note="a fact, not a verdict" />
-      </div>
+      </KpiStrip>
       <Section title="Volumes" description="Size, type and what each is attached to, as AWS reports them. Space used inside the filesystem needs the CloudWatch Agent." action={<Input type="search" aria-label="Search volume or instance" placeholder="Search volume or instance" className="h-8 w-56" value={text} onChange={(e) => setText(e.target.value)} />} flush>
         {live.length === 0 ? (
           <div className="px-5"><EmptyNote title="No volume stored">If the inventory read failed or hasn't run, this says nothing about AWS.</EmptyNote></div>
@@ -810,11 +810,11 @@ function Alarms() {
       {d.data && (
         <>
           <div className="legacy"><ReadGaps gaps={d.data.gaps.filter((g) => g.collector === "cloudwatch.alarms")} what="The alarm list" /></div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <KpiStrip>
             <Kpi label="In alarm" value={firing} tone={firing ? "bad" : "ok"} note="AWS evaluates them, not OpsX" />
             <Kpi label="Not enough data" value={noData} tone={noData ? "unk" : undefined} note="the metric has no recent points" />
             <Kpi label="Alarms read" value={rows.length} note="OpsX never creates alarms" />
-          </div>
+          </KpiStrip>
           <Section title="CloudWatch alarms" description="Worst first. Open one for its Resource 360°." action={<Input type="search" aria-label="Search alarms" placeholder="Search" className="h-8 w-48" value={text} onChange={(e) => setText(e.target.value)} />} flush>
             {rows.length === 0 ? (
               <div className="px-5"><EmptyNote title="No CloudWatch alarm read">Either no alarm is defined, or alarms couldn't be read (named above). OpsX never creates alarms.</EmptyNote></div>

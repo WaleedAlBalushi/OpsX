@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { Legend, LineChart } from "../charts";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, MoreLink, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, MoreLink, Section, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Telemetry · Source detail (V3). Question: "Is this source delivering everything OpsX expects from it, and since when not?"
@@ -195,7 +195,7 @@ function Overview({ d, watched, base }: { d: Detail; watched: Item[]; base: stri
   const logs = watched.filter((i) => i.kind === "telemetry_logtype");
   return (
     <>
-      <div className={cn("grid grid-cols-2 gap-3", d.type === "host" ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
+      <KpiStrip>
         <Kpi label="Last event seen" value={lastEvent ? `${agoText(lastEvent)}` : "—"} note={lastEvent ? clock(lastEvent, d.customer.timezone) : (main?.actual ?? "no event time recorded")} />
         <Kpi
           label="Expectation"
@@ -212,7 +212,7 @@ function Overview({ d, watched, base }: { d: Detail; watched: Item[]; base: stri
         )}
         <Kpi label="Evidence" value={newest ? `${agoText(newest)}` : "none"} tone={stale ? "warn" : undefined} note={stale ? `${stale} check${stale === 1 ? "" : "s"} stale` : "last check result"} />
         <Kpi label="Open alarms" value={open.length} tone={open.length ? "bad" : undefined} note={`${d.issues.length - open.length} closed`} />
-      </div>
+      </KpiStrip>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Section title="What OpsX expects from this source" description={`${watched.length} approved`} flush>
           <ExpectList d={d} items={d.items} />

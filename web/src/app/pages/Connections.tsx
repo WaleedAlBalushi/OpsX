@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Administration · Connections (V3). Onboarding & doctor, the connections themselves, notifications and the
@@ -207,12 +207,12 @@ export function OnboardingPage() {
       {!loaded && !customers.error && !conns.error && <LoadingBlock rows={6} />}
       {loaded && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <KpiStrip>
             <Kpi label="Live customers" value={list.filter((c) => c.status === "live").length} note={`of ${list.length}`} />
             <Kpi label="Shadow / onboarding" value={notLive.length} note={notLive.length ? "no alerts yet" : "none"} />
             <Kpi label="Connections healthy" value={healthy.length} unit={`of ${all.length}`} tone={broken ? "warn" : all.length ? "ok" : undefined} note="pass the Connection Doctor" />
             <Kpi label="Doctor not run in 30 days" value={stale.length} tone={stale.length ? "warn" : undefined} note="test again to keep them honest" />
-          </div>
+          </KpiStrip>
           <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             {customer ? (
               <Section
@@ -384,12 +384,12 @@ export function ConnectionsPage() {
       {!list.data && !list.error && <LoadingBlock rows={5} />}
       {list.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <KpiStrip>
             <Kpi label="Healthy" value={count("ok")} tone={count("ok") ? "ok" : undefined} note="passed the last check" />
             <Kpi label="Partly" value={count("partial")} tone={count("partial") ? "warn" : undefined} note="some checks warn" />
             <Kpi label="Failed" value={count("failed")} tone={count("failed") ? "bad" : undefined} note="see what to fix" />
             <Kpi label="Not tested" value={count("none")} tone={count("none") ? "unk" : undefined} note="never counted as healthy" />
-          </div>
+          </KpiStrip>
           {all.length === 0 && !adding && (
             <EmptyNote title="No connections yet" action={isAdmin && <Button size="sm" onClick={() => setAdding(true)}>Add your first connection</Button>}>
               Add your SIEM, for example a Splunk server in the AWS lab. OpsX only reads; it never changes anything there.

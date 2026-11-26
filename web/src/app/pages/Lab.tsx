@@ -5,7 +5,7 @@ import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Section } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Section, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { AdminFrame } from "./Admin";
 
@@ -92,12 +92,12 @@ export function LabPage() {
       {data && ids.length === 0 && <EmptyNote title="No scenario defined" />}
       {data && s && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <KpiStrip>
             <Kpi label="Scenarios" value={ids.length} note="each with its expected reactions" />
             <Kpi label="Passed" value={passed} tone={passed ? "ok" : undefined} note="on their last run" />
             <Kpi label="Failed" value={failed} tone={failed ? "bad" : undefined} note="on their last run" />
             <Kpi label="Never run" value={never} tone={never ? "unk" : undefined} note="not proven yet" />
-          </div>
+          </KpiStrip>
           <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <div className="space-y-4">
               <Section title="Scenarios" flush>

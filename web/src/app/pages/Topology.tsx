@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { SidePanel } from "../panel";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, KpiStrip } from "../page";
 
 // Infrastructure & Cloud · Topology (V3). One graph from /api/topology for every view, so the fleet, a customer's
 // architecture, telemetry flow, impact and dependencies never disagree. The canvas (topology/Canvas.tsx) gives hover
@@ -242,11 +242,11 @@ export function FleetPage() {
       )}
       {data && customers > 0 && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <KpiStrip>
             <Kpi label="Customers" value={customers} note="each with its own environment" />
             <Kpi label="Splunk environments" value={splunks} note="connected to OpsX" />
             <Kpi label="Resources with a problem" value={failing} tone={failing ? "warn" : "ok"} note="Degraded or Broken now" />
-          </div>
+          </KpiStrip>
           <Stage
             toolbar={
               <>
@@ -500,11 +500,11 @@ function ImpactSection({ customerId, issue, node }: { customerId: string; issue:
   const named = sel ? graph.data.nodes.find((n) => n.key === sel) : null;
   return (
     <>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <KpiStrip>
         <Kpi label={CLASS_WORD.confirmed} value={count("confirmed")} tone={count("confirmed") ? "bad" : "ok"} note="its own evidence shows a problem" />
         <Kpi label={CLASS_WORD.possible} value={count("possible")} tone={count("possible") ? "warn" : undefined} note="linked, no current evidence" />
         <Kpi label={CLASS_WORD.clear} value={count("clear")} tone={count("clear") ? "ok" : undefined} note="linked, fresh healthy check" />
-      </div>
+      </KpiStrip>
       <Stage
         toolbar={
           <span className="text-sm">

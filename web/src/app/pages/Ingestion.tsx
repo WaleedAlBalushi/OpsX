@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { Legend, LineChart, Runway } from "../charts";
-import { DayBars, EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page } from "../page";
+import { DayBars, EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Ingestion & licensing (V3). Two different limits stay apart: the allowance approved for the customer, and the
@@ -572,11 +572,11 @@ export function CapacityPage() {
       {!data && !error && <LoadingBlock rows={6} />}
       {data && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <KpiStrip>
             <Kpi label="Allowances passing today" value={passing.length} tone={passing.length ? "warn" : "ok"} note="at the current pace, needs 4 h of today" />
             <Kpi label="Licences over 80%" value={data.capacity.some((k) => k.quotaBytes !== null) ? licence.length : "—"} tone={licence.length ? "warn" : undefined} note={data.capacity.some((k) => k.quotaBytes !== null) ? "of licensed daily volume" : "licence capacity not readable"} />
             <Kpi label="Disks near Splunk's floor" value={envs ? diskSoon : "—"} tone={diskSoon ? "warn" : undefined} note="under 30 days at the measured trend" />
-          </div>
+          </KpiStrip>
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
             <Section title="Daily allowance" description="At the current pace. Needs 4 hours of today.">
               {passing.length === 0 ? (

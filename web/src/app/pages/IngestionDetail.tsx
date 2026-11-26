@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { Legend } from "../charts";
-import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, Section } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, Section, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { AllowanceSheet, type AllowanceTarget } from "./AllowanceSheet";
 import { IngestionFrame } from "./Ingestion";
@@ -56,11 +56,11 @@ function Summary() {
       {rows && rows.length === 0 && <EmptyNote title="No customers yet">Add a customer and connect their Splunk first.</EmptyNote>}
       {rows && rows.length > 0 && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <KpiStrip>
             <Kpi label="Over the allowance" value={over} tone={over ? "bad" : "ok"} note={`${measured.length} of ${rows.length} measured now`} />
             <Kpi label="Close to the limit" value={near} tone={near ? "warn" : undefined} note="80% or more" />
             <Kpi label="No allowance approved" value={none} tone={none ? "unk" : undefined} note="can't be judged" />
-          </div>
+          </KpiStrip>
           <Section title="Every customer today" description="Closest to the limit first · from each customer's own Splunk licence log." flush>
             <Table>
               <TableHeader>

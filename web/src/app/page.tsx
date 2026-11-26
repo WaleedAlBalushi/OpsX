@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Children, createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Inbox } from "lucide-react";
 import { ApiError } from "../api";
@@ -135,17 +135,24 @@ export function Kpi({
   title?: string;
   children?: ReactNode;
 }) {
+  const strip = useContext(InStrip);
   const body = (
     // Compact (redesign, 25 Nov): a figure is read, not admired. Smaller value, sentence-case label, tight padding, no
-    // lift; a linked figure shows its link on hover with the border only.
-    <Card title={to ? undefined : title} className="h-full gap-1.5 py-3 shadow-none transition-colors duration-(--dur-1) group-hover/kpi:border-primary/50">
+    // lift; a linked figure shows its link on hover with the border only. Inside a KpiStrip it is one cell of the strip.
+    <Card
+      title={to ? undefined : title}
+      className={cn(
+        "h-full gap-1.5 shadow-none transition-colors duration-(--dur-1)",
+        strip ? "gap-1 rounded-none border-0 py-2.5 ring-0 group-hover/kpi:bg-accent/60" : "py-3 group-hover/kpi:border-primary/50",
+      )}
+    >
       <CardHeader className="px-4">
         <CardDescription className="text-xs">{label}</CardDescription>
         {state && <CardAction>{state}</CardAction>}
       </CardHeader>
       <CardContent className="space-y-1.5 px-4">
         <div className="flex flex-wrap items-baseline gap-x-1.5">
-          <span className={cn("font-heading text-2xl font-medium whitespace-nowrap tabular-nums", tone ? toneText(tone) : "text-foreground")}>
+          <span className={cn("font-heading font-medium whitespace-nowrap tabular-nums", strip ? "text-xl" : "text-2xl", tone ? toneText(tone) : "text-foreground")}>
             {value}
           </span>
           {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
@@ -156,11 +163,34 @@ export function Kpi({
     </Card>
   );
   return to ? (
-    <Link to={to} title={title} className="group/kpi block h-full rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
+    <Link to={to} title={title} className={cn("group/kpi block h-full focus-visible:ring-2 focus-visible:ring-ring", strip ? "focus-visible:ring-inset" : "rounded-xl")}>
       {body}
     </Link>
   ) : (
     body
+  );
+}
+
+const InStrip = createContext(false);
+
+/**
+ * A row of Kpi figures drawn as one strip (hairline rules, no card per figure), the same look as StatStrip. Pages
+ * that build each figure with Kpi (state slots, children, links) wrap them in this instead of a grid of cards.
+ */
+export function KpiStrip({ children, className }: { children: ReactNode; className?: string }) {
+  const n = Children.toArray(children).filter(Boolean).length;
+  return (
+    <InStrip.Provider value={true}>
+      <div
+        className={cn(
+          "grid gap-px overflow-hidden rounded-xl border bg-border",
+          n >= 5 ? "grid-cols-2 lg:grid-cols-5" : n === 4 ? "grid-cols-2 lg:grid-cols-4" : n === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
+          className,
+        )}
+      >
+        {children}
+      </div>
+    </InStrip.Provider>
   );
 }
 

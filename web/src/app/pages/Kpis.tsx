@@ -9,7 +9,7 @@ import { dur, type Kpis as KpiData } from "../../pages/Kpis";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { BandBars } from "../charts";
-import { ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, SegmentBar, V3Page } from "../page";
+import { ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, SegmentBar, V3Page, KpiStrip } from "../page";
 import type { Tone } from "../status";
 
 // Reports & Evidence · KPIs (V3). "How fast do we detect, take and fix problems, and how much visibility did customers
@@ -82,7 +82,7 @@ export function KpisPage() {
           <p className="text-sm text-muted-foreground">
             {data.snapshotAt ? `${monthLabel(data.month)} · frozen snapshot taken ${when(data.snapshotAt)}` : k.period.complete ? `${monthLabel(data.month)} · finished, snapshot not taken yet (computed now)` : `${monthLabel(data.month)} so far · live`}
           </p>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <KpiStrip>
             <Kpi label="Time to detect (MTTD)" value={dur(k.mttd.avg)} tone={k.mttd.count ? (k.mttd.met === k.mttd.count ? "ok" : "warn") : "unk"} note={k.mttd.count ? `${pct(k.mttd.met, k.mttd.count)} within target · ${k.mttd.count} alarm(s)` : "no reporting alarm"} />
             <Kpi
               label="Time to acknowledge (MTTA)"
@@ -97,7 +97,7 @@ export function KpisPage() {
               tone={k.visibility.percent === null ? "unk" : k.visibility.percent >= 99.9 ? "ok" : k.visibility.percent >= 99 ? "warn" : "bad"}
               note={k.blind.missingMinutes === undefined ? `${dur(k.blind.sourceMinutes)} of source time blind` : `${dur(k.blind.sourceMinutes)} blind · ${dur(k.blind.missingMinutes)} lost · ${dur(k.blind.delayedMinutes ?? 0)} late`}
             />
-          </div>
+          </KpiStrip>
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
             <div className="flex min-w-0 flex-col gap-5 xl:col-span-2">
               <Section title="Trend · last 6 months" description="Average time to detect per month. A month without reporting alarms is a gap, not zero. Hover for MTTR, visibility and blind time.">
@@ -157,7 +157,7 @@ export function KpisPage() {
                     {Object.entries(k.mttd.byLevel).map(([level, s]) => (
                       <li key={level} className="flex justify-between gap-3">
                         <span className="capitalize">{level}</span>
-                        <span className="tabular-nums text-muted-foreground">{dur(s.avg)} avg · {dur(s.p90)} p90 · {s.count}</span>
+                        <span className="tabular-nums text-muted-foreground">{dur(s.avg)} avg · {dur(s.p90)} p90 · {s.count.toLocaleString("en-US")} alarm{s.count === 1 ? "" : "s"}</span>
                       </li>
                     ))}
                   </ul>

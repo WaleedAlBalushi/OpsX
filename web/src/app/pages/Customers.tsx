@@ -22,21 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { Runway } from "../charts";
 import { useProblems } from "../problems-context";
-import {
-  EmptyNote,
-  ErrorBlock,
-  HealthStrip,
-  Initials,
-  Kpi,
-  LinkTabs,
-  LoadingBlock,
-  Meter,
-  MoreLink,
-  PageHeader,
-  Section,
-  SegmentBar,
-  V3Page,
-} from "../page";
+import { EmptyNote, ErrorBlock, HealthStrip, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Customers & Services (V3): the customer list and Customer 360°.
@@ -823,7 +809,7 @@ function Overview({ customerId }: { customerId: string }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <KpiStrip>
         <Kpi
           label="Telemetry checks"
           to={`/telemetry?customer=${id}`}
@@ -868,7 +854,7 @@ function Overview({ customerId }: { customerId: string }) {
           unit="in 7 days"
           note="each closed by fresh healthy checks; a flapping source counts every time"
         />
-      </div>
+      </KpiStrip>
       {/* Every other view of this customer is one click into its own section, already scoped to them. */}
       <nav aria-label="This customer in other sections" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="text-xs text-muted-foreground">For {data.customer.name}:</span>
