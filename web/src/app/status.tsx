@@ -69,13 +69,23 @@ export function StatusBadge({
         className,
       )}
     >
-      <StatusIcon tone={t} className="size-3.5" />
+      {/* The status shape (design language §5); info has no condition, so it keeps its icon. */}
+      {t === "info" ? <StatusIcon tone={t} className="size-3.5" /> : <StatusPip state={PIP[t]} className="mr-0.5 scale-90" />}
       {word}
     </span>
   );
 }
 
+const PIP: Record<Exclude<Tone, "info">, PipState> = { ok: "healthy", warn: "degraded", bad: "broken", unk: "unknown" };
+
 export function StatusDot({ tone, label }: { tone: Tone; label?: string }) {
+  // A condition dot is its status shape (design language §5); a plain info dot stays a dot.
+  if (tone !== "info")
+    return (
+      <span role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} className="inline-flex shrink-0 items-center">
+        <StatusPip state={PIP[tone]} className="scale-90" />
+      </span>
+    );
   return (
     <span
       role={label ? "img" : undefined}

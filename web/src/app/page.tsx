@@ -6,7 +6,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { ChartTip, useSlots } from "./charts";
-import { StatusIcon, toneText, type Tone } from "./status";
+import { StatusIcon, StatusPip, toneText, type Tone } from "./status";
 
 // V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers
 // the page's question, sections as cards, figures with a unit and a source, and the four non-happy states
@@ -32,15 +32,24 @@ export function PageHeader({
   tone?: Tone;
   actions?: ReactNode;
 }) {
+  // The brief (design language §6): the page's answer as a band, tinted faintly by its state, the severity word
+  // above the headline, actions on the right. Every page that uses PageHeader gets it.
+  const tint = tone === "bad" ? "var(--bad)" : tone === "warn" ? "var(--warn)" : tone === "ok" ? "var(--ok)" : tone === "info" ? "var(--info)" : "var(--dim)";
   return (
-    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+    <div
+      className="ox-rise flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[18px] border px-5 py-4 md:px-6 md:py-5"
+      style={{ background: `radial-gradient(120% 160% at 0% 0%, color-mix(in oklab, ${tint} ${tone ? 12 : 6}%, var(--canvas)) 0%, var(--canvas) 55%)` }}
+    >
       {/* The title keeps at least 20rem (or the full width on a phone); the actions wrap below it instead of
           squeezing it into a narrow column. */}
-      <div className="min-w-[min(100%,20rem)] flex-1 space-y-0.5">
-        <h1 className="flex items-center gap-2 font-heading text-xl font-medium text-foreground md:text-2xl">
-          {tone && <StatusIcon tone={tone} className="size-5" />}
-          <span className="min-w-0">{title}</span>
-        </h1>
+      <div className="min-w-[min(100%,20rem)] flex-1 space-y-1">
+        {tone && tone !== "info" && (
+          <p className={cn("flex items-center gap-2 text-[11px] font-semibold tracking-[0.06em] uppercase", toneText(tone))}>
+            <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />
+            {tone === "ok" ? "Healthy" : tone === "warn" ? "Needs attention" : tone === "bad" ? "Broken" : "Unknown"}
+          </p>
+        )}
+        <h1 className="font-heading text-[21px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
         {sub && <OneLine>{sub}</OneLine>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -103,9 +112,10 @@ export function Section({
   flush?: boolean;
 }) {
   return (
-    <Card className={cn("gap-4 py-5", className)}>
+    // A panel (design language §6): the panel colour, a hairline, generous radius; rows and tiles inside sit on bg-card.
+    <Card className={cn("gap-4 rounded-2xl bg-sidebar py-[18px] shadow-none", className)}>
       <CardHeader className="px-5">
-        <CardTitle className="font-heading text-base font-medium">{title}</CardTitle>
+        <CardTitle className="font-heading text-base font-semibold">{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
         {action && <CardAction>{action}</CardAction>}
       </CardHeader>

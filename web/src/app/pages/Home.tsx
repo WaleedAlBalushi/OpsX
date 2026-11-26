@@ -103,7 +103,7 @@ export function HomePage() {
 
   return (
     <V3Page className="gap-6">
-      <Freshness problemsAt={prob.checkedAt?.toISOString() ?? null} splunkAt={ov.data?.lastCheck ?? null} awsAt={awsData?.freshness.lastSuccess ?? null} hasAws={!!account} licenceUnknown={allowances.some((a) => a.usedMib === null)} />
+      <Freshness problemsAt={prob.checkedAt?.toISOString() ?? null} awsAt={awsData?.freshness.lastSuccess ?? null} hasAws={!!account} licenceUnknown={allowances.some((a) => a.usedMib === null)} />
       <Brief
         loading={!prob.rows && !prob.error}
         error={prob.error}
@@ -172,7 +172,8 @@ function Panel({ title, sub, right, className, delay = 0, children }: { title: s
   );
 }
 
-function Freshness({ problemsAt, splunkAt, awsAt, hasAws, licenceUnknown }: { problemsAt: string | null; splunkAt: string | null; awsAt: string | null; hasAws: boolean; licenceUnknown: boolean }) {
+// Splunk freshness is in the shell header; these are the reads only Home depends on.
+function Freshness({ problemsAt, awsAt, hasAws, licenceUnknown }: { problemsAt: string | null; awsAt: string | null; hasAws: boolean; licenceUnknown: boolean }) {
   const pill = (label: string, at: string | null, title: string) => {
     const fresh = minutesSince(at) <= STALE_MIN;
     return (
@@ -185,7 +186,6 @@ function Freshness({ problemsAt, splunkAt, awsAt, hasAws, licenceUnknown }: { pr
   return (
     <div className="-mb-2 flex flex-wrap items-center justify-end gap-1.5" aria-label="Evidence freshness">
       {pill("Problems", problemsAt, "Open problems, read from OpsX's own evaluation")}
-      {pill("Splunk", splunkAt, "The newest successful Splunk health read; older than 15 min counts as stale")}
       {hasAws && pill("AWS", awsAt, "The newest successful AWS read")}
       {licenceUnknown && (
         <span title="Splunk's licence usage log has no entry for today yet, so today's ingestion is unknown for at least one index" className="inline-flex h-[30px] items-center gap-2 rounded-full border px-2.5 text-xs whitespace-nowrap text-muted-foreground">

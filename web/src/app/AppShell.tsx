@@ -1,3 +1,4 @@
+import type React from "react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
@@ -45,7 +46,7 @@ import { allowed, locate, SEARCH_EXTRA, WORKSPACES, type Counter } from "./nav";
 import { useEnter } from "./motion";
 import { PROBLEM_DEFINITION, openCount } from "./problems";
 import { ProblemsProvider, useProblems } from "./problems-context";
-import { ago, StatusDot, toneOf } from "./status";
+import { ago, pipOf, StatusDot, StatusPip, toneOf } from "./status";
 
 // OpsX V3 application shell: one sidebar with the eight workspaces, one header with the controls every page shares
 // (customer, time window, evidence freshness, Splunk reachability, search), and the content area. Old pages keep
@@ -57,7 +58,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ScopeProvider>
         <ProblemsProvider>
           <ControlsProvider>
-            <SidebarProvider>
+            {/* The navigation is an icon rail by default (docs/design/DESIGN_LANGUAGE.md §2, §6); a person who widens it
+                keeps it wide (the sidebar remembers its state in a cookie). */}
+            <SidebarProvider
+              defaultOpen={typeof document !== "undefined" && document.cookie.includes("sidebar_state=true")}
+              style={{ "--sidebar-width-icon": "4.25rem" } as React.CSSProperties}
+            >
               <Frame>{children}</Frame>
             </SidebarProvider>
           </ControlsProvider>
@@ -191,10 +197,13 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
   const counters = useCounters();
   const here = locate(pathname);
+  const { state, isMobile } = useSidebar();
+  // As a rail, a section with several pages opens a flyout beside it (folded lists can't show in a 68 px rail).
+  const rail = state === "collapsed" && !isMobile;
   if (!me) return null;
   const role = me.user.role;
   return (
-    <Sidebar collapsible="icon" className="v3">
+    <Sidebar collapsible="icon" className="v3 [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:mx-auto [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:size-11! [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:justify-center [&_[data-sidebar=menu-button]>svg]:group-data-[collapsible=icon]:size-5">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -241,6 +250,41 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
                       </NavLink>
                     </SidebarMenuButton>
                     {total > 0 && <SidebarMenuBadge className="text-status-bad">{total}</SidebarMenuBadge>}
+                  </SidebarMenuItem>
+                );
+              if (rail)
+                return (
+                  <SidebarMenuItem key={w.id}>
+                    {/* Non-modal: a modal menu locks scrolling with an injected <style>, which the CSP blocks. */}
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild>
+                        <SidebarMenuButton tooltip={w.label} isActive={active} aria-label={total ? `${w.label}, ${total} need attention` : w.label}>
+                          <w.icon />
+                          <span>{w.label}</span>
+                        </SidebarMenuButton>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent side="right" align="start" sideOffset={10} className="v3 w-60">
+                        <DropdownMenuLabel className="font-heading text-sm font-medium">{w.label}</DropdownMenuLabel>
+                        <div className="px-2 pb-1.5 text-xs text-muted-foreground">{w.question}</div>
+                        <DropdownMenuSeparator />
+                        {items.map((i) => {
+                          const n = i.counter ? counters[i.counter] : 0;
+                          return (
+                            <DropdownMenuItem key={i.to} asChild className={cn(here?.item === i && "bg-accent font-medium")}>
+                              <NavLink to={i.to} end={i.to === "/"}>
+                                <span className="flex-1">{i.label}</span>
+                                {n > 0 && <span className={cn("font-mono text-xs", i.counter === "issues" ? "text-status-bad" : "text-status-warn")}>{n}</span>}
+                              </NavLink>
+                            </DropdownMenuItem>
+                          );
+                        })}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    {total > 0 && (
+                      <span className="pointer-events-none absolute top-0.5 right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-status-bad px-1 text-[10px] font-bold text-background">
+                        {total}
+                      </span>
+                    )}
                   </SidebarMenuItem>
                 );
               return (
@@ -453,7 +497,39 @@ function Header({ onSearch }: { onSearch: () => void }) {
         <div className="hidden truncate text-xs text-muted-foreground md:block">{here?.workspace.question}</div>
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        {rows?.length ? (
+        {/* Few customers: one segmented switch with each customer's worst state and own open problems (design
+            language §6, top bar). Many: the picker below. */}
+        {rows?.length && rows.length <= 4 ? (
+          <div
+            role="group"
+            aria-label="Customer shown on every page"
+            title={customerOff ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}` : "The number is that customer's own open problems; shared problems are counted apart."}
+            className={cn("flex flex-wrap gap-1 rounded-xl border bg-sidebar p-[3px]", customerOff && "opacity-60")}
+          >
+            {[{ id: "", name: "All customers", overall: null as string | null }, ...rows].map((r) => {
+              const on = (scope ?? "") === r.id;
+              const n = r.id ? (byCustomer.get(r.id)?.open ?? 0) : [...byCustomer.values()].reduce((a, b) => a + b.open, 0);
+              const worst = r.id ? r.overall : rows.some((x) => x.overall === "broken") ? "broken" : rows.some((x) => x.overall === "degraded") ? "degraded" : rows.some((x) => x.overall) ? "healthy" : null;
+              return (
+                <button
+                  key={r.id || "all"}
+                  type="button"
+                  disabled={customerOff}
+                  aria-pressed={on}
+                  onClick={() => pick(r.id)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-2 rounded-[9px] px-2.5 text-[13px] font-medium text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground",
+                    on && "bg-card text-foreground ring-1 ring-input",
+                  )}
+                >
+                  <StatusPip state={worst ? pipOf(worst) : "none"} />
+                  <span className="max-w-36 truncate">{r.name}</span>
+                  <span className={cn("font-mono text-xs", on ? "text-foreground" : "text-muted-foreground")}>{n}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : rows?.length ? (
           <label
             className={cn(
               "flex h-8 items-center gap-2 rounded-md border px-2 text-sm",
@@ -517,17 +593,17 @@ function Header({ onSearch }: { onSearch: () => void }) {
         </div>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="hidden h-8 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground lg:flex">
-              <StatusDot tone={!env?.last ? "unk" : fresh ? "ok" : "bad"} />
-              Last check <b className="font-medium text-foreground">{age ?? "none yet"}</b>
+            <span className="hidden h-8 items-center gap-2 rounded-full border px-2.5 text-xs whitespace-nowrap text-muted-foreground lg:flex">
+              <span className={cn("size-2 rounded-full", fresh ? "ox-beat bg-status-ok" : "border-[1.5px] border-dashed border-muted-foreground")} />
+              Checks <b className="font-medium text-foreground">{env?.last ? (age === "now" ? "read just now" : `read ${age} ago`) : "not read yet"}</b>
             </span>
           </TooltipTrigger>
           <TooltipContent>Latest successful check run. Older than 15 minutes is stale, never Healthy.</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="hidden h-8 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground lg:flex">
-              <StatusDot tone={!env?.total ? "unk" : env.reachable === env.total ? "ok" : "bad"} />
+            <span className="hidden h-8 items-center gap-2 rounded-full border px-2.5 text-xs whitespace-nowrap text-muted-foreground lg:flex">
+              <StatusPip state={!env?.total ? "unknown" : env.reachable === env.total ? "healthy" : "broken"} />
               Splunk{" "}
               <b className="font-medium text-foreground">{env ? `${env.reachable} of ${env.total}` : "—"}</b>
             </span>
