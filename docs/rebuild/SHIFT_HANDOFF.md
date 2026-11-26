@@ -25,6 +25,55 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-26, morning (Bahrain) — Developer 2
+
+Branch: `rebuild/opsx-v3` (worktree `~/OpsX-v3`; `~/OpsX` main and Developer 1's `~/OpsX-Next` untouched).
+Base commit: `513f668` (previous Dev 2 entry). Head: `0bdeead`. Everything is pushed; nothing uncommitted.
+Goal: the owner's "complete UI/UX redesign" direction: a new product feel, not cosmetic fixes; keep every function;
+verify in the browser on real lab data; no fake data.
+
+Completed (each row with evidence in `V3_PROGRESS.md`; files in `CODE_MAP.md`):
+- **Navigation (owner's OK):** ten sections, no page tab row repeats the sidebar; AWS has one tab row, views as pills.
+- **Shared parts (`web/src/app/`):** `StatStrip` and `KpiStrip` (a row of figures as one strip; empty cells stay plain),
+  `FilterChips`, `ZeroOr`, `table.tsx` (sort, 50-row pages, copy ID), `panel.tsx` (side panel), `problems.ts` (one
+  open-problem definition), `scope-url.ts` (customer and window in the address). Every row of figure cards in the app
+  now uses a strip; old pages' `.dk-tiles` are restyled to match (CSS only, `console/ops.css`).
+- **Map:** automatic layout with elkjs 0.12.1 (owner's OK), compact controls, problem panel map.
+- **Pages redone:** Home, Problems, Customers (one customer page), Splunk list, environment detail and the four
+  sub-views, Telemetry (Sources counts now agree; table by default past 24 sources), Changes and Automation,
+  Reports/KPIs, Settings, Resource 360° (Operate beside the map), change page in two columns.
+- **AWS read-only views rebuilt in V3 parts:** Explore › Inventory (`app/pages/AwsInventory.tsx`), Accounts › Regions
+  map (`app/pages/AwsRegions.tsx`).
+- **Bugs found and fixed on real data:** AWS budget counted twice (R16); Telemetry "Not reporting" group 42 vs title 18;
+  Explore › Changes switch jumped to the inventory (shared `?view=`, now `?sub=`); "read now ago / never ago" on Home;
+  "issue" wording and "(s)" plurals; Email sign-in title twice; sideways scroll on Connections, Activity, Recovery.
+- **Server (needs deploy):** R15 `GET /api/problems/summary` + `portfolio[].problems` + `overview.counts.open_problems`
+  (`server/src/assurance/problems.ts`, tested; SQL run on a throwaway Postgres with all migrations, then removed).
+  R17 AWS cause wording (`situations.ts`).
+- **Checks:** consistency scan of 49 pages (one h1, wording, plurals, crashes, undefined/NaN); phone pass at 375 px:
+  0 px sideways scroll on 44 pages, titles full width, mobile menu works.
+
+Tests: web 54/54, server 537/537, type-check clean, clean build OK (as on the server) after every commit.
+Not tested: every write action I didn't change but whose page I touched (approve/decide changes, AWS operations,
+snapshots, restore tests, templates, mailbox sign-in, Setup) — the test proxy is read-only (GET only), so these need the
+owner's test on the server. Reduced motion checked by code only. Light theme spot-checked only.
+Open risks or blockers:
+- R14: the dev auto-login switch (`OPSX_DEV_AUTO_LOGIN`) must be unset and removed before real use.
+- R15 and R17 are fixed in code but not deployed; until then old pages label their count "alarms" (`openOf()`).
+- Still old components (restyled, logic unchanged): AWS Cost (has 4 writes), Recovery and Templates (writes), Operations
+  queue (writes), Accounts & access list, Security sub-views, Map side panel, Activity drawer, Change history retention,
+  My account / Email sign-in (OAuth flows). Rewriting them needs a server test of each write.
+Files that must not be edited concurrently: `web/src/app/page.tsx`, `web/src/app/problems*.ts*`,
+`web/src/console/ops.css` (legacy restyle block at the end of the `.legacy` rules), `web/src/app/pages/Aws.tsx`.
+Exact next task (small and testable): rebuild AWS › Accounts & access list (`AccountsView`, read part only) in V3 parts,
+keeping its add/edit buttons as they are; browser-check on the lab account.
+Owner decisions needed:
+1. Deploy `rebuild/opsx-v3` to the test server so R15/R17 go live and the write flows can be tested.
+2. Test the write flows listed above on the server, then say which old AWS views to rewrite next.
+3. When to remove the sign-in switch (R14).
+
+---
+
 # Shift handoff — 2026-11-25, late night (Bahrain) — Developer 2
 
 Branch: `rebuild/opsx-v3`. Base commit: `1eae8be`. Worked in a separate worktree (`~/OpsX-v3`), so `~/OpsX` (main) and
