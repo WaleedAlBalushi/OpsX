@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { BandBars, Legend, LineChart } from "../charts";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, MoreLink, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, MoreLink, PageHeader, Section, StatStrip, V3Page } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Rebuilt here: Matrix, History,
@@ -425,13 +425,16 @@ export function HistoryPage() {
       )}
       {data && data.total > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Kpi label="Interruptions" value={failed.length} tone={failed.length ? "bad" : "ok"} note={`${failed.filter((e) => !e.to).length} still ongoing`} />
-            <Kpi label="Sources affected" value={new Set(failed.map((e) => e.id)).size} unit={`of ${data.total}`} />
-            <Kpi label="Longest gap" value={longest ? dur(longest.minutes) : "—"} note={longest ? nameOf(longest.kind, longest.subject) : "no gap seen"} />
-            <Kpi label="Couldn't evaluate" value={unknown.length} tone={unknown.length ? "warn" : undefined} note="periods without a usable result" />
-            <Kpi label="Checked" value={`${coverage(data)}%`} note="of periods have a check result" />
-          </div>
+          <StatStrip
+            className="lg:grid-cols-5"
+            items={[
+              { label: "Interruptions", value: failed.length, tone: failed.length ? "bad" : "ok", note: `${failed.filter((e) => !e.to).length} still ongoing` },
+              { label: "Sources affected", value: new Set(failed.map((e) => e.id)).size, unit: `of ${data.total}` },
+              { label: "Longest gap", value: longest ? dur(longest.minutes) : "—", note: longest ? nameOf(longest.kind, longest.subject) : "no gap seen" },
+              { label: "Couldn't evaluate", value: unknown.length, tone: unknown.length ? "warn" : undefined, note: "periods without a usable result" },
+              { label: "Checked", value: `${coverage(data)}%`, note: "of periods have a check result" },
+            ]}
+          />
           <Section title="What OpsX observed" description="From each check's own results, newest first." flush>
             {data.episodes.length === 0 ? (
               <div className="px-5">
@@ -557,12 +560,14 @@ export function VolumeQualityPage() {
         </EmptyNote>
       )}
       {data && data.items.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi label="Volume checks" value={volume.length} note={`${unusual} unusual now`} tone={unusual ? "warn" : undefined} />
-          <Kpi label="Worst indexing delay" value={worstDelay ? `${Math.round(worstDelay.p)} min` : "—"} tone={worstDelay?.max != null && worstDelay.p > worstDelay.max ? "bad" : undefined} note="95th percentile, latest hour" />
-          <Kpi label="Timestamp or parsing problems" value={parsingTotal ?? "—"} tone={parsingTotal ? "warn" : undefined} note="events, latest check" />
-          <Kpi label="Not measured" value={data.items.filter((i) => !i.condition || i.stale).length} note="checks without a fresh result" />
-        </div>
+        <StatStrip
+          items={[
+            { label: "Volume checks", value: volume.length, note: `${unusual} unusual now`, tone: unusual ? "warn" : undefined },
+            { label: "Worst indexing delay", value: worstDelay ? `${Math.round(worstDelay.p)} min` : "—", tone: worstDelay?.max != null && worstDelay.p > worstDelay.max ? "bad" : undefined, note: "95th percentile, latest hour" },
+            { label: "Timestamp or parsing problems", value: parsingTotal ?? "—", tone: parsingTotal ? "warn" : undefined, note: "events, latest check" },
+            { label: "Not measured", value: data.items.filter((i) => !i.condition || i.stale).length, note: "checks without a fresh result" },
+          ]}
+        />
       )}
       {volume.map((i) => {
         const pts = i.history.map((h) => ({ t: new Date(h.at).getTime(), count: num(h.detail?.count), normal: num(h.detail?.normal) }));

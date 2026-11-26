@@ -193,7 +193,8 @@ export function TelemetrySourcesPage() {
           : "ok";
   const newest = rows.map((r) => r.evaluated_at).filter((x): x is string => !!x).sort().at(-1) ?? null;
   const { customer } = useScope();
-  const view2 = layout ?? (monitored.length > 150 ? "table" : "cards");
+  // Cards read well for a handful of sources; past two dozen a sortable table scans faster (redesign: no card walls).
+  const view2 = layout ?? (sources.length > 24 ? "table" : "cards");
   return (
     <TelemetryFrame
       title={data && sources.length ? headline : "Telemetry sources"}
@@ -546,6 +547,8 @@ interface History {
 // A source whose own check passes is still receiving data: a failing log type, volume or delay check is named as such,
 // never as "Not reporting".
 function wordOf(g: SourceGroup): string {
+  // A silent sourcetype is a log type missing, as the page title and the condition chips count it.
+  if (g.type === "sourcetype" && (g.state === "broken" || g.state === "degraded")) return "Log type missing";
   const failing = g.members.filter((m) => !m.stale && (m.condition === "broken" || m.condition === "degraded"));
   if (g.main && g.main.condition === "healthy" && !g.main.stale && failing.length) {
     if (failing.some((m) => m.kind === "telemetry_logtype")) return "Log type missing";
@@ -638,11 +641,12 @@ function SourceCard({ g, buckets, cells }: { g: SourceGroup; buckets: string[]; 
         <StatusBadge tone={tone} label={wordOf(g)} />
       </div>
       <p className="line-clamp-2 text-sm text-foreground/90">{g.main?.actual ?? g.members.find((m) => m.actual)?.actual ?? "No result yet"}</p>
-      <dl className="grid grid-cols-3 gap-2">
+      {/* One line of figures, not three boxes inside the card. */}
+      <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {facts.map(([label, value, t]) => (
-          <div key={label as string} className="rounded-lg border px-2 py-1.5">
-            <dd className={cn("font-heading text-lg tabular-nums", t === "ok" ? "text-status-ok" : t === "bad" ? "text-status-bad" : "text-foreground")}>{value}</dd>
-            <dt className="text-[11px] leading-tight text-muted-foreground">{label}</dt>
+          <div key={label as string} className="flex items-baseline gap-1.5">
+            <dd className={cn("font-medium tabular-nums", t === "ok" ? "text-status-ok" : t === "bad" ? "text-status-bad" : "text-foreground")}>{value}</dd>
+            <dt className="text-xs text-muted-foreground">{(value === 1 ? (label as string).replace(/s$/, "") : (label as string)).toLowerCase()}</dt>
           </div>
         ))}
       </dl>
