@@ -353,7 +353,7 @@ export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ labe
   // A view inside a tab is a small pill group, never a second underlined tab row (one tab row per page).
   if (variant === "pills")
     return (
-      <nav aria-label={label} className="v3-noscrollbar flex gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
+      <nav aria-label={label} className="v3-noscrollbar flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
         {tabs.map((t) => (
           <Link
             key={t.to}

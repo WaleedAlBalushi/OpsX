@@ -203,7 +203,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   if (!me) return null;
   const role = me.user.role;
   return (
-    <Sidebar collapsible="icon" className="v3 [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:mx-auto [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:size-11! [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:justify-center [&_[data-sidebar=menu-button]>svg]:group-data-[collapsible=icon]:size-5">
+    <Sidebar collapsible="icon" className="v3 [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:mx-auto [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:size-11! [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:justify-center [&_[data-sidebar=menu-button]>svg]:group-data-[collapsible=icon]:size-5 [&_[data-sidebar=menu-button]>span:not(:first-child)]:group-data-[collapsible=icon]:hidden [&_[data-sidebar=menu-button]>svg:not(:first-child)]:group-data-[collapsible=icon]:hidden">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
