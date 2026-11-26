@@ -1232,8 +1232,19 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 .sr, .inv, .ws2 { grid-template-columns: minmax(0, 1fr); }
 /* Inside a V3 frame the frame gives the page its padding: no second page margin (it left a ~50 px empty band). */
 .legacy > .sr, .legacy > .inv, .legacy > .ws2 { padding: 0; }
+/* An old page placed straight in a V3 page lost the gap its old page container gave between sections. */
+.v3 > .legacy { display: flex; flex-direction: column; gap: 16px; }
 /* An old page whose own title repeats the V3 frame's title (only where the old head holds no actions). */
 .legacy-nohead .page-head { display: none; }
+/* Old figure tiles inside V3 read like the V3 strip (StatStrip / KpiStrip): one bordered strip with hairline rules,
+   numbers in the heading face instead of monospace. Logic and markup unchanged. */
+/* Rules come from each tile's right and bottom shadow; the strip clips the outer ones, and an unfilled last row stays
+   plain card instead of showing a grey gap. */
+.legacy .dk-tiles { gap: 0; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.legacy .dk-tile { border: 0; border-radius: 0; background: var(--card); padding: 10px 14px; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+.legacy a.dk-tile:hover { background: color-mix(in oklab, var(--fg) 6%, var(--card)); }
+.legacy .dk-tile b { font-family: var(--font-head); font-size: 18px; font-weight: 500; }
+.legacy .dk-hero-split .dk-tile b { font-size: 20px; }
 .ws2-charts { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
 .sr-strip { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
 .ws2-canvas { align-content: start; }
