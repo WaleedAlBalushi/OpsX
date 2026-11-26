@@ -13,7 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
-import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, Section } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, Meter, Section, StatStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { SplunkFrame } from "./Splunk";
 
@@ -91,7 +91,7 @@ export function ServerPerformancePage() {
   const noRead = (data ?? []).filter((k) => !hosts(k).length).length;
   return (
     <SplunkFrame
-      title={!data ? "Server performance" : !data.length ? "No servers connected" : low ? `${low} server${low > 1 ? "s" : ""} low on disk` : notOk ? `${notOk} of ${data.length} servers not healthy` : `All ${data.length} servers healthy`}
+      title={!data ? "Server performance" : !data.length ? "No servers connected" : low ? `${low} server${low > 1 ? "s" : ""} low on disk` : notOk ? `${notOk} of ${data.length} report a Splunk health warning` : `All ${data.length} servers healthy`}
       tone={!data?.length ? undefined : low ? "bad" : data.some((k) => cond(k) === "unknown") ? "unk" : notOk ? "warn" : "ok"}
       sub="Are the servers that carry customer data healthy? Measured by Splunk itself (_introspection, about every 10 min) and its health report (every 5 min)."
     >
@@ -104,11 +104,13 @@ export function ServerPerformancePage() {
       )}
       {data && data.length > 0 && picked && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Kpi label="Healthy" value={data.length - notOk} unit={`of ${data.length}`} tone={notOk ? "warn" : "ok"} note="health report all green" />
-            <Kpi label="Low on disk" value={low} tone={low ? "bad" : "ok"} note="near Splunk's 5 GB search minimum" />
-            <Kpi label="No resource readings" value={noRead} tone={noRead ? "unk" : "ok"} note="CPU, memory, disk not reported" />
-          </div>
+          <StatStrip
+            items={[
+              { label: "Health report green", value: data.length - notOk, unit: `of ${data.length}`, tone: notOk ? "warn" : "ok", note: "Splunk's own health report" },
+              { label: "Low on disk", value: low, tone: low ? "bad" : "ok", note: "under 6 GB free; searches stop at 5 GB" },
+              { label: "No resource readings", value: noRead, tone: noRead ? "unk" : "ok", note: "CPU, memory, disk not reported" },
+            ]}
+          />
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
             <Section title="Servers" description="Select one for its hosts and disks." className="xl:col-span-2" flush>
               <Table>
@@ -152,7 +154,7 @@ export function ServerPerformancePage() {
             </Section>
             <Section key={picked.id} className="v3-fade" title={picked.name} description={`Splunk · ${picked.customer_name ?? "shared"} · ${picked.host}:${picked.port}`} action={<StatusBadge condition={cond(picked)} />}>
               <div className="space-y-4 text-sm">
-                <p>{picked.health?.explanation ?? "Health report not read yet."}</p>
+                <Explain text={picked.health?.explanation ?? "Health report not read yet."} />
                 {hosts(picked).map((h) => (
                   <div key={h.host} className="space-y-2 rounded-lg border p-3">
                     <div className="font-mono text-xs">{h.host}</div>
@@ -190,6 +192,22 @@ export function ServerPerformancePage() {
   );
 }
 
+// Splunk's health text can run to a long list of file paths: two lines, the rest on request.
+function Explain({ text }: { text: string }) {
+  const [full, setFull] = useState(false);
+  const long = text.length > 160;
+  return (
+    <div>
+      <p className={cn("break-words", long && !full && "line-clamp-2")}>{text}</p>
+      {long && (
+        <button type="button" onClick={() => setFull((v) => !v)} aria-expanded={full} className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+          {full ? "Less" : "Full text"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Forwarders
 
@@ -222,11 +240,15 @@ export function ForwardersPage() {
       {!data && !error && <LoadingBlock rows={4} />}
       {data && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Kpi label="Reported" value={data.length} note="by the connected Splunks" />
-            <Kpi label="Watched by a check" value={watched} tone={watched < data.length ? "unk" : "ok"} note={`${data.length - watched} without a check or waiting for approval`} />
-            <Kpi label="Not connected" value={bad} tone={bad ? "bad" : "ok"} note="checks that failed" />
-          </div>
+          {data.length > 0 && (
+            <StatStrip
+              items={[
+                { label: "Reported", value: data.length, note: "by the connected Splunks" },
+                { label: "Watched by a check", value: watched, tone: watched < data.length ? "unk" : "ok", note: `${data.length - watched} without a check or waiting for approval` },
+                { label: "Not connected", value: bad, tone: bad ? "bad" : "ok", note: "checks that failed" },
+              ]}
+            />
+          )}
           <Section title="Forwarders" action={<Input type="search" aria-label="Search forwarders" placeholder="Search" className="h-8 w-48" value={text} onChange={(e) => setText(e.target.value)} />} flush>
             {data.length === 0 ? (
               <div className="px-5"><EmptyNote title="No forwarder data">No connected Splunk reports forwarders. Data may arrive another way, such as HEC.</EmptyNote></div>
@@ -359,12 +381,14 @@ export function ScheduledSearchesPage() {
       {!d.data && !d.error && <LoadingBlock rows={6} />}
       {d.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi label="Approved" value={approved.length} note="watched every 5 min" />
-            <Kpi label="Not running as approved" value={bad.length} tone={bad.length ? "bad" : "ok"} note="late, skipped or failing" />
-            <Kpi label="Waiting for approval" value={waiting.length} tone={waiting.length ? "warn" : undefined} note="found by discovery" />
-            <Kpi label="Readable, not watched" value={unwatched.length} tone={unwatched.length ? "unk" : undefined} note="each with the reason below" />
-          </div>
+          <StatStrip
+            items={[
+              { label: "Approved", value: approved.length, note: "watched every 5 min" },
+              { label: "Not running as approved", value: bad.length, tone: bad.length ? "bad" : "ok", note: "late, skipped or failing" },
+              { label: "Waiting for approval", value: waiting.length, tone: waiting.length ? "warn" : undefined, note: "found by discovery" },
+              { label: "Readable, not watched", value: unwatched.length, tone: unwatched.length ? "unk" : undefined, note: "each with the reason below" },
+            ]}
+          />
           {servers.length > 0 && (
             <Section title="Search schedulers" description="Each Splunk's scheduler, last 15 minutes." flush>
               <ul className="divide-y border-t">
@@ -645,12 +669,14 @@ export function DiagnosticsPage() {
       )}
       {t && d && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi label="Error lines" value={num(t.errors)} tone={t.errors ? "warn" : "ok"} note="FATAL, CRIT and ERROR" />
-            <Kpi label="Worth a look" value={t.worth} tone={t.worth ? "warn" : "ok"} note={`of ${t.patterns} patterns${d.capped ? " (top 300)" : ""}`} />
-            <Kpi label="New or rising" value={t.fresh} tone={t.fresh ? "bad" : "ok"} note={short && range !== "3d" ? "needs a range over 1 day" : "started or jumped in 24 h"} />
-            <Kpi label="Folded away" value={num(t.hidden)} note="known noise and steady warnings" />
-          </div>
+          <StatStrip
+            items={[
+              { label: "Error lines", value: num(t.errors), tone: t.errors ? "warn" : "ok", note: "FATAL, CRIT and ERROR" },
+              { label: "Worth a look", value: t.worth, tone: t.worth ? "warn" : "ok", note: `of ${t.patterns} patterns${d.capped ? " (top 300)" : ""}` },
+              { label: "New or rising", value: t.fresh, tone: t.fresh ? "bad" : "ok", note: short && range !== "3d" ? "needs a range over 1 day" : "started or jumped in 24 h" },
+              { label: "Folded away", value: num(t.hidden), note: "known noise and steady warnings" },
+            ]}
+          />
           {d.chart && (
             <Section title={`Errors per ${d.span === "1d" ? "day" : d.span === "1h" ? "hour" : "10 min"}`} description={`FATAL + CRIT + ERROR lines in splunkd.log · ${rangeLabel(range)} · zero means Splunk logged none · hover for counts`}>
               <BandBars points={points} label="Errors per period" height={110} axis={[points[0] ? fmt(points[0].key) : "", "now"]} />
