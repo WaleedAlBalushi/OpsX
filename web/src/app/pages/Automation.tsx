@@ -488,7 +488,7 @@ function ImportPackage({ onDone }: { onDone: () => void }) {
             {check.problems!.map((p, i) => <li key={i} className="flex items-start gap-2"><StatusIcon tone="bad" className="mt-0.5" />{p}</li>)}
           </ul>
         )}
-        {check?.ok && <p className="flex items-start gap-2 text-sm"><StatusIcon tone="ok" className="mt-0.5" />{check.operations!.length} operation(s), all reads: {check.operations!.map((o) => `${o.method} ${o.path}`).join(" · ")}</p>}
+        {check?.ok && <p className="flex items-start gap-2 text-sm"><StatusIcon tone="ok" className="mt-0.5" />{check.operations!.length} operation{check.operations!.length === 1 ? "" : "s"}, all reads: {check.operations!.map((o) => `${o.method} ${o.path}`).join(" · ")}</p>}
         <ErrorBlock error={error} what="the package" />
       </div>
     </Section>

@@ -515,8 +515,8 @@ function Body({ x }: { x: R360 }) {
           </b>
           <span>
             {x.opsx?.issues.length
-              ? `${x.opsx.issues.length} open issue(s)`
-              : "no open issue"}
+              ? `${x.opsx.issues.length} open alarm${x.opsx.issues.length === 1 ? "" : "s"}`
+              : "no open alarm"}
           </span>
         </span>
         <span className="dk-tile">

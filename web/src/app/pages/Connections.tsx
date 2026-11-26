@@ -469,9 +469,9 @@ export function ConnectionsPage() {
 // Notifications: "Who gets told what, and how does an approval stay safe?"
 
 const WHO_GETS_WHAT: Array<[string, string, string]> = [
-  ["New issue · Broken, Degraded or Unknown", "Slack channel", "live customers and shared servers · once per cause"],
-  ["Issue gets worse (→ Broken)", "Slack channel", "same rules"],
-  ["Recovery verified (3 Healthy checks)", "Slack channel", "only if the issue was sent"],
+  ["New alarm · Broken, Degraded or Unknown", "Slack channel", "live customers and shared servers · once per cause"],
+  ["Alarm gets worse (→ Broken)", "Slack channel", "same rules"],
+  ["Recovery verified (3 Healthy checks)", "Slack channel", "only if the alarm was sent"],
   ["Maintenance window", "muted", "evidence and issues still recorded"],
   ["Onboarding / shadow customers", "never", "until Go live"],
   ["Change waiting for approval", "OpsX sidebar badge, and email when a sender is set", "the email only opens OpsX; it never approves by itself"],
@@ -533,7 +533,7 @@ export function NotificationsPage() {
                   channel(
                     k.id,
                     <><span className="font-medium">Slack</span> · {k.name}</>,
-                    `issue messages · ${k.has_secret ? "webhook stored" : "no webhook"}`,
+                    `alarm messages · ${k.has_secret ? "webhook stored" : "no webhook"}`,
                     k.has_secret ? "ok" : "unk",
                     k.has_secret ? "Ready" : "No webhook",
                     lead && <Button size="sm" variant="outline" onClick={() => test(k.id)}>{sent === k.id ? <><Check /> Sent</> : "Send test"}</Button>,
@@ -579,8 +579,8 @@ export function NotificationsPage() {
               </ul>
             </Section>
           </div>
-          <Section className="self-start" title="Slack preview" description={sample ? "The message for the newest open issue" : "Appears when an issue is open"}>
-            <ErrorBlock error={issues.error} what="open issues" />
+          <Section className="self-start" title="Slack preview" description={sample ? "The message for the newest open alarm" : "Appears when an alarm is open"}>
+            <ErrorBlock error={issues.error} what="open alarms" />
             {sample ? (
               <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
                 <div className="flex items-center gap-2">
@@ -596,7 +596,7 @@ export function NotificationsPage() {
                 {sample.investigation?.conclusion && <p className="text-xs">OpsX investigated: {sample.investigation.conclusion}</p>}
               </div>
             ) : (
-              issues.data && <p className="text-sm text-muted-foreground">No open issue right now.</p>
+              issues.data && <p className="text-sm text-muted-foreground">No open alarm right now.</p>
             )}
           </Section>
         </div>
@@ -613,7 +613,7 @@ const CATALOG: Array<{ kinds: string[]; name: string; what: string; reads: strin
   { kinds: ["splunk"], name: "Splunk Enterprise", what: "SIEM connector", reads: "source freshness, licence usage, health report, _introspection, forwarders, index settings", permission: "read-only role (search, list_health), REST 8089", built: true },
   { kinds: ["aws", "aws_billing"], name: "AWS", what: "cloud inventory, metrics and cost", reads: "EC2 and other resources, CloudWatch metrics and alarms, Cost Explorer", permission: "IAM read-only roles", built: true },
   { kinds: ["aws_change"], name: "AWS operations", what: "approved AWS changes", reads: "nothing by itself: changes run only through the operation engine (preview, approval, precheck, read-back)", permission: "a separate operator role per tier, assumed with an external ID", built: true },
-  { kinds: ["slack"], name: "Slack", what: "notifications", reads: "sends issue messages to a channel", permission: "incoming webhook URL", built: true },
+  { kinds: ["slack"], name: "Slack", what: "notifications", reads: "sends alarm messages to a channel", permission: "incoming webhook URL", built: true },
   { kinds: ["email"], name: "Email (SMTP or Microsoft 365)", what: "change request emails", reads: "sends emails; a link only opens OpsX", permission: "SMTP account, or an app with Mail.Send for the sender only", built: true },
   { kinds: ["http"], name: "HTTP API", what: "integration packages for workflows", reads: "GET and HEAD reads of an approved package", permission: "token, API key or user per connection", built: true },
   { kinds: ["ssh", "aws_ssm"], name: "SSH / AWS SSM", what: "server checks for workflows", reads: "allow-listed commands only, never a shell", permission: "a low-privilege user or an SSM-only role; approval per policy", built: true },

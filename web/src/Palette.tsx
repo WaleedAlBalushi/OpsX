@@ -51,7 +51,7 @@ const ICON: Record<Hit["type"], ReactNode> = {
 };
 const HEAD: Record<Hit["type"], string> = {
   customer: "Customers",
-  issue: "Open issues",
+  issue: "Open alarms",
   server: "Splunk servers",
   source: "Watched sources",
   resource: "Resources",

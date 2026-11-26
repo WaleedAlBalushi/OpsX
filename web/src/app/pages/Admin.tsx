@@ -382,9 +382,9 @@ export function PlatformPage() {
                 <dt className="text-muted-foreground">Checks per cycle</dt>
                 <dd>{data.parts.approved} approved expectations</dd>
                 <dt className="text-muted-foreground">Splunk connector</dt>
-                <dd>{data.parts.splunk} instance(s){data.parts.splunk_bad ? ` · ${data.parts.splunk_bad} not passing the Doctor` : ""}</dd>
+                <dd>{data.parts.splunk} instance{data.parts.splunk === 1 ? "" : "s"}{data.parts.splunk_bad ? ` · ${data.parts.splunk_bad} not passing the Doctor` : ""}</dd>
                 <dt className="text-muted-foreground">Connector errors now</dt>
-                <dd className={cn(data.parts.connector_errors && "text-status-warn")}>{data.parts.connector_errors} problem(s) where evidence couldn't be read</dd>
+                <dd className={cn(data.parts.connector_errors && "text-status-warn")}>{data.parts.connector_errors} place{data.parts.connector_errors === 1 ? "" : "s"} where evidence couldn't be read</dd>
                 <dt className="text-muted-foreground">Database</dt>
                 <dd>{data.database.size} · {data.migrations.length} migrations</dd>
               </dl>
@@ -446,8 +446,9 @@ export function AccountPage() {
 
 export function EmailSignInPage() {
   return (
-    <AdminFrame title="Email sign-in" sub="The mail apps OpsX uses to send change notifications on a person's behalf (Microsoft 365, Google).">
-      <div className="legacy"><MailApps /></div>
+    <AdminFrame title="Email sign-in" sub="Lets users connect their own Gmail or Microsoft 365 mailbox to send change emails. The organization sender (Connections) stays the default.">
+      {/* The old page draws its own title; the frame already has it, so it is hidden here (one h1 per page). */}
+      <div className="legacy legacy-nohead"><MailApps /></div>
     </AdminFrame>
   );
 }

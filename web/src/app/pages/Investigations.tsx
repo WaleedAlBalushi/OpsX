@@ -259,7 +259,7 @@ function ProblemCard({ r, selected, onOpen }: { r: Row; selected: boolean; onOpe
         </div>
       </div>
       <div className="hidden text-xs text-muted-foreground lg:block">
-        <div className="tabular-nums text-foreground">{openFor ? (r.state === "resolved" ? `${openFor} ago` : openFor) : "—"}</div>
+        <div className="tabular-nums text-foreground">{openFor ? (r.state === "resolved" ? agoText(r.opened) : openFor) : "—"}</div>
         <div>{r.state === "resolved" ? "opened" : "open"}</div>
       </div>
       <div className="hidden lg:block">

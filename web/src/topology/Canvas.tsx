@@ -431,7 +431,7 @@ export function Canvas({
                 role="button"
                 tabIndex={0}
                 aria-pressed={n.key === selected}
-                aria-label={`${KIND_LABEL[n.kind] ?? n.kind} ${n.name}, ${n.evidence === "configured" ? "recorded by a person, health unknown" : s.word}${n.issues ? `, ${n.issues} open issues` : ""}`}
+                aria-label={`${KIND_LABEL[n.kind] ?? n.kind} ${n.name}, ${n.evidence === "configured" ? "recorded by a person, health unknown" : s.word}${n.issues ? `, ${n.issues} open alarm${n.issues === 1 ? "" : "s"}` : ""}`}
                 onPointerDown={(e) => down(e, n.key)}
                 onPointerEnter={() => !drag.current && enter(n.key)}
                 onPointerLeave={exit}

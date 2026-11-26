@@ -378,7 +378,7 @@ export function CommandCenter() {
             unit: `/ ${envs.length} healthy`,
             tone: healthyEnvs === envs.length ? "ok" : envs.some((e) => !e.reachable) ? "unk" : "warn",
             title: "Splunk's own health report, read every 5 min. Unreadable is Unknown, never Healthy.",
-            note: envs.some((e) => !e.reachable) ? "some can't be read" : `read ${ago(data.lastCheck) ?? "never"} ago`,
+            note: envs.some((e) => !e.reachable) ? "some can't be read" : data.lastCheck ? `read ${agoText(data.lastCheck)}` : "never read",
           },
           {
             label: "Ingestion today",

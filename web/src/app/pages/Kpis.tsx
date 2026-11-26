@@ -83,7 +83,7 @@ export function KpisPage() {
             {data.snapshotAt ? `${monthLabel(data.month)} · frozen snapshot taken ${when(data.snapshotAt)}` : k.period.complete ? `${monthLabel(data.month)} · finished, snapshot not taken yet (computed now)` : `${monthLabel(data.month)} so far · live`}
           </p>
           <KpiStrip>
-            <Kpi label="Time to detect (MTTD)" value={dur(k.mttd.avg)} tone={k.mttd.count ? (k.mttd.met === k.mttd.count ? "ok" : "warn") : "unk"} note={k.mttd.count ? `${pct(k.mttd.met, k.mttd.count)} within target · ${k.mttd.count} alarm(s)` : "no reporting alarm"} />
+            <Kpi label="Time to detect (MTTD)" value={dur(k.mttd.avg)} tone={k.mttd.count ? (k.mttd.met === k.mttd.count ? "ok" : "warn") : "unk"} note={k.mttd.count ? `${pct(k.mttd.met, k.mttd.count)} within target · ${k.mttd.count.toLocaleString("en-US")} alarm${k.mttd.count === 1 ? "" : "s"}` : "no reporting alarm"} />
             <Kpi
               label="Time to acknowledge (MTTA)"
               value={dur(k.mtta.avg)}

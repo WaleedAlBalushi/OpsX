@@ -203,7 +203,7 @@ export function NodePanel({
         </div>
       )}
       <div>
-        <h3 className="tp-h">Open issues</h3>
+        <h3 className="tp-h">Open alarms</h3>
         {node.issues.length ? (
           node.issues.map((i) => (
             <Link key={i.id} className="small tp-row" to={`/issues/${i.id}`}>
