@@ -70,6 +70,14 @@ describe("operation policy", () => {
     ).toBe("allow");
     expect(decide([rule({ account_ref: "x" })], ctx()).decision).toBe("deny");
   });
+  it("tag changes always need an approver, even at low risk under an allow rule (Q7)", () => {
+    const d = decide([rule({})], ctx({ action: "ec2.tags", risk: "low" }));
+    expect(d).toMatchObject({ decision: "approve", approvals: 1 });
+    expect(d.reason).toMatch(/Tag changes always need an approver/);
+    // A deny still wins, and other low-risk actions keep their rule.
+    expect(decide([rule({ effect: "deny", actions: ["ec2.tags"] })], ctx({ action: "ec2.tags" })).decision).toBe("deny");
+    expect(decide([rule({})], ctx({ action: "ec2.start", risk: "low" })).decision).toBe("allow");
+  });
   it("high risk needs one approver and critical two, whatever the rules say", () => {
     expect(decide([rule({})], ctx({ risk: "high" }))).toMatchObject({
       decision: "approve",

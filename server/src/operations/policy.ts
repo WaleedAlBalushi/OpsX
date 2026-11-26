@@ -46,6 +46,13 @@ export function matches(r: PolicyRule, c: PolicyContext): boolean {
   );
 }
 
+// Actions that always need an approver, whatever the rules say (owner's decision, 26 Nov 2026, OPEN_ISSUES Q7).
+// Tags decide which customer a resource belongs to and which operation policies apply, so a tag change is never
+// allowed straight through, even at low risk.
+export const ALWAYS_APPROVE: Record<string, string> = {
+  "ec2.tags": "Tag changes always need an approver: tags decide which customer a resource belongs to and which policies apply.",
+};
+
 export function decide(rules: PolicyRule[], c: PolicyContext): Decision {
   if (c.role === "viewer")
     return {
@@ -73,7 +80,8 @@ export function decide(rules: PolicyRule[], c: PolicyContext): Decision {
       reason:
         "No operation policy allows this for your role here. An admin adds policies in AWS Operations › Accounts & Regions.",
     };
-  const floor = c.risk === "critical" ? 2 : c.risk === "high" ? 1 : 0;
+  const always = ALWAYS_APPROVE[c.action];
+  const floor = c.risk === "critical" ? 2 : c.risk === "high" || always ? 1 : 0;
   if (approve || floor) {
     const r = approve ?? allow!;
     return {
@@ -82,7 +90,9 @@ export function decide(rules: PolicyRule[], c: PolicyContext): Decision {
       rule: r.id,
       reason: approve
         ? `Needs approval by policy: ${approve.note}`
-        : `Allowed by policy (${allow!.note}), but ${c.risk} risk always needs ${floor === 2 ? "two approvers" : "an approver"}.`,
+        : c.risk === "high" || c.risk === "critical"
+          ? `Allowed by policy (${allow!.note}), but ${c.risk} risk always needs ${floor === 2 ? "two approvers" : "an approver"}.`
+          : `Allowed by policy (${allow!.note}). ${always}`,
     };
   }
   return {
