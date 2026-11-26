@@ -1,4 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { usePortfolio } from "../../portfolio";
+import { useProblems } from "../problems-context";
+import { splitOpen } from "../problems";
+import { Panel } from "../ds";
+import { PathView, Pulse, type Overview } from "./Home";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Download, X } from "lucide-react";
 import { api } from "../../api";
@@ -141,6 +146,12 @@ type View = "sources" | "logtypes" | "quality";
 export function TelemetrySourcesPage() {
   const inScope = useInScope();
   const all = useLoad(() => api.get<Row[]>("/telemetry"));
+  // Home's "Where the data stops" and "Signal pulse" panels, on the same data (design language: one shape per kind).
+  const { scope: pathScope, hours: pathHours, tick: pathTick } = useScope();
+  const ovPath = useLoad(() => api.get<Overview>(`/console/overview?hours=${pathHours}${pathScope ? `&customerId=${pathScope}` : ""}`), [pathScope, pathHours, pathTick]);
+  const { rows: portfolioRows } = usePortfolio();
+  const problemRows = useProblems().rows;
+  const ownProblems = splitOpen(problemRows ?? [], pathScope).own;
   const data = all.data?.filter((r) => inScope(r.customer_id, true));
   const [params, setParams] = useSearchParams();
   const view = (["sources", "logtypes", "quality"].includes(params.get("view") ?? "") ? params.get("view") : "sources") as View;
@@ -210,6 +221,21 @@ export function TelemetrySourcesPage() {
     >
       <ErrorBlock error={all.error} what="telemetry sources" />
       {!data && !all.error && <LoadingBlock rows={6} />}
+      {ovPath.data && portfolioRows && (
+        <div className="grid grid-cols-12 gap-[22px]">
+          <Panel className="col-span-12 xl:col-span-7" title="Where the data stops" sub="source → collection → Splunk → OpsX">
+            <PathView
+              rows={ovPath.data.matrix.filter((m) => !pathScope || m.id === pathScope)}
+              envOf={(id) => ovPath.data?.environments.find((e) => e.customerId === id) ?? null}
+              portfolio={portfolioRows}
+              problems={ownProblems}
+            />
+          </Panel>
+          <Panel className="col-span-12 xl:col-span-5" title="Signal pulse" sub="stops and recoveries in the last hour">
+            <Pulse events={ovPath.data.activity} brokenSteady={ownProblems.some((p) => p.condition === "broken" && p.state === "active")} />
+          </Panel>
+        </div>
+      )}
       {data && sources.length > 0 && <ApprovalHint />}
       {data && <Decisions onDone={all.reload} />}
       {data && sources.length === 0 && (

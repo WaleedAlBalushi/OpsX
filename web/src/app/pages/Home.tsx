@@ -22,7 +22,7 @@ import { areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from ".
 // Read only. Owner APIs (unchanged from the previous Home): /api/situations + /api/issues (problems), /api/portfolio,
 // /api/console/overview, /api/ingestion/fleet, /api/aws/accounts, /api/aws/command-center.
 
-interface Env {
+export interface Env {
   id: string;
   name: string;
   customerId: string | null;
@@ -33,7 +33,7 @@ interface Env {
   infrastructure?: { condition: string; note: string };
   resources: { cpuPercent: number | null; memPercent: number | null; disk: { usedPercent: number | null } | null } | null;
 }
-interface Overview {
+export interface Overview {
   lastCheck: string | null;
   matrix: Array<{ id: string; name: string; status: string; splunk: string | null; telemetry: { condition: string | null; note: string } }>;
   activity: Array<{ key: string; at: string; kind: string; title: string; condition: string; customer: string | null }>;
@@ -267,7 +267,7 @@ function Queue({ list, loading, selected, onOpen, scoped }: { list: Problem[]; l
 }
 
 // Source → collection → Splunk → OpsX for each customer. Purple dashed marks where OpsX suspects the break.
-function PathView({ rows, envOf, portfolio, problems }: { rows: Overview["matrix"]; envOf: (id: string) => Env | null; portfolio: PortfolioRow[]; problems: Problem[] }) {
+export function PathView({ rows, envOf, portfolio, problems }: { rows: Overview["matrix"]; envOf: (id: string) => Env | null; portfolio: PortfolioRow[]; problems: Problem[] }) {
   if (!rows.length) return <EmptyNote title="No customer connected">Connect a customer's Splunk to see its data path.</EmptyNote>;
   return (
     <>
@@ -323,7 +323,7 @@ function LinkLine({ s, label }: { s: "ok" | "suspect" | "unknown" | "none"; labe
 }
 
 // Daily ingestion against the approved allowance, 14 days ending today. Missing days and an unknown today are drawn.
-function IngestChart({ a }: { a: Allowance }) {
+export function IngestChart({ a }: { a: Allowance }) {
   const [hover, setHover] = useState<number | null>(null);
   const days = useMemo(() => {
     const today = new Date(a.evaluatedAt ?? Date.now());
@@ -363,7 +363,7 @@ function IngestChart({ a }: { a: Allowance }) {
 }
 
 // Stops and recoveries per source in the last hour (opened / verified recovered events), so flapping is visible.
-function Pulse({ events, brokenSteady }: { events: Overview["activity"]; brokenSteady: boolean }) {
+export function Pulse({ events, brokenSteady }: { events: Overview["activity"]; brokenSteady: boolean }) {
   const [hover, setHover] = useState<string | null>(null);
   const SPAN = 60;
   const end = Date.now();

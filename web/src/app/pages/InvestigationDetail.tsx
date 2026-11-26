@@ -249,8 +249,8 @@ export function AlarmPage() {
             </div>
           )}
           {!closed && (grouped?.cause || inv) && (
-            <div className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
-              <div className="text-xs text-muted-foreground">Probable cause, not confirmed</div>
+            <div className="rounded-xl border border-hypothesis/35 bg-hypothesis/8 px-3.5 py-3 text-sm">
+              <div className="mb-1 inline-flex rounded-md border border-hypothesis/35 bg-hypothesis/10 px-1.5 py-0.5 text-[10.5px] font-semibold tracking-[0.07em] text-hypothesis uppercase">Probable cause · not confirmed</div>
               {grouped?.cause ? `${cap(grouped.cause)}.` : firstSentence(inv!.conclusion)}
             </div>
           )}
@@ -632,7 +632,11 @@ export function SituationPage() {
             </Section>
           </div>
           <div className="flex min-w-0 flex-col gap-5">
-            <Section title="Hypothesis" description={s.cause ? "Confirmed by an engineer" : "From explicit rules, never AI. Not proven"}>
+            <Section
+              title="Hypothesis"
+              description={s.cause ? "Confirmed by an engineer" : "From explicit rules, never AI. Not proven"}
+              className={s.cause ? "border-status-ok/35" : "border-hypothesis/35 bg-[color-mix(in_oklab,var(--shadow)_7%,var(--canvas))]"}
+            >
               <div className="space-y-2 text-sm">
                 <p className="font-medium text-foreground">{s.cause ?? (a.cause ? cap(a.cause) : "Not worked out yet")}</p>
                 {s.cause && a.cause && <p className="text-muted-foreground">OpsX's view: {a.cause}</p>}

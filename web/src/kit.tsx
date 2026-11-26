@@ -224,7 +224,16 @@ export function StateBadge({
       ? "Not set"
       : v.charAt(0).toUpperCase() + v.slice(1).replace("_", " "));
   return (
-    <span className={`pill tone-${v === "none" ? "muted" : toneOf(v)}`}>
+    <span className={`pill tone-${v === "none" ? "muted" : toneOf(v)}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      {/* The status shape of the design language (§5), so old pages read like the rebuilt ones. */}
+      {v !== "none" && (
+        <span
+          className="ox-pip"
+          data-s={v === "broken" || v === "degraded" || v === "healthy" ? v : "unknown"}
+          aria-hidden="true"
+          style={{ transform: v === "broken" ? "rotate(45deg) scale(.8)" : "scale(.8)" }}
+        />
+      )}
       {text}
     </span>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronLeft, ChevronRight, Plug, Plus } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
@@ -525,8 +525,10 @@ export function CustomerPage() {
       {tab === "topology" && <CustomerTopologyV3 customerId={id} />}
       {tab !== "profile" && tab !== "setup" && tab !== "ingestion" && tab !== "siem" && tab !== "topology" && (
         <div className="legacy flex flex-col gap-4">
-          {tab === "telemetry" && <CustomerTelemetry customerId={id} />}
-          {tab === "aws" && <AwsCustomerNote customerId={id} />}
+          {/* The rebuilt sections, scoped to this customer, replace the old embedded copies (design language: one place
+              per kind of information). Old links with ?tab=telemetry or ?tab=aws land there. */}
+          {tab === "telemetry" && <Navigate to={`/telemetry?customer=${id}`} replace />}
+          {tab === "aws" && <Navigate to={`/aws?customer=${id}`} replace />}
           {tab === "evidence" && (
             <>
               <div className="v3 flex flex-wrap gap-2">

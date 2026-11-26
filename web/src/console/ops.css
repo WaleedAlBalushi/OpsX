@@ -1244,6 +1244,8 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 .legacy .dk-card.t-bad { background: color-mix(in oklab, var(--bad) 6%, var(--canvas)); }
 /* An old page whose own title repeats the V3 frame's title (only where the old head holds no actions). */
 .legacy-nohead .page-head { display: none; }
+/* An old view whose verdict card repeats the V3 brief above it (one headline per page). */
+.legacy-noverdict .verdict { display: none; }
 /* Old figure tiles inside V3 read like the V3 strip (StatStrip / KpiStrip): one bordered strip with hairline rules,
    numbers in the heading face instead of monospace. Logic and markup unchanged. */
 /* Rules come from each tile's right and bottom shadow; the strip clips the outer ones, and an unfilled last row stays

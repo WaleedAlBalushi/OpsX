@@ -52,9 +52,11 @@ export function Tag({
   children: ReactNode;
 }) {
   const Icon = ICON[tone];
+  // Old pages use the same status shapes as the rebuilt ones (docs/design/DESIGN_LANGUAGE.md §5); info keeps its icon.
+  const shape = tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : tone === "unk" ? "unknown" : null;
   return (
     <span className={`dk-tag t-${tone}`} title={MEANS[tone]}>
-      <Icon size={13} aria-hidden="true" />
+      {shape ? <span className="ox-pip" data-s={shape} aria-hidden="true" style={{ transform: shape === "broken" ? "rotate(45deg) scale(.85)" : "scale(.85)" }} /> : <Icon size={13} aria-hidden="true" />}
       {children}
     </span>
   );

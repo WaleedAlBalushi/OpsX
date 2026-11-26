@@ -364,7 +364,7 @@ export function EnvironmentPage() {
       <LinkTabs label="Environment views" tabs={VIEWS.map((v) => ({ label: v.label, to: `${pathname}?tab=${v.key}`, active: v.key === view }))} />
       {view === "overview" && (env ? <EnvOverview e={env} here /> : envs.error ? <ErrorBlock error={envs.error} what="the environment summary" /> : <LoadingBlock rows={5} />)}
       {view === "health" && (
-        <div className="legacy">
+        <div className="legacy legacy-noverdict">
           <TopbarOff.Provider value={true}>
             <TelemetrySiem only={id} />
           </TopbarOff.Provider>
