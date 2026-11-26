@@ -85,6 +85,8 @@
   --color-status-bad: var(--bad);
   --color-status-unknown: var(--dim);
   --color-status-info: var(--info);
+  /* Probable causes and suspected links: a hypothesis until a person confirms it (docs/design/DESIGN_LANGUAGE.md §3). */
+  --color-hypothesis: var(--shadow);
   --font-sans: var(--font);
   --font-heading: var(--font-head);
   --font-mono: var(--mono);
@@ -120,6 +122,34 @@
   0% { opacity: 0.55; transform: scale(1); }
   100% { opacity: 0; transform: scale(1.9); }
 }
+/* Design language primitives (docs/design/DESIGN_LANGUAGE.md §5–7): status shapes, the freshness beat, a flow
+   dot on a healthy path, the dashed hypothesis link, bars growing in. Only these move continuously. */
+@layer components {
+  .ox-pip { display: inline-block; flex: none; width: 10px; height: 10px; }
+  .ox-pip[data-s="broken"] { width: 9px; height: 9px; background: var(--bad); transform: rotate(45deg); border-radius: 2px; }
+  .ox-pip[data-s="degraded"] { background: var(--warn); clip-path: polygon(50% 4%, 100% 96%, 0 96%); }
+  .ox-pip[data-s="unknown"] { border: 1.6px dashed var(--muted-fg); border-radius: 50%; }
+  .ox-pip[data-s="healthy"] { background: var(--ok); border-radius: 50%; }
+  .ox-pip[data-s="recovering"] { border: 2px solid var(--ok); border-left-color: transparent; border-radius: 50%; animation: ox-spin 2.2s linear infinite; }
+  .ox-pip[data-s="none"] { background: var(--border-strong); border-radius: 50%; }
+  .ox-beat { animation: ox-beat 2.4s ease-out infinite; }
+  .ox-grow { transform-origin: bottom; animation: ox-grow var(--dur-3) var(--ease-out) both; }
+  .ox-rise { animation: ox-rise 0.45s var(--ease-out) both; }
+  .ox-link { position: relative; height: 2px; background: var(--border-strong); }
+  .ox-link[data-s="ok"] { background: color-mix(in oklab, var(--ok) 55%, transparent); }
+  .ox-link[data-s="ok"]::after { content: ""; position: absolute; top: -2px; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: ox-flow 2.6s linear infinite; }
+  .ox-link[data-s="suspect"] { background: repeating-linear-gradient(90deg, var(--shadow) 0 6px, transparent 6px 11px); animation: ox-dash 1s linear infinite; }
+  .ox-link[data-s="unknown"] { background: repeating-linear-gradient(90deg, var(--dim) 0 4px, transparent 4px 8px); }
+  .ox-spine-unknown { background: repeating-linear-gradient(180deg, var(--muted-fg) 0 4px, transparent 4px 7px); }
+  .ox-hatch { background: repeating-linear-gradient(135deg, var(--primary) 0 4px, color-mix(in oklab, var(--primary) 45%, transparent) 4px 8px); }
+}
+@keyframes ox-spin { to { transform: rotate(360deg); } }
+@keyframes ox-beat { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 55%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes ox-grow { from { transform: scaleY(0.05); } to { transform: scaleY(1); } }
+@keyframes ox-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ox-flow { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 6px); opacity: 0; } }
+@keyframes ox-dash { to { background-position: 11px 0; } }
+
 @layer components {
   [data-slot="collapsible-content"] { overflow: hidden; }
   [data-slot="collapsible-content"][data-state="open"] { animation: v3-collapse-down var(--dur-2) var(--ease-out); }

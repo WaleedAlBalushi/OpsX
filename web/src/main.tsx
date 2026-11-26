@@ -17,6 +17,7 @@ import "./app/app.css"; // first: declares the CSS layer order (old styles lowes
 import { AuthProvider, useAuth } from "./auth";
 import { AppShell } from "./app/AppShell";
 import { CommandCenter } from "./app/pages/CommandCenter";
+import { HomePage } from "./app/pages/Home";
 import { CustomerPage, CustomersPage } from "./app/pages/Customers";
 import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./app/pages/Telemetry";
 import { TelemetrySourcesPage } from "./app/pages/TelemetrySources";
@@ -181,7 +182,10 @@ function Routed() {
     <AppShell>
       <ReturnAfterLogin />
       <Routes>
-        <Route path="/" element={<CommandCenter />} />
+        {/* Home in the new design language (docs/design/DESIGN_LANGUAGE.md); the previous V3 Home stays at
+            /home/previous for side-by-side comparison until the owner approves the new one. */}
+        <Route path="/" element={<HomePage />} />
+        <Route path="/home/previous" element={<CommandCenter />} />
         {/* The old overview, kept during the rebuild for side-by-side comparison. */}
         <Route path="/classic/overview" element={<Overview />} />
         <Route path="/issues" element={<AlarmsPage />} />

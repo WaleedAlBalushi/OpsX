@@ -33,6 +33,15 @@ const DOT: Record<Tone, string> = {
 };
 export const toneText = (t: Tone) => TEXT[t];
 
+/** A status as a shape (docs/design/DESIGN_LANGUAGE.md §5): Broken diamond, Degraded triangle, Unknown dashed ring,
+ *  Healthy dot, Recovering open ring. Always next to a word; never the only signal. */
+export type PipState = "broken" | "degraded" | "unknown" | "healthy" | "recovering" | "none";
+export const pipOf = (condition: string | null | undefined, recovering = false): PipState =>
+  recovering ? "recovering" : condition === "broken" || condition === "degraded" || condition === "healthy" ? condition : "unknown";
+export function StatusPip({ state, className }: { state: PipState; className?: string }) {
+  return <span aria-hidden className={cn("ox-pip", className)} data-s={state} />;
+}
+
 export function StatusIcon({ tone, className }: { tone: Tone; className?: string }) {
   const Icon = tone === "ok" ? CircleCheck : tone === "warn" ? TriangleAlert : tone === "bad" ? OctagonX : CircleHelp;
   return <Icon aria-hidden className={cn("size-4 shrink-0", TEXT[tone], className)} />;

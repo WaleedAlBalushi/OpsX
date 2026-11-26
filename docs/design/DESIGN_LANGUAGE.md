@@ -1,0 +1,178 @@
+# OpsX design language
+
+The rules every OpsX page follows. They come from the Home prototype the owner approved on 26 Nov 2026
+(canvas "OpsX Home — Command Center prototype"). If a page and this file disagree, this file wins; if this file is
+silent, follow the closest pattern here and add the rule to this file in the same change.
+
+Product rules still come first (`AGENTS.md`): no data is never Healthy, an integration failure is not a customer
+outage, condition and evidence quality stay separate answers, a cause is a hypothesis until a person confirms it,
+acknowledged is not recovered, no fake data.
+
+---
+
+## 1. Principles
+
+1. **Answer first.** The top of every page says, in one sentence, what is happening and what to do next. Numbers and
+   lists support that sentence; they never replace it.
+2. **One shape per kind of information.** A queue looks like a queue, a trend like a chart, a path like a path.
+   Never a grid of identical boxes. If two panels look the same, one of them is the wrong shape.
+3. **Context travels with the eye.** Scope (customer), time window and evidence freshness are always visible and
+   always apply to the whole page.
+4. **Preview, don't navigate.** Selecting a thing opens its preview beside the page. A full page is one click further,
+   never the first step.
+5. **Honest by construction.** Unknown has its own look. Hypotheses have their own colour. Estimates say "estimate".
+   Missing values are a dash with a reason, never 0.
+6. **Quiet chrome, loud signal.** Navigation, headers and borders stay calm so that a Broken item is the loudest thing
+   on the screen.
+
+## 2. Layout
+
+```
+┌──────┬─────────────────────────────────────────────────────────────┐
+│ rail │ top bar: scope segments · freshness pills · search           │
+│ 68px ├─────────────────────────────────────────────────────────────┤
+│      │ BRIEF: count orb · severity · one-sentence headline ·        │
+│      │        hypothesis line · primary action · summary chips      │
+│      ├──────────────────────────────┬──────────────────────────────┤
+│      │ primary work (7 of 12)       │ context (5 of 12)            │
+│      │ e.g. ranked queue            │ e.g. customers, AWS          │
+│      ├──────────────────────────────┼──────────────────────────────┤
+│      │ explanation (path, pulse)    │ capacity (ingestion, cost)   │
+└──────┴──────────────────────────────┴──────────────────────────────┘
+                                          side preview slides in from the right
+```
+
+- **Grid:** 12 columns, 22 px gap. Primary work spans 7, context spans 5. Under 1180 px every panel spans 12.
+- **Content width:** max 1560 px, padding 28 px (16 px on a phone).
+- **Order on a phone:** brief, primary work, context, explanation, capacity. The rail becomes a top strip.
+- **No page title + paragraph.** The brief replaces it. A page without an urgent item still gets a brief
+  ("Nothing needs you", with the calm variant).
+- **No repeated tab rows.** One level of tabs at most under the brief; sub-views are segmented controls inside the
+  panel that owns them.
+
+## 3. Colour
+
+All colours come from the existing tokens (`web/src/styles.css`, mapped for Tailwind in `web/src/app/app.css`).
+Never write a hex value in a page; use the token or the Tailwind class.
+
+| Role | Token | Tailwind | Used for |
+|---|---|---|---|
+| Page | `--bg` | `bg-background` | the page behind panels |
+| Panel | `--canvas` | `bg-sidebar` | panels, rail, drawer |
+| Raised | `--card` | `bg-card` | rows, nodes, tiles inside a panel |
+| Hover / selected | `--muted` mixed | `bg-accent` | hover; selected adds a primary ring |
+| Border | `--border`, `--border-strong` | `border`, `border-input` | hairlines only, never heavy |
+| Text | `--fg`, `--fg-2`, `--muted-fg` | `text-foreground`, `text-muted-foreground` | body, secondary, labels |
+| Accent | `--primary` (#00B0B9) | `bg-primary`, `text-primary` | one primary action per view, selection, focus |
+| Broken | `--bad` | `text-status-bad` | a promise is not met now |
+| Degraded | `--warn` | `text-status-warn` | working, outside what was approved |
+| Healthy | `--ok` | `text-status-ok` | met, with fresh evidence |
+| Unknown | `--dim` / `--muted-fg` | `text-status-unknown` | no or stale evidence |
+| Info | `--info` | `text-status-info` | neutral facts, links in charts |
+| Hypothesis | `--shadow` (purple) | `text-hypothesis` | probable causes, suspected links, "not confirmed" |
+
+Rules:
+- Status is **never colour alone**: every status has a shape (section 5) and a word.
+- Red and amber appear only on things that are wrong. Decoration never uses status colours.
+- The accent appears at most once as a filled button per view.
+- Both themes work from the same tokens; test light and dark.
+
+## 4. Type
+
+| Use | Font | Size / weight |
+|---|---|---|
+| Headline (brief) | Kanit (`font-heading`) | 26 px, 500 (21 px on a phone) |
+| Panel title | Kanit | 16 px, 600 |
+| Big number | Kanit | 20–30 px, 600, tabular |
+| Body | Titillium Web (`font-sans`) | 15 px, 400 |
+| Label, meta | Titillium Web | 12–12.5 px, muted |
+| IDs, times, data | Geist Mono (`font-mono`) | 11.5–12.5 px |
+
+- Sentence case everywhere. Uppercase only for tiny tags (10.5 px, letter-spacing .06em).
+- Numbers that change are tabular (`tabular-nums`).
+
+## 5. Status shapes
+
+| State | Shape | Notes |
+|---|---|---|
+| Broken | filled diamond, red | |
+| Degraded | filled triangle, amber | |
+| Unknown | dashed hollow circle, grey | stale evidence too |
+| Healthy | filled circle, green | |
+| Recovering | open green ring, slowly turning | not verified: never drawn as Healthy |
+
+The same shapes appear in rows, chips, nodes, scope segments and the drawer header (component `StatusPip`).
+
+## 6. Components
+
+Each has one job. Build new pages from these; add a new component only when none fits, and document it here.
+
+- **Rail** — icon navigation, 68 px. Tooltip on hover/focus, badge for counts that need action. Current section
+  filled with the accent tint.
+- **Top bar** — sticky. Scope segments (each with its worst status pip and a count), freshness pills (green beat when
+  fresh, dashed when unknown), search. Applies to the whole page.
+- **Brief** — the answer. Count orb (ring = share broken), severity word, where (customer · area · mode), one-sentence
+  headline, hypothesis line with the purple "Hypothesis" tag, one primary action, summary chips (each with a pip and
+  a definition on hover). Background: a faint radial tint of the worst status over the panel colour.
+- **Priority queue** — ranked rows: status spine on the left edge, pip + title, tags (customer, area, state), the
+  probable cause in one line prefixed "probably", age in mono, impact bar ("N more may be affected"). Row hover
+  shifts 2 px; selected row gets the primary ring. Click opens the side preview.
+- **Posture card** — one per customer: pip, name, mode (Live / Onboarding · no alerts sent), problem count, four area
+  cells (Telemetry, Splunk server, Service, Infrastructure), check bar (healthy / failing / unknown), 14-day ribbon
+  (share of checks healthy per day) with a readout line that follows the hover. Click scopes the page.
+- **Path diagram** — source → collection → Splunk → OpsX. Nodes take the status look; links are solid green with a
+  moving dot when data flows, dashed purple where OpsX suspects the break, dashed grey where OpsX has no check.
+  Labels on links carry evidence ("98 KB / 15 min", "read 5 m ago").
+- **Bar chart against a limit** — daily bars, a dashed limit line labelled with its value, bars over the limit in amber,
+  today hatched ("so far"), missing days dashed and labelled "no entry", projection as a short amber tick
+  marked "low confidence". Readout line follows the hover.
+- **Pulse lanes** — one lane per source, red down-segments and ticks for stop/back, an insight line above that
+  states the pattern ("flapping …") and a readout line below.
+- **Ring gauge** — for one ratio against a limit (budget). Over 100 % draws a second lap.
+- **Stat trio** — three small tiles inside a panel (value + "/ total"), each with a hover definition. Never more
+  than three, never as the page's main element.
+- **Side preview** — slides in from the right (520 px, full width on a phone) over a dim scrim. Header: pip, state,
+  kind, close. Body for a problem: title + meta tags, hypothesis card (purple, "OpsX suggests; a person confirms"),
+  recovering note, "How it unfolded" chain, "Checked and ruled out" (collapsible), possibly affected, next steps.
+  Footer: one primary action (open the full page), then secondary actions.
+- **Chips, tags, pills** — chip = count with a pip (summary); tag = small label inside a row; pill = live freshness.
+- **Empty, loading, error, stale, not connected** — every panel has all five. Empty says why and what to do;
+  loading keeps the panel's shape (skeleton); error names what failed and that it is not the customer's outage;
+  stale shows the age and turns the freshness pill dashed; not connected links to Settings › Connections.
+
+## 7. Interaction and motion
+
+- Hover: 120 ms (`--dur-1`) colour or 2 px shift. Open/close: 200–340 ms (`--dur-2`), `--ease-out`.
+  Charts grow in once (420 ms, `--dur-3`), staggered 25–30 ms per bar.
+- Only two things move continuously: the freshness beat and the flow dot on a healthy path, plus the recovering ring.
+  Nothing else loops.
+- Every chart has a readout line that answers the hover in words; tooltips are a backup, not the only way.
+- Selecting changes the URL (`?open=`, `?customer=`) so Back, reload and shared links keep it.
+- `prefers-reduced-motion` turns all motion off.
+
+## 8. Data honesty in the UI
+
+- Every number shows where it came from and how fresh it is (freshness pill, "read 5 m ago", source line).
+- Unknown and "not read" are drawn, never hidden; a missing day is a dashed bar labelled "no entry".
+- A cause is shown in purple with the word Hypothesis until a person confirms it.
+- Recovering is never green-filled; it closes only with fresh evidence.
+- Shared resources (a shared Splunk, the AWS account) are counted once and never as one customer's problem.
+- Prototypes and demos carry a visible banner and say no action runs.
+
+## 9. Accessibility
+
+- Real buttons and links; icon-only buttons have `aria-label`.
+- Text contrast 4.5:1 in both themes (labels included); status differs in shape and lightness, not hue alone.
+- Keyboard: every row, segment, card header and chart lane is reachable; the side preview takes focus on open and
+  returns it on close.
+- Touch targets at least 40 px in the rail and top bar.
+
+## 10. Applying this to a page (checklist)
+
+1. Write the page's one question and its brief sentence for each state (urgent, calm, unknown, not connected).
+2. Pick the primary work panel (7) and the context panel (5). Choose each panel's shape from section 6.
+3. Map every colour to a token; every status to a shape + word.
+4. Wire scope, window and freshness from the top bar; selection to `?open=` and the side preview.
+5. Add the five states to every panel.
+6. Check: desktop, 1280, phone (375 px, no sideways scroll), light and dark, keyboard only, reduced motion.
+7. Record the page in `docs/rebuild/V3_PROGRESS.md` and update `docs/CODE_MAP.md`.

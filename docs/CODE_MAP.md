@@ -14,7 +14,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 
 | Task | Map section | The one doc to open (if needed) |
 |---|---|---|
-| Fix or change a page | §2, recipe 5.4 | `docs/UI_GUIDE.md` (how pages are built) |
+| Fix or change a page | §2, recipe 5.4 | `docs/design/DESIGN_LANGUAGE.md` (the approved look: layout, colours, shapes, components, checklist), then `docs/UI_GUIDE.md` |
 | Product redesign (2026-11-18, proposal) | — | `docs/REDESIGN_PLAN.md` |
 | Where a feature belongs / moving one | §3 | `docs/INFORMATION_ARCHITECTURE.md` |
 | Check or status logic | §3, recipe 5.2 | `docs/ASSURANCE_CHECKS.md` |
@@ -42,7 +42,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 
 | URL | Web page (`web/src/pages/`) | Server (`server/src/`) |
 |---|---|---|
-| `/` | `Overview.tsx`, `console/Visibility.tsx` | `assurance/console.controller.ts`, `states.ts` |
+| `/` | V3: `app/pages/Home.tsx` (design language; previous V3 Home `app/pages/CommandCenter.tsx` at `/home/previous`); old: `Overview.tsx`, `console/Visibility.tsx` | `assurance/console.controller.ts`, `states.ts`, `aws/intel.controller.ts` |
 | `/issues`, `/issues/:id` | `Issues.tsx`, `IssueWhy.tsx`, `Investigation.tsx` (playbook run) | `assurance/work.controller.ts`, `playbooks.ts`, `investigate.ts` |
 | `/issues/situations[/:id]` | `Situations.tsx`, `SituationDetail.tsx` | `assurance/situations.ts`, `correlate.ts`, `situations.controller.ts` |
 | `/issues/changed` | `WhatChanged.tsx`, `console/EvidenceTimeline.tsx` | `assurance/workspaces.controller.ts` |
