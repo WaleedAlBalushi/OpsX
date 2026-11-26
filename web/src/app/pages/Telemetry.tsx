@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { BandBars, Legend, LineChart } from "../charts";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, MoreLink, PageHeader, Section, StatStrip, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, MoreLink, PageHeader, Section, StatStrip, V3Page , FilterChips } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Rebuilt here: Matrix, History,
@@ -161,27 +161,17 @@ export function MatrixPage() {
       {data && data.cells.length === 0 && <EmptyNote title="No log types learned yet">They appear after discovery has run on this customer's Splunk.</EmptyNote>}
       {data && data.cells.length > 0 && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {(
-              [
-                ["lost", "Hosts not reporting a log type", lostHosts.size, "bad"],
-                ["unknown", "Hosts OpsX can't evaluate", unknownHosts.size, "unk"],
-                ["unchecked", "Hosts with unchecked log types", unchecked.size, "info"],
-              ] as const
-            ).map(([k, label, n, tone]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={focus === k}
-                onClick={() => setFocus(focus === k ? "" : k)}
-                className={cn("rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/50", focus === k && "border-primary ring-1 ring-primary")}
-              >
-                <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</div>
-                <div className={cn("font-heading text-3xl font-medium tabular-nums", n ? (tone === "bad" ? "text-status-bad" : tone === "unk" ? "text-status-unknown" : "text-status-info") : "text-foreground")}>{n}</div>
-                <div className="text-xs text-muted-foreground">{k === "unchecked" ? "Approve them to start checking" : focus === k ? "Showing only these · click to clear" : "Click to show only these"}</div>
-              </button>
-            ))}
-          </div>
+          <FilterChips
+            label="Show hosts"
+            value={focus}
+            onChange={setFocus}
+            options={[
+              { key: "", label: "All hosts", count: new Set(cells.map((c) => c.host)).size },
+              { key: "lost", label: "Not reporting a log type", count: lostHosts.size, tone: lostHosts.size ? "bad" : undefined },
+              { key: "unknown", label: "Can't evaluate", count: unknownHosts.size, tone: unknownHosts.size ? "unk" : undefined },
+              { key: "unchecked", label: "Unchecked log types", count: unchecked.size, tone: unchecked.size ? "info" : undefined },
+            ]}
+          />
           <div className="flex flex-wrap items-center gap-2">
             <Input type="search" aria-label="Search hosts" placeholder="Search hosts" className="h-8 w-56" value={term} onChange={(e) => setTerm(e.target.value)} />
             {indexes.length > 1 && (
@@ -202,19 +192,20 @@ export function MatrixPage() {
               {data.totalHosts > data.hosts.length ? ` · the ${data.hosts.length} needing attention first, of ${data.totalHosts}` : ""}
             </span>
           </div>
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_300px]">
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="flex min-w-0 flex-col gap-3">
             <div className="overflow-auto rounded-xl border bg-card">
-              <table className="text-xs">
+              <table className="w-full text-xs">
                 <thead>
                   <tr>
                     <th className="sticky left-0 z-10 min-w-48 border-b bg-card px-3 py-2 text-left font-medium text-muted-foreground">Host</th>
                     {types.map((t) => (
-                      <th key={t} className="h-36 border-b px-0.5 align-bottom">
+                      <th key={t} className="h-44 border-b px-0.5 align-bottom">
                         <button
                           type="button"
                           title={`${t}: show this log type across hosts`}
                           onClick={() => pick(null, t)}
-                          className={cn("mx-auto block max-h-32 truncate pb-1 text-left font-normal text-muted-foreground hover:text-foreground [writing-mode:vertical-rl] rotate-180", col === t && "font-medium text-primary")}
+                          className={cn("mx-auto block max-h-40 truncate pb-1 text-left font-normal text-muted-foreground hover:text-foreground [writing-mode:vertical-rl] rotate-180", col === t && "font-medium text-primary")}
                         >
                           {t}
                         </button>
@@ -261,29 +252,30 @@ export function MatrixPage() {
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-col gap-4">
-              <Inspector sel={sel} col={col} column={column} id={id!} />
-              <Section title="What each square means">
-                <ul className="space-y-2 text-xs">
+              <div aria-label="What each square means" className="flex flex-wrap gap-x-5 gap-y-2 rounded-xl border bg-sidebar px-4 py-3">
+                <ul className="contents text-xs">
                   {(["lost", "reporting", "cannot_evaluate", "no_check", "waiting_approval", "seen"] as const).map((k) => (
-                    <li key={k} className="flex items-start gap-2">
-                      <span aria-hidden className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded text-[9px] font-bold", CELL[k].cls)}>{CELL[k].mark}</span>
+                    <li key={k} className="flex items-center gap-2 text-xs" title={CELL[k].means}>
+                      <span aria-hidden className={cn("flex size-4 shrink-0 items-center justify-center rounded text-[9px] font-bold", CELL[k].cls)}>{CELL[k].mark}</span>
                       <span>
                         <span className="font-medium text-foreground">{CELL[k].word}</span>
-                        <span className="block text-muted-foreground">{CELL[k].means}</span>
+                        
                       </span>
                     </li>
                   ))}
-                  <li className="flex items-start gap-2">
-                    <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded bg-status-warn text-[9px] font-bold text-white">✕</span>
-                    <span><span className="font-medium text-foreground">Health log stopped</span><span className="block text-muted-foreground">A device-alive log stopped, not a security log.</span></span>
+                  <li className="flex items-center gap-2 text-xs">
+                    <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded bg-status-warn text-[9px] font-bold text-white">✕</span>
+                    <span><span className="font-medium text-foreground">Health log stopped</span></span>
                   </li>
-                  <li className="flex items-start gap-2">
-                    <span aria-hidden className="mt-0.5 size-4 shrink-0 rounded border border-dashed border-border" />
-                    <span><span className="font-medium text-foreground">Blank</span><span className="block text-muted-foreground">The host doesn't send that log type. Not a failure.</span></span>
+                  <li className="flex items-center gap-2 text-xs">
+                    <span aria-hidden className="size-4 shrink-0 rounded border border-dashed border-border" />
+                    <span><span className="font-medium text-foreground">Blank</span></span>
                   </li>
                 </ul>
-              </Section>
+              </div>
+            </div>
+            <div className="flex flex-col gap-4">
+              <Inspector sel={sel} col={col} column={column} id={id!} />
             </div>
           </div>
         </>

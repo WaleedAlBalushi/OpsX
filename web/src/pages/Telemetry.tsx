@@ -840,12 +840,12 @@ export function TelemetrySources() {
               />
               <span className="dk-toggle" role="group" aria-label="Layout" style={{ alignSelf: "flex-end" }}>
                 {(["cards", "table"] as const).map((k) => (
-                  <button key={k} type="button" aria-pressed={(layout ?? (monitored.length > 150 ? "table" : "cards")) === k} onClick={() => setLayout(k)}>
+                  <button key={k} type="button" aria-pressed={(layout ?? "cards") === k} onClick={() => setLayout(k)}>
                     {k === "cards" ? "Cards" : "Table"}
                   </button>
                 ))}
               </span>
-              {(layout ?? (monitored.length > 150 ? "table" : "cards")) === "cards" ? (
+              {(layout ?? "cards") === "cards" ? (
                 <SourceCards rows={(data ?? []).filter((r) => [...SILENCE, "telemetry_logtype", "telemetry_forwarder", "telemetry_volume", "telemetry_quality"].includes(r.kind) && (!category || categoryOf(r) === category))} />
               ) : (
                 <SourceTable

@@ -82,7 +82,7 @@ export function EnvironmentsPage() {
   const [mode, setMode] = useState<"cards" | "table" | null>(null);
   const [filter, setFilter] = useState<"all" | "attention" | "unreachable">("all");
   const [text, setText] = useState("");
-  const shown = mode ?? (list.length > 12 ? "table" : "cards");
+  const shown = mode ?? "cards"; // cards by default (owner); the table is one click away
   const bad = list.filter((e) => rank(e) < 4).length;
   const unreachable = list.filter((e) => !e.reachable).length;
   const appWarn = list.filter((e) => e.reachable && e.health !== "healthy").length;
@@ -139,7 +139,7 @@ export function EnvironmentsPage() {
           {visible.length === 0 ? (
             <EmptyNote title="Nothing matches">Change the filter or the search.</EmptyNote>
           ) : shown === "cards" ? (
-            <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+            <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))] gap-4">
               {visible.map((e) => (
                 <EnvCard key={e.id} e={e} customer={customer(e)} notGreen={infra.data?.find((x) => x.id === e.id)?.health?.notGreen ?? []} sched={sched.data?.servers.find((x) => x.id === e.id)?.scheduler ?? null} />
               ))}

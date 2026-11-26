@@ -57,7 +57,7 @@ export function Environments({ embedded }: { embedded?: boolean } = {}) {
   const [text, setText] = useState("");
   const infra = useLoad(() => api.get<InfraRow[]>("/infrastructure"), [tick]);
   const sched = useLoad(() => api.get<Sched>("/telemetry/scheduled-searches"), [tick]);
-  const shown = mode ?? (list.length > 12 ? "table" : "cards");
+  const shown = mode ?? "cards";
   const bad = list.filter((e) => rank(e) < 4).length;
   const customer = (e: Env) => (e.customerId ? (rows?.find((r) => r.id === e.customerId)?.name ?? "Customer") : "Shared");
   return (

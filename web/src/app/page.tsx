@@ -489,7 +489,6 @@ export function DayBars({
   const values = days.map((d) => d.value ?? 0);
   const max = Math.max(1, limit ?? 0, ...values, today?.estimate ?? 0) * 1.1;
   const w = 100 / Math.max(1, days.length);
-  const y = (v: number) => height - (v / max) * height;
   const { i: hot, handlers } = useSlots(days.length);
   const hd = hot === null ? null : days[hot];
   const isToday = hot === days.length - 1 && !!today;
@@ -506,33 +505,34 @@ export function DayBars({
         )}
       </ChartTip>
     )}
-    <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="h-40 w-full overflow-visible" role="img" aria-label="Daily volume against the allowance">
-      <defs>
-        <pattern id="v3-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <line x1="0" y1="0" x2="0" y2="3" stroke="var(--color-border)" strokeWidth="1" />
-        </pattern>
-      </defs>
+    {/* HTML bars, not a stretched SVG (design language §6): crisp at any width; dashed limit line; today's estimate
+        as a faint bar behind today; a day without data is a dashed stub, never zero. */}
+    <div role="img" aria-label="Daily volume against the allowance" className="relative flex items-end gap-[3px] border-b border-border" style={{ height }}>
       {days.map((d, i) => {
         const last = i === days.length - 1 && today;
         const v = last ? (today.used ?? 0) : d.value;
         const over = limit !== null && (v ?? 0) > limit;
+        const pct = (x: number) => Math.min(100, (x / max) * 100);
         return (
-          <g key={d.day} opacity={hot !== null && hot !== i ? 0.55 : 1} className="transition-opacity duration-(--dur-1)">
+          <div key={d.day} className={cn("relative flex h-full min-w-[4px] flex-1 items-end transition-opacity duration-(--dur-1)", hot !== null && hot !== i && "opacity-55")}>
             {last && today.estimate !== null && (
-              <rect x={i * w + w * 0.15} width={w * 0.7} y={y(today.estimate)} height={height - y(today.estimate)} fill="var(--color-status-info)" opacity="0.25" rx="0.6" />
+              <span className="absolute inset-x-0 bottom-0 rounded-t-[3px] bg-status-info/25" style={{ height: `${pct(today.estimate)}%` }} />
             )}
             {v === null ? (
-              <rect x={i * w + w * 0.15} width={w * 0.7} y={height * 0.6} height={height * 0.4} fill="url(#v3-hatch)" />
+              <span className="block h-[40%] w-full rounded-t-[3px] border border-b-0 border-dashed border-input" />
             ) : (
-              <rect className="v3-grow-y" x={i * w + w * 0.15} width={w * 0.7} y={y(v)} height={height - y(v)} rx="0.6" fill={over ? "var(--color-status-warn)" : "var(--color-status-info)"} />
+              <span
+                className={cn("ox-grow relative block w-full rounded-t-[3px]", over ? "bg-status-warn" : "bg-status-info")}
+                style={{ height: `${Math.max(1.5, pct(v))}%`, animationDelay: `${Math.min(i, 40) * 12}ms` }}
+              />
             )}
-          </g>
+          </div>
         );
       })}
       {limit !== null && (
-        <line x1="0" x2="100" y1={y(limit)} y2={y(limit)} stroke="var(--color-status-bad)" strokeDasharray="1.5 1" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />
+        <span className="pointer-events-none absolute right-0 left-0 border-t-[1.5px] border-dashed border-status-bad" style={{ bottom: `${Math.min(100, (limit / max) * 100)}%` }} title={`Limit ${format(limit)}`} />
       )}
-    </svg>
+    </div>
     </div>
   );
 }

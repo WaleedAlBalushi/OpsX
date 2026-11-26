@@ -82,7 +82,7 @@ export function CustomersPage() {
   const [sort, setSort] = useState<SortKey>("worst");
   const matrix = (id: string) => ov.data?.matrix.find((x) => x.id === id) ?? null;
   // A table by default (one row per customer, every area side by side); cards are one click away.
-  const view = layout ?? "table";
+  const view = layout ?? "cards"; // the owner prefers cards; the table is one click away
   const q = text.trim().toLowerCase();
   const list = (rows ?? [])
     .filter((r) => state === "all" || (r.overall ?? "unknown") === state)
@@ -199,7 +199,7 @@ export function CustomersPage() {
             <CustomerTable rows={list} matrix={matrix} open={(id) => byCustomer.get(id) ?? null} />
           ) : (
             // The same posture card as Home (design language §6); here a click opens the customer's page.
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))] gap-4">
               {list.map((r) => (
                 <Posture
                   key={r.id}

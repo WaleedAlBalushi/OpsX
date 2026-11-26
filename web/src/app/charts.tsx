@@ -67,36 +67,37 @@ export function BandBars({
   height?: number;
   axis?: [string, string];
 }) {
+  // HTML bars, not a stretched SVG (design language §6, bar chart against a limit): crisp at any width, rounded tops,
+  // a dashed "normal" band, missing hours as dashed stubs labelled by the tip. Same props as before.
   const max = Math.max(1, band?.high ?? 0, ...points.map((p) => p.value ?? 0)) * 1.1;
+  const pct = (v: number) => Math.min(100, (v / max) * 100);
   const w = 100 / Math.max(1, points.length);
-  const y = (v: number) => height - (v / max) * height;
   const { i: hot, handlers } = useSlots(points.length);
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       <div role="group" className="relative rounded-sm outline-offset-2" {...handlers} aria-label={`${label}. Use the arrow keys to read each bar.`}>
-      {hot !== null && points[hot] && <ChartTip at={(hot + 0.5) * w}>{points[hot].tip}</ChartTip>}
-      <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="w-full overflow-visible" style={{ height }} role="img" aria-label={label}>
-        <defs>
-          <pattern id="v3-gap" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="3" stroke="var(--color-border)" strokeWidth="1" />
-          </pattern>
-        </defs>
-        {band && (
-          <rect x="0" width="100" y={y(band.high)} height={Math.max(0.5, y(band.low) - y(band.high))} fill="var(--color-status-ok)" opacity="0.08">
-            <title>{band.label}</title>
-          </rect>
-        )}
-        {hot !== null && <rect x={hot * w} width={w} y={0} height={height} fill="var(--color-foreground)" opacity="0.06" />}
-        {points.map((p, i) => (
-          <g key={p.key} opacity={hot !== null && hot !== i ? 0.55 : 1} className="transition-opacity duration-(--dur-1)">
-            {p.value === null ? (
-              <rect x={i * w + w * 0.15} width={w * 0.7} y={height - 6} height={6} fill="url(#v3-gap)" />
-            ) : (
-              <rect className="v3-grow-y" x={i * w + w * 0.15} width={w * 0.7} y={y(p.value)} height={Math.max(0.5, height - y(p.value))} rx="0.4" fill={FILL[p.tone]} />
-            )}
-          </g>
-        ))}
-      </svg>
+        {hot !== null && points[hot] && <ChartTip at={(hot + 0.5) * w}>{points[hot].tip}</ChartTip>}
+        <div role="img" aria-label={label} className="relative flex items-end gap-[3px] border-b border-border" style={{ height }}>
+          {band && (
+            <div
+              title={band.label}
+              className="pointer-events-none absolute right-0 left-0 border-y border-dashed border-status-ok/50 bg-status-ok/8"
+              style={{ bottom: `${pct(band.low)}%`, height: `${Math.max(1, pct(band.high) - pct(band.low))}%` }}
+            />
+          )}
+          {points.map((p, i) => (
+            <div key={p.key} className="relative flex h-full min-w-[3px] flex-1 items-end">
+              {p.value === null ? (
+                <span className="block h-1.5 w-full rounded-t-[2px] border border-b-0 border-dashed border-input" />
+              ) : (
+                <span
+                  className={cn("ox-grow block w-full rounded-t-[3px] transition-opacity duration-(--dur-1)", hot !== null && hot !== i && "opacity-45")}
+                  style={{ height: `${Math.max(1.5, pct(p.value))}%`, background: FILL[p.tone], animationDelay: `${Math.min(i, 40) * 12}ms` }}
+                />
+              )}
+            </div>
+          ))}
+        </div>
       </div>
       {axis && (
         <div className="flex justify-between text-[11px] text-muted-foreground">

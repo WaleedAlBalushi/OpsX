@@ -575,7 +575,7 @@ export function MiniBars({
     .map((p, i) => (p.normal === null ? null : `${(i + 0.5) * w},${y(p.normal)}`))
     .filter(Boolean);
   return (
-    <svg className="dk-mini" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" role="img" aria-label={label} style={{ height }}>
+    <svg className="dk-mini" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" shapeRendering="crispEdges" role="img" aria-label={label} style={{ height }}>
       {points.map((p, i) =>
         p.value === null ? null : (
           <rect key={p.key} x={i * w + w * 0.15} width={w * 0.7} y={y(p.value)} height={height - y(p.value)} rx={0.6}>

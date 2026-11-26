@@ -683,7 +683,7 @@ function Compute({ rows }: { rows: Resource[] }) {
       {shown.length === 0 ? (
         <EmptyNote title="No instance stored">Check Accounts & Regions: if the inventory read failed or hasn't run, this says nothing about AWS.</EmptyNote>
       ) : (
-        <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))] gap-4">
           {shown.map((r, i) => {
             const v = views[i]!;
             const tone = v.tone as Tone;

@@ -204,9 +204,10 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
     <section aria-label="What matters now" className="ox-rise relative grid grid-cols-1 items-center gap-x-7 gap-y-4 overflow-hidden rounded-[18px] border p-5 md:p-6 xl:grid-cols-[minmax(0,1fr)_auto]"
       style={{ background: `radial-gradient(120% 140% at 0% 0%, color-mix(in oklab, ${tint} 14%, var(--canvas)) 0%, var(--canvas) 55%)` }}>
       <div className="flex min-w-0 items-center gap-5">
-        <div className="relative grid size-[76px] flex-none place-items-center" aria-hidden>
+        {/* 88 px so the word under the number fits inside the ring (it was clipped at 76 px). */}
+        <div className="relative grid size-[88px] flex-none place-items-center" aria-hidden>
           <svg viewBox="0 0 76 76" className="absolute inset-0"><circle cx="38" cy="38" r="33" fill="none" stroke="var(--muted)" strokeWidth="5" /><circle cx="38" cy="38" r="33" fill="none" stroke={broken ? "var(--bad)" : counted.length ? "var(--warn)" : "var(--ok)"} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(Math.max(counted.length ? share : 1, 0.08) * 207.3).toFixed(1)} 207.3`} transform="rotate(-90 38 38)" className="transition-[stroke-dasharray] duration-(--dur-3)" /></svg>
-          <span className="flex flex-col items-center"><span className="font-heading text-[30px] leading-none font-semibold">{counted.length}</span><span className="mt-0.5 text-[10px] tracking-[0.08em] text-muted-foreground uppercase">{counted.length === 1 ? "problem" : "problems"}</span></span>
+          <span className="flex flex-col items-center"><span className="font-heading text-[30px] leading-none font-semibold">{counted.length}</span><span className="mt-1 text-[9px] tracking-[0.04em] text-muted-foreground uppercase">{counted.length === 1 ? "problem" : "problems"}</span></span>
         </div>
         <div className="min-w-0">
           {lead ? (

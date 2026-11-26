@@ -143,6 +143,12 @@
   .ox-spine-unknown { background: repeating-linear-gradient(180deg, var(--muted-fg) 0 4px, transparent 4px 7px); }
   .ox-hatch { background: repeating-linear-gradient(135deg, var(--primary) 0 4px, color-mix(in oklab, var(--primary) 45%, transparent) 4px 8px); }
 }
+/* Native dropdowns follow the theme everywhere, group headings included (they showed white in dark mode). */
+@layer components {
+  select { color-scheme: inherit; }
+  select option, select optgroup { background-color: var(--card); color: var(--fg); }
+  select optgroup { color: var(--muted-fg); font-weight: 600; font-style: normal; }
+}
 @keyframes ox-spin { to { transform: rotate(360deg); } }
 @keyframes ox-beat { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 55%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @keyframes ox-grow { from { transform: scaleY(0.05); } to { transform: scaleY(1); } }

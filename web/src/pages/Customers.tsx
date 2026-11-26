@@ -288,7 +288,7 @@ const RANK = (c: string | null) => ["broken", "degraded", "unknown", "healthy"].
 
 // Cards while the list is short, a table when it grows (or when asked). Find, filter and sort apply to both.
 function Portfolio({ rows }: { rows: PortfolioRow[] }) {
-  const [layout, setLayout] = useState<"cards" | "table">(rows.length > 8 ? "table" : "cards");
+  const [layout, setLayout] = useState<"cards" | "table">("cards");
   const [text, setText] = useState("");
   const [state, setState] = useState<string>("all");
   const [sort, setSort] = useState<SortKey>("worst");

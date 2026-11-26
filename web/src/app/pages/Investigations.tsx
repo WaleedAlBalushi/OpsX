@@ -414,10 +414,13 @@ export function SituationsPage() {
                       </TableCell>
                       <TableCell className="text-sm">{who(r)}</TableCell>
                       <TableCell><StatusBadge condition={r.condition} /></TableCell>
+                      {/* Time on the first line, how it closed on the second, so every row lines up the same way. */}
                       <TableCell className="text-sm">
-                        {r.closed_at ? `${agoText(r.closed_at)}` : "—"}
-                        {r.analysis.closedBy && r.analysis.closedBy !== "verified" && <div className="text-xs text-status-warn">not a verified recovery</div>}
-                        {r.analysis.closedBy === "verified" && <div className="inline-flex items-center gap-1 text-xs text-status-ok"><ShieldCheck className="size-3" /> verified</div>}
+                        <div className="flex flex-col items-start gap-0.5">
+                          <span className="tabular-nums">{r.closed_at ? `${agoText(r.closed_at)}` : "—"}</span>
+                          {r.analysis.closedBy && r.analysis.closedBy !== "verified" && <span className="text-xs text-status-warn">not a verified recovery</span>}
+                          {r.analysis.closedBy === "verified" && <span className="inline-flex items-center gap-1 text-xs text-status-ok"><ShieldCheck className="size-3" aria-hidden /> verified</span>}
+                        </div>
                       </TableCell>
                       <TableCell className="pr-5 text-sm whitespace-normal">
                         {r.cause ? (

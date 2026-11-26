@@ -205,7 +205,7 @@ export function TelemetrySourcesPage() {
   const newest = rows.map((r) => r.evaluated_at).filter((x): x is string => !!x).sort().at(-1) ?? null;
   const { customer } = useScope();
   // Cards read well for a handful of sources; past two dozen a sortable table scans faster (redesign: no card walls).
-  const view2 = layout ?? (sources.length > 24 ? "table" : "cards");
+  const view2 = layout ?? "cards"; // cards by default (owner); the table is one click away
   return (
     <TelemetryFrame
       title={data && sources.length ? headline : "Telemetry sources"}
@@ -621,7 +621,7 @@ function SourceCards({ rows }: { rows: SourceRow[] }) {
           <h2 className="font-heading text-base font-medium text-foreground">
             {title} <span className="text-sm text-muted-foreground">{list.length}</span>
           </h2>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">
             {list.map((g) => (
               <SourceCard key={g.key} g={g} buckets={buckets} cells={cells} />
             ))}

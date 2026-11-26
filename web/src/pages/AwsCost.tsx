@@ -751,7 +751,7 @@ function CostBars({
       className="aws-costbars"
       aria-label={`Daily cost for ${days.length} days, highest ${money(top / 1.1, unit)}`}
     >
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" preserveAspectRatio="none">
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" preserveAspectRatio="none" shapeRendering="crispEdges">
         {ticks.map((t) => (
           <g key={t}>
             <line

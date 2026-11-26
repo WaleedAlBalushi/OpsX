@@ -128,6 +128,10 @@ Each has one job. Build new pages from these; add a new component only when none
   marked "low confidence". Readout line follows the hover.
 - **Pulse lanes** — one lane per source, red down-segments and ticks for stop/back, an insight line above that
   states the pattern ("flapping …") and a readout line below.
+- **Charts are HTML bars or crisp SVG lines** — never rectangles in an SVG stretched with
+  `preserveAspectRatio="none"` (they blur). Bars: flex columns with percentage heights, rounded tops, 3 px gaps.
+- **Cards by default** — any list with a cards/table switch opens in cards; the table is the second choice. Card
+  grids use `repeat(auto-fit, minmax(min(100%,380px),1fr))` so a few cards fill the row.
 - **Ring gauge** — for one ratio against a limit (budget). Over 100 % draws a second lap.
 - **Stat trio** — three small tiles inside a panel (value + "/ total"), each with a hover definition. Never more
   than three, never as the page's main element.
