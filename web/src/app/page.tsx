@@ -145,7 +145,7 @@ export function Kpi({
       title={to ? undefined : title}
       className={cn(
         "h-full gap-1.5 shadow-none transition-colors duration-(--dur-1)",
-        strip ? "gap-1 rounded-none border-0 py-2.5 ring-0 group-hover/kpi:bg-accent/60" : "py-3 group-hover/kpi:border-primary/50",
+        strip ? "gap-1 rounded-none border-0 py-2.5 ring-0 shadow-[1px_0_0_var(--border),0_1px_0_var(--border)] group-hover/kpi:bg-accent/60" : "py-3 group-hover/kpi:border-primary/50",
       )}
     >
       <CardHeader className="px-4">
@@ -185,7 +185,7 @@ export function KpiStrip({ children, className }: { children: ReactNode; classNa
     <InStrip.Provider value={true}>
       <div
         className={cn(
-          "grid gap-px overflow-hidden rounded-xl border bg-border",
+          "grid overflow-hidden rounded-xl border bg-card",
           n >= 5 ? "grid-cols-2 lg:grid-cols-5" : n === 4 ? "grid-cols-2 lg:grid-cols-4" : n === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
           className,
         )}
@@ -211,7 +211,7 @@ export function StatStrip({
     // Hairline rules from a 1px gap over the border colour: no per-cell border logic, correct at any column count.
     <dl
       className={cn(
-        "grid gap-px overflow-hidden rounded-xl border bg-border",
+        "grid overflow-hidden rounded-xl border bg-card",
         items.length >= 4 ? "grid-cols-2 lg:grid-cols-4" : items.length === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
         className,
       )}
@@ -227,7 +227,7 @@ export function StatStrip({
             {s.note && <dd className="truncate text-xs text-muted-foreground" title={typeof s.note === "string" ? s.note : undefined}>{s.note}</dd>}
           </>
         );
-        const cls = "min-w-0 bg-card px-4 py-2.5";
+        const cls = "min-w-0 bg-card px-4 py-2.5 shadow-[1px_0_0_var(--border),0_1px_0_var(--border)]";
         return s.to ? (
           <Link key={s.label} to={s.to} title={s.title} className={cn(cls, "block transition-colors hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none")}>
             {body}

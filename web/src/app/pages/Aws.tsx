@@ -13,7 +13,7 @@ import { AwsTopologyView } from "../../pages/AwsTopology";
 import { ControlCenterSetup, NextSteps, OperationsView, type NextStep } from "../../pages/AwsControl";
 import { AwsCostView } from "../../pages/AwsCost";
 import { BackupRecoveryWorkspace, TemplatesWorkspace } from "../../pages/AwsRecovery";
-import { AwsRegionsView } from "../../pages/AwsRegions";
+import { RegionsMap } from "./AwsRegions";
 import { OrgSuggestions, TagRulesCard } from "../../pages/AwsAccountsExtra";
 import { SecurityInvestigations } from "../../pages/AwsInvestigation";
 import {
@@ -286,22 +286,20 @@ function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
           { label: `Accounts & access · ${list.length}`, to: to("accounts" as never), active: view === "accounts" },
         ]}
       />
-      <div className="legacy flex flex-col gap-4">
-        {view === "regions" ? (
-          <AwsRegionsView />
-        ) : (
-          <>
-            <AccountsView list={list} reload={reload} />
-            {list.length > 0 && (
-              <div className="dk-page">
-                <TagRulesCard accounts={list} />
-                <ControlCenterSetup accounts={list} />
-                <OrgSuggestions registered={list.map((a) => a.account_id)} />
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      {view === "regions" ? (
+        <RegionsMap />
+      ) : (
+        <div className="legacy flex flex-col gap-4">
+          <AccountsView list={list} reload={reload} />
+          {list.length > 0 && (
+            <div className="dk-page">
+              <TagRulesCard accounts={list} />
+              <ControlCenterSetup accounts={list} />
+              <OrgSuggestions registered={list.map((a) => a.account_id)} />
+            </div>
+          )}
+        </div>
+      )}
     </AwsFrame>
   );
 }

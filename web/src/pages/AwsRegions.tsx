@@ -16,7 +16,7 @@ import "./aws.css";
 // apart for every Region: enabled for the account (ec2:DescribeRegions), monitored by OpsX (its scope), and affected
 // by an AWS Health event. The outline is Natural Earth land (world-atlas); points are each Region's city or country.
 
-interface RegionRow {
+export interface RegionRow {
   region: string;
   enabled: boolean | null;
   monitored: boolean;
@@ -37,7 +37,7 @@ interface RegionRow {
   };
   changes7d: number;
 }
-interface Data {
+export interface RegionsData {
   accounts: Array<{
     id: string;
     name: string;
@@ -71,17 +71,18 @@ interface Data {
   };
 }
 
-const W = 1000;
+// Shared with the V3 Regions page (app/pages/AwsRegions.tsx).
+export const W = 1000;
 const LAT_TOP = 84;
 const LAT_BOTTOM = -58;
-const H = Math.round((W * (LAT_TOP - LAT_BOTTOM)) / 360);
-const px = (lon: number, lat: number): [number, number] => [
+export const H = Math.round((W * (LAT_TOP - LAT_BOTTOM)) / 360);
+export const px = (lon: number, lat: number): [number, number] => [
   ((lon + 180) / 360) * W,
   ((LAT_TOP - lat) / (LAT_TOP - LAT_BOTTOM)) * H,
 ];
 
 // Land outline as one SVG path (equirectangular projection).
-function landPath(): string {
+export function landPath(): string {
   const topo = land as unknown as Topology<{ land: GeometryCollection }>;
   const geo = feature(topo, topo.objects.land) as unknown as {
     features: Array<{
@@ -115,12 +116,12 @@ interface Merged {
   enabled: boolean | null; // any account
   monitored: boolean;
   rows: Array<RegionRow & { account: string; accountId: string }>;
-  events: Data["health"]["events"];
+  events: RegionsData["health"]["events"];
   cost: number | null;
 }
 
 export function AwsRegionsView() {
-  const d = useLoad(() => api.get<Data>("/aws/regions"), []);
+  const d = useLoad(() => api.get<RegionsData>("/aws/regions"), []);
   const [sel, setSel] = useState<string | null>(null);
   const path = useMemo(landPath, []);
   const x = d.data;
@@ -364,7 +365,7 @@ export function AwsRegionsView() {
   );
 }
 
-function RegionPanel({ m, x }: { m: Merged; x: Data }) {
+function RegionPanel({ m, x }: { m: Merged; x: RegionsData }) {
   const res = m.rows.reduce((s, r) => s + r.resources, 0);
   return (
     <Card title={`${m.region}${m.place ? ` · ${m.place}` : ""}`}>
