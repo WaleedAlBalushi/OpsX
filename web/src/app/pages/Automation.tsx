@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ZeroOr, FilterChips } from "../page";
+import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, StatStrip, V3Page, ZeroOr, FilterChips } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Automation Studio (V3). Workflows, runs and approvals, playbooks, servers and access, allowed commands, API
@@ -661,12 +661,14 @@ export function RunsApprovalsPage() {
             values={[pending.length, decided.length, activity.data ? activity.data.length : null]}
             summary="No approvals waiting or decided recently, and no calls or commands in 7 days (from the audit log)."
           >
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi label="Waiting for a decision" value={pending.length} tone={pending.length ? "warn" : undefined} note={`${byRun.size} run${byRun.size === 1 ? "" : "s"}`} />
-            <Kpi label="Approved (recent)" value={decided.filter((a) => a.status === "approved").length} note="the last 30 decisions" />
-            <Kpi label="Rejected or expired" value={decided.filter((a) => a.status !== "approved").length} note="the last 30 decisions" />
-            <Kpi label="Calls and commands" value={activity.data ? activity.data.length : "—"} note="7 days, from the audit log" />
-          </div>
+          <StatStrip
+            items={[
+              { label: "Waiting for a decision", value: pending.length, tone: pending.length ? "warn" : undefined, note: `${byRun.size} run${byRun.size === 1 ? "" : "s"}` },
+              { label: "Approved (recent)", value: decided.filter((a) => a.status === "approved").length, note: "the last 30 decisions" },
+              { label: "Rejected or expired", value: decided.filter((a) => a.status !== "approved").length, note: "the last 30 decisions" },
+              { label: "Calls and commands", value: activity.data ? activity.data.length : "—", note: "7 days, from the audit log" },
+            ]}
+          />
           </ZeroOr>
           <Section title="Waiting for a decision" description={byRun.size ? `${pending.length} step${pending.length === 1 ? "" : "s"} in ${byRun.size} run${byRun.size === 1 ? "" : "s"}` : undefined}>
             {byRun.size === 0 ? (

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Section, V3Page } from "../page";
 import { ago, agoText, StatusBadge, type Tone } from "../status";
 import { AutomationFrame } from "./Automation";
 
@@ -90,13 +90,7 @@ export function WorkflowsPage() {
       {!list.data && !list.error && <LoadingBlock rows={6} />}
       {list.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {cards.map(([k, l, n, t]) => (
-              <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)} className={cn("rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", state === k && "ring-2 ring-primary/60")}>
-                <Kpi label={l} value={n} tone={t} note={k ? "select to filter" : "select to show all"} />
-              </button>
-            ))}
-          </div>
+          <FilterChips label="Workflow state" value={state} onChange={setState} options={cards.map(([k, l, n, t]) => ({ key: k, label: k ? l : "All", count: n, tone: t }))} />
           {items.length === 0 ? (
             <EmptyNote title="No workflow yet" action={canEdit && <Button size="sm" variant="outline" onClick={create}><Plus /> New workflow</Button>}>
               Create one, add nodes on the canvas, then dry run and test it before you publish a version.

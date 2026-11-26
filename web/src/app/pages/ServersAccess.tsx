@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Section } from "../page";
+import { EmptyNote, ErrorBlock, FilterChips, LoadingBlock, Section } from "../page";
 import { StatusBadge, type Tone } from "../status";
 import { AutomationFrame } from "./Automation";
 
@@ -144,13 +144,13 @@ export function ServersAccessPage() {
       {(!servers.data || !binds.data) && !servers.error && !binds.error && <LoadingBlock rows={5} />}
       {servers.data && binds.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {cards.map(([k, l, n, t, note]) => (
-              <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)} className={cn("rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", state === k && "ring-2 ring-primary/60")}>
-                <Kpi label={l} value={n} tone={t} note={note} />
-              </button>
-            ))}
-            <Kpi label="Execution connections" value={conns.length} note={conns.length ? `${conns.filter((c) => c.status === "ok").length} with a passing check` : "an admin adds them in Connections"} />
+          {/* Filter chips, then the execution connections as one line (they reach the servers; they are not a filter). */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {list.length > 0 ? <FilterChips label="Reachability" value={state} onChange={setState} options={cards.map(([k, l, n, t]) => ({ key: k, label: k ? l : "All", count: n, tone: t }))} /> : <span />}
+            <span className="text-sm text-muted-foreground">
+              Execution connections: <span className="font-medium text-foreground tabular-nums">{conns.length}</span>
+              {conns.length ? ` · ${conns.filter((c) => c.status === "ok").length} with a passing check` : " · an admin adds them in Connections"}
+            </span>
           </div>
           {list.length === 0 ? (
             <EmptyNote title="No servers yet" action={lead && <Button size="sm" variant="outline" onClick={() => setSheet("add")}>Add servers</Button>}>

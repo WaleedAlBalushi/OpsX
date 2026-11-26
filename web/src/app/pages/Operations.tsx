@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ZeroOr } from "../page";
+import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, StatStrip, V3Page } from "../page";
 import { StatusBadge, type Tone } from "../status";
 
 // Operations (V3). Change requests: "What waits for a decision?" Scheduled: "What is approved, and what still has to
@@ -100,6 +100,11 @@ function Changes({ section }: { section: Section }) {
   const inWindow = scheduled.filter((r) => r.window_start && r.window_end && now >= Date.parse(r.window_start) && now <= Date.parse(r.window_end));
   const toVerify = scheduled.filter((r) => r.status === "implemented" || r.status === "done" || r.status === "verification_failed");
   const base = section === "pending" ? waiting : section === "scheduled" ? scheduled : rows;
+  const approvedOpen = scheduled.filter((r) => r.status === "approved" || r.status === "scheduled").length;
+  // Nothing at all to show in this section: the empty note alone says so, no strip of zeros above it.
+  const quiet =
+    base.length === 0 &&
+    (section === "pending" ? !mineOpen.length && !approvedOpen && !toVerify.length && !(lead ? forMe.length : waiting.length) : section === "scheduled");
   const q = text.trim().toLowerCase();
   const shown = base
     .filter((r) => section !== "history" || !status || r.status === status)
@@ -125,7 +130,9 @@ function Changes({ section }: { section: Section }) {
           ? "Scheduled changes"
           : inWindow.length
             ? `${inWindow.length} change${inWindow.length === 1 ? "" : "s"} in the window now`
-            : `${scheduled.length} approved change${scheduled.length === 1 ? "" : "s"} open`
+            : scheduled.length
+              ? `${scheduled.length} approved change${scheduled.length === 1 ? "" : "s"} open`
+              : "No approved change open"
         : "Change history";
   return (
     <OperationsFrame
@@ -138,31 +145,25 @@ function Changes({ section }: { section: Section }) {
       {!all.data && !all.error && <LoadingBlock rows={6} />}
       {all.data && (
         <>
-          {section === "pending" && (
-            <ZeroOr
-              values={[lead ? forMe.length : waiting.length, mineOpen.length, scheduled.filter((r) => r.status === "approved" || r.status === "scheduled").length, toVerify.length]}
-              summary="Nothing waits: no decision, no draft or returned request, nothing approved but not done, nothing to verify."
-            >
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi label={lead ? "Waiting for your decision" : "Waiting for a decision"} value={lead ? forMe.length : waiting.length} tone={(lead ? forMe.length : waiting.length) ? "warn" : "ok"} note={lead ? "you can't decide your own requests" : "a SOC lead or admin decides"} />
-              <Kpi label="Your drafts and returned" value={mineOpen.length} tone={mineOpen.length ? "warn" : undefined} note="continue or change and resubmit" />
-              <Kpi label="Approved, not yet done" value={scheduled.filter((r) => r.status === "approved" || r.status === "scheduled").length} note="in Scheduled changes" to="/changes/scheduled" />
-              <Kpi label="Waiting for verification" value={toVerify.length} tone={toVerify.length ? "info" : undefined} note="implemented, not yet proven" to="/changes/scheduled" />
-            </div>
-            </ZeroOr>
+          {section === "pending" && !quiet && (
+            <StatStrip
+              items={[
+                { label: lead ? "Waiting for your decision" : "Waiting for a decision", value: lead ? forMe.length : waiting.length, tone: (lead ? forMe.length : waiting.length) ? "warn" : "ok", note: lead ? "you can't decide your own requests" : "a SOC lead or admin decides" },
+                { label: "Your drafts and returned", value: mineOpen.length, tone: mineOpen.length ? "warn" : undefined, note: "continue or change and resubmit" },
+                { label: "Approved, not yet done", value: approvedOpen, note: "in Scheduled changes", to: "/changes/scheduled" },
+                { label: "Waiting for verification", value: toVerify.length, tone: toVerify.length ? "info" : undefined, note: "implemented, not yet proven", to: "/changes/scheduled" },
+              ]}
+            />
           )}
-          {section === "scheduled" && (
-            <ZeroOr
-              values={[scheduled.filter((r) => r.status === "approved").length, scheduled.filter((r) => r.status === "scheduled").length, inWindow.length, toVerify.length]}
-              summary="Nothing approved is open: none without a window, none scheduled, none in its window, none to verify."
-            >
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi label="Approved, no window yet" value={scheduled.filter((r) => r.status === "approved").length} note="needs a time" />
-              <Kpi label="Scheduled" value={scheduled.filter((r) => r.status === "scheduled").length} note="with a window" />
-              <Kpi label="In the window now" value={inWindow.length} tone={inWindow.length ? "warn" : undefined} note="being carried out" />
-              <Kpi label="Implemented, to verify" value={toVerify.length} tone={toVerify.some((r) => r.status === "verification_failed") ? "bad" : toVerify.length ? "info" : undefined} note="or close" />
-            </div>
-            </ZeroOr>
+          {section === "scheduled" && !quiet && (
+            <StatStrip
+              items={[
+                { label: "Approved, no window yet", value: scheduled.filter((r) => r.status === "approved").length, note: "needs a time" },
+                { label: "Scheduled", value: scheduled.filter((r) => r.status === "scheduled").length, note: "with a window" },
+                { label: "In the window now", value: inWindow.length, tone: inWindow.length ? "warn" : undefined, note: "being carried out" },
+                { label: "Implemented, to verify", value: toVerify.length, tone: toVerify.some((r) => r.status === "verification_failed") ? "bad" : toVerify.length ? "info" : undefined, note: "or close" },
+              ]}
+            />
           )}
           {section === "pending" && mineOpen.length > 0 && (
             <Section title="Your drafts and returned requests" flush className="border-status-warn/40">
@@ -187,10 +188,14 @@ function Changes({ section }: { section: Section }) {
           )}
           {base.length === 0 && section !== "history" ? (
             <EmptyNote
-              title={section === "pending" ? "Nothing waits for a decision" : "Nothing approved is open"}
-              action={me?.role !== "viewer" ? <Button asChild size="sm" variant="outline"><Link to="/changes/new">New change request</Link></Button> : undefined}
+              title={section === "pending" ? (quiet ? "No request open" : "No request waits for a decision") : "No approved change open"}
+              action={<Button asChild size="sm" variant="outline"><Link to="/changes/history">Change history</Link></Button>}
             >
-              {section === "pending" ? "Submitted requests appear here until a SOC lead or admin decides." : "Approved changes stay here until they are implemented, verified and closed."}
+              {section === "pending"
+                ? quiet
+                  ? "No draft or returned request, nothing approved but not done, nothing to verify. Submitted requests appear here until a SOC lead or admin decides."
+                  : "Submitted requests appear here until a SOC lead or admin decides."
+                : "Approved changes stay here until they are implemented, verified and closed."}
             </EmptyNote>
           ) : (
             <Section
@@ -421,22 +426,14 @@ export function ActivityPage() {
       <ErrorBlock error={d.error} what="the activity log" />
       {!d.data && !d.error && <LoadingBlock rows={6} />}
       {d.data && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Kpi label="Records shown" value={rows.length} note={next ? "more are older: load them below" : "all in this period"} />
-          {/* These two count only the records loaded so far: with older ones still on the server they are a floor. */}
-          <Kpi
-            label="Failed"
-            value={next ? `${failed}+` : failed}
-            tone={failed ? "bad" : next ? "unk" : "ok"}
-            note={`refused or errored, as the source reports${next ? ` · among the ${rows.length} loaded, older not counted yet` : ""}`}
-          />
-          <Kpi
-            label="AWS calls with no approved change"
-            value={next ? `${noChange}+` : noChange}
-            tone={noChange ? "warn" : undefined}
-            note={`not covered by a change, not 'unauthorized'${next ? ` · among the ${rows.length} loaded` : ""}`}
-          />
-        </div>
+        // Failed and no-change count only the records loaded so far: with older ones still on the server they are a floor.
+        <StatStrip
+          items={[
+            { label: "Records shown", value: rows.length, note: next ? "more are older: load them below" : "all in this period" },
+            { label: "Failed", value: next ? `${failed}+` : failed, tone: failed ? "bad" : next ? "unk" : "ok", note: `refused or errored, as the source reports${next ? ` · among the ${rows.length} loaded, older not counted yet` : ""}` },
+            { label: "AWS calls with no approved change", value: next ? `${noChange}+` : noChange, tone: noChange ? "warn" : undefined, note: `not covered by a change, not 'unauthorized'${next ? ` · among the ${rows.length} loaded` : ""}` },
+          ]}
+        />
       )}
       {d.data && !rows.length && (
         <EmptyNote title={active ? "No activity matches these filters" : "No activity in this period"}>
