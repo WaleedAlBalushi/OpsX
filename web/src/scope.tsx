@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { usePortfolio, type PortfolioRow } from "./portfolio";
+import { openOf, usePortfolio, type PortfolioRow } from "./portfolio";
 import { toneOf } from "./kit";
 import { customerOf, fillScope, hoursOf, withScope } from "./scope-url";
 
@@ -194,7 +194,7 @@ export function ScopePicker() {
         {rows.map((r) => (
           <option key={r.id} value={r.id}>
             {r.name}
-            {r.issues.open ? ` · ${r.issues.open} open` : ""}
+            {openOf(r).open ? ` · ${openOf(r).open} open` : ""}
           </option>
         ))}
       </select>

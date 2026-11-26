@@ -21,6 +21,7 @@ import { CustomerSplunk } from "./Environments";
 import { GapDoc, type GapCustomer } from "./Reports";
 import { useScope } from "../scope";
 import {
+  openOf,
   typing,
   usePortfolio,
   worstFirst,
@@ -105,7 +106,7 @@ export function CustomerCard({ m, p }: { m: MatrixRow; p: PortfolioRow | null })
         <Area name="Splunk servers" a={m.infrastructure} />
         <span className="dk-area">
           <span className="dk-area-name">Open problems</span>
-          <span className={`mono dk-count${m.active ? " has" : ""}`}>{m.active}{p?.issues.broken ? <small> · {p.issues.broken} broken</small> : null}</span>
+          <span className={`mono dk-count${m.active ? " has" : ""}`}>{m.active}{p && openOf(p).broken ? <small> · {openOf(p).broken} broken</small> : null}</span>
         </span>
       </span>
       <span className="dk-cust-checks">
@@ -301,7 +302,7 @@ function Portfolio({ rows }: { rows: PortfolioRow[] }) {
       if (sort === "name") return a.name.localeCompare(b.name);
       if (sort === "ingestion") return (b.licence?.percent ?? -1) - (a.licence?.percent ?? -1) || a.name.localeCompare(b.name);
       if (sort === "evidence") return (a.lastEvidence ?? "").localeCompare(b.lastEvidence ?? "") || a.name.localeCompare(b.name);
-      return RANK(a.overall) - RANK(b.overall) || (b.issues.open - a.issues.open) || a.name.localeCompare(b.name);
+      return RANK(a.overall) - RANK(b.overall) || (openOf(b).open - openOf(a).open) || a.name.localeCompare(b.name);
     });
   return (
     <>
@@ -394,7 +395,7 @@ function PortfolioTable({ rows, matrix }: { rows: PortfolioRow[]; matrix: (id: s
                     <Pill state={m?.ingestion.condition} />
                   )}
                 </td>
-                <td className="mono">{m?.active ?? r.issues.open}</td>
+                <td className="mono">{m?.active ?? openOf(r).open}</td>
                 <td className="small">{since(r.lastEvidence)}</td>
               </tr>
             );

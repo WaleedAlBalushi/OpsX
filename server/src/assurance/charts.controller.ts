@@ -26,6 +26,7 @@ import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludeHealth, DATA_PATH } from "./playbooks";
 import { explainUsage } from "./investigate";
 import { RECOVERY_NEEDED_SQL } from "./runner";
+import { problemSummary } from "./problems";
 
 // Data for charts and diagrams. Everything comes from stored results or a live read-only Splunk search;
 // a missing value stays null (drawn as a gap), never 0.
@@ -810,6 +811,7 @@ export class ChartsController {
        FROM issues WHERE closed_at IS NULL AND customer_id IS NOT NULL
        ORDER BY customer_id, CASE condition WHEN 'broken' THEN 0 WHEN 'degraded' THEN 1 ELSE 2 END, opened_at`,
     );
+    const problems = await problemSummary();
     // 14 customer-local days: share of Healthy results per day (null = no checks ran that day).
     const days = await query<{
       customer_id: string;
@@ -892,6 +894,8 @@ export class ChartsController {
               evaluatedAt: lic.evaluated_at,
             }
           : null,
+        // Open problems by the one definition (R15); `issues` below stays the raw open-alarm count.
+        problems: problems.byCustomer[c.id] ?? { open: 0, broken: 0 },
         issues: {
           open: issue?.open ?? 0,
           broken: issue?.broken ?? 0,

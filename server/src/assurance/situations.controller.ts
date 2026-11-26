@@ -14,6 +14,7 @@ import { one, query, tx } from "../db";
 import { correlate, SITUATION_LOCK } from "./correlate";
 import { worstOf } from "./situations";
 import { CAUSE_LIST, CauseSide, sideOf } from "./known";
+import { PROBLEM_DEFINITION, problemSummary } from "./problems";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { req as reqText, text, uuid } from "../validate";
 
@@ -178,6 +179,12 @@ function issueIds(body: Record<string, unknown>): string[] {
 
 @Controller()
 export class SituationsController {
+  // The open-problem count every client uses (R15): web, opsxctl and integrations read the same number.
+  @Get("problems/summary")
+  async problemsSummary() {
+    return { definition: PROBLEM_DEFINITION, ...(await problemSummary()), checkedAt: new Date().toISOString() };
+  }
+
   @Get("situations")
   async situations() {
     const open = await query<Row>(

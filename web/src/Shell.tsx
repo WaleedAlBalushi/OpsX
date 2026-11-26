@@ -24,7 +24,7 @@ import {
 import { api, ROLE_LABEL } from "./api";
 import { useAuth, useTheme } from "./auth";
 import { Palette, type PageLink } from "./Palette";
-import { PortfolioProvider, typing, usePortfolio } from "./portfolio";
+import { openOf, PortfolioProvider, typing, usePortfolio } from "./portfolio";
 import { toneOf } from "./kit";
 import { ControlsProvider, ScopePicker, ScopeProvider, usePageControlsState, useScope, WINDOWS } from "./scope";
 
@@ -189,7 +189,7 @@ function CustomerLinks() {
             (a, b) =>
               Number(!a.overall || a.overall === "healthy") -
                 Number(!b.overall || b.overall === "healthy") ||
-              b.issues.open - a.issues.open ||
+              openOf(b).open - openOf(a).open ||
               a.name.localeCompare(b.name),
           )
           .slice(0, SIDE_MAX - 1);
@@ -209,12 +209,12 @@ function CustomerLinks() {
             aria-label={c.overall ?? "not checked"}
           />
           <span className="nm">{c.name}</span>
-          {c.issues.open > 0 && (
+          {openOf(c).open > 0 && (
             <span
-              className={`nb ${c.issues.broken ? "nb-bad" : "nb-warn"}`}
-              aria-label={`${c.issues.open} open issues`}
+              className={`nb ${openOf(c).broken ? "nb-bad" : "nb-warn"}`}
+              aria-label={`${openOf(c).open} open ${openOf(c).word}s`}
             >
-              {c.issues.open}
+              {openOf(c).open}
             </span>
           )}
         </NavLink>

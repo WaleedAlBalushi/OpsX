@@ -3,6 +3,7 @@ import { config } from "./config";
 import { one, query } from "./db";
 import { Public, Roles } from "./auth/guard";
 import { Condition, overall } from "./assurance/checks";
+import { problemSummary } from "./assurance/problems";
 
 const WORKER_STALE_SECONDS = 90;
 
@@ -62,6 +63,8 @@ export class PlatformController {
                           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
        WHERE b.status = 'approved' AND r.condition IS NOT NULL`,
     );
+    // open_issues counts alarms; open_problems is the one problem definition (R15).
+    const problems = await problemSummary();
     const conditions = latest.map((r) => r.condition);
     const tally = Object.fromEntries(
       (["healthy", "degraded", "broken", "unknown"] as const).map((k) => [
@@ -70,7 +73,7 @@ export class PlatformController {
       ]),
     );
     return {
-      counts: c,
+      counts: { ...c, open_problems: problems.open },
       // Without results there is no evidence, so the answer is Unknown — never Healthy.
       assurance: {
         evaluated: conditions.length,

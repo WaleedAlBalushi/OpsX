@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "./api";
-import { usePortfolio, worstFirst } from "./portfolio";
+import { openOf, usePortfolio, worstFirst } from "./portfolio";
 import { toneOf } from "./kit";
 
 // Global search (Ctrl+K or "/"): customers, Splunk servers, open issues, changes, watched sources and pages.
@@ -110,8 +110,8 @@ export function Palette({
         type: "customer" as const,
         id: r.id,
         title: r.name,
-        sub: r.issues.open
-          ? `${r.issues.open} open issue${r.issues.open > 1 ? "s" : ""}${r.issues.worst ? ` · ${r.issues.worst.title}` : ""}`
+        sub: openOf(r).open
+          ? `${openOf(r).open} open ${openOf(r).word}${openOf(r).open > 1 ? "s" : ""}${r.issues.worst ? ` · ${r.issues.worst.title}` : ""}`
           : r.next
             ? `setup: ${r.next.text}`
             : r.overall
