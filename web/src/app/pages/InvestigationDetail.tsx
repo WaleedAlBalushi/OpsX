@@ -515,8 +515,8 @@ export function SituationPage() {
             <Section title="What supports it?">
               <div className="space-y-3 text-sm">
                 {confirms.length ? <ul className="list-disc space-y-1 pl-5">{confirms.map((e) => <li key={e}>{firstSentence(e)}</li>)}</ul> : <p className="text-muted-foreground">The failed check itself. No further supporting observation recorded.</p>}
-                <div className="rounded-lg bg-muted/40 px-3 py-2">
-                  <div className="text-xs text-muted-foreground">{s.cause ? "Cause, confirmed by an engineer" : "Suspected cause, not proven"}</div>
+                <div className={cn("rounded-xl border px-3.5 py-3", s.cause ? "border-status-ok/35 bg-status-ok/8" : "border-hypothesis/35 bg-hypothesis/8")}>
+                  <div className={cn("mb-1 inline-flex rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold tracking-[0.07em] uppercase", s.cause ? "border-status-ok/35 text-status-ok" : "border-hypothesis/35 bg-hypothesis/10 text-hypothesis")}>{s.cause ? "Cause · confirmed by an engineer" : "Suspected cause · not proven"}</div>
                   {s.cause ?? (a.cause ? cap(a.cause) : "Not worked out yet")}
                 </div>
               </div>
