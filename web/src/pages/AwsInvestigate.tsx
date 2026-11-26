@@ -3,13 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
-import {
-  DataTable,
-  Disclosure,
-  EmptyState,
-  useView,
-  ViewTabs,
-} from "../console/ds";
+import { DataTable, Disclosure, EmptyState, useView } from "../console/ds";
 import { Card, Tag } from "../console/deck";
 import { AwsChangesView } from "./AwsChanges";
 import { typeLabel, type AccountLite } from "./AwsDiscovery";
@@ -70,25 +64,33 @@ interface Row {
   changes: number;
 }
 
+// Its own address key (?sub=): inside AWS › Explore, ?view= already picks the Explore view, and sharing it sent
+// every click here back to the inventory (26 Nov).
+const ACT_VIEWS = [
+  ["timeline", "Timeline"],
+  ["investigations", "Alarms ↔ AWS evidence"],
+  ["compare", "What's different since"],
+] as const;
+
 export function ActivityWorkspace({ accounts }: { accounts: AccountLite[] }) {
-  const [view, setView] = useView([
-    "timeline",
-    "investigations",
-    "compare",
-  ] as const);
+  const [view, setView] = useView(ACT_VIEWS.map(([k]) => k), "sub");
   const [account, setAccount] = useState(accounts[0]?.id ?? "");
   return (
     <>
-      <ViewTabs
-        label="Activity view"
-        value={view}
-        onChange={setView}
-        options={[
-          { key: "timeline", label: "Timeline" },
-          { key: "investigations", label: "Issues ↔ AWS evidence" },
-          { key: "compare", label: "What's different since" },
-        ]}
-      />
+      {/* A small segmented switch, not a third row of tabs under the AWS tabs and the Explore views. */}
+      <div role="group" aria-label="Changes view" className="flex h-8 w-fit rounded-md border p-0.5">
+        {ACT_VIEWS.map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={view === k}
+            onClick={() => setView(k)}
+            className={`rounded px-2.5 text-xs transition-colors ${view === k ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
       {view !== "timeline" && accounts.length > 1 && (
         <div className="aws-filters">
           <select
@@ -141,8 +143,8 @@ function Investigations({ account }: { account: string }) {
   const x = d.data;
   if (!x.items.length)
     return (
-      <EmptyState title="No OpsX issue on an AWS instance">
-        No open issue (or issue from the last 7 days) is on a Splunk or server
+      <EmptyState title="No OpsX alarm on an AWS instance">
+        No open alarm (or alarm from the last 7 days) is on a Splunk or server
         connection whose host is an EC2 instance OpsX read. Connections are
         matched by private IP or instance ID.
       </EmptyState>
@@ -150,10 +152,10 @@ function Investigations({ account }: { account: string }) {
   return (
     <div className="dk-page">
       <p className="dk-note">
-        For each OpsX issue on a connection that points at an EC2 instance: AWS
+        For each OpsX alarm on a connection that points at an EC2 instance: AWS
         changes, API calls, alarms, status checks and AWS Health events on that
         instance and what it depends on (volumes, subnet, security groups…),
-        from {x.window.beforeMinutes} minutes before the issue opened to{" "}
+        from {x.window.beforeMinutes} minutes before the alarm opened to{" "}
         {x.window.afterMinutes} after. Time and relationship proximity only.
       </p>
       {x.items.map((i) => (

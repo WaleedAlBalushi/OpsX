@@ -6,7 +6,8 @@ import { fmtMoney, PathDiagram, type PathData, type QueueItem } from "../../cons
 import { usePageControls, useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { AccountsView, AWS_TABS, AwsPage, instanceView, MOVED, type Account, type Resource } from "../../pages/AwsOperations";
-import { COV, ReadGaps, ResourceDrawer, ResourceExplorerView, type Gap } from "../../pages/AwsDiscovery";
+import { COV, ReadGaps, ResourceDrawer, type Gap } from "../../pages/AwsDiscovery";
+import { Inventory } from "./AwsInventory";
 import { ActivityWorkspace } from "../../pages/AwsInvestigate";
 import { AwsTopologyView } from "../../pages/AwsTopology";
 import { ControlCenterSetup, NextSteps, OperationsView, type NextStep } from "../../pages/AwsControl";
@@ -653,7 +654,7 @@ function Explore({ list, rows }: { list: Account[]; rows: Resource[] }) {
     >
       <LinkTabs variant="pills" label="Explore views" tabs={VIEWS.map((v) => ({ label: count[v.key] !== undefined ? `${v.label} · ${count[v.key]}` : v.label, to: `${pathname}?view=${v.key}`, active: v.key === view }))} />
       {view === "inventory" ? (
-        <div className="legacy"><ResourceExplorerView accounts={list} initialCategory={params.get("category") ?? undefined} /></div>
+        <Inventory accounts={list} initialCategory={params.get("category") ?? undefined} />
       ) : view === "map" ? (
         <div className="legacy"><AwsTopologyView accounts={list} /></div>
       ) : view === "compute" ? (
