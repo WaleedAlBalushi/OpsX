@@ -46,11 +46,13 @@ export function matches(r: PolicyRule, c: PolicyContext): boolean {
   );
 }
 
-// Actions that always need an approver, whatever the rules say (owner's decision, 26 Nov 2026, OPEN_ISSUES Q7).
-// Tags decide which customer a resource belongs to and which operation policies apply, so a tag change is never
-// allowed straight through, even at low risk.
+// Actions that always need an approver, whatever the rules say (owner's decisions, 26 Nov 2026, OPEN_ISSUES Q7, Q8).
+// Tags decide which customer a resource belongs to and which operation policies apply; stopping or rebooting takes a
+// production server (often a customer's Splunk) offline. None of them is ever allowed straight through.
 export const ALWAYS_APPROVE: Record<string, string> = {
   "ec2.tags": "Tag changes always need an approver: tags decide which customer a resource belongs to and which policies apply.",
+  "ec2.stop": "Stopping an instance always needs an approver: it takes the server and everything on it offline.",
+  "ec2.reboot": "Rebooting an instance always needs an approver: the server and everything on it are offline until it is back.",
 };
 
 export function decide(rules: PolicyRule[], c: PolicyContext): Decision {

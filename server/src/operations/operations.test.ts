@@ -9,7 +9,7 @@ import {
   type Ec2Port,
   type InstanceLive,
 } from "./catalog";
-import { decide, type PolicyContext, type PolicyRule } from "./policy";
+import { ALWAYS_APPROVE, decide, type PolicyContext, type PolicyRule } from "./policy";
 import { refused, runOperation, type Deps, type OpRow } from "./run";
 
 const rule = (p: Partial<PolicyRule>): PolicyRule => ({
@@ -77,6 +77,16 @@ describe("operation policy", () => {
     // A deny still wins, and other low-risk actions keep their rule.
     expect(decide([rule({ effect: "deny", actions: ["ec2.tags"] })], ctx({ action: "ec2.tags" })).decision).toBe("deny");
     expect(decide([rule({})], ctx({ action: "ec2.start", risk: "low" })).decision).toBe("allow");
+  });
+  it("every always-approve action exists in the catalog (a rename can't drop the rule)", () => {
+    for (const id of Object.keys(ALWAYS_APPROVE)) expect(ACTION.has(id)).toBe(true);
+  });
+  it("stop and reboot always need an approver too (Q8)", () => {
+    for (const action of ["ec2.stop", "ec2.reboot"]) {
+      const d = decide([rule({})], ctx({ action, risk: "medium" }));
+      expect(d).toMatchObject({ decision: "approve", approvals: 1 });
+      expect(d.reason).toMatch(/always needs an approver/);
+    }
   });
   it("high risk needs one approver and critical two, whatever the rules say", () => {
     expect(decide([rule({})], ctx({ risk: "high" }))).toMatchObject({
