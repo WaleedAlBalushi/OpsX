@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { Runway } from "../charts";
 import { useProblems } from "../problems-context";
 import { EmptyNote, ErrorBlock, HealthStrip, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page, KpiStrip } from "../page";
+import { Posture, type PostureEnv } from "../ds";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Customers & Services (V3): the customer list and Customer 360°.
@@ -73,7 +74,8 @@ export function CustomersPage() {
   const { rows, error, reload } = usePortfolio();
   const { byCustomer } = useProblems();
   const openOf = (id: string) => byCustomer.get(id)?.open ?? 0;
-  const ov = useLoad(() => api.get<{ matrix: MatrixRow[] }>("/console/overview"));
+  const ov = useLoad(() => api.get<{ matrix: MatrixRow[]; environments: Array<PostureEnv & { customerId: string | null }> }>("/console/overview"));
+  const navigate = useNavigate();
   const [layout, setLayout] = useState<"cards" | "table" | null>(null);
   const [text, setText] = useState("");
   const [state, setState] = useState("all");
@@ -196,9 +198,18 @@ export function CustomersPage() {
           ) : view === "table" ? (
             <CustomerTable rows={list} matrix={matrix} open={(id) => byCustomer.get(id) ?? null} />
           ) : (
+            // The same posture card as Home (design language §6); here a click opens the customer's page.
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
               {list.map((r) => (
-                <CustomerCard key={r.id} p={r} m={matrix(r.id)} open={byCustomer.get(r.id) ?? null} />
+                <Posture
+                  key={r.id}
+                  c={r}
+                  env={ov.data?.environments.find((e) => e.customerId === r.id) ?? null}
+                  problems={openOf(r.id)}
+                  selected={false}
+                  onPick={() => navigate(`/customers/${r.id}`)}
+                  pickLabel={`Open ${r.name}`}
+                />
               ))}
             </div>
           )}
@@ -231,116 +242,6 @@ function cardLine(m: MatrixRow | null, p: PortfolioRow): string {
   if (bad) return bad.note;
   if (p.checks.total > 0) return `All ${p.checks.total - p.checks.unknown} checks with evidence pass.`;
   return "No checks have run yet.";
-}
-
-function CustomerCard({ p, m, open }: { p: PortfolioRow; m: MatrixRow | null; open: { open: number; broken: number } | null }) {
-  const tone = p.overall ? toneOf(p.overall) : "unk";
-  const ck = p.checks;
-  const failing = Math.max(0, ck.total - ck.healthy - ck.unknown);
-  const lic = p.licence;
-  const licTone: Tone = lic?.percent == null ? "unk" : lic.percent >= 100 ? "bad" : lic.percent >= 80 ? "warn" : "info";
-  return (
-    <article
-      aria-label={p.name}
-      className={cn(
-        "flex flex-col gap-4 rounded-xl border bg-card p-4 transition-[border-color,box-shadow,translate] duration-(--dur-1) ease-(--ease-out) hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md",
-        tone === "bad" && "border-status-bad/40",
-        tone === "warn" && "border-status-warn/40",
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <Initials name={p.name} />
-        <div className="min-w-0 flex-1">
-          <Link to={`/customers/${p.id}`} title={p.name} className="block truncate font-heading text-base font-medium text-foreground hover:underline">
-            {p.name}
-          </Link>
-          <div className="truncate text-xs text-muted-foreground">
-            {m?.splunk ? (/^splunk\b/i.test(m.splunk) ? m.splunk : `Splunk ${m.splunk}`) : "No Splunk connected"} · {cap(p.status)}
-          </div>
-        </div>
-        <StatusBadge condition={p.overall} />
-      </div>
-      <p className="line-clamp-2 min-h-10 text-sm text-foreground/90">{cardLine(m, p)}</p>
-      {ck.total > 0 && (
-        <div className="space-y-1.5">
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <span>Checks</span>
-            <span className="tabular-nums">
-              {ck.healthy} of {ck.total} pass
-            </span>
-          </div>
-          <SegmentBar
-            label="Checks"
-            parts={[
-              { value: ck.healthy, tone: "ok", name: "pass" },
-              { value: failing, tone: "bad", name: "failing" },
-              { value: ck.unknown, tone: "unk", name: "no evidence" },
-            ]}
-          />
-        </div>
-      )}
-      <dl className="grid grid-cols-2 gap-2 text-xs">
-        {(
-          [
-            ["Telemetry", m?.telemetry],
-            ["Splunk health", m?.siem],
-            ["Splunk servers", m?.infrastructure],
-          ] as const
-        ).map(([name, a]) => (
-          <div key={name} className="space-y-1 rounded-lg border px-2.5 py-2" title={a?.note || undefined}>
-            <dt className="text-muted-foreground">{name}</dt>
-            <dd>
-              <StatusBadge condition={a?.condition ?? null} />
-            </dd>
-          </div>
-        ))}
-        {/* One definition of open problems everywhere (app/problems.ts): the sidebar, the header picker, this card,
-            the Command Center and Investigations agree. Shared problems are not this customer's. */}
-        <div
-          title="Open problems owned by this customer: situations plus alarms not grouped yet, active or recovering. Shared problems are not included."
-          className="relative space-y-1 rounded-lg border px-2.5 py-2 transition-colors hover:border-primary/50"
-        >
-          <dt className="text-muted-foreground">
-            <Link to={`/issues?customer=${p.id}`} className="after:absolute after:inset-0 focus-visible:underline">
-              Open problems
-            </Link>
-          </dt>
-          <dd className={cn("font-heading text-lg tabular-nums", open?.open ? "text-status-bad" : "text-foreground")}>
-            {open ? open.open : "—"}
-            {open?.broken ? <span className="block font-sans text-xs text-muted-foreground">{open.broken} broken</span> : null}
-          </dd>
-        </div>
-      </dl>
-      <div className="space-y-1.5">
-        <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-          <span className="truncate">Ingestion today{lic ? ` · ${lic.index}` : ""}</span>
-          <span className="tabular-nums">
-            {lic ? (lic.usedMib == null ? "not read" : `${size(lic.usedMib)} of ${size(lic.approvedMib)}`) : "No allowance set"}
-          </span>
-        </div>
-        {lic && <Meter percent={lic.percent} tone={licTone} label="Ingestion of allowance" />}
-      </div>
-      {p.days.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <span>Last 30 days</span>
-            <span>share of checks passing</span>
-          </div>
-          <HealthStrip days={p.days} label="Last 30 days" />
-        </div>
-      )}
-      <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
-        <span className="text-xs text-muted-foreground">
-          {p.lastEvidence ? `Evidence ${agoText(p.lastEvidence)}` : "No evidence yet"}
-        </span>
-        <Button asChild size="sm" variant="outline">
-          <Link to={`/customers/${p.id}`}>
-            Open customer <ArrowRight />
-          </Link>
-        </Button>
-      </div>
-    </article>
-  );
 }
 
 function CustomerTable({

@@ -1237,6 +1237,11 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 /* Long AWS IDs and ARNs in old components break at a phone's edge instead of pushing the page sideways. */
 .legacy { overflow-wrap: anywhere; }
 @media (max-width: 640px) { .legacy .aws-timeline a { white-space: normal; } }
+/* Old cards inside V3 are panels (design language §3): the panel colour and radius, so their inner tiles and rows
+   (on --card) read as raised, exactly like the rebuilt pages. */
+.legacy .dk-card, .legacy .card { background: var(--canvas); border-radius: 16px; box-shadow: none; }
+.legacy .dk-card.t-warn { background: color-mix(in oklab, var(--warn) 5%, var(--canvas)); }
+.legacy .dk-card.t-bad { background: color-mix(in oklab, var(--bad) 6%, var(--canvas)); }
 /* An old page whose own title repeats the V3 frame's title (only where the old head holds no actions). */
 .legacy-nohead .page-head { display: none; }
 /* Old figure tiles inside V3 read like the V3 strip (StatStrip / KpiStrip): one bordered strip with hairline rules,

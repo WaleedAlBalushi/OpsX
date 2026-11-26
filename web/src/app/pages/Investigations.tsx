@@ -185,7 +185,7 @@ export function AlarmsPage() {
           ) : shown.length === 0 ? (
             <EmptyNote title="Nothing matches">Change the filters. Resolved problems follow the time window at the top.</EmptyNote>
           ) : (
-            <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+            <ul className="flex flex-col gap-1.5">
               {shown.map((r) => (
                 <ProblemCard key={r.key} r={r} selected={r.key === openKey} onOpen={() => openPanel(r.key)} />
               ))}
@@ -224,10 +224,11 @@ function ProblemCard({ r, selected, onOpen }: { r: Row; selected: boolean; onOpe
   return (
     <li
       className={cn(
-        "group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3 pr-4 pl-5 transition-colors duration-(--dur-1) hover:bg-accent/50 lg:grid-cols-[minmax(0,1fr)_6rem_8rem_auto]",
-        "before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r",
+        // A queue row in the design language (§6): raised row, status spine, 2 px shift on hover, primary ring when selected.
+        "group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 overflow-hidden rounded-xl border border-transparent bg-card py-3 pr-4 pl-5 transition-[background-color,border-color,transform] duration-(--dur-2) hover:translate-x-0.5 hover:border-input hover:bg-accent lg:grid-cols-[minmax(0,1fr)_6rem_8rem_auto]",
+        "before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-r",
         edge,
-        selected && "bg-accent/70",
+        selected && "border-primary/50 bg-primary/8",
       )}
     >
       <div className="min-w-0">
@@ -254,7 +255,9 @@ function ProblemCard({ r, selected, onOpen }: { r: Row; selected: boolean; onOpe
             {r.customer} · {r.area}
             {r.situationId ? ` · ${ref(r.situationId)}` : ""}
             {r.alarms.length > 1 ? ` · ${r.alarms.length} alarms` : ""}
-            {r.cause ? ` · ${r.cause.confirmed ? "cause" : "probably"}: ${r.cause.text}` : ""}
+            {r.cause ? " · " : ""}
+            {r.cause && <span className={r.cause.confirmed ? "text-status-ok" : "text-hypothesis"}>{r.cause.confirmed ? "cause" : "probably"}</span>}
+            {r.cause ? ` ${r.cause.text}` : ""}
           </span>
         </div>
       </div>

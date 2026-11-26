@@ -167,7 +167,19 @@ Each has one job. Build new pages from these; add a new component only when none
   returns it on close.
 - Touch targets at least 40 px in the rail and top bar.
 
-## 10. Applying this to a page (checklist)
+## 10. Where it lives in the code
+
+| Part | File |
+|---|---|
+| Shell: icon rail (flyout per section), scope switch (segments up to 4 customers, else a picker), freshness pills | `web/src/app/AppShell.tsx` |
+| Brief (every page's `PageHeader`), panels (every `Section`), strips, chips | `web/src/app/page.tsx` |
+| Status shapes: `StatusPip`, `pipOf`; `StatusBadge` and `StatusDot` draw the shapes | `web/src/app/status.tsx` |
+| Shared blocks: `Panel`, `Tag`, `ProblemRow`, `Posture`, `WORD`, `TEXT`, `areaWord` | `web/src/app/ds.tsx` |
+| Primitives: `.ox-pip`, `.ox-link`, `.ox-beat`, `.ox-grow`, `.ox-rise`, `--color-hypothesis` | `web/src/app/app.css` |
+| Old components inside V3 restyled to match (cards as panels, tiles as strips) | `web/src/console/ops.css` (legacy block) |
+| Reference page | `web/src/app/pages/Home.tsx` |
+
+## 11. Applying this to a page (checklist)
 
 1. Write the page's one question and its brief sentence for each state (urgent, calm, unknown, not connected).
 2. Pick the primary work panel (7) and the context panel (5). Choose each panel's shape from section 6.
