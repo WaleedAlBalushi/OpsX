@@ -80,13 +80,18 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
       </EmptyNote>
     );
   if (!d.configured || !d.target)
-    return admin ? (
-      <Setup splunkId={splunkId} onDone={s.reload} />
-    ) : (
-      <EmptyNote title="Control isn't set up for this Splunk instance">
-        An admin connects it to the server it runs on, through a dedicated control channel (docs/runbooks/splunk-control.md). Until then OpsX
-        doesn't read the service state or offer start, stop or restart here; monitoring is unaffected.
-      </EmptyNote>
+    return (
+      <div className="flex flex-col gap-[22px]">
+        <LockedActions />
+        {admin ? (
+          <Setup splunkId={splunkId} onDone={s.reload} />
+        ) : (
+          <EmptyNote title="Control isn't set up for this Splunk instance">
+            An admin connects it to the server it runs on, through a dedicated control channel (docs/runbooks/splunk-control.md). Until then OpsX
+            doesn't read the service state or offer start, stop or restart here; monitoring is unaffected.
+          </EmptyNote>
+        )}
+      </div>
     );
 
   const t = d.target;
@@ -181,7 +186,7 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
                     title={!engineer ? "Engineers and above can request actions." : denied ? a.policy.reason : !applies ? `The service is ${state}: the preview will say why this doesn't apply.` : undefined}
                     onClick={() => setAsking(a)}
                   >
-                    Preview
+                    <Icon aria-hidden /> {ACTION_WORD[a.id] ?? a.label}…
                   </Button>
                 </div>
               );
@@ -250,6 +255,35 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Where the actions will be, shown before set-up so nobody has to guess. Nothing here can be clicked. */
+function LockedActions() {
+  const verbs = [
+    { verb: "start", word: "Start" },
+    { verb: "restart", word: "Restart" },
+    { verb: "stop", word: "Stop" },
+  ] as const;
+  return (
+    <Section title="Actions" description="Not available yet: set up control below first. Then each action is previewed, approved where the policy says, and checked after it runs.">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {verbs.map(({ verb, word }) => {
+          const Icon = ICON[verb];
+          return (
+            <div key={verb} className="flex flex-col gap-2 rounded-xl border bg-card p-3 opacity-70">
+              <div className="flex items-center gap-2 font-medium">
+                <Icon className="size-4" aria-hidden /> {word} Splunk
+              </div>
+              <div className="text-xs text-muted-foreground">Set up control first</div>
+              <Button size="sm" variant={verb === "start" ? "default" : "outline"} disabled title="Set up control for this Splunk instance first.">
+                <Icon aria-hidden /> {word}…
+              </Button>
+            </div>
+          );
+        })}
+      </div>
+    </Section>
   );
 }
 
