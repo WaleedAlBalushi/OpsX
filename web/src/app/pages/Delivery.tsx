@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, Section } from "../page";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
-import { InvestigationsFrame } from "./Investigations";
+import { TelemetryFrame } from "./Telemetry";
 
 // Delivery check (V3). "Did we receive this source's logs between T1 and T2, and what proves it?" Owner APIs:
 // GET /api/delivery/sources, POST /api/delivery (engineers and up), GET /api/delivery, GET /api/delivery/:id,
@@ -175,7 +175,7 @@ export function DeliveryPage() {
     }
   };
   return (
-    <InvestigationsFrame
+    <TelemetryFrame
       title="Delivery check"
       sub="Did we receive a source's logs in a time window? Answered from the customer's own Splunk, with proof to hand over."
     >
@@ -265,7 +265,7 @@ export function DeliveryPage() {
           )}
         </Section>
       </div>
-    </InvestigationsFrame>
+    </TelemetryFrame>
   );
 }
 

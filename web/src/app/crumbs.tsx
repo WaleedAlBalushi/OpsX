@@ -45,7 +45,8 @@ export function Crumbs() {
       <BreadcrumbList className="flex-nowrap gap-1 text-[13px] sm:gap-1.5">
         {crumbs.map((c, i) => (
           <Fragment key={`${i}-${c.label}`}>
-            {i > 0 && <BreadcrumbSeparator />}
+            {/* The separator before the first crumb shown on a phone hides with the crumbs before it. */}
+            {i > 0 && <BreadcrumbSeparator className={i <= crumbs.length - 2 ? "hidden md:list-item" : undefined} />}
             {/* On a phone only the last two crumbs show; the full trail is in the title. */}
             <BreadcrumbItem className={i < crumbs.length - 2 ? "hidden min-w-0 md:inline-flex" : "min-w-0"}>
               {c.to ? (

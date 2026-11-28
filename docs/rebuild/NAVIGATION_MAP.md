@@ -53,6 +53,10 @@ If this file and `nav.ts` disagree, `nav.ts` is right, and you update this file 
 | N12 | Redirects were 14 hand-written routes and dropped the query string | One `REDIRECTS` map; the query string (customer, window, filters) is kept |
 | N13 | What changed's source filter was lost on reload and couldn't be linked to | Source filter is in the address (`?source=AWS`) |
 | N14 | Search offered a hand-kept list of "extra" pages | Search lists every sidebar item and every view from the registry, plus actions |
+| N15 | *(server test)* Delivery check had no tab row: opening it dropped the Telemetry tabs | Uses the Telemetry frame |
+| N16 | *(server test)* Telemetry Matrix/History and four Topology views had a customer picker in the brief that wrote the same `?customer=` as the header switch | Picker only when no customer is chosen ("Choose a customer"); the header switch is the one control |
+| N17 | *(server test)* An immediate in-page redirect (`/aws/topology`, other AWS `MOVED` paths) was undone on first load: the scope provider re-wrote the old address with `?customer=&hours=` after the redirect | The scope provider skips the fill when the browser has already moved on (`web/src/scope.tsx`) |
+| N18 | *(server test)* On a phone the breadcrumb started with a stray separator | The separator hides with the crumbs before it |
 
 Nothing was removed: every page, view and old address still opens, in its new home.
 
@@ -122,10 +126,13 @@ that customer, `/changes?id=` → `/changes/:id`. `/classic/*` keeps the old Ops
 
 ## 6. Known limits (not done in Phase 1)
 
-- Topology's Architecture and Impact views keep a customer picker for "All customers" (a diagram needs one customer).
-  It writes the same global `?customer=`, so it changes the scope. It doesn't fight it.
+- Topology's Architecture, Flow, Impact and Dependencies views and Telemetry Matrix/History need one customer: with
+  "All customers" in the header they ask for one (the same global `?customer=`); once chosen, only the header switch shows.
 - AWS Command Center, Explore, Security, Cost and Accounts show the whole AWS account, so the header greys the customer
   and time controls there. That is by design until Phase 5's cost attribution.
 - Customer 360° still has three customer-scoped views reachable by old `?tab=` links (ingestion, Splunk, topology).
   The tab row shows them only while open.
-- Browser checks of these journeys run on the server after the owner pulls (owner's rule: no per-page local testing).
+- Server browser pass, 28 Nov on `1273a2a`: 55 pages: breadcrumb, active sidebar section, one tab row, no old top bar,
+  no sideways scroll; 8 old addresses redirect with their query; 7 object pages name themselves; tab and breadcrumb
+  clicks keep customer and window; Back/Forward step through tabs; phone 375 px on 8 pages. Fixes N15–N18 followed.
+  Light theme was not re-checked visually (Phase 1 added only the breadcrumb, which uses the header's tokens).

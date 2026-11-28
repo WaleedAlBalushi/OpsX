@@ -114,6 +114,9 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
   }, [location.search, apply]);
   // Choice → address: a page address without them gets them, replacing the entry (no extra Back step).
   useEffect(() => {
+    // A page that redirected in this same render (its <Navigate> effect runs before this one) has already moved the
+    // browser on: filling the old address now would undo that redirect. The new address gets filled on its own render.
+    if (window.location.pathname !== location.pathname) return;
     const next = fillScope(location.search, raw, hours);
     if (next !== null) nav.current({ pathname: location.pathname, search: next, hash: location.hash }, { replace: true, state: location.state });
   }, [location.pathname, location.search, location.hash, location.state, raw, hours]);

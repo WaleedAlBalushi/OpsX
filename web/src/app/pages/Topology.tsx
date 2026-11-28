@@ -398,7 +398,6 @@ export function ArchitecturePage() {
     <TopologyFrame
       title="How is this environment connected?"
       sub="Add what Splunk can't see, then select a box and choose Connect to draw the real path. Discovered resources stay separate from what people record."
-      actions={id && <CustomerSelect id={id} onChange={set} />}
     >
       {id ? <ArchitectureCanvas key={id} customerId={id} /> : <NeedCustomer onPick={set} />}
     </TopologyFrame>
@@ -435,7 +434,6 @@ export function FlowPage() {
     <TopologyFrame
       title="Which sources' logs are stored where?"
       sub="A logical view from Splunk's own data. It isn't a network path; recorded paths are in Architecture. Select a group to show its hosts."
-      actions={id && <CustomerSelect id={id} onChange={set} />}
     >
       <ErrorBlock error={error} what="the telemetry flow" />
       {!id && <NeedCustomer onPick={set} />}
@@ -544,7 +542,6 @@ export function ImpactPage() {
     <TopologyFrame
       title="Impact"
       sub="Which resources have a confirmed problem, and which may be affected. A suspected dependency failure is never shown as the root cause."
-      actions={id && <CustomerSelect id={id} onChange={set} />}
     >
       <ErrorBlock error={error} what="the topology" />
       {!id && <NeedCustomer onPick={set} />}
@@ -614,7 +611,7 @@ export function DependenciesPage() {
   }, [links]);
   const name = (k: string) => data?.nodes.find((n) => n.key === k)?.name ?? k;
   return (
-    <TopologyFrame title="Dependencies" sub="What relies on a resource, and what it relies on. Choose one on the left." actions={id && <CustomerSelect id={id} onChange={set} />}>
+    <TopologyFrame title="Dependencies" sub="What relies on a resource, and what it relies on. Choose one on the left.">
       <ErrorBlock error={error} what="the topology" />
       {!id && <NeedCustomer onPick={set} />}
       {id && !data && !error && <LoadingBlock rows={6} />}

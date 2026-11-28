@@ -143,7 +143,6 @@ export function MatrixPage() {
       title={data ? (lostHosts.size ? `${lostHosts.size} host${lostHosts.size > 1 ? "s" : ""} lost a required log type` : "No host lost a required log type") : "Host and log type matrix"}
       tone={data ? (lostHosts.size ? "bad" : "ok") : undefined}
       sub="Rows are hosts, columns are log types. A blank square means the host doesn't send that log type, which isn't a failure."
-      actions={id ? <CustomerPick id={id} onChange={set} /> : undefined}
     >
       <ErrorBlock error={error} what="the matrix" />
       {!id && <NeedCustomer onPick={set} />}
@@ -397,7 +396,6 @@ export function HistoryPage() {
       title={data ? (failed.length ? `${failed.length} reporting interruption${failed.length > 1 ? "s" : ""} in the last ${span}` : `No reporting interruption in the last ${span}`) : "Reporting history"}
       tone={data ? (failed.some((e) => !e.to) ? "bad" : failed.length ? "warn" : "ok") : undefined}
       sub="When approved hosts and log types stopped, for how long, and when OpsX couldn't tell. Uses the header's time window."
-      actions={id ? <CustomerPick id={id} onChange={set} /> : undefined}
     >
       <ErrorBlock error={error} what="the reporting history" />
       {!id && <NeedCustomer onPick={set} />}
