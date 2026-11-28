@@ -49,6 +49,10 @@ acknowledged is not recovered, no fake data.
   ("Nothing needs you", with the calm variant).
 - **No repeated tab rows.** One level of tabs at most under the brief; sub-views are segmented controls inside the
   panel that owns them.
+- **Navigation comes from one registry** (`web/src/app/nav.ts`, map in `docs/rebuild/NAVIGATION_MAP.md`): sidebar =
+  primary destinations; the tab row = the `views` of the item you're on (`ViewTabs`), never a copy of sidebar entries;
+  a status split of one list is a filter, not tabs; an object page sits under the item that lists it and names itself
+  in the header breadcrumb (`useCrumb`). Pages never keep their own tab list or breadcrumb.
 
 ## 3. Colour
 
@@ -109,7 +113,7 @@ Each has one job. Build new pages from these; add a new component only when none
 
 - **Rail** — icon navigation, 68 px. Tooltip on hover/focus, badge for counts that need action. Current section
   filled with the accent tint.
-- **Top bar** — sticky. Scope segments (each with its worst status pip and a count), freshness pills (green beat when
+- **Top bar** — sticky. Breadcrumb (section › item › view › object; the section's question as its title), scope segments (each with its worst status pip and a count), freshness pills (green beat when
   fresh, dashed when unknown), search. Applies to the whole page.
 - **Brief** — the answer. Count orb (ring = share broken), severity word, where (customer · area · mode), one-sentence
   headline, hypothesis line with the purple "Hypothesis" tag, one primary action, summary chips (each with a pip and
@@ -175,7 +179,8 @@ Each has one job. Build new pages from these; add a new component only when none
 
 | Part | File |
 |---|---|
-| Shell: icon rail (flyout per section), scope switch (segments up to 4 customers, else a picker), freshness pills | `web/src/app/AppShell.tsx` |
+| Shell: icon rail (flyout per section), breadcrumb, scope switch (segments up to 4 customers, else a picker), freshness pills | `web/src/app/AppShell.tsx` |
+| Navigation registry (sidebar, tab rows, breadcrumbs, search, redirects) and the breadcrumb | `web/src/app/nav.ts`, `web/src/app/crumbs.tsx` |
 | Brief (every page's `PageHeader`), panels (every `Section`), strips, chips | `web/src/app/page.tsx` |
 | Status shapes: `StatusPip`, `pipOf`; `StatusBadge` and `StatusDot` draw the shapes | `web/src/app/status.tsx` |
 | Shared blocks: `Panel`, `Tag`, `ProblemRow`, `Posture`, `WORD`, `TEXT`, `areaWord` | `web/src/app/ds.tsx` |

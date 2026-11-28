@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { localZone, Pager, useTable } from "../table";
 
 // Command Center · What changed (V3). "What changed around the time something went wrong?" One timeline of
@@ -18,20 +18,24 @@ interface Changed {
   rows: Array<{ at: string; source: string; what: string; detail: string | null; customer: string | null; to: string | null }>;
 }
 
-const TABS = [
-  { label: "Shift overview", to: "/" },
-  { label: "What changed", to: "/issues/changed" },
-];
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 // A source word to a dot colour; unknown sources stay neutral.
 const DOT: Record<string, string> = { Monitoring: "bg-status-warn", Splunk: "bg-status-info", AWS: "bg-primary", OpsX: "bg-muted-foreground" };
 
 export function WhatChangedPage() {
-  const { pathname } = useLocation();
   const { scope, hours } = useScope();
   const { data, error } = useLoad(() => api.get<Changed>(`/console/changed?hours=${hours}${scope ? `&customerId=${scope}` : ""}`), [scope, hours]);
-  const [source, setSource] = useState("");
+  // The source filter lives in the address (?source=AWS), so another page can link straight to "AWS changes" and
+  // Back keeps it.
+  const [params, setParams] = useSearchParams();
+  const source = params.get("source") ?? "";
+  const setSource = (v: string) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set("source", v);
+    else next.delete("source");
+    setParams(next, { replace: true });
+  };
   const [text, setText] = useState("");
   const counts = useMemo(() => {
     const m = new Map<string, number>();
@@ -59,8 +63,7 @@ export function WhatChangedPage() {
   return (
     <V3Page>
       <PageHeader
-        eyebrow="Command Center"
-        title={data ? `${data.rows.length}${data.rows.length >= data.limit ? "+" : ""} change${data.rows.length === 1 ? "" : "s"} in the last ${span}` : "What changed?"}
+                title={data ? `${data.rows.length}${data.rows.length >= data.limit ? "+" : ""} change${data.rows.length === 1 ? "" : "s"} in the last ${span}` : "What changed?"}
         sub="Monitoring, Splunk, AWS and OpsX events on one timeline. Something changing at the same time isn't proof it caused a problem."
       />
       <ErrorBlock error={error} what="what changed" />

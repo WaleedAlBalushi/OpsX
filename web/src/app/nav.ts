@@ -12,13 +12,27 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-// OpsX V3 navigation: ten sections, each a question an engineer asks. Every existing route has one home here
-// (docs/rebuild/FEATURE_PARITY.md "Home" column); nothing was removed. The active item is the one whose `match`
-// prefix is the longest match for the current path, so /aws/recovery lands in Backup & Recovery, not AWS.
+// OpsX V3 navigation registry: the single source for the sidebar, every page's one tab row, breadcrumbs, search and
+// redirects of old addresses. The route and capability map that explains each choice is
+// docs/rebuild/NAVIGATION_MAP.md; the tests in nav.test.ts keep the two honest.
+//
+// Rules (Phase 1):
+// - Sidebar = primary destinations (sections → items). A section with one item is a direct link.
+// - Tabs = `views` of the item you are on: distinct views of the same thing, never a copy of sidebar entries.
+//   `viewStyle: "filter"` draws them as a filter (same list, different status), not as tabs.
+// - Objects (an alarm, a customer, a resource) live under the item that lists them; the page names itself in the
+//   breadcrumb with useCrumb().
+// - Every old address redirects (REDIRECTS) or keeps a home (`match`); the longest matching prefix wins.
 
 export type Counter = "issues" | "changes" | "approvals";
 export type Role = "viewer" | "engineer" | "soc_lead" | "admin";
 
+export interface NavView {
+  label: string;
+  to: string;
+  /** Other paths that show this view (an old address, a nested page). Defaults to [to], matched exactly. */
+  match?: string[];
+}
 export interface NavItem {
   label: string;
   to: string;
@@ -28,6 +42,13 @@ export interface NavItem {
   roles?: Role[];
   /** Has a home (breadcrumb, active section) but no sidebar entry. */
   hidden?: boolean;
+  /** A hidden item that search still offers (a real page reached from elsewhere, e.g. the user menu). */
+  searchable?: boolean;
+  /** The page's one tab row: distinct views of this item. */
+  views?: NavView[];
+  viewStyle?: "tabs" | "filter";
+  /** Where the breadcrumb for this item links, when `to` is only a prefix and not a page of its own. */
+  crumbTo?: string;
 }
 export interface Workspace {
   id: string;
@@ -39,16 +60,17 @@ export interface Workspace {
 
 const LEADS: Role[] = ["soc_lead", "admin"];
 
-// V3 map (UX plan §4 with the §7b change; owner's redesign direction, 25 Nov): ten sections, each one job. A section
-// with one entry is a direct link. Every old address keeps a home (match prefixes); nothing was removed. Page tab rows
-// never repeat these entries.
 export const WORKSPACES: Workspace[] = [
   {
     id: "home",
     label: "Home",
     question: "What needs me now, across every customer and provider?",
     icon: LayoutDashboard,
-    items: [{ label: "Shift board", to: "/" }],
+    items: [
+      { label: "Shift board", to: "/" },
+      // The previous Home, kept for side-by-side comparison only (no sidebar entry).
+      { label: "Previous Home", to: "/home/previous", hidden: true },
+    ],
   },
   {
     id: "problems",
@@ -58,7 +80,8 @@ export const WORKSPACES: Workspace[] = [
     items: [
       { label: "Queue", to: "/issues", counter: "issues" },
       { label: "Situations & maintenance", to: "/issues/situations" },
-      { label: "Delivery check", to: "/telemetry/delivery" },
+      // An AWS problem opens its investigation here, wherever it was listed (Home, AWS overview, AWS Security).
+      { label: "AWS problems", to: "/aws/investigate", hidden: true, crumbTo: "/aws" },
     ],
   },
   {
@@ -74,8 +97,29 @@ export const WORKSPACES: Workspace[] = [
     question: "Is every expected source sending, within its allowance?",
     icon: Radio,
     items: [
-      { label: "Sources", to: "/telemetry" },
-      { label: "Ingestion & licence", to: "/ingestion" },
+      {
+        label: "Sources",
+        to: "/telemetry",
+        views: [
+          { label: "Sources", to: "/telemetry" },
+          { label: "Matrix", to: "/telemetry/matrix" },
+          { label: "History", to: "/telemetry/history" },
+          { label: "Volume & quality", to: "/telemetry/volume" },
+          { label: "Blind spots", to: "/telemetry/blindspots" },
+          // Was also a Problems entry: one home now, here, next to the sources it tests.
+          { label: "Delivery check", to: "/telemetry/delivery" },
+        ],
+      },
+      {
+        label: "Ingestion & licence",
+        to: "/ingestion",
+        views: [
+          { label: "All customers", to: "/ingestion" },
+          { label: "Customer detail", to: "/ingestion/detail" },
+          { label: "Capacity warnings", to: "/ingestion/capacity" },
+        ],
+      },
+      // Was also a Connections view: one home now, here.
       { label: "Baselines", to: "/connections/baselines" },
     ],
   },
@@ -85,8 +129,29 @@ export const WORKSPACES: Workspace[] = [
     question: "Is every Splunk and AWS environment reachable, healthy, protected?",
     icon: Server,
     items: [
-      { label: "Splunk", to: "/splunk", match: ["/splunk", "/infrastructure", "/siem"] },
-      { label: "AWS", to: "/aws" },
+      {
+        label: "Splunk",
+        to: "/splunk",
+        match: ["/splunk", "/infrastructure", "/siem"],
+        views: [
+          { label: "Environments", to: "/splunk" },
+          { label: "Server performance", to: "/splunk/performance" },
+          { label: "Splunk diagnostics", to: "/splunk/diagnostics" },
+          { label: "Scheduled searches", to: "/splunk/searches" },
+          { label: "Forwarders", to: "/splunk/forwarders" },
+        ],
+      },
+      {
+        label: "AWS",
+        to: "/aws",
+        views: [
+          { label: "Command Center", to: "/aws" },
+          { label: "Explore", to: "/aws/explore" },
+          { label: "Security", to: "/aws/security" },
+          { label: "Cost", to: "/aws/cost" },
+          { label: "Accounts & Access", to: "/aws/accounts" },
+        ],
+      },
       // Its own entry, not under AWS: DR covers Splunk backup, restore rehearsal and migration too (parity 6.3–6.8).
       { label: "Backup & DR", to: "/aws/recovery" },
     ],
@@ -96,7 +161,21 @@ export const WORKSPACES: Workspace[] = [
     label: "Map",
     question: "How is it connected, and what does a problem reach?",
     icon: Network,
-    items: [{ label: "Topology", to: "/topology" }],
+    items: [
+      {
+        label: "Topology",
+        to: "/topology",
+        views: [
+          { label: "Fleet", to: "/topology" },
+          { label: "Architecture", to: "/topology/architecture" },
+          { label: "Telemetry flow", to: "/topology/flow" },
+          { label: "Impact", to: "/topology/impact" },
+          { label: "Dependencies", to: "/topology/relationships" },
+          // Was AWS › Explore › Map: every diagram lives in Map.
+          { label: "AWS network", to: "/topology/aws" },
+        ],
+      },
+    ],
   },
   {
     id: "changes",
@@ -104,11 +183,20 @@ export const WORKSPACES: Workspace[] = [
     question: "What is changing, is it approved, and did it work?",
     icon: Wrench,
     items: [
-      { label: "Change requests", to: "/changes", counter: "changes" },
-      { label: "Scheduled", to: "/changes/scheduled" },
+      {
+        label: "Change requests",
+        to: "/changes",
+        counter: "changes",
+        // Waiting, scheduled and done are one list filtered by status (were three sidebar entries).
+        viewStyle: "filter",
+        views: [
+          { label: "Waiting for a decision", to: "/changes" },
+          { label: "Scheduled", to: "/changes/scheduled" },
+          { label: "History", to: "/changes/history" },
+        ],
+      },
       { label: "AWS operations", to: "/aws/operations" },
       { label: "What changed", to: "/issues/changed" },
-      { label: "Change history", to: "/changes/history" },
       { label: "Activity log", to: "/activity", roles: ["engineer", "soc_lead", "admin"] },
     ],
   },
@@ -121,9 +209,17 @@ export const WORKSPACES: Workspace[] = [
       { label: "Workflows", to: "/workflows" },
       { label: "Runs & approvals", to: "/workflows/activity", counter: "approvals" },
       { label: "Playbooks", to: "/playbooks" },
-      { label: "Servers & access", to: "/workflows/servers" },
-      { label: "Allowed commands", to: "/workflows/commands" },
-      { label: "API integrations", to: "/workflows/integrations" },
+      {
+        // Servers, commands and APIs are what automation may reach: one entry with three views (were three entries).
+        label: "Access",
+        to: "/workflows/servers",
+        match: ["/workflows/servers", "/workflows/commands", "/workflows/integrations"],
+        views: [
+          { label: "Servers & access", to: "/workflows/servers" },
+          { label: "Allowed commands", to: "/workflows/commands" },
+          { label: "API integrations", to: "/workflows/integrations" },
+        ],
+      },
     ],
   },
   {
@@ -142,46 +238,73 @@ export const WORKSPACES: Workspace[] = [
     question: "Connections, people and the platform itself.",
     icon: Settings,
     items: [
-      { label: "Connections", to: "/connections" },
+      {
+        label: "Connections",
+        to: "/connections",
+        views: [
+          { label: "Onboarding & doctor", to: "/connections" },
+          { label: "Manage", to: "/connections/manage" },
+          { label: "Notifications", to: "/connections/notifications" },
+          { label: "Integrations", to: "/connections/integrations" },
+        ],
+      },
       { label: "Users & roles", to: "/admin/users", roles: ["admin"] },
       { label: "Email sign-in", to: "/admin/email", roles: ["admin"] },
       { label: "Audit log", to: "/admin/audit", roles: LEADS },
       { label: "Platform health", to: "/admin/platform", roles: LEADS },
       { label: "Lab & scenarios", to: "/lab" },
       // In the user menu; listed here only so the page has a home.
-      { label: "My account", to: "/account", hidden: true },
+      { label: "My account", to: "/account", hidden: true, searchable: true },
     ],
   },
 ];
 
-// Pages that search (Ctrl K) finds besides the sidebar items: area tabs and actions the old search listed.
+// Old addresses → their one home. main.tsx renders these; nav.test.ts checks that every target has a home and that
+// no redirect leads to another redirect. Query strings in a target are kept.
+export const REDIRECTS: Array<[from: string, to: string]> = [
+  ["/coverage", "/telemetry/blindspots"],
+  ["/packages/*", "/telemetry/blindspots"],
+  ["/telemetry/coverage", "/telemetry/blindspots"],
+  ["/telemetry/licence", "/ingestion/detail"],
+  ["/telemetry/siem", "/splunk"],
+  ["/siem", "/splunk"],
+  ["/siem/performance", "/splunk/performance"],
+  ["/siem/diagnostics", "/splunk/diagnostics"],
+  ["/siem/searches", "/splunk/searches"],
+  ["/siem/topology", "/topology"],
+  ["/infrastructure", "/splunk/performance"],
+  ["/infrastructure/map", "/topology"],
+  ["/infrastructure/logs", "/splunk/diagnostics"],
+  ["/kpis", "/reports/kpis"],
+];
+
+// Pages that search (Ctrl K) finds besides the sidebar items: every view of every item is added automatically
+// (searchPages); these are actions and comparison pages.
 export const SEARCH_EXTRA: Array<{ label: string; to: string; group: string; roles?: Role[] }> = [
-  { label: "Host and log type matrix", to: "/telemetry/matrix", group: "Telemetry" },
-  { label: "Reporting history", to: "/telemetry/history", group: "Telemetry" },
-  { label: "Blind spots", to: "/telemetry/blindspots", group: "Telemetry" },
-  { label: "Volume & quality", to: "/telemetry/volume", group: "Telemetry" },
-  { label: "Ingestion detail", to: "/ingestion/detail", group: "Ingestion & licensing" },
-  { label: "Licence capacity", to: "/ingestion/capacity", group: "Ingestion & licensing" },
-  { label: "Splunk server performance", to: "/splunk/performance", group: "Splunk" },
-  { label: "Splunk logs (splunkd.log errors)", to: "/splunk/diagnostics", group: "Splunk" },
-  { label: "Scheduled searches", to: "/splunk/searches", group: "Splunk" },
-  { label: "Forwarders", to: "/splunk/forwarders", group: "Splunk" },
-  { label: "AWS explore (inventory, map, alarms)", to: "/aws/explore", group: "AWS" },
-  { label: "AWS security & IAM", to: "/aws/security", group: "AWS" },
-  { label: "AWS cost & budgets", to: "/aws/cost", group: "AWS" },
-  { label: "AWS accounts & access", to: "/aws/accounts", group: "AWS" },
-  { label: "Customer architecture", to: "/topology/architecture", group: "Topology" },
-  { label: "Resource relationships", to: "/topology/relationships", group: "Topology" },
-  { label: "Impact view", to: "/topology/impact", group: "Topology" },
-  { label: "Telemetry flow", to: "/topology/flow", group: "Topology" },
-  { label: "New change request", to: "/changes/new", group: "Operations" },
-  { label: "New workflow", to: "/workflows?new=1", group: "Automation Studio" },
-  { label: "Integrations", to: "/connections/integrations", group: "Connections" },
-  { label: "Notifications", to: "/connections/notifications", group: "Connections" },
-  { label: "Manage connections", to: "/connections/manage", group: "Connections" },
-  { label: "Classic overview (old OpsX, for comparison)", to: "/classic/overview", group: "Command Center" },
+  { label: "New change request", to: "/changes/new", group: "Changes" },
+  { label: "New workflow", to: "/workflows?new=1", group: "Automation" },
+  { label: "Classic overview (old OpsX, for comparison)", to: "/classic/overview", group: "Home" },
   { label: "Classic customers (old OpsX, for comparison)", to: "/classic/customers", group: "Customers" },
 ];
+
+/** Every destination search offers: sidebar items, each item's views, then SEARCH_EXTRA. Allowed for `role` only. */
+export function searchPages(role: string): Array<{ label: string; to: string; group: string }> {
+  const out: Array<{ label: string; to: string; group: string }> = [];
+  const seen = new Set<string>();
+  const add = (label: string, to: string, group: string) => {
+    if (seen.has(to)) return;
+    seen.add(to);
+    out.push({ label, to, group });
+  };
+  for (const w of WORKSPACES)
+    for (const i of w.items) {
+      if (!allowed(i, role) || (i.hidden && !i.searchable)) continue;
+      add(i.label, i.to, w.label);
+      for (const v of i.views ?? []) add(v.to === i.to ? i.label : `${i.label} · ${v.label}`, v.to, w.label);
+    }
+  for (const e of SEARCH_EXTRA) if (allowed(e, role)) add(e.label, e.to, e.group);
+  return out;
+}
 
 const prefixes = (i: NavItem) => i.match ?? [i.to];
 
@@ -200,6 +323,41 @@ export function locate(path: string): { workspace: Workspace; item: NavItem } | 
         if (len > (best?.len ?? 0)) best = { workspace, item, len };
       }
   return best && { workspace: best.workspace, item: best.item };
+}
+
+/** The view of the current item that a path shows (exact match), or null on an object page or an item without views. */
+export function viewAt(path: string): NavView | null {
+  const here = locate(path);
+  return here?.item.views?.find((v) => (v.match ?? [v.to]).includes(path)) ?? null;
+}
+
+export interface Crumb {
+  label: string;
+  to?: string;
+}
+/**
+ * Where a path sits: section › item › view, then the object's own name when the page set one. The last crumb has no
+ * link (it is the current page). A section with one item doesn't repeat its name (Customers › Customers).
+ */
+export function crumbsFor(path: string, object?: string | null): Crumb[] {
+  const here = locate(path);
+  if (!here) return object ? [{ label: object }] : [];
+  const { workspace: w, item } = here;
+  const visible = w.items.filter((i) => !i.hidden);
+  const first = visible[0] ?? item;
+  const showItem = item.label !== w.label && !(visible.length === 1 && visible[0] === item) && w.id !== "home";
+  // A section is not a page: with an item crumb after it, it is a plain label; alone, it links to its one item.
+  const out: Crumb[] = [showItem ? { label: w.label } : { label: w.label, to: first.to }];
+  if (showItem) out.push({ label: item.label, to: item.crumbTo ?? item.to });
+  const view = viewAt(path);
+  if (view && view.to !== item.to && view.label !== item.label) out.push({ label: view.label, to: view.to });
+  // A page under the item that isn't one of its views (an object, a form) names itself.
+  const atItemOrView = path === item.to || !!view;
+  if (object && !atItemOrView) out.push({ label: object });
+  // The current page is not a link.
+  const last = out[out.length - 1]!;
+  if (last.to === path || (!object && atItemOrView)) delete last.to;
+  return out;
 }
 
 export const allowed = (i: { roles?: Role[] }, role: string) => !i.roles || (i.roles as string[]).includes(role);

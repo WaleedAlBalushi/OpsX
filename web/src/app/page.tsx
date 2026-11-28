@@ -1,11 +1,12 @@
 import { Children, createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Inbox } from "lucide-react";
 import { ApiError } from "../api";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { ChartTip, useSlots } from "./charts";
+import { locate, viewAt } from "./nav";
 import { StatusIcon, StatusPip, toneText, type Tone } from "./status";
 
 // V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers
@@ -345,6 +346,27 @@ export function SegmentBar({ parts, label }: { parts: Array<{ value: number; ton
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * The page's one tab row, from the navigation registry (nav.ts): the views of the item you are on. Pages never keep
+ * their own list, so a tab can't repeat a sidebar entry or drift from it. A "filter" item (one list by status) draws
+ * its views as a pill filter instead of tabs. Renders nothing where the item has no views.
+ */
+export function ViewTabs() {
+  const { pathname } = useLocation();
+  const here = locate(pathname);
+  const views = here?.item.views;
+  if (!here || !views?.length) return null;
+  const current = viewAt(pathname);
+  const filter = here.item.viewStyle === "filter";
+  return (
+    <LinkTabs
+      label={filter ? `Show ${here.item.label.toLowerCase()}` : `${here.item.label} views`}
+      variant={filter ? "pills" : "tabs"}
+      tabs={views.map((v) => ({ label: v.label, to: v.to, active: v === current }))}
+    />
   );
 }
 

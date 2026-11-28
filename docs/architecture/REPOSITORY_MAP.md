@@ -147,9 +147,11 @@ Grouped by the eight workspaces of the redesign (left column) so a feature is fo
 **V3 (branch `rebuild/opsx-v3`), how to work in it** (details in `docs/rebuild/V3_PROGRESS.md`):
 - **Shell and shared code** in `app/`:
   - `AppShell.tsx` (sidebar, header);
-  - `nav.ts` (the 8 workspaces; every route's home; search extras);
+  - `nav.ts` (navigation registry: 10 sections, every route's home, each item's one tab row `views`, breadcrumbs
+    `crumbsFor`, search `searchPages`, old addresses `REDIRECTS`; map in `docs/rebuild/NAVIGATION_MAP.md`);
+  - `crumbs.tsx` (header breadcrumb; `useCrumb(name)` on object pages);
   - `status.tsx` (state badge, icon, dot, age);
-  - `page.tsx` (`V3Page`, `PageHeader`, `Section`, `Kpi`, `Meter`, `SegmentBar`, `DayBars`, and the loading, empty and error blocks).
+  - `page.tsx` (`V3Page`, `PageHeader`, `ViewTabs`, `Section`, `Kpi`, `Meter`, `SegmentBar`, `DayBars`, and the loading, empty and error blocks).
 - **Rebuilt pages** in `app/pages/`, for example `CommandCenter.tsx`. Ingestion: `Ingestion.tsx` (overview, capacity,
   Customer 360° tab), `IngestionDetail.tsx` (`/ingestion/detail`), `AllowanceSheet.tsx` (allowance editor). Baselines:
   `Baselines.tsx` (`/connections/baselines` and the Customer 360° Setup baseline). Level editor: `LevelSheet.tsx`.
@@ -157,13 +159,13 @@ Grouped by the eight workspaces of the redesign (left column) so a feature is fo
 - **CSS:**
   - `app/app.css` declares the layer order: `legacy` lowest, then Tailwind.
   - The old `styles.css`, `console/*.css` and `pages/aws.css` are wrapped in `@layer legacy`.
-- **Workspaces** (`app/nav.ts`): Command Center, Investigations, **Automation Studio** (`/workflows*`, `/playbooks`), **Operations** (`/changes*`, `/aws/operations`, `/activity`), Customers & Services, Infrastructure & Cloud, Backup & Recovery, Reports & Evidence, Administration.
+- **Sections** (`app/nav.ts`, Phase 1): Home, Problems, Customers, Telemetry, Platforms (Splunk, AWS, Backup & DR), Map, Changes (change requests with a status filter, AWS operations, What changed, Activity log), Automation (Workflows, Runs & approvals, Playbooks, Access), Reports, Settings.
 - **Automation code** (where to change a workflow, run, approval or operation): see the table "Automation and operations" in `docs/rebuild/V3_PROGRESS.md`, and §3.5 below for the old pages.
 - **Rebuilding a page:**
   1. Write it in `app/pages/`.
   2. Point its route in `main.tsx` at it.
   3. Keep the old page under `/classic/...` until the owner accepts the new one.
-  4. Add or adjust its entry in `app/nav.ts`, and its test in `nav.test.ts`.
+  4. Add or adjust its entry in `app/nav.ts` (sidebar item or a `views` entry) and `docs/rebuild/NAVIGATION_MAP.md`; `nav.test.ts` checks every route has a home.
 
 **Old structure** (still serving pages that are not rebuilt yet):
 

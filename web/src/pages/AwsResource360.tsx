@@ -449,7 +449,7 @@ function Body({ x }: { x: R360 }) {
             {x.network && (
               <Link
                 className="btn btn-sm"
-                to={`/aws/explore?view=map&focus=${encodeURIComponent(`${r.type}:${r.id}`)}`}
+                to={`/topology/aws?focus=${encodeURIComponent(`${r.type}:${r.id}`)}`}
               >
                 Show in diagram
               </Link>

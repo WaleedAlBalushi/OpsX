@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Link2, Plus, RotateCcw, Save, X } from "lucide-react";
 import { api } from "../../api";
 import { usePortfolio } from "../../portfolio";
@@ -26,31 +26,24 @@ import {
   type Vocabulary,
 } from "../../topology/model";
 import { CLASS_WORD, impactDrawing, linkLabels, toCanvas, useDraft } from "../../pages/Topology";
+import { AwsTopologyView } from "../../pages/AwsTopology";
+import type { Account } from "../../pages/AwsOperations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { SidePanel } from "../panel";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, KpiStrip } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 
 // Infrastructure & Cloud · Topology (V3). One graph from /api/topology for every view, so the fleet, a customer's
 // architecture, telemetry flow, impact and dependencies never disagree. The canvas (topology/Canvas.tsx) gives hover
 // cards, lit paths, zoom, pan and fit. Only recorded or discovered links are drawn; a link never gets a health colour.
 // Writes (engineers and up, audited): add a component, link two resources, save or reset a layout.
 
-const TABS = [
-  { label: "Fleet", to: "/topology" },
-  { label: "Architecture", to: "/topology/architecture" },
-  { label: "Telemetry flow", to: "/topology/flow" },
-  { label: "Impact", to: "/topology/impact" },
-  { label: "Dependencies", to: "/topology/relationships" },
-];
-
 function TopologyFrame({ title, sub, actions, children }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
   return (
     <V3Page className="max-w-none">
-      <PageHeader eyebrow="Infrastructure & Cloud · Topology" title={title} sub={sub} actions={actions} />
-      <LinkTabs label="Topology views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to }))} />
+      <PageHeader title={title} sub={sub} actions={actions} />
+      <ViewTabs />
       {children}
     </V3Page>
   );
@@ -699,6 +692,28 @@ export function DependenciesPage() {
           </div>
         </div>
       )}
+    </TopologyFrame>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// AWS network (was AWS › Explore › Map): how the AWS resources OpsX discovered connect (VPCs, subnets, instances,
+// security groups). Every diagram lives in Map; the AWS read is the same one Explore uses (GET /api/aws/accounts and
+// the topology read inside the view). Read-only.
+
+export function AwsNetworkPage() {
+  const accounts = useLoad(() => api.get<Account[]>("/aws/accounts"));
+  const list = accounts.data ?? [];
+  return (
+    <TopologyFrame title="AWS network" sub="How the discovered AWS resources connect: VPCs, subnets, instances and their security groups. Only what AWS reported is drawn.">
+      <ErrorBlock error={accounts.error} what="AWS accounts" />
+      {!accounts.data && !accounts.error && <LoadingBlock rows={6} />}
+      {accounts.data && list.length === 0 && (
+        <EmptyNote title="No AWS account connected" action={<Button asChild size="sm"><Link to="/aws/accounts?view=accounts">Connect an AWS account</Link></Button>}>
+          OpsX draws no AWS network until it has read it from an authorized account. Splunk monitoring doesn't depend on this.
+        </EmptyNote>
+      )}
+      {list.length > 0 && <div className="legacy"><AwsTopologyView accounts={list} /></div>}
     </TopologyFrame>
   );
 }

@@ -251,7 +251,7 @@ function RegionPanel({ m, x }: { m: Merged; x: RegionsData }) {
           {m.monitored && (
             <>
               {" "}
-              <Link to={`/aws/explore?view=map&region=${m.region}`} className="text-primary hover:underline">Open its map</Link>
+              <Link to={`/topology/aws?region=${m.region}`} className="text-primary hover:underline">Open its map</Link>
             </>
           )}
         </p>

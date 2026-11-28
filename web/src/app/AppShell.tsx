@@ -3,9 +3,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
 import { api, ROLE_LABEL } from "../api";
+import { TopbarOff } from "../kit";
 import { useAuth, useTheme } from "../auth";
 import { Palette, type PageLink } from "../Palette";
-import { PortfolioProvider, typing, usePortfolio, worstFirst } from "../portfolio";
+import { PortfolioProvider, typing, usePortfolio } from "../portfolio";
 import { ControlsProvider, ScopeProvider, usePageControlsState, useScope, WINDOWS } from "../scope";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -42,15 +43,17 @@ import {
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { allowed, locate, SEARCH_EXTRA, WORKSPACES, type Counter } from "./nav";
+import { allowed, locate, searchPages, WORKSPACES, type Counter } from "./nav";
+import { CrumbProvider, Crumbs } from "./crumbs";
 import { useEnter } from "./motion";
 import { PROBLEM_DEFINITION, openCount } from "./problems";
 import { ProblemsProvider, useProblems } from "./problems-context";
 import { ago, pipOf, StatusDot, StatusPip, toneOf } from "./status";
 
-// OpsX V3 application shell: one sidebar with the eight workspaces, one header with the controls every page shares
-// (customer, time window, evidence freshness, Splunk reachability, search), and the content area. Old pages keep
-// their own breadcrumb and area tabs: they render them into #topbar-slot under the header until they are rebuilt.
+// OpsX V3 application shell: one sidebar with the ten sections (nav.ts), one header with the breadcrumb and the
+// controls every page shares (customer, time window, evidence freshness, Splunk reachability, search), and the
+// content area. Old components embedded in V3 pages never draw their own breadcrumb or area tabs here (TopbarOff):
+// only the old pages under /classic keep them, for comparison.
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -58,6 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ScopeProvider>
         <ProblemsProvider>
           <ControlsProvider>
+            <CrumbProvider>
             {/* The navigation is an icon rail by default (docs/design/DESIGN_LANGUAGE.md §2, §6); a person who widens it
                 keeps it wide (the sidebar remembers its state in a cookie). */}
             <SidebarProvider
@@ -66,6 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Frame>{children}</Frame>
             </SidebarProvider>
+            </CrumbProvider>
           </ControlsProvider>
         </ProblemsProvider>
       </ScopeProvider>
@@ -153,12 +158,7 @@ function Frame({ children }: { children: ReactNode }) {
   }, []);
   if (!me) return null;
   const role = me.user.role;
-  const pages: PageLink[] = [
-    ...WORKSPACES.flatMap((w) =>
-      w.items.filter((i) => allowed(i, role)).map((i) => ({ label: i.label, to: i.to, group: w.label })),
-    ),
-    ...SEARCH_EXTRA.filter((i) => allowed(i, role)).map(({ label, to, group }) => ({ label, to, group })),
-  ];
+  const pages: PageLink[] = searchPages(role);
   return (
     <>
       {/* Keyboard: the first Tab offers to jump past the sidebar and header (about 20 stops) to the page itself. */}
@@ -184,7 +184,7 @@ function Frame({ children }: { children: ReactNode }) {
           <div id="topbar-slot" />
         </header>
         <main id="main" tabIndex={-1} className="page outline-none" key={tick} ref={main}>
-          {children}
+          <TopbarOff.Provider value={!pathname.startsWith("/classic")}>{children}</TopbarOff.Provider>
         </main>
       </SidebarInset>
       {searching && <Palette pages={pages} onClose={() => setSearching(false)} />}
@@ -340,55 +340,12 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
             })}
           </SidebarMenu>
         </SidebarGroup>
-        <CustomerLinks />
       </SidebarContent>
       <SidebarFooter>
         <UserMenu />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
-  );
-}
-
-// Customers one click from anywhere: all of them while the list is short, otherwise the ones needing attention.
-const SIDE_MAX = 8;
-function CustomerLinks() {
-  const { rows } = usePortfolio();
-  const { byCustomer } = useProblems();
-  const { pathname } = useLocation();
-  if (!rows?.length) return null;
-  const shown = rows.length <= SIDE_MAX ? rows : [...rows].sort(worstFirst).slice(0, SIDE_MAX - 1);
-  return (
-    <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-      <SidebarGroupLabel>Customers</SidebarGroupLabel>
-      <SidebarMenu>
-        {shown.map((c) => (
-          <SidebarMenuItem key={c.id}>
-            <SidebarMenuButton asChild size="sm" isActive={pathname.startsWith(`/customers/${c.id}`)}>
-              <Link to={`/customers/${c.id}`} title={`${c.name} · ${c.overall ?? "not checked yet"}`}>
-                <StatusDot tone={c.overall ? toneOf(c.overall) : "unk"} label={c.overall ?? "not checked"} />
-                <span className="truncate">{c.name}</span>
-              </Link>
-            </SidebarMenuButton>
-            {(byCustomer.get(c.id)?.open ?? 0) > 0 && (
-              <SidebarMenuBadge
-                className={byCustomer.get(c.id)?.broken ? "text-status-bad" : "text-status-warn"}
-                title={`${byCustomer.get(c.id)!.open} open problem${byCustomer.get(c.id)!.open === 1 ? "" : "s"} owned by ${c.name}; shared problems are not included`}
-              >
-                {byCustomer.get(c.id)!.open}
-              </SidebarMenuBadge>
-            )}
-          </SidebarMenuItem>
-        ))}
-        {rows.length > shown.length && (
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild size="sm">
-              <Link to="/customers">All {rows.length} customers</Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        )}
-      </SidebarMenu>
-    </SidebarGroup>
   );
 }
 
@@ -446,7 +403,6 @@ function UserMenu() {
 // The header every page shares: where you are, which customer and period, and how fresh the evidence is.
 function Header({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
-  const here = locate(pathname);
   const { rows } = usePortfolio();
   const { byCustomer } = useProblems();
   const { scope, customer, setScope, hours, setHours, refresh, tick } = useScope();
@@ -492,10 +448,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
     <header className="v3 sticky top-0 z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
-      <div className="min-w-0">
-        <div className="truncate text-sm font-medium text-foreground">{here?.workspace.label ?? "OpsX"}</div>
-        <div className="hidden truncate text-xs text-muted-foreground md:block">{here?.workspace.question}</div>
-      </div>
+      <Crumbs />
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {/* Few customers: one segmented switch with each customer's worst state and own open problems (design
             language §6, top bar). Many: the picker below. */}

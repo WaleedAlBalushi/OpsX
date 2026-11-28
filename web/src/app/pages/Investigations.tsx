@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
@@ -9,11 +9,10 @@ import { SIDE_LABEL, type CauseOption, type CauseSide } from "../../pages/Known"
 import { LEVEL_LABEL, ref, who, type Situation } from "../../pages/Situations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, PageHeader, Section, StatStrip, V3Page, KpiStrip } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, PageHeader, Section, StatStrip, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { problems as nProblems, PROBLEM_DEFINITION, splitOpen, type Problem, type ProblemState } from "../problems";
 import { useProblems } from "../problems-context";
@@ -25,14 +24,7 @@ import { ProblemPanel } from "./ProblemPanel";
 // /api/maintenance/:id/end (leads), /api/situations/:id/cause (engineers, after a verified recovery).
 // Acknowledged is not recovered: recovery needs consecutive healthy checks.
 
-const TABS = [
-  { label: "Open alarms", to: "/issues" },
-  { label: "Situations & maintenance", to: "/issues/situations" },
-  { label: "Delivery check", to: "/telemetry/delivery" },
-];
-
 export function InvestigationsFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
   return (
     <V3Page>
       <PageHeader eyebrow="Investigations" title={title} tone={tone} sub={sub} actions={actions} />

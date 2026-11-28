@@ -51,7 +51,7 @@ mobility, **G7** scale and polish.
 | 2.8 | AWS investigations (one per problem; security default view) | Built (`AwsInvestigation.tsx`) | — | Same case room (provider = AWS) | Improve: one case model for SOC and AWS | G4 |
 | 2.9 | Impact view (what a failure can reach) | Built (`topology.ts`, Impact view) | — | Case › Impact | Reuse | G3 |
 | 2.10 | Verified recovery (required healthy checks, 3 by default) | Live (31 in 7 days, 18 Nov) | — | Case › Recovery | Reuse | G3 |
-| 2.11 | Delivery check "did we receive …?" with Ed25519-signed proof | Built (`delivery.ts`, `proof-signing.ts`) | — | Investigations › Delivery check; Reports | Reuse (key from the `next` keyring) | G3 |
+| 2.11 | Delivery check "did we receive …?" with Ed25519-signed proof | Built (`delivery.ts`, `proof-signing.ts`) | — | Telemetry › Sources › Delivery check; Reports | Reuse (key from the `next` keyring) | G3 |
 | 2.12 | Maintenance windows, notes on issues | Built (migration `situations_maintenance`) | — | Case › Notes; Customer › Maintenance | Reuse | G3 |
 | 2.13 | Slack notification per situation (one message per cause, onboarding customers never alerted) | Built (`notify.ts`) | — | Case › Notify; Administration › Notifications | Reuse | G3 |
 | 2.14 | Case export (printable proof) | Built (investigation print) | Built (evidence export) | Case › Export proof | Merge | G3 |
@@ -133,7 +133,7 @@ operations, change history and the activity log. Rows 5.19–5.23 are the owner'
 | 5.11 | Workflow Studio: graphs, versions, runs, loops, data nodes | Built (`workflows/`) | — | Changes & Automation › Workflows | Rebuild runner on Temporal; keep node registry, graph, expressions and their tests | G4 |
 | 5.12 | Sandboxed code nodes | Built (`code.ts`) | — | Workflows | Reuse with a security review | G4 |
 | 5.13 | Workflow governance: approvals, findings, settings | Built (`workflow_governance`) | — | Workflows › Approvals & activity | Reuse; approvals share the operation approval model | G4 |
-| 5.14 | Servers & access (SSH / SSM), allowed commands (shell-free tokenizer) | Built (`execution/`) | — | Workflows › Servers & access, Allowed commands | Reuse; remote command = an operation (preview → approval → once → read back) | G4 |
+| 5.14 | Servers & access (SSH / SSM), allowed commands (shell-free tokenizer) | Built (`execution/`) | — | Automation › Access (Servers & access, Allowed commands, API integrations) | Reuse; remote command = an operation (preview → approval → once → read back) | G4 |
 | 5.15 | API integrations (HTTP packages) | Built (`http-api.ts`, `integrations.ts`) | — | Workflows › API integrations | Reuse | G4 |
 | 5.16 | Splunk / AWS / OpsX workflow nodes (safe SPL) | Built (`nodes/splunk.ts`, `aws.ts`, `opsx.ts`, `spl.ts`) | — | Workflows | Reuse | G4 |
 | 5.17 | Durable execution (survives restarts) | Partial (in-memory timers) | Built (Temporal, kill-tested) | Everywhere | Keep | G2 |
@@ -166,7 +166,7 @@ operations, change history and the activity log. Rows 5.19–5.23 are the owner'
 | 7.2 | KPIs and snapshots | Built (`kpis.ts`, `Kpis.tsx`) | — | Reports › KPIs | Reuse | G3 |
 | 7.3 | Activity Log: audit + CloudTrail + config diffs + workflows, hash-chained, 365 days, verify, export | Live (`activity/ingest.ts`) | Built (evidence chain per tenant + org) | Reports › Activity & evidence | Merge: `main`'s sources + approved-change matching into `next`'s chain | G2 |
 | 7.4 | `opsxctl activity-verify` | Built | Built (verifier) | CLI | Merge | G2 |
-| 7.5 | Change history report | Built | — | Reports; Changes › History | Reuse | G4 |
+| 7.5 | Change history report | Built | — | Reports; Changes › Change requests (History filter) | Reuse | G4 |
 | 7.6 | Signed delivery proofs, public key endpoint | Built | — | Reports › Proofs | Reuse | G3 |
 | 7.7 | Customer-facing monthly service report; daily internal report; host-not-reporting and operational-health reports | Live (`Reports.tsx` 8 report types, `reports.controller.ts` service / hosts / gaps / operations, `views.controller.ts` reports/daily) | — | Reports › Service reports | Reuse | G3 |
 

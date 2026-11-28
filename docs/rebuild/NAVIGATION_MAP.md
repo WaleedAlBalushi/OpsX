@@ -1,0 +1,131 @@
+# OpsX V3 route and capability map (Phase 1)
+
+The authoritative map of where every capability lives. Written 28 Nov 2026 (Developer 2, Phase 1) from an audit of the
+real application: every `<Route>` in `web/src/main.tsx`, every sidebar entry, every tab row and in-page breadcrumb in
+`web/src/app/pages/*`, and the contextual links between pages. Status of everything below: **Implemented**. It is not
+Locally Verified in a browser yet, and not Server Verified. The owner pulls and tests on the server.
+
+**Source of truth in code:** `web/src/app/nav.ts`, which holds the sidebar, each item's one tab row (`views`),
+breadcrumbs (`crumbsFor`), search (`searchPages`) and old addresses (`REDIRECTS`). `web/src/app/nav.test.ts` fails when:
+- a route in `main.tsx` has no home;
+- a sidebar entry or a view has no route;
+- a tab repeats a sidebar destination;
+- a redirect leads nowhere or chains to another redirect.
+
+If this file and `nav.ts` disagree, `nav.ts` is right, and you update this file in the same change.
+
+## 1. Rules
+
+| Kind | Used for | Drawn as |
+|---|---|---|
+| **Navigation** | A primary destination: a question an engineer comes to answer | Sidebar item (a section with one item is a direct link; in the icon rail, a flyout) |
+| **View** | A distinct view of the item you are on | The page's one tab row (`ViewTabs`, from `views`); never a copy of sidebar entries |
+| **Filter** | The same list narrowed (status, source, customer, time) | Pills or chips inside the page; customer and time window are global in the header |
+| **Object** | One thing: an alarm, a situation, a customer, a resource, a change | Its own page under the item that lists it; the breadcrumb ends with its name (`useCrumb`) |
+| **Contextual** | A link from one page to another capability's home | A link or button that opens the canonical page, carrying scope; never an embedded copy |
+| **Action** | Something you do (new change, new workflow, run, approve) | A button on the page that owns it; also in search |
+
+- One home per capability. Other pages link there; they don't embed a second copy.
+- Customer and time window are global (header). They stay in the address (`?customer=`, `?hours=`), so Back, Forward,
+  reload and shared links keep them. Every link and redirect keeps them: the scope provider adds them to any address
+  without them, and `Redirect` copies the old query string.
+- A page whose data isn't split by customer or by time says so: the header greys that control with a note
+  (`usePageControls`).
+- Shared resources (a shared Splunk, the AWS account) are labelled "Shared", never counted as one customer's.
+- Breadcrumb: section › item › view, then the object's name. The current page is not a link. On a phone only the last
+  two crumbs show.
+
+## 2. What changed in Phase 1 (audit findings → fix)
+
+| # | Problem found | Fix |
+|---|---|---|
+| N1 | **Delivery check** was a Problems sidebar entry *and* a Telemetry tab; the sidebar highlighted Problems while the page showed Telemetry tabs | One home: Telemetry › Sources › Delivery check (tab). Removed from Problems |
+| N2 | **Technical baselines** was a Telemetry sidebar entry *and* a Connections view | One home: Telemetry › Baselines. Removed from the Connections views |
+| N3 | **Scheduled** and **Change history** were separate sidebar entries for the same change list | One entry, Change requests, with a status filter (Waiting · Scheduled · History). Old URLs still work |
+| N4 | **Servers & access, Allowed commands, API integrations** were three Automation entries for one concern (what automation may reach) | One entry, Access, with three views |
+| N5 | Sidebar **customer list** repeated the header's customer switch and the Customers page | Removed. Customers: header switch (scope), Customers page (list), search (Ctrl K lists customers worst first) |
+| N6 | **AWS network map** lived in AWS › Explore › Map, apart from the other five diagrams | One home: Map › Topology › AWS network (`/topology/aws`). `/aws/explore?view=map` and `/aws/topology` redirect there with their `focus`/`region` |
+| N7 | Each page kept its own tab list, which drifted from the sidebar (Telemetry, Splunk, Topology, Ingestion, AWS, Connections) | Tab rows come from the registry (`ViewTabs`) |
+| N8 | Four pages kept unused tab lists that repeated the sidebar (Investigations, Reports, Operations, What changed) | Deleted |
+| N9 | Object pages drew their own breadcrumbs with old names ("Investigations › Open alarms", "Automation Studio", "Customers / Customer 360°", "AWS › Command Center › Investigation") | One breadcrumb in the header, from the registry; pages only name the object |
+| N10 | Header showed the section name and question but not where you are inside it | Breadcrumb (section question as its title) |
+| N11 | Old components embedded in V3 pages could draw a second breadcrumb and tab row under the header (`Topbar` portal) | Off everywhere except `/classic/*` (one switch in the shell) |
+| N12 | Redirects were 14 hand-written routes and dropped the query string | One `REDIRECTS` map; the query string (customer, window, filters) is kept |
+| N13 | What changed's source filter was lost on reload and couldn't be linked to | Source filter is in the address (`?source=AWS`) |
+| N14 | Search offered a hand-kept list of "extra" pages | Search lists every sidebar item and every view from the registry, plus actions |
+
+Nothing was removed: every page, view and old address still opens, in its new home.
+
+## 3. Map: section → item → views
+
+| Section (question) | Item | Views (tab row) or filter | Route(s) | Objects under it |
+|---|---|---|---|---|
+| **Home** (What needs me now?) | Shift board | — | `/` | — (problem preview: `?open=`) |
+| **Problems** (What is wrong, why, is it fixed?) | Queue | — | `/issues` | Alarm `/issues/:id` |
+| | Situations & maintenance | — | `/issues/situations` | Situation `/issues/situations/:id` (its own views: understand, evidence, recovery…) |
+| | *AWS problems (no entry)* | — | — | AWS investigation `/aws/investigate/:id`; breadcrumb links to the AWS Command Center that lists them |
+| **Customers** (What did we promise, what proves it?) | Customers | — (cards / table switch) | `/customers` | Customer 360° `/customers/:id` (Overview, Setup; old `?tab=` addresses open their views) |
+| **Telemetry** (Is every source sending, within allowance?) | Sources | Sources · Matrix · History · Volume & quality · Blind spots · Delivery check | `/telemetry`, `/telemetry/{matrix,history,volume,blindspots,delivery}` | Source `/telemetry/source/:customer/:type/:name` (own views) |
+| | Ingestion & licence | All customers · Customer detail · Capacity warnings | `/ingestion`, `/ingestion/{detail,capacity}` | — |
+| | Baselines | — | `/connections/baselines` | — |
+| **Platforms** (Is every Splunk and AWS environment healthy?) | Splunk | Environments · Server performance · Splunk diagnostics · Scheduled searches · Forwarders | `/splunk`, `/splunk/{performance,diagnostics,searches,forwarders}` | Splunk environment `/infrastructure/:id` (own views) |
+| | AWS | Command Center · Explore · Security · Cost · Accounts & Access | `/aws`, `/aws/{explore,security,cost,accounts}` | Resource 360° `/aws/resource/:rowId` |
+| | Backup & DR | — | `/aws/recovery` | — |
+| **Map** (How is it connected, what does a problem reach?) | Topology | Fleet · Architecture · Telemetry flow · Impact · Dependencies · AWS network | `/topology`, `/topology/{architecture,flow,impact,relationships,aws}` | node panel (`?node=`) |
+| **Changes** (What is changing, approved, did it work?) | Change requests | *filter:* Waiting for a decision · Scheduled · History | `/changes`, `/changes/{scheduled,history}` | Change `/changes/:id`, new `/changes/new`, edit, decide `/changes/decide/:token` |
+| | AWS operations | (area pills inside) | `/aws/operations` | — |
+| | What changed | *filter:* source (`?source=`) | `/issues/changed` | — |
+| | Activity log (engineer+) | filters inside | `/activity` | event drawer |
+| **Automation** (What runs by itself, did it work?) | Workflows | — | `/workflows` | Workflow editor `/workflows/:id` |
+| | Runs & approvals | — | `/workflows/activity` | — |
+| | Playbooks | — | `/playbooks` | — |
+| | Access | Servers & access · Allowed commands · API integrations | `/workflows/{servers,commands,integrations}` | — |
+| **Reports** (What can we prove for a period?) | Reports | — | `/reports` | — |
+| | KPIs | — | `/reports/kpis` | — |
+| **Settings** (Connections, people, platform) | Connections | Onboarding & doctor · Manage · Notifications · Integrations | `/connections`, `/connections/{manage,notifications,integrations}` | — |
+| | Users & roles (admin) | — | `/admin/users` | — |
+| | Email sign-in (admin) | — | `/admin/email` | — |
+| | Audit log (lead, admin) | — | `/admin/audit` | — |
+| | Platform health (lead, admin) | — | `/admin/platform` | — |
+| | Lab & scenarios | — | `/lab` | — |
+| | *My account (user menu)* | — | `/account`, `/account/mail/callback` | — |
+
+Counts: 10 sections, **27 sidebar entries** (was 32, plus a list of customers), at most **one tab row** per page (a pill group inside a panel for a sub-view, e.g. AWS Security views, AWS Explore views).
+
+## 4. Capabilities with more than one entry point (contextual, one home)
+
+| Capability | Canonical home | Other places that link to it (never embed it) | Context carried |
+|---|---|---|---|
+| Splunk / telemetry problem | Problems › Queue → alarm page; situation page | Home queue (side preview → full page), Customer 360° overview, Source page "Alarms & evidence", Splunk environment | `?customer=`, problem id |
+| AWS problem | `/aws/investigate/:id` | Home (AWS conditions), AWS Command Center, AWS Security › Investigations | account id (`?account=`) |
+| Customer | `/customers/:id` | Header switch (scope, not navigation), Customers list, search, posture cards on Home | customer id |
+| AWS resource | Resource 360° `/aws/resource/:rowId` | AWS Explore inventory, AWS Command Center, AWS investigation, topology node, search | row id |
+| Splunk environment | `/infrastructure/:id` | Splunk environments, Home path diagram, Customer 360°, header Splunk pill | environment id |
+| Telemetry source | `/telemetry/source/...` | Sources, Matrix, Blind spots, alarm page | customer, type, name |
+| Every diagram | Map › Topology (6 views) | Customer 360° (architecture link), Resource 360° "Show in diagram" (`/topology/aws?focus=`), AWS Regions "Open its map" (`?region=`) | customer, focus, region |
+| Cross-source change timeline | Changes › What changed | AWS Explore › Changes (account-wide CloudTrail explorer: who changed what in AWS, deeper than the timeline), AWS Security › Security changes (security-relevant subset) | `?source=`, window |
+| Change requests | Changes › Change requests | Change form from an AWS operation, workflow approval, email decision link (opens OpsX + MFA) | change id |
+| Delivery check | Telemetry › Sources › Delivery check | Customer 360° evidence view | customer |
+| Baselines | Telemetry › Baselines | Customer 360° › Setup (that customer's baseline settings) | customer |
+| Ingestion detail | Telemetry › Ingestion & licence | Customer 360° old `?tab=ingestion` view | customer |
+| Who did what in OpsX | Settings › Audit log (leads; the security record) | Activity log is a different question: events from monitoring, Splunk, AWS and OpsX for engineers. Not a duplicate | window |
+
+## 5. Old addresses (redirects, query string kept)
+
+`/coverage`, `/packages/*`, `/telemetry/coverage` → `/telemetry/blindspots` · `/telemetry/licence` → `/ingestion/detail`
+· `/telemetry/siem`, `/siem` → `/splunk` · `/siem/performance` → `/splunk/performance` · `/siem/diagnostics` →
+`/splunk/diagnostics` · `/siem/searches` → `/splunk/searches` · `/siem/topology`, `/infrastructure/map` → `/topology` ·
+`/infrastructure` → `/splunk/performance` · `/infrastructure/logs` → `/splunk/diagnostics` · `/kpis` → `/reports/kpis`.
+In-page: `/aws/{network,compute,storage,monitoring,changes,resources,activity,templates}` (AWS `MOVED`),
+`/aws/explore?view=map` and `/aws/topology` → `/topology/aws`, Customer 360° `?tab=telemetry|aws` → the section scoped to
+that customer, `/changes?id=` → `/changes/:id`. `/classic/*` keeps the old OpsX pages for comparison (no sidebar entry).
+
+## 6. Known limits (not done in Phase 1)
+
+- Topology's Architecture and Impact views keep a customer picker for "All customers" (a diagram needs one customer).
+  It writes the same global `?customer=`, so it changes the scope. It doesn't fight it.
+- AWS Command Center, Explore, Security, Cost and Accounts show the whole AWS account, so the header greys the customer
+  and time controls there. That is by design until Phase 5's cost attribution.
+- Customer 360° still has three customer-scoped views reachable by old `?tab=` links (ingestion, Splunk, topology).
+  The tab row shows them only while open.
+- Browser checks of these journeys run on the server after the owner pulls (owner's rule: no per-page local testing).

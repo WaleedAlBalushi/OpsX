@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api } from "../../api";
 import { TERMS } from "../../meaning";
 import { usePortfolio } from "../../portfolio";
@@ -11,22 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { BandBars, Legend, LineChart } from "../charts";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, MoreLink, PageHeader, Section, StatStrip, V3Page , FilterChips } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { EmptyNote, ErrorBlock, LoadingBlock, MoreLink, PageHeader, Section, StatStrip, V3Page, FilterChips, ViewTabs } from "../page";
+import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Rebuilt here: Matrix, History,
 // Volume & quality, Blind spots. Sources (the main list with its approval actions) is the existing view inside
 // the frame until milestone 2c. Owner APIs: /api/telemetry/matrix, /telemetry/history, /console/volume-quality,
 // /console/blindspots. Read only.
-
-const TABS = [
-  { label: "Sources", to: "/telemetry" },
-  { label: "Matrix", to: "/telemetry/matrix" },
-  { label: "History", to: "/telemetry/history" },
-  { label: "Volume & quality", to: "/telemetry/volume" },
-  { label: "Blind spots", to: "/telemetry/blindspots" },
-  { label: "Delivery check", to: "/telemetry/delivery" },
-];
 
 export function TelemetryFrame({
   title,
@@ -41,11 +32,10 @@ export function TelemetryFrame({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const { pathname } = useLocation();
   return (
     <V3Page>
       <PageHeader eyebrow="Customers & Services · Telemetry" title={title} tone={tone} sub={sub} actions={actions} />
-      <LinkTabs label="Telemetry views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to }))} />
+      <ViewTabs />
       {children}
     </V3Page>
   );

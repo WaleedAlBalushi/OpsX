@@ -18,8 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, StatStrip, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
 import { StatusBadge, type Tone } from "../status";
+import { useCrumb } from "../crumbs";
 
 // Operations (V3). Change requests: "What waits for a decision?" Scheduled: "What is approved, and what still has to
 // be done or verified?" History: "What was changed, by whom, decided by whom, with what result?" (GET /api/changes,
@@ -28,19 +29,11 @@ import { StatusBadge, type Tone } from "../status";
 // runs anything on a customer system and never mutes alerts by itself. Activity without an approved change is
 // labelled as such, never as "unauthorized".
 
-const TABS = [
-  { label: "Change requests", to: "/changes" },
-  { label: "Scheduled changes", to: "/changes/scheduled" },
-  { label: "AWS operations", to: "/aws/operations" },
-  { label: "Change history", to: "/changes/history" },
-  { label: "Activity log", to: "/activity" },
-];
-
 function OperationsFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
   return (
     <V3Page>
-      <PageHeader eyebrow="Operations" title={title} tone={tone} sub={sub} actions={actions} />
+      <PageHeader title={title} tone={tone} sub={sub} actions={actions} />
+      <ViewTabs />
       {children}
     </V3Page>
   );
@@ -284,16 +277,9 @@ function Changes({ section }: { section: Section }) {
 
 export function ChangeShell({ page }: { page: "detail" | "form" | "decide" }) {
   const { pathname } = useLocation();
-  const here = page === "form" ? (pathname.endsWith("/new") ? "New change request" : "Edit change request") : page === "decide" ? "Decision" : "Change request";
+  useCrumb(page === "form" ? (pathname.endsWith("/new") ? "New change request" : "Edit change request") : page === "decide" ? "Decision" : "Change request");
   return (
     <V3Page>
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link to="/changes" className="hover:text-foreground">Changes</Link>
-        <span aria-hidden>›</span>
-        <Link to="/changes" className="hover:text-foreground">Change requests</Link>
-        <span aria-hidden>›</span>
-        <span className="text-foreground">{here}</span>
-      </nav>
       <div className="legacy">
         <TopbarOff.Provider value={true}>{page === "detail" ? <ChangeDetail /> : page === "form" ? <ChangeForm /> : <ChangeDecide />}</TopbarOff.Provider>
       </div>

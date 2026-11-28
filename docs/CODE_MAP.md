@@ -16,7 +16,8 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 |---|---|---|
 | Fix or change a page | §2, recipe 5.4 | `docs/design/DESIGN_LANGUAGE.md` (the approved look: layout, colours, shapes, components, checklist), then `docs/UI_GUIDE.md` |
 | Product redesign (2026-11-18, proposal) | — | `docs/REDESIGN_PLAN.md` |
-| Where a feature belongs / moving one | §3 | `docs/INFORMATION_ARCHITECTURE.md` |
+| Where a feature belongs / moving one; sidebar, tabs, breadcrumbs, redirects | §3, recipe 5.4 | `docs/rebuild/NAVIGATION_MAP.md` (V3 route and capability map; code: `web/src/app/nav.ts`) |
+| Phases 2–5 (Splunk Control Center, Search Studio, Config Explorer, Cloud Financial Intelligence) | — | `docs/rebuild/PHASES_2_5.md` (planned; Phase 6 postponed) |
 | Check or status logic | §3, recipe 5.2 | `docs/ASSURANCE_CHECKS.md` |
 | AWS Operations | §4, recipe 5.1 | `docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md`; set-up: `docs/runbooks/aws-account-intelligence.md` |
 | Activity Log, AWS Control Center, Backup & Recovery, Templates & Migration (all built) | §3 | `docs/CLOUD_OPERATIONS_PLAN.md`, ADR-0010; set-up: `docs/runbooks/aws-control-center.md` |
@@ -168,7 +169,11 @@ Skills: `opsx-connector`, `anti-hallucination` (check the SDK types in `node_mod
 3. Smoke check in `deploy/smoke-test.sh`. Skill: `code-patterns` only if no repo pattern fits.
 
 ### 5.4 Add a page or a tab
-1. Page in `web/src/pages/`, route in `main.tsx`, menu in `Shell.tsx` (or a tab list such as `AWS_TABS`).
+1. V3: page in `web/src/app/pages/`, route in `main.tsx`, and its place in `web/src/app/nav.ts`: a sidebar item, or a
+   `views` entry of the item it belongs to (the tab row is drawn by `ViewTabs`; never a tab list in the page). An object
+   page names itself in the breadcrumb with `useCrumb(name)` (`app/crumbs.tsx`). An old address goes in `REDIRECTS`.
+   Update `docs/rebuild/NAVIGATION_MAP.md`; `nav.test.ts` fails on a page without a home or a tab that repeats the
+   sidebar. (Old pages: `web/src/pages/`, `Shell.tsx`.)
 2. Build from `console/ds.tsx` / `console/deck.tsx`; states: empty, loading, error, stale, not connected.
 3. One question per page (`docs/UI_GUIDE.md`, `docs/INFORMATION_ARCHITECTURE.md`). Skill: `opsx-ui-page`, then
    `break-ui` once the page exists.

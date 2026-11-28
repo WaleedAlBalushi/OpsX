@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api } from "../../api";
 import { daysToFloor } from "../../forecast";
 import { crossingTime, size } from "../../console/deck";
@@ -12,8 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { Legend, LineChart, Runway } from "../charts";
-import { DayBars, EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { DayBars, EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
+import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Ingestion & licensing (V3). Two different limits stay apart: the allowance approved for the customer, and the
 // capacity of the Splunk licence. Neither is derived from the other. Reads only: GET /api/ingestion/fleet,
@@ -74,17 +74,11 @@ function actionOf(r: Allowance): string {
   return "No action needed.";
 }
 
-const TABS = [
-  { label: "All customers", to: "/ingestion" },
-  { label: "Customer detail", to: "/ingestion/detail" },
-  { label: "Capacity warnings", to: "/ingestion/capacity" },
-];
 export function IngestionFrame({ title, tone, sub, children }: { title: ReactNode; tone?: Tone; sub: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
   return (
     <V3Page>
       <PageHeader eyebrow="Customers & Services · Ingestion & licensing" title={title} tone={tone} sub={sub} />
-      <LinkTabs label="Ingestion views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to }))} />
+      <ViewTabs />
       {children}
     </V3Page>
   );

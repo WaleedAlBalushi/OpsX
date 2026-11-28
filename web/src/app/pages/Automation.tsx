@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { useInScope } from "../../scope";
@@ -9,21 +9,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { allowed, WORKSPACES } from "../nav";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, StatStrip, V3Page, ZeroOr, FilterChips } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { allowed } from "../nav";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, StatStrip, V3Page, ZeroOr, FilterChips, ViewTabs } from "../page";
+import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Automation Studio (V3). Workflows, runs and approvals, playbooks, servers and access, allowed commands, API
 // integrations. Nothing here runs by itself: every run on a server or API goes through an approved rule and, where the
 // policy says so, an approval by someone other than the requester. All writes are audited by the API.
 
 export function AutomationFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
-  const role = useAuth().me?.user.role;
-  const items = (WORKSPACES.find((w) => w.id === "automation")?.items ?? []).filter((i) => role && allowed(i, role));
   return (
     <V3Page>
-      <PageHeader eyebrow="Automation Studio" title={title} tone={tone} sub={sub} actions={actions} />
+      <PageHeader title={title} tone={tone} sub={sub} actions={actions} />
+      <ViewTabs />
       {children}
     </V3Page>
   );

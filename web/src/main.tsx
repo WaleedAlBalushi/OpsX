@@ -11,11 +11,13 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate,
 } from "react-router-dom";
 import "./app/app.css"; // first: declares the CSS layer order (old styles lowest)
 import { AuthProvider, useAuth } from "./auth";
 import { AppShell } from "./app/AppShell";
+import { REDIRECTS } from "./app/nav";
 import { CommandCenter } from "./app/pages/CommandCenter";
 import { HomePage } from "./app/pages/Home";
 import { CustomerPage, CustomersPage } from "./app/pages/Customers";
@@ -30,7 +32,7 @@ import { AlarmPage, SituationPage } from "./app/pages/InvestigationDetail";
 import { DeliveryPage } from "./app/pages/Delivery";
 import { EnvironmentPage, EnvironmentsPage } from "./app/pages/Splunk";
 import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerformancePage } from "./app/pages/SplunkOps";
-import { ArchitecturePage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
+import { ArchitecturePage, AwsNetworkPage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
 import { ActivityPage, ChangeShell, ChangesPage } from "./app/pages/Operations";
@@ -132,6 +134,16 @@ function ReturnAfterLogin() {
   return null;
 }
 
+// An old address keeps its query string (customer, window, filters) when it moves to its new home.
+function Redirect({ to }: { to: string }) {
+  const { search } = useLocation();
+  const [path, q = ""] = to.split("?");
+  const merged = new URLSearchParams(q);
+  new URLSearchParams(search).forEach((v, k) => merged.set(k, v));
+  const qs = merged.toString();
+  return <Navigate to={`${path}${qs ? `?${qs}` : ""}`} replace />;
+}
+
 function Routed() {
   const { me, needsSetup, ready } = useAuth();
   if (!ready)
@@ -184,6 +196,10 @@ function Routed() {
       <Routes>
         {/* Home in the new design language (docs/design/DESIGN_LANGUAGE.md); the previous V3 Home stays at
             /home/previous for side-by-side comparison until the owner approves the new one. */}
+        {/* Old addresses → their one home (nav.ts REDIRECTS; the query string is kept). */}
+        {REDIRECTS.map(([from, to]) => (
+          <Route key={from} path={from} element={<Redirect to={to} />} />
+        ))}
         <Route path="/" element={<HomePage />} />
         <Route path="/home/previous" element={<CommandCenter />} />
         {/* The old overview, kept during the rebuild for side-by-side comparison. */}
@@ -200,14 +216,6 @@ function Routed() {
         <Route path="/customers/:id" element={<CustomerPage />} />
         <Route path="/classic/customers" element={<Customers />} />
         <Route path="/classic/customers/:id" element={<CustomerDetail />} />
-        <Route
-          path="/coverage"
-          element={<Navigate to="/telemetry/blindspots" replace />}
-        />
-        <Route
-          path="/packages/*"
-          element={<Navigate to="/telemetry/blindspots" replace />}
-        />
         <Route path="/telemetry" element={<TelemetrySourcesPage />} />
         <Route path="/classic/telemetry" element={<TelemetrySources />} />
         <Route path="/ingestion" element={<IngestionPage />} />
@@ -249,19 +257,7 @@ function Routed() {
         <Route path="/classic/aws/resource/:rowId" element={<AwsResource360Page />} />
         <Route path="/aws/investigate/:id" element={<AwsInvestigationV3 />} />
         <Route path="/classic/aws/investigate/:id" element={<AwsInvestigationPage />} />
-        <Route
-          path="/telemetry/licence"
-          element={<Navigate to="/ingestion/detail" replace />}
-        />
-        <Route
-          path="/telemetry/siem"
-          element={<Navigate to="/splunk" replace />}
-        />
         <Route path="/telemetry/volume" element={<VolumeQualityPage />} />
-        <Route
-          path="/telemetry/coverage"
-          element={<Navigate to="/telemetry/blindspots" replace />}
-        />
         <Route path="/telemetry/delivery" element={<DeliveryPage />} />
         <Route path="/classic/telemetry/delivery" element={<Delivery />} />
         <Route path="/splunk" element={<EnvironmentsPage />} />
@@ -272,28 +268,12 @@ function Routed() {
         <Route path="/classic/splunk/diagnostics" element={<SplunkLogs />} />
         <Route path="/splunk/searches" element={<ScheduledSearchesPage />} />
         <Route path="/classic/splunk/searches" element={<SearchesPage />} />
-        <Route path="/siem" element={<Navigate to="/splunk" replace />} />
-        <Route
-          path="/siem/performance"
-          element={<Navigate to="/splunk/performance" replace />}
-        />
-        <Route
-          path="/siem/diagnostics"
-          element={<Navigate to="/splunk/diagnostics" replace />}
-        />
-        <Route
-          path="/siem/searches"
-          element={<Navigate to="/splunk/searches" replace />}
-        />
-        <Route
-          path="/siem/topology"
-          element={<Navigate to="/topology" replace />}
-        />
         <Route path="/topology" element={<FleetPage />} />
         <Route path="/topology/architecture" element={<ArchitecturePage />} />
         <Route path="/topology/relationships" element={<DependenciesPage />} />
         <Route path="/topology/impact" element={<ImpactPage />} />
         <Route path="/topology/flow" element={<FlowPage />} />
+        <Route path="/topology/aws" element={<AwsNetworkPage />} />
         <Route path="/classic/topology" element={<FleetTopology />} />
         <Route
           path="/classic/topology/architecture"
@@ -305,25 +285,12 @@ function Routed() {
         />
         <Route path="/classic/topology/impact" element={<ImpactView />} />
         <Route path="/classic/topology/flow" element={<TelemetryFlow />} />
-        <Route
-          path="/infrastructure"
-          element={<Navigate to="/splunk/performance" replace />}
-        />
-        <Route
-          path="/infrastructure/map"
-          element={<Navigate to="/topology" replace />}
-        />
-        <Route
-          path="/infrastructure/logs"
-          element={<Navigate to="/splunk/diagnostics" replace />}
-        />
         <Route path="/infrastructure/:id" element={<EnvironmentPage />} />
         <Route path="/classic/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/classic/reports" element={<Reports />} />
         <Route path="/reports/kpis" element={<KpisPage />} />
         <Route path="/classic/reports/kpis" element={<Kpis />} />
-        <Route path="/kpis" element={<Navigate to="/reports/kpis" replace />} />
         <Route path="/playbooks" element={<PlaybooksPage />} />
         <Route path="/classic/playbooks" element={<Playbooks />} />
         <Route path="/activity" element={<ActivityPage />} />

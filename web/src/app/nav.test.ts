@@ -1,21 +1,53 @@
 // Run with: npm test (the server's vitest with globals, as in src/facts.test.ts). The web app has no test dependency,
 // so this file declares the globals it uses instead of importing vitest: the production build type-checks it too.
-import { allowed, locate, WORKSPACES } from "./nav";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { allowed, crumbsFor, locate, REDIRECTS, searchPages, viewAt, WORKSPACES } from "./nav";
 
 declare const describe: (name: string, fn: () => void) => void;
 declare const it: (name: string, fn: () => void) => void;
-declare const expect: (v: unknown) => { toBe: (w: unknown) => void; toBeNull: () => void };
+declare const expect: (v: unknown) => {
+  toBe: (w: unknown) => void;
+  toBeNull: () => void;
+  toEqual: (w: unknown) => void;
+};
 
 const at = (path: string) => {
   const l = locate(path);
   return l ? `${l.workspace.id} / ${l.item.label}` : null;
 };
+const trail = (path: string, object?: string) => crumbsFor(path, object).map((c) => (c.to ? `${c.label}→${c.to}` : c.label)).join(" › ");
 
-describe("V3 navigation: ten sections, every path has one home", () => {
-  it("has ten sections and no duplicate destination", () => {
+// Every route path declared in main.tsx for a signed-in user (the auth routes come first and are left out).
+const MAIN = readFileSync(fileURLToPath(new URL("../main.tsx", import.meta.url)), "utf8");
+const ROUTES = [...MAIN.slice(MAIN.indexOf("<AppShell>")).matchAll(/<Route\s+path="([^"]+)"/g)].map((m) => m[1]!);
+const items = WORKSPACES.flatMap((w) => w.items.map((i) => ({ w, i })));
+
+describe("V3 navigation registry: one home per capability", () => {
+  it("has ten sections and no duplicate sidebar destination", () => {
     expect(WORKSPACES.length).toBe(10);
-    const all = WORKSPACES.flatMap((w) => w.items.map((i) => i.to));
+    const all = items.map(({ i }) => i.to);
     expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("never repeats a sidebar destination as a tab", () => {
+    const sidebar = new Set(items.map(({ i }) => i.to));
+    const clashes = items.flatMap(({ i }) => (i.views ?? []).filter((v) => v.to !== i.to && sidebar.has(v.to)).map((v) => `${i.label} › ${v.label}`));
+    expect(clashes).toEqual([]);
+    // Nor uses a sibling sidebar entry's name as a tab name.
+    const named = WORKSPACES.flatMap((w) =>
+      w.items.flatMap((i) => (i.views ?? []).filter((v) => w.items.some((o) => o !== i && !o.hidden && o.label === v.label)).map((v) => `${w.label}: ${v.label}`)),
+    );
+    expect(named).toEqual([]);
+  });
+
+  it("puts every view under the item that shows it, once", () => {
+    const wrong = items.flatMap(({ i }) => (i.views ?? []).filter((v) => locate(v.to)?.item !== i).map((v) => v.to));
+    expect(wrong).toEqual([]);
+    const views = items.flatMap(({ i }) => (i.views ?? []).map((v) => v.to));
+    expect(new Set(views).size).toBe(views.length);
+    // An item with views starts on its first view.
+    expect(items.filter(({ i }) => i.views && i.views[0]!.to !== i.to).map(({ i }) => i.label)).toEqual([]);
   });
 
   it("matches the shift board exactly, not every path", () => {
@@ -23,17 +55,19 @@ describe("V3 navigation: ten sections, every path has one home", () => {
     expect(at("/nowhere")).toBeNull();
   });
 
-  it("gives the longest prefix to the more specific item", () => {
+  it("gives each capability one home (longest prefix wins)", () => {
     expect(at("/issues")).toBe("problems / Queue");
     expect(at("/issues/0b9f-alarm")).toBe("problems / Queue");
     expect(at("/issues/situations/42")).toBe("problems / Situations & maintenance");
+    expect(at("/aws/investigate/abc")).toBe("problems / AWS problems");
     expect(at("/issues/changed")).toBe("changes / What changed");
     expect(at("/telemetry/matrix")).toBe("telemetry / Sources");
-    expect(at("/telemetry/delivery")).toBe("problems / Delivery check");
+    expect(at("/telemetry/delivery")).toBe("telemetry / Sources");
     expect(at("/connections/baselines")).toBe("telemetry / Baselines");
     expect(at("/connections/manage")).toBe("settings / Connections");
     expect(at("/customers/abc")).toBe("customers / Customers");
     expect(at("/topology/flow")).toBe("map / Topology");
+    expect(at("/topology/aws")).toBe("map / Topology");
   });
 
   it("splits AWS by what the engineer is doing", () => {
@@ -43,18 +77,21 @@ describe("V3 navigation: ten sections, every path has one home", () => {
     expect(at("/aws/operations")).toBe("changes / AWS operations");
   });
 
-  it("keeps automation and changes apart", () => {
+  it("keeps automation and changes apart, with status as a filter", () => {
     expect(at("/workflows")).toBe("automation / Workflows");
     expect(at("/workflows/abc-123")).toBe("automation / Workflows");
     expect(at("/workflows/activity")).toBe("automation / Runs & approvals");
+    expect(at("/workflows/commands")).toBe("automation / Access");
+    expect(at("/workflows/integrations")).toBe("automation / Access");
     expect(at("/playbooks")).toBe("automation / Playbooks");
-    expect(at("/changes/history")).toBe("changes / Change history");
+    expect(at("/changes/history")).toBe("changes / Change requests");
+    expect(at("/changes/scheduled")).toBe("changes / Change requests");
+    expect(locate("/changes")!.item.viewStyle).toBe("filter");
     expect(at("/activity")).toBe("changes / Activity log");
   });
 
   it("keeps old addresses working", () => {
     expect(at("/infrastructure/abc")).toBe("platforms / Splunk");
-    expect(at("/kpis")).toBe("reports / KPIs");
     expect(at("/changes/decide/token")).toBe("changes / Change requests");
     expect(at("/account")).toBe("settings / My account");
   });
@@ -67,5 +104,76 @@ describe("V3 navigation: ten sections, every path has one home", () => {
     expect(allowed(users, "admin")).toBe(true);
     expect(allowed(audit, "soc_lead")).toBe(true);
     expect(allowed(audit, "engineer")).toBe(false);
+  });
+});
+
+describe("Routes in main.tsx against the registry", () => {
+  const redirectFrom = new Set(REDIRECTS.map(([f]) => f));
+  const special = new Set(["/:area", "*"]);
+
+  it("gives every page route a home", () => {
+    const homeless = ROUTES.filter((p) => !p.startsWith("/classic") && !special.has(p) && !redirectFrom.has(p) && !locate(p));
+    expect(homeless).toEqual([]);
+  });
+
+  it("has a route for every sidebar entry and every view", () => {
+    const paths = new Set(ROUTES);
+    const routed = (to: string) => {
+      const path = to.split("?")[0]!;
+      return paths.has(path) || ROUTES.some((r) => r.includes(":") && new RegExp(`^${r.replace(/:[^/]+/g, "[^/]+")}$`).test(path));
+    };
+    const missing = items
+      .filter(({ i }) => !i.crumbTo)
+      .flatMap(({ i }) => [i.to, ...(i.views ?? []).map((v) => v.to)])
+      .filter((to) => !routed(to));
+    expect(missing).toEqual([]);
+  });
+
+  it("redirects old addresses to a home, in one step, and never shadows a page", () => {
+    expect(REDIRECTS.filter(([, to]) => !locate(to.split("?")[0]!)).map(([f]) => f)).toEqual([]);
+    expect(REDIRECTS.filter(([, to]) => redirectFrom.has(to.split("?")[0]!)).map(([f]) => f)).toEqual([]);
+    // A redirect source is not also declared as a page route; main.tsx renders the map.
+    expect(ROUTES.filter((p) => redirectFrom.has(p))).toEqual([]);
+    expect(MAIN.includes("REDIRECTS.map")).toBe(true);
+  });
+});
+
+describe("Breadcrumbs", () => {
+  it("names section, item and view; the current page is not a link", () => {
+    expect(trail("/")).toBe("Home");
+    expect(trail("/telemetry")).toBe("Telemetry › Sources");
+    expect(trail("/telemetry/matrix")).toBe("Telemetry › Sources→/telemetry › Matrix");
+    expect(trail("/customers")).toBe("Customers");
+    expect(trail("/aws/explore")).toBe("Platforms › AWS→/aws › Explore");
+    expect(trail("/changes/history")).toBe("Changes › Change requests→/changes › History");
+  });
+
+  it("adds an object page's own name after the item that lists it", () => {
+    expect(trail("/customers/abc", "Aster")).toBe("Customers→/customers › Aster");
+    expect(trail("/issues/abc", "Host not reporting")).toBe("Problems › Queue→/issues › Host not reporting");
+    expect(trail("/aws/investigate/x", "Instance down")).toBe("Problems › AWS problems→/aws › Instance down");
+    expect(trail("/infrastructure/env1", "opsx-splunk-01")).toBe("Platforms › Splunk→/splunk › opsx-splunk-01");
+    // While the object loads, the trail ends at its list, still a link back.
+    expect(trail("/issues/abc")).toBe("Problems › Queue→/issues");
+  });
+
+  it("knows which view a path shows", () => {
+    expect(viewAt("/topology/aws")?.label).toBe("AWS network");
+    expect(viewAt("/issues/abc")).toBeNull();
+  });
+});
+
+describe("Search finds every destination once", () => {
+  it("lists sidebar items and their views, by role", () => {
+    const pages = searchPages("engineer");
+    const tos = pages.map((p) => p.to);
+    expect(new Set(tos).size).toBe(tos.length);
+    expect(tos.includes("/telemetry/matrix")).toBe(true);
+    expect(tos.includes("/workflows/commands")).toBe(true);
+    expect(tos.includes("/admin/users")).toBe(false);
+    expect(searchPages("admin").some((p) => p.to === "/admin/users")).toBe(true);
+    expect(tos.includes("/aws/investigate")).toBe(false); // a prefix, not a page
+    expect(tos.includes("/account")).toBe(true); // in the user menu, still searchable
+    expect(tos.includes("/home/previous")).toBe(false);
   });
 });

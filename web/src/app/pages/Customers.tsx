@@ -7,9 +7,7 @@ import { crossingTime, size } from "../../console/deck";
 import { typing, usePortfolio, type PortfolioRow } from "../../portfolio";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
-import { AwsCustomerNote } from "../../pages/AwsOperations";
 import { CustomerBaseline } from "./Baselines";
-import { CustomerTelemetry } from "../../pages/CustomerTelemetry";
 import { CustomerSplunkV3 } from "./Splunk";
 import { CustomerIngestion } from "./Ingestion";
 import { GapDoc, type GapCustomer } from "../../pages/Reports";
@@ -22,9 +20,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { Runway } from "../charts";
 import { useProblems } from "../problems-context";
-import { EmptyNote, ErrorBlock, HealthStrip, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page, KpiStrip } from "../page";
+import { EmptyNote, ErrorBlock, HealthStrip, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip } from "../page";
 import { Posture, type PostureEnv } from "../ds";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { useCrumb } from "../crumbs";
 
 // Customers & Services (V3): the customer list and Customer 360°.
 // List: GET /api/portfolio (via usePortfolio) + /api/console/overview (areas per customer). Add: POST /api/customers.
@@ -423,6 +422,7 @@ export function CustomerPage() {
   const { id = "" } = useParams();
   const canEdit = useCanEdit();
   const customer = useLoad(() => api.get<CustomerRecord>(`/customers/${id}`), [id]);
+  useCrumb(customer.data?.id === id ? customer.data.name : null);
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { rows: all, reload: reloadPortfolio } = usePortfolio();
@@ -468,12 +468,6 @@ export function CustomerPage() {
       <div className="flex flex-wrap items-start gap-4">
         <Initials name={c.name} className="size-12 text-base" />
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            <Link to="/customers" className="hover:text-foreground">
-              Customers
-            </Link>{" "}
-            / Customer 360°
-          </div>
           <h1 className="flex flex-wrap items-center gap-2 font-heading text-2xl font-medium text-foreground md:text-[28px]">
             {c.name}
             <StatusBadge condition={me?.overall ?? null} />

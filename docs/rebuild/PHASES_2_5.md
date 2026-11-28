@@ -1,0 +1,88 @@
+# OpsX V3: future milestones, Phases 2–5 (scope and dependencies)
+
+Recorded 28 Nov 2026 from the owner's "New Development Goals" brief. **Status: Planned. Nothing here is implemented.**
+Work goes phase by phase: Phase 1 → 2 → 3 → 4 → 5. A phase starts only after the owner accepts the one before it.
+**Phase 6 (Environment Portability and Disaster Recovery) is postponed.** Nothing in this file commits to how it will
+be built.
+
+Every phase follows `DEVELOPMENT_PIPELINE.md`, and the class O rules apply to every write. Every phase reuses the shared
+systems below; none builds a second copy.
+
+## Shared systems every phase must reuse
+
+| Shared system | Where it is today | Used by |
+|---|---|---|
+| Resource identity (one Splunk server = one record) | Splunk environments `/infrastructure/:id` (connections), AWS resources `/aws/resource/:rowId` (`server/src/aws/inventory.ts`, `resource360.ts`), servers for remote access (`server/src/execution/inventory.ts`) | 2, 3, 4, 5 |
+| Remote command execution: SSH and AWS SSM adapters, approved command rules, one command per server at a time, audited output hash | `server/src/execution/{run,adapters,commands,access}.ts`; UI Automation › Access | 2, 4 |
+| Operation lifecycle: preview → policy → approval → execute → verify → audit | `server/src/operations/{policy,planning,run,store}.ts` (`decide()`, `ALWAYS_APPROVE`) | 2, 4, 5 (savings actions) |
+| Change Management: requests, decisions by someone else, window, verification | `/api/changes`; UI Changes › Change requests | 2, 4 |
+| Workflow approvals: role rank, nobody approves their own request | `server/src/workflows/approvals.ts` | 2, 4 |
+| Audit log and activity stream | `server/src/audit.ts`, `/api/activity`; UI Settings › Audit log, Changes › Activity log | all |
+| Investigations and recovery verification | situations / issues, recovery streak | 2 (evidence on a Splunk problem), 4 |
+| Splunk read connector: REST, read-only token, pinned certificate, splunkd.log reads | `server/src/connectors/{splunk,splunk-reads,splunkd-log}.ts` | 2, 3, 4 |
+| SPL safety helpers | `server/src/workflows/spl.ts` (`withSlot`) | 3 |
+| AWS billing, Cost Explorer, budgets, cost analysis, tag rules | `server/src/aws/{billing,cost-analysis,tag-rules}.ts`, `billing.controller.ts` | 5 |
+| Navigation registry, breadcrumbs, scope | `web/src/app/nav.ts`, `crumbs.tsx`, `scope.tsx` | all (new pages register here) |
+
+## Phase 2: Splunk Control Center
+
+**Goal:** status, start, stop, restart, version and install details, recent service logs, and the last action and its
+result for each self-hosted Splunk instance. All of it lives on the Splunk server's own page.
+- **Home:** the Splunk environment page (`/infrastructure/:id`) gets a "Control" view. No new sidebar entry.
+- **Reuse:** execution adapters (SSM first, SSH where registered) with fixed command templates (`splunk status|start|stop|restart`,
+  bounded log tails). The operations lifecycle and `ALWAYS_APPROVE` apply, with stop and restart floored at one approver
+  and production at two. The change request is linked. Verification re-reads the service status *and* the Splunk REST
+  health before the result is recorded.
+- **Records in:** resource history, Change Management, audit, the customer's activity, and the investigation timeline
+  when the action was taken from a problem.
+- **Safety:** no free-text commands. Allow-listed hosts only. Exact target shown before confirming. OpsX's own critical
+  dependencies are blocked unless explicitly authorized. One action per instance at a time. Timeout and unreachable
+  are recorded as failed or uncertain, never success. Splunk Cloud is marked unsupported for these controls.
+- **Open questions for the owner:** which lab instance may be stopped in testing; whether SSM is installed on both lab
+  Splunk servers; the production approval count.
+
+## Phase 3: Splunk Search Studio and Macros
+
+**Goal:** saved, parameterised, reusable SPL; native macro management; the same approved search run against several
+Splunk deployments, with results kept separate per environment.
+- **Home:** Platforms › Splunk › a new "Search" view (a new item if it outgrows a view). Investigations link to saved
+  searches.
+- **Reuse:** the Splunk connector (search jobs, cancel), Splunk's REST endpoints for saved searches and macros
+  (verify against Splunk docs before building), and SPL safety (`withSlot`) for parameter substitution.
+- **Rules:** native Splunk macros keep Splunk's ownership and permissions. OpsX-only shortcuts are labelled as such.
+  Every run records the target, time range, query or macro version, state, count, duration, errors and freshness.
+  Timeouts, concurrency and result limits apply. Dangerous commands are blocked by role and policy. No confusing this
+  with Splunk federated search.
+- **Depends on:** Phase 1's registry, and per-target permission checks (a new permission, separate from viewing).
+
+## Phase 4: Splunk Configuration Explorer and change management
+
+**Goal:** browse approved Splunk directories and files read-only, then show effective configuration (`btool`) separately
+from what is on disk and what the running service uses. Later, approved edits with diff, validation, change request,
+backup, apply, verify and rollback.
+- **Home:** the Splunk environment page, as a "Configuration" view.
+- **Reuse:** execution adapters with read-only templates first (list, stat, bounded read, `btool … list --debug`); the
+  change and operation lifecycle for writes.
+- **Safety:** path and file-type allow-lists. No traversal or symlink escape. Secrets masked (`passwords.conf`,
+  `server.conf` sslPassword…). Indexed data and internal databases are never editable. Writes only after a version
+  check, and applied atomically. Every sensitive read and every write is audited.
+- **Order:** read-only first, verified on the lab. Editing only after the owner accepts read-only.
+
+## Phase 5: Cloud Financial Intelligence
+
+**Goal:** actual charges, credits applied, *verified* remaining credits and their expiry, budget, forecast (labelled as
+an estimate), estimated payable amount, trends, drill-downs (account, region, service, resource, usage type, period,
+customer, shared), evidence for an increase, customer attribution by explicit rules, and savings with stated
+assumptions.
+- **Home:** Platforms › AWS › Cost, rebuilt (the item stays where it is).
+- **Reuse:** `billing.ts`, `cost-analysis.ts`, Cost Explorer reads, budgets, `tag-rules.ts`, and customer-resource links
+  from the inventory.
+- **Rules:** budget remaining, credit remaining and cash owed are three different numbers and never shown as one. A
+  credit balance AWS doesn't return is shown as "unavailable". Estimated and final billing data are kept apart. Reporting
+  delay is shown. Shared and unattributed costs are shown honestly. AWS cost is not what the customer is billed.
+- **Before more polling:** check what extra Cost Explorer API calls cost (paid per request) and agree a collection
+  frequency with the owner.
+
+## Phase 6: Environment Portability and Disaster Recovery
+
+**Postponed by the owner.** Do not start it and make no architectural commitments. Discuss separately.

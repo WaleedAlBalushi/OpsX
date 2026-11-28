@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Check } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { allowed, WORKSPACES } from "../nav";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, KpiStrip } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
+import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
 // Administration · Connections (V3). Onboarding & doctor, the connections themselves, notifications and the
 // integration catalog. Owner APIs: /api/connections (+ /test, /discover, /notify-test, /trust-certificate),
@@ -83,33 +83,13 @@ const METHOD: Record<string, string> = {
   aws_ssm: "SSM, allowed commands only",
 };
 
-const VIEWS = [
-  { label: "Onboarding & doctor", to: "/connections" },
-  { label: "Connections", to: "/connections/manage" },
-  { label: "Technical baselines", to: "/connections/baselines" },
-  { label: "Notifications", to: "/connections/notifications" },
-  { label: "Integrations", to: "/connections/integrations" },
-];
-
 export function ConnectionsFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
   const role = useAuth().me?.user.role;
   const items = (WORKSPACES.find((w) => w.id === "admin")?.items ?? []).filter((i) => role && allowed(i, role));
   return (
     <V3Page>
-      <PageHeader eyebrow="Administration · Connections" title={title} tone={tone} sub={sub} actions={actions} />
-      <nav aria-label="Connection views" className="v3-noscrollbar -mt-2 flex gap-1 overflow-x-auto">
-        {VIEWS.map((v) => (
-          <Link
-            key={v.to}
-            to={v.to}
-            aria-current={pathname === v.to ? "page" : undefined}
-            className={cn("shrink-0 rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", pathname === v.to && "bg-accent font-medium text-foreground")}
-          >
-            {v.label}
-          </Link>
-        ))}
-      </nav>
+      <PageHeader title={title} tone={tone} sub={sub} actions={actions} />
+      <ViewTabs />
       {children}
     </V3Page>
   );

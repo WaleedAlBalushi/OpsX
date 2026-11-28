@@ -5,11 +5,10 @@ import { api } from "../../api";
 import { fmtMoney, PathDiagram, type PathData, type QueueItem } from "../../console/ops";
 import { usePageControls, useScope } from "../../scope";
 import { useLoad } from "../../ui";
-import { AccountsView, AWS_TABS, AwsPage, instanceView, MOVED, type Account, type Resource } from "../../pages/AwsOperations";
+import { AccountsView, AwsPage, instanceView, MOVED, type Account, type Resource } from "../../pages/AwsOperations";
 import { COV, ReadGaps, ResourceDrawer, type Gap } from "../../pages/AwsDiscovery";
 import { Inventory } from "./AwsInventory";
 import { ActivityWorkspace } from "../../pages/AwsInvestigate";
-import { AwsTopologyView } from "../../pages/AwsTopology";
 import { ControlCenterSetup, NextSteps, OperationsView, type NextStep } from "../../pages/AwsControl";
 import { AwsCostView } from "../../pages/AwsCost";
 import { BackupRecoveryWorkspace, TemplatesWorkspace } from "../../pages/AwsRecovery";
@@ -38,8 +37,8 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page, KpiStrip } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page, KpiStrip, ViewTabs } from "../page";
+import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 
 // Infrastructure & Cloud · AWS (V3). Read-only: OpsX never changes AWS from these views; every number was read from
 // AWS by OpsX, nothing is sampled. Command Center: "What in this AWS account needs me now, and what is it touching?"
@@ -75,14 +74,9 @@ function AwsFrame({ title, tone, sub, actions, children }: { title: ReactNode; t
         sub={sub}
         actions={actions}
       />
-      {/* Backup & DR and AWS operations have their own sidebar entries (Platforms, Changes): they don't get the AWS
-          tab row, and the AWS tab row doesn't repeat them (one tab row, never a copy of the menu). */}
-      {!pathname.startsWith("/aws/recovery") && !pathname.startsWith("/aws/operations") && (
-        <LinkTabs
-          label="AWS sections"
-          tabs={AWS_TABS.filter((t) => !t.to.startsWith("/aws/recovery") && !t.to.startsWith("/aws/operations")).map((t) => ({ label: t.label, to: t.to, active: pathname === t.to }))}
-        />
-      )}
+      {/* The AWS views come from the registry (nav.ts); Backup & DR and AWS operations are their own sidebar entries,
+          so they show no AWS tab row. */}
+      <ViewTabs />
       {children}
     </V3Page>
   );
@@ -620,7 +614,6 @@ function LeadVisual({ q }: { q: Item }) {
 
 const VIEWS = [
   { key: "inventory", label: "Inventory" },
-  { key: "map", label: "Map" },
   { key: "compute", label: "Compute health" },
   { key: "storage", label: "Storage" },
   { key: "alarms", label: "Alarms" },
@@ -635,7 +628,7 @@ function Explore({ list, rows }: { list: Account[]; rows: Resource[] }) {
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const asked = params.get("view");
-  const view = VIEWS.some((v) => v.key === asked) ? asked! : "inventory";
+  const view = asked === "map" || VIEWS.some((v) => v.key === asked) ? asked! : "inventory";
   const inst = rows.filter((r) => r.type === "ec2_instance");
   const vols = rows.filter((r) => r.type === "ebs_volume");
   const count: Record<string, number | undefined> = {
@@ -648,13 +641,14 @@ function Explore({ list, rows }: { list: Account[]; rows: Resource[] }) {
     <AwsFrame
       title="Explore"
       tone={failing ? "bad" : undefined}
-      sub="Everything OpsX discovered in AWS: a searchable inventory, a map of how it connects, health by type, alarms and changes. Open any resource for its Resource 360°."
+      sub="Everything OpsX discovered in AWS: a searchable inventory, health by type, alarms and changes (the network map is in Map). Open any resource for its Resource 360°."
     >
       <LinkTabs variant="pills" label="Explore views" tabs={VIEWS.map((v) => ({ label: count[v.key] !== undefined ? `${v.label} · ${count[v.key]}` : v.label, to: `${pathname}?view=${v.key}`, active: v.key === view }))} />
       {view === "inventory" ? (
         <Inventory accounts={list} initialCategory={params.get("category") ?? undefined} />
       ) : view === "map" ? (
-        <div className="legacy"><AwsTopologyView accounts={list} /></div>
+        // The AWS network map moved to Map › Topology › AWS network (one home for every diagram); old links land there.
+        <Navigate to={`/topology/aws${((q) => (q ? `?${q}` : ""))(new URLSearchParams([...params].filter(([k]) => k !== "view")).toString())}`} replace />
       ) : view === "compute" ? (
         <Compute rows={inst} />
       ) : view === "storage" ? (

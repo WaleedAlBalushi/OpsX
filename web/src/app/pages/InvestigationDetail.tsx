@@ -20,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { useCrumb } from "../crumbs";
 
 // Investigation detail pages (V3).
 // Alarm (/issues/:id): "Why is this not Healthy, what did OpsX already check, and what next?" GET /api/issues/:id.
@@ -42,16 +43,6 @@ const EVIDENCE: Record<string, string> = {
 };
 const STEP_TONE: Record<string, Tone> = { fail: "bad", warn: "warn", ok: "ok", skip: "unk" };
 const STEP_WORD: Record<string, string> = { fail: "Supports the problem", warn: "Worth a look", ok: "Not observed", skip: "Couldn't check" };
-
-function Back() {
-  return (
-    <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-      <Link to="/issues" className="hover:text-foreground">Investigations</Link>
-      <ChevronRight className="size-3" />
-      <Link to="/issues" className="hover:text-foreground">Open alarms</Link>
-    </nav>
-  );
-}
 
 function Fig({ label, value, note }: { label: string; value: ReactNode; note?: string }) {
   return (
@@ -105,10 +96,11 @@ export function AlarmPage() {
   const role = useAuth().me?.user.role;
   const canAct = role === "admin" || role === "soc_lead" || role === "engineer";
   const { data, error, reload } = useLoad(() => api.get<IssueData>(`/issues/${id}`), [id]);
+  useCrumb(data?.label);
   const [busy, setBusy] = useState(false);
   const [actError, setActError] = useState<unknown>(null);
-  if (error) return <V3Page><Back /><ErrorBlock error={error} what="this alarm" /></V3Page>;
-  if (!data) return <V3Page><Back /><LoadingBlock rows={8} /></V3Page>;
+  if (error) return <V3Page><ErrorBlock error={error} what="this alarm" /></V3Page>;
+  if (!data) return <V3Page><LoadingBlock rows={8} /></V3Page>;
   const i = data.issue;
   const inv = i.investigation;
   const tz = i.timezone ?? undefined;
@@ -199,7 +191,6 @@ export function AlarmPage() {
   const limitPct = reading.limit ? Math.min(100, (reading.limit.value / Math.max(reading.limit.scale ?? Math.max(reading.limit.value, reading.limit.limit) * 1.1, 1e-9)) * 100) : null;
   return (
     <V3Page>
-      <Back />
       <PageHeader
         eyebrow={`${i.customer_name ?? `Shared · ${i.connection_name ?? "Splunk"}`} · ${data.label}`}
         title={reading.verdict}
@@ -379,6 +370,7 @@ export function SituationPage() {
   const role = useAuth().me?.user.role;
   const canAct = role === "admin" || role === "soc_lead" || role === "engineer";
   const { data: s, error, reload } = useLoad(() => api.get<Detail>(`/situations/${id}`), [id]);
+  useCrumb(s?.title);
   const rootId = s?.root_issue_id ?? s?.members[0]?.id ?? null;
   const root = useLoad(() => (rootId ? api.get<RootIssue>(`/issues/${rootId}`) : Promise.resolve(null)), [rootId]);
   const volume = useLoad(() => (rootId ? api.get<VolumeData>(`/issues/${rootId}/volume?hours=24`) : Promise.resolve({ points: null } as VolumeData)), [rootId]);
@@ -400,8 +392,7 @@ export function SituationPage() {
   if (!s)
     return (
       <V3Page>
-        <Back />
-        <ErrorBlock error={error} what="this situation" />
+          <ErrorBlock error={error} what="this situation" />
         {!error && <LoadingBlock rows={8} />}
       </V3Page>
     );
@@ -455,7 +446,6 @@ export function SituationPage() {
   const tabTo = (k: string) => `${pathname}?tab=${k}`;
   return (
     <V3Page>
-      <Back />
       <PageHeader
         eyebrow={`${s.customer_name ?? s.connection_name ?? "Shared Splunk"} · ${ref(s.id)} · ${LEVEL_LABEL[a.level ?? s.root_level ?? ""] ?? "Level not known"}`}
         title={s.title}

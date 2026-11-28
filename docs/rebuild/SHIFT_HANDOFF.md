@@ -25,6 +25,34 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-28 (Bahrain) — Developer 2 — Phase 1 (navigation architecture)
+
+Branch: `rebuild/opsx-v3` (worktree `~/OpsX-v3`). Base commit: `1d17dcf`. Head: see `git log` (one Phase 1 commit).
+Goal: owner's "New Development Goals" Phase 1: one home per capability, navigation rebuilt from a full audit, no tab
+row repeating the sidebar, old links working, context kept. Phases 2–5 recorded only; Phase 6 postponed.
+
+Completed:
+- Audit and map: `docs/rebuild/NAVIGATION_MAP.md` (rules, 14 findings and fixes, section → item → views table,
+  contextual entry points, redirects, known limits).
+- Registry: `web/src/app/nav.ts` (`WORKSPACES` with `views`/`viewStyle`/`crumbTo`, `REDIRECTS`, `viewAt`,
+  `crumbsFor`, `searchPages`); `web/src/app/crumbs.tsx` (header breadcrumb, `useCrumb`); `ViewTabs` in `page.tsx`.
+- Pages use the registry: Telemetry, Ingestion, Splunk, Topology, AWS, Connections, Change requests (filter),
+  Automation › Access. New Map view `AwsNetworkPage` (`app/pages/Topology.tsx`, route `/topology/aws`).
+- Shell: breadcrumb in the header, sidebar customer list removed, `TopbarOff` for everything outside `/classic`,
+  search from the registry. `main.tsx`: redirects generated from `REDIRECTS` (query kept).
+- Docs: `PHASES_2_5.md`, CODE_MAP §0/5.4, REPOSITORY_MAP §4, FEATURE_PARITY homes, DESIGN_LANGUAGE §2/§6/§10.
+
+Tests run: `npx tsc --noEmit` clean; `npm test` (web) 63/63 incl. 16 new in `app/nav.test.ts`; `npm run build` ok.
+Not tested: browser journeys (local tunnel :15180 was down; owner's rule is to test on the server after a pull).
+Open risks: users who bookmarked `/aws/explore?view=map` land on `/topology/aws` (redirect); the Customers list in the
+sidebar is gone (header switch + Customers page + Ctrl K instead).
+Files not to edit concurrently: `web/src/app/nav.ts`, `AppShell.tsx`, `main.tsx`, `page.tsx`.
+Exact next task: owner pulls → server browser pass of the Phase 1 journeys (listed in the Phase 1 report) → fix → owner
+accepts Phase 1 → Phase 2 (Splunk Control Center).
+Owner decisions needed: Phase 1 acceptance; Phase 2 questions in `PHASES_2_5.md`.
+
+---
+
 # Shift handoff — 2026-11-26, morning (Bahrain) — Developer 2
 
 Branch: `rebuild/opsx-v3` (worktree `~/OpsX-v3`; `~/OpsX` main and Developer 1's `~/OpsX-Next` untouched).

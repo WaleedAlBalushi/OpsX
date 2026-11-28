@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { Legend, LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, MoreLink, Section, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { useCrumb } from "../crumbs";
 
 // Telemetry · Source detail (V3). Question: "Is this source delivering everything OpsX expects from it, and since when not?"
 // A source is a host, an index or a sourcetype of one customer, with every expectation OpsX holds about it.
@@ -132,6 +133,7 @@ export function SourceDetailPage() {
     [customerId, type, name, hours],
   );
   const base = sourcePath(customerId, type as SourceType, name);
+  useCrumb(name);
   const shown = TABS.filter(([k]) => k !== "logtypes" || type === "host");
   const watched = d?.items.filter((i) => i.status === "approved") ?? [];
   const worst = ORDER.find((o) => watched.some((i) => stateOf(i) === o)) ?? "unknown";

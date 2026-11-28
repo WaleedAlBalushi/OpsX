@@ -53,7 +53,7 @@ export const MOVED: Record<string, string> = {
   monitoring: "/aws/explore?view=alarms",
   changes: "/aws/explore?view=changes",
   resources: "/aws/explore",
-  topology: "/aws/explore?view=map",
+  topology: "/topology/aws",
   activity: "/aws/explore?view=changes",
   templates: "/aws/operations?area=templates",
 };

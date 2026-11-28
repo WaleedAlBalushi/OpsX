@@ -16,8 +16,9 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { LineChart } from "../charts";
-import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
+import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { useCrumb } from "../crumbs";
 
 // Infrastructure & Cloud · Splunk (V3). Environments: "Is each customer's Splunk reachable and working?" Environment:
 // "What does OpsX read from this Splunk, and why is it under pressure?" Lost access is "Integration unavailable",
@@ -25,20 +26,11 @@ import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../sta
 // Owner APIs (read only): GET /api/console/overview, /api/infrastructure, /api/infrastructure/:id?hours=,
 // /api/telemetry/scheduled-searches, /api/logs/splunkd/:id, /api/splunk/forwarders.
 
-const TABS = [
-  { label: "Environments", to: "/splunk" },
-  { label: "Server performance", to: "/splunk/performance" },
-  { label: "Splunk diagnostics", to: "/splunk/diagnostics" },
-  { label: "Scheduled searches", to: "/splunk/searches" },
-  { label: "Forwarders", to: "/splunk/forwarders" },
-];
-
 export function SplunkFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
   return (
     <V3Page>
       <PageHeader eyebrow="Infrastructure & Cloud · Splunk" title={title} tone={tone} sub={sub} actions={actions} />
-      <LinkTabs label="Splunk views" tabs={TABS.map((t) => ({ ...t, active: pathname === t.to }))} />
+      <ViewTabs />
       {children}
     </V3Page>
   );
@@ -323,18 +315,12 @@ export function EnvironmentPage() {
   const view = VIEWS.some((v) => v.key === asked) ? asked! : "overview";
   const [hours, setHours] = useState<6 | 24 | 168>(24);
   const { data, error } = useLoad(() => api.get<ServerData>(`/infrastructure/${id}?hours=${hours}`), [id, hours]);
+  useCrumb(data?.name);
   const envs = useLoad(() => api.get<{ environments: Env[] }>("/console/overview"), [id]);
   const env = envs.data?.environments.find((e) => e.id === id) ?? null;
   const { rows } = usePortfolio();
-  const back = (
-    <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-      <Link to="/splunk" className="hover:text-foreground">Splunk</Link>
-      <ChevronRight className="size-3" />
-      <Link to="/splunk" className="hover:text-foreground">Environments</Link>
-    </nav>
-  );
-  if (error) return <V3Page>{back}<ErrorBlock error={error} what="this Splunk environment" /></V3Page>;
-  if (!data) return <V3Page>{back}<LoadingBlock rows={8} /></V3Page>;
+  if (error) return <V3Page><ErrorBlock error={error} what="this Splunk environment" /></V3Page>;
+  if (!data) return <V3Page><LoadingBlock rows={8} /></V3Page>;
   const now = data.metrics?.value.hosts[0];
   const host = now?.host ?? data.history?.resources[0]?.host;
   const notGreen = data.health?.value.notGreen ?? [];
@@ -342,7 +328,6 @@ export function EnvironmentPage() {
   const customer = env?.customerId ? rows?.find((r) => r.id === env.customerId) : null;
   return (
     <V3Page>
-      {back}
       <PageHeader
         eyebrow={`Splunk environment · ${customer ? customer.name : "Shared"}`}
         title={data.name}

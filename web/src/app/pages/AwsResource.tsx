@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
-import { ChevronRight, Network, RefreshCw } from "lucide-react";
+import { Network, RefreshCw } from "lucide-react";
 import { api } from "../../api";
 import { PathDiagram, type PathData, type QueueItem } from "../../console/ops";
 import { usePageControls, useScope } from "../../scope";
@@ -13,7 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { useCrumb } from "../crumbs";
 
 // AWS Resource 360° and investigation (V3).
 // Resource 360° (/aws/resource/:rowId): "What is this resource, how does it fit, is it healthy, what changed, and what
@@ -24,22 +25,6 @@ import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 // GET /api/aws/command-center. What AWS proves and what OpsX can't confirm stay separate.
 
 const DECK: Record<string, Tone> = { ok: "ok", warn: "warn", bad: "bad", unk: "unk", info: "info", muted: "unk" };
-
-function Crumbs({ name }: { name?: string }) {
-  return (
-    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-      <Link to="/aws" className="hover:text-foreground">AWS</Link>
-      <ChevronRight className="size-3" />
-      <Link to="/aws/explore" className="hover:text-foreground">Explore</Link>
-      {name && (
-        <>
-          <ChevronRight className="size-3" />
-          <span className="truncate text-foreground">{name}</span>
-        </>
-      )}
-    </nav>
-  );
-}
 
 function Tile({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone }) {
   return (
@@ -55,10 +40,10 @@ export function AwsResourcePage() {
   const { rowId } = useParams();
   const d = useLoad(() => api.get<R360>(`/aws/resource360/${rowId}`), [rowId]);
   const x = d.data;
+  useCrumb(x?.resource.name);
   if (!x)
     return (
       <V3Page>
-        <Crumbs />
         <ErrorBlock error={d.error} what="this AWS resource" />
         {!d.error && <LoadingBlock rows={8} />}
       </V3Page>
@@ -94,7 +79,6 @@ function Resource({ x }: { x: R360 }) {
     k === "activity" ? x.activity.changes.length + x.activity.events.length || undefined : k === "relations" ? x.relations.impacted.length || undefined : k === "security" ? x.security.indicators.length + x.security.findings.length || undefined : undefined;
   return (
     <V3Page>
-      <Crumbs name={r.name} />
       <PageHeader
         eyebrow={`${typeLabel(r.type)}${r.config.instanceType ? ` · ${r.config.instanceType}` : ""} · ${x.network?.zone ?? r.region} · ${x.account.name}${x.account.awsAccount ? ` (${x.account.awsAccount})` : ""}`}
         title={r.name}
@@ -111,7 +95,7 @@ function Resource({ x }: { x: R360 }) {
         actions={
           <>
             <Button variant="outline" size="sm" asChild><Link to="/aws/explore">All resources</Link></Button>
-            {x.network && <Button variant="outline" size="sm" asChild><Link to={`/aws/explore?view=map&focus=${encodeURIComponent(`${r.type}:${r.id}`)}`}><Network /> Show in diagram</Link></Button>}
+            {x.network && <Button variant="outline" size="sm" asChild><Link to={`/topology/aws?focus=${encodeURIComponent(`${r.type}:${r.id}`)}`}><Network /> Show in diagram</Link></Button>}
           </>
         }
       />
@@ -203,19 +187,10 @@ export function AwsInvestigationV3() {
   const acc = account ?? accounts.data?.[0]?.id ?? null;
   const d = useLoad(() => (acc ? api.get<CC>(`/aws/command-center?accountId=${acc}&hours=168`) : Promise.resolve(null)), [acc]);
   const q = d.data?.queue.find((x) => x.id === decodeURIComponent(id ?? ""));
-  const crumbs = (
-    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-      <Link to="/aws" className="hover:text-foreground">AWS</Link>
-      <ChevronRight className="size-3" />
-      <Link to="/aws" className="hover:text-foreground">Command Center</Link>
-      <ChevronRight className="size-3" />
-      <span>Investigation</span>
-    </nav>
-  );
+  useCrumb(q?.title ?? (d.data ? "No longer open" : null));
   if (!d.data || !q)
     return (
       <V3Page>
-        {crumbs}
         <ErrorBlock error={d.error ?? accounts.error} what="the investigation" />
         {!d.data && !d.error && <LoadingBlock rows={8} />}
         {d.data && !q && (
@@ -230,7 +205,6 @@ export function AwsInvestigationV3() {
   for (const e of q.evidence) bySource.set(e.source, [...(bySource.get(e.source) ?? []), e.detail]);
   return (
     <V3Page>
-      {crumbs}
       <section id="inv-finding" className={cn("space-y-3 rounded-xl border border-l-4 bg-card p-5", q.tone === "bad" ? "border-l-status-bad" : q.tone === "warn" ? "border-l-status-warn" : "border-l-status-unknown")}>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <StatusBadge tone={q.tone} label={`Severity: ${SEV[q.tone] ?? q.tone}`} />

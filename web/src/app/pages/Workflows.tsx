@@ -11,11 +11,10 @@ import { MODE_WORD, RUN_WORD, runTone, type Catalog } from "../../pages/Workflow
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
-import { allowed, WORKSPACES } from "../nav";
-import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Section, V3Page } from "../page";
-import { ago, agoText, StatusBadge, type Tone } from "../status";
+import { EmptyNote, ErrorBlock, FilterChips, LoadingBlock, Section, V3Page } from "../page";
+import { agoText, StatusBadge, type Tone } from "../status";
 import { AutomationFrame } from "./Automation";
+import { useCrumb } from "../crumbs";
 
 // Automation Studio · Workflows (V3). "Which workflows do we have, are they live, and how did they last run?"
 // Owner APIs: GET /api/workflows, GET /api/workflows/catalog; create / duplicate (engineer and up), delete (SOC lead,
@@ -186,17 +185,9 @@ export function WorkflowEditorPage() {
   const role = useAuth().me?.user.role;
   const list = useLoad(() => api.get<ListItem[]>("/workflows"));
   const catalog = useLoad(() => api.get<Catalog>("/workflows/catalog"));
-  const tabs = (WORKSPACES.find((w) => w.id === "automation")?.items ?? []).filter((i) => role && allowed(i, role));
-  const name = list.data?.find((w) => w.id === id)?.name ?? "Workflow";
+  useCrumb(list.data ? (list.data.find((w) => w.id === id)?.name ?? "Workflow") : null);
   return (
     <V3Page>
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link to="/workflows" className="hover:text-foreground">Automation Studio</Link>
-        <span aria-hidden>›</span>
-        <Link to="/workflows" className="hover:text-foreground">Workflows</Link>
-        <span aria-hidden>›</span>
-        <span className="text-foreground">{name}</span>
-      </nav>
       <ErrorBlock error={catalog.error} what="the node catalog" />
       {!catalog.data && !catalog.error && <LoadingBlock rows={8} />}
       {catalog.data && id && (

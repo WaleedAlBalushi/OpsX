@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { api, when } from "../../api";
 import { usePortfolio } from "../../portfolio";
@@ -9,20 +8,14 @@ import { dur, type Kpis as KpiData } from "../../pages/Kpis";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { BandBars } from "../charts";
-import { ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, SegmentBar, V3Page, KpiStrip } from "../page";
+import { ErrorBlock, Kpi, LoadingBlock, PageHeader, Section, SegmentBar, V3Page, KpiStrip } from "../page";
 import type { Tone } from "../status";
 
 // Reports & Evidence · KPIs (V3). "How fast do we detect, take and fix problems, and how much visibility did customers
 // lose?" GET /api/kpis?customerId=&month=YYYY-MM. OpsX's own records only, no estimates; a finished month is a frozen
 // snapshot. Months are UTC. A month without data is a gap, never zero.
 
-const TABS = [
-  { label: "Reports", to: "/reports" },
-  { label: "KPIs", to: "/reports/kpis" },
-];
-
 export function ReportsFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
   return (
     <V3Page>
       <PageHeader eyebrow="Reports & Evidence" title={title} tone={tone} sub={sub} actions={actions} />
