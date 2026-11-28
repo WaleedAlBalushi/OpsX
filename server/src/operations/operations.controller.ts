@@ -46,6 +46,7 @@ import { STACK_NAME } from "./actions-stack";
 import { verifyTotp } from "../security/totp";
 import { open } from "../security/secretbox";
 import { decide, type PolicyRule } from "./policy";
+import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
 import {
   impactOf,
   changeConnections,
@@ -388,7 +389,8 @@ export class OperationsController {
     const actions = Array.isArray(b?.actions)
       ? (b!.actions as unknown[]).map(String)
       : [];
-    if (actions.some((a) => !ACTION.has(a)))
+    // AWS catalog actions and the Splunk service actions (ADR-0011) share one policy table.
+    if (actions.some((a) => !ACTION.has(a) && !SPLUNK_ACTION.has(a as SplunkActionId)))
       throw new BadRequestException("Unknown action.");
     const opt = (k: string, max = 64) => text(b, k, { optional: true, max });
     const accountRef = b?.accountRef ? uuid(String(b.accountRef)) : null;
