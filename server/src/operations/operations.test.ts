@@ -11,6 +11,7 @@ import {
 } from "./catalog";
 import { ALWAYS_APPROVE, decide, type PolicyContext, type PolicyRule } from "./policy";
 import { refused, runOperation, type Deps, type OpRow } from "./run";
+import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
 
 const rule = (p: Partial<PolicyRule>): PolicyRule => ({
   id: "r",
@@ -79,7 +80,8 @@ describe("operation policy", () => {
     expect(decide([rule({})], ctx({ action: "ec2.start", risk: "low" })).decision).toBe("allow");
   });
   it("every always-approve action exists in the catalog (a rename can't drop the rule)", () => {
-    for (const id of Object.keys(ALWAYS_APPROVE)) expect(ACTION.has(id)).toBe(true);
+    // AWS actions are in the catalog; Splunk service actions (ADR-0011) in SPLUNK_ACTION.
+    for (const id of Object.keys(ALWAYS_APPROVE)) expect(ACTION.has(id) || SPLUNK_ACTION.has(id as SplunkActionId)).toBe(true);
   });
   it("stop and reboot always need an approver too (Q8)", () => {
     for (const action of ["ec2.stop", "ec2.reboot"]) {

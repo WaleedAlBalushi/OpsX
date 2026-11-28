@@ -53,6 +53,9 @@ export const ALWAYS_APPROVE: Record<string, string> = {
   "ec2.tags": "Tag changes always need an approver: tags decide which customer a resource belongs to and which policies apply.",
   "ec2.stop": "Stopping an instance always needs an approver: it takes the server and everything on it offline.",
   "ec2.reboot": "Rebooting an instance always needs an approver: the server and everything on it are offline until it is back.",
+  // Splunk Control Center (ADR-0011): searches, alerts and data arriving stop while Splunk is down.
+  "splunk.stop": "Stopping Splunk always needs an approver: searches, alerts and data arriving stop until someone starts it again.",
+  "splunk.restart": "Restarting Splunk always needs an approver: searches, alerts and data arriving stop until it is back.",
 };
 
 export function decide(rules: PolicyRule[], c: PolicyContext): Decision {

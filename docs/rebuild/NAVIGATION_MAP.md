@@ -72,12 +72,12 @@ Nothing was removed: every page, view and old address still opens, in its new ho
 | **Telemetry** (Is every source sending, within allowance?) | Sources | Sources · Matrix · History · Volume & quality · Blind spots · Delivery check | `/telemetry`, `/telemetry/{matrix,history,volume,blindspots,delivery}` | Source `/telemetry/source/:customer/:type/:name` (own views) |
 | | Ingestion & licence | All customers · Customer detail · Capacity warnings | `/ingestion`, `/ingestion/{detail,capacity}` | — |
 | | Baselines | — | `/connections/baselines` | — |
-| **Platforms** (Is every Splunk and AWS environment healthy?) | Splunk | Environments · Server performance · Splunk diagnostics · Scheduled searches · Forwarders | `/splunk`, `/splunk/{performance,diagnostics,searches,forwarders}` | Splunk environment `/infrastructure/:id` (own views) |
+| **Platforms** (Is every Splunk and AWS environment healthy?) | Splunk | Environments · Server performance · Splunk diagnostics · Scheduled searches · Forwarders | `/splunk`, `/splunk/{performance,diagnostics,searches,forwarders}` | Splunk environment `/infrastructure/:id` (own views: Overview, Performance, Health & queues, **Control** (Phase 2)) |
 | | AWS | Command Center · Explore · Security · Cost · Accounts & Access | `/aws`, `/aws/{explore,security,cost,accounts}` | Resource 360° `/aws/resource/:rowId` |
 | | Backup & DR | — | `/aws/recovery` | — |
 | **Map** (How is it connected, what does a problem reach?) | Topology | Fleet · Architecture · Telemetry flow · Impact · Dependencies · AWS network | `/topology`, `/topology/{architecture,flow,impact,relationships,aws}` | node panel (`?node=`) |
 | **Changes** (What is changing, approved, did it work?) | Change requests | *filter:* Waiting for a decision · Scheduled · History | `/changes`, `/changes/{scheduled,history}` | Change `/changes/:id`, new `/changes/new`, edit, decide `/changes/decide/:token` |
-| | AWS operations | (area pills inside) | `/aws/operations` | — |
+| | Operations (AWS and Splunk service operations, one queue; Phase 2) | (area pills inside) | `/aws/operations` | operation drawer |
 | | What changed | *filter:* source (`?source=`) | `/issues/changed` | — |
 | | Activity log (engineer+) | filters inside | `/activity` | event drawer |
 | **Automation** (What runs by itself, did it work?) | Workflows | — | `/workflows` | Workflow editor `/workflows/:id` |
@@ -110,6 +110,8 @@ Counts: 10 sections, **27 sidebar entries** (was 32, plus a list of customers), 
 | Cross-source change timeline | Changes › What changed | AWS Explore › Changes (account-wide CloudTrail explorer: who changed what in AWS, deeper than the timeline), AWS Security › Security changes (security-relevant subset) | `?source=`, window |
 | Change requests | Changes › Change requests | Change form from an AWS operation, workflow approval, email decision link (opens OpsX + MFA) | change id |
 | Delivery check | Telemetry › Sources › Delivery check | Customer 360° evidence view | customer |
+| Splunk service control (status, start, stop, restart, logs) | Splunk environment › Control (`/infrastructure/:id?tab=control`) | Situation › Recovery › "Splunk control" (`&situation=`), operation drawer, Changes › Operations | splunk id, situation |
+| Approving an operation (AWS or Splunk) | Changes › Operations (operation drawer) | Splunk Control › Last actions, change request page | operation id |
 | Baselines | Telemetry › Baselines | Customer 360° › Setup (that customer's baseline settings) | customer |
 | Ingestion detail | Telemetry › Ingestion & licence | Customer 360° old `?tab=ingestion` view | customer |
 | Who did what in OpsX | Settings › Audit log (leads; the security record) | Activity log is a different question: events from monitoring, Splunk, AWS and OpsX for engineers. Not a duplicate | window |

@@ -74,7 +74,7 @@ describe("V3 navigation registry: one home per capability", () => {
     expect(at("/aws")).toBe("platforms / AWS");
     expect(at("/aws/resource/abc")).toBe("platforms / AWS");
     expect(at("/aws/recovery")).toBe("platforms / Backup & DR");
-    expect(at("/aws/operations")).toBe("changes / AWS operations");
+    expect(at("/aws/operations")).toBe("changes / Operations");
   });
 
   it("keeps automation and changes apart, with status as a filter", () => {

@@ -152,7 +152,7 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
   };
 }
 
-const LIST = `SELECT o.id, o.account_ref, o.number, o.action, o.risk, o.aws_account, o.region, o.resource_row, o.resource_type, o.resource_id,
+const LIST = `SELECT o.id, o.account_ref, o.target_kind, o.number, o.action, o.risk, o.aws_account, o.region, o.resource_row, o.resource_type, o.resource_id,
   o.resource_name, o.customer, o.status, o.decision, o.approvals_needed, o.requested_at, o.started_at, o.finished_at,
   o.error, o.note, o.requested_by, u.name AS requester,
   (SELECT count(*)::int FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'approve') AS approvals

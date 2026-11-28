@@ -26,6 +26,9 @@ systems below; none builds a second copy.
 
 ## Phase 2: Splunk Control Center
 
+**Status: Implemented (28 Nov 2026), not server-verified.** Design: `docs/decisions/ADR-0011-splunk-service-control.md`;
+set-up: `docs/runbooks/splunk-control.md`. What follows was the plan; the ADR records what was built.
+
 **Goal:** status, start, stop, restart, version and install details, recent service logs, and the last action and its
 result for each self-hosted Splunk instance. All of it lives on the Splunk server's own page.
 - **Home:** the Splunk environment page (`/infrastructure/:id`) gets a "Control" view. No new sidebar entry.

@@ -320,6 +320,8 @@ export function AlarmPage() {
 
 interface Detail extends Situation {
   merged_into: string | null;
+  /** Operations taken for this problem (a Splunk restart from its Control view, ADR-0011). */
+  actions?: Array<{ id: string; number: number; action: string; target_kind: string; resource_name: string | null; status: string; requested_at: string; finished_at: string | null; error: string | null; requester: string }>;
   others: Array<{ id: string; title: string }>;
   causes: CauseOption[];
 }
@@ -690,6 +692,32 @@ export function SituationPage() {
               </li>
             ))}
           </ol>
+          <Section
+            title="Actions taken"
+            description="Operations requested for this problem. A verified action is not recovery: recovery still needs the healthy checks above."
+            action={
+              s.connection_id ? (
+                <Button asChild size="sm" variant="outline">
+                  <Link to={`/infrastructure/${s.connection_id}?tab=control&situation=${s.id}`}>Splunk control</Link>
+                </Button>
+              ) : undefined
+            }
+          >
+            {(s.actions ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">No action was taken from this problem.</p>
+            ) : (
+              <ul className="flex flex-col divide-y text-sm">
+                {s.actions!.map((a) => (
+                  <li key={a.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <StatusBadge tone={a.status === "succeeded" ? "ok" : a.status === "failed" ? "bad" : a.status === "pending_approval" ? "warn" : "unk"} label={a.status.replace(/_/g, " ")} />
+                    <span className="font-medium">{a.action}</span>
+                    <span className="text-muted-foreground">{a.resource_name} · #{a.number} · {a.requester} · {at(a.requested_at)}</span>
+                    {a.error && <span className="w-full text-xs text-muted-foreground">{a.error}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
           {rootId && <div className="legacy"><BeforeAfter issueId={rootId} needed={needed} /></div>}
         </div>
       )}

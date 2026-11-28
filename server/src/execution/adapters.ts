@@ -19,6 +19,8 @@ export interface ExecOptions {
   timeoutMs: number;
   maxBytes: number;
   signal: AbortSignal;
+  /** Shown in SSM's command history (SSM only). */
+  comment?: string;
 }
 export interface ExecResult {
   exitCode: number | null;
@@ -280,7 +282,7 @@ export async function ssmExec(
             InstanceIds: [instanceId],
             Parameters: { commandLine: [line] },
             TimeoutSeconds: Math.max(30, Math.ceil(o.timeoutMs / 1000)),
-            Comment: "OpsX Workflow Studio diagnostic",
+            Comment: (o.comment ?? "OpsX Workflow Studio diagnostic").slice(0, 100),
           }),
         )
       ).Command?.CommandId;
@@ -377,12 +379,18 @@ export async function ssmDoctor(s: SsmSettings): Promise<Check[]> {
       const own =
         content.includes("allowedPattern") &&
         content.includes("runuser -u opsx-diag");
+      // The Splunk control document (ADR-0011) is OpsX's too: it only runs the fixed wrapper with one request word.
+      const control =
+        content.includes("allowedPattern") &&
+        content.includes("/usr/local/bin/opsx-splunkctl");
       checks.push(
-        own
+        own || control
           ? {
               name: "OpsX document",
               state: "ok",
-              detail: `${doc} runs one command as opsx-diag and only accepts plain arguments.`,
+              detail: control
+                ? `${doc} only runs the OpsX Splunk control wrapper (status, start, stop, restart, logs).`
+                : `${doc} runs one command as opsx-diag and only accepts plain arguments.`,
             }
           : {
               name: "OpsX document",

@@ -229,7 +229,13 @@ export class SituationsController {
          AND customer_id IS NOT DISTINCT FROM $2 ORDER BY opened_at`,
       [row.id, row.customer_id],
     );
-    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST };
+    // Actions taken for this problem (a Splunk restart from its page, ADR-0011): part of how it unfolded.
+    const actions = await query(
+      `SELECT o.id, o.number, o.action, o.target_kind, o.resource_name, o.status, o.requested_at, o.finished_at, o.error, u.name AS requester
+         FROM operations o JOIN users u ON u.id = o.requested_by WHERE o.situation_ref = $1 ORDER BY o.requested_at DESC LIMIT 20`,
+      [row.id],
+    );
+    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST, actions };
   }
 
   // A person's correction: these issues are a different problem. They move to a new situation and stay there.

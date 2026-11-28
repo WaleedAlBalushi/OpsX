@@ -88,6 +88,8 @@ interface Detail {
   } | null;
   maintenance: { id: string; starts_at: string; ends_at: string } | null;
   targets: Target[];
+  /** Operations (AWS or Splunk service, ADR-0010/0011) that name this change as their authority. */
+  operations?: Array<{ id: string; number: number; action: string; target_kind: string; resource_name: string | null; status: string; requested_at: string; finished_at: string | null; error: string | null; requester: string }>;
   suppressChecks: Array<{
     id: string;
     kind: string;
@@ -613,6 +615,26 @@ export function ChangeDetail() {
               me?.role === "soc_lead"
             }
           />
+        )}
+
+        {(c.operations?.length ?? 0) > 0 && (
+          <section className="card stack">
+            <h2>Operations under this change</h2>
+            <p className="small">Each was approved and run by OpsX's operator, and checked by reading the result back.</p>
+            <ul className="dk-lines">
+              {c.operations!.map((o) => (
+                <li key={o.id}>
+                  <span className="mono dk-note">#{o.number}</span>
+                  <span>
+                    <b>{o.action}</b> · {o.resource_name ?? ""} · {o.status.replace(/_/g, " ")}
+                    <br />
+                    <span className="dk-note">{o.requester} · {fmt(o.requested_at)}{o.error ? ` · ${o.error}` : ""}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <Link to="/aws/operations">Open the operations queue</Link>
+          </section>
         )}
 
         <Verification c={c} />

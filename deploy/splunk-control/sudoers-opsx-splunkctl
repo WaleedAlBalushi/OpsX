@@ -1,0 +1,4 @@
+# /etc/sudoers.d/opsx-splunkctl (mode 0440, check with: visudo -cf /etc/sudoers.d/opsx-splunkctl)
+# SSH route only (ADR-0011): the opsx-splunkctl user may run the OpsX wrapper as root, nothing else.
+opsx-splunkctl ALL=(root) NOPASSWD: /usr/local/bin/opsx-splunkctl
+Defaults:opsx-splunkctl !requiretty

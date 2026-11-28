@@ -197,8 +197,9 @@ export function fromAudit(a: AuditRow): ActivityIn {
     aws_account: viewed ? ((d.account as string) ?? null) : null,
     aws_account_ref: viewed ? ((d.account_ref as string) ?? null) : null,
     region: viewed ? ((d.region as string) ?? null) : null,
-    customer_id: a.target_type === "customer" ? a.target_id : null,
-    customer: a.target_type === "customer" ? a.customer : null,
+    // An operation names the customer whose system it acts on (null = shared), so it shows in that customer's history.
+    customer_id: a.target_type === "customer" ? a.target_id : op && typeof d.customer_id === "string" ? d.customer_id : null,
+    customer: a.target_type === "customer" ? a.customer : op && typeof d.customer === "string" ? d.customer : null,
     resources: res,
     action: a.action,
     result,

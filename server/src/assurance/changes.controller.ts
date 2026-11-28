@@ -775,7 +775,7 @@ export class ChangesController {
       [uuid(id)],
     );
     if (!r) throw new NotFoundException();
-    const [targets, events, checks] = await Promise.all([
+    const [targets, events, checks, operations] = await Promise.all([
       query(
         "SELECT kind, ref, name, customer_id, customer_name, state, detail, picked_at FROM change_targets WHERE change_id = $1 ORDER BY picked_at",
         [id],
@@ -790,6 +790,12 @@ export class ChangesController {
             [r.suppress_items],
           )
         : Promise.resolve([]),
+      // Operations (AWS or Splunk, ADR-0010/0011) that name this change request as their authority.
+      query(
+        `SELECT o.id, o.number, o.action, o.target_kind, o.resource_name, o.status, o.requested_at, o.finished_at, o.error, u.name AS requester
+         FROM operations o JOIN users u ON u.id = o.requested_by WHERE o.change_ref = $1 ORDER BY o.requested_at DESC LIMIT 20`,
+        [id],
+      ),
     ]);
     const me = { id: req.auth.user.id, role: req.auth.user.role };
     const allowed = (
@@ -819,6 +825,7 @@ export class ChangesController {
       targets,
       events,
       suppressChecks: checks,
+      operations,
       allowed,
     };
   }

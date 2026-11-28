@@ -68,7 +68,7 @@ function AwsFrame({ title, tone, sub, actions, children }: { title: ReactNode; t
   return (
     <V3Page>
       <PageHeader
-        eyebrow={pathname.startsWith("/aws/recovery") ? "Backup & Recovery · AWS" : pathname.startsWith("/aws/operations") ? "Operations · AWS" : "Infrastructure & Cloud · AWS"}
+        eyebrow={pathname.startsWith("/aws/recovery") ? "Backup & Recovery · AWS" : pathname.startsWith("/aws/operations") ? "Operations" : "Infrastructure & Cloud · AWS"}
         title={title}
         tone={tone}
         sub={sub}
@@ -90,6 +90,8 @@ function AwsV3({ tab }: { tab: string | undefined }) {
   const list = accounts.data ?? [];
   const loading = (!accounts.data || !resources.data) && !accounts.error && !resources.error;
   const title = TITLE[tab ?? ""] ?? "AWS Command Center";
+  // The operations queue holds Splunk service operations too (ADR-0011), so it opens even without an AWS account.
+  if (tab === "operations" && accounts.data) return <OperationsV3 list={list} />;
   // Accounts & Regions is where an account gets connected, so it opens even with none.
   if (tab === "accounts" && accounts.data) return <AccountsV3 list={list} reload={() => { accounts.reload(); resources.reload(); }} />;
   if (accounts.error || resources.error || loading || list.length === 0)
@@ -301,7 +303,7 @@ function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
 function OperationsV3({ list }: { list: Account[] }) {
   const [area, to] = useSubView(["queue", "templates"] as const, "area");
   return (
-    <AwsFrame title="AWS operations" sub="Every change OpsX makes in AWS: what waits for approval, what is running, what was verified. Plus templates, cloning and portability.">
+    <AwsFrame title="Operations" sub="Every change OpsX makes in AWS and to Splunk services: what waits for approval, what is running, what was verified. Plus AWS templates, cloning and portability.">
       <LinkTabs
         label="Operations area"
         tabs={[

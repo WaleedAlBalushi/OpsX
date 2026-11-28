@@ -19,6 +19,7 @@ import { LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { SplunkControl } from "./SplunkControl";
 
 // Infrastructure & Cloud · Splunk (V3). Environments: "Is each customer's Splunk reachable and working?" Environment:
 // "What does OpsX read from this Splunk, and why is it under pressure?" Lost access is "Integration unavailable",
@@ -305,6 +306,8 @@ const VIEWS = [
   { key: "overview", label: "Overview" },
   { key: "performance", label: "Performance" },
   { key: "health", label: "Health & queues" },
+  // Phase 2 (ADR-0011): service status, start/stop/restart, splunkd.log, through the operations engine.
+  { key: "control", label: "Control" },
 ] as const;
 
 export function EnvironmentPage() {
@@ -356,6 +359,7 @@ export function EnvironmentPage() {
         </div>
       )}
       {view === "performance" && <Performance d={data} hours={hours} setHours={setHours} host={host} now={now} notGreen={notGreen} />}
+      {view === "control" && <SplunkControl splunkId={id} />}
     </V3Page>
   );
 }

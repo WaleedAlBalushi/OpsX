@@ -195,7 +195,8 @@ export const WORKSPACES: Workspace[] = [
           { label: "History", to: "/changes/history" },
         ],
       },
-      { label: "AWS operations", to: "/aws/operations" },
+      // AWS and Splunk service operations (ADR-0010, ADR-0011): one queue, one approval flow.
+      { label: "Operations", to: "/aws/operations" },
       { label: "What changed", to: "/issues/changed" },
       { label: "Activity log", to: "/activity", roles: ["engineer", "soc_lead", "admin"] },
     ],

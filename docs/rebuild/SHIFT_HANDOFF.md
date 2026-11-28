@@ -25,6 +25,25 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-28 (Bahrain) — Developer 2 — Phase 2 (Splunk Control Center)
+
+Branch: `rebuild/opsx-v3`. Base: `e06b986` (Phase 1 fixes). Head: see `git log` (one Phase 2 commit).
+Goal: Phase 2 of the owner's brief: status, start, stop, restart, version, splunkd.log of self-hosted Splunk from
+OpsX, through the existing operations engine and remote-execution adapters (no second execution system).
+
+Completed: ADR-0011; migration `202612081000_splunk_control.sql`; `server/src/operations/splunk-control.ts` +
+`.controller.ts` + tests; operator runs Splunk operations; SSM doctor accepts the control document; `pinOf` exported;
+change and situation APIs list linked operations; Activity log carries an operation's customer; web Control view
+(`app/pages/SplunkControl.tsx`), "Operations" nav item (was AWS operations), operation drawer knows Splunk; situation
+"Actions taken"; change page "Operations under this change"; `deploy/splunk-control/*`; runbook.
+Tests: server 561/561, web 63/63 + build, wrapper 29/29, migrations on throwaway Postgres.
+Not tested: anything against a real Splunk server (needs set-up on a lab server and the owner's go-ahead, Q9).
+Incident: R20 (local `opsx-splunk` container started by the first wrapper-test run; owner decides on stopping it).
+Next: owner pulls, rebuilds, migrates → server check of the Control view (not-configured state) → owner sets up one
+lab instance (runbook) → status/logs check → with go-ahead, a restart on the lab instance → Phase 2 acceptance.
+
+---
+
 # Shift handoff — 2026-11-28 (Bahrain) — Developer 2 — Phase 1 (navigation architecture)
 
 Branch: `rebuild/opsx-v3` (worktree `~/OpsX-v3`). Base commit: `1d17dcf`. Head: see `git log` (one Phase 1 commit).

@@ -55,6 +55,7 @@ interface Preview {
 interface Op {
   id: string;
   account_ref: string;
+  target_kind?: "aws" | "splunk";
   number: number;
   action: string;
   risk: string;
@@ -102,6 +103,10 @@ interface OpDetail extends Op {
 }
 
 const ACTION_WORD: Record<string, string> = {
+  // Splunk Control Center (ADR-0011): same queue and approvals as AWS operations.
+  "splunk.start": "Start Splunk",
+  "splunk.restart": "Restart Splunk",
+  "splunk.stop": "Stop Splunk",
   "ec2.start": "Start instance",
   "ec2.stop": "Stop instance",
   "ec2.reboot": "Reboot instance",
@@ -340,7 +345,7 @@ function OpsList({
               {o.requester} · {sinceAgo(o.requested_at)}
               {o.status === "pending_approval" &&
                 ` · ${o.approvals} of ${o.approvals_needed} approvals`}
-              {showResource && ` · ${o.aws_account ?? ""} ${o.region}`}
+              {showResource && (o.target_kind === "splunk" ? " · Splunk service" : ` · ${o.aws_account ?? ""} ${o.region}`)}
               {o.customer && ` · ${o.customer}`}
             </span>
           </span>
@@ -626,7 +631,7 @@ export function OperationDrawer({
       }
       sub={
         o
-          ? `${o.resource_name || o.resource_id} · ${o.aws_account ?? ""} ${o.region}`
+          ? `${o.resource_name || o.resource_id} · ${o.target_kind === "splunk" ? "Splunk service" : `${o.aws_account ?? ""} ${o.region}`}`
           : undefined
       }
       onClose={onClose}
@@ -713,7 +718,7 @@ export function OperationDrawer({
             )}
           </Card>
           {(o.result.before !== undefined || o.result.after !== undefined) && (
-            <Card title="Before and after (read from AWS)">
+            <Card title={o.target_kind === "splunk" ? "Before and after (read back from the server and Splunk)" : "Before and after (read from AWS)"}>
               <KeyValues
                 rows={[...new Set([...Object.keys((o.result.before as object) ?? {}), ...Object.keys((o.result.after as object) ?? {})])]
                   .filter((k) => o.result.after && k in (o.result.after as object))
