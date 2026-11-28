@@ -32,6 +32,7 @@ import { AlarmPage, SituationPage } from "./app/pages/InvestigationDetail";
 import { DeliveryPage } from "./app/pages/Delivery";
 import { EnvironmentPage, EnvironmentsPage } from "./app/pages/Splunk";
 import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerformancePage } from "./app/pages/SplunkOps";
+import { SearchStudioPage } from "./app/pages/SearchStudio";
 import { ArchitecturePage, AwsNetworkPage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
@@ -267,6 +268,8 @@ function Routed() {
         <Route path="/splunk/diagnostics" element={<DiagnosticsPage />} />
         <Route path="/classic/splunk/diagnostics" element={<SplunkLogs />} />
         <Route path="/splunk/searches" element={<ScheduledSearchesPage />} />
+        <Route path="/splunk/search" element={<SearchStudioPage />} />
+        <Route path="/splunk/search/:view" element={<SearchStudioPage />} />
         <Route path="/classic/splunk/searches" element={<SearchesPage />} />
         <Route path="/topology" element={<FleetPage />} />
         <Route path="/topology/architecture" element={<ArchitecturePage />} />

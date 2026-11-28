@@ -141,6 +141,18 @@ export const WORKSPACES: Workspace[] = [
           { label: "Forwarders", to: "/splunk/forwarders" },
         ],
       },
+      // Phase 3 (ADR-0012): saved, parameterised SPL run on several Splunks, native macros. Its own item: five views.
+      {
+        label: "Search studio",
+        to: "/splunk/search",
+        views: [
+          { label: "Search", to: "/splunk/search" },
+          { label: "Library", to: "/splunk/search/library" },
+          { label: "Macros", to: "/splunk/search/macros" },
+          { label: "Runs", to: "/splunk/search/runs" },
+          { label: "Access", to: "/splunk/search/access" },
+        ],
+      },
       {
         label: "AWS",
         to: "/aws",

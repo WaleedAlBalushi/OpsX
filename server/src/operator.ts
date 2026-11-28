@@ -21,6 +21,17 @@ import {
   type SplunkActionId,
   type SplunkDeps,
 } from "./operations/splunk-control";
+import {
+  isMacroAction,
+  MACRO_ACTION,
+  MACRO_RESOURCE,
+  macroAccessOf,
+  macroRisk,
+  runMacroOperation,
+  verifyMacroOperation,
+  type MacroActionId,
+  type MacroDeps,
+} from "./search-studio/splunk-macro";
 
 // Operator: the only process that changes infrastructure (ADR-0010 rules 1 and 6; Splunk services: ADR-0011). Its own container: the worker, the
 // aws-collector and the monitoring checks never import it, so a stuck or slow operation can only block this queue.
@@ -56,6 +67,22 @@ type Row = OpRow & {
 // Policies and roles may change while an operation waits: check again right before acting.
 async function stillAllowed(op: Row): Promise<string | null> {
   const who = await one<{ role: string }>("SELECT role FROM users WHERE id = $1", [op.requested_by]);
+  if (op.target_kind === "splunk" && isMacroAction(op.action)) {
+    const a = MACRO_ACTION.get(op.action as MacroActionId)!;
+    const acc = await macroAccessOf(op.resource_id);
+    if (!who || !acc) return "The requester or the Splunk connection no longer exists.";
+    const d = decide(await policies(), {
+      role: who.role,
+      action: a.id,
+      account_ref: "",
+      region: "",
+      customer_id: acc.customerId,
+      resource_type: MACRO_RESOURCE,
+      environment: acc.environment,
+      risk: macroRisk(a, acc.environment),
+    });
+    return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
+  }
   if (op.target_kind === "splunk") {
     const a = SPLUNK_ACTION.get(op.action as SplunkActionId);
     const c = await controlOf(op.resource_id);
@@ -238,7 +265,10 @@ async function run(op: Row, resume: boolean) {
     try {
       const denied = resume ? null : await stillAllowed(op);
       if (denied) throw new Error(denied);
-      if (op.target_kind === "splunk") {
+      if (op.target_kind === "splunk" && isMacroAction(op.action)) {
+        const md: MacroDeps = { status: splunkDeps(op).status, step: (name, detail) => step(op.id, name, detail), sleep };
+        o = resume ? await verifyMacroOperation(op, md) : await runMacroOperation(op, md);
+      } else if (op.target_kind === "splunk") {
         const sd = splunkDeps(op);
         const sent = Date.parse(String(op.result?.sent_at ?? "")) || new Date(op.started_at ?? Date.now()).getTime();
         o = resume ? await verifySplunkOperation(op, sd, op.result, sent) : await runSplunkOperation(op, sd);

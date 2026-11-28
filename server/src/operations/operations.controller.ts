@@ -47,6 +47,7 @@ import { verifyTotp } from "../security/totp";
 import { open } from "../security/secretbox";
 import { decide, type PolicyRule } from "./policy";
 import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
+import { isMacroAction } from "../search-studio/splunk-macro";
 import {
   impactOf,
   changeConnections,
@@ -389,8 +390,8 @@ export class OperationsController {
     const actions = Array.isArray(b?.actions)
       ? (b!.actions as unknown[]).map(String)
       : [];
-    // AWS catalog actions and the Splunk service actions (ADR-0011) share one policy table.
-    if (actions.some((a) => !ACTION.has(a) && !SPLUNK_ACTION.has(a as SplunkActionId)))
+    // AWS catalog actions, Splunk service actions (ADR-0011) and Splunk macro changes (ADR-0012) share one policy table.
+    if (actions.some((a) => !ACTION.has(a) && !SPLUNK_ACTION.has(a as SplunkActionId) && !isMacroAction(a)))
       throw new BadRequestException("Unknown action.");
     const opt = (k: string, max = 64) => text(b, k, { optional: true, max });
     const accountRef = b?.accountRef ? uuid(String(b.accountRef)) : null;

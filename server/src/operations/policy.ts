@@ -56,6 +56,11 @@ export const ALWAYS_APPROVE: Record<string, string> = {
   // Splunk Control Center (ADR-0011): searches, alerts and data arriving stop while Splunk is down.
   "splunk.stop": "Stopping Splunk always needs an approver: searches, alerts and data arriving stop until someone starts it again.",
   "splunk.restart": "Restarting Splunk always needs an approver: searches, alerts and data arriving stop until it is back.",
+  // Search Studio (ADR-0012): macros feed scheduled searches and alerts; a wrong one silently changes detections.
+  "splunk.macro.create": "Macro changes always need an approver: macros feed scheduled searches and alerts.",
+  "splunk.macro.update": "Macro changes always need an approver: macros feed scheduled searches and alerts.",
+  "splunk.macro.disable": "Disabling a macro always needs an approver: every search that uses it stops working.",
+  "splunk.macro.enable": "Macro changes always need an approver: macros feed scheduled searches and alerts.",
 };
 
 export function decide(rules: PolicyRule[], c: PolicyContext): Decision {

@@ -25,6 +25,25 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-28 (Bahrain) — Developer 2 — Phase 3 (Splunk Search Studio and macros)
+
+Branch: `rebuild/opsx-v3`. Base: `ad13b67` (Phase 2 + Control-tab buttons). Head: see `git log` (one Phase 3 commit).
+Goal: Phase 3 of the owner's brief: saved parameterised SPL, one approved search on several Splunks (results apart),
+native macro management, without weakening the read-only connector or approvals.
+
+Completed: ADR-0012; migration `202612091000_search_studio.sql`; `server/src/search-studio/*` (rules, runner, Splunk
+jobs/macros REST, macro operations, controller) + tests; operator runs `splunk.macro.*`; policy always-approve for macro
+changes; situation API lists searches; web Platforms › Search studio (5 views), situation "Searches run", operation
+drawer knows macros; runbook `docs/runbooks/search-studio.md`. Splunk REST facts verified against the 9.4 reference
+(listed in the ADR). Phase 2 feedback recorded (P2b).
+Tests: server 596/596, web 63/63 + build, migrations on throwaway Postgres.
+Not tested: anything against a real Splunk. The Access view must allow a role on a Splunk before anyone can search it.
+Owner decisions: Q10 (macro-change token with admin_all_objects; roles per Splunk; limits). Q9 still open (Phase 2).
+Next: owner pulls, rebuilds, migrates → Access: allow engineer on a lab Splunk → Search: run an ad-hoc search, a saved
+search with a parameter, then an approved search on both lab Splunks → Macros list → Phase 3 acceptance.
+
+---
+
 # Shift handoff — 2026-11-28 (Bahrain) — Developer 2 — Phase 2 (Splunk Control Center)
 
 Branch: `rebuild/opsx-v3`. Base: `e06b986` (Phase 1 fixes). Head: see `git log` (one Phase 2 commit).

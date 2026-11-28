@@ -26,7 +26,7 @@ systems below; none builds a second copy.
 
 ## Phase 2: Splunk Control Center
 
-**Status: Implemented (28 Nov 2026), not server-verified.** Design: `docs/decisions/ADR-0011-splunk-service-control.md`;
+**Status: Implemented (28 Nov 2026); page checked on the server (not-set-up state), not yet run against a real Splunk.** Design: `docs/decisions/ADR-0011-splunk-service-control.md`;
 set-up: `docs/runbooks/splunk-control.md`. What follows was the plan; the ADR records what was built.
 
 **Goal:** status, start, stop, restart, version and install details, recent service logs, and the last action and its
@@ -45,6 +45,10 @@ result for each self-hosted Splunk instance. All of it lives on the Splunk serve
   Splunk servers; the production approval count.
 
 ## Phase 3: Splunk Search Studio and Macros
+
+**Status: Implemented (28 Nov 2026), not server-verified.** Design: `docs/decisions/ADR-0012-splunk-search-studio.md`;
+set-up: `docs/runbooks/search-studio.md`. It became its own item (Platforms › Search studio) because it outgrew one view.
+What follows was the plan; the ADR records what was built.
 
 **Goal:** saved, parameterised, reusable SPL; native macro management; the same approved search run against several
 Splunk deployments, with results kept separate per environment.

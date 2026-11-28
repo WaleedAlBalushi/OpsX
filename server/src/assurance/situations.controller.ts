@@ -235,7 +235,13 @@ export class SituationsController {
          FROM operations o JOIN users u ON u.id = o.requested_by WHERE o.situation_ref = $1 ORDER BY o.requested_at DESC LIMIT 20`,
       [row.id],
     );
-    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST, actions };
+    // Searches run from this problem in Search studio (ADR-0012): what was looked at, where, and what came back.
+    const searches = await query(
+      `SELECT r.id, r.batch_id, r.search_name, r.connection_name, r.state, r.result_count, r.requested_at, r.finished_at, u.name AS requester
+         FROM spl_runs r JOIN users u ON u.id = r.requested_by WHERE r.situation_ref = $1 ORDER BY r.requested_at DESC LIMIT 20`,
+      [row.id],
+    );
+    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST, actions, searches };
   }
 
   // A person's correction: these issues are a different problem. They move to a new situation and stay there.

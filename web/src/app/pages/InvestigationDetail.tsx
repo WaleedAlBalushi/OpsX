@@ -322,6 +322,8 @@ interface Detail extends Situation {
   merged_into: string | null;
   /** Operations taken for this problem (a Splunk restart from its Control view, ADR-0011). */
   actions?: Array<{ id: string; number: number; action: string; target_kind: string; resource_name: string | null; status: string; requested_at: string; finished_at: string | null; error: string | null; requester: string }>;
+  /** Searches run from this problem in Search studio (ADR-0012). */
+  searches?: Array<{ id: string; batch_id: string; search_name: string | null; connection_name: string; state: string; result_count: number | null; requested_at: string; finished_at: string | null; requester: string }>;
   others: Array<{ id: string; title: string }>;
   causes: CauseOption[];
 }
@@ -713,6 +715,29 @@ export function SituationPage() {
                     <span className="font-medium">{a.action}</span>
                     <span className="text-muted-foreground">{a.resource_name} · #{a.number} · {a.requester} · {at(a.requested_at)}</span>
                     {a.error && <span className="w-full text-xs text-muted-foreground">{a.error}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+          <Section
+            title="Searches run"
+            description="Searches started from this problem in Search studio, per Splunk. They show someone looked, not what caused it."
+            action={
+              <Button asChild size="sm" variant="outline">
+                <Link to={`/splunk/search?${s.connection_id ? `connection=${s.connection_id}&` : ""}situation=${s.id}`}>Search studio</Link>
+              </Button>
+            }
+          >
+            {(s.searches ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">No search was run from this problem.</p>
+            ) : (
+              <ul className="flex flex-col divide-y text-sm">
+                {s.searches!.map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <StatusBadge tone={r.state === "done" ? "ok" : r.state === "failed" || r.state === "timeout" ? "bad" : r.state === "refused" ? "warn" : "unk"} label={r.state} />
+                    <Link className="font-medium hover:text-primary" to={`/splunk/search?batch=${r.batch_id}`}>{r.search_name ?? "Ad-hoc search"}</Link>
+                    <span className="text-muted-foreground">{r.connection_name} · {r.state === "done" ? `${r.result_count ?? 0} results · ` : ""}{r.requester} · {at(r.requested_at)}</span>
                   </li>
                 ))}
               </ul>

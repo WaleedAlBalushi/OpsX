@@ -31,6 +31,7 @@ import { AwsIntelController } from "./aws/intel.controller";
 import { ActivityController } from "./activity/activity.controller";
 import { OperationsController } from "./operations/operations.controller";
 import { SplunkControlController } from "./operations/splunk-control.controller";
+import { SearchStudioController } from "./search-studio/search-studio.controller";
 import { RecoveryController, TemplatesController } from "./operations/cloud.controller";
 import { AwsTagRulesController } from "./aws/tag-rules.controller";
 import {
@@ -77,6 +78,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     ActivityController,
     OperationsController,
     SplunkControlController,
+    SearchStudioController,
     TemplatesController,
     RecoveryController,
     AwsTagRulesController,
