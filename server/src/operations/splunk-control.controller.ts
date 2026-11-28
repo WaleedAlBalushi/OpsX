@@ -41,6 +41,7 @@ import {
   type SplunkActionDef,
   type SplunkActionId,
 } from "./splunk-control";
+import { installCommand, installProblem, wrapperSha256, type InstallOptions } from "./splunkctl-install";
 
 // Splunk Control Center API (Phase 2, ADR-0011). Home: the Splunk environment page (/infrastructure/:id › Control).
 // Reading the last known state: everyone signed in. Reading live (status, logs): engineers and up, audited, because it
@@ -251,6 +252,20 @@ export class SplunkControlController {
   }
 
   // ---- Set-up (admins) ----
+
+  /** The one command to paste on the Splunk server (wrapper + installer, readable). Nothing runs from OpsX. */
+  @Post("install-command")
+  @Roles("admin")
+  installCommand(@Body() b: B) {
+    const o = {
+      mode: b?.mode ? (String(b.mode) as InstallOptions["mode"]) : undefined,
+      name: b?.name ? String(b.name).trim() : undefined,
+      sshKey: b?.sshKey ? String(b.sshKey).trim() : undefined,
+    };
+    const problem = installProblem(o);
+    if (problem) throw new BadRequestException(problem);
+    return { command: installCommand(o), wrapperSha256: wrapperSha256() };
+  }
 
   @Put(":id/setup")
   @Roles("admin")

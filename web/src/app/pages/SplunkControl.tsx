@@ -490,19 +490,123 @@ const ENVS = ["production", "staging", "test", "lab"] as const;
 
 function Setup({ splunkId, onDone }: { splunkId: string; onDone: () => void }) {
   return (
-    <Section title="Set up control" description="Connect this Splunk instance to the server it runs on, through a dedicated control channel (docs/runbooks/splunk-control.md). Until then nothing here reads or changes the service.">
-      <SetupForm splunkId={splunkId} onDone={onDone} />
-    </Section>
+    <>
+      <Section title="1. Install on the Splunk server" description="One command, pasted in a terminal on the server Splunk runs on. It detects how Splunk runs, installs the fixed wrapper and checks it. It doesn't start or stop Splunk.">
+        <InstallCommand />
+      </Section>
+      <Section title="2. Connect it in OpsX" description="The server it runs on and the dedicated control channel (docs/runbooks/splunk-control.md). Until then nothing here reads or changes the service.">
+        <SetupForm splunkId={splunkId} onDone={onDone} />
+      </Section>
+    </>
+  );
+}
+
+/** Builds the paste-on-the-server command (admins). Nothing runs from OpsX; the command is plain text to read. */
+function InstallCommand() {
+  const [route, setRoute] = useState<"ssm" | "ssh">("ssm");
+  const [sshKey, setSshKey] = useState("");
+  const [mode, setMode] = useState("");
+  const [name, setName] = useState("");
+  const [cmd, setCmd] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const get = async () => {
+    setBusy(true);
+    setErr(null);
+    setCopied(false);
+    try {
+      const r = await api.post<{ command: string }>("/splunk/control/install-command", {
+        sshKey: route === "ssh" ? sshKey.trim() : undefined,
+        mode: mode || undefined,
+        name: mode ? name.trim() : undefined,
+      });
+      setCmd(r.command);
+    } catch (e) {
+      setErr(e);
+      setCmd(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async () => {
+    if (!cmd) return;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  const reset = () => setCmd(null);
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <div role="radiogroup" aria-label="Control channel" className="flex flex-wrap gap-4">
+        <label className="flex items-center gap-2"><input type="radio" checked={route === "ssm"} onChange={() => { setRoute("ssm"); reset(); }} /> AWS SSM (the server is an EC2 instance with the SSM agent)</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={route === "ssh"} onChange={() => { setRoute("ssh"); reset(); }} /> SSH</label>
+      </div>
+      {route === "ssh" && (
+        <label className="flex flex-col gap-1">
+          <span className="font-medium">Public key of the SSH control connection</span>
+          <Input className="font-mono" value={sshKey} onChange={(e) => { setSshKey(e.target.value); reset(); }} placeholder="ssh-ed25519 AAAA… opsx-splunkctl" spellCheck={false} autoComplete="off" />
+          <span className="text-xs text-muted-foreground">The public half only. The server lets this key run the wrapper and nothing else.</span>
+        </label>
+      )}
+      <details>
+        <summary className="cursor-pointer text-muted-foreground">More than one Splunk on that server, or not in a standard place?</summary>
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="font-medium">Splunk runs as</span>
+            <select className="h-9 rounded-md border bg-transparent px-2" value={mode} onChange={(e) => { setMode(e.target.value); reset(); }}>
+              <option value="">Detect it</option>
+              <option value="docker">Docker container</option>
+              <option value="systemd">systemd unit</option>
+              <option value="cli">Splunk CLI (SPLUNK_HOME)</option>
+            </select>
+          </label>
+          {mode && (
+            <label className="flex flex-col gap-1">
+              <span className="font-medium">{mode === "docker" ? "Container name" : mode === "systemd" ? "Unit name" : "SPLUNK_HOME"}</span>
+              <Input className="font-mono" value={name} onChange={(e) => { setName(e.target.value); reset(); }} placeholder={mode === "docker" ? "splunk" : mode === "systemd" ? "Splunkd" : "/opt/splunk"} />
+            </label>
+          )}
+        </div>
+      </details>
+      <div><Button variant="outline" disabled={busy || (route === "ssh" && !sshKey.trim()) || (!!mode && !name.trim())} onClick={() => void get()}>{busy ? "Building…" : "Show the command"}</Button></div>
+      <ErrorBlock error={err} what="the install command" />
+      {cmd && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => void copy()}>{copied ? "Copied" : "Copy command"}</Button>
+            <span className="text-xs text-muted-foreground">{cmd.split("\n").length} lines. Paste all of it on the Splunk server; it ends by printing what to enter in step 2.</span>
+          </div>
+          <pre className="max-h-72 overflow-auto rounded-md border bg-card p-2 font-mono text-xs whitespace-pre">{cmd}</pre>
+          <p className="text-xs text-muted-foreground">
+            It writes two files to /root/opsx-setup, checks the wrapper's fingerprint, then runs the installer. Running it again is safe; replaced files are kept as .bak copies. To remove it later: <span className="font-mono">sudo bash /root/opsx-setup/install.sh --uninstall</span>
+            {route === "ssm" && <> For SSM, the document OpsX-SplunkControl must exist in the AWS account once (runbook step 2).</>}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 
 function SetupInline({ splunkId, t, onDone }: { splunkId: string; t: NonNullable<Summary["target"]>; onDone: () => void }) {
   const [open, setOpen] = useState(false);
+  const [install, setInstall] = useState(false);
   const [err, setErr] = useState<unknown>(null);
+  if (install)
+    return (
+      <div className="flex flex-col gap-2 border-t pt-3">
+        <InstallCommand />
+        <div><Button size="sm" variant="ghost" onClick={() => setInstall(false)}>Close</Button></div>
+      </div>
+    );
   if (!open)
     return (
       <div className="flex flex-wrap gap-2 border-t pt-3">
         <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Change set-up</Button>
+        <Button size="sm" variant="ghost" onClick={() => setInstall(true)}>Install command</Button>
         <Button
           size="sm"
           variant="ghost"

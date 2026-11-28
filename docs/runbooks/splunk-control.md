@@ -9,6 +9,27 @@ needs the owner's go-ahead (`OPEN_ISSUES.md` Q9).
 
 ## 1. On the Splunk server (once)
 
+**Easiest: one paste.** As an admin, open Platforms › Splunk › the environment › **Control** › *1. Install on the Splunk
+server*. Choose SSM or SSH (paste the SSH public key for SSH), click **Show the command**, copy it and paste it into a
+terminal on the Splunk server. The command is plain text you can read:
+- it writes the wrapper and `install.sh` to `/root/opsx-setup` and checks the wrapper's SHA-256;
+- `install.sh` detects how Splunk runs (a Splunk Docker container, a `Splunkd`/`splunk` systemd unit, or `/opt/splunk`)
+  and writes `/etc/opsx/splunkctl.conf`;
+- for SSH, it also creates the locked `opsx-splunkctl` user, its forced-command key and the sudoers line (checked by
+  `visudo`);
+- it runs the wrapper's read-only `status` and a refusal test, then prints the EC2 instance id and what to enter in
+  OpsX.
+
+It never starts, stops or restarts Splunk. Running it again is safe; replaced files are kept as `*.bak-<time>`. If
+several Splunks run on one server, pick one under "More than one Splunk…". From a repo checkout the same is
+`sudo deploy/splunk-control/install.sh [--mode … --container/--unit/--splunk-home …] [--ssh-key '…']`.
+To remove: `sudo bash /root/opsx-setup/install.sh --uninstall` (Splunk untouched).
+
+After editing `opsx-splunkctl` or `install.sh`, run `deploy/splunk-control/bundle.sh` (the API serves a bundled copy;
+a test fails while it is out of date).
+
+**By hand** (what the installer does):
+
 ```bash
 sudo install -o root -g root -m 0755 opsx-splunkctl /usr/local/bin/opsx-splunkctl
 sudo mkdir -p /etc/opsx && sudo chmod 755 /etc/opsx
