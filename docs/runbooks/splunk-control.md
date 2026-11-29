@@ -72,6 +72,10 @@ and `uname -s`. Start, stop and restart are capped at 5 minutes. It never waits 
 3. Settings: add an operation policy that allows `splunk.start`, `splunk.restart` and `splunk.stop` for the roles
    that may request them. With no policy, everything is denied.
 
+**Testing alone as the admin (ADR-0013):** set the control environment to **lab**. Stop and restart still go for
+approval; in the operation drawer use **Admin Override** (tick the confirmation, give a reason). It's recorded as an
+override, not an approval. Production and critical operations always need a second person.
+
 ## 4. What happens on an action
 
 Preview (current state, impact, risk, approvals needed) → request → approval → the operator runs the wrapper → OpsX

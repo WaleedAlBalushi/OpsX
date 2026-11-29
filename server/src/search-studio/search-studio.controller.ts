@@ -23,6 +23,7 @@ import { parseContext } from "../connectors/splunk";
 import { decide } from "../operations/policy";
 import { paused, policies } from "../operations/store";
 import { seal } from "../security/secretbox";
+import { MIN_REASON, overrideEnvironments } from "../operations/override";
 import { int, text, uuid } from "../validate";
 import { checkSpl, hasMacro, normalizeSpl, windowHours } from "../workflows/spl";
 import { runOne, type RunPatch } from "./runner";
@@ -261,7 +262,7 @@ export class SearchStudioController {
   @Roles("viewer", "engineer", "soc_lead", "admin")
   async library(@Query("archived") archived?: string) {
     return query(
-      `SELECT s.id, s.kind, s.name, s.description, s.current_version, s.approved_version, s.approved_at, s.archived,
+      `SELECT s.id, s.kind, s.name, s.description, s.current_version, s.approved_version, s.approved_at, s.approved_override, s.archived,
          s.created_at, s.updated_at, cu.name AS created_by_name, au.name AS approved_by_name,
          v.spl, v.params, v.earliest, v.latest, vu.name AS version_by_name, v.created_by AS version_by,
          (SELECT max(r.requested_at) FROM spl_runs r WHERE r.search_id = s.id) AS last_run_at
@@ -365,9 +366,21 @@ export class SearchStudioController {
     const version = int(b, "version", 1, s.current_version);
     const v = await one<{ created_by: string }>("SELECT created_by FROM spl_search_versions WHERE search_id = $1 AND version = $2", [s.id, version]);
     if (!v) throw new NotFoundException("No such version.");
-    if (v.created_by === req.auth.user.id) throw new ForbiddenException("Nobody approves their own version. Another SOC lead or admin approves it.");
-    await query("UPDATE spl_searches SET approved_version = $2, approved_by = $3, approved_at = NOW(), updated_at = NOW() WHERE id = $1", [s.id, version, req.auth.user.id]);
-    await audit(req.auth.user, "splunk.search.approved", { type: "spl_search", id: s.id }, { name: s.name, version }, clientIp(req));
+    // Own version: only an admin, only as an explicit Admin Override with a reason (ADR-0013). Such a version runs on
+    // several Splunks only where every target's environment permits overrides.
+    const own = v.created_by === req.auth.user.id;
+    let reason: string | null = null;
+    if (own) {
+      if (req.auth.user.role !== "admin") throw new ForbiddenException("Nobody approves their own version. Another SOC lead or admin approves it.");
+      if (b?.override !== true) throw new ForbiddenException("This is your own version: approve it with Admin Override (confirm and give a reason), or ask another SOC lead or admin.");
+      reason = text(b, "reason", { max: 1000 });
+      if (!reason || reason.length < MIN_REASON) throw new BadRequestException(`Give a reason (at least ${MIN_REASON} characters).`);
+    }
+    await query(
+      "UPDATE spl_searches SET approved_version = $2, approved_by = $3, approved_at = NOW(), approved_override = $4, updated_at = NOW() WHERE id = $1",
+      [s.id, version, req.auth.user.id, own],
+    );
+    await audit(req.auth.user, own ? "splunk.search.approved_override" : "splunk.search.approved", { type: "spl_search", id: s.id }, { name: s.name, version, ...(own ? { admin_override: true, reason } : {}) }, clientIp(req));
     return this.search(s.id);
   }
 
@@ -391,9 +404,10 @@ export class SearchStudioController {
     let params: ParamDef[] = [];
     let search: { id: string; name: string; version: number } | null = null;
     let defaults = { earliest: "-1h", latest: "now" };
+    let overrideApproved = false;
     if (b?.searchId) {
-      const s = await one<{ id: string; name: string; kind: string; current_version: number; approved_version: number | null; archived: boolean }>(
-        "SELECT id, name, kind, current_version, approved_version, archived FROM spl_searches WHERE id = $1",
+      const s = await one<{ id: string; name: string; kind: string; current_version: number; approved_version: number | null; approved_override: boolean; archived: boolean }>(
+        "SELECT id, name, kind, current_version, approved_version, approved_override, archived FROM spl_searches WHERE id = $1",
         [uuid(String(b.searchId))],
       );
       if (!s || s.kind !== "search") throw new NotFoundException("No such search.");
@@ -413,6 +427,7 @@ export class SearchStudioController {
       }
       spl = v.spl;
       search = { id: s.id, name: s.name, version };
+      overrideApproved = version === s.approved_version && s.approved_override;
       defaults = { earliest: v.earliest, latest: v.latest };
     } else {
       if (targets > 1) throw new BadRequestException("Ad-hoc SPL runs on one Splunk at a time. Save it and have it approved to run it on several.");
@@ -430,7 +445,7 @@ export class SearchStudioController {
     if (hours === null) throw new BadRequestException("From / To must be relative times like -15m, -24h, -7d@d and now.");
     if (hours > maxWindowHours(role)) throw new BadRequestException(`The time range is ${hours} h; your role's limit is ${maxWindowHours(role)} h.`);
     const maxRows = b?.maxRows == null ? 1000 : int(b, "maxRows", 1, LIMITS.maxRows);
-    return { spl: rendered.spl, values: rendered.values, search, earliest, latest, maxRows };
+    return { spl: rendered.spl, values: rendered.values, search, earliest, latest, maxRows, overrideApproved };
   }
 
   /** A dry check on one Splunk: parameters, macro expansion with that Splunk's macros, parser, allow-list, role limits. */
@@ -486,6 +501,12 @@ export class SearchStudioController {
     const denied = access.filter((a) => !canRun(req.auth.user.role, a));
     if (denied.length) throw new ForbiddenException(`Your role can't run searches on ${denied.map((a) => a.name).join(", ")}.`);
     const p = await this.prepare(b, req, ids.length);
+    if (ids.length > 1 && p.overrideApproved) {
+      const allowed = await overrideEnvironments();
+      const outside = access.filter((a) => a.environment === "production" || !allowed.includes(a.environment));
+      if (outside.length)
+        throw new ForbiddenException(`This version was approved by an Admin Override, so it runs on several Splunks only in ${allowed.join(", ") || "no environment"}. ${outside.map((a) => `${a.name} is ${a.environment}`).join("; ")}. Ask a SOC lead or another admin to approve it.`);
+    }
     await housekeeping();
     // One person can't queue an unbounded number of searches (each waits in memory for a Splunk slot).
     const open = (await one<{ n: number }>("SELECT count(*)::int AS n FROM spl_runs WHERE requested_by = $1 AND state IN ('queued', 'running')", [req.auth.user.id]))!.n;

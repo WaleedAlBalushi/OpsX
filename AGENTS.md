@@ -43,7 +43,9 @@ dependency context → explainable result → investigation → verified recover
 ## Security rules
 
 - Every user action needs an authenticated user, a role check and an audit entry.
-- Roles: Viewer, Engineer, SOC Lead (approver), Admin. Nobody approves their own request.
+- Roles: Viewer, Engineer, SOC Lead (approver), Admin. Nobody approves their own request. One exception: an admin's
+  recorded Admin Override of their own operation in permitted non-production environments, never for critical risk
+  (ADR-0013). Workflow approvals and change requests keep strict separation.
 - Secrets: encrypted at rest, never logged, never returned by the API, never in git.
 - Connectors read with least-privilege, read-only credentials.
 - Commands/scripts on production targets run only after an Approval step,

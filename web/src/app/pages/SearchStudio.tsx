@@ -28,7 +28,7 @@ interface Targets { limits: { maxTargets: number; maxRows: number; maxSeconds: n
 interface Param { name: string; label: string; type: "text" | "token" | "number" | "choice"; required: boolean; default: string | null; options?: string[]; help?: string }
 interface LibRow {
   id: string; kind: "search" | "shortcut"; name: string; description: string; current_version: number; approved_version: number | null;
-  approved_at: string | null; created_by_name: string; approved_by_name: string | null; spl: string; params: Param[]; earliest: string;
+  approved_at: string | null; approved_override?: boolean; created_by_name: string; approved_by_name: string | null; spl: string; params: Param[]; earliest: string;
   latest: string; version_by: string; version_by_name: string; last_run_at: string | null; updated_at: string;
 }
 interface Run {
@@ -435,7 +435,7 @@ const cell = (v: unknown) => (v == null ? "" : Array.isArray(v) ? v.join(", ") :
 // ---- Library ---------------------------------------------------------------------------------------------------------
 
 function LibraryView() {
-  const { engineer, lead, userId } = useRole();
+  const { engineer, lead, admin, userId } = useRole();
   const lib = useLoad(() => api.get<LibRow[]>("/splunk/search/library"), []);
   const [kind, setKind] = useState("");
   const [text, setText] = useState("");
@@ -486,7 +486,7 @@ function LibraryView() {
                     {r.kind === "shortcut" ? (
                       <StatusBadge tone="info" label="OpsX shortcut" />
                     ) : r.approved_version === r.current_version ? (
-                      <StatusBadge tone="ok" label={`Approved v${r.approved_version}`} />
+                      <StatusBadge tone="ok" label={`Approved v${r.approved_version}${r.approved_override ? " · admin override" : ""}`} />
                     ) : (
                       <StatusBadge tone="warn" label={r.approved_version ? `v${r.current_version} draft · v${r.approved_version} approved` : `Draft v${r.current_version}`} />
                     )}
@@ -501,8 +501,8 @@ function LibraryView() {
                       <Button asChild size="sm"><Link to={`/splunk/search?search=${r.id}`}><SearchIcon /> Open in Search</Link></Button>
                     )}
                     {engineer && <Button size="sm" variant="outline" onClick={() => setEditing(r)}>Edit</Button>}
-                    {r.kind === "search" && lead && r.approved_version !== r.current_version && r.version_by !== userId && (
-                      <ApproveButton id={r.id} version={r.current_version} onDone={lib.reload} />
+                    {r.kind === "search" && lead && r.approved_version !== r.current_version && (r.version_by !== userId || admin) && (
+                      <ApproveButton id={r.id} version={r.current_version} own={r.version_by === userId} onDone={lib.reload} />
                     )}
                   </div>
                 </div>
@@ -517,24 +517,42 @@ function LibraryView() {
   );
 }
 
-function ApproveButton({ id, version, onDone }: { id: string; version: number; onDone: () => void }) {
+/** Approve a version. Your own version (admins only) goes through an explicit Admin Override with a reason (ADR-0013). */
+function ApproveButton({ id, version, own = false, onDone }: { id: string; version: number; own?: boolean; onDone: () => void }) {
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post(`/splunk/search/library/${id}/approve`, own ? { version, override: true, reason: reason.trim() } : { version });
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (own && open)
+    return (
+      <div className="flex w-full flex-col gap-2 rounded-lg border border-status-warn/40 bg-status-warn/5 p-2 text-sm">
+        <p className="text-xs text-muted-foreground">Your own version: recorded as an Admin Override, not an independent approval. It runs on several Splunks only in permitted environments (lab by default).</p>
+        <Input placeholder="Reason (at least 10 characters)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I approve my own v{version} with Admin Override</label>
+        <div className="flex gap-2">
+          <Button size="sm" disabled={busy || !confirm || reason.trim().length < 10} onClick={() => void send()}>Approve with Admin Override</Button>
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+        </div>
+        <ErrorBlock error={err} what="the approval" />
+      </div>
+    );
   return (
     <>
-      <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
-        setBusy(true);
-        setErr(null);
-        try {
-          await api.post(`/splunk/search/library/${id}/approve`, { version });
-          onDone();
-        } catch (e) {
-          setErr(e);
-        } finally {
-          setBusy(false);
-        }
-      }}>
-        <CheckCircle2 /> Approve v{version}
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => (own ? setOpen(true) : void send())}>
+        <CheckCircle2 /> {own ? `Approve v${version} (Admin Override)` : `Approve v${version}`}
       </Button>
       <ErrorBlock error={err} what="the approval" />
     </>
@@ -624,7 +642,7 @@ interface SearchDetail extends Omit<LibRow, "spl" | "params"> {
   versions: Array<{ version: number; spl: string; params: Param[]; earliest: string; latest: string; note: string | null; created_at: string; created_by: string; created_by_name: string }>;
 }
 function VersionsPanel({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
-  const { lead, userId } = useRole();
+  const { lead, admin, userId } = useRole();
   const s = useLoad(() => api.get<SearchDetail>(`/splunk/search/library/${id}`), [id]);
   const [err, setErr] = useState<unknown>(null);
   const archive = async () => {
@@ -654,10 +672,10 @@ function VersionsPanel({ id, onClose, onChanged }: { id: string; onClose: () => 
               {v.note && <p className="text-xs text-muted-foreground">{v.note}</p>}
               <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-sidebar p-2 font-mono text-xs whitespace-pre-wrap">{v.spl}</pre>
               <p className="mt-1 text-xs text-muted-foreground">{v.earliest} to {v.latest}{v.params.length ? ` · ${v.params.map((p) => `${p.name} (${p.type})`).join(", ")}` : ""}</p>
-              {d.kind === "search" && lead && v.version !== d.approved_version && v.created_by !== userId && (
-                <div className="mt-2"><ApproveButton id={d.id} version={v.version} onDone={() => { s.reload(); onChanged(); }} /></div>
+              {d.kind === "search" && lead && v.version !== d.approved_version && (v.created_by !== userId || admin) && (
+                <div className="mt-2"><ApproveButton id={d.id} version={v.version} own={v.created_by === userId} onDone={() => { s.reload(); onChanged(); }} /></div>
               )}
-              {d.kind === "search" && lead && v.created_by === userId && v.version !== d.approved_version && <p className="mt-1 text-xs text-muted-foreground">You wrote this version, so another SOC lead or admin approves it.</p>}
+              {d.kind === "search" && lead && !admin && v.created_by === userId && v.version !== d.approved_version && <p className="mt-1 text-xs text-muted-foreground">You wrote this version, so another SOC lead or admin approves it.</p>}
             </div>
           ))}
           <ErrorBlock error={err} what="archiving" />

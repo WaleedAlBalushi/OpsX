@@ -85,7 +85,8 @@ export class SplunkControlController {
     const history = await query(
       `SELECT o.id, o.number, o.action, o.risk, o.status, o.requested_at, o.started_at, o.finished_at, o.error, o.note,
          o.approvals_needed, u.name AS requester, o.change_ref, o.situation_ref,
-         (SELECT count(*)::int FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'approve') AS approvals
+         (SELECT count(*)::int FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'approve') AS approvals,
+         EXISTS (SELECT 1 FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'override') AS overridden
        FROM operations o JOIN users u ON u.id = o.requested_by
        WHERE o.target_kind = 'splunk' AND o.resource_id = $1 AND o.resource_type = $2 ORDER BY o.requested_at DESC LIMIT 20`,
       // Service actions only; macro changes (ADR-0012) are listed in Search studio and Changes › Operations.

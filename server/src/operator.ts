@@ -32,6 +32,7 @@ import {
   type MacroActionId,
   type MacroDeps,
 } from "./search-studio/splunk-macro";
+import { operationEnvironment, overrideEnvironments, overrideProblem } from "./operations/override";
 
 // Operator: the only process that changes infrastructure (ADR-0010 rules 1 and 6; Splunk services: ADR-0011). Its own container: the worker, the
 // aws-collector and the monitoring checks never import it, so a stuck or slow operation can only block this queue.
@@ -59,6 +60,7 @@ type Row = OpRow & {
   account_ref: string;
   aws_account: string | null;
   tier: "routine";
+  risk: string;
   requested_by: string;
   resource_row: string | null;
   status: string;
@@ -119,6 +121,29 @@ async function stillAllowed(op: Row): Promise<string | null> {
     risk: riskFor(a, t.tags, op.input),
   });
   return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
+}
+
+async function authorizationOf(op: Row): Promise<string> {
+  const d = await query<{ decision: string }>("SELECT decision FROM operation_approvals WHERE operation_id = $1", [op.id]);
+  return d.some((x) => x.decision === "override") ? "admin_override" : d.some((x) => x.decision === "approve") ? "approved" : "policy";
+}
+
+// An Admin Override (ADR-0013) holds only while its rules still hold: the requester is still an admin and the target's
+// environment is still permitted (an admin may have re-pointed the set-up to production since). Else: independent approval.
+async function overrideStillValid(op: Row): Promise<string | null> {
+  const ov = await one<{ user_id: string }>("SELECT user_id FROM operation_approvals WHERE operation_id = $1 AND decision = 'override'", [op.id]);
+  if (!ov) return null;
+  const who = await one<{ role: string }>("SELECT role FROM users WHERE id = $1", [ov.user_id]);
+  const problem = overrideProblem({
+    role: who?.role ?? "",
+    userId: ov.user_id,
+    requestedBy: op.requested_by,
+    status: "pending_approval", // the rules as at the decision; the operation itself has moved on to running
+    risk: op.risk,
+    environment: await operationEnvironment(op),
+    allowed: await overrideEnvironments(),
+  });
+  return problem ? `The Admin Override no longer applies (${problem}) It needs an independent approver; nothing was done.` : null;
 }
 
 async function step(id: string, name: string, detail?: string) {
@@ -193,6 +218,8 @@ async function finish(op: Row, o: Outcome) {
       customer_id: op.customer_id,
       customer: op.customer,
       requested_by: op.requested_by,
+      // How it was authorized: policy, independent approval, or an admin's own override (ADR-0013).
+      authorization: await authorizationOf(op),
       before: o.before,
       requested: op.input,
       after: o.after,
@@ -263,7 +290,7 @@ async function run(op: Row, resume: boolean) {
   try {
     let o: Outcome;
     try {
-      const denied = resume ? null : await stillAllowed(op);
+      const denied = resume ? null : ((await stillAllowed(op)) ?? (await overrideStillValid(op)));
       if (denied) throw new Error(denied);
       if (op.target_kind === "splunk" && isMacroAction(op.action)) {
         const md: MacroDeps = { status: splunkDeps(op).status, step: (name, detail) => step(op.id, name, detail), sleep };

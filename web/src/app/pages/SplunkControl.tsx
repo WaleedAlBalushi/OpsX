@@ -23,7 +23,7 @@ interface Service { state: State; mode: string | null; since: string | null; pid
 interface Rest { ok: boolean; health: string | null; version: string | null; startedAt: string | null; detail: string }
 interface Policy { decision: "allow" | "approve" | "deny"; approvals: number; reason: string }
 interface ActionInfo { id: string; label: string; verb: "start" | "restart" | "stop"; risk: string; from: State[]; policy: Policy; needsChange: boolean; confirm: boolean }
-interface HistoryRow { id: string; number: number; action: string; status: string; requested_at: string; finished_at: string | null; error: string | null; requester: string; approvals: number; approvals_needed: number }
+interface HistoryRow { id: string; number: number; action: string; status: string; requested_at: string; finished_at: string | null; error: string | null; requester: string; approvals: number; approvals_needed: number; overridden?: boolean }
 interface Summary {
   configured: boolean;
   cloud: boolean;
@@ -226,7 +226,7 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
                     <div className="text-sm font-medium hover:text-primary">{ACTION_WORD[h.action] ?? h.action} <span className="font-mono text-xs text-muted-foreground">#{h.number}</span></div>
                     <div className="truncate text-xs text-muted-foreground">
                       {h.requester} · {agoText(h.requested_at)}
-                      {h.status === "pending_approval" ? ` · ${h.approvals} of ${h.approvals_needed} approvals` : ""}
+                      {h.overridden ? " · Admin Override" : h.status === "pending_approval" ? ` · ${h.approvals} of ${h.approvals_needed} approvals` : ""}
                       {h.error ? ` · ${h.error}` : ""}
                     </div>
                   </button>

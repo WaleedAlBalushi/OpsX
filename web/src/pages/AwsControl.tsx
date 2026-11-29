@@ -70,6 +70,8 @@ interface Op {
   decision: string;
   approvals_needed: number;
   approvals: number;
+  /** Authorized by its requester, an admin, with an Admin Override (ADR-0013), not by an approval. */
+  overridden?: boolean;
   requested_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -99,7 +101,10 @@ interface OpDetail extends Op {
     note: string | null;
     at: string;
     name: string;
+    environment?: string | null;
   }>;
+  /** Set for the signed-in admin on their own waiting request: may they use Admin Override, and if not, why. */
+  override?: { allowed: boolean; reason: string | null; environment: string | null } | null;
 }
 
 const ACTION_WORD: Record<string, string> = {
@@ -593,6 +598,51 @@ export function RequestDrawer({
   );
 }
 
+/** An admin authorizing their own waiting request (ADR-0013): explicit confirmation and a reason, recorded as an override. */
+function AdminOverride({ id, o, onDone }: { id: string; o: OpDetail; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const ov = o.override!;
+  if (!ov.allowed)
+    return (
+      <Card title="Admin Override not available">
+        <p className="dk-note">{ov.reason} Another SOC lead or admin approves it.</p>
+      </Card>
+    );
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post(`/aws/operations/${id}/override`, { confirm: true, reason: reason.trim() });
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Admin Override">
+      <p className="dk-note">
+        This is your own request, so you can't approve it. As an admin you may authorize it yourself in a permitted environment ({ov.environment}).
+        It's recorded as an Admin Override, not an independent approval. The checks before and after it runs stay the same.
+      </p>
+      <textarea rows={2} aria-label="Reason for the Admin Override" maxLength={1000} placeholder="Reason (at least 10 characters)" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <label className="aws-filters">
+        <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I authorize my own {ACTION_WORD[o.action] ?? o.action} on {o.resource_name || o.resource_id}
+      </label>
+      <ErrorNote error={err} />
+      <div className="aws-filters">
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !confirm || reason.trim().length < 10} onClick={() => void go()}>
+          {busy ? "Authorizing…" : "Authorize with Admin Override"}
+        </button>
+      </div>
+    </Card>
+  );
+}
+
 export function OperationDrawer({
   id,
   onClose,
@@ -652,11 +702,13 @@ export function OperationDrawer({
               ["Requested", `${o.requester} · ${when(o.requested_at)}`],
               ...(o.note ? ([["Why", o.note]] as Array<[string, string]>) : []),
               ["Risk", o.risk],
-              ...(o.approvals_needed
-                ? ([
-                    ["Approvals", `${o.approvals} of ${o.approvals_needed}`],
-                  ] as Array<[string, string]>)
-                : []),
+              ...(o.overridden
+                ? ([["Authorized", `Admin Override by ${o.requester} (not an independent approval)`]] as Array<[string, string]>)
+                : o.approvals_needed
+                  ? ([
+                      ["Approvals", `${o.approvals} of ${o.approvals_needed}`],
+                    ] as Array<[string, string]>)
+                  : []),
               ...(o.error
                 ? ([["Result", o.error]] as Array<[string, string]>)
                 : []),
@@ -695,6 +747,9 @@ export function OperationDrawer({
                 </div>
               </Card>
             )}
+          {o.status === "pending_approval" && o.override && (
+            <AdminOverride id={id} o={o} onDone={d.reload} />
+          )}
           {(o.status === "pending_approval" || o.status === "queued") &&
             (me?.id === o.requested_by || lead) && (
               <button
@@ -748,8 +803,8 @@ export function OperationDrawer({
                 {[
                   ...o.decisions.map((x) => ({
                     at: x.at,
-                    name: x.decision === "approve" ? "approved" : "rejected",
-                    detail: `${x.name}${x.note ? `: ${x.note}` : ""}`,
+                    name: x.decision === "approve" ? "approved" : x.decision === "override" ? "admin override" : "rejected",
+                    detail: `${x.name}${x.decision === "override" && x.environment ? ` (${x.environment})` : ""}${x.note ? `: ${x.note}` : ""}`,
                   })),
                   ...o.steps,
                 ]
@@ -911,6 +966,7 @@ export function ControlCenterSetup({
         paused: boolean;
         paused_by: string | null;
         paused_at: string | null;
+        override_environments: string[];
       }>("/aws/operations/settings"),
     [],
   );
@@ -984,6 +1040,36 @@ export function ControlCenterSetup({
             </span>
           )}
         </p>
+      )}
+      {s && (
+        <div className="stack">
+          <p className="aws-filters">
+            <b>Admin Override allowed in:</b>
+            {(["lab", "test", "staging"] as const).map((env) => (
+              <label key={env}>
+                <input
+                  type="checkbox"
+                  disabled={!admin}
+                  checked={(s.override_environments ?? []).includes(env)}
+                  onChange={(e) =>
+                    void call(
+                      () =>
+                        api.post("/aws/operations/settings/override", {
+                          environments: e.target.checked ? [...(s.override_environments ?? []), env] : (s.override_environments ?? []).filter((x) => x !== env),
+                        }),
+                      settings.reload,
+                    )
+                  }
+                />{" "}
+                {env}
+              </label>
+            ))}
+          </p>
+          <p className="dk-note">
+            In these environments an admin may authorize their own request (recorded as an Admin Override, ADR-0013). Production and critical-risk
+            operations always need an independent approver; production can't be ticked.
+          </p>
+        </div>
       )}
       <Disclosure
         title="Change connections"
@@ -1104,7 +1190,7 @@ export function ControlCenterSetup({
           Nothing is allowed until a policy allows it. Deny beats approval beats
           allow. Production resources (tag Environment = prod / production) are
           one risk level higher; high risk always needs an approver, critical
-          two. Nobody approves their own request.
+          two. Nobody approves their own request (an admin may use a recorded Admin Override in the environments above).
         </p>
         {pols.data && (
           <DataTable

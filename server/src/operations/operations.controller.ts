@@ -48,6 +48,7 @@ import { open } from "../security/secretbox";
 import { decide, type PolicyRule } from "./policy";
 import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
 import { isMacroAction } from "../search-studio/splunk-macro";
+import { MIN_REASON, OVERRIDABLE, operationEnvironment, overrideEnvironments, overrideProblem, type OverrideTarget } from "./override";
 import {
   impactOf,
   changeConnections,
@@ -157,7 +158,8 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
 const LIST = `SELECT o.id, o.account_ref, o.target_kind, o.number, o.action, o.risk, o.aws_account, o.region, o.resource_row, o.resource_type, o.resource_id,
   o.resource_name, o.customer, o.status, o.decision, o.approvals_needed, o.requested_at, o.started_at, o.finished_at,
   o.error, o.note, o.requested_by, u.name AS requester,
-  (SELECT count(*)::int FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'approve') AS approvals
+  (SELECT count(*)::int FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'approve') AS approvals,
+  EXISTS (SELECT 1 FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'override') AS overridden
   FROM operations o JOIN users u ON u.id = o.requested_by`;
 
 @Controller("aws/operations")
@@ -338,8 +340,21 @@ export class OperationsController {
   @Get("settings")
   async settings() {
     return one(
-      "SELECT s.paused, s.paused_at, s.note, u.name AS paused_by FROM operation_settings s LEFT JOIN users u ON u.id = s.paused_by",
+      "SELECT s.paused, s.paused_at, s.note, u.name AS paused_by, s.override_environments FROM operation_settings s LEFT JOIN users u ON u.id = s.paused_by",
     );
+  }
+
+  /** Where an admin may authorize their own operations (ADR-0013). Production can't be listed. */
+  @Post("settings/override")
+  @Roles("admin")
+  async setOverride(@Body() b: B, @Req() req: AuthedRequest) {
+    const envs = Array.isArray(b?.environments) ? [...new Set(b.environments.map(String))] : null;
+    if (!envs || envs.some((e) => !(OVERRIDABLE as readonly string[]).includes(e)))
+      throw new BadRequestException(`Environments are any of ${OVERRIDABLE.join(", ")}. Production can never allow Admin Override.`);
+    const before = await overrideEnvironments();
+    await query("UPDATE operation_settings SET override_environments = $1", [envs]);
+    await audit(req.auth.user, "operation.override_settings", null, { before, after: envs }, clientIp(req));
+    return this.settings();
   }
 
   @Post("settings")
@@ -795,17 +810,53 @@ export class OperationsController {
   // ---- One operation ----
 
   @Get(":id")
-  async detail(@Param("id") id: string, @Req() _req: AuthedRequest) {
-    const o = await one(
+  async detail(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const o = await one<Record<string, unknown> & OverrideTarget & { requested_by: string; status: string; risk: string }>(
       `${LIST.replace("SELECT o.id,", "SELECT o.input, o.preview, o.result, o.steps, o.state_hash, o.change_ref, o.expires_at, o.id,")} WHERE o.id = $1`,
       [uuid(id)],
     );
     if (!o) throw new NotFoundException();
     const decisions = await query(
-      "SELECT p.decision, p.note, p.at, u.name FROM operation_approvals p JOIN users u ON u.id = p.user_id WHERE p.operation_id = $1 ORDER BY p.at",
+      "SELECT p.decision, p.note, p.at, p.environment, u.name FROM operation_approvals p JOIN users u ON u.id = p.user_id WHERE p.operation_id = $1 ORDER BY p.at",
       [id],
     );
-    return { ...o, decisions };
+    // Whether the signed-in admin may authorize this, their own request, with an Admin Override (ADR-0013).
+    let override: { allowed: boolean; reason: string | null; environment: string | null } | null = null;
+    if (req.auth.user.role === "admin" && o.requested_by === req.auth.user.id && o.status === "pending_approval") {
+      const environment = await operationEnvironment(o);
+      const reason = overrideProblem({ role: "admin", userId: req.auth.user.id, requestedBy: o.requested_by, status: o.status, risk: o.risk, environment, allowed: await overrideEnvironments() });
+      override = { allowed: !reason, reason, environment };
+    }
+    return { ...o, decisions, override };
+  }
+
+  /** An admin authorizes their own operation (permitted environments only). Recorded as an override, not an approval. */
+  @Post(":id/override")
+  @Roles("admin")
+  async adminOverride(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    if (b?.confirm !== true) throw new BadRequestException("Confirm that you are authorizing your own operation with an Admin Override.");
+    const reason = text(b, "reason", { max: 1000 });
+    if (!reason || reason.length < MIN_REASON) throw new BadRequestException(`Give a reason (at least ${MIN_REASON} characters).`);
+    const o = await one<OverrideTarget & { id: string; number: number; requested_by: string; status: string; risk: string; resource_name: string | null; resource_type: string; customer_id: string | null; customer: string | null }>(
+      "SELECT id, number, target_kind, action, resource_id, resource_row, resource_type, resource_name, customer_id, customer, requested_by, status, risk FROM operations WHERE id = $1",
+      [uuid(id)],
+    );
+    if (!o) throw new NotFoundException();
+    const environment = await operationEnvironment(o);
+    const problem = overrideProblem({ role: req.auth.user.role, userId: req.auth.user.id, requestedBy: o.requested_by, status: o.status, risk: o.risk, environment, allowed: await overrideEnvironments() });
+    if (problem) throw new ForbiddenException(problem);
+    await tx(async (c) => {
+      const cur = (await c.query<{ status: string }>("SELECT status FROM operations WHERE id = $1 FOR UPDATE", [o.id])).rows[0];
+      if (cur?.status !== "pending_approval") throw new BadRequestException("This operation isn't waiting for a decision any more.");
+      // The trigger re-checks: admin, own operation, not critical, environment permitted and not production, reason.
+      await c.query("INSERT INTO operation_approvals (operation_id, user_id, decision, note, environment) VALUES ($1, $2, 'override', $3, $4)", [o.id, req.auth.user.id, reason, environment]);
+      await c.query("UPDATE operations SET status = 'queued' WHERE id = $1", [o.id]);
+    });
+    await audit(req.auth.user, "operation.admin_override", { type: "operation", id: o.id }, {
+      number: o.number, action: o.action, target_kind: o.target_kind, type: o.resource_type, resource_id: o.resource_id, name: o.resource_name,
+      environment, risk: o.risk, reason, customer_id: o.customer_id, customer: o.customer,
+    }, clientIp(req));
+    return this.detail(o.id, req);
   }
 
   @Post(":id/approve")
@@ -846,7 +897,11 @@ export class OperationsController {
           "This operation isn't waiting for a decision.",
         );
       if (o.requested_by === req.auth.user.id)
-        throw new ForbiddenException("Nobody decides on their own request.");
+        throw new ForbiddenException(
+          req.auth.user.role === "admin"
+            ? "Nobody approves their own request. As an admin you can use Admin Override, in permitted environments only."
+            : "Nobody decides on their own request.",
+        );
       // Critical actions: each approver confirms with a fresh MFA code (ADR-0010 rule 3).
       if (decision === "approve" && o.risk === "critical") {
         const u = (
