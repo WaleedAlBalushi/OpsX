@@ -64,7 +64,9 @@ Splunk deployments, with results kept separate per environment.
 
 ## Phase 4: Splunk Configuration Explorer and change management
 
-**Status: P4.1–P4.4 implemented (29 Nov 2026): read-only explorer, effective configuration, and controlled editing through approved operations; not yet verified on the lab Splunk.** Design:
+**Status (29 Nov 2026): read-only.** Splunk Configuration Explorer, effective configuration and the Server File Explorer are built
+and running on the lab (opsx-splunk-01); acceptance checks are still open. Controlled editing (P4.4) is built but **deferred and
+switched off** by the owner's decision; it is not part of Phase 4's acceptance. Design:
 `docs/decisions/ADR-0014-splunk-config-explorer.md`; set-up: `docs/runbooks/splunk-config.md`. Own item: Platforms ›
 Configuration (Explorer, Effective, Changes, Access). P4.5 (lab verification, investigation links, browser tests) next.
 Architecture change (owner, 29 Nov): a general **Server File Explorer** for any registered server (ADR-0015), a separate

@@ -78,6 +78,9 @@ What OpsX does **not** claim: it shows a setting as reported by Splunk only when
 
 ## Editing (P4.4): approved changes to local .conf files
 
+> **Deferred (owner decision, 29 Nov 2026): Phase 4 is read-only.** Don't install the apply step or give edit roles
+> until the owner turns editing on. The steps below stay for that day.
+
 Off until an admin sets it up. Only `etc/system/local/*.conf` and `etc/apps/<app>/local/*.conf` can be changed (never
 `default`, `passwords.conf`, or a file whose secret values are hidden). A draft can't contain a password, key, token or
 encrypted value either: OpsX refuses to save it, because it would be stored and shown to approvers. Set secrets on the
