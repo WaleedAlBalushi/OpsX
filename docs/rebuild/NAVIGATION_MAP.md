@@ -119,6 +119,7 @@ Counts: 10 sections, **27 sidebar entries** (was 32, plus a list of customers), 
 | A Splunk server's configuration files, logs and effective settings (read-only) | Platforms › Configuration › Explorer / Effective | Effective › a source file opens in Explorer (`?splunk=&path=`) | Splunk id + file path |
 | Proposing a change to a local .conf file, its approval, result and rollback | Configuration › Explorer › Edit; Configuration › Changes | operation drawer (Changes › Operations) | Splunk id + file path / operation id |
 | Any server's files, contents, owners and permissions (read-only) | Platforms › Server files › Explorer | — | server id + path |
+| From a problem to the configuration that can explain it | Investigation › Investigate › Configuration to check | → Configuration › Effective (`?conf=&stanza=&app=&run=1`) or Explorer (`?path=`); Splunk environment page and EC2 Resource 360° → Splunk configuration / Server files | situation's Splunk + issue kind/subject |
 | Approving an operation (AWS or Splunk) | Changes › Operations (operation drawer) | Splunk Control › Last actions, change request page | operation id |
 | Baselines | Telemetry › Baselines | Customer 360° › Setup (that customer's baseline settings) | customer |
 | Ingestion detail | Telemetry › Ingestion & licence | Customer 360° old `?tab=ingestion` view | customer |

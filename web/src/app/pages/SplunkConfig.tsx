@@ -1202,7 +1202,7 @@ function EffectiveView({ splunk }: { splunk: Target }) {
   const run = async () => {
     setBusy(true);
     setErr(null);
-    setParams((p) => { p.set("conf", conf); stanza ? p.set("stanza", stanza) : p.delete("stanza"); app ? p.set("app", app) : p.delete("app"); return p; }, { replace: true });
+    setParams((p) => { p.set("conf", conf); stanza ? p.set("stanza", stanza) : p.delete("stanza"); app ? p.set("app", app) : p.delete("app"); p.delete("run"); return p; }, { replace: true });
     try {
       setE(await api.get<Effective>(`/splunk/config/${splunk.id}/effective?conf=${enc(conf.trim())}${stanza.trim() ? `&stanza=${enc(stanza.trim())}` : ""}${app.trim() ? `&app=${enc(app.trim())}` : ""}`));
     } catch (x) {
@@ -1211,6 +1211,14 @@ function EffectiveView({ splunk }: { splunk: Target }) {
       setBusy(false);
     }
   };
+  // A link from an investigation (?run=1) shows the answer straight away; btool is read-only and the read is audited.
+  const autoRun = useRef(params.get("run") === "1" && !!params.get("conf"));
+  useEffect(() => {
+    if (!autoRun.current) return;
+    autoRun.current = false;
+    void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const openFile = (p: string) => navigate(`/splunk/config?splunk=${splunk.id}&path=${enc(p)}`);
   const shown = (e?.stanzas ?? []).filter((s) => !filter || s.name.toLowerCase().includes(filter.toLowerCase()));
   return (

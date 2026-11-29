@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ChevronRight, Download, Network, Printer, RefreshCw, Wrench } from "lucide-react";
+import { ConfigToCheck } from "./ConfigLinks";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
@@ -610,6 +611,7 @@ export function SituationPage() {
             <Section title="Known problems" description={a.seenBefore ? "Context, not proof of this cause" : "None matched"}>
               {a.seenBefore ? <div className="legacy"><SeenBefore data={a.seenBefore} /></div> : <p className="text-sm text-muted-foreground">OpsX has not seen this problem before.</p>}
             </Section>
+            <ConfigToCheck splunkId={s.connection_id ?? null} kind={r?.issue.kind} subject={r?.issue.subject} />
             <Section title="Changes" description="Linked, or within 2 hours of the start">
               {(r?.changes.length ?? 0) + (a.changes?.length ?? 0) === 0 ? (
                 <p className="text-sm text-muted-foreground">No change recorded near this problem.</p>

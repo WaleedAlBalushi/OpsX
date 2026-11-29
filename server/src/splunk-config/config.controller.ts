@@ -97,9 +97,10 @@ export class SplunkConfigController {
     const rows = await query<{
       id: string; name: string; host: string | null; customer: string | null; status: string | null; environment: string | null;
       view_roles: string[] | null; enabled: boolean | null; server: string | null; version: string | null;
+      server_id: string | null; instance_id: string | null;
     }>(
       `SELECT k.id, k.name, k.host, c.name AS customer, k.status::text AS status, a.environment, a.view_roles, a.enabled,
-         s.name AS server, a.last_info->>'version' AS version
+         s.name AS server, a.last_info->>'version' AS version, s.id AS server_id, s.aws_instance_id AS instance_id
        FROM connections k LEFT JOIN customers c ON c.id = k.customer_id
        LEFT JOIN splunk_config_access a ON a.splunk_connection_id = k.id
        LEFT JOIN servers s ON s.id = a.server_id
@@ -110,6 +111,8 @@ export class SplunkConfigController {
       targets: rows.map((r) => ({
         id: r.id, name: r.name, customer: r.customer, status: r.status, cloud: isCloud(r.host ?? ""),
         configured: !!r.environment, environment: r.environment, server: r.server, version: r.version,
+        // Where it runs (links from the Splunk environment page and the EC2 Resource 360° page).
+        serverId: r.server_id, instanceId: r.instance_id,
         enabled: r.enabled ?? false, viewRoles: r.view_roles ?? [],
         canView: !!r.environment && !!r.enabled && canView(role, { viewRoles: r.view_roles ?? [], enabled: !!r.enabled }),
       })),

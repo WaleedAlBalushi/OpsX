@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
+import { ExplorerButtons } from "../app/pages/ConfigLinks";
 import { Topbar, KeyValues } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Heading, sinceAgo } from "../console/ui";
@@ -418,6 +419,12 @@ function Body({ x }: { x: R360 }) {
   );
   return (
     <>
+      {/* Phase 4 / ADR-0015: this instance's files and, if it runs a Splunk, that Splunk's configuration. */}
+      {r.type === "ec2_instance" && (
+        <div className="aws-filters" style={{ justifyContent: "flex-end" }}>
+          <ExplorerButtons instanceId={r.id} legacy />
+        </div>
+      )}
       {mode === "workspace" ? (
         <ResourceWorkspace x={x} evidenceLink={`?mode=evidence`} />
       ) : (

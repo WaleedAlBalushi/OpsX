@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChevronRight, LayoutGrid, Rows3, Server, Wrench } from "lucide-react";
+import { ExplorerButtons } from "./ConfigLinks";
 import { api } from "../../api";
 import { siemVerdict } from "../../facts";
 import { daysToFloor } from "../../forecast";
@@ -345,6 +346,8 @@ export function EnvironmentPage() {
         actions={
           <>
             {customer && <Button variant="outline" size="sm" asChild><Link to={`/customers/${customer.id}?tab=siem`}>Customer 360°</Link></Button>}
+            {/* Phase 4: this Splunk's configuration and its server's files, when set up for your role. */}
+            <ExplorerButtons splunkId={id} />
             <Button variant="outline" size="sm" asChild><Link to={`/changes/new?title=${encodeURIComponent(`Change on ${data.name}`)}`}><Wrench /> Request a change</Link></Button>
           </>
         }
