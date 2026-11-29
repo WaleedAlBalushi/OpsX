@@ -74,6 +74,7 @@ Nothing was removed: every page, view and old address still opens, in its new ho
 | | Baselines | — | `/connections/baselines` | — |
 | **Platforms** (Is every Splunk and AWS environment healthy?) | Splunk | Environments · Server performance · Splunk diagnostics · Scheduled searches · Forwarders | `/splunk`, `/splunk/{performance,diagnostics,searches,forwarders}` | Splunk environment `/infrastructure/:id` (own views: Overview, Performance, Health & queues, **Control** (Phase 2)) |
 | | Search studio (Phase 3) | Search · Library · Macros · Runs · Access | `/splunk/search`, `/splunk/search/{library,macros,runs,access}` | a batch of results `?batch=` |
+| | Configuration (Phase 4) | Explorer · Effective · Access | `/splunk/config`, `/splunk/config/{effective,access}` | `?splunk=&path=` (a file), `?conf=&stanza=&app=` (effective) |
 | | AWS | Command Center · Explore · Security · Cost · Accounts & Access | `/aws`, `/aws/{explore,security,cost,accounts}` | Resource 360° `/aws/resource/:rowId` |
 | | Backup & DR | — | `/aws/recovery` | — |
 | **Map** (How is it connected, what does a problem reach?) | Topology | Fleet · Architecture · Telemetry flow · Impact · Dependencies · AWS network | `/topology`, `/topology/{architecture,flow,impact,relationships,aws}` | node panel (`?node=`) |
@@ -114,6 +115,7 @@ Counts: 10 sections, **27 sidebar entries** (was 32, plus a list of customers), 
 | Splunk service control (status, start, stop, restart, logs) | Splunk environment › Control (`/infrastructure/:id?tab=control`) | Situation › Recovery › "Splunk control" (`&situation=`), operation drawer, Changes › Operations | splunk id, situation |
 | Running a saved or ad-hoc search on one or several Splunks | Platforms › Search studio › Search | Situation › Recovery › "Searches run" › Search studio (`?connection=&situation=`), Library › Open in Search, Runs › a batch | search id, Splunk id, situation, batch |
 | Splunk macros (read; changes through approval) | Search studio › Macros | operation drawer (Changes › Operations) | Splunk id |
+| A Splunk server's configuration files, logs and effective settings (read-only) | Platforms › Configuration › Explorer / Effective | Effective › a source file opens in Explorer (`?splunk=&path=`) | Splunk id + file path |
 | Approving an operation (AWS or Splunk) | Changes › Operations (operation drawer) | Splunk Control › Last actions, change request page | operation id |
 | Baselines | Telemetry › Baselines | Customer 360° › Setup (that customer's baseline settings) | customer |
 | Ingestion detail | Telemetry › Ingestion & licence | Customer 360° old `?tab=ingestion` view | customer |

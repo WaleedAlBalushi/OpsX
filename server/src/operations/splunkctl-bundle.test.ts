@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { INSTALLER, WRAPPER } from "./splunkctl-bundle";
+import { CONF_HELPER, CONF_READER, INSTALLER, WRAPPER } from "./splunkctl-bundle";
 import { installCommand, installProblem } from "./splunkctl-install";
 
 // The API image only has server/; the bundled copy must stay identical to deploy/splunk-control (run bundle.sh).
@@ -21,6 +21,21 @@ describe("Splunk control install command", () => {
   it("passes the mode, name and SSH key as single-quoted arguments", () => {
     const c = installCommand({ mode: "docker", name: "splunk", sshKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample opsx" });
     expect(c.trim().split("\n").pop()).toMatch(/install\.sh '--mode' 'docker' '--container' 'splunk' '--ssh-key' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample opsx'$/);
+  });
+  it("the bundled configuration reader equals deploy/splunk-config", () => {
+    const cfg = (f: string) => readFileSync(resolve(__dirname, "../../../deploy/splunk-config", f), "utf8");
+    expect(CONF_READER).toBe(cfg("opsx-splunkconf"));
+    expect(CONF_HELPER).toBe(cfg("splunkconf.py"));
+  });
+  it("with the configuration reader: writes its two files, checks three hashes, passes --config and its own key", () => {
+    const c = installCommand({ config: true, configSshKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIConfKey conf" });
+    expect(c).toContain("<<'OPSX_CONF_EOF'\n#!/usr/bin/env bash\n# OpsX Splunk configuration reader");
+    expect(c).toContain("<<'OPSX_HELPER_EOF'");
+    const last = c.trim().split("\n").pop()!;
+    expect(last.match(/[0-9a-f]{64} {2}\/root\/opsx-setup\//g)).toHaveLength(3);
+    expect(last).toMatch(/install\.sh '--config' '--config-ssh-key' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIConfKey conf'$/);
+    expect(installCommand({})).not.toContain("OPSX_CONF_EOF");
+    expect(installProblem({ sshKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISame x", configSshKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISame x" })).toMatch(/different key/);
   });
   it("refuses anything that could break out of the quotes or isn't a key", () => {
     expect(installProblem({ mode: "docker", name: "x'; rm -rf / #" })).toMatch(/only use/);

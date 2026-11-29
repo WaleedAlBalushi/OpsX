@@ -10,7 +10,9 @@
 #   sudo ./install.sh --mode systemd --unit Splunkd --splunk-home /opt/splunk
 #   sudo ./install.sh --mode cli --splunk-home /opt/splunk --splunk-user splunk
 #   sudo ./install.sh --ssh-key 'ssh-ed25519 AAAA... opsx'   # also set up the SSH route (skip for AWS SSM)
-#   sudo ./install.sh --uninstall              # remove the wrapper, settings, sudoers line and SSH key
+#   sudo ./install.sh --config                 # also install the read-only configuration reader (ADR-0014)
+#   sudo ./install.sh --config --config-ssh-key 'ssh-ed25519 AAAA... opsx-conf'  # and its own SSH route
+#   sudo ./install.sh --uninstall              # remove the wrapper, reader, settings, sudoers lines and SSH keys
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
@@ -19,9 +21,16 @@ WRAPPER_DST=/usr/local/bin/opsx-splunkctl
 CONF=/etc/opsx/splunkctl.conf
 SUDOERS=/etc/sudoers.d/opsx-splunkctl
 SSH_USER=opsx-splunkctl
+CONF_DST=/usr/local/bin/opsx-splunkconf
+HELPER_DST=/usr/local/lib/opsx/splunkconf.py
+CONF_SUDOERS=/etc/sudoers.d/opsx-splunkconf
+CONF_SSH_USER=opsx-splunkconf
 STAMP=$(date +%Y%m%d%H%M%S)
-MODE="" CONTAINER="" UNIT="" SPLUNK_HOME="" SPLUNK_USER="" SSH_KEY="" UNINSTALL=0
-WRAPPER_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/opsx-splunkctl"
+MODE="" CONTAINER="" UNIT="" SPLUNK_HOME="" SPLUNK_USER="" SSH_KEY="" UNINSTALL=0 CONFIG=0 CONFIG_SSH_KEY=""
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WRAPPER_SRC="$HERE/opsx-splunkctl"
+CONF_DIR="$HERE"
+[ -r "$CONF_DIR/opsx-splunkconf" ] || CONF_DIR="$HERE/../splunk-config"
 
 die() { echo "OpsX setup stopped: $*" >&2; exit 1; }
 say() { echo "  $*"; }
@@ -37,8 +46,11 @@ while [ $# -gt 0 ]; do
     --splunk-user) SPLUNK_USER="${2:-}"; shift 2 ;;
     --ssh-key) SSH_KEY="${2:-}"; shift 2 ;;
     --wrapper) WRAPPER_SRC="${2:-}"; shift 2 ;;
+    --config) CONFIG=1; shift ;;
+    --config-ssh-key) CONFIG_SSH_KEY="${2:-}"; CONFIG=1; shift 2 ;;
+    --config-dir) CONF_DIR="${2:-}"; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -50,18 +62,26 @@ if [ "$UNINSTALL" = 1 ]; then
   echo "Removing OpsX Splunk control from $(hostname)…"
   [ -e "$WRAPPER_DST" ] && rm -f "$WRAPPER_DST" && say "removed $WRAPPER_DST"
   [ -e "$CONF" ] && mv "$CONF" "$CONF.bak-$STAMP" && say "moved $CONF to $CONF.bak-$STAMP"
-  [ -e "$SUDOERS" ] && rm -f "$SUDOERS" && say "removed $SUDOERS"
-  if id "$SSH_USER" >/dev/null 2>&1; then
-    home=$(getent passwd "$SSH_USER" | cut -d: -f6)
-    [ -e "$home/.ssh/authorized_keys" ] && mv "$home/.ssh/authorized_keys" "$home/.ssh/authorized_keys.bak-$STAMP" && say "disabled the SSH key of $SSH_USER"
-    say "the user $SSH_USER is kept (locked); remove it with: userdel -r $SSH_USER"
-  fi
+  [ -e "$CONF_DST" ] && rm -f "$CONF_DST" && say "removed $CONF_DST"
+  [ -e "$HELPER_DST" ] && rm -f "$HELPER_DST" && say "removed $HELPER_DST"
+  for f in "$SUDOERS" "$CONF_SUDOERS"; do [ -e "$f" ] && rm -f "$f" && say "removed $f"; done
+  for u in "$SSH_USER" "$CONF_SSH_USER"; do
+    if id "$u" >/dev/null 2>&1; then
+      home=$(getent passwd "$u" | cut -d: -f6)
+      [ -e "$home/.ssh/authorized_keys" ] && mv "$home/.ssh/authorized_keys" "$home/.ssh/authorized_keys.bak-$STAMP" && say "disabled the SSH key of $u"
+      say "the user $u is kept (locked); remove it with: userdel -r $u"
+    fi
+  done
   echo "Done. Splunk itself was not touched. In OpsX, remove the set-up on the Splunk page › Control."
   exit 0
 fi
 
 [ -r "$WRAPPER_SRC" ] || die "the wrapper file isn't next to this script ($WRAPPER_SRC). Use the command OpsX shows, or --wrapper FILE."
 head -c 200 "$WRAPPER_SRC" | grep -q 'OpsX Splunk control wrapper' || die "$WRAPPER_SRC isn't the OpsX wrapper."
+if [ "$CONFIG" = 1 ]; then
+  [ -r "$CONF_DIR/opsx-splunkconf" ] && [ -r "$CONF_DIR/splunkconf.py" ] || die "the configuration reader files aren't in $CONF_DIR (opsx-splunkconf, splunkconf.py)."
+  head -c 300 "$CONF_DIR/opsx-splunkconf" | grep -q 'OpsX Splunk configuration reader' || die "$CONF_DIR/opsx-splunkconf isn't the OpsX reader."
+fi
 
 # ---- How does Splunk run here? -------------------------------------------------------------------------------------
 found=()
@@ -126,7 +146,7 @@ tmp=$(mktemp /etc/opsx/.splunkctl.conf.XXXXXX)
   echo "MODE=$MODE"
   case "$MODE" in
     docker) echo "CONTAINER=$CONTAINER" ;;
-    systemd) echo "UNIT=$UNIT"; echo "SPLUNK_HOME=$SPLUNK_HOME" ;;
+    systemd) echo "UNIT=$UNIT"; echo "SPLUNK_HOME=$SPLUNK_HOME"; echo "SPLUNK_USER=$SPLUNK_USER" ;;
     cli) echo "SPLUNK_HOME=$SPLUNK_HOME"; echo "SPLUNK_USER=$SPLUNK_USER" ;;
   esac
 } > "$tmp"
@@ -139,34 +159,54 @@ else
   say "$CONF already says this"
 fi
 
-# ---- SSH route (only with --ssh-key) ---------------------------------------------------------------------------------
-if [ -n "$SSH_KEY" ]; then
-  case "$SSH_KEY" in
+# ---- SSH routes (only with --ssh-key / --config-ssh-key) -------------------------------------------------------------
+# ssh_route USER PROGRAM SUDOERS KEY: a locked user whose one key can only run PROGRAM as root (forced command).
+ssh_route() {
+  local user="$1" prog="$2" sudoers="$3" key="$4" home line tmp
+  case "$key" in
     ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-nistp256\ *) ;;
-    *) die "--ssh-key must be one public key line (ssh-ed25519 …)." ;;
+    *) die "the SSH key for $user must be one public key line (ssh-ed25519 …)." ;;
   esac
-  case "$SSH_KEY" in *$'\n'*|*\"*) die "--ssh-key must be a single line without quotes." ;; esac
-  if ! id "$SSH_USER" >/dev/null 2>&1; then
-    useradd --system --create-home --shell /bin/sh "$SSH_USER"
-    say "created the user $SSH_USER"
+  case "$key" in *$'\n'*|*\"*) die "the SSH key for $user must be a single line without quotes." ;; esac
+  if ! id "$user" >/dev/null 2>&1; then
+    useradd --system --create-home --shell /bin/sh "$user"
+    say "created the user $user"
   fi
-  passwd --lock "$SSH_USER" >/dev/null 2>&1 || true
-  home=$(getent passwd "$SSH_USER" | cut -d: -f6)
-  install -d -o "$SSH_USER" -g "$(id -gn "$SSH_USER")" -m 0700 "$home/.ssh"
-  line="command=\"sudo -n $WRAPPER_DST\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $SSH_KEY"
+  passwd --lock "$user" >/dev/null 2>&1 || true
+  home=$(getent passwd "$user" | cut -d: -f6)
+  install -d -o "$user" -g "$(id -gn "$user")" -m 0700 "$home/.ssh"
+  line="command=\"sudo -n $prog\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $key"
   if [ "$(cat "$home/.ssh/authorized_keys" 2>/dev/null)" != "$line" ]; then
     keep "$home/.ssh/authorized_keys"
     printf '%s\n' "$line" > "$home/.ssh/authorized_keys"
-    chown "$SSH_USER:$(id -gn "$SSH_USER")" "$home/.ssh/authorized_keys"
+    chown "$user:$(id -gn "$user")" "$home/.ssh/authorized_keys"
     chmod 0600 "$home/.ssh/authorized_keys"
-    say "set the SSH key of $SSH_USER (it can only run the wrapper)"
+    say "set the SSH key of $user (it can only run $prog)"
   fi
-  tmp=$(mktemp /etc/sudoers.d/.opsx-splunkctl.XXXXXX)
-  printf '%s\n' "# OpsX Splunk control (ADR-0011): the $SSH_USER user may run the OpsX wrapper as root, nothing else." \
-    "$SSH_USER ALL=(root) NOPASSWD: $WRAPPER_DST" "Defaults:$SSH_USER !requiretty" > "$tmp"
+  tmp=$(mktemp "/etc/sudoers.d/.$(basename "$sudoers").XXXXXX")
+  printf '%s\n' "# OpsX (ADR-0011/0014): the $user user may run $prog as root, nothing else." \
+    "$user ALL=(root) NOPASSWD: $prog" "Defaults:$user !requiretty" > "$tmp"
   chmod 0440 "$tmp"
   visudo -cf "$tmp" >/dev/null || { rm -f "$tmp"; die "the sudoers line didn't pass visudo; nothing was changed in /etc/sudoers.d."; }
-  if ! cmp -s "$tmp" "$SUDOERS" 2>/dev/null; then keep "$SUDOERS"; mv -f "$tmp" "$SUDOERS"; say "wrote $SUDOERS"; else rm -f "$tmp"; fi
+  if ! cmp -s "$tmp" "$sudoers" 2>/dev/null; then keep "$sudoers"; mv -f "$tmp" "$sudoers"; say "wrote $sudoers"; else rm -f "$tmp"; fi
+}
+[ -z "$SSH_KEY" ] || ssh_route "$SSH_USER" "$WRAPPER_DST" "$SUDOERS" "$SSH_KEY"
+
+# ---- Configuration reader (only with --config) -----------------------------------------------------------------------
+if [ "$CONFIG" = 1 ]; then
+  [ "$MODE" = docker ] || [ "$SPLUNK_USER" != root ] || die "Splunk's files belong to root here; the reader never runs as root. Give --splunk-user."
+  for pair in "$CONF_DIR/opsx-splunkconf:$CONF_DST:0755" "$CONF_DIR/splunkconf.py:$HELPER_DST:0644"; do
+    src="${pair%%:*}"; rest="${pair#*:}"; dst="${rest%%:*}"; mode="${rest#*:}"
+    install -d -o root -g root -m 0755 "$(dirname "$dst")"
+    if ! cmp -s "$src" "$dst" 2>/dev/null; then
+      keep "$dst"
+      install -o root -g root -m "$mode" "$src" "$dst.new" && mv -f "$dst.new" "$dst"
+      say "installed $dst"
+    else
+      say "$dst is already this version"
+    fi
+  done
+  [ -z "$CONFIG_SSH_KEY" ] || ssh_route "$CONF_SSH_USER" "$CONF_DST" "$CONF_SUDOERS" "$CONFIG_SSH_KEY"
 fi
 
 # ---- Check -----------------------------------------------------------------------------------------------------------
@@ -178,6 +218,15 @@ say "wrapper answers: state=$state ($(echo "$out" | sed -n 's/^detail=//p'))"
 if "$WRAPPER_DST" 'rm -rf /' >/dev/null 2>&1; then die "the wrapper accepted a request it must refuse. Remove it (--uninstall) and report this."; fi
 say "wrapper refuses anything else: ok"
 [ "$state" = unknown ] && say "note: the state is unknown; check the settings above match how Splunk runs here."
+if [ "$CONFIG" = 1 ]; then
+  out=$("$CONF_DST" info e30 2>&1 || true)
+  case "$out" in
+    OPSXCONF1\ *) say "configuration reader answers: ok (runs as the Splunk user, read-only)" ;;
+    *) die "the configuration reader didn't answer as expected: $(echo "$out" | head -3 | tr '\n' ' ')" ;;
+  esac
+  if "$CONF_DST" 'rm -rf /' >/dev/null 2>&1; then die "the reader accepted a request it must refuse. Remove it (--uninstall) and report this."; fi
+  say "reader refuses anything else: ok"
+fi
 
 # ---- What to enter in OpsX -------------------------------------------------------------------------------------------
 iid=""
@@ -195,3 +244,11 @@ else
 fi
 echo "  2. Platforms › Splunk › this Splunk › Control › Set up: pick this server, that connection and the environment."
 echo "  3. An operation policy that allows Start / Restart / Stop Splunk (Platforms › AWS › Accounts & access)."
+if [ "$CONFIG" = 1 ]; then
+  if [ -n "$CONFIG_SSH_KEY" ]; then
+    echo "  4. Configuration: an SSH connection for user $CONF_SSH_USER, bound to this server (Check access, trust the host key);"
+  else
+    echo "  4. Configuration: an AWS SSM connection with document OpsX-SplunkConfig, bound to this server (Check access);"
+  fi
+  echo "     then Platforms › Splunk › Configuration › Access: pick this server, that connection and who may view."
+fi

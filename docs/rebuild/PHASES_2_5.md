@@ -64,6 +64,10 @@ Splunk deployments, with results kept separate per environment.
 
 ## Phase 4: Splunk Configuration Explorer and change management
 
+**Status: P4.1–P4.3 implemented read-only (29 Nov 2026), not yet verified on the lab Splunk.** Design:
+`docs/decisions/ADR-0014-splunk-config-explorer.md`; set-up: `docs/runbooks/splunk-config.md`. Own item: Platforms ›
+Configuration (Explorer, Effective, Access). Editing (P4.4) waits for the read-only part to work on the lab.
+
 **Goal:** browse approved Splunk directories and files read-only, then show effective configuration (`btool`) separately
 from what is on disk and what the running service uses. Later, approved edits with diff, validation, change request,
 backup, apply, verify and rollback.

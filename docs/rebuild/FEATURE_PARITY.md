@@ -111,6 +111,7 @@ mobility, **G7** scale and polish.
 | 4.24 | Microsoft Sentinel / Azure adapter | — | — | Same pages, provider = Sentinel / Azure | Planned (Log Analytics + Sentinel APIs, delegated access) | G5 |
 | 4.25 | On-prem servers (OS facts) | Partial (SSH / SSM for commands only) | — | Resource 360° (server) | Planned (agent, Phase 4d) | G6 |
 | 4.26 | Topology editing: shared components, links, vocabulary, saved layouts per view | Live (`topology.controller.ts` nodes / links / layout / vocabulary) | — | Infrastructure › Topology › Edit | Reuse | G4 |
+| 4.27 | Splunk configuration files, btool effective settings, pending changes (read-only) | Built 29 Nov (`SplunkConfig.tsx`, `splunk-config/*`, reader `deploy/splunk-config/*`, ADR-0014) | — | Platforms › Configuration (Explorer, Effective, Access) | New (Phase 4); editing P4.4 next | P4 |
 
 ## 5. Changes & Automation (do something safely, prove it)
 

@@ -25,6 +25,28 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-29 (Bahrain) — Developer 2 — Phase 4, P4.1–P4.3 (Splunk Configuration Explorer, read-only)
+
+Branch: `rebuild/opsx-v3`. Base: `e4c0f9b` (Admin Override). Head: see `git log` (one Phase 4 commit).
+Goal: start Phase 4 of the owner's brief: discovery and design (P4.1), read-only file explorer (P4.2), effective
+configuration (P4.3). Editing (P4.4) only after the read-only part works on the lab.
+Completed: ADR-0014; reader `deploy/splunk-config/{opsx-splunkconf,splunkconf.py,OpsX-SplunkConfig.ssm.json,test-splunkconf.sh}`;
+`install.sh --config/--config-ssh-key` (+ uninstall), bundle + install command (`config`); migration
+`202612111000_splunk_config.sql`; `server/src/splunk-config/*` (`/api/splunk/config/*`); web Platforms › Configuration
+(`SplunkConfig.tsx`, `conf-text.ts`); runbook `docs/runbooks/splunk-config.md`; maps and progress rows.
+Tests: reader 70/70; live on a throwaway splunk/splunk container (Splunk 10.6, never started; `opsx-splunk` untouched):
+Splunk's Python 3.13 as user splunk, list/read/find/stat/btool all answered, secrets hidden, escaping link refused, answers
+≤ 19.3k chars; server tsc + all tests; web 70/70 + build; migrations on a throwaway Postgres.
+Not tested: the SSM path to a real server, the UI against real data (no reader on the lab yet), REST conf comparison
+(depends on the read-only token's permissions; shown as "not available" when Splunk refuses).
+Risks: `splunk cmd python3` needs `etc/splunk-launch.conf` (present on real installs); btool output for very large confs
+is cut to stanza names (the UI asks for a stanza).
+Next: owner installs the reader on the lab Splunk (Q11) → Configuration › Access › Connect → Check reader → open
+`etc/system/local/inputs.conf`, Effective for `inputs`; then P4.4 (drafts, diff, validation, approval, apply, verify, rollback).
+Owner decisions: Q11.
+
+---
+
 # Shift handoff — 2026-11-28 (Bahrain) — Developer 2 — Phase 3 (Splunk Search Studio and macros)
 
 Branch: `rebuild/opsx-v3`. Base: `ad13b67` (Phase 2 + Control-tab buttons). Head: see `git log` (one Phase 3 commit).

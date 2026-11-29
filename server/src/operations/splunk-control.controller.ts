@@ -262,6 +262,8 @@ export class SplunkControlController {
       mode: b?.mode ? (String(b.mode) as InstallOptions["mode"]) : undefined,
       name: b?.name ? String(b.name).trim() : undefined,
       sshKey: b?.sshKey ? String(b.sshKey).trim() : undefined,
+      config: b?.config === true,
+      configSshKey: b?.configSshKey ? String(b.configSshKey).trim() : undefined,
     };
     const problem = installProblem(o);
     if (problem) throw new BadRequestException(problem);

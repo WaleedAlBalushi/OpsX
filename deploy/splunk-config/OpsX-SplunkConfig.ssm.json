@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "2.2",
+  "description": "OpsX: Splunk configuration reader (ADR-0014). Runs /usr/local/bin/opsx-splunkconf with one of info, list, read, find, stat, btool and one base64url argument, or uname -s. Read-only. Nothing else.",
+  "parameters": {
+    "commandLine": {
+      "type": "String",
+      "description": "One request word and one base64url argument, single-quoted by OpsX.",
+      "allowedPattern": "^'(info|list|read|find|stat|btool)' '[A-Za-z0-9_-]{1,2000}'$|^'uname' '-s'$"
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "opsxSplunkConfig",
+      "inputs": {
+        "timeoutSeconds": "120",
+        "runCommand": ["/usr/local/bin/opsx-splunkconf {{ commandLine }}"]
+      }
+    }
+  ]
+}

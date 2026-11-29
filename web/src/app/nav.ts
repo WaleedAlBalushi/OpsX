@@ -153,6 +153,16 @@ export const WORKSPACES: Workspace[] = [
           { label: "Access", to: "/splunk/search/access" },
         ],
       },
+      // Phase 4 (ADR-0014): read-only Splunk configuration files, btool's merged result, and who may view them.
+      {
+        label: "Configuration",
+        to: "/splunk/config",
+        views: [
+          { label: "Explorer", to: "/splunk/config" },
+          { label: "Effective", to: "/splunk/config/effective" },
+          { label: "Access", to: "/splunk/config/access" },
+        ],
+      },
       {
         label: "AWS",
         to: "/aws",

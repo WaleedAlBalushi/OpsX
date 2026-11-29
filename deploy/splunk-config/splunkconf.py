@@ -1,0 +1,553 @@
+# OpsX Splunk configuration reader helper (ADR-0014). Read-only. Started by /usr/local/bin/opsx-splunkconf with
+# Splunk's own Python, as the Splunk user (never root):  python3 - <verb> <base64url-json>
+# Verbs: info | list | read | find | stat | btool. Paths are relative to SPLUNK_HOME and must resolve inside the
+# allowed locations below; secret values are hidden here, on the server, before anything is printed.
+# Output: one line "OPSXCONF1 <base64(zlib(json))>". Exit: 0 answered, 2 refused, 4 failed.
+import base64
+import json
+import os
+import re
+import socket
+import stat
+import subprocess
+import sys
+import time
+import zlib
+
+MARK = "OPSXCONF1 "
+HOME = os.path.realpath(os.environ.get("OPSX_SPLUNK_HOME") or "/opt/splunk")
+BUDGET = int(os.environ.get("OPSX_CONF_BUDGET") or "22000")  # characters; SSM keeps 24,000 of stdout
+CONFIG_ROOTS = [
+    "etc/system/local", "etc/system/default", "etc/apps", "etc/users", "etc/deployment-apps",
+    "etc/manager-apps", "etc/master-apps", "etc/peer-apps", "etc/slave-apps", "etc/shcluster",
+]
+LOG_ROOTS = ["var/log/splunk"]
+FILES = ["etc/splunk.version", "etc/splunk-launch.conf"]
+TEXT_EXT = (".conf", ".meta", ".spec", ".example", ".xml", ".json", ".txt", ".md", ".manifest", ".version")
+LOG_FILE = re.compile(r"\.(log|txt)(\.\d{1,3})?$|\.log\.\d{1,3}$")
+NO_READ_NAMES = {"splunk.secret", "passwords.conf", "passwd", ".htpasswd"}
+NO_DIRS = {"auth", "certs", "cert", "keys", "ssl"}
+NAME_OK = re.compile(r"^[A-Za-z0-9 ._@+=,~()\[\]-]{1,255}$")
+CONF_OK = re.compile(r"^[a-z0-9_]{1,40}$")
+APP_OK = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+STANZA_OK = re.compile(r"^[^\r\n\]\x00]{1,300}$")
+SECRET_KEY = re.compile(
+    r"(pass(word|wd|4symmkey|phrase|key)?$|password|passwd|pass4symmkey|secret|token|credential|private_?key|api_?key|"
+    r"access_?key|auth_?key|sslpassword|bind_?dn_?password|clientcert_?password)", re.I)
+NOT_SECRET_KEY = {"tokenizer", "passauth", "token_auth_enabled", "tokenauth"}
+ENCRYPTED = re.compile(r"\$[0-9]\$[A-Za-z0-9+/=]{6,}")
+PEM_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+PEM_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
+MAX_ENTRIES = 2000
+MAX_HITS = 300
+MAX_VISIT = 60000
+
+
+class Refused(Exception):
+    pass
+
+
+def out(obj, code=0):
+    raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    sys.stdout.write(MARK + base64.b64encode(zlib.compress(raw, 9)).decode("ascii") + "\n")
+    sys.stdout.flush()
+    sys.exit(code)
+
+
+def enc_len(obj):
+    raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return len(MARK) + (len(zlib.compress(raw, 9)) + 2) // 3 * 4
+
+
+# ---- Paths ---------------------------------------------------------------------------------------------------------
+
+def real_roots():
+    rs = []
+    for r in CONFIG_ROOTS + LOG_ROOTS:
+        p = os.path.join(HOME, r)
+        if os.path.isdir(p):
+            rs.append((r, os.path.realpath(p), "logs" if r in LOG_ROOTS else "config"))
+    return rs
+
+
+ROOTS = real_roots()
+REAL_FILES = {os.path.realpath(os.path.join(HOME, f)): f for f in FILES}
+ANCESTORS = {""}
+for _r in CONFIG_ROOTS + LOG_ROOTS + FILES:
+    _parts = _r.split("/")
+    for _i in range(1, len(_parts)):
+        ANCESTORS.add("/".join(_parts[:_i]))
+
+
+def clean(rel):
+    """A request path: relative to SPLUNK_HOME, plain segments, no '..'. Returns the normalized relative path."""
+    if not isinstance(rel, str) or len(rel) > 1024 or "\x00" in rel:
+        raise Refused("bad path")
+    rel = rel.strip().strip("/")
+    if rel == "":
+        return ""
+    parts = rel.split("/")
+    for p in parts:
+        if p in ("", ".", "..") or not NAME_OK.match(p):
+            raise Refused("bad path segment")
+    return "/".join(parts)
+
+
+def root_of(real):
+    """(root, kind) when a resolved path is inside an allowed location, else None."""
+    for r, rp, kind in ROOTS:
+        if real == rp or real.startswith(rp + os.sep):
+            return r, kind
+    if real in REAL_FILES:
+        return REAL_FILES[real], "file"
+    return None
+
+
+def locate(rel):
+    """Resolve a request path. Returns (rel, real, kind) where kind is 'ancestor', 'config', 'logs' or 'file'."""
+    rel = clean(rel)
+    if rel in ANCESTORS:
+        real = os.path.realpath(os.path.join(HOME, rel)) if rel else HOME
+        return rel, real, "ancestor"
+    real = os.path.realpath(os.path.join(HOME, rel))
+    hit = root_of(real)
+    if not hit:
+        raise Refused("outside the allowed Splunk locations")
+    # The logical path must also start in an allowed location (no reaching one through an unrelated folder).
+    if not any(rel == r or rel.startswith(r + "/") for r in CONFIG_ROOTS + LOG_ROOTS + FILES):
+        raise Refused("outside the allowed Splunk locations")
+    return rel, real, hit[1]
+
+
+def real_rel(real):
+    """Where a resolved path really is, as a path under its allowed location (for the protection checks)."""
+    for r, rp, _k in ROOTS:
+        if real == rp:
+            return r
+        if real.startswith(rp + os.sep):
+            return r + "/" + real[len(rp) + 1:].replace(os.sep, "/")
+    return REAL_FILES.get(real, "")
+
+
+def protected_real(real, is_dir):
+    """The same checks on where a link really points (a link may not lead into a protected folder or file)."""
+    rr = real_rel(real)
+    return protected(rr, os.path.basename(real), is_dir) if rr else None
+
+
+def protected(rel, name, is_dir):
+    """Why this entry may not be opened (None = fine)."""
+    for seg in rel.split("/")[:-1] + ([name] if is_dir else []):
+        if seg.startswith(".") or seg.lower() in NO_DIRS:
+            return "protected folder"
+    if is_dir:
+        return None
+    low = name.lower()
+    if low in NO_READ_NAMES or "secret" in low or "private" in low:
+        return "may hold secrets"
+    return None
+
+
+def readable_type(rel, name, kind):
+    low = name.lower()
+    if kind == "logs":
+        return bool(LOG_FILE.search(low)) or low.endswith(TEXT_EXT)
+    if kind == "file":
+        return True
+    if low.endswith(TEXT_EXT) or low in ("readme", "license", "app.manifest"):
+        return True
+    return False
+
+
+def owner(uid):
+    try:
+        import pwd
+        return pwd.getpwuid(uid).pw_name
+    except Exception:
+        return str(uid)
+
+
+def entry(rel_dir, name, kind_dir):
+    rel = (rel_dir + "/" + name) if rel_dir else name
+    full = os.path.join(HOME, rel)
+    try:
+        ls = os.lstat(full)
+    except OSError as e:
+        return {"name": name, "path": rel, "type": "missing", "why": e.strerror}
+    e = {"name": name, "path": rel, "size": ls.st_size, "mtime": int(ls.st_mtime), "mode": oct(stat.S_IMODE(ls.st_mode))[2:],
+         "owner": owner(ls.st_uid)}
+    link = stat.S_ISLNK(ls.st_mode)
+    real = os.path.realpath(full)
+    if kind_dir == "ancestor":
+        # Only the next step towards an allowed location is shown.
+        if rel not in ANCESTORS and not any(rel == r for r in CONFIG_ROOTS + LOG_ROOTS + FILES):
+            return None
+    if link:
+        e["link"] = True
+        if not root_of(real) and rel not in ANCESTORS:
+            e.update(type="link", readable=False, why="points outside the allowed Splunk locations")
+            return e
+        try:
+            ls = os.stat(full)
+        except OSError:
+            e.update(type="link", readable=False, why="broken link")
+            return e
+        e["size"] = ls.st_size
+    if stat.S_ISDIR(ls.st_mode):
+        e["type"] = "dir"
+        why = protected(rel, name, True) or (protected_real(real, True) if link else None)
+        if why:
+            e.update(readable=False, why=why)
+        return e
+    if not stat.S_ISREG(ls.st_mode):
+        e.update(type="other", readable=False, why="not a regular file")
+        return e
+    e["type"] = "file"
+    kind = "file" if kind_dir == "ancestor" else kind_dir
+    why = (protected(rel, name, False) or (protected_real(real, False) if link else None)
+           or (None if readable_type(rel, name, kind) else "file type not shown"))
+    if why:
+        e.update(readable=False, why=why)
+    else:
+        e["readable"] = os.access(full, os.R_OK)
+        if not e["readable"]:
+            e["why"] = "the Splunk user can't read it"
+    return e
+
+
+# ---- Secret hiding -------------------------------------------------------------------------------------------------
+
+KV = re.compile(r"^(\s*)([^=\s#\[][^=]*?)(\s*=\s*)(.*)$")
+
+
+def is_secret_key(key):
+    k = key.strip().lower()
+    if k in NOT_SECRET_KEY:
+        return False
+    return bool(SECRET_KEY.search(k.replace("-", "_").replace(".", "_")))
+
+
+def mask_text(text):
+    """Hides secret values line by line. Returns (text, hidden_count)."""
+    lines = text.split("\n")
+    hidden = 0
+    cont = False
+    in_pem = False
+    for i, line in enumerate(lines):
+        if in_pem:
+            if PEM_END.search(line):
+                in_pem = False
+            lines[i] = "********"
+            hidden += 1
+            continue
+        if PEM_BEGIN.search(line):
+            in_pem = not PEM_END.search(line)
+            lines[i] = "******** (private key hidden by OpsX)"
+            hidden += 1
+            continue
+        if cont:
+            cont = line.rstrip().endswith("\\")
+            lines[i] = "********"
+            continue
+        m = KV.match(line)
+        if m and not line.lstrip().startswith("#") and is_secret_key(m.group(2)):
+            if m.group(4).strip():
+                lines[i] = m.group(1) + m.group(2) + m.group(3) + "********"
+                hidden += 1
+                cont = line.rstrip().endswith("\\")
+            continue
+        if ENCRYPTED.search(line):
+            lines[i] = ENCRYPTED.sub("********", line)
+            hidden += 1
+    return "\n".join(lines), hidden
+
+
+def mask_value(key, value):
+    if (is_secret_key(key) and value.strip()) or PEM_BEGIN.search(value):
+        return "********", True
+    if ENCRYPTED.search(value):
+        return ENCRYPTED.sub("********", value), True
+    return value, False
+
+
+# ---- Verbs ---------------------------------------------------------------------------------------------------------
+
+def v_info(_a):
+    version = None
+    try:
+        with open(os.path.join(HOME, "etc/splunk.version"), "r", errors="replace") as f:
+            for line in f:
+                if line.startswith("VERSION="):
+                    version = line.split("=", 1)[1].strip()[:40]
+    except OSError:
+        pass
+    out({
+        "opsx_splunkconf": 1, "home": HOME, "version": version, "host": socket.gethostname()[:120],
+        "user": owner(os.getuid()), "python": sys.version.split()[0],
+        "roots": [{"path": r, "kind": k} for r, _rp, k in ROOTS] + [{"path": f, "kind": "file"} for f in FILES if os.path.isfile(os.path.join(HOME, f))],
+        "btool": os.access(os.path.join(HOME, "bin/splunk"), os.X_OK), "now": int(time.time()),
+    })
+
+
+def v_list(a):
+    rel, real, kind = locate(a.get("path", ""))
+    if rel and (protected(rel, os.path.basename(rel), True) or (kind != "ancestor" and protected_real(real, True))):
+        raise Refused("protected folder")
+    if not os.path.isdir(real):
+        raise Refused("not a folder")
+    names = []
+    try:
+        with os.scandir(os.path.join(HOME, rel) if rel else HOME) as it:
+            for d in it:
+                names.append(d.name)
+    except OSError as e:
+        out({"error": "can't list: " + (e.strerror or "error"), "code": "failed"}, 4)
+    names.sort(key=lambda n: n.lower())
+    entries = []
+    skipped = 0
+    for n in names:
+        if not NAME_OK.match(n):
+            skipped += 1
+            continue
+        e = entry(rel, n, kind)
+        if e is not None:
+            entries.append(e)
+        if len(entries) >= MAX_ENTRIES:
+            break
+    entries.sort(key=lambda e: (0 if e.get("type") == "dir" else 1, e["name"].lower()))
+    res = {"path": rel, "kind": kind, "entries": entries, "more": len(entries) >= MAX_ENTRIES, "skipped": skipped}
+    while enc_len(res) > BUDGET and len(res["entries"]) > 50:
+        res["entries"] = res["entries"][: len(res["entries"]) * 3 // 4]
+        res["more"] = True
+    out(res)
+
+
+def file_target(a):
+    rel, real, kind = locate(a.get("path", ""))
+    if kind == "ancestor":
+        raise Refused("not a file")
+    name = os.path.basename(rel)
+    why = protected(rel, name, False) or protected_real(real, False) or (None if readable_type(rel, name, kind) else "file type not shown")
+    if why:
+        raise Refused(why)
+    try:
+        st = os.stat(real)
+    except OSError:
+        raise Refused("no such file")
+    if not stat.S_ISREG(st.st_mode):
+        raise Refused("not a regular file")
+    return rel, real, kind, st
+
+
+def meta(rel, st, kind):
+    return {"path": rel, "kind": kind, "size": st.st_size, "mtime": int(st.st_mtime), "mode": oct(stat.S_IMODE(st.st_mode))[2:],
+            "owner": owner(st.st_uid)}
+
+
+def v_stat(a):
+    paths = a.get("paths")
+    if paths is None:
+        rel, _real, kind, st = file_target(a)
+        out(meta(rel, st, kind))
+    if not isinstance(paths, list) or len(paths) > 60:
+        raise Refused("paths takes up to 60 files")
+    files = []
+    for p in paths:
+        try:
+            rel, _real, kind, st = file_target({"path": p})
+            files.append(meta(rel, st, kind))
+        except Refused as e:
+            files.append({"path": str(p)[:300], "error": str(e)})
+    out({"files": files, "now": int(time.time())})
+
+
+def v_read(a):
+    rel, real, kind, st = file_target(a)
+    size = st.st_size
+    want = min(max(int(a.get("max") or 262144), 4096), 1048576)
+    from_end = a.get("from") == "end"
+    offset = max(0, int(a.get("offset") or 0))
+    try:
+        fd = os.open(real, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as e:
+        out({"error": "can't open: " + (e.strerror or "error"), "code": "failed"}, 4)
+    with os.fdopen(fd, "rb") as f:
+        head = f.read(8192)
+        if b"\x00" in head:
+            res = meta(rel, st, kind)
+            res.update(binary=True, text="", offset=0, end=0)
+            out(res)
+        while True:
+            start = max(0, size - want) if from_end else min(offset, size)
+            f.seek(start)
+            chunk = f.read(want)
+            end = start + len(chunk)
+            if start > 0 and (from_end or offset > 0):
+                nl = chunk.find(b"\n")
+                if nl >= 0 and from_end:
+                    chunk = chunk[nl + 1:]
+                    start += nl + 1
+            if end < size:
+                nl = chunk.rfind(b"\n")
+                if nl > 0:
+                    end -= len(chunk) - (nl + 1)
+                    chunk = chunk[: nl + 1]
+            text, hidden = mask_text(chunk.decode("utf-8", errors="replace"))
+            res = meta(rel, st, kind)
+            res.update(text=text, offset=start, end=end, hidden=hidden, truncated=start > 0 or end < size)
+            if enc_len(res) <= BUDGET or want <= 4096:
+                out(res)
+            want = max(4096, want // 2)
+
+
+def v_find(a):
+    q = str(a.get("q") or "").strip().lower()
+    if len(q) < 2 or len(q) > 100:
+        raise Refused("search needs 2-100 characters")
+    deadline = time.time() + 20
+    hits, visited, partial = [], 0, False
+    for r, _rp, kind in ROOTS:
+        stack = [r]
+        while stack:
+            d = stack.pop()
+            try:
+                it = list(os.scandir(os.path.join(HOME, d)))
+            except OSError:
+                continue
+            for e in sorted(it, key=lambda x: x.name.lower()):
+                visited += 1
+                if visited > MAX_VISIT or time.time() > deadline:
+                    partial = True
+                    stack = []
+                    break
+                if not NAME_OK.match(e.name):
+                    continue
+                rel = d + "/" + e.name
+                is_dir = e.is_dir(follow_symlinks=False)
+                if protected(rel, e.name, is_dir):
+                    continue
+                if is_dir:
+                    stack.append(rel)
+                if q in rel.lower():
+                    if e.is_symlink():
+                        real = os.path.realpath(os.path.join(HOME, rel))
+                        if not root_of(real) or protected_real(real, is_dir):
+                            continue
+                    hits.append({"path": rel, "type": "dir" if is_dir else "file",
+                                 "readable": is_dir or readable_type(rel, e.name, kind)})
+                    if len(hits) >= MAX_HITS:
+                        partial = True
+                        stack = []
+                        break
+        if partial:
+            break
+    out({"q": q, "hits": hits, "partial": partial, "visited": visited})
+
+
+BT_LINE = re.compile(r"^(/\S+)\s+(.*)$")
+# btool prints paths with SPLUNK_HOME as Splunk knows it, which may be a link to the real folder.
+HOME_PREFIXES = sorted({p.rstrip("/") for p in (HOME, os.environ.get("OPSX_SPLUNK_HOME") or "", os.environ.get("SPLUNK_HOME") or "") if p},
+                       key=len, reverse=True)
+
+
+def bt_rel(path):
+    for p in HOME_PREFIXES:
+        if path.startswith(p + "/"):
+            return path[len(p) + 1:]
+    return None
+
+
+def v_btool(a):
+    conf = str(a.get("conf") or "")
+    if not CONF_OK.match(conf):
+        raise Refused("bad conf name")
+    argv = [os.path.join(HOME, "bin/splunk"), "btool", conf, "list"]
+    stanza = a.get("stanza")
+    if stanza:
+        if not isinstance(stanza, str) or not STANZA_OK.match(stanza) or stanza.startswith("-"):
+            raise Refused("bad stanza")
+        argv.append(stanza)
+    argv.append("--debug")
+    app = a.get("app")
+    if app:
+        if not isinstance(app, str) or not APP_OK.match(app):
+            raise Refused("bad app")
+        argv.append("--app=" + app)
+    try:
+        p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, cwd=HOME)
+    except subprocess.TimeoutExpired:
+        out({"error": "btool took longer than 60 s", "code": "failed"}, 4)
+    except OSError as e:
+        out({"error": "can't run btool: " + (e.strerror or "error"), "code": "failed"}, 4)
+    files, index, stanzas, cur, last = [], {}, [], None, None
+    hidden = 0
+    for raw in p.stdout.decode("utf-8", errors="replace").split("\n"):
+        line = raw.rstrip("\r")
+        if not line.strip():
+            continue
+        m = BT_LINE.match(line)
+        path = bt_rel(m.group(1)) if m else None
+        if path is None:
+            if last is not None:  # continuation of a multi-line value
+                v, h = mask_value(last[0], last[1] + "\n" + line)
+                last[1] = v
+                hidden += 1 if h and not last[3] else 0
+                last[3] = last[3] or h
+            continue
+        rest = m.group(2)
+        if path not in index:
+            index[path] = len(files)
+            files.append(path)
+        fi = index[path]
+        if rest.startswith("[") and rest.rstrip().endswith("]"):
+            cur = {"name": rest.strip()[1:-1], "file": fi, "settings": []}
+            stanzas.append(cur)
+            last = None
+            continue
+        if cur is None:
+            continue
+        kv = rest.split("=", 1)
+        key = kv[0].strip()
+        value = kv[1].strip() if len(kv) > 1 else ""
+        value, h = mask_value(key, value)
+        hidden += 1 if h else 0
+        last = [key, value, fi, h]
+        cur["settings"].append(last)
+    for s in stanzas:
+        s["settings"] = [[k, v, f] for k, v, f, _h in s["settings"]]
+    res = {"conf": conf, "stanza": stanza or None, "app": app or None, "files": files, "stanzas": stanzas, "hidden": hidden,
+           "exit": p.returncode, "stderr": p.stderr.decode("utf-8", errors="replace")[-600:], "partial": None}
+    if enc_len(res) > BUDGET:
+        res["stanzas"] = [{"name": s["name"], "file": s["file"], "count": len(s["settings"])} for s in stanzas]
+        res["partial"] = "names"
+        while enc_len(res) > BUDGET and len(res["stanzas"]) > 20:
+            res["stanzas"] = res["stanzas"][: len(res["stanzas"]) * 3 // 4]
+            res["partial"] = "some-names"
+    out(res)
+
+
+VERBS = {"info": v_info, "list": v_list, "read": v_read, "find": v_find, "stat": v_stat, "btool": v_btool}
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in VERBS:
+        out({"error": "unknown request", "code": "refused"}, 2)
+    arg = sys.argv[2]
+    if len(arg) > 2000 or not re.match(r"^[A-Za-z0-9_-]*$", arg):
+        out({"error": "bad argument", "code": "refused"}, 2)
+    try:
+        a = json.loads(base64.urlsafe_b64decode(arg + "=" * (-len(arg) % 4)).decode("utf-8")) if arg else {}
+        if not isinstance(a, dict):
+            raise ValueError("not an object")
+    except Exception:
+        out({"error": "bad argument", "code": "refused"}, 2)
+    try:
+        VERBS[sys.argv[1]](a)
+    except Refused as e:
+        out({"error": str(e), "code": "refused"}, 2)
+    except (ValueError, TypeError):
+        out({"error": "bad argument", "code": "refused"}, 2)
+
+
+if __name__ == "__main__" or __name__ == "<stdin>":
+    main()
