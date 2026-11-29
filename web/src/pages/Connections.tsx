@@ -107,39 +107,71 @@ export function Doctor({
   );
 }
 
+// OpsX's own SSM documents (server/src/execution/ssm-documents.ts): each runs one fixed program. The connection stores
+// which one it uses; the Connection Doctor checks exactly that document.
+const SSM_DOCUMENTS = [
+  { name: "OpsX-Diagnostic", label: "OpsX-Diagnostic: allow-listed diagnostic commands" },
+  { name: "OpsX-SplunkControl", label: "OpsX-SplunkControl: Splunk start / stop / restart" },
+  { name: "OpsX-SplunkConfig", label: "OpsX-SplunkConfig: read-only configuration reader" },
+  { name: "OpsX-SplunkConfigApply", label: "OpsX-SplunkConfigApply: approved configuration changes" },
+];
+
+/** An existing connection to edit (what the list returns; the secret is never returned). */
+export interface EditableConnection {
+  id: string;
+  name: string;
+  kind: string;
+  customer_id: string | null;
+  host: string | null;
+  port: number;
+  use_tls: boolean;
+  username: string | null;
+  has_secret: boolean;
+  settings: Record<string, unknown> | null;
+}
+
 export function NewConnection({
   customers,
   onDone,
+  initial,
+  onCancel,
 }: {
   customers: Array<{ id: string; name: string }>;
   onDone: () => void;
+  /** Edit this connection instead of adding one: same id, so bindings stay; an empty secret keeps the stored one. */
+  initial?: EditableConnection;
+  onCancel?: () => void;
 }) {
+  const s0 = (initial?.settings ?? {}) as Record<string, string | boolean | undefined>;
+  const str0 = (k: string) => (typeof s0[k] === "string" ? (s0[k] as string) : "");
+  const editing = !!initial;
   const [f, setF] = useState({
-    name: "",
-    kind: "splunk",
-    host: "",
-    port: 8089,
-    useTls: true,
-    username: "",
+    name: initial?.name ?? "",
+    kind: initial?.kind ?? "splunk",
+    host: initial?.host ?? "",
+    port: initial?.port ?? 8089,
+    useTls: initial?.use_tls ?? true,
+    username: initial?.username ?? "",
     secret: "",
-    customerId: "",
-    region: "",
-    accountId: "",
-    roleArn: "",
-    externalId: "",
-    document: "",
-    auth: "bearer",
-    authHeader: "",
-    basePath: "",
-    healthPath: "",
-    integration: "",
-    allowPrivate: false,
-    mailProvider: "smtp",
-    mailFrom: "",
-    mailSecurity: "starttls",
-    tenantId: "",
-    clientId: "",
+    customerId: initial?.customer_id ?? "",
+    region: str0("region"),
+    accountId: str0("accountId"),
+    roleArn: str0("roleArn"),
+    externalId: str0("externalId"),
+    document: str0("document") || "OpsX-Diagnostic",
+    auth: str0("auth") || "bearer",
+    authHeader: str0("authHeader"),
+    basePath: str0("basePath"),
+    healthPath: str0("healthPath"),
+    integration: str0("integration"),
+    allowPrivate: s0.allowPrivate === true,
+    mailProvider: str0("provider") || "smtp",
+    mailFrom: str0("from"),
+    mailSecurity: str0("security") || "starttls",
+    tenantId: str0("tenantId"),
+    clientId: str0("clientId"),
   });
+  const customDoc = !SSM_DOCUMENTS.some((d) => d.name === f.document);
   const isMail = f.kind === "email";
   const m365 = isMail && f.mailProvider === "m365";
   const isApi = f.kind === "http";
@@ -168,8 +200,9 @@ export function NewConnection({
         clientId,
         ...base
       } = f;
-      await api.post("/connections", {
-        ...base,
+      const { kind: _kind, ...rest } = base;
+      const payload = {
+        ...(editing ? rest : base),
         host: exec ? undefined : m365 ? "graph.microsoft.com" : f.host,
         port: m365 ? 443 : f.port,
         customerId: f.customerId || undefined,
@@ -194,10 +227,12 @@ export function NewConnection({
                   accountId,
                   roleArn: roleArn || undefined,
                   externalId: externalId || undefined,
-                  document: document || undefined,
+                  document: document.trim() || undefined,
                 }
               : undefined,
-      });
+      };
+      if (editing) await api.put(`/connections/${initial!.id}`, { ...payload, customerId: f.customerId || null, username: f.username || null });
+      else await api.post("/connections", payload);
       onDone();
     } catch (err) {
       setError(err);
@@ -205,11 +240,18 @@ export function NewConnection({
   };
   return (
     <form className="card stack" onSubmit={submit}>
-      <h2>Add connection</h2>
+      <h2>{editing ? `Edit ${initial!.name}` : "Add connection"}</h2>
+      {editing && (
+        <p className="hint">
+          Same connection: servers bound to it, trusted host keys and the set-ups that use it stay. Leave a secret field
+          empty to keep the stored one. Changing how OpsX connects resets the Connection Doctor result.
+        </p>
+      )}
       <div className="form">
         <label className="field">
           Type
           <select
+            disabled={editing}
             value={f.kind}
             onChange={(e) =>
               setF({
@@ -423,14 +465,33 @@ export function NewConnection({
             <label className="field">
               SSM document{" "}
               <span className="hint">
-                optional; OpsX's own document that runs only allowed commands
+                which OpsX document this connection runs; the Connection Doctor checks exactly this one
               </span>
-              <input
-                value={f.document}
-                placeholder="OpsX-Diagnostic"
-                onChange={(e) => setF({ ...f, document: e.target.value })}
-              />
+              <select
+                value={customDoc ? "__other" : f.document}
+                onChange={(e) => setF({ ...f, document: e.target.value === "__other" ? "" : e.target.value })}
+                required
+              >
+                {SSM_DOCUMENTS.map((d) => (
+                  <option key={d.name} value={d.name}>
+                    {d.label}
+                  </option>
+                ))}
+                <option value="__other">Another name…</option>
+              </select>
             </label>
+            {customDoc && (
+              <label className="field">
+                Document name{" "}
+                <span className="hint">it must still be one of OpsX's documents (the Doctor checks its content)</span>
+                <input
+                  value={f.document}
+                  placeholder="OpsX-SplunkConfig"
+                  onChange={(e) => setF({ ...f, document: e.target.value })}
+                  required
+                />
+              </label>
+            )}
           </>
         )}
         {!ssm && !m365 && (
@@ -479,7 +540,7 @@ export function NewConnection({
           <label className="field" style={{ gridColumn: "1 / -1" }}>
             Private key{" "}
             <span className="hint">
-              OpenSSH or PEM; stored encrypted, never shown again
+              {editing ? "leave empty to keep the stored key" : "OpenSSH or PEM; stored encrypted, never shown again"}
             </span>
             <textarea
               className="mono"
@@ -488,7 +549,7 @@ export function NewConnection({
               onChange={(e) => setF({ ...f, secret: e.target.value })}
               spellCheck={false}
               autoComplete="off"
-              required
+              required={!editing}
             />
           </label>
         )}
@@ -496,9 +557,11 @@ export function NewConnection({
           <label className="field">
             {f.kind === "slack" ? "Webhook URL" : "Password / token"}{" "}
             <span className="hint">
-              {f.kind === "slack"
-                ? "https://hooks.slack.com/… — host hooks.slack.com, port 443; stored encrypted"
-                : "stored encrypted, never shown again"}
+              {editing && initial?.has_secret
+                ? "leave empty to keep the stored one"
+                : f.kind === "slack"
+                  ? "https://hooks.slack.com/… — host hooks.slack.com, port 443; stored encrypted"
+                  : "stored encrypted, never shown again"}
             </span>
             <input
               type="password"
@@ -520,8 +583,13 @@ export function NewConnection({
         )}
       </div>
       <ErrorNote error={error} />
-      <div>
-        <button className="btn btn-primary">Save connection</button>
+      <div className="aws-filters">
+        <button className="btn btn-primary">{editing ? "Save changes" : "Save connection"}</button>
+        {onCancel && (
+          <button type="button" className="btn" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
     </form>
   );

@@ -33,7 +33,9 @@ out of date) and `deploy/splunk-config/test-splunkconf.sh`.
 **AWS SSM:** create the Command document `OpsX-SplunkConfig` from `deploy/splunk-config/OpsX-SplunkConfig.ssm.json`.
 Give OpsX's SSM role `ssm:SendCommand` on that document for the Splunk instance (same shape as the control policy in
 `splunk-control.md`), plus `ssm:GetCommandInvocation`. Then add a connection: Settings › Connections › AWS SSM,
-document `OpsX-SplunkConfig`.
+document `OpsX-SplunkConfig` (pick it in the list). An existing connection without a document: **Edit** it and pick
+the document; its server bindings stay. The Connection Doctor checks exactly that document. If AWS refuses to create
+the document, use the current file from the repository (older copies had a `{1,2000}` pattern AWS rejects).
 
 **SSH:** Settings › Connections › SSH, user `opsx-splunkconf`, with the private key that matches the public key you
 gave the installer.

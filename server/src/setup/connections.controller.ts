@@ -8,8 +8,11 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
   Req,
 } from "@nestjs/common";
+import { SSM_DOCUMENT } from "../execution/adapters";
+import { applierConnectionProblem, readerConnectionProblem } from "../splunk-config/channel";
 import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
@@ -157,6 +160,36 @@ function kindSettings(
     Object.entries(out).filter(([, v]) => v !== undefined),
   ) as Record<string, string>;
 }
+/** SSM connections always store their document by name (never an implicit default the Doctor has to guess). */
+function withDocument(kind: string, s: Record<string, unknown>): Record<string, unknown> {
+  return kind === "aws_ssm" && !s.document ? { ...s, document: SSM_DOCUMENT } : s;
+}
+
+/**
+ * Why this edit would break a place that relies on the connection (null = fine): Splunk control needs its own
+ * document/user, the configuration reader and apply step theirs. Pure, so it is tested without a database.
+ */
+export function usageProblem(
+  uses: { control: string[]; reader: string[]; applier: string[] },
+  next: { kind: string; settings: Record<string, unknown>; username: string | null },
+): string | null {
+  const c = { kind: next.kind, settings: next.settings as Record<string, string>, username: next.username };
+  const list = (xs: string[]) => xs.join(", ");
+  if (uses.control.length) {
+    const ok = c.kind === "aws_ssm" ? c.settings.document === "OpsX-SplunkControl" : c.username === "opsx-splunkctl";
+    if (!ok) return `This connection is the Splunk control channel for ${list(uses.control)}: it must keep ${c.kind === "aws_ssm" ? "the document OpsX-SplunkControl" : "the user opsx-splunkctl"}. Change the set-up there first.`;
+  }
+  if (uses.reader.length) {
+    const p = readerConnectionProblem(c);
+    if (p) return `This connection is the configuration reader for ${list(uses.reader)}. ${p} Change the set-up in Configuration › Access first.`;
+  }
+  if (uses.applier.length) {
+    const p = applierConnectionProblem(c);
+    if (p) return `This connection is the configuration apply channel for ${list(uses.applier)}. ${p} Change the set-up in Configuration › Access first.`;
+  }
+  return null;
+}
+
 const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k.host, k.port, k.use_tls, k.username, k.settings,
   (k.secret_id IS NOT NULL) AS has_secret, k.tls_fingerprint, k.status, k.last_test_at, k.last_test_result, k.created_at,
   (SELECT row_to_json(d) FROM (SELECT status, started_at, finished_at, steps FROM discovery_runs
@@ -222,7 +255,7 @@ export class ConnectionsController {
             exec ? false : bool(body, "useTls", true),
             text(body, "username", { optional: true, max: 200 }),
             secretId,
-            JSON.stringify(kindSettings(kind, body)),
+            JSON.stringify(withDocument(kind, kindSettings(kind, body))),
           ],
         );
         return rows[0];
@@ -242,6 +275,86 @@ export class ConnectionsController {
         );
       throw error;
     }
+  }
+
+  /**
+   * Edits a connection in place: same id, so server bindings, host-key pins and every set-up that points at it stay.
+   * The type can't change. An empty secret keeps the stored one (it is never returned); a new one replaces it.
+   * Anything that changes how OpsX connects resets the Doctor result, and a new host forgets a pinned certificate.
+   */
+  @Put(":id")
+  @Roles("admin")
+  async update(@Param("id") id: string, @Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
+    const cur = await one<{
+      id: string; name: string; kind: string; customer_id: string | null; host: string | null; port: number; use_tls: boolean;
+      username: string | null; settings: Record<string, unknown> | null; secret_id: string | null;
+    }>("SELECT id, name, kind::text AS kind, customer_id, host, port, use_tls, username, settings, secret_id FROM connections WHERE id = $1", [uuid(id)]);
+    if (!cur) throw new NotFoundException();
+    if (body?.kind !== undefined && body.kind !== cur.kind) throw new BadRequestException("A connection's type can't change; add a new connection instead.");
+    const kind = cur.kind;
+    const exec = EXEC.has(kind);
+    const has = (k: string) => body !== null && typeof body === "object" && k in body;
+    const name = has("name") ? reqText(body, "name", 120) : cur.name;
+    let host = cur.host;
+    if (!exec && has("host")) {
+      host = reqText(body, "host", 253);
+      if (!/^[A-Za-z0-9.-]+$|^[0-9a-fA-F:]+$/.test(host)) throw new BadRequestException("Host must be a hostname or IP address (no URL).");
+    }
+    const port = kind === "aws_ssm" ? 443 : has("port") ? int(body, "port", 1, 65535) : cur.port;
+    const useTls = exec ? false : has("useTls") ? bool(body, "useTls", true) : cur.use_tls;
+    const username = kind === "aws_ssm" ? null : has("username") ? (text(body, "username", { optional: true, max: 200 }) ?? null) : cur.username;
+    const customerId = has("customerId") ? (body.customerId ? uuid(String(body.customerId)) : null) : cur.customer_id;
+    // Kinds whose settings OpsX validates are replaced as a whole when sent; others keep what they have.
+    const validated = ["http", "email", "aws_ssm"].includes(kind);
+    const settings = validated && has("settings") ? withDocument(kind, kindSettings(kind, body)) : (cur.settings ?? {});
+    const secret = typeof body?.secret === "string" && body.secret ? body.secret : null;
+    if (kind === "aws_ssm" && secret) throw new BadRequestException("An SSM connection has no secret: it uses OpsX's instance role or a role to assume.");
+    if (secret && secret.length > (kind === "ssh" ? 16000 : 4000)) throw new BadRequestException("Secret is too long.");
+    // Places that rely on this connection keep working, or the edit is refused.
+    const [control, reader, applier] = await Promise.all([
+      query<{ name: string }>("SELECT sp.name FROM splunk_controls c JOIN connections sp ON sp.id = c.splunk_connection_id WHERE c.control_connection_id = $1", [cur.id]),
+      query<{ name: string }>("SELECT sp.name FROM splunk_config_access a JOIN connections sp ON sp.id = a.splunk_connection_id WHERE a.reader_connection_id = $1", [cur.id]),
+      query<{ name: string }>("SELECT sp.name FROM splunk_config_access a JOIN connections sp ON sp.id = a.splunk_connection_id WHERE a.applier_connection_id = $1", [cur.id]),
+    ]);
+    const problem = usageProblem({ control: control.map((r) => r.name), reader: reader.map((r) => r.name), applier: applier.map((r) => r.name) }, { kind, settings, username });
+    if (problem) throw new ConflictException(problem);
+    const changed = [
+      name !== cur.name && "name",
+      host !== cur.host && "host",
+      port !== cur.port && "port",
+      useTls !== cur.use_tls && "useTls",
+      username !== cur.username && "username",
+      customerId !== cur.customer_id && "customer",
+      JSON.stringify(settings) !== JSON.stringify(cur.settings ?? {}) && "settings",
+      secret && "secret",
+    ].filter(Boolean) as string[];
+    if (!changed.length) return { ok: true, changed };
+    const reconnect = changed.some((c) => ["host", "port", "useTls", "username", "settings", "secret"].includes(c));
+    const newHost = host !== cur.host || port !== cur.port;
+    try {
+      await tx(async (c) => {
+        let secretId = cur.secret_id;
+        if (secret) {
+          secretId = (await c.query<{ id: string }>("INSERT INTO secrets (purpose, ciphertext) VALUES ($1, $2) RETURNING id", ["connection", seal(secret)])).rows[0].id;
+        }
+        await c.query(
+          `UPDATE connections SET name = $2, host = $3, port = $4, use_tls = $5, username = $6, customer_id = $7, settings = $8, secret_id = $9,
+             tls_fingerprint = CASE WHEN $10 THEN NULL ELSE tls_fingerprint END,
+             status = CASE WHEN $11 THEN 'not_tested' ELSE status END,
+             last_test_result = CASE WHEN $11 THEN NULL ELSE last_test_result END,
+             updated_at = NOW()
+           WHERE id = $1`,
+          [cur.id, name, host, port, useTls, username, customerId, JSON.stringify(settings), secretId, newHost, reconnect],
+        );
+        if (secret && cur.secret_id) await c.query("DELETE FROM secrets WHERE id = $1", [cur.secret_id]);
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") throw new BadRequestException("A connection with this name already exists.");
+      throw error;
+    }
+    await audit(req.auth.user, "connection.updated", { type: "connection", id: cur.id },
+      { name, kind, changed, document: kind === "aws_ssm" ? settings.document : undefined, certificateForgotten: newHost && !exec }, clientIp(req));
+    return { ok: true, changed };
   }
 
   // Slack only: send one test message to check the webhook. The URL itself is never returned or logged.

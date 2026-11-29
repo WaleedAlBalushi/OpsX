@@ -35,6 +35,7 @@ interface Conn {
   use_tls: boolean;
   username: string | null;
   has_secret: boolean;
+  settings: Record<string, unknown> | null;
   tls_fingerprint: string | null;
   status: string;
   last_test_at: string | null;
@@ -301,6 +302,7 @@ export function ConnectionsPage() {
   const canTest = role !== "viewer";
   const lead = isAdmin || role === "soc_lead";
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
@@ -411,8 +413,20 @@ export function ConnectionsPage() {
                         )}
                         {(k.last_test_result || k.last_discovery) && <Button size="sm" variant="ghost" aria-expanded={open === k.id} onClick={() => setOpen(open === k.id ? null : k.id)}>{open === k.id ? "Hide result" : "Show result"}</Button>}
                         {isAdmin && k.tls_fingerprint && <Button size="sm" variant="ghost" onClick={() => forget(k)}>Forget certificate</Button>}
+                        {isAdmin && <Button size="sm" variant="ghost" aria-expanded={editing === k.id} onClick={() => setEditing(editing === k.id ? null : k.id)}>{editing === k.id ? "Close edit" : "Edit"}</Button>}
                         {isAdmin && <Button size="sm" variant="ghost" className="text-status-bad hover:text-status-bad" onClick={() => remove(k)}>Delete</Button>}
                       </div>
+                      {editing === k.id && (
+                        <div className="legacy">
+                          <NewConnection
+                            customers={customers.data ?? []}
+                            initial={k}
+                            onCancel={() => setEditing(null)}
+                            onDone={() => { setEditing(null); list.reload(); }}
+                          />
+                        </div>
+                      )}
+                      {k.kind === "aws_ssm" && <p className="text-xs text-muted-foreground">SSM document <span className="font-mono">{String(k.settings?.document ?? "not set (uses OpsX-Diagnostic)")}</span></p>}
                       {k.health && (
                         <p className="flex flex-wrap items-center gap-2 text-sm">
                           <span className="text-muted-foreground">Splunk health report</span>
