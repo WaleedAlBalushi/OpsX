@@ -145,6 +145,12 @@ j=$(run read '{"path":"var/log/splunk/splunkd.log","offset":0}' | dec)
 expect "head starts at 0" "$(echo "$j" | q 'd["offset"]')" "0"
 expect "head ends on a line" "$(echo "$j" | q 'd["text"].endswith(chr(10))')" "True"
 
+# Splunk's own .spec files (setting explanations) are readable in etc/system/README
+mkdir -p "$H/etc/system/README"
+printf '[default]\nhost = <string>\n* The host of the events.\n' > "$H/etc/system/README/inputs.conf.spec"
+expect "spec readable" "$(run read '{"path":"etc/system/README/inputs.conf.spec"}' | dec | q '"The host of the events" in d["text"]')" "True"
+expect "etc/system lists README" "$(run list '{"path":"etc/system"}' | dec | q '",".join(e["name"] for e in d["entries"])')" "default,local,README"
+
 # stat of several files: each answered or refused on its own
 j=$(run stat '{"paths":["etc/system/local/inputs.conf","etc/auth/splunk.secret"]}' | dec)
 expect "stat many ok" "$(echo "$j" | q 'd["files"][0]["path"]')" "etc/system/local/inputs.conf"
@@ -152,7 +158,7 @@ expect "stat many refused" "$(echo "$j" | q 'd["files"][1]["error"]')" "outside 
 
 # search
 j=$(run find '{"q":"inputs.conf"}' | dec)
-expect "find" "$(echo "$j" | q '",".join(sorted(h["path"] for h in d["hits"]))')" "etc/system/default/inputs.conf,etc/system/local/inputs.conf"
+expect "find" "$(echo "$j" | q '",".join(sorted(h["path"] for h in d["hits"]))')" "etc/system/README/inputs.conf.spec,etc/system/default/inputs.conf,etc/system/local/inputs.conf"
 j=$(run find '{"q":"secret"}' | dec)
 expect "find skips protected" "$(echo "$j" | q 'len(d["hits"])')" "0"
 j=$(run find '{"q":"passwd"}' | dec)

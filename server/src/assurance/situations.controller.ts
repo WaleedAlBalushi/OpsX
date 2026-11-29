@@ -241,7 +241,14 @@ export class SituationsController {
          FROM spl_runs r JOIN users u ON u.id = r.requested_by WHERE r.situation_ref = $1 ORDER BY r.requested_at DESC LIMIT 20`,
       [row.id],
     );
-    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST, actions, searches };
+    // Configuration and file excerpts saved as evidence from the explorers (Phase 4): what a file said, when, where.
+    const evidence = await query(
+      `SELECT e.id, e.kind, e.source, e.target_id, e.target_name, e.path, e.conf, e.stanza, e.app, e.lines, e.file_mtime, e.file_sha256,
+         e.content, e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by
+       FROM situation_evidence e JOIN users u ON u.id = e.captured_by WHERE e.situation_id = $1 ORDER BY e.captured_at DESC LIMIT 30`,
+      [row.id],
+    );
+    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST, actions, searches, evidence };
   }
 
   // A person's correction: these issues are a different problem. They move to a new situation and stay there.

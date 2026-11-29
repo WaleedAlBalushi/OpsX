@@ -23,6 +23,7 @@ import { isCloud, readRest } from "../operations/splunk-control";
 import { oneOf, uuid } from "../validate";
 import { applierConnectionProblem, configAccessOf, readerConnectionProblem, runReader, type ConfigAccess } from "./channel";
 import { CONFIG_RESOURCE, editProblem, isEditablePath } from "./change";
+import { explain, parseSpec, type SpecEntry } from "./spec";
 import {
   APP_NAME,
   changedSinceStart,
@@ -315,6 +316,41 @@ export class SplunkConfigController {
   }
 
   /**
+   * What a setting means, from that server's own Splunk spec file (etc/system/README/<conf>.conf.spec). Read once per
+   * Splunk and .conf (in windows that fit the channel) and kept for 6 hours. No spec entry = "no explanation", never
+   * a guess.
+   */
+  @Get(":id/explain")
+  @Roles("engineer", "soc_lead", "admin")
+  async explainSetting(
+    @Param("id") id: string,
+    @Query("conf") conf: string | undefined,
+    @Query("key") key: string | undefined,
+    @Query("stanza") stanza: string | undefined,
+    @Req() req: AuthedRequest,
+  ) {
+    const a = await mustView(req, id);
+    const c = String(conf ?? "").replace(/\.conf$/, "");
+    if (!CONF_NAME.test(c)) throw new BadRequestException("Give a .conf name like inputs or props.");
+    const k = String(key ?? "").trim();
+    if (!k || k.length > 200 || /[\s=]/.test(k)) throw new BadRequestException("Give one setting name.");
+    const s = stanza ? String(stanza).slice(0, 300) : null;
+    let entries: SpecEntry[];
+    try {
+      entries = await specOf(a, c);
+    } catch (e) {
+      if (e instanceof ConfigError && e.code === "refused" && /no such file/.test(e.message))
+        return { conf: c, key: k, stanza: s, entries: [], source: null, note: `This Splunk has no ${c}.conf.spec in etc/system/README (an app may ship its own in its README folder).` };
+      fail(e);
+    }
+    const found = explain(entries, k, s);
+    return {
+      conf: c, key: k, stanza: s, entries: found, source: `etc/system/README/${c}.conf.spec`,
+      note: found.length ? null : `${c}.conf.spec on this Splunk doesn't describe ${k}. It may be an app's own setting or a typo (btool check would flag it).`,
+    };
+  }
+
+  /**
    * The four layers for one .conf name (optionally one stanza, one app context): Effective (btool --debug, each
    * setting with its source file), On disk facts (each source file's change time), Splunk reports (REST, for one
    * stanza) and Pending (files changed after splunkd's last start; Splunk's own restart messages).
@@ -351,6 +387,9 @@ export class SplunkConfigController {
       restMessages(a.splunkId),
     ]);
     const startup = rest?.startedAt ? Math.floor(Date.parse(rest.startedAt) / 1000) : null;
+    // The service as Splunk Control last read it (Phase 2): running, process, start time. Stored, not re-read here.
+    const control = await one<{ last_status: Record<string, unknown> | null; last_status_at: string | null }>(
+      "SELECT last_status, last_status_at FROM splunk_controls WHERE splunk_connection_id = $1", [a.splunkId]);
     const files = Array.isArray(facts) ? facts : [];
     if (reported?.content && stanzas.length === 1) stanzas[0].settings = compareReported(stanzas[0].settings, reported.content);
     await audit(req.auth.user, "splunk.config.effective", { type: "connection", id: a.splunkId },
@@ -367,12 +406,47 @@ export class SplunkConfigController {
       filesError: Array.isArray(facts) ? null : facts.error,
       splunkStartedAt: rest?.startedAt ?? null,
       restOk: rest?.ok ?? false,
+      splunkVersion: rest?.version ?? null,
+      splunkHealth: rest?.health ?? null,
+      service: control
+        ? {
+            controlled: true,
+            state: (control.last_status?.state as string | undefined) ?? null,
+            pid: (control.last_status?.pid as string | undefined) ?? null,
+            since: (control.last_status?.since as string | undefined) ?? null,
+            mode: (control.last_status?.mode as string | undefined) ?? null,
+            readAt: control.last_status_at,
+          }
+        : { controlled: false },
       changedSinceStart: changedSinceStart(files, startup),
       restartMessages: messages.messages,
       messagesError: messages.error,
       reported: reported ? { context: reported.context, error: reported.error } : null,
     };
   }
+}
+
+const SPEC_TTL_MS = 6 * 3600_000;
+const specCache = new Map<string, { at: number; entries: SpecEntry[] }>();
+/** The whole spec file, read window by window (each fits SSM's output), parsed and cached. */
+async function specOf(a: ConfigAccess, conf: string): Promise<SpecEntry[]> {
+  const key = `${a.splunkId}:${conf}`;
+  const hit = specCache.get(key);
+  if (hit && Date.now() - hit.at < SPEC_TTL_MS) return hit.entries;
+  const path = `etc/system/README/${conf}.conf.spec`;
+  let text = "";
+  let offset = 0;
+  for (let i = 0; i < 20; i++) {
+    const w = await runReader(a, "read", { path, offset });
+    text += String(w.text ?? "");
+    const end = Number(w.end ?? 0);
+    if (!(end > offset) || end >= Number(w.size ?? 0)) break;
+    offset = end;
+  }
+  const entries = parseSpec(text);
+  if (specCache.size > 200) specCache.clear();
+  specCache.set(key, { at: Date.now(), entries });
+  return entries;
 }
 
 function clearCache(splunkId: string) {

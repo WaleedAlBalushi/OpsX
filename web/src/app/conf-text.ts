@@ -135,7 +135,40 @@ export function counterpart(path: string): string | null {
   return null;
 }
 
-export type DiffOp = { t: "same" | "add" | "del"; a: number | null; b: number | null; s: string };
+/** The setting on a line ("key = value"), or null for comments, stanzas and other lines. */
+export function keyAtLine(text: string, line: number): string | null {
+  const l = text.split("\n")[line - 1] ?? "";
+  if (/^\s*[#[]/.test(l)) return null;
+  const m = KV.exec(l);
+  return m ? m[2].trim() : null;
+}
+
+// splunkd.log components that write about each kind of configuration (Splunk's component names in the log line).
+const LOG_COMPONENTS: Record<string, string[]> = {
+  inputs: ["TailReader", "TailingProcessor", "WatchedFile", "FileTracker", "TcpInputProc", "TcpInputConfig", "UDPInputProcessor", "ExecProcessor", "ModularInputs", "WinEventLog", "HttpInputDataHandler", "ArchiveProcessor"],
+  props: ["DateParserVerbose", "AggregatorMiningProcessor", "LineBreakingProcessor", "regexExtractionProcessor", "HeaderProcessor", "CharsetConvertor"],
+  transforms: ["regexExtractionProcessor", "TransformsProcessor", "DataProcessor"],
+  outputs: ["TcpOutputProc", "TcpOutputFd", "AutoLoadBalancedConnectionStrategy", "TcpOutputQ", "IndexerDiscovery"],
+  indexes: ["IndexProcessor", "BucketMover", "HotBucketRoller", "DatabaseDirectoryManager", "IndexWriter", "IndexConfig", "BucketReplicator"],
+  savedsearches: ["SavedSplunker", "SearchScheduler", "DispatchManager", "DispatchReaper", "SavedSearchAdminHandler"],
+  limits: ["SearchScheduler", "DispatchManager", "SavedSplunker", "ConcurrencyQuota"],
+  authorize: ["AuthorizationManager", "UserManager", "ConcurrencyQuota"],
+  authentication: ["AuthenticationManager", "AuthenticationProviderLDAP", "ScopedLDAPConnection", "SAMLConfig"],
+  server: ["ServerConfig", "CMMaster", "CMSlave", "CMPeer", "CMManager", "KVStore", "SHCMaster", "SHCSlave", "SSLCommon", "HealthReporter"],
+  web: ["UiHttpListener", "HttpListener", "WebServer"],
+  serverclass: ["DeploymentServer", "DS_DC_Common", "DeployedApplication", "ClientSessionsManager"],
+  deploymentclient: ["DeploymentClient", "DC:DeploymentClient", "DC:PhonehomeThread"],
+  health: ["HealthReporter", "HealthChangeReporter", "PeriodicHealthReporter"],
+};
+/** Which splunkd.log lines relate to a .conf file: its components, or lines naming the file itself. */
+export function logFilterFor(conf: string | null, fileName: string): (line: string) => boolean {
+  const comps = (conf && LOG_COMPONENTS[conf]) || [];
+  const re = comps.length ? new RegExp(`\\s(${comps.map((c) => c.replace(/[.*+?^${}()|[\]\\:]/g, "\\$&")).join("|")})\\s`) : null;
+  return (line) => (re ? re.test(line) : false) || (!!fileName && line.includes(fileName));
+}
+export const hasLogComponents = (conf: string | null) => !!conf && conf in LOG_COMPONENTS;
+
+export type DiffOp ={ t: "same" | "add" | "del"; a: number | null; b: number | null; s: string };
 /**
  * Line diff (Myers). a/b line numbers are 1-based. Returns null when the files differ too much to show
  * (more than maxD changed lines) or are too large; the caller then says so instead of a partial diff.

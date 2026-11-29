@@ -50,6 +50,9 @@ function path(p: unknown): string {
   }
 }
 
+export async function mustViewFiles(req: AuthedRequest, id: string): Promise<FileAccess> {
+  return mustView(req, id);
+}
 async function mustView(req: AuthedRequest, id: string): Promise<FileAccess> {
   const a = await fileAccessOf(uuid(id));
   if (!a) throw new NotFoundException("File access isn't set up for this server.");

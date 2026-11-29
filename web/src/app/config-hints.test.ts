@@ -29,5 +29,6 @@ describe("where to look in the configuration for a problem", () => {
   it("links open the Effective view (running btool) or the file", () => {
     expect(hintLink("abc", configHints("scheduled_search", "search/Failed logins")[0])).toBe("/splunk/config/effective?splunk=abc&conf=savedsearches&stanza=Failed+logins&app=search&run=1");
     expect(hintLink("abc", { label: "x", why: "y", file: "var/log/splunk/scheduler.log" })).toBe("/splunk/config?splunk=abc&path=var%2Flog%2Fsplunk%2Fscheduler.log");
+    expect(hintLink("abc", { label: "x", why: "y", file: "f" }, "s1")).toBe("/splunk/config?splunk=abc&situation=s1&path=f");
   });
 });

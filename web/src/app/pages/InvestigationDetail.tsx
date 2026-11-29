@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ChevronRight, Download, Network, Printer, RefreshCw, Wrench } from "lucide-react";
-import { ConfigToCheck } from "./ConfigLinks";
+import { ConfigToCheck, SavedEvidence, type Evidence } from "./ConfigLinks";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
@@ -324,6 +324,8 @@ interface Detail extends Situation {
   /** Operations taken for this problem (a Splunk restart from its Control view, ADR-0011). */
   actions?: Array<{ id: string; number: number; action: string; target_kind: string; resource_name: string | null; status: string; requested_at: string; finished_at: string | null; error: string | null; requester: string }>;
   /** Searches run from this problem in Search studio (ADR-0012). */
+  /** Configuration and file excerpts saved from the explorers (Phase 4). */
+  evidence?: Evidence[];
   searches?: Array<{ id: string; batch_id: string; search_name: string | null; connection_name: string; state: string; result_count: number | null; requested_at: string; finished_at: string | null; requester: string }>;
   others: Array<{ id: string; title: string }>;
   causes: CauseOption[];
@@ -535,6 +537,7 @@ export function SituationPage() {
 
       {show("evidence") && (
         <div className="flex flex-col gap-5">
+          <SavedEvidence items={s.evidence ?? []} />
           {(points?.length ?? 0) > 0 && (
             <Section title="Events received around the start" description={`Events per 5 minutes · ${volume.data?.source ?? "Splunk"}`}>
               <div className="legacy">
@@ -611,7 +614,7 @@ export function SituationPage() {
             <Section title="Known problems" description={a.seenBefore ? "Context, not proof of this cause" : "None matched"}>
               {a.seenBefore ? <div className="legacy"><SeenBefore data={a.seenBefore} /></div> : <p className="text-sm text-muted-foreground">OpsX has not seen this problem before.</p>}
             </Section>
-            <ConfigToCheck splunkId={s.connection_id ?? null} kind={r?.issue.kind} subject={r?.issue.subject} />
+            <ConfigToCheck splunkId={s.connection_id ?? null} kind={r?.issue.kind} subject={r?.issue.subject} situationId={s.id} />
             <Section title="Changes" description="Linked, or within 2 hours of the start">
               {(r?.changes.length ?? 0) + (a.changes?.length ?? 0) === 0 ? (
                 <p className="text-sm text-muted-foreground">No change recorded near this problem.</p>

@@ -57,7 +57,8 @@ lead, admin; viewers never). Then **Check reader**: it shows the user it reads a
 - **Secrets:** values of passwords, tokens and keys are replaced with `********` on the server, and private-key files
   never open.
 
-Everything is read-only. Every file opened and every search is in the audit log (`server.files.*`).
+Save as evidence attaches a file excerpt to an investigation (read again on the server). Pick a customer to narrow the
+server list. Everything is read-only. Every file opened and every search is in the audit log (`server.files.*`).
 
 ## Rollback
 

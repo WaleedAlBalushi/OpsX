@@ -7,7 +7,7 @@ declare const expect: (v: unknown) => {
   toMatchObject: (w: unknown) => void;
   toBeNull: () => void;
 };
-import { confTokens, counterpart, diffCounts, diffLines, fileKind, findLines, logTokens, modeText, outline, placeOf, scriptTokens, settingsOf, sideBySide, sizeText, stanzaAt } from "./conf-text";
+import { confTokens, counterpart, diffCounts, diffLines, fileKind, findLines, keyAtLine, logFilterFor, logTokens, modeText, outline, placeOf, scriptTokens, settingsOf, sideBySide, sizeText, stanzaAt } from "./conf-text";
 
 const conf = `# inputs for the app
 host = lab01
@@ -86,6 +86,17 @@ describe("conf viewer text", () => {
     expect(scriptTokens("  image: nginx:1.27").map((t) => t.k)).toEqual(["plain", "key", "eq", "value"]);
     expect(scriptTokens("DB_PASSWORD=********").map((t) => t.k)).toEqual(["key", "eq", "masked"]);
     expect(scriptTokens("echo hello").map((t) => t.k)).toEqual(["key", "eq", "value"]);
+  });
+  it("knows the setting on a line and which log lines relate to a .conf", () => {
+    expect(keyAtLine(conf, 4)).toBe("index");
+    expect(keyAtLine(conf, 3)).toBeNull();
+    expect(keyAtLine(conf, 1)).toBeNull();
+    const f = logFilterFor("inputs", "inputs.conf");
+    expect(f("11-29-2026 10:00:00.000 +0000 WARN  TailReader [123 tailreader0] - Could not open file")).toBe(true);
+    expect(f("11-29-2026 10:00:00.000 +0000 INFO  Metrics - group=queue")).toBe(false);
+    expect(f("ERROR ConfPathMapper - bad stanza in /opt/splunk/etc/system/local/inputs.conf")).toBe(true);
+    expect(logFilterFor("savedsearches", "savedsearches.conf")("WARN  SavedSplunker - skipped")).toBe(true);
+    expect(logFilterFor(null, "")("anything")).toBe(false);
   });
   it("finds lines and formats sizes and permissions", () => {
     expect(findLines(conf.split("\n"), "INDEX")).toEqual([3, 8]);

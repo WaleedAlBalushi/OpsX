@@ -14,6 +14,8 @@ import {
   Lock,
   Maximize2,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   Pencil,
   PanelRightOpen,
@@ -40,6 +42,7 @@ import {
   logTokens,
   modeText,
   outline,
+  keyAtLine,
   placeOf,
   scriptTokens,
   settingsOf,
@@ -49,6 +52,7 @@ import {
   type Token,
 } from "../conf-text";
 import { ChangesView, ConfigEditor } from "./SplunkConfigEdit";
+import { EvidenceButton, KeyWithMeaning, RelatedLogs, ServiceStrip, SettingMeaning, type ServiceInfo } from "./SplunkConfigExtras";
 
 // Platforms › Splunk configuration (Phase 4, ADR-0014). Read-only. One question per view:
 // Explorer: "What do this Splunk's configuration files and logs say?" · Effective: "Which settings does Splunk end up
@@ -91,7 +95,7 @@ interface EffStanza { name: string; file: string; layer: Layer; settings: EffSet
 interface Effective {
   conf: string; stanza: string | null; app: string | null; partial: null | "names" | "some-names"; hidden: number; btool: { exit: number; stderr: string };
   stanzas: EffStanza[]; files: Array<{ path: string; mtime?: number; size?: number; error?: string }>; filesError: string | null; splunkStartedAt: string | null;
-  restOk: boolean; changedSinceStart: string[]; restartMessages: string[]; messagesError: string | null; reported: { context: string; error: string | null } | null;
+  restOk: boolean; splunkVersion?: string | null; splunkHealth?: string | null; service?: ServiceInfo; changedSinceStart: string[]; restartMessages: string[]; messagesError: string | null; reported: { context: string; error: string | null } | null;
 }
 
 const COMMON_CONFS = ["inputs", "outputs", "props", "transforms", "indexes", "server", "savedsearches", "limits", "web", "authorize", "distsearch",
@@ -225,6 +229,44 @@ export function SplunkConfigPage() {
   );
 }
 
+/**
+ * The target picker with a customer filter (customer relationships): whose Splunk or server you are in is always
+ * shown, and with several customers you can narrow the list. "Shared" is a Splunk or server without one customer.
+ */
+export function CustomerPicker({ items, pickedId, onPick, what }: { items: Array<{ id: string; name: string; customer: string | null }>; pickedId: string; onPick: (id: string) => void; what: string }) {
+  const customers = [...new Set(items.map((x) => x.customer ?? "Shared"))].sort();
+  const current = items.find((x) => x.id === pickedId);
+  const [cust, setCust] = useState(current?.customer ?? (customers.length > 1 ? "" : ""));
+  const list = cust ? items.filter((x) => (x.customer ?? "Shared") === cust) : items;
+  return (
+    <>
+      {customers.length > 1 && (
+        <label className="flex items-center gap-2">
+          <span className="text-muted-foreground">Customer</span>
+          <select
+            className={fieldCls}
+            value={cust}
+            onChange={(e) => {
+              setCust(e.target.value);
+              const first = items.find((x) => !e.target.value || (x.customer ?? "Shared") === e.target.value);
+              if (first && first.id !== pickedId) onPick(first.id);
+            }}
+          >
+            <option value="">All customers</option>
+            {customers.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="flex items-center gap-2">
+        <span className="text-muted-foreground">{what}</span>
+        <select className={cn(fieldCls, "min-w-56")} value={pickedId} onChange={(e) => onPick(e.target.value)}>
+          {list.map((x) => <option key={x.id} value={x.id}>{x.name}{customers.length > 1 && !cust ? ` · ${x.customer ?? "Shared"}` : ""}</option>)}
+        </select>
+      </label>
+    </>
+  );
+}
+
 function NotConnected({ targets }: { targets: Target[] }) {
   const { admin } = useRole();
   const configured = targets.filter((x) => x.configured);
@@ -243,12 +285,7 @@ function NotConnected({ targets }: { targets: Target[] }) {
 function TargetBar({ targets, picked, onPick }: { targets: Target[]; picked: Target; onPick: (id: string) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-      <label className="flex items-center gap-2">
-        <span className="text-muted-foreground">Splunk</span>
-        <select className={cn(fieldCls, "min-w-56")} value={picked.id} onChange={(e) => onPick(e.target.value)}>
-          {targets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-      </label>
+      <CustomerPicker items={targets} pickedId={picked.id} onPick={onPick} what="Splunk" />
       <span className="text-muted-foreground">{picked.customer ?? "Shared"}</span>
       {picked.environment && <StatusBadge tone={picked.environment === "production" ? "warn" : "info"} label={picked.environment} />}
       {picked.server && <span className="text-muted-foreground">server <span className="text-foreground">{picked.server}</span></span>}
@@ -288,6 +325,9 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
   const [findErr, setFindErr] = useState<unknown>(null);
   const [treeW, setTreeW] = useState(() => stored("opsx-conf-tree", 300));
   const [side, setSide] = useState(() => stored("opsx-conf-side", true));
+  const [treeOpen, setTreeOpen] = useState(() => stored("opsx-conf-tree-open", true));
+  // The investigation this was opened from (Configuration to check links carry ?situation=): Save as evidence goes there.
+  const situation = params.get("situation");
   const [full, setFull] = useState(false);
   const [line, setLine] = useState<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -300,6 +340,7 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
   }, [summary.data]);
   useEffect(() => store("opsx-conf-tree", treeW), [treeW]);
   useEffect(() => store("opsx-conf-side", side), [side]);
+  useEffect(() => store("opsx-conf-tree-open", treeOpen), [treeOpen]);
 
   const loadDir = useCallback(
     async (path: string, fresh = false) => {
@@ -379,7 +420,7 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
   const closeTab = (path: string) => {
     setTabs((ts) => {
       const rest = ts.filter((t) => t.path !== path);
-      if (active === path) setActive(rest.length ? rest[rest.length - 1].path : null);
+      if (activeRef.current === path) setActive(rest.length ? rest[rest.length - 1].path : null);
       return rest;
     });
   };
@@ -422,12 +463,49 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
         searchRef.current?.focus();
       }
       if (e.key === "Escape" && full) setFull(false);
+      // Alt+] / Alt+[ next and previous tab, Alt+W closes it (browser shortcuts like Ctrl+Tab stay the browser's).
+      if (e.altKey && (e.key === "]" || e.key === "[") && tabsRef.current.length) {
+        e.preventDefault();
+        const ts = tabsRef.current;
+        const i = Math.max(0, ts.findIndex((t) => t.path === activeRef.current));
+        setActive(ts[(i + (e.key === "]" ? 1 : ts.length - 1)) % ts.length].path);
+      }
+      if (e.altKey && e.key.toLowerCase() === "w" && activeRef.current) {
+        e.preventDefault();
+        closeTab(activeRef.current);
+      }
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, [full]);
 
   const tab = tabs.find((t) => t.path === active) ?? null;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  /** Open a path typed or pasted into the search box ("/" first): a file opens, a folder is revealed. */
+  const goTo = async (raw: string) => {
+    let p = raw.trim();
+    const h = splunkMode ? (info?.home ?? "").replace(/\/$/, "") : "";
+    if (h && (p === h || p.startsWith(`${h}/`))) p = p.slice(h.length);
+    p = p.replace(/^\/+|\/+$/g, "");
+    setQ("");
+    setHits(null);
+    if (!p) return reveal("");
+    const parent = parentOf(p);
+    reveal(p);
+    if (!dirs[parent]) await loadDir(parent);
+    try {
+      const r = await api.get<Listing>(`${base}/list?path=${enc(parent)}`);
+      const e = r.entries.find((x) => x.path === p);
+      if (e?.type === "dir") {
+        setExpanded((st) => new Set([...st, p]));
+        return;
+      }
+    } catch {
+      // the parent can't be listed: try the path as a file, which says why if it can't be opened
+    }
+    void openFile(p);
+  };
   const home = info?.home ?? null;
   const drag = useRef<{ x: number; w: number } | null>(null);
   const down = (e: PointerEvent<HTMLDivElement>) => {
@@ -452,13 +530,19 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
           full ? "fixed inset-2 z-50" : "h-[calc(100vh-15rem)] min-h-[560px] max-lg:h-auto max-lg:min-h-0",
         )}
       >
-          {/* Left: the file tree, or search results while searching */}
-          <aside className="flex min-h-0 shrink-0 flex-col border-r max-lg:max-h-[45vh] max-lg:!basis-auto max-lg:border-r-0 max-lg:border-b" style={{ flexBasis: treeW }} aria-label="Files">
+          {/* Left: the file tree, or search results while searching (can be hidden to give the file the width) */}
+          {!treeOpen && (
+            <div className="flex shrink-0 flex-col items-center border-r py-2 max-lg:flex-row max-lg:border-r-0 max-lg:border-b max-lg:px-2">
+              <IconButton label="Show the file tree" onClick={() => setTreeOpen(true)}><PanelLeftOpen className="size-3.5" aria-hidden /></IconButton>
+            </div>
+          )}
+          <aside className={cn("flex min-h-0 shrink-0 flex-col border-r max-lg:max-h-[45vh] max-lg:!basis-auto max-lg:border-r-0 max-lg:border-b", !treeOpen && "hidden")} style={{ flexBasis: treeW }} aria-label="Files">
             <form
               className="flex items-center gap-1 border-b p-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                void find();
+                if (q.trim().startsWith("/")) void goTo(q);
+                else void find();
               }}
             >
               <div className="relative flex-1">
@@ -476,12 +560,13 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
                       setHits(null);
                     }
                   }}
-                  placeholder={splunkMode ? "Find files by name or path  ( / )" : `Find by name in /${dirs[focus] ? focus : parentOf(focus)}  ( / )`}
+                  placeholder={splunkMode ? "Find by name, or paste a path  ( / )" : `Find in /${dirs[focus] ? focus : parentOf(focus)}, or paste /a/path`}
                   aria-label="Find files by name or path"
                   className="h-8 pl-7 text-sm"
                 />
               </div>
-              <Button size="sm" type="submit" variant="outline" disabled={finding || q.trim().length < 2}>{finding ? "…" : "Find"}</Button>
+              <Button size="sm" type="submit" variant="outline" disabled={finding || (q.trim().length < 2 && !q.trim().startsWith("/"))}>{finding ? "…" : q.trim().startsWith("/") ? "Go" : "Find"}</Button>
+              <IconButton label="Hide the file tree" onClick={() => setTreeOpen(false)}><PanelLeftClose className="size-3.5" aria-hidden /></IconButton>
             </form>
             <div className="min-h-0 flex-1 overflow-auto py-1">
               {hits || finding || findErr ? (
@@ -503,7 +588,7 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
             onPointerMove={move}
             onPointerUp={() => (drag.current = null)}
             onKeyDown={resizeKey}
-            className="-ml-px w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none max-lg:hidden"
+            className={cn("-ml-px w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none max-lg:hidden", !treeOpen && "hidden")}
           />
           {/* Centre: open files, the viewer, or a comparison */}
           <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-card max-lg:min-h-[60vh]" aria-label="Viewer">
@@ -538,8 +623,14 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
                 onFromStart={() => void openFile(tab.path, { offset: 0 })}
                 onLine={setLine}
                 line={line}
+                base={base}
+                situation={situation}
               />
-            ) : (
+            ) : null}
+            {tab && !tab.editing && !compare && splunkMode && fileKind(tab.path) === "conf" && (
+              <RelatedLogs base={base} conf={placeOf(tab.path).conf} fileName={baseName(tab.path)} />
+            )}
+            {!tab && !compare && (
               <Welcome quick={splunkMode ? QUICK : SERVER_QUICK} onOpen={(p) => { reveal(p); void openFile(p); }} />
             )}
           </section>
@@ -808,9 +899,11 @@ function Welcome({ onOpen, quick = QUICK }: { onOpen: (p: string) => void; quick
 }
 
 function Viewer({
-  tab, home, full, side, onFull, onSide, onReveal, onReload, onMore, onFromStart, onLine, line, onEdit, splunkMode = true,
+  tab, home, full, side, onFull, onSide, onReveal, onReload, onMore, onFromStart, onLine, line, onEdit, splunkMode = true, base, situation,
 }: {
   splunkMode?: boolean;
+  base: string;
+  situation: string | null;
   tab: OpenFile; home: string | null; full: boolean; side: boolean; onFull: () => void; onSide: () => void; onReveal: (p: string) => void; onEdit: () => void;
   onReload: () => void; onMore: () => void; onFromStart: () => void; onLine: (n: number | null) => void; line: number | null;
 }) {
@@ -860,6 +953,15 @@ function Viewer({
         {w?.edit?.editable && <EditButton edit={w.edit} onEdit={onEdit} />}
         <CopyButton text={full_path} label="Copy the full path" />
         {w && !w.binary && <CopyButton text={w.text} label="Copy what is shown (secrets stay hidden)" />}
+        {w && !w.binary && (
+          <EvidenceButton
+            compact
+            url={`${base}/evidence`}
+            label={line !== null ? `lines ${Math.max(1, line - 20)}–${line + 20} of ${baseName(tab.path)}` : `${baseName(tab.path)} (as shown)`}
+            body={{ path: tab.path, offset: w.offset, ...(line !== null ? { fromLine: Math.max(1, line - 20), toLine: line + 20 } : {}) }}
+            situation={situation}
+          />
+        )}
         <IconButton label="Find in file (Ctrl+F)" active={findOpen} onClick={() => { setFindOpen((o) => !o); setTimeout(() => findRef.current?.focus(), 0); }}><SearchIcon className="size-3.5" aria-hidden /></IconButton>
         <IconButton label={wrap ? "Don't wrap long lines" : "Wrap long lines"} active={wrap} onClick={() => setWrap((x) => !x)}><span className="text-[10px] font-semibold">↵</span></IconButton>
         <IconButton label="Read again from the server" onClick={onReload} disabled={tab.loading}><RefreshCw className={cn("size-3.5", tab.loading && "animate-spin")} aria-hidden /></IconButton>
@@ -1009,6 +1111,9 @@ function Details({ base, splunkMode = true, win, line, onJump, onOpen, onCompare
             </ul>
           )}
         </PanelPart>
+      )}
+      {splunkMode && place.conf && line !== null && win.offset === 0 && keyAtLine(win.text, line) && (
+        <SettingMeaning base={base} conf={place.conf} keyName={keyAtLine(win.text, line)!} stanza={current?.name ?? null} />
       )}
       {splunkMode && place.conf && current && <StanzaEffective base={base} win={win} conf={place.conf} stanza={current.name} onOpen={onOpen} />}
       {splunkMode && place.conf && !current && items.length > 0 && <p className="text-xs text-muted-foreground"><Layers className="mr-1 inline size-3" aria-hidden />Click a line or a stanza to see which settings Splunk actually uses for it.</p>}
@@ -1252,13 +1357,23 @@ function EffectiveView({ splunk }: { splunk: Target }) {
             <span className={e.restartMessages.length ? "text-status-warn" : "text-muted-foreground"}>{e.restartMessages.length ? `${e.restartMessages.length} restart message${e.restartMessages.length === 1 ? "" : "s"} from Splunk` : "no restart message from Splunk"}</span>
             {e.stanzas.length > 8 && <Input value={filter} onChange={(x) => setFilter(x.target.value)} placeholder="Filter stanzas" className="ml-auto h-8 w-56" aria-label="Filter stanzas" />}
           </div>
+          <ServiceStrip service={e.service} version={e.splunkVersion ?? null} health={e.splunkHealth ?? null} startedAt={e.splunkStartedAt} restOk={e.restOk} splunkId={splunk.id} />
+          <div className="flex flex-wrap items-center gap-2">
+            <EvidenceButton
+              url={`/splunk/config/${splunk.id}/evidence`}
+              label={`effective ${e.conf}.conf${e.stanza ? ` [${e.stanza}]` : ""}`}
+              body={{ effective: { conf: e.conf, ...(e.stanza ? { stanza: e.stanza } : {}), ...(e.app ? { app: e.app } : {}) } }}
+              situation={params.get("situation")}
+            />
+            <span className="text-xs text-muted-foreground">Click a setting's name to see what it means (from this Splunk's own spec file).</span>
+          </div>
           {e.btool.exit !== 0 && <p className="text-sm text-status-bad">btool ended with exit {e.btool.exit}: <code className="text-xs">{e.btool.stderr || "no message"}</code></p>}
           {e.partial && <p className="text-sm text-status-warn">This file has too many settings to send at once{e.partial === "some-names" ? ", and too many stanzas: only some are listed" : ""}. Pick a stanza to see its settings.</p>}
           <PendingNote e={e} />
           <div className="flex flex-col gap-2">
             {shown.length === 0 && <EmptyNote title="No stanza">{e.stanzas.length ? "No stanza matches the filter." : `btool returned no settings for ${e.conf}.conf${e.stanza ? ` [${e.stanza}]` : ""}.`}</EmptyNote>}
             {shown.slice(0, 200).map((s) => (
-              <EffStanzaCard key={s.name} s={s} open={shown.length <= 6} changed={e.changedSinceStart} onOpen={openFile} onPick={(n) => { setStanza(n); }} />
+              <EffStanzaCard key={s.name} base={`/splunk/config/${splunk.id}`} conf={e.conf} s={s} open={shown.length <= 6} changed={e.changedSinceStart} onOpen={openFile} onPick={(n) => { setStanza(n); }} />
             ))}
             {shown.length > 200 && <p className="text-xs text-muted-foreground">Showing 200 of {shown.length}; filter to narrow.</p>}
           </div>
@@ -1283,7 +1398,7 @@ function EffectiveView({ splunk }: { splunk: Target }) {
   );
 }
 
-function EffStanzaCard({ s, open: initial, changed, onOpen, onPick }: { s: EffStanza; open: boolean; changed: string[]; onOpen: (p: string) => void; onPick: (n: string) => void }) {
+function EffStanzaCard({ base, conf, s, open: initial, changed, onOpen, onPick }: { base: string; conf: string; s: EffStanza; open: boolean; changed: string[]; onOpen: (p: string) => void; onPick: (n: string) => void }) {
   const [open, setOpen] = useState(initial);
   return (
     <div className="rounded-xl border bg-card">
@@ -1300,7 +1415,7 @@ function EffStanzaCard({ s, open: initial, changed, onOpen, onPick }: { s: EffSt
             <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs md:grid-cols-[minmax(10rem,auto)_1fr_auto]">
               {s.settings.map((x) => (
                 <Fragment key={x.key}>
-                  <dt className="font-mono text-[color:var(--info)]">{x.key}</dt>
+                  <dt><KeyWithMeaning base={base} conf={conf} keyName={x.key} stanza={s.name} /></dt>
                   <dd className="min-w-0 font-mono break-all">{x.value || <span className="text-muted-foreground">(empty)</span>}{x.reported && <ReportedLine r={x.reported} />}</dd>
                   <dd className="flex items-center gap-1 md:justify-end">
                     <button type="button" className={cn("truncate text-left hover:underline", changed.includes(x.file) ? "text-status-warn" : "text-primary")} title={`${x.file}${changed.includes(x.file) ? " (changed after Splunk last started)" : ""}`} onClick={() => onOpen(x.file)}>

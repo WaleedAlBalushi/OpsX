@@ -412,7 +412,9 @@ def v_read(a):
             res = dict(base, text=text, offset=start, end=end, hidden=hidden, truncated=start > 0 or end < size)
             if enc_len(res) <= BUDGET or want <= 4096:
                 out(res)
-            want = max(4096, want // 2)
+            # Too big for the channel: size the next window from how well this one compressed (halving wastes room).
+            nxt = int(want * BUDGET * 0.92 / enc_len(res))
+            want = max(4096, nxt if nxt < want else want // 2)
 
 
 def v_find(a):

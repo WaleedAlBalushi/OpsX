@@ -20,7 +20,7 @@ MARK = "OPSXCONF1 "
 HOME = os.path.realpath(os.environ.get("OPSX_SPLUNK_HOME") or "/opt/splunk")
 BUDGET = int(os.environ.get("OPSX_CONF_BUDGET") or "22000")  # characters; SSM keeps 24,000 of stdout
 CONFIG_ROOTS = [
-    "etc/system/local", "etc/system/default", "etc/apps", "etc/users", "etc/deployment-apps",
+    "etc/system/local", "etc/system/default", "etc/system/README", "etc/apps", "etc/users", "etc/deployment-apps",
     "etc/manager-apps", "etc/master-apps", "etc/peer-apps", "etc/slave-apps", "etc/shcluster",
 ]
 LOG_ROOTS = ["var/log/splunk"]
@@ -425,7 +425,9 @@ def v_read(a):
                 res["sha256"] = digest
             if enc_len(res) <= BUDGET or want <= 4096:
                 out(res)
-            want = max(4096, want // 2)
+            # Too big for the channel: size the next window from how well this one compressed (halving wastes room).
+            nxt = int(want * BUDGET * 0.92 / enc_len(res))
+            want = max(4096, nxt if nxt < want else want // 2)
 
 
 def v_find(a):

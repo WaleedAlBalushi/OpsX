@@ -63,6 +63,10 @@ the audit log (`splunk.config.*`).
 
 ## Using it
 
+> **After pulling (29 Nov):** paste the install command again on the Splunk server (with the reader option). The newer
+> reader can open `etc/system/README` (Splunk's .spec files, used for "What this setting means") and reads large
+> files in fewer windows.
+
 - **Explorer**: the file tree (arrow keys, Enter; drag the edge to resize), Find (`/`), and open files as tabs. The
   viewer has syntax colours, line numbers, Find in file (Ctrl+F), wrap, copy path and copy content, and full screen.
   The right panel shows the file's size, time, permissions and owner, its stanzas, and related files (default ↔ local,
@@ -72,6 +76,16 @@ the audit log (`splunk.config.*`).
   comes from. For one stanza, it also shows what Splunk's REST interface reports. Files changed after Splunk's last
   start and Splunk's own "restart required" messages are shown as **pending**.
 - Logs open at their end (newest lines).
+- **What a setting means:** click a line `key = value` (right panel), or a setting's name in Effective. The text comes
+  from that Splunk's own `.spec` file for its version. The first time per .conf takes a few reads; after that it's
+  cached for 6 hours. No entry = OpsX says so.
+- **Related log lines** (under a .conf file): **Read splunkd.log** shows the latest lines from the components that
+  act on that file (for example TailReader and TcpInputProc for inputs.conf).
+- **Save as evidence:** attaches the lines around your selection (or the window) or the Effective result to an
+  investigation. OpsX reads it again on the server and keeps that copy with the file's hash and change time. It shows
+  under the investigation's Evidence view.
+- **Keys:** `/` find, or paste a path starting with `/` and press Go. Alt+] / Alt+[ switch tabs, Alt+W closes one.
+  The tree can be hidden.
 
 What OpsX does **not** claim: it shows a setting as reported by Splunk only when Splunk's REST interface returns it.
 "Changed after Splunk last started" means the change may not be loaded; it doesn't decide whether a restart is needed.

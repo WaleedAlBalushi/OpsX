@@ -88,8 +88,10 @@ export function configHints(kind: string | null | undefined, subject: string | n
 }
 
 /** Link targets in the Configuration Explorer (Effective runs btool straight away with run=1). */
-export function hintLink(splunkId: string, h: ConfigHint): string {
+export function hintLink(splunkId: string, h: ConfigHint, situationId?: string): string {
   const q = new URLSearchParams({ splunk: splunkId });
+  // The investigation it came from: Save as evidence attaches there by default.
+  if (situationId) q.set("situation", situationId);
   if (h.effective) {
     q.set("conf", h.effective.conf);
     if (h.effective.stanza) q.set("stanza", h.effective.stanza);

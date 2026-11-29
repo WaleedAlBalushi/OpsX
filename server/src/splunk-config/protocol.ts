@@ -12,7 +12,8 @@ export type WriteVerb = (typeof WRITE_VERBS)[number];
 export const MARK = "OPSXCONF1 ";
 
 export const CONFIG_ROOTS = [
-  "etc/system/local", "etc/system/default", "etc/apps", "etc/users", "etc/deployment-apps",
+  // etc/system/README holds Splunk's own .spec files: what each setting means (setting explanations).
+  "etc/system/local", "etc/system/default", "etc/system/README", "etc/apps", "etc/users", "etc/deployment-apps",
   "etc/manager-apps", "etc/master-apps", "etc/peer-apps", "etc/slave-apps", "etc/shcluster",
 ];
 export const LOG_ROOTS = ["var/log/splunk"];

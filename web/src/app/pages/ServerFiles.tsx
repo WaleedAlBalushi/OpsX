@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page, ViewTabs } from "../page";
 import { agoText, StatusBadge } from "../status";
-import { CopyButton, FileExplorer, fieldCls } from "./SplunkConfig";
+import { CopyButton, CustomerPicker, FileExplorer, fieldCls } from "./SplunkConfig";
 
 // Platforms › Server files (ADR-0015). One question per view:
 // Explorer: "What is on this server's disk: files, contents, owners and permissions?" · Access: "Which servers have
@@ -59,12 +59,7 @@ export function ServerFilesPage() {
       {picked && view !== "access" && (
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-            <label className="flex items-center gap-2">
-              <span className="text-muted-foreground">Server</span>
-              <select className={cn(fieldCls, "min-w-56")} value={picked.id} onChange={(e) => setParams((p) => { p.set("server", e.target.value); p.delete("path"); return p; }, { replace: true })}>
-                {viewable.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
-            </label>
+            <CustomerPicker items={viewable} pickedId={picked.id} what="Server" onPick={(id) => setParams((p) => { p.set("server", id); p.delete("path"); return p; }, { replace: true })} />
             <span className="text-muted-foreground">{picked.customer ?? "Shared"}</span>
             {picked.osName && <span className="text-muted-foreground">{picked.osName}</span>}
             <span className="font-mono text-xs text-muted-foreground">{picked.instanceId ?? picked.address}</span>
