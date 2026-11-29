@@ -17,7 +17,11 @@ fs.writeFileSync(
     "export const INSTALLER = " + r("install.sh") + ";\n" +
     "export const CONF_READER = " + r("../splunk-config/opsx-splunkconf") + ";\n" +
     "export const CONF_HELPER = " + r("../splunk-config/splunkconf.py") + ";\n" +
-    "export const CONF_APPLY = " + r("../splunk-config/opsx-splunkconf-apply") + ";\n",
+    "export const CONF_APPLY = " + r("../splunk-config/opsx-splunkconf-apply") + ";\n" +
+    "// Server file reader (ADR-0015): deploy/server-files/{opsx-fsread,fsread.py,install.sh}.\n" +
+    "export const FS_READER = " + r("../server-files/opsx-fsread") + ";\n" +
+    "export const FS_HELPER = " + r("../server-files/fsread.py") + ";\n" +
+    "export const FS_INSTALLER = " + r("../server-files/install.sh") + ";\n",
 );
 '
 echo "server/src/operations/splunkctl-bundle.ts updated"

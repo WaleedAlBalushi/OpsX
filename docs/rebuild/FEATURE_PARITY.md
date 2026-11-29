@@ -112,6 +112,7 @@ mobility, **G7** scale and polish.
 | 4.25 | On-prem servers (OS facts) | Partial (SSH / SSM for commands only) | — | Resource 360° (server) | Planned (agent, Phase 4d) | G6 |
 | 4.26 | Topology editing: shared components, links, vocabulary, saved layouts per view | Live (`topology.controller.ts` nodes / links / layout / vocabulary) | — | Infrastructure › Topology › Edit | Reuse | G4 |
 | 4.27 | Splunk configuration files, btool effective settings, pending changes, approved editing + rollback | Built 29 Nov (`SplunkConfig.tsx`, `splunk-config/*`, reader `deploy/splunk-config/*`, ADR-0014) | — | Platforms › Configuration (Explorer, Effective, Access) | New (Phase 4); P4.4 editing built; lab verification next | P4 |
+| 4.28 | Server File Explorer: any registered Linux server, read-only, from / | Built 29 Nov (`ServerFiles.tsx`, `server-files/*`, agent `deploy/server-files/*`, ADR-0015) | — | Platforms › Server files (Explorer, Access) | New (owner request) | P4 |
 
 ## 5. Changes & Automation (do something safely, prove it)
 

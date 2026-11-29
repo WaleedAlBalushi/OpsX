@@ -42,14 +42,29 @@ export function logTokens(line: string): Token[] {
   return out;
 }
 
-export type FileKind = "conf" | "log" | "xml" | "json" | "text";
+export type FileKind = "conf" | "log" | "xml" | "json" | "script" | "text";
+/** How to colour a file, by its path (paths are relative to SPLUNK_HOME or to "/"). */
 export function fileKind(path: string): FileKind {
   const n = path.toLowerCase();
-  if (/\.(conf|meta|spec|example)$/.test(n) || n.endsWith("splunk-launch.conf")) return "conf";
-  if (n.startsWith("var/log/") || /\.log(\.\d+)?$/.test(n)) return "log";
-  if (n.endsWith(".xml")) return "xml";
+  const base = n.split("/").pop() ?? n;
+  if (/\.(conf|meta|spec|example|ini|cfg|cnf|toml|properties|repo|service|timer|socket|mount|network)$/.test(n) || n.endsWith("splunk-launch.conf")) return "conf";
+  if (n.startsWith("var/log/") || /\.log(\.\d+)?(\.gz)?$/.test(n) || /^(syslog|messages|secure|auth\.log|kern\.log|dmesg)(\.\d+)?$/.test(base)) return "log";
+  if (/\.(xml|html?|svg)$/.test(n)) return "xml";
   if (n.endsWith(".json") || n.endsWith(".manifest")) return "json";
+  if (/\.(sh|bash|zsh|py|rb|pl|yaml|yml|env|tf|hcl)$/.test(n) || /^(dockerfile|makefile|\.bashrc|\.profile|\.bash_profile|\.zshrc|crontab|sshd_config|ssh_config|hosts|fstab|sudoers)$/.test(base)) return "script";
   return "text";
+}
+
+const SCRIPT_KV = /^(\s*(?:export\s+|-\s+)?)([A-Za-z_][\w.-]*)(\s*[:=]\s*|\s+)(.*)$/;
+/** Scripts, YAML, .env and space-separated config (sshd_config): comments, and the key at the start of a line. */
+export function scriptTokens(line: string): Token[] {
+  if (/^\s*#/.test(line)) return [{ k: "comment", s: line }];
+  const m = SCRIPT_KV.exec(line);
+  if (!m || !m[4]) return [{ k: "plain", s: line }];
+  const out: Token[] = [];
+  if (m[1]) out.push({ k: "plain", s: m[1] });
+  out.push({ k: "key", s: m[2] }, { k: "eq", s: m[3] }, { k: m[4].includes(MASK) ? "masked" : "value", s: m[4] });
+  return out;
 }
 
 export interface OutlineItem {

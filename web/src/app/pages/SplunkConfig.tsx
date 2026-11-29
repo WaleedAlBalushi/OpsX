@@ -41,6 +41,7 @@ import {
   modeText,
   outline,
   placeOf,
+  scriptTokens,
   settingsOf,
   sizeText,
   stanzaAt,
@@ -59,22 +60,31 @@ interface Target {
   id: string; name: string; customer: string | null; status: string | null; cloud: boolean; configured: boolean; environment: string | null;
   server: string | null; version: string | null; enabled: boolean; viewRoles: string[]; canView: boolean;
 }
-interface Info { home?: string; version?: string | null; host?: string; user?: string; python?: string; roots?: Array<{ path: string; kind: string }>; btool?: boolean }
+interface Info {
+  home?: string; version?: string | null; host?: string; user?: string; python?: string; btool?: boolean;
+  /** Splunk reader: locations found; server file reader (ADR-0015): scope paths. */
+  roots?: Array<{ path: string; kind: string } | string>;
+  os?: string | null; groups?: string[]; deny?: string[]; hidden?: boolean;
+}
 interface Summary {
   configured: boolean; canView?: boolean; cloud?: boolean; splunk: { id: string; name: string; customer?: string | null; shared?: boolean };
   server?: { id: string; name: string; address: string | null; instanceId: string | null }; connection?: { id: string; name: string; kind: string; document: string | null };
   environment?: string; viewRoles?: string[]; enabled?: boolean; info?: Info | null; infoAt?: string | null;
   editRoles?: string[]; applier?: { id: string; name: string; kind: string; document: string | null } | null; canEdit?: boolean;
 }
-interface Entry { name: string; path: string; type: "dir" | "file" | "link" | "other" | "missing"; size?: number; mtime?: number; mode?: string; owner?: string; link?: boolean; readable?: boolean; why?: string }
-interface Listing { path: string; kind: string; entries: Entry[]; more: boolean; skipped?: number; cachedAt?: string | null }
+interface Entry {
+  name: string; path: string; type: "dir" | "file" | "link" | "other" | "missing" | "fifo" | "socket" | "device"; size?: number; mtime?: number; mode?: string;
+  owner?: string; group?: string; link?: boolean; target?: string; readable?: boolean; why?: string; special?: string;
+}
+interface Listing { path: string; kind: string; entries: Entry[]; more: boolean; skipped?: number; hiddenNotShown?: number; cachedAt?: string | null }
 interface FileWindow {
   path: string; kind: string; size: number; mtime: number; mode: string; owner: string; text: string; offset: number; end: number; hidden?: number; truncated?: boolean; binary?: boolean;
   sha256?: string | null;
+  group?: string; special?: string; magic?: string;
   /** P4.4: may this file be changed in OpsX, may you propose it, and your open draft. */
   edit?: { editable: boolean; why: string | null; canEdit: boolean; draft: { id: string; updated_at: string } | null };
 }
-interface Hit { path: string; type: "dir" | "file"; readable: boolean }
+interface Hit { path: string; type: "dir" | "file" | "link"; readable?: boolean }
 interface Layer { kind: string; label: string; app: string | null; user: string | null }
 interface EffSetting { key: string; value: string; file: string; layer: Layer; reported?: { state: "same" | "different" | "not_reported"; value?: string } }
 interface EffStanza { name: string; file: string; layer: Layer; settings: EffSetting[]; count: number }
@@ -86,8 +96,9 @@ interface Effective {
 
 const COMMON_CONFS = ["inputs", "outputs", "props", "transforms", "indexes", "server", "savedsearches", "limits", "web", "authorize", "distsearch",
   "serverclass", "deploymentclient", "macros", "eventtypes", "tags", "alert_actions", "collections", "app", "health", "authentication"];
+const SERVER_QUICK = ["etc/os-release", "etc/hosts", "etc/ssh/sshd_config", "var/log/syslog", "var/log/messages"];
 const QUICK = ["etc/system/local/inputs.conf", "etc/system/local/outputs.conf", "etc/system/local/server.conf", "etc/system/local/indexes.conf", "var/log/splunk/splunkd.log"];
-const fieldCls = "h-8 rounded-md border bg-transparent px-2 text-sm";
+export const fieldCls = "h-8 rounded-md border bg-transparent px-2 text-sm";
 const enc = encodeURIComponent;
 const baseName = (p: string) => p.split("/").pop() || p;
 const parentOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -131,7 +142,7 @@ async function copyText(s: string): Promise<boolean> {
   }
 }
 
-function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
+export function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
@@ -206,7 +217,7 @@ export function SplunkConfigPage() {
           ) : view === "changes" ? (
             <ChangesView key={picked.id} splunkId={picked.id} onOpenFile={(p, edit) => navigate(`/splunk/config?splunk=${picked.id}&path=${enc(p)}${edit ? "&edit=1" : ""}`)} />
           ) : (
-            <Explorer key={picked.id} splunk={picked} />
+            <FileExplorer key={picked.id} base={`/splunk/config/${picked.id}`} mode="splunk" splunkId={picked.id} />
           )}
         </>
       )}
@@ -248,25 +259,31 @@ function TargetBar({ targets, picked, onPick }: { targets: Target[]; picked: Tar
 
 // ---- Explorer --------------------------------------------------------------------------------------------------------
 
-interface DirState { entries?: Entry[]; loading?: boolean; error?: unknown; more?: boolean; skipped?: number }
+interface DirState { entries?: Entry[]; loading?: boolean; error?: unknown; more?: boolean; skipped?: number; hiddenNotShown?: number }
 interface OpenFile { path: string; win: FileWindow | null; loading: boolean; error: unknown; editing?: boolean }
 
-function Explorer({ splunk }: { splunk: Target }) {
-  const id = splunk.id;
+/**
+ * The explorer, shared by the Splunk Configuration Explorer (mode "splunk": paths under SPLUNK_HOME, btool, editing)
+ * and the Server File Explorer (mode "server", ADR-0015: paths under /, any registered Linux server). `base` is the API
+ * prefix with the same routes on both: GET base (summary), base/list, base/file, base/find, POST base/check.
+ */
+export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "splunk" | "server"; splunkId?: string }) {
+  const id = base;
+  const splunkMode = mode === "splunk";
   const [params, setParams] = useSearchParams();
-  const summary = useLoad(() => api.get<Summary>(`/splunk/config/${id}`), [id]);
+  const summary = useLoad(() => api.get<Summary>(base), [base]);
   const [info, setInfo] = useState<Info | null>(null);
   const [infoAt, setInfoAt] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkErr, setCheckErr] = useState<unknown>(null);
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(["", "etc", "etc/system"]));
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(splunkMode ? ["", "etc", "etc/system"] : [""]));
   const [focus, setFocus] = useState<string>("");
   const [tabs, setTabs] = useState<OpenFile[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [compare, setCompare] = useState<{ left: string; right: string } | null>(null);
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<{ q: string; hits: Hit[]; partial: boolean } | null>(null);
+  const [hits, setHits] = useState<{ q: string; hits: Hit[]; partial: boolean; under?: string; deniedFolders?: number } | null>(null);
   const [finding, setFinding] = useState(false);
   const [findErr, setFindErr] = useState<unknown>(null);
   const [treeW, setTreeW] = useState(() => stored("opsx-conf-tree", 300));
@@ -288,8 +305,8 @@ function Explorer({ splunk }: { splunk: Target }) {
     async (path: string, fresh = false) => {
       setDirs((d) => ({ ...d, [path]: { ...d[path], loading: true, error: null } }));
       try {
-        const r = await api.get<Listing>(`/splunk/config/${id}/list?path=${enc(path)}${fresh ? "&fresh=1" : ""}`);
-        setDirs((d) => ({ ...d, [path]: { entries: r.entries, more: r.more, skipped: r.skipped } }));
+        const r = await api.get<Listing>(`${base}/list?path=${enc(path)}${fresh ? "&fresh=1" : ""}`);
+        setDirs((d) => ({ ...d, [path]: { entries: r.entries, more: r.more, skipped: r.skipped, hiddenNotShown: r.hiddenNotShown } }));
       } catch (e) {
         setDirs((d) => ({ ...d, [path]: { error: e } }));
       }
@@ -319,7 +336,7 @@ function Explorer({ splunk }: { splunk: Target }) {
       );
       const from = opts.from ?? (fileKind(path) === "log" && opts.offset === undefined ? "end" : undefined);
       try {
-        const w = await api.get<FileWindow>(`/splunk/config/${id}/file?path=${enc(path)}${from ? "&from=end" : `&offset=${opts.offset ?? 0}`}`);
+        const w = await api.get<FileWindow>(`${base}/file?path=${enc(path)}${from ? "&from=end" : `&offset=${opts.offset ?? 0}`}`);
         setTabs((ts) =>
           ts.map((t) => {
             if (t.path !== path) return t;
@@ -371,7 +388,7 @@ function Explorer({ splunk }: { splunk: Target }) {
     setChecking(true);
     setCheckErr(null);
     try {
-      const r = await api.post<{ info: Info; infoAt: string }>(`/splunk/config/${id}/check`);
+      const r = await api.post<{ info: Info; infoAt: string }>(`${base}/check`);
       setInfo(r.info);
       setInfoAt(r.infoAt);
     } catch (e) {
@@ -386,7 +403,9 @@ function Explorer({ splunk }: { splunk: Target }) {
     setFinding(true);
     setFindErr(null);
     try {
-      setHits(await api.get<{ q: string; hits: Hit[]; partial: boolean }>(`/splunk/config/${id}/find?q=${enc(s)}`));
+      // Splunk: every allowed location. Server: under the folder in focus (or the folder of the file in focus).
+      const under = splunkMode ? "" : dirs[focus] ? focus : parentOf(focus);
+      setHits({ ...(await api.get<{ q: string; hits: Hit[]; partial: boolean }>(`${base}/find?q=${enc(s)}${splunkMode ? "" : `&under=${enc(under)}`}`)), under });
     } catch (e) {
       setFindErr(e);
     } finally {
@@ -423,10 +442,10 @@ function Explorer({ splunk }: { splunk: Target }) {
     if (e.key === "ArrowRight") setTreeW((w) => Math.min(560, w + 24));
   };
 
-  if (summary.error) return <ErrorBlock error={summary.error} what="the configuration access" />;
+  if (summary.error) return <ErrorBlock error={summary.error} what={splunkMode ? "the configuration access" : "the file access"} />;
   return (
     <div className="flex flex-col gap-2">
-      <ReaderStrip info={info} infoAt={infoAt} checking={checking} onCheck={check} error={checkErr} />
+      <ReaderStrip mode={mode} info={info} infoAt={infoAt} checking={checking} onCheck={check} error={checkErr} />
       <div
         className={cn(
           "flex overflow-hidden rounded-2xl border bg-sidebar max-lg:flex-col",
@@ -457,7 +476,7 @@ function Explorer({ splunk }: { splunk: Target }) {
                       setHits(null);
                     }
                   }}
-                  placeholder="Find files by name or path  ( / )"
+                  placeholder={splunkMode ? "Find files by name or path  ( / )" : `Find by name in /${dirs[focus] ? focus : parentOf(focus)}  ( / )`}
                   aria-label="Find files by name or path"
                   className="h-8 pl-7 text-sm"
                 />
@@ -468,7 +487,7 @@ function Explorer({ splunk }: { splunk: Target }) {
               {hits || finding || findErr ? (
                 <FindResults hits={hits} finding={finding} error={findErr} onOpen={(h) => { reveal(h.path); if (h.type === "file") void openFile(h.path); }} onClear={() => { setQ(""); setHits(null); setFindErr(null); }} />
               ) : (
-                <Tree home={home} dirs={dirs} expanded={expanded} focus={focus} active={active} onFocus={setFocus} onToggle={toggle} onOpen={(p) => void openFile(p)} onRetry={(p) => void loadDir(p, true)} />
+                <Tree home={splunkMode ? home : "/"} rootLabel={splunkMode ? "SPLUNK_HOME" : "/"} dirs={dirs} expanded={expanded} focus={focus} active={active} onFocus={setFocus} onToggle={toggle} onOpen={(p) => void openFile(p)} onRetry={(p) => void loadDir(p, true)} />
               )}
             </div>
           </aside>
@@ -488,13 +507,13 @@ function Explorer({ splunk }: { splunk: Target }) {
           />
           {/* Centre: open files, the viewer, or a comparison */}
           <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-card max-lg:min-h-[60vh]" aria-label="Viewer">
-            <TabStrip tabs={tabs} active={compare ? null : active} onPick={(p) => { setCompare(null); setActive(p); }} onClose={closeTab} compare={compare} onCloseCompare={() => setCompare(null)} />
+            <TabStrip splunkMode={splunkMode} tabs={tabs} active={compare ? null : active} onPick={(p) => { setCompare(null); setActive(p); }} onClose={closeTab} compare={compare} onCloseCompare={() => setCompare(null)} />
             {compare ? (
-              <CompareView splunkId={id} left={compare.left} right={compare.right} onSwap={() => setCompare({ left: compare.right, right: compare.left })} />
+              <CompareView base={base} splunkMode={splunkMode} left={compare.left} right={compare.right} onSwap={() => setCompare({ left: compare.right, right: compare.left })} />
             ) : tab?.editing ? (
               <ConfigEditor
                 key={`edit:${tab.path}`}
-                splunkId={id}
+                splunkId={splunkId ?? ""}
                 path={tab.path}
                 onClose={() => {
                   setEditing(tab.path, false);
@@ -506,8 +525,9 @@ function Explorer({ splunk }: { splunk: Target }) {
               <Viewer
                 onEdit={() => setEditing(tab.path, true)}
                 key={tab.path}
+                splunkMode={splunkMode}
                 tab={tab}
-                home={home}
+                home={splunkMode ? home : "/"}
                 full={full}
                 side={side}
                 onFull={() => setFull((f) => !f)}
@@ -520,13 +540,13 @@ function Explorer({ splunk }: { splunk: Target }) {
                 line={line}
               />
             ) : (
-              <Welcome onOpen={(p) => { reveal(p); void openFile(p); }} />
+              <Welcome quick={splunkMode ? QUICK : SERVER_QUICK} onOpen={(p) => { reveal(p); void openFile(p); }} />
             )}
           </section>
           {/* Right: details, outline, effective settings */}
           {side && tab?.win && !compare && !tab.editing && (
             <aside className="flex w-80 shrink-0 flex-col overflow-auto border-l max-xl:hidden" aria-label="Details">
-              <Details splunkId={id} win={tab.win} line={line} onJump={setLine} onOpen={(p) => { reveal(p); void openFile(p); }} onCompare={(other) => setCompare({ left: tab.path, right: other })} />
+              <Details base={base} splunkMode={splunkMode} win={tab.win} line={line} onJump={setLine} onOpen={(p) => { reveal(p); void openFile(p); }} onCompare={(other) => setCompare({ left: tab.path, right: other })} />
             </aside>
           )}
       </div>
@@ -534,7 +554,29 @@ function Explorer({ splunk }: { splunk: Target }) {
   );
 }
 
-function ReaderStrip({ info, infoAt, checking, onCheck, error }: { info: Info | null; infoAt: string | null; checking: boolean; onCheck: () => void; error: unknown }) {
+function ReaderStrip({ mode, info, infoAt, checking, onCheck, error }: { mode: "splunk" | "server"; info: Info | null; infoAt: string | null; checking: boolean; onCheck: () => void; error: unknown }) {
+  if (mode === "server")
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {info ? (
+          <>
+            {info.host && <span>host <span className="text-foreground">{info.host}</span></span>}
+            {info.os && <span>{info.os}</span>}
+            {info.user && <span>reads as <span className="text-foreground">{info.user}</span>{info.groups?.length ? ` (groups ${info.groups.join(", ")})` : ""}</span>}
+            {info.roots && <span>scope <code className="text-foreground">{info.roots.join(", ")}</code></span>}
+            {info.deny && <span>excluded <code>{info.deny.join(", ")}</code></span>}
+            {info.hidden === false && <span>dot-files not listed</span>}
+            <span>checked {agoText(infoAt) ?? "—"}</span>
+          </>
+        ) : (
+          <span>The reader hasn't been checked yet: run Check to see the user it reads as and its scope.</span>
+        )}
+        <button type="button" onClick={onCheck} disabled={checking} className="inline-flex items-center gap-1 text-primary hover:underline disabled:opacity-50">
+          <RefreshCw className={cn("size-3", checking && "animate-spin")} aria-hidden /> {checking ? "Checking…" : "Check"}
+        </button>
+        <ErrorBlock error={error} what="the reader check" />
+      </div>
+    );
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {info ? (
@@ -562,13 +604,13 @@ function ReaderStrip({ info, infoAt, checking, onCheck, error }: { info: Info | 
 interface Row { path: string; name: string; depth: number; entry: Entry | null; dir: boolean }
 
 function Tree({
-  home, dirs, expanded, focus, active, onFocus, onToggle, onOpen, onRetry,
+  home, rootLabel = "SPLUNK_HOME", dirs, expanded, focus, active, onFocus, onToggle, onOpen, onRetry,
 }: {
-  home: string | null; dirs: Record<string, DirState>; expanded: Set<string>; focus: string; active: string | null;
+  home: string | null; rootLabel?: string; dirs: Record<string, DirState>; expanded: Set<string>; focus: string; active: string | null;
   onFocus: (p: string) => void; onToggle: (p: string) => void; onOpen: (p: string) => void; onRetry: (p: string) => void;
 }) {
   const rows = useMemo(() => {
-    const out: Row[] = [{ path: "", name: home ?? "SPLUNK_HOME", depth: 0, entry: null, dir: true }];
+    const out: Row[] = [{ path: "", name: home ?? rootLabel, depth: 0, entry: null, dir: true }];
     const walk = (p: string, depth: number) => {
       if (!expanded.has(p)) return;
       for (const e of dirs[p]?.entries ?? []) {
@@ -629,7 +671,15 @@ function Tree({
                 if (r.dir) !locked && onToggle(r.path);
                 else if (!locked) onOpen(r.path);
               }}
-              title={locked ? `${r.name}: ${r.entry?.why}` : r.entry?.type === "file" ? `${r.path} · ${sizeText(r.entry.size)}` : r.path || undefined}
+              title={
+                locked
+                  ? `${r.name}: ${r.entry?.why}`
+                  : r.entry?.type === "file"
+                    ? `${r.path} · ${sizeText(r.entry.size)}${r.entry.owner ? ` · ${r.entry.owner}${r.entry.group ? `:${r.entry.group}` : ""} ${modeText(r.entry.mode)}` : ""}`
+                    : r.entry?.link && r.entry.target
+                      ? `${r.path} → ${r.entry.target}`
+                      : r.path || undefined
+              }
               className={cn(
                 "group flex h-7 cursor-default items-center gap-1 pr-2 whitespace-nowrap select-none hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none",
                 isActive && "bg-primary/12 text-foreground",
@@ -664,6 +714,7 @@ function Tree({
               </div>
             )}
             {r.dir && open && st?.entries && st.entries.length === 0 && <div className="h-7 text-xs leading-7 text-muted-foreground" style={{ paddingLeft: 26 + r.depth * 14 }}>Empty</div>}
+            {r.dir && open && !!st?.hiddenNotShown && <div className="h-7 text-xs leading-7 text-muted-foreground" style={{ paddingLeft: 26 + r.depth * 14 }}>{st.hiddenNotShown} hidden (dot) entries not listed by this reader</div>}
             {r.dir && open && st?.more && <div className="h-7 text-xs leading-7 text-status-warn" style={{ paddingLeft: 26 + r.depth * 14 }}>Only the first entries are shown; use Find.</div>}
           </Fragment>
         );
@@ -672,23 +723,24 @@ function Tree({
   );
 }
 
-function FindResults({ hits, finding, error, onOpen, onClear }: { hits: { q: string; hits: Hit[]; partial: boolean } | null; finding: boolean; error: unknown; onOpen: (h: Hit) => void; onClear: () => void }) {
+function FindResults({ hits, finding, error, onOpen, onClear }: { hits: { q: string; hits: Hit[]; partial: boolean; under?: string; deniedFolders?: number } | null; finding: boolean; error: unknown; onOpen: (h: Hit) => void; onClear: () => void }) {
   return (
     <div className="flex flex-col text-[13px]">
       <div className="flex items-center justify-between px-3 py-1 text-xs text-muted-foreground">
-        <span>{finding ? "Searching on the server…" : hits ? `${hits.hits.length}${hits.partial ? "+" : ""} match${hits.hits.length === 1 ? "" : "es"} for “${hits.q}”` : ""}</span>
+        <span>{finding ? "Searching on the server…" : hits ? `${hits.hits.length}${hits.partial ? "+" : ""} match${hits.hits.length === 1 ? "" : "es"} for “${hits.q}”${hits.under !== undefined ? ` in /${hits.under}` : ""}` : ""}</span>
         <button type="button" className="text-primary hover:underline" onClick={onClear}>Back to the tree</button>
       </div>
       <ErrorBlock error={error} what="the search" />
       {hits?.partial && <p className="px-3 pb-1 text-xs text-status-warn">Not every file was searched (limit reached). Make the search more specific.</p>}
       {hits && hits.hits.length === 0 && !finding && <p className="px-3 py-2 text-xs text-muted-foreground">Nothing found. Protected files and folders are never searched.</p>}
+      {!!hits?.deniedFolders && <p className="px-3 pb-1 text-xs text-muted-foreground">{hits.deniedFolders} folder{hits.deniedFolders === 1 ? "" : "s"} couldn't be searched (permission denied for the reader user).</p>}
       {hits?.hits.map((h) => (
         <button
           key={h.path}
           type="button"
-          disabled={!h.readable}
+          disabled={h.readable === false}
           onClick={() => onOpen(h)}
-          title={h.readable ? h.path : "This file type isn't shown"}
+          title={h.readable === false ? "This file type isn't shown" : `/${h.path}`}
           className="flex items-center gap-2 px-3 py-1 text-left hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none disabled:opacity-50"
         >
           {h.type === "dir" ? <Folder className="size-3.5 shrink-0 text-primary/80" aria-hidden /> : <FileCog className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
@@ -704,7 +756,7 @@ function FindResults({ hits, finding, error, onOpen, onClear }: { hits: { q: str
 
 // ---- Viewer ----------------------------------------------------------------------------------------------------------
 
-function TabStrip({ tabs, active, onPick, onClose, compare, onCloseCompare }: { tabs: OpenFile[]; active: string | null; onPick: (p: string) => void; onClose: (p: string) => void; compare: { left: string; right: string } | null; onCloseCompare: () => void }) {
+function TabStrip({ splunkMode = true, tabs, active, onPick, onClose, compare, onCloseCompare }: { splunkMode?: boolean; tabs: OpenFile[]; active: string | null; onPick: (p: string) => void; onClose: (p: string) => void; compare: { left: string; right: string } | null; onCloseCompare: () => void }) {
   if (!tabs.length && !compare) return null;
   return (
     <div role="tablist" aria-label="Open files" className="flex shrink-0 items-stretch overflow-x-auto border-b bg-sidebar">
@@ -721,7 +773,7 @@ function TabStrip({ tabs, active, onPick, onClose, compare, onCloseCompare }: { 
           >
             {fileKind(t.path) === "log" ? <ScrollText className="size-3.5" aria-hidden /> : <FileCog className="size-3.5" aria-hidden />}
             {baseName(t.path)}
-            <span className="max-w-32 truncate text-[11px] text-muted-foreground">{placeOf(t.path).layer}</span>
+            <span className="max-w-32 truncate text-[11px] text-muted-foreground">{splunkMode ? placeOf(t.path).layer : `/${parentOf(t.path)}`}</span>
           </button>
           <button type="button" aria-label={`Close ${baseName(t.path)}`} onClick={() => onClose(t.path)} className="mr-1 rounded p-0.5 opacity-60 hover:bg-accent hover:opacity-100 focus-visible:opacity-100">
             <X className="size-3" aria-hidden />
@@ -738,15 +790,15 @@ function TabStrip({ tabs, active, onPick, onClose, compare, onCloseCompare }: { 
   );
 }
 
-function Welcome({ onOpen }: { onOpen: (p: string) => void }) {
+function Welcome({ onOpen, quick = QUICK }: { onOpen: (p: string) => void; quick?: string[] }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
       <FileCog className="size-8 text-muted-foreground/60" aria-hidden />
       <p className="max-w-md">Pick a file on the left, or find one by name with <kbd className="rounded border px-1 text-xs">/</kbd>. Arrow keys move through the tree; Enter opens.</p>
       <div className="flex flex-wrap justify-center gap-2">
-        {QUICK.map((p) => (
+        {quick.map((p) => (
           <button key={p} type="button" onClick={() => onOpen(p)} className="rounded-md border px-2 py-1 font-mono text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-            {p.replace("etc/system/local/", "system/local/").replace("var/log/splunk/", "")}
+            {quick === QUICK ? p.replace("etc/system/local/", "system/local/").replace("var/log/splunk/", "") : `/${p}`}
           </button>
         ))}
       </div>
@@ -756,8 +808,9 @@ function Welcome({ onOpen }: { onOpen: (p: string) => void }) {
 }
 
 function Viewer({
-  tab, home, full, side, onFull, onSide, onReveal, onReload, onMore, onFromStart, onLine, line, onEdit,
+  tab, home, full, side, onFull, onSide, onReveal, onReload, onMore, onFromStart, onLine, line, onEdit, splunkMode = true,
 }: {
+  splunkMode?: boolean;
   tab: OpenFile; home: string | null; full: boolean; side: boolean; onFull: () => void; onSide: () => void; onReveal: (p: string) => void; onEdit: () => void;
   onReload: () => void; onMore: () => void; onFromStart: () => void; onLine: (n: number | null) => void; line: number | null;
 }) {
@@ -788,7 +841,7 @@ function Viewer({
   const full_path = home ? `${home.replace(/\/$/, "")}/${tab.path}` : tab.path;
   const segs = tab.path.split("/");
   const matchSet = useMemo(() => new Set(matches), [matches]);
-  const tokens = (s: string): Token[] => (kind === "conf" ? confTokens(s) : kind === "log" ? logTokens(s) : [{ k: "plain", s }]);
+  const tokens = (s: string): Token[] => (kind === "conf" ? confTokens(s) : kind === "log" ? logTokens(s) : kind === "script" ? scriptTokens(s) : [{ k: "plain", s }]);
   return (
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={keys}>
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1">
@@ -834,7 +887,17 @@ function Viewer({
       <div ref={body} className="min-h-0 flex-1 overflow-auto font-mono text-[12.5px] leading-[1.6]" tabIndex={0} aria-label={`Contents of ${baseName(tab.path)}`}>
         {tab.loading && !w && <p className="p-4 font-sans text-sm text-muted-foreground">Reading from the server… (a few seconds over SSM)</p>}
         {!!tab.error && <div className="p-4 font-sans"><ErrorBlock error={tab.error} what={baseName(tab.path)} /></div>}
-        {w?.binary && <p className="p-4 font-sans text-sm text-muted-foreground">This file holds binary data, so it isn't shown.</p>}
+        {w?.binary && (
+          <div className="flex flex-col gap-2 p-4 font-sans text-sm">
+            <p className="text-muted-foreground">{w.magic ? `${w.magic}: ` : ""}binary data, so only its details are shown.</p>
+            <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+              <dt className="text-muted-foreground">Size</dt><dd>{sizeText(w.size)}</dd>
+              <dt className="text-muted-foreground">Changed</dt><dd>{new Date(w.mtime * 1000).toLocaleString()}</dd>
+              <dt className="text-muted-foreground">Owner</dt><dd>{w.owner}{w.group ? `:${w.group}` : ""}</dd>
+              <dt className="text-muted-foreground">Permissions</dt><dd className="font-mono">{modeText(w.mode)} ({w.mode}){w.special ? ` · ${w.special}` : ""}</dd>
+            </dl>
+          </div>
+        )}
         {w && !w.binary && (
           <table className="w-full border-collapse">
             <tbody>
@@ -868,7 +931,7 @@ function Viewer({
           {(w.hidden ?? 0) > 0 && <span className="inline-flex items-center gap-1"><Lock className="size-3" aria-hidden /> {w.hidden} secret value{w.hidden === 1 ? "" : "s"} hidden on the server</span>}
           {w.end < w.size && <button type="button" className="text-primary hover:underline" disabled={tab.loading} onClick={onMore}>Load more</button>}
           {w.offset > 0 && <button type="button" className="text-primary hover:underline" disabled={tab.loading} onClick={onFromStart}>Read from the start</button>}
-          <span className="ml-auto">{kind === "log" ? "Log: newest lines at the end" : placeOf(tab.path).layer}</span>
+          <span className="ml-auto">{kind === "log" ? "Log: newest lines at the end" : splunkMode ? placeOf(tab.path).layer : `/${tab.path}`}</span>
         </div>
       )}
     </div>
@@ -900,12 +963,12 @@ const TOKEN_CLS: Record<Token["k"], string> = {
 
 // ---- Details (right panel) -------------------------------------------------------------------------------------------
 
-function Details({ splunkId, win, line, onJump, onOpen, onCompare }: { splunkId: string; win: FileWindow; line: number | null; onJump: (n: number) => void; onOpen: (p: string) => void; onCompare: (p: string) => void }) {
+function Details({ base, splunkMode = true, win, line, onJump, onOpen, onCompare }: { base: string; splunkMode?: boolean; win: FileWindow; line: number | null; onJump: (n: number) => void; onOpen: (p: string) => void; onCompare: (p: string) => void }) {
   const place = placeOf(win.path);
   const kind = fileKind(win.path);
   const items = useMemo(() => (kind === "conf" && win.offset === 0 ? outline(win.text) : []), [kind, win]);
   const current = line !== null ? stanzaAt(items, line) : null;
-  const twin = counterpart(win.path);
+  const twin = splunkMode ? counterpart(win.path) : null;
   const [copies, setCopies] = useState<Hit[] | null>(null);
   const [copiesErr, setCopiesErr] = useState<unknown>(null);
   const [loadingCopies, setLoadingCopies] = useState(false);
@@ -913,7 +976,7 @@ function Details({ splunkId, win, line, onJump, onOpen, onCompare }: { splunkId:
     setLoadingCopies(true);
     setCopiesErr(null);
     try {
-      const r = await api.get<{ hits: Hit[] }>(`/splunk/config/${splunkId}/find?q=${enc(baseName(win.path))}`);
+      const r = await api.get<{ hits: Hit[] }>(`${base}/find?q=${enc(baseName(win.path))}${splunkMode ? "" : "&under="}`);
       setCopies(r.hits.filter((h) => h.type === "file" && baseName(h.path) === baseName(win.path) && h.path !== win.path));
     } catch (e) {
       setCopiesErr(e);
@@ -925,11 +988,11 @@ function Details({ splunkId, win, line, onJump, onOpen, onCompare }: { splunkId:
     <div className="flex flex-col gap-4 p-3 text-[13px]">
       <PanelPart title="File">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          <dt className="text-muted-foreground">Where</dt><dd>{place.layer}{place.app ? ` · app ${place.app}` : ""}</dd>
+          <dt className="text-muted-foreground">Where</dt><dd className="break-all">{splunkMode ? `${place.layer}${place.app ? ` · app ${place.app}` : ""}` : `/${parentOf(win.path)}`}</dd>
           <dt className="text-muted-foreground">Size</dt><dd>{sizeText(win.size)}</dd>
           <dt className="text-muted-foreground">Changed</dt><dd title={new Date(win.mtime * 1000).toISOString()}>{new Date(win.mtime * 1000).toLocaleString()} ({agoText(new Date(win.mtime * 1000).toISOString())})</dd>
           <dt className="text-muted-foreground">Permissions</dt><dd className="font-mono">{modeText(win.mode)} <span className="text-muted-foreground">({win.mode})</span></dd>
-          <dt className="text-muted-foreground">Owner</dt><dd>{win.owner}</dd>
+          <dt className="text-muted-foreground">Owner</dt><dd>{win.owner}{win.group ? `:${win.group}` : ""}{win.special ? ` · ${win.special}` : ""}</dd>
         </dl>
       </PanelPart>
       {kind === "conf" && (
@@ -947,9 +1010,9 @@ function Details({ splunkId, win, line, onJump, onOpen, onCompare }: { splunkId:
           )}
         </PanelPart>
       )}
-      {place.conf && current && <StanzaEffective splunkId={splunkId} win={win} conf={place.conf} stanza={current.name} onOpen={onOpen} />}
-      {place.conf && !current && items.length > 0 && <p className="text-xs text-muted-foreground"><Layers className="mr-1 inline size-3" aria-hidden />Click a line or a stanza to see which settings Splunk actually uses for it.</p>}
-      {(twin || kind === "conf") && (
+      {splunkMode && place.conf && current && <StanzaEffective base={base} win={win} conf={place.conf} stanza={current.name} onOpen={onOpen} />}
+      {splunkMode && place.conf && !current && items.length > 0 && <p className="text-xs text-muted-foreground"><Layers className="mr-1 inline size-3" aria-hidden />Click a line or a stanza to see which settings Splunk actually uses for it.</p>}
+      {(twin || (splunkMode && kind === "conf")) && (
         <PanelPart title="Related files">
           <div className="flex flex-col gap-1.5 text-xs">
             {twin && (
@@ -988,7 +1051,7 @@ function PanelPart({ title, children }: { title: string; children: ReactNode }) 
 }
 
 /** For the stanza under the cursor: does this file's value win, or which file overrides it (btool's answer)? */
-function StanzaEffective({ splunkId, win, conf, stanza, onOpen }: { splunkId: string; win: FileWindow; conf: string; stanza: string; onOpen: (p: string) => void }) {
+function StanzaEffective({ base, win, conf, stanza, onOpen }: { base: string; win: FileWindow; conf: string; stanza: string; onOpen: (p: string) => void }) {
   const [e, setE] = useState<Effective | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -1000,7 +1063,7 @@ function StanzaEffective({ splunkId, win, conf, stanza, onOpen }: { splunkId: st
     setBusy(true);
     setErr(null);
     try {
-      setE(await api.get<Effective>(`/splunk/config/${splunkId}/effective?conf=${enc(conf)}&stanza=${enc(stanza)}`));
+      setE(await api.get<Effective>(`${base}/effective?conf=${enc(conf)}&stanza=${enc(stanza)}`));
     } catch (x) {
       setErr(x);
     } finally {
@@ -1071,9 +1134,10 @@ function PendingNote({ e }: { e: Effective }) {
 
 // ---- Compare ---------------------------------------------------------------------------------------------------------
 
-function CompareView({ splunkId, left, right, onSwap }: { splunkId: string; left: string; right: string; onSwap: () => void }) {
-  const a = useLoad(() => api.get<FileWindow>(`/splunk/config/${splunkId}/file?path=${enc(left)}&offset=0`), [left]);
-  const b = useLoad(() => api.get<FileWindow>(`/splunk/config/${splunkId}/file?path=${enc(right)}&offset=0`), [right]);
+function CompareView({ base, splunkMode = true, left, right, onSwap }: { base: string; splunkMode?: boolean; left: string; right: string; onSwap: () => void }) {
+  const a = useLoad(() => api.get<FileWindow>(`${base}/file?path=${enc(left)}&offset=0`), [left]);
+  const b = useLoad(() => api.get<FileWindow>(`${base}/file?path=${enc(right)}&offset=0`), [right]);
+  const label = (p: string) => (splunkMode ? `${placeOf(p).layer}/${baseName(p)}` : `/${p}`);
   const [changesOnly, setChangesOnly] = useState(true);
   const ops = useMemo<DiffOp[] | null | undefined>(() => {
     if (!a.data || !b.data) return undefined;
@@ -1092,9 +1156,9 @@ function CompareView({ splunkId, left, right, onSwap }: { splunkId: string; left
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs">
-        <span className="font-mono text-status-bad" title={left}>− {placeOf(left).layer}/{baseName(left)}</span>
+        <span className="font-mono text-status-bad" title={left}>− {label(left)}</span>
         <button type="button" onClick={onSwap} className="rounded px-1 text-muted-foreground hover:bg-accent" title="Swap sides">⇄</button>
-        <span className="font-mono text-status-ok" title={right}>+ {placeOf(right).layer}/{baseName(right)}</span>
+        <span className="font-mono text-status-ok" title={right}>+ {label(right)}</span>
         {counts && <span className="text-muted-foreground">{counts.added} added · {counts.removed} removed</span>}
         <label className="ml-auto flex items-center gap-1"><input type="checkbox" checked={changesOnly} onChange={(e) => setChangesOnly(e.target.checked)} /> Changes only</label>
       </div>

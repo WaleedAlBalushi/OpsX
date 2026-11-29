@@ -3,7 +3,7 @@
 // the connection is configured with, and says which role it plays, so a reader connection never needs rights on the
 // diagnostic document (or the other way round).
 
-export type DocKind = "diagnostic" | "control" | "reader" | "applier";
+export type DocKind = "diagnostic" | "control" | "reader" | "applier" | "files";
 
 export interface KnownDocument {
   name: string;
@@ -41,6 +41,13 @@ export const KNOWN_DOCUMENTS: KnownDocument[] = [
     accepts: ["'stage' 'e30'", "'apply' 'e30'", "'restore' 'e30'", "'uname' '-s'"],
     refuses: ["'list' 'e30'", "'read' 'e30'", "'stage' 'e30;id'", "'stage'"],
     source: "deploy/splunk-config/OpsX-SplunkConfigApply.ssm.json",
+  },
+  {
+    name: "OpsX-FileRead", kind: "files", label: "the read-only server file reader (as the unprivileged user opsx-fsread)",
+    run: "/usr/local/bin/opsx-fsread {{ commandLine }}",
+    accepts: ["'info' 'e30'", "'list' 'eyJwYXRoIjoiZXRjIn0'", "'read' 'e30'", "'find' 'e30'", "'stat' 'e30'", "'uname' '-s'"],
+    refuses: ["'stage' 'e30'", "'btool' 'e30'", "'list' 'e30;id'", "'list' 'e30' 'e30'", "'cat' '/etc/shadow'"],
+    source: "deploy/server-files/OpsX-FileRead.ssm.json",
   },
 ];
 export const DOCUMENT_NAMES = KNOWN_DOCUMENTS.map((d) => d.name);
@@ -85,7 +92,7 @@ export function inspectDocument(name: string, content: string): Inspection {
   const expected = knownDocument(name);
   const runOf = (d: KnownDocument) => (p ? p.runs.some((r) => r.trim() === d.run) : content.includes(d.run!));
   // The apply program's path starts with the reader's: compare whole run lines, apply first.
-  const order: DocKind[] = ["applier", "reader", "control"];
+  const order: DocKind[] = ["applier", "reader", "control", "files"];
   let found: KnownDocument | null = null;
   for (const k of order) {
     const d = KNOWN_DOCUMENTS.find((x) => x.kind === k)!;

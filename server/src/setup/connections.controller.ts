@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common";
 import { SSM_DOCUMENT } from "../execution/adapters";
 import { applierConnectionProblem, readerConnectionProblem } from "../splunk-config/channel";
+import { fsConnectionProblem } from "../server-files/channel";
 import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
@@ -170,7 +171,7 @@ function withDocument(kind: string, s: Record<string, unknown>): Record<string, 
  * document/user, the configuration reader and apply step theirs. Pure, so it is tested without a database.
  */
 export function usageProblem(
-  uses: { control: string[]; reader: string[]; applier: string[] },
+  uses: { control: string[]; reader: string[]; applier: string[]; files?: string[] },
   next: { kind: string; settings: Record<string, unknown>; username: string | null },
 ): string | null {
   const c = { kind: next.kind, settings: next.settings as Record<string, string>, username: next.username };
@@ -186,6 +187,10 @@ export function usageProblem(
   if (uses.applier.length) {
     const p = applierConnectionProblem(c);
     if (p) return `This connection is the configuration apply channel for ${list(uses.applier)}. ${p} Change the set-up in Configuration › Access first.`;
+  }
+  if (uses.files?.length) {
+    const p = fsConnectionProblem(c);
+    if (p) return `This connection is the file reader for ${list(uses.files)}. ${p} Change the set-up in Server files › Access first.`;
   }
   return null;
 }
@@ -311,12 +316,16 @@ export class ConnectionsController {
     if (kind === "aws_ssm" && secret) throw new BadRequestException("An SSM connection has no secret: it uses OpsX's instance role or a role to assume.");
     if (secret && secret.length > (kind === "ssh" ? 16000 : 4000)) throw new BadRequestException("Secret is too long.");
     // Places that rely on this connection keep working, or the edit is refused.
-    const [control, reader, applier] = await Promise.all([
+    const [control, reader, applier, files] = await Promise.all([
       query<{ name: string }>("SELECT sp.name FROM splunk_controls c JOIN connections sp ON sp.id = c.splunk_connection_id WHERE c.control_connection_id = $1", [cur.id]),
       query<{ name: string }>("SELECT sp.name FROM splunk_config_access a JOIN connections sp ON sp.id = a.splunk_connection_id WHERE a.reader_connection_id = $1", [cur.id]),
       query<{ name: string }>("SELECT sp.name FROM splunk_config_access a JOIN connections sp ON sp.id = a.splunk_connection_id WHERE a.applier_connection_id = $1", [cur.id]),
+      query<{ name: string }>("SELECT s.name FROM server_file_access a JOIN servers s ON s.id = a.server_id WHERE a.connection_id = $1", [cur.id]),
     ]);
-    const problem = usageProblem({ control: control.map((r) => r.name), reader: reader.map((r) => r.name), applier: applier.map((r) => r.name) }, { kind, settings, username });
+    const problem = usageProblem(
+      { control: control.map((r) => r.name), reader: reader.map((r) => r.name), applier: applier.map((r) => r.name), files: files.map((r) => r.name) },
+      { kind, settings, username },
+    );
     if (problem) throw new ConflictException(problem);
     const changed = [
       name !== cur.name && "name",

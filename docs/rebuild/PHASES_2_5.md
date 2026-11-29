@@ -67,6 +67,9 @@ Splunk deployments, with results kept separate per environment.
 **Status: P4.1–P4.4 implemented (29 Nov 2026): read-only explorer, effective configuration, and controlled editing through approved operations; not yet verified on the lab Splunk.** Design:
 `docs/decisions/ADR-0014-splunk-config-explorer.md`; set-up: `docs/runbooks/splunk-config.md`. Own item: Platforms ›
 Configuration (Explorer, Effective, Changes, Access). P4.5 (lab verification, investigation links, browser tests) next.
+Architecture change (owner, 29 Nov): a general **Server File Explorer** for any registered server (ADR-0015), a separate
+read-only agent (`opsx-fsread`, unprivileged user, configurable scope, protected files). The Splunk explorer is one mode of
+the same UI; btool, effective configuration and editing stay Splunk-only.
 
 **Goal:** browse approved Splunk directories and files read-only, then show effective configuration (`btool`) separately
 from what is on disk and what the running service uses. Later, approved edits with diff, validation, change request,

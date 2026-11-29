@@ -164,6 +164,15 @@ export const WORKSPACES: Workspace[] = [
           { label: "Access", to: "/splunk/config/access" },
         ],
       },
+      // ADR-0015: read-only file browsing on any registered Linux server.
+      {
+        label: "Server files",
+        to: "/servers/files",
+        views: [
+          { label: "Explorer", to: "/servers/files" },
+          { label: "Access", to: "/servers/files/access" },
+        ],
+      },
       {
         label: "AWS",
         to: "/aws",

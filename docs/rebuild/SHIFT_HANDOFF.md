@@ -25,6 +25,22 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-29 (Bahrain) — Developer 2 — Phase 4 change: Server File Explorer (ADR-0015)
+
+Branch: `rebuild/opsx-v3`. Base: `1153a54` (connection edit + Doctor fixes). Head: see `git log`.
+Goal: owner's requirement change: browse any registered server's files from `/` (read-only), VS Code-like, Splunk
+extras kept, without weakening the Splunk reader.
+Completed: ADR-0015; `deploy/server-files/*` (agent, installer, SSM document, tests); `server/src/server-files/*`, migration
+`202612131000_server_files.sql`; Doctor + connection-edit rules know `OpsX-FileRead`; web `ServerFiles.tsx`, shared
+`FileExplorer` (SplunkConfig.tsx), server file kinds in `conf-text.ts`; runbook `docs/runbooks/server-files.md`.
+Tests: agent 64/64; live install + reads in a throwaway container (found and fixed: minimal images lack `runuser`, so the
+helper now drops privileges itself); server and web tests + build.
+Not tested: SSM transport to a real server; the UI against a real server.
+Next: owner installs the reader on one lab server (Q12) → Server files › Access › Connect → Check reader → browse.
+Owner decisions: Q12 (and Q11).
+
+---
+
 # Shift handoff — 2026-11-29 (Bahrain) — Developer 2 — Phase 4, P4.4 (controlled configuration editing)
 
 Branch: `rebuild/opsx-v3`. Base: `765f19f` (P4.1–P4.3). Head: see `git log` (one P4.4 commit).

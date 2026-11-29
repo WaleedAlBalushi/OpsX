@@ -7,7 +7,7 @@ declare const expect: (v: unknown) => {
   toMatchObject: (w: unknown) => void;
   toBeNull: () => void;
 };
-import { confTokens, counterpart, diffCounts, diffLines, fileKind, findLines, logTokens, modeText, outline, placeOf, settingsOf, sideBySide, sizeText, stanzaAt } from "./conf-text";
+import { confTokens, counterpart, diffCounts, diffLines, fileKind, findLines, logTokens, modeText, outline, placeOf, scriptTokens, settingsOf, sideBySide, sizeText, stanzaAt } from "./conf-text";
 
 const conf = `# inputs for the app
 host = lab01
@@ -70,6 +70,22 @@ describe("conf viewer text", () => {
     const rows = sideBySide(diffLines(["[x]", "a = 1", "b = 2"], ["[x]", "a = 10", "b = 2", "c = 3"])!);
     expect(rows.map((r) => [r.left?.t ?? null, r.right?.t ?? null])).toEqual([["same", "same"], ["del", "add"], ["same", "same"], [null, "add"]]);
     expect(rows[1]).toEqual({ left: { n: 2, s: "a = 1", t: "del" }, right: { n: 2, s: "a = 10", t: "add" } });
+  });
+  it("classifies and colours server files (scripts, YAML, .env, system configs, logs)", () => {
+    expect(fileKind("etc/nginx/nginx.conf")).toBe("conf");
+    expect(fileKind("etc/mysql/my.cnf")).toBe("conf");
+    expect(fileKind("etc/systemd/system/app.service")).toBe("conf");
+    expect(fileKind("var/log/syslog")).toBe("log");
+    expect(fileKind("home/a/app/error.log.1")).toBe("log");
+    expect(fileKind("opt/app/deploy.sh")).toBe("script");
+    expect(fileKind("etc/ssh/sshd_config")).toBe("script");
+    expect(fileKind("srv/app/docker-compose.yml")).toBe("script");
+    expect(fileKind("etc/hostname")).toBe("text");
+    expect(scriptTokens("# comment")[0].k).toBe("comment");
+    expect(scriptTokens("PermitRootLogin no").map((t) => t.k)).toEqual(["key", "eq", "value"]);
+    expect(scriptTokens("  image: nginx:1.27").map((t) => t.k)).toEqual(["plain", "key", "eq", "value"]);
+    expect(scriptTokens("DB_PASSWORD=********").map((t) => t.k)).toEqual(["key", "eq", "masked"]);
+    expect(scriptTokens("echo hello").map((t) => t.k)).toEqual(["key", "eq", "value"]);
   });
   it("finds lines and formats sizes and permissions", () => {
     expect(findLines(conf.split("\n"), "INDEX")).toEqual([3, 8]);
