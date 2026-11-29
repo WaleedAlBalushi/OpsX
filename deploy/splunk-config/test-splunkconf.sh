@@ -167,6 +167,59 @@ expect "btool args" "$(echo "$j" | q 'd["stderr"].strip()')" "args: btool inputs
 j=$(run btool '{"conf":"inputs","stanza":"default","app":"search"}' | dec)
 expect "btool stanza+app args" "$(echo "$j" | q 'd["stderr"].strip()')" "args: btool inputs list default --debug --app=search"
 
+# ---- P4.4 writes: only with OPSX_CONF_WRITE=1, only local .conf files, approved hash, backup, atomic, restore ----
+W() { OPSX_CONF_WRITE=1 OPSX_SPLUNK_HOME="$H" python3 "$HERE/splunkconf.py" "$1" "$(b64 "$2")"; }
+sha() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
+pack() { python3 -c 'import base64,zlib,sys; print(base64.b64encode(zlib.compress(sys.argv[1].encode(),9)).decode())' "$1"; }
+txtsha() { python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$1"; }
+OP1=11111111-2222-4333-8444-555555555555
+OP2=11111111-2222-4333-8444-666666666666
+NEW=$'[monitor:///var/log/app.log]\nindex = app2\nsourcetype = app\n'
+BEFORE=$(sha "$H/etc/system/local/inputs.conf")
+expect "read gives sha256" "$(run read '{"path":"etc/system/local/inputs.conf"}' | dec | q 'd["sha256"]')" "$BEFORE"
+expect "stat gives sha256" "$(run stat '{"path":"etc/system/local/inputs.conf"}' | dec | q 'd["sha256"]')" "$BEFORE"
+expect "stat absent editable" "$(run stat '{"path":"etc/apps/search/local/indexes.conf"}' | dec | q 'd["absent"]')" "True"
+out=$(OPSX_SPLUNK_HOME="$H" python3 "$HERE/splunkconf.py" stage "$(b64 "{\"op\":\"$OP1\",\"i\":0,\"n\":1,\"data\":\"$(pack "$NEW")\"}")"); [ $? = 2 ] && ok || no "stage without the write flag refused"
+W stage "{\"op\":\"$OP1\",\"i\":0,\"n\":1,\"data\":\"$(pack "$NEW")\"}" >/dev/null
+o=$(W apply "{\"op\":\"$OP1\",\"path\":\"etc/system/local/inputs.conf\",\"n\":1,\"sha\":\"$(txtsha "$NEW")\",\"expect\":\"deadbeef\"}"); [ $? = 2 ] && ok || no "apply with a stale hash refused"
+expect "stale hash left the file alone" "$(sha "$H/etc/system/local/inputs.conf")" "$BEFORE"
+o=$(W apply "{\"op\":\"$OP1\",\"path\":\"etc/system/default/inputs.conf\",\"n\":1,\"sha\":\"$(txtsha "$NEW")\",\"expect\":\"x\"}"); [ $? = 2 ] && ok || no "apply to default refused"
+o=$(W apply "{\"op\":\"$OP1\",\"path\":\"etc/system/local/inputs.conf\",\"n\":1,\"sha\":\"0000\",\"expect\":\"$BEFORE\"}"); [ $? = 2 ] && ok || no "apply with a wrong content hash refused"
+j=$(W apply "{\"op\":\"$OP1\",\"path\":\"etc/system/local/inputs.conf\",\"n\":1,\"sha\":\"$(txtsha "$NEW")\",\"expect\":\"$BEFORE\"}" | dec)
+expect "apply ok" "$(echo "$j" | q 'd["ok"]')" "True"
+expect "apply wrote it" "$(cat "$H/etc/system/local/inputs.conf")" "$(printf '%s' "$NEW" | sed '$!b')"
+expect "backup kept" "$(sha "$H/var/opsx/backups/$OP1/file")" "$BEFORE"
+o=$(W apply "{\"op\":\"$OP1\",\"path\":\"etc/system/local/inputs.conf\",\"n\":1,\"sha\":\"$(txtsha "$NEW")\",\"expect\":\"$(txtsha "$NEW")\"}"); [ $? = 2 ] && ok || no "apply twice refused"
+ls -a "$H/etc/system/local" | grep -q 'opsx-.*tmp' && no "temp file left" || ok
+# restore: refused when the file changed after OpsX wrote it; works when it hasn't
+AFTER=$(sha "$H/etc/system/local/inputs.conf")
+cp "$H/etc/system/local/inputs.conf" "$T/keep"; echo "# hand edit" >> "$H/etc/system/local/inputs.conf"
+o=$(W restore "{\"op\":\"$OP1\",\"path\":\"etc/system/local/inputs.conf\",\"expect\":\"$AFTER\"}"); [ $? = 2 ] && ok || no "restore after a hand edit refused"
+cp "$T/keep" "$H/etc/system/local/inputs.conf"
+j=$(W restore "{\"op\":\"$OP1\",\"path\":\"etc/system/local/inputs.conf\",\"expect\":\"$AFTER\"}" | dec)
+expect "restore ok" "$(echo "$j" | q 'd["ok"]')" "True"
+expect "restored content" "$(sha "$H/etc/system/local/inputs.conf")" "$BEFORE"
+# a new file in an app's local folder (created), then rolled back = removed
+NEWF=$'[app]\nfrozenTimePeriodInSecs = 86400\n'
+W stage "{\"op\":\"$OP2\",\"i\":0,\"n\":1,\"data\":\"$(pack "$NEWF")\"}" >/dev/null
+mkdir -p "$H/etc/apps/newapp"
+j=$(W apply "{\"op\":\"$OP2\",\"path\":\"etc/apps/newapp/local/indexes.conf\",\"n\":1,\"sha\":\"$(txtsha "$NEWF")\",\"expect\":\"absent\"}" | dec)
+expect "new file ok" "$(echo "$j" | q 'd["ok"] and d["made_dir"] and not d["existed"]')" "True"
+expect "new file mode" "$(stat -c %a "$H/etc/apps/newapp/local/indexes.conf")" "600"
+j=$(W restore "{\"op\":\"$OP2\",\"path\":\"etc/apps/newapp/local/indexes.conf\",\"expect\":\"$(txtsha "$NEWF")\"}" | dec)
+expect "rollback of a new file removes it" "$(echo "$j" | q 'd["restored"]')" "absent"
+# refusals: hidden marker, links, passwords.conf, unknown app, damaged chunk
+OP3=11111111-2222-4333-8444-777777777777
+BAD=$'[x]\npass4SymmKey = ********\n'
+W stage "{\"op\":\"$OP3\",\"i\":0,\"n\":1,\"data\":\"$(pack "$BAD")\"}" >/dev/null
+o=$(W apply "{\"op\":\"$OP3\",\"path\":\"etc/system/local/server.conf\",\"n\":1,\"sha\":\"$(txtsha "$BAD")\",\"expect\":\"$(sha "$H/etc/system/local/server.conf")\"}"); [ $? = 2 ] && ok || no "content with ******** refused"
+o=$(W apply "{\"op\":\"$OP3\",\"path\":\"etc/system/local/link.conf\",\"n\":1,\"sha\":\"x\",\"expect\":\"x\"}"); [ $? = 2 ] && ok || no "write through a link refused"
+o=$(W apply "{\"op\":\"$OP3\",\"path\":\"etc/apps/search/local/passwords.conf\",\"n\":1,\"sha\":\"x\",\"expect\":\"x\"}"); [ $? = 2 ] && ok || no "passwords.conf refused"
+o=$(W apply "{\"op\":\"$OP3\",\"path\":\"etc/apps/nosuchapp/local/inputs.conf\",\"n\":1,\"sha\":\"x\",\"expect\":\"absent\"}"); [ $? = 2 ] && ok || no "unknown app refused"
+o=$(W apply "{\"op\":\"$OP3\",\"path\":\"etc/apps/escape/local/a.conf\",\"n\":1,\"sha\":\"x\",\"expect\":\"absent\"}"); [ $? = 2 ] && ok || no "app link outside refused"
+o=$(W stage "{\"op\":\"../../x\",\"i\":0,\"n\":1,\"data\":\"QQ==\"}"); [ $? = 2 ] && ok || no "bad op id refused"
+ls "$T/outside" | grep -qv passwd.conf && no "something written outside" || ok
+
 # entry point: request checks (it stops at "not set up" before running anything when the settings file is missing)
 ep() { OPSX_SPLUNKCTL_CONF="$T/none" OPSX_SPLUNKCONF_HELPER="$HERE/splunkconf.py" bash "$HERE/opsx-splunkconf" "$@" >/dev/null 2>&1; echo $?; }
 expect "ep uname" "$(OPSX_SPLUNKCTL_CONF="$T/none" bash "$HERE/opsx-splunkconf" uname -s)" "Linux"
@@ -179,6 +232,15 @@ expect "ep ssh form" "$(SSH_ORIGINAL_COMMAND="'list' 'e30'" OPSX_SPLUNKCTL_CONF=
 expect "ep ssh injection" "$(SSH_ORIGINAL_COMMAND="list e30 && id" OPSX_SPLUNKCTL_CONF="$T/none" bash "$HERE/opsx-splunkconf" >/dev/null 2>&1; echo $?)" "2"
 printf 'MODE=cli\nSPLUNK_HOME=%s\nSPLUNK_USER=root\n' "$H" > "$T/root.conf"
 expect "ep never root" "$(OPSX_SPLUNKCTL_CONF="$T/root.conf" OPSX_SPLUNKCONF_HELPER="$HERE/splunkconf.py" bash "$HERE/opsx-splunkconf" info e30 >/dev/null 2>&1; echo $?)" "2"
+
+expect "read ep refuses writes" "$(ep stage e30)" "2"
+expect "read ep accepts check" "$(ep check e30)" "3"
+ap() { OPSX_SPLUNKCTL_CONF="$T/none" OPSX_SPLUNKCONF_HELPER="$HERE/splunkconf.py" bash "$HERE/opsx-splunkconf-apply" "$@" >/dev/null 2>&1; echo $?; }
+expect "apply ep refuses reads" "$(ap read e30)" "2"
+expect "apply ep refuses no argument" "$(ap apply)" "2"
+expect "apply ep stage ok" "$(ap stage e30)" "3"
+expect "apply ep uname" "$(OPSX_SPLUNKCTL_CONF="$T/none" bash "$HERE/opsx-splunkconf-apply" uname -s)" "Linux"
+expect "apply ep never root" "$(OPSX_SPLUNKCTL_CONF="$T/root.conf" OPSX_SPLUNKCONF_HELPER="$HERE/splunkconf.py" bash "$HERE/opsx-splunkconf-apply" stage e30 >/dev/null 2>&1; echo $?)" "2"
 
 echo "splunkconf: $pass passed, $fail failed"
 [ "$fail" = 0 ]

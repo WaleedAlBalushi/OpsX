@@ -1,5 +1,7 @@
 import { one } from "../db";
 import { macroAccessOf, isMacroAction } from "../search-studio/splunk-macro";
+import { configAccessOf } from "../splunk-config/channel";
+import { isConfigAction } from "../splunk-config/change";
 import { environmentOf } from "./catalog";
 import { controlOf } from "./splunk-control";
 import { targetRow } from "./store";
@@ -33,7 +35,13 @@ export interface OverrideTarget {
 /** The target's environment as OpsX knows it now (AWS tag, Splunk control set-up, Search studio access). */
 export async function operationEnvironment(o: OverrideTarget): Promise<string | null> {
   if (o.target_kind === "splunk")
-    return normalizeEnv(isMacroAction(o.action) ? (await macroAccessOf(o.resource_id))?.environment : (await controlOf(o.resource_id))?.environment);
+    return normalizeEnv(
+      isMacroAction(o.action)
+        ? (await macroAccessOf(o.resource_id))?.environment
+        : isConfigAction(o.action)
+          ? (await configAccessOf(o.resource_id))?.environment
+          : (await controlOf(o.resource_id))?.environment,
+    );
   const t = o.resource_row ? await targetRow(o.resource_row) : null;
   return normalizeEnv(t ? environmentOf(t.tags) : null);
 }

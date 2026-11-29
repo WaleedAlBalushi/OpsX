@@ -74,6 +74,42 @@ the audit log (`splunk.config.*`).
 What OpsX does **not** claim: it shows a setting as reported by Splunk only when Splunk's REST interface returns it.
 "Changed after Splunk last started" means the change may not be loaded; it doesn't decide whether a restart is needed.
 
+## Editing (P4.4): approved changes to local .conf files
+
+Off until an admin sets it up. Only `etc/system/local/*.conf` and `etc/apps/<app>/local/*.conf` can be changed (never
+`default`, `passwords.conf`, or a file whose secret values are hidden). A draft can't contain a password, key, token or
+encrypted value either: OpsX refuses to save it, because it would be stored and shown to approvers. Set secrets on the
+server.
+
+**Set-up (admin, once per Splunk):**
+1. On the Splunk server, paste the install command with **Also install the apply step** ticked (`install.sh --config
+   --apply`). It adds `/usr/local/bin/opsx-splunkconf-apply`, which accepts only `stage`, `apply`, `restore` and runs as
+   the Splunk user. For SSH, give it a third key (user `opsx-splunkapply`).
+2. AWS: create the Command document `OpsX-SplunkConfigApply` from
+   `deploy/splunk-config/OpsX-SplunkConfigApply.ssm.json`, allow OpsX's SSM role to send it to the Splunk instance, and
+   add a **separate** SSM connection with that document. Bind it to the server and run Check access.
+3. Configuration › Access › Change: pick it as the **Apply channel** and tick who **May propose** (they must also be
+   allowed to view).
+4. Add an operation policy that allows `splunk.config.apply` (and `splunk.config.rollback`) for those roles. Without
+   one, requests are denied. Every change still needs an approver, or an Admin Override in a permitted non-production
+   environment (ADR-0013). Production raises the risk to high and needs an approved change request.
+
+**Workflow:**
+1. Explorer › open the file › **Edit**. OpsX reads the current file from the server and starts a draft. Saving
+   (Ctrl+S) writes only to OpsX's database.
+2. **Changes** shows your draft next to the file side by side.
+3. **Validate** checks lint (stanza headers, lines without `=`, duplicates, `********`), whether the file changed on the
+   server since your draft started, today's `btool check` lines for the file, the risk and the policy.
+4. **Request approval** creates an operation. Approvers see the diff in the operation drawer.
+5. After approval, the operator checks that the file is unchanged (SHA-256), sends the content in chunks, writes it
+   atomically with a backup under `$SPLUNK_HOME/var/opsx/backups/<operation>`, and reads it back. It succeeds only when
+   the read-back SHA-256 equals the approved content. New `btool check` lines for the file are shown in the result.
+6. OpsX does **not** restart Splunk. Most changes take effect after a reload or restart (Splunk Control).
+7. Configuration › **Changes** lists every change and rollback. **Roll back** requests putting the backup back (or
+   removing a file that was new), only if the file still has what OpsX wrote.
+
+Backups older than 90 days are pruned on the server; staged parts older than a day are removed.
+
 ## Rollback
 
 On the server: `sudo bash /root/opsx-setup/install.sh --uninstall`, or delete the SSM document. In OpsX:

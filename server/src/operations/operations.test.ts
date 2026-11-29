@@ -13,6 +13,7 @@ import { ALWAYS_APPROVE, decide, type PolicyContext, type PolicyRule } from "./p
 import { refused, runOperation, type Deps, type OpRow } from "./run";
 import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
 import { isMacroAction, MACRO_ACTION } from "../search-studio/splunk-macro";
+import { CONFIG_ACTION, isConfigAction } from "../splunk-config/change";
 
 const rule = (p: Partial<PolicyRule>): PolicyRule => ({
   id: "r",
@@ -82,8 +83,9 @@ describe("operation policy", () => {
   });
   it("every always-approve action exists in the catalog (a rename can't drop the rule)", () => {
     // AWS actions are in the catalog; Splunk service actions (ADR-0011) in SPLUNK_ACTION; macro changes (ADR-0012) in MACRO_ACTION.
-    for (const id of Object.keys(ALWAYS_APPROVE)) expect(ACTION.has(id) || SPLUNK_ACTION.has(id as SplunkActionId) || isMacroAction(id)).toBe(true);
+    for (const id of Object.keys(ALWAYS_APPROVE)) expect(ACTION.has(id) || SPLUNK_ACTION.has(id as SplunkActionId) || isMacroAction(id) || isConfigAction(id)).toBe(true);
     for (const id of MACRO_ACTION.keys()) expect(ALWAYS_APPROVE[id]).toBeTruthy();
+    for (const id of CONFIG_ACTION.keys()) expect(ALWAYS_APPROVE[id]).toBeTruthy();
   });
   it("stop and reboot always need an approver too (Q8)", () => {
     for (const action of ["ec2.stop", "ec2.reboot"]) {

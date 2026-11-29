@@ -61,6 +61,9 @@ export const ALWAYS_APPROVE: Record<string, string> = {
   "splunk.macro.update": "Macro changes always need an approver: macros feed scheduled searches and alerts.",
   "splunk.macro.disable": "Disabling a macro always needs an approver: every search that uses it stops working.",
   "splunk.macro.enable": "Macro changes always need an approver: macros feed scheduled searches and alerts.",
+  // Configuration Explorer (ADR-0014, P4.4): one setting can stop data arriving or change every search.
+  "splunk.config.apply": "Configuration file changes always need an approver: one setting can stop data arriving or change what every search sees.",
+  "splunk.config.rollback": "Putting a configuration file back always needs an approver: it changes what Splunk loads next.",
 };
 
 export function decide(rules: PolicyRule[], c: PolicyContext): Decision {

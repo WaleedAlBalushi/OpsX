@@ -4,8 +4,11 @@ import { inflateSync } from "node:zlib";
 // Splunk server (one verb + one base64url JSON argument; one compressed JSON answer), the same path rules the reader
 // enforces (checked here first, as defence in depth), and how btool's answer becomes layers OpsX can explain.
 
-export const VERBS = ["info", "list", "read", "find", "stat", "btool"] as const;
+export const VERBS = ["info", "list", "read", "find", "stat", "btool", "check"] as const;
 export type Verb = (typeof VERBS)[number];
+/** Only through the separate apply channel (P4.4). */
+export const WRITE_VERBS = ["stage", "apply", "restore"] as const;
+export type WriteVerb = (typeof WRITE_VERBS)[number];
 export const MARK = "OPSXCONF1 ";
 
 export const CONFIG_ROOTS = [
@@ -52,14 +55,15 @@ export function cleanPath(p: unknown): string {
   return rel;
 }
 
-export function encodeArg(o: Record<string, unknown>): string {
+export function encodeArg(o: Record<string, unknown>, max = 2000): string {
   const s = Buffer.from(JSON.stringify(o), "utf8").toString("base64url");
-  if (s.length > 2000) throw new ConfigError("refused", "The request is too long.");
+  if (s.length > max) throw new ConfigError("refused", "The request is too long.");
   return s;
 }
 
-/** The reader's request words (each single-quoted by commandLine()). */
-export const requestArgv = (verb: Verb, args: Record<string, unknown> = {}) => [verb, encodeArg(args)];
+/** The request words (each single-quoted by commandLine()). Write verbs allow longer arguments (content chunks). */
+export const requestArgv = (verb: Verb | WriteVerb, args: Record<string, unknown> = {}) =>
+  [verb, encodeArg(args, (WRITE_VERBS as readonly string[]).includes(verb) ? 4400 : 2000)];
 
 /** The reader's answer, or a ConfigError that says plainly what went wrong. */
 export function decodeAnswer(r: { exitCode: number | null; stdout: string; stderr: string; truncated?: boolean }): Record<string, unknown> {

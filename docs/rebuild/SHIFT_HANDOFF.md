@@ -25,6 +25,25 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-29 (Bahrain) — Developer 2 — Phase 4, P4.4 (controlled configuration editing)
+
+Branch: `rebuild/opsx-v3`. Base: `765f19f` (P4.1–P4.3). Head: see `git log` (one P4.4 commit).
+Goal: editing of local .conf files: draft → diff → validate → request → approve → apply → verify → rollback.
+Completed: ADR-0014 addendum; `deploy/splunk-config/opsx-splunkconf-apply` + `OpsX-SplunkConfigApply.ssm.json`; helper verbs
+`stage/apply/restore/check` + SHA-256 in reads; `install.sh --apply/--apply-ssh-key`; migration
+`202612121000_splunk_config_edit.sql`; `server/src/splunk-config/{change.ts,config-change.controller.ts}`; operator, policy,
+override wiring; web `SplunkConfigEdit.tsx` (editor, side-by-side diff, validation, request, Changes view), Access edit
+settings, drawer file diff (also guards previews without `changes`, e.g. macro operations); runbook editing section.
+Tests: writer/reader 103/103; server 632/632; web 71/71 + build; live write path on a throwaway splunk/splunk container
+(`opsx-splunk` untouched); migrations on a throwaway Postgres.
+Not tested: SSM transport of chunks to a real server; the UI end to end with the operator (needs the lab set-up);
+`splunk cmd python3` on a systemd install (only Docker mode checked live).
+Next: owner installs reader + apply step on the lab (Q11) → change a harmless local setting in the lab, approve with Admin
+Override, verify, roll back → P4.5 (investigation links into the explorer, browser tests).
+Owner decisions: Q11.
+
+---
+
 # Shift handoff — 2026-11-29 (Bahrain) — Developer 2 — Phase 4, P4.1–P4.3 (Splunk Configuration Explorer, read-only)
 
 Branch: `rebuild/opsx-v3`. Base: `e4c0f9b` (Admin Override). Head: see `git log` (one Phase 4 commit).

@@ -1,7 +1,9 @@
 # OpsX Splunk configuration reader helper (ADR-0014). Read-only. Started by /usr/local/bin/opsx-splunkconf with
 # Splunk's own Python, as the Splunk user (never root):  python3 - <verb> <base64url-json>
-# Verbs: info | list | read | find | stat | btool. Paths are relative to SPLUNK_HOME and must resolve inside the
-# allowed locations below; secret values are hidden here, on the server, before anything is printed.
+# Read verbs: info | list | read | find | stat | btool | check. Paths are relative to SPLUNK_HOME and must resolve inside
+# the allowed locations below; secret values are hidden here, on the server, before anything is printed.
+# Write verbs (P4.4): stage | apply | restore, only when OPSX_CONF_WRITE=1, which only /usr/local/bin/opsx-splunkconf-apply
+# sets; they change only etc/system/local/*.conf and etc/apps/<app>/local/*.conf, keep a backup, and write atomically.
 # Output: one line "OPSXCONF1 <base64(zlib(json))>". Exit: 0 answered, 2 refused, 4 failed.
 import base64
 import json
@@ -339,16 +341,39 @@ def file_target(a):
     return rel, real, kind, st
 
 
-def meta(rel, st, kind):
-    return {"path": rel, "kind": kind, "size": st.st_size, "mtime": int(st.st_mtime), "mode": oct(stat.S_IMODE(st.st_mode))[2:],
-            "owner": owner(st.st_uid)}
+def sha_of(real, size):
+    """SHA-256 of the whole raw file (what an edit is approved against); None above 5 MB."""
+    if size > 5 * 1024 * 1024:
+        return None
+    import hashlib
+    h = hashlib.sha256()
+    try:
+        with open(real, "rb") as f:
+            for block in iter(lambda: f.read(65536), b""):
+                h.update(block)
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
+def meta(rel, st, kind, real=None):
+    m = {"path": rel, "kind": kind, "size": st.st_size, "mtime": int(st.st_mtime), "mode": oct(stat.S_IMODE(st.st_mode))[2:],
+         "owner": owner(st.st_uid)}
+    if real is not None and kind != "logs":
+        m["sha256"] = sha_of(real, st.st_size)
+    return m
 
 
 def v_stat(a):
     paths = a.get("paths")
     if paths is None:
-        rel, _real, kind, st = file_target(a)
-        out(meta(rel, st, kind))
+        try:
+            rel, real, kind, st = file_target(a)
+        except Refused as e:
+            if str(e) == "no such file" and editable(clean(a.get("path", ""))):
+                out({"path": clean(a.get("path", "")), "absent": True})
+            raise
+        out(meta(rel, st, kind, real))
     if not isinstance(paths, list) or len(paths) > 60:
         raise Refused("paths takes up to 60 files")
     files = []
@@ -377,6 +402,7 @@ def v_read(a):
             res = meta(rel, st, kind)
             res.update(binary=True, text="", offset=0, end=0)
             out(res)
+        digest = sha_of(real, size) if kind != "logs" else None
         while True:
             start = max(0, size - want) if from_end else min(offset, size)
             f.seek(start)
@@ -395,6 +421,8 @@ def v_read(a):
             text, hidden = mask_text(chunk.decode("utf-8", errors="replace"))
             res = meta(rel, st, kind)
             res.update(text=text, offset=start, end=end, hidden=hidden, truncated=start > 0 or end < size)
+            if digest:
+                res["sha256"] = digest
             if enc_len(res) <= BUDGET or want <= 4096:
                 out(res)
             want = max(4096, want // 2)
@@ -526,14 +554,228 @@ def v_btool(a):
     out(res)
 
 
-VERBS = {"info": v_info, "list": v_list, "read": v_read, "find": v_find, "stat": v_stat, "btool": v_btool}
+def v_check(a):
+    """`splunk btool check` lines that name one configuration file (values removed: they may be secrets)."""
+    rel = clean(a.get("path", ""))
+    if not editable(rel):
+        raise Refused("check takes an editable .conf path")
+    try:
+        p = subprocess.run([os.path.join(HOME, "bin/splunk"), "btool", "check", "--debug"], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=90, cwd=HOME)
+    except subprocess.TimeoutExpired:
+        out({"error": "btool check took longer than 90 s", "code": "failed"}, 4)
+    except OSError as e:
+        out({"error": "can't run btool: " + (e.strerror or "error"), "code": "failed"}, 4)
+    names = [pre + "/" + rel for pre in HOME_PREFIXES]
+    lines = []
+    for line in p.stdout.decode("utf-8", errors="replace").split("\n"):
+        if any(n in line for n in names) and not line.strip().startswith("Checking:"):
+            line = re.sub(r"\(value:.*?\)\.?\s*$", "", line).strip()
+            for pre in HOME_PREFIXES:
+                line = line.replace(pre + "/", "")
+            lines.append(line[:400])
+        if len(lines) >= 100:
+            break
+    out({"path": rel, "lines": lines, "exit": p.returncode})
+
+
+# ---- Writing (only through the apply entry point, which sets OPSX_CONF_WRITE=1) -------------------------------------
+
+EDITABLE = re.compile(r"^etc/system/local/[A-Za-z0-9._-]{1,100}\.conf$|^etc/apps/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}/local/[A-Za-z0-9._-]{1,100}\.conf$")
+OP_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+MAX_CONTENT = 512 * 1024
+
+
+def editable(rel):
+    return bool(EDITABLE.match(rel or "")) and os.path.basename(rel).lower() not in NO_READ_NAMES
+
+
+def opsx_dir(*parts):
+    return os.path.join(HOME, "var", "opsx", *parts)
+
+
+def write_allowed():
+    if os.environ.get("OPSX_CONF_WRITE") != "1":
+        raise Refused("writing is only possible through the apply channel")
+
+
+def op_id(a):
+    v = str(a.get("op") or "")
+    if not OP_ID.match(v):
+        raise Refused("bad operation id")
+    return v
+
+
+def target_for_write(a):
+    """The file to write: editable, inside its allowed location, not a link; its parent must be (or become) a local folder."""
+    rel = clean(a.get("path", ""))
+    if not editable(rel):
+        raise Refused("only etc/system/local/*.conf and etc/apps/<app>/local/*.conf can be changed")
+    full = os.path.join(HOME, rel)
+    parent = os.path.dirname(full)
+    app_dir = os.path.dirname(parent)
+    if not os.path.isdir(app_dir) or os.path.islink(app_dir) and not root_of(os.path.realpath(app_dir)):
+        raise Refused("the app folder doesn't exist")
+    if os.path.lexists(parent) and (os.path.islink(parent) or not os.path.isdir(parent)):
+        raise Refused("the local folder is a link or not a folder")
+    if os.path.lexists(full) and (os.path.islink(full) or not os.path.isfile(full)):
+        raise Refused("the file is a link or not a regular file")
+    real_parent = os.path.realpath(parent if os.path.isdir(parent) else app_dir)
+    if not root_of(real_parent) or protected_real(os.path.realpath(full), False):
+        raise Refused("outside the allowed Splunk locations")
+    return rel, full
+
+
+def current_sha(full):
+    return sha_of(full, os.path.getsize(full)) if os.path.isfile(full) else "absent"
+
+
+def atomic_write(full, data, mode):
+    d = os.path.dirname(full)
+    tmp = os.path.join(d, ".%s.opsx-%d.tmp" % (os.path.basename(full), os.getpid()))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), mode)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, full)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    try:
+        dfd = os.open(d, os.O_RDONLY)
+        os.fsync(dfd)
+        os.close(dfd)
+    except OSError:
+        pass
+
+
+def clean_old(folder, days):
+    try:
+        for n in os.listdir(folder):
+            p = os.path.join(folder, n)
+            if os.path.isdir(p) and time.time() - os.path.getmtime(p) > days * 86400:
+                import shutil
+                shutil.rmtree(p, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def v_stage(a):
+    write_allowed()
+    op = op_id(a)
+    i, n = int(a.get("i", -1)), int(a.get("n", 0))
+    data = str(a.get("data") or "")
+    if not (1 <= n <= 64 and 0 <= i < n) or not re.match(r"^[A-Za-z0-9+/=]{1,3000}$", data):
+        raise Refused("bad chunk")
+    stage = opsx_dir("stage")
+    os.makedirs(stage, mode=0o700, exist_ok=True)
+    clean_old(stage, 1)
+    d = os.path.join(stage, op)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    with open(os.path.join(d, "%02d" % i), "w") as f:
+        f.write(data)
+    out({"op": op, "i": i, "n": n, "staged": sorted(os.listdir(d))})
+
+
+def v_apply(a):
+    write_allowed()
+    import hashlib
+    import shutil
+    op = op_id(a)
+    rel, full = target_for_write(a)
+    n = int(a.get("n", 0))
+    want, expect = str(a.get("sha") or ""), str(a.get("expect") or "")
+    d = opsx_dir("stage", op)
+    try:
+        parts = [open(os.path.join(d, "%02d" % i)).read() for i in range(n)]
+    except OSError:
+        raise Refused("not every chunk was staged")
+    try:
+        z = zlib.decompressobj()
+        data = z.decompress(base64.b64decode("".join(parts)), MAX_CONTENT + 1)
+        if z.unconsumed_tail or not z.eof:
+            raise Refused("the content is larger than 512 KB or incomplete")
+    except Refused:
+        raise
+    except Exception:
+        raise Refused("the staged content is damaged")
+    if len(data) > MAX_CONTENT or hashlib.sha256(data).hexdigest() != want:
+        raise Refused("the staged content doesn't match its SHA-256")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused("the content isn't UTF-8 text")
+    if "\x00" in text or "********" in text:
+        raise Refused("the content holds a hidden secret marker or binary data")
+    before = current_sha(full)
+    if before != expect:
+        raise Refused("the file changed since the request was approved (expected %s, found %s)" % (expect[:12], (before or "?")[:12]))
+    backup = opsx_dir("backups", op)
+    if os.path.exists(backup):
+        raise Refused("this operation was already applied")
+    os.makedirs(opsx_dir("backups"), mode=0o700, exist_ok=True)
+    os.makedirs(backup, mode=0o700)
+    existed = before != "absent"
+    mode = stat.S_IMODE(os.stat(full).st_mode) if existed else 0o600
+    if existed:
+        shutil.copy2(full, os.path.join(backup, "file"))
+    parent = os.path.dirname(full)
+    made_dir = False
+    if not os.path.isdir(parent):
+        os.mkdir(parent, 0o755)
+        made_dir = True
+    with open(os.path.join(backup, "meta.json"), "w") as f:
+        json.dump({"path": rel, "existed": existed, "before": before, "after": want, "mode": mode, "made_dir": made_dir, "at": int(time.time())}, f)
+    atomic_write(full, data, mode)
+    after = current_sha(full)
+    shutil.rmtree(d, ignore_errors=True)
+    clean_old(opsx_dir("backups"), 90)
+    st = os.stat(full)
+    out({"path": rel, "before": before, "after": after, "existed": existed, "backup": op, "made_dir": made_dir,
+         "mtime": int(st.st_mtime), "mode": oct(stat.S_IMODE(st.st_mode))[2:], "ok": after == want})
+
+
+def v_restore(a):
+    write_allowed()
+    op = op_id(a)
+    rel, full = target_for_write(a)
+    expect = str(a.get("expect") or "")
+    backup = opsx_dir("backups", op)
+    try:
+        with open(os.path.join(backup, "meta.json")) as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        raise Refused("no backup for that operation on this server")
+    if m.get("path") != rel:
+        raise Refused("that backup is for another file")
+    now = current_sha(full)
+    if now != expect or now != m.get("after"):
+        raise Refused("the file changed after OpsX wrote it; nothing was restored")
+    if m.get("existed"):
+        with open(os.path.join(backup, "file"), "rb") as f:
+            data = f.read()
+        atomic_write(full, data, int(m.get("mode") or 0o600))
+    else:
+        os.unlink(full)
+    result = current_sha(full)
+    out({"path": rel, "restored": result, "expected": m.get("before"), "ok": result == m.get("before")})
+
+
+VERBS = {"info": v_info, "list": v_list, "read": v_read, "find": v_find, "stat": v_stat, "btool": v_btool, "check": v_check,
+         "stage": v_stage, "apply": v_apply, "restore": v_restore}
 
 
 def main():
     if len(sys.argv) != 3 or sys.argv[1] not in VERBS:
         out({"error": "unknown request", "code": "refused"}, 2)
     arg = sys.argv[2]
-    if len(arg) > 2000 or not re.match(r"^[A-Za-z0-9_-]*$", arg):
+    if len(arg) > 4400 or not re.match(r"^[A-Za-z0-9_-]*$", arg):
         out({"error": "bad argument", "code": "refused"}, 2)
     try:
         a = json.loads(base64.urlsafe_b64decode(arg + "=" * (-len(arg) % 4)).decode("utf-8")) if arg else {}

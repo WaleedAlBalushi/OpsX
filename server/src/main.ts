@@ -33,6 +33,7 @@ import { OperationsController } from "./operations/operations.controller";
 import { SplunkControlController } from "./operations/splunk-control.controller";
 import { SearchStudioController } from "./search-studio/search-studio.controller";
 import { SplunkConfigController } from "./splunk-config/config.controller";
+import { SplunkConfigChangeController } from "./splunk-config/config-change.controller";
 import { RecoveryController, TemplatesController } from "./operations/cloud.controller";
 import { AwsTagRulesController } from "./aws/tag-rules.controller";
 import {
@@ -81,6 +82,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     SplunkControlController,
     SearchStudioController,
     SplunkConfigController,
+    SplunkConfigChangeController,
     TemplatesController,
     RecoveryController,
     AwsTagRulesController,

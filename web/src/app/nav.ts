@@ -160,6 +160,7 @@ export const WORKSPACES: Workspace[] = [
         views: [
           { label: "Explorer", to: "/splunk/config" },
           { label: "Effective", to: "/splunk/config/effective" },
+          { label: "Changes", to: "/splunk/config/changes" },
           { label: "Access", to: "/splunk/config/access" },
         ],
       },

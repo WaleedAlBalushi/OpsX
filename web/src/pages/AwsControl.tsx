@@ -88,6 +88,8 @@ interface OpDetail extends Op {
     warnings: string[];
     cost: string;
     policy: Decision;
+    /** Splunk configuration changes (ADR-0014): the file diff approvers review. */
+    fileDiff?: { added: number | null; removed: number | null; lines: Array<{ t: "same" | "add" | "del"; a: number | null; b: number | null; s: string }>; cut?: boolean; tooLarge?: boolean } | null;
   };
   result: Record<string, unknown> & {
     before?: unknown;
@@ -117,6 +119,9 @@ const ACTION_WORD: Record<string, string> = {
   "splunk.macro.update": "Change Splunk macro",
   "splunk.macro.disable": "Disable Splunk macro",
   "splunk.macro.enable": "Enable Splunk macro",
+  // Configuration Explorer changes (ADR-0014).
+  "splunk.config.apply": "Change Splunk configuration file",
+  "splunk.config.rollback": "Roll back Splunk configuration file",
   "ec2.start": "Start instance",
   "ec2.stop": "Stop instance",
   "ec2.reboot": "Reboot instance",
@@ -762,19 +767,30 @@ export function OperationDrawer({
             )}
           <Card title="Planned change (at the preview)">
             <KeyValues
-              rows={o.preview.changes.map((c) => [
+              rows={(o.preview.changes ?? []).map((c) => [
                 c.field,
                 <span key={c.field} className="mono">
                   {fmt(c.from)} → {fmt(c.to)}
                 </span>,
               ])}
             />
-            {o.preview.warnings.length > 0 && (
+            {(o.preview.warnings ?? []).length > 0 && (
               <ul className="aws-steps">
                 {o.preview.warnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}
               </ul>
+            )}
+            {o.preview.fileDiff && (
+              <div>
+                <p className="dk-note">
+                  File changes: +{o.preview.fileDiff.added ?? "?"} −{o.preview.fileDiff.removed ?? "?"} lines
+                  {o.preview.fileDiff.tooLarge ? " (too many to list)" : o.preview.fileDiff.cut ? " (first 400 shown)" : ""}
+                </p>
+                <pre className="mono small" style={{ maxHeight: 320, overflow: "auto" }}>
+                  {o.preview.fileDiff.lines.map((l) => `${l.t === "add" ? "+" : l.t === "del" ? "-" : " "} ${l.s}`).join("\n")}
+                </pre>
+              </div>
             )}
           </Card>
           {(o.result.before !== undefined || o.result.after !== undefined) && (

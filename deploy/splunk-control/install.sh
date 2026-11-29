@@ -12,6 +12,8 @@
 #   sudo ./install.sh --ssh-key 'ssh-ed25519 AAAA... opsx'   # also set up the SSH route (skip for AWS SSM)
 #   sudo ./install.sh --config                 # also install the read-only configuration reader (ADR-0014)
 #   sudo ./install.sh --config --config-ssh-key 'ssh-ed25519 AAAA... opsx-conf'  # and its own SSH route
+#   sudo ./install.sh --config --apply         # also the apply step for approved config changes (P4.4)
+#   sudo ./install.sh --config --apply --apply-ssh-key 'ssh-ed25519 AAAA... opsx-apply'
 #   sudo ./install.sh --uninstall              # remove the wrapper, reader, settings, sudoers lines and SSH keys
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -25,8 +27,11 @@ CONF_DST=/usr/local/bin/opsx-splunkconf
 HELPER_DST=/usr/local/lib/opsx/splunkconf.py
 CONF_SUDOERS=/etc/sudoers.d/opsx-splunkconf
 CONF_SSH_USER=opsx-splunkconf
+APPLY_DST=/usr/local/bin/opsx-splunkconf-apply
+APPLY_SUDOERS=/etc/sudoers.d/opsx-splunkapply
+APPLY_SSH_USER=opsx-splunkapply
 STAMP=$(date +%Y%m%d%H%M%S)
-MODE="" CONTAINER="" UNIT="" SPLUNK_HOME="" SPLUNK_USER="" SSH_KEY="" UNINSTALL=0 CONFIG=0 CONFIG_SSH_KEY=""
+MODE="" CONTAINER="" UNIT="" SPLUNK_HOME="" SPLUNK_USER="" SSH_KEY="" UNINSTALL=0 CONFIG=0 CONFIG_SSH_KEY="" APPLY=0 APPLY_SSH_KEY=""
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WRAPPER_SRC="$HERE/opsx-splunkctl"
 CONF_DIR="$HERE"
@@ -49,8 +54,10 @@ while [ $# -gt 0 ]; do
     --config) CONFIG=1; shift ;;
     --config-ssh-key) CONFIG_SSH_KEY="${2:-}"; CONFIG=1; shift 2 ;;
     --config-dir) CONF_DIR="${2:-}"; shift 2 ;;
+    --apply) APPLY=1; CONFIG=1; shift ;;
+    --apply-ssh-key) APPLY_SSH_KEY="${2:-}"; APPLY=1; CONFIG=1; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -64,8 +71,9 @@ if [ "$UNINSTALL" = 1 ]; then
   [ -e "$CONF" ] && mv "$CONF" "$CONF.bak-$STAMP" && say "moved $CONF to $CONF.bak-$STAMP"
   [ -e "$CONF_DST" ] && rm -f "$CONF_DST" && say "removed $CONF_DST"
   [ -e "$HELPER_DST" ] && rm -f "$HELPER_DST" && say "removed $HELPER_DST"
-  for f in "$SUDOERS" "$CONF_SUDOERS"; do [ -e "$f" ] && rm -f "$f" && say "removed $f"; done
-  for u in "$SSH_USER" "$CONF_SSH_USER"; do
+  [ -e "$APPLY_DST" ] && rm -f "$APPLY_DST" && say "removed $APPLY_DST"
+  for f in "$SUDOERS" "$CONF_SUDOERS" "$APPLY_SUDOERS"; do [ -e "$f" ] && rm -f "$f" && say "removed $f"; done
+  for u in "$SSH_USER" "$CONF_SSH_USER" "$APPLY_SSH_USER"; do
     if id "$u" >/dev/null 2>&1; then
       home=$(getent passwd "$u" | cut -d: -f6)
       [ -e "$home/.ssh/authorized_keys" ] && mv "$home/.ssh/authorized_keys" "$home/.ssh/authorized_keys.bak-$STAMP" && say "disabled the SSH key of $u"
@@ -81,6 +89,10 @@ head -c 200 "$WRAPPER_SRC" | grep -q 'OpsX Splunk control wrapper' || die "$WRAP
 if [ "$CONFIG" = 1 ]; then
   [ -r "$CONF_DIR/opsx-splunkconf" ] && [ -r "$CONF_DIR/splunkconf.py" ] || die "the configuration reader files aren't in $CONF_DIR (opsx-splunkconf, splunkconf.py)."
   head -c 300 "$CONF_DIR/opsx-splunkconf" | grep -q 'OpsX Splunk configuration reader' || die "$CONF_DIR/opsx-splunkconf isn't the OpsX reader."
+fi
+if [ "$APPLY" = 1 ]; then
+  [ -r "$CONF_DIR/opsx-splunkconf-apply" ] || die "the apply step's file isn't in $CONF_DIR (opsx-splunkconf-apply)."
+  head -c 300 "$CONF_DIR/opsx-splunkconf-apply" | grep -q 'OpsX Splunk configuration apply' || die "$CONF_DIR/opsx-splunkconf-apply isn't the OpsX apply step."
 fi
 
 # ---- How does Splunk run here? -------------------------------------------------------------------------------------
@@ -208,6 +220,16 @@ if [ "$CONFIG" = 1 ]; then
   done
   [ -z "$CONFIG_SSH_KEY" ] || ssh_route "$CONF_SSH_USER" "$CONF_DST" "$CONF_SUDOERS" "$CONFIG_SSH_KEY"
 fi
+if [ "$APPLY" = 1 ]; then
+  if ! cmp -s "$CONF_DIR/opsx-splunkconf-apply" "$APPLY_DST" 2>/dev/null; then
+    keep "$APPLY_DST"
+    install -o root -g root -m 0755 "$CONF_DIR/opsx-splunkconf-apply" "$APPLY_DST.new" && mv -f "$APPLY_DST.new" "$APPLY_DST"
+    say "installed $APPLY_DST (changes only Splunk local .conf files, for approved OpsX operations)"
+  else
+    say "$APPLY_DST is already this version"
+  fi
+  [ -z "$APPLY_SSH_KEY" ] || ssh_route "$APPLY_SSH_USER" "$APPLY_DST" "$APPLY_SUDOERS" "$APPLY_SSH_KEY"
+fi
 
 # ---- Check -----------------------------------------------------------------------------------------------------------
 echo "Checking…"
@@ -226,6 +248,11 @@ if [ "$CONFIG" = 1 ]; then
   esac
   if "$CONF_DST" 'rm -rf /' >/dev/null 2>&1; then die "the reader accepted a request it must refuse. Remove it (--uninstall) and report this."; fi
   say "reader refuses anything else: ok"
+fi
+if [ "$APPLY" = 1 ]; then
+  if "$APPLY_DST" read e30 >/dev/null 2>&1; then die "the apply step accepted a read request it must refuse. Remove it (--uninstall) and report this."; fi
+  [ "$("$APPLY_DST" uname -s 2>/dev/null)" = Linux ] || die "the apply step didn't answer uname -s."
+  say "apply step answers and refuses anything else: ok (nothing was written)"
 fi
 
 # ---- What to enter in OpsX -------------------------------------------------------------------------------------------
@@ -251,4 +278,11 @@ if [ "$CONFIG" = 1 ]; then
     echo "  4. Configuration: an AWS SSM connection with document OpsX-SplunkConfig, bound to this server (Check access);"
   fi
   echo "     then Platforms › Splunk › Configuration › Access: pick this server, that connection and who may view."
+fi
+if [ "$APPLY" = 1 ]; then
+  if [ -n "$APPLY_SSH_KEY" ]; then
+    echo "  5. Editing: an SSH connection for user $APPLY_SSH_USER, bound to this server; pick it as the apply channel in Configuration › Access."
+  else
+    echo "  5. Editing: an AWS SSM connection with document OpsX-SplunkConfigApply, bound to this server; pick it as the apply channel in Configuration › Access."
+  fi
 fi

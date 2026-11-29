@@ -15,6 +15,7 @@ import {
   Maximize2,
   Minimize2,
   PanelRightClose,
+  Pencil,
   PanelRightOpen,
   RefreshCw,
   ScrollText,
@@ -46,6 +47,7 @@ import {
   type DiffOp,
   type Token,
 } from "../conf-text";
+import { ChangesView, ConfigEditor } from "./SplunkConfigEdit";
 
 // Platforms › Splunk configuration (Phase 4, ADR-0014). Read-only. One question per view:
 // Explorer: "What do this Splunk's configuration files and logs say?" · Effective: "Which settings does Splunk end up
@@ -62,10 +64,16 @@ interface Summary {
   configured: boolean; canView?: boolean; cloud?: boolean; splunk: { id: string; name: string; customer?: string | null; shared?: boolean };
   server?: { id: string; name: string; address: string | null; instanceId: string | null }; connection?: { id: string; name: string; kind: string; document: string | null };
   environment?: string; viewRoles?: string[]; enabled?: boolean; info?: Info | null; infoAt?: string | null;
+  editRoles?: string[]; applier?: { id: string; name: string; kind: string; document: string | null } | null; canEdit?: boolean;
 }
 interface Entry { name: string; path: string; type: "dir" | "file" | "link" | "other" | "missing"; size?: number; mtime?: number; mode?: string; owner?: string; link?: boolean; readable?: boolean; why?: string }
 interface Listing { path: string; kind: string; entries: Entry[]; more: boolean; skipped?: number; cachedAt?: string | null }
-interface FileWindow { path: string; kind: string; size: number; mtime: number; mode: string; owner: string; text: string; offset: number; end: number; hidden?: number; truncated?: boolean; binary?: boolean }
+interface FileWindow {
+  path: string; kind: string; size: number; mtime: number; mode: string; owner: string; text: string; offset: number; end: number; hidden?: number; truncated?: boolean; binary?: boolean;
+  sha256?: string | null;
+  /** P4.4: may this file be changed in OpsX, may you propose it, and your open draft. */
+  edit?: { editable: boolean; why: string | null; canEdit: boolean; draft: { id: string; updated_at: string } | null };
+}
 interface Hit { path: string; type: "dir" | "file"; readable: boolean }
 interface Layer { kind: string; label: string; app: string | null; user: string | null }
 interface EffSetting { key: string; value: string; file: string; layer: Layer; reported?: { state: "same" | "different" | "not_reported"; value?: string } }
@@ -172,7 +180,8 @@ export function SplunkConfigPage() {
   const viewable = (t.data?.targets ?? []).filter((x) => x.canView);
   const picked = viewable.find((x) => x.id === params.get("splunk")) ?? viewable[0] ?? null;
   const pick = (id: string) => setParams((p) => { p.set("splunk", id); p.delete("path"); return p; }, { replace: true });
-  const titles: Record<string, string> = { explorer: "Splunk configuration", effective: "Effective configuration", access: "Who may view configuration" };
+  const navigate = useNavigate();
+  const titles: Record<string, string> = { explorer: "Splunk configuration", effective: "Effective configuration", changes: "Configuration changes", access: "Who may view or change configuration" };
   return (
     <V3Page className="max-w-[1800px]">
       <PageHeader
@@ -192,7 +201,13 @@ export function SplunkConfigPage() {
       {picked && view !== "access" && (
         <>
           <TargetBar targets={viewable} picked={picked} onPick={pick} />
-          {view === "effective" ? <EffectiveView key={picked.id} splunk={picked} /> : <Explorer key={picked.id} splunk={picked} />}
+          {view === "effective" ? (
+            <EffectiveView key={picked.id} splunk={picked} />
+          ) : view === "changes" ? (
+            <ChangesView key={picked.id} splunkId={picked.id} onOpenFile={(p, edit) => navigate(`/splunk/config?splunk=${picked.id}&path=${enc(p)}${edit ? "&edit=1" : ""}`)} />
+          ) : (
+            <Explorer key={picked.id} splunk={picked} />
+          )}
         </>
       )}
     </V3Page>
@@ -234,7 +249,7 @@ function TargetBar({ targets, picked, onPick }: { targets: Target[]; picked: Tar
 // ---- Explorer --------------------------------------------------------------------------------------------------------
 
 interface DirState { entries?: Entry[]; loading?: boolean; error?: unknown; more?: boolean; skipped?: number }
-interface OpenFile { path: string; win: FileWindow | null; loading: boolean; error: unknown }
+interface OpenFile { path: string; win: FileWindow | null; loading: boolean; error: unknown; editing?: boolean }
 
 function Explorer({ splunk }: { splunk: Target }) {
   const id = splunk.id;
@@ -319,16 +334,19 @@ function Explorer({ splunk }: { splunk: Target }) {
     [id, setParams],
   );
 
-  // Open the file named in the link (?path=), and show where it is in the tree.
+  // Open the file named in the link (?path=), and show where it is in the tree; ?edit=1 opens your draft of it.
   const initial = useRef(params.get("path"));
+  const initialEdit = useRef(params.get("edit") === "1");
   useEffect(() => {
     const p = initial.current;
     if (!p) return;
     initial.current = null;
     reveal(p);
-    if (!p.endsWith("/")) void openFile(p);
+    if (!p.endsWith("/")) void openFile(p).then(() => initialEdit.current && setEditing(p, true));
+    setParams((x) => { x.delete("edit"); return x; }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const setEditing = (path: string, on: boolean) => setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, editing: on } : t)));
 
   const reveal = (path: string) => {
     setExpanded((s) => new Set([...s, "", ...ancestors(path)]));
@@ -473,8 +491,20 @@ function Explorer({ splunk }: { splunk: Target }) {
             <TabStrip tabs={tabs} active={compare ? null : active} onPick={(p) => { setCompare(null); setActive(p); }} onClose={closeTab} compare={compare} onCloseCompare={() => setCompare(null)} />
             {compare ? (
               <CompareView splunkId={id} left={compare.left} right={compare.right} onSwap={() => setCompare({ left: compare.right, right: compare.left })} />
+            ) : tab?.editing ? (
+              <ConfigEditor
+                key={`edit:${tab.path}`}
+                splunkId={id}
+                path={tab.path}
+                onClose={() => {
+                  setEditing(tab.path, false);
+                  void openFile(tab.path, { offset: 0 });
+                }}
+                onChanged={() => undefined}
+              />
             ) : tab ? (
               <Viewer
+                onEdit={() => setEditing(tab.path, true)}
                 key={tab.path}
                 tab={tab}
                 home={home}
@@ -494,7 +524,7 @@ function Explorer({ splunk }: { splunk: Target }) {
             )}
           </section>
           {/* Right: details, outline, effective settings */}
-          {side && tab?.win && !compare && (
+          {side && tab?.win && !compare && !tab.editing && (
             <aside className="flex w-80 shrink-0 flex-col overflow-auto border-l max-xl:hidden" aria-label="Details">
               <Details splunkId={id} win={tab.win} line={line} onJump={setLine} onOpen={(p) => { reveal(p); void openFile(p); }} onCompare={(other) => setCompare({ left: tab.path, right: other })} />
             </aside>
@@ -726,9 +756,9 @@ function Welcome({ onOpen }: { onOpen: (p: string) => void }) {
 }
 
 function Viewer({
-  tab, home, full, side, onFull, onSide, onReveal, onReload, onMore, onFromStart, onLine, line,
+  tab, home, full, side, onFull, onSide, onReveal, onReload, onMore, onFromStart, onLine, line, onEdit,
 }: {
-  tab: OpenFile; home: string | null; full: boolean; side: boolean; onFull: () => void; onSide: () => void; onReveal: (p: string) => void;
+  tab: OpenFile; home: string | null; full: boolean; side: boolean; onFull: () => void; onSide: () => void; onReveal: (p: string) => void; onEdit: () => void;
   onReload: () => void; onMore: () => void; onFromStart: () => void; onLine: (n: number | null) => void; line: number | null;
 }) {
   const w = tab.win;
@@ -774,6 +804,7 @@ function Viewer({
             </Fragment>
           ))}
         </nav>
+        {w?.edit?.editable && <EditButton edit={w.edit} onEdit={onEdit} />}
         <CopyButton text={full_path} label="Copy the full path" />
         {w && !w.binary && <CopyButton text={w.text} label="Copy what is shown (secrets stay hidden)" />}
         <IconButton label="Find in file (Ctrl+F)" active={findOpen} onClick={() => { setFindOpen((o) => !o); setTimeout(() => findRef.current?.focus(), 0); }}><SearchIcon className="size-3.5" aria-hidden /></IconButton>
@@ -841,6 +872,16 @@ function Viewer({
         </div>
       )}
     </div>
+  );
+}
+
+/** Edit (or continue your draft) when this file may be changed and your role may propose it; otherwise says why not. */
+function EditButton({ edit, onEdit }: { edit: NonNullable<FileWindow["edit"]>; onEdit: () => void }) {
+  const why = edit.why ?? (!edit.canEdit ? "Your role can't propose changes here, or no apply channel is set (Configuration › Access)." : null);
+  return (
+    <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" disabled={!!why} title={why ?? "Edit a draft: nothing changes on the server until an approved operation runs"} onClick={onEdit}>
+      <Pencil className="size-3.5" aria-hidden /> {edit.draft ? "Continue draft" : "Edit"}
+    </Button>
   );
 }
 
@@ -1262,6 +1303,7 @@ function AccessCard({ x, admin, onDone }: { x: Target; admin: boolean; onDone: (
           {s.data?.connection && (<><dt className="text-muted-foreground">Through</dt><dd>{s.data.connection.name} ({s.data.connection.kind === "ssh" ? "SSH" : `SSM ${s.data.connection.document ?? ""}`})</dd></>)}
           <dt className="text-muted-foreground">Environment</dt><dd>{x.environment}</dd>
           <dt className="text-muted-foreground">May view</dt><dd>{x.viewRoles.length ? x.viewRoles.map((r) => r.replace("_", " ")).join(", ") : "nobody yet"}</dd>
+          {s.data && (<><dt className="text-muted-foreground">May propose changes</dt><dd>{s.data.applier ? (s.data.editRoles?.length ? `${s.data.editRoles.map((r) => r.replace("_", " ")).join(", ")} (always approved)` : "nobody yet") : "off (no apply channel)"}</dd></>)}
           {x.version && (<><dt className="text-muted-foreground">Splunk</dt><dd>{x.version}</dd></>)}
         </dl>
       )}
@@ -1290,17 +1332,24 @@ function AccessForm({ x, initial, onDone }: { x: Target; initial: Summary | null
   const [connectionId, setConnectionId] = useState(initial?.connection?.id ?? "");
   const [environment, setEnvironment] = useState(initial?.environment ?? x.environment ?? "");
   const [roles, setRoles] = useState<string[]>(initial?.viewRoles ?? x.viewRoles);
+  const [editRoles, setEditRoles] = useState<string[]>(initial?.editRoles ?? []);
+  const [applierId, setApplierId] = useState(initial?.applier?.id ?? "");
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   // Only the dedicated reader: the SSM document OpsX-SplunkConfig, or the SSH user opsx-splunkconf.
   const readers = (conns.data ?? []).filter((k) => (k.kind === "aws_ssm" && k.settings?.document === "OpsX-SplunkConfig") || (k.kind === "ssh" && k.username === "opsx-splunkconf"));
+  // The apply channel (P4.4): only the SSM document OpsX-SplunkConfigApply or the SSH user opsx-splunkapply.
+  const appliers = (conns.data ?? []).filter((k) => (k.kind === "aws_ssm" && k.settings?.document === "OpsX-SplunkConfigApply") || (k.kind === "ssh" && k.username === "opsx-splunkapply"));
   const linux = (servers.data ?? []).filter((s) => s.os === "linux");
   const save = async () => {
     setBusy(true);
     setErr(null);
     try {
-      await api.put(`/splunk/config/${x.id}/access`, { serverId, connectionId, environment, viewRoles: roles, enabled });
+      await api.put(`/splunk/config/${x.id}/access`, {
+        serverId, connectionId, environment, viewRoles: roles, enabled,
+        editRoles: applierId ? editRoles.filter((r) => roles.includes(r)) : [], applierConnectionId: applierId || undefined,
+      });
       onDone();
     } catch (e) {
       setErr(e);
@@ -1344,7 +1393,29 @@ function AccessForm({ x, initial, onDone }: { x: Target; initial: Summary | null
           </label>
         ))}
       </div>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On (switch off to stop all reads at once)</label>
+      <div className="flex flex-col gap-2 rounded-lg border border-dashed p-2">
+        <p className="text-xs text-muted-foreground">Editing (optional): proposing changes to local .conf files. Every change is an operation that someone else approves (or an Admin Override where permitted), applied through a separate apply channel.</p>
+        <label className="flex flex-wrap items-center gap-2">
+          <span className="w-28 text-muted-foreground">Apply channel</span>
+          <select className={cn(fieldCls, "min-w-56")} value={applierId} onChange={(e) => setApplierId(e.target.value)}>
+            <option value="">None: editing off</option>
+            {appliers.map((k) => <option key={k.id} value={k.id}>{k.name} ({k.kind === "ssh" ? "SSH opsx-splunkapply" : "SSM OpsX-SplunkConfigApply"})</option>)}
+          </select>
+        </label>
+        {applierId && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="w-28 text-muted-foreground">May propose</span>
+            {(["engineer", "soc_lead", "admin"] as const).map((r) => (
+              <label key={r} className={cn("flex items-center gap-1", !roles.includes(r) && "opacity-50")}>
+                <input type="checkbox" disabled={!roles.includes(r)} checked={editRoles.includes(r) && roles.includes(r)} onChange={(e) => setEditRoles(e.target.checked ? [...editRoles, r] : editRoles.filter((y) => y !== r))} />
+                {r.replace("_", " ")}
+              </label>
+            ))}
+          </div>
+        )}
+        {conns.data && appliers.length === 0 && <p className="text-xs text-muted-foreground">No apply connection yet: AWS SSM with document <code>OpsX-SplunkConfigApply</code>, or SSH for user <code>opsx-splunkapply</code>. An operation policy must also allow <code>splunk.config.apply</code>.</p>}
+      </div>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On (switch off to stop all reads and changes at once)</label>
       <div><Button size="sm" disabled={busy || !serverId || !connectionId || !environment} onClick={save}>{busy ? "Saving…" : "Save"}</Button></div>
       <ErrorBlock error={err} what="the access" />
     </div>
@@ -1354,12 +1425,20 @@ function AccessForm({ x, initial, onDone }: { x: Target; initial: Summary | null
 function InstallBlock() {
   const [ssh, setSsh] = useState(false);
   const [key, setKey] = useState("");
+  const [apply, setApply] = useState(false);
+  const [applyKey, setApplyKey] = useState("");
   const [cmd, setCmd] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const show = async () => {
     setErr(null);
     try {
-      setCmd((await api.post<{ command: string }>("/splunk/control/install-command", { config: true, configSshKey: ssh ? key.trim() : undefined })).command);
+      setCmd(
+        (
+          await api.post<{ command: string }>("/splunk/control/install-command", {
+            config: true, configSshKey: ssh ? key.trim() : undefined, apply, applySshKey: ssh && apply ? applyKey.trim() : undefined,
+          })
+        ).command,
+      );
     } catch (e) {
       setErr(e);
     }
@@ -1375,7 +1454,11 @@ function InstallBlock() {
         </ol>
         <label className="flex items-center gap-2"><input type="checkbox" checked={ssh} onChange={(e) => setSsh(e.target.checked)} /> Use SSH instead of AWS SSM</label>
         {ssh && <Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="ssh-ed25519 AAAA… (public key for the opsx-splunkconf user)" className="font-mono text-xs" />}
-        <div><Button size="sm" variant="outline" disabled={ssh && !key.trim()} onClick={show}>Show the command</Button></div>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} /> Also install the apply step (editing local .conf files through approved operations; its own channel: SSM document <code>OpsX-SplunkConfigApply</code>, file <code>deploy/splunk-config/OpsX-SplunkConfigApply.ssm.json</code>)
+        </label>
+        {ssh && apply && <Input value={applyKey} onChange={(e) => setApplyKey(e.target.value)} placeholder="ssh-ed25519 AAAA… (a different key, for the opsx-splunkapply user)" className="font-mono text-xs" />}
+        <div><Button size="sm" variant="outline" disabled={(ssh && !key.trim()) || (ssh && apply && !applyKey.trim())} onClick={show}>Show the command</Button></div>
         <ErrorBlock error={err} what="the install command" />
         {cmd && (
           <div className="relative">

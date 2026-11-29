@@ -33,6 +33,17 @@ import {
   type MacroDeps,
 } from "./search-studio/splunk-macro";
 import { operationEnvironment, overrideEnvironments, overrideProblem } from "./operations/override";
+import { configAccessOf } from "./splunk-config/channel";
+import {
+  CONFIG_ACTION,
+  CONFIG_RESOURCE,
+  configRisk,
+  isConfigAction,
+  runConfigOperation,
+  verifyConfigOperation,
+  type ConfigActionId,
+  type ConfigDeps,
+} from "./splunk-config/change";
 
 // Operator: the only process that changes infrastructure (ADR-0010 rules 1 and 6; Splunk services: ADR-0011). Its own container: the worker, the
 // aws-collector and the monitoring checks never import it, so a stuck or slow operation can only block this queue.
@@ -82,6 +93,24 @@ async function stillAllowed(op: Row): Promise<string | null> {
       resource_type: MACRO_RESOURCE,
       environment: acc.environment,
       risk: macroRisk(a, acc.environment),
+    });
+    return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
+  }
+  if (op.target_kind === "splunk" && isConfigAction(op.action)) {
+    const a = CONFIG_ACTION.get(op.action as ConfigActionId)!;
+    const acc = await configAccessOf(op.resource_id);
+    if (!who || !acc) return "The requester or the configuration set-up no longer exists.";
+    if (!acc.enabled) return "Configuration access to this Splunk was switched off by an admin.";
+    if (!acc.editRoles.includes(who.role)) return "The requester's role may no longer propose configuration changes on this Splunk.";
+    const d = decide(await policies(), {
+      role: who.role,
+      action: a.id,
+      account_ref: "",
+      region: "",
+      customer_id: acc.customerId,
+      resource_type: CONFIG_RESOURCE,
+      environment: acc.environment,
+      risk: configRisk(a, acc.environment),
     });
     return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
   }
@@ -295,6 +324,9 @@ async function run(op: Row, resume: boolean) {
       if (op.target_kind === "splunk" && isMacroAction(op.action)) {
         const md: MacroDeps = { status: splunkDeps(op).status, step: (name, detail) => step(op.id, name, detail), sleep };
         o = resume ? await verifyMacroOperation(op, md) : await runMacroOperation(op, md);
+      } else if (op.target_kind === "splunk" && isConfigAction(op.action)) {
+        const cd: ConfigDeps = { status: splunkDeps(op).status, step: (name, detail) => step(op.id, name, detail), sleep };
+        o = resume ? await verifyConfigOperation(op, cd) : await runConfigOperation(op, cd);
       } else if (op.target_kind === "splunk") {
         const sd = splunkDeps(op);
         const sent = Date.parse(String(op.result?.sent_at ?? "")) || new Date(op.started_at ?? Date.now()).getTime();

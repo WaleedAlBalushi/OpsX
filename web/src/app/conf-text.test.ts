@@ -7,7 +7,7 @@ declare const expect: (v: unknown) => {
   toMatchObject: (w: unknown) => void;
   toBeNull: () => void;
 };
-import { confTokens, counterpart, diffCounts, diffLines, fileKind, findLines, logTokens, modeText, outline, placeOf, settingsOf, sizeText, stanzaAt } from "./conf-text";
+import { confTokens, counterpart, diffCounts, diffLines, fileKind, findLines, logTokens, modeText, outline, placeOf, settingsOf, sideBySide, sizeText, stanzaAt } from "./conf-text";
 
 const conf = `# inputs for the app
 host = lab01
@@ -65,6 +65,11 @@ describe("conf viewer text", () => {
     expect(diffLines([], [])).toEqual([]);
     expect(diffLines(["a"], [])).toEqual([{ t: "del", a: 1, b: null, s: "a" }]);
     expect(diffLines(Array.from({ length: 300 }, (_, i) => `a${i}`), Array.from({ length: 300 }, (_, i) => `b${i}`), 100)).toBeNull();
+  });
+  it("lays a diff out side by side, a removed line next to its replacement", () => {
+    const rows = sideBySide(diffLines(["[x]", "a = 1", "b = 2"], ["[x]", "a = 10", "b = 2", "c = 3"])!);
+    expect(rows.map((r) => [r.left?.t ?? null, r.right?.t ?? null])).toEqual([["same", "same"], ["del", "add"], ["same", "same"], [null, "add"]]);
+    expect(rows[1]).toEqual({ left: { n: 2, s: "a = 1", t: "del" }, right: { n: 2, s: "a = 10", t: "add" } });
   });
   it("finds lines and formats sizes and permissions", () => {
     expect(findLines(conf.split("\n"), "INDEX")).toEqual([3, 8]);

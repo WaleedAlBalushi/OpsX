@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CONF_HELPER, CONF_READER, INSTALLER, WRAPPER } from "./splunkctl-bundle";
+import { CONF_APPLY, CONF_HELPER, CONF_READER, INSTALLER, WRAPPER } from "./splunkctl-bundle";
 
 // The one command an admin pastes on a Splunk server to set up OpsX service control (ADR-0011) and, optionally, the
 // read-only configuration reader (ADR-0014). Plain text, not encoded, so whoever pastes it can read every line: it
@@ -16,6 +16,10 @@ export interface InstallOptions {
   config?: boolean;
   /** The configuration reader's own SSH key (a separate user); leave empty for AWS SSM. */
   configSshKey?: string;
+  /** Also install the apply step for approved configuration changes (P4.4; implies config). */
+  apply?: boolean;
+  /** The apply step's own SSH key (a third user); leave empty for AWS SSM. */
+  applySshKey?: string;
 }
 
 const SAFE = /^[A-Za-z0-9_./@:-]{1,120}$/;
@@ -30,8 +34,9 @@ export function installProblem(o: InstallOptions): string | null {
   if (o.name && !SAFE.test(o.name)) return "The name may only use letters, digits and _ . / @ : -.";
   if (o.sshKey && !SSH_KEY.test(o.sshKey.trim())) return "Paste one public key line (ssh-ed25519 AAAA… comment).";
   if (o.configSshKey && !SSH_KEY.test(o.configSshKey.trim())) return "Paste one public key line for the configuration reader (ssh-ed25519 AAAA… comment).";
-  if (o.configSshKey && o.sshKey && o.configSshKey.trim() === o.sshKey.trim())
-    return "Use a different key for the configuration reader than for service control (two separate users).";
+  if (o.applySshKey && !SSH_KEY.test(o.applySshKey.trim())) return "Paste one public key line for the apply step (ssh-ed25519 AAAA… comment).";
+  const keys = [o.sshKey, o.configSshKey, o.applySshKey].filter(Boolean).map((k) => k!.trim());
+  if (new Set(keys).size !== keys.length) return "Use a different SSH key for each route (service control, configuration reader, apply step): they are separate users.";
   return null;
 }
 
@@ -45,8 +50,10 @@ export function installCommand(o: InstallOptions): string {
     ["opsx-splunkctl", WRAPPER, "OPSX_WRAPPER_EOF"],
     ["install.sh", INSTALLER, "OPSX_INSTALL_EOF"],
   ];
-  const config = !!(o.config || o.configSshKey);
+  const apply = !!(o.apply || o.applySshKey);
+  const config = !!(o.config || o.configSshKey || apply);
   if (config) files.push(["opsx-splunkconf", CONF_READER, "OPSX_CONF_EOF"], ["splunkconf.py", CONF_HELPER, "OPSX_HELPER_EOF"]);
+  if (apply) files.push(["opsx-splunkconf-apply", CONF_APPLY, "OPSX_APPLY_EOF"]);
   // A here-document ends at its delimiter line: no file may contain it.
   for (const [, body, end] of files) if (body.split("\n").some((l) => l.trim() === end)) throw new Error(`The bundled file contains ${end}.`);
   const args: string[] = [];
@@ -57,6 +64,8 @@ export function installCommand(o: InstallOptions): string {
   if (o.sshKey) args.push("--ssh-key", o.sshKey.trim());
   if (config) args.push("--config");
   if (o.configSshKey) args.push("--config-ssh-key", o.configSshKey.trim());
+  if (apply) args.push("--apply");
+  if (o.applySshKey) args.push("--apply-ssh-key", o.applySshKey.trim());
   const q = (s: string) => `'${s}'`; // every value was checked above: no single quotes possible
   const nl = (s: string) => (s.endsWith("\n") ? s : `${s}\n`);
   const checked = files.filter(([n]) => n !== "install.sh");

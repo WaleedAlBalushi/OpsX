@@ -175,6 +175,33 @@ function backtrack(trace: Int32Array[], a: string[], b: string[]): DiffOp[] {
   return ops.reverse();
 }
 
+export interface SideRow {
+  left: { n: number; s: string; t: "same" | "del" } | null;
+  right: { n: number; s: string; t: "same" | "add" } | null;
+}
+/** Side-by-side rows: unchanged lines on both sides, a removed run next to the added run that replaced it. */
+export function sideBySide(ops: DiffOp[]): SideRow[] {
+  const rows: SideRow[] = [];
+  let i = 0;
+  while (i < ops.length) {
+    const o = ops[i];
+    if (o.t === "same") {
+      rows.push({ left: { n: o.a!, s: o.s, t: "same" }, right: { n: o.b!, s: o.s, t: "same" } });
+      i++;
+      continue;
+    }
+    const dels: DiffOp[] = [];
+    const adds: DiffOp[] = [];
+    while (i < ops.length && ops[i].t !== "same") (ops[i].t === "del" ? dels : adds).push(ops[i++]);
+    for (let k = 0; k < Math.max(dels.length, adds.length); k++)
+      rows.push({
+        left: dels[k] ? { n: dels[k].a!, s: dels[k].s, t: "del" } : null,
+        right: adds[k] ? { n: adds[k].b!, s: adds[k].s, t: "add" } : null,
+      });
+  }
+  return rows;
+}
+
 export const diffCounts = (ops: DiffOp[]) => ({
   added: ops.filter((o) => o.t === "add").length,
   removed: ops.filter((o) => o.t === "del").length,

@@ -2,7 +2,8 @@
 # OpsX Splunk configuration reader (ADR-0014). Install as /usr/local/bin/opsx-splunkconf, owned by root, mode 0755,
 # with its helper /usr/local/lib/opsx/splunkconf.py (root-owned, 0644). Read-only. It is the ONLY thing OpsX's
 # configuration channel can run on this server, and it accepts exactly one of:
-#   info|list|read|find|stat|btool <base64url JSON>  |  uname -s
+#   info|list|read|find|stat|btool|check <base64url JSON>  |  uname -s
+# It never writes: the write verbs exist only behind /usr/local/bin/opsx-splunkconf-apply (a separate channel).
 # Anything else is refused. How Splunk runs here comes from /etc/opsx/splunkctl.conf (root-owned, never from OpsX).
 # The helper runs with Splunk's own Python AS THE SPLUNK USER (never root), checks every path against the allowed
 # Splunk locations and hides secret values before printing. Exit: 0 answered, 2 refused, 3 not set up, 4 failed.
@@ -22,7 +23,7 @@ case "$REQ" in *[!A-Za-z0-9_\ -]*) refuse "only plain words are accepted" ;; esa
 read -r VERB ARG EXTRA <<<"$REQ"
 [ -z "${EXTRA:-}" ] || refuse "too many words"
 case "${VERB:-}" in
-  info|list|read|find|stat|btool) ;;
+  info|list|read|find|stat|btool|check) ;;
   uname) [ "${ARG:-}" = "-s" ] || refuse "only uname -s"; uname -s; exit 0 ;;
   *) refuse "unknown request" ;;
 esac

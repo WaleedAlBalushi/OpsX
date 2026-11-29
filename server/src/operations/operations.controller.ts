@@ -48,6 +48,7 @@ import { open } from "../security/secretbox";
 import { decide, type PolicyRule } from "./policy";
 import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
 import { isMacroAction } from "../search-studio/splunk-macro";
+import { isConfigAction } from "../splunk-config/change";
 import { MIN_REASON, OVERRIDABLE, operationEnvironment, overrideEnvironments, overrideProblem, type OverrideTarget } from "./override";
 import {
   impactOf,
@@ -405,8 +406,9 @@ export class OperationsController {
     const actions = Array.isArray(b?.actions)
       ? (b!.actions as unknown[]).map(String)
       : [];
-    // AWS catalog actions, Splunk service actions (ADR-0011) and Splunk macro changes (ADR-0012) share one policy table.
-    if (actions.some((a) => !ACTION.has(a) && !SPLUNK_ACTION.has(a as SplunkActionId) && !isMacroAction(a)))
+    // AWS catalog actions, Splunk service actions (ADR-0011), macro changes (ADR-0012) and configuration file changes
+    // (ADR-0014) share one policy table.
+    if (actions.some((a) => !ACTION.has(a) && !SPLUNK_ACTION.has(a as SplunkActionId) && !isMacroAction(a) && !isConfigAction(a)))
       throw new BadRequestException("Unknown action.");
     const opt = (k: string, max = 64) => text(b, k, { optional: true, max });
     const accountRef = b?.accountRef ? uuid(String(b.accountRef)) : null;

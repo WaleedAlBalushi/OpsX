@@ -21,7 +21,8 @@ import { requestJson } from "../connectors/http";
 import { one, query } from "../db";
 import { isCloud, readRest } from "../operations/splunk-control";
 import { oneOf, uuid } from "../validate";
-import { configAccessOf, readerConnectionProblem, runReader, type ConfigAccess } from "./channel";
+import { applierConnectionProblem, configAccessOf, readerConnectionProblem, runReader, type ConfigAccess } from "./channel";
+import { CONFIG_RESOURCE, editProblem, isEditablePath } from "./change";
 import {
   APP_NAME,
   changedSinceStart,
@@ -48,9 +49,12 @@ const ENVIRONMENTS = ["production", "staging", "test", "lab"] as const;
 const LIST_TTL_MS = 30_000;
 const listCache = new Map<string, { at: number; value: Record<string, unknown> }>();
 
-const canView = (role: string, a: Pick<ConfigAccess, "viewRoles" | "enabled">) => ROLES.includes(role) && a.viewRoles.includes(role);
+export const canView = (role: string, a: Pick<ConfigAccess, "viewRoles" | "enabled">) => ROLES.includes(role) && a.viewRoles.includes(role);
+/** May this role propose changes here (an edit role and an apply channel)? Approval is still always needed. */
+export const canEdit = (role: string, a: Pick<ConfigAccess, "editRoles" | "applier" | "enabled">) =>
+  ROLES.includes(role) && a.editRoles.includes(role) && !!a.applier && a.enabled;
 
-function fail(e: unknown): never {
+export function fail(e: unknown): never {
   if (e instanceof ConfigError) {
     if (e.code === "refused") throw new BadRequestException(e.message);
     if (e.code === "not_set_up") throw new ConflictException(e.message);
@@ -59,7 +63,7 @@ function fail(e: unknown): never {
   throw e;
 }
 
-async function mustView(req: AuthedRequest, id: string): Promise<ConfigAccess> {
+export async function mustView(req: AuthedRequest, id: string): Promise<ConfigAccess> {
   const a = await configAccessOf(uuid(id));
   if (!a) throw new NotFoundException("Configuration access isn't set up for this Splunk.");
   if (!canView(req.auth.user.role, a))
@@ -75,8 +79,11 @@ const view = (a: ConfigAccess, role: string) => ({
   connection: { id: a.connectionId, name: a.connectionName, kind: a.connectionKind, document: a.document },
   environment: a.environment,
   viewRoles: a.viewRoles,
+  editRoles: a.editRoles,
+  applier: a.applier,
   enabled: a.enabled,
   canView: canView(role, a),
+  canEdit: canEdit(role, a),
   info: a.lastInfo,
   infoAt: a.lastInfoAt,
 });
@@ -134,6 +141,10 @@ export class SplunkConfigController {
     const environment = oneOf(b, "environment", ENVIRONMENTS);
     const viewRoles = Array.isArray(b?.viewRoles) ? [...new Set(b.viewRoles.map(String))] : [];
     if (viewRoles.some((r) => !ROLES.includes(r))) throw new BadRequestException("View roles are engineer, soc_lead, admin (viewers never see configuration).");
+    const editRoles = Array.isArray(b?.editRoles) ? [...new Set(b.editRoles.map(String))] : [];
+    if (editRoles.some((r) => !ROLES.includes(r))) throw new BadRequestException("Edit roles are engineer, soc_lead, admin.");
+    if (editRoles.some((r) => !viewRoles.includes(r))) throw new BadRequestException("A role that may propose changes must also be allowed to view.");
+    const applierId = b?.applierConnectionId ? uuid(String(b.applierConnectionId)) : null;
     const enabled = typeof b?.enabled === "boolean" ? b.enabled : true;
     const server = await one<{ name: string; os: string; address: string | null; aws_instance_id: string | null }>(
       "SELECT name, os, address, aws_instance_id FROM servers WHERE id = $1 AND deleted_at IS NULL", [serverId]);
@@ -148,22 +159,42 @@ export class SplunkConfigController {
     if (control) throw new BadRequestException("That connection is used for Splunk service control; the reader needs its own.");
     if (conn.kind === "aws_ssm" && !server.aws_instance_id) throw new BadRequestException(`${server.name} has no EC2 instance id; SSM needs one.`);
     if (conn.kind === "ssh" && !server.address) throw new BadRequestException(`${server.name} has no address; SSH needs one.`);
+    let applierName: string | null = null;
+    if (applierId) {
+      if (applierId === connId) throw new BadRequestException("The apply channel must be a different connection from the reader.");
+      const w = await one<{ name: string; kind: string; settings: Record<string, string> | null; username: string | null }>(
+        "SELECT name, kind::text AS kind, settings, username FROM connections WHERE id = $1", [applierId]);
+      if (!w) throw new BadRequestException("Pick the apply connection.");
+      const wp = applierConnectionProblem(w);
+      if (wp) throw new BadRequestException(wp);
+      if (await one("SELECT 1 FROM splunk_controls WHERE control_connection_id = $1", [applierId]))
+        throw new BadRequestException("That connection is used for Splunk service control; the apply step needs its own.");
+      if (w.kind === "aws_ssm" && !server.aws_instance_id) throw new BadRequestException(`${server.name} has no EC2 instance id; SSM needs one.`);
+      if (w.kind === "ssh" && !server.address) throw new BadRequestException(`${server.name} has no address; SSH needs one.`);
+      applierName = w.name;
+    }
     const before = await configAccessOf(splunk.id);
     const moved = !before || before.serverId !== serverId || before.connectionId !== connId;
+    if (before && (before.serverId !== serverId || (before.applier?.id ?? null) !== applierId || before.environment !== environment)) {
+      const open = await one("SELECT 1 FROM operations WHERE target_kind = 'splunk' AND resource_id = $1 AND resource_type = $2 AND status = ANY($3)",
+        [splunk.id, CONFIG_RESOURCE, ["pending_approval", "queued", "prechecking", "executing", "verifying"]]);
+      if (open) throw new ConflictException("A configuration change on this Splunk is still open; wait for it or cancel it before moving the server, apply channel or environment.");
+    }
     await query(
-      `INSERT INTO splunk_config_access (splunk_connection_id, server_id, reader_connection_id, environment, view_roles, enabled, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO splunk_config_access (splunk_connection_id, server_id, reader_connection_id, environment, view_roles, edit_roles, applier_connection_id, enabled, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $9, $10, $6, $7)
        ON CONFLICT (splunk_connection_id) DO UPDATE SET server_id = EXCLUDED.server_id, reader_connection_id = EXCLUDED.reader_connection_id,
-         environment = EXCLUDED.environment, view_roles = EXCLUDED.view_roles, enabled = EXCLUDED.enabled,
+         environment = EXCLUDED.environment, view_roles = EXCLUDED.view_roles, edit_roles = EXCLUDED.edit_roles,
+         applier_connection_id = EXCLUDED.applier_connection_id, enabled = EXCLUDED.enabled,
          updated_by = EXCLUDED.updated_by, updated_at = NOW(),
          last_info = CASE WHEN $8 THEN NULL ELSE splunk_config_access.last_info END,
          last_info_at = CASE WHEN $8 THEN NULL ELSE splunk_config_access.last_info_at END`,
-      [splunk.id, serverId, connId, environment, viewRoles, enabled, req.auth.user.id, moved],
+      [splunk.id, serverId, connId, environment, viewRoles, enabled, req.auth.user.id, moved, editRoles, applierId],
     );
     clearCache(splunk.id);
     await audit(req.auth.user, "splunk.config.access", { type: "connection", id: splunk.id },
-      { splunk: splunk.name, server: server.name, connection: conn.name, kind: conn.kind, environment, viewRoles, enabled,
-        before: before ? { server: before.serverName, connection: before.connectionName, viewRoles: before.viewRoles, enabled: before.enabled } : null },
+      { splunk: splunk.name, server: server.name, connection: conn.name, kind: conn.kind, environment, viewRoles, editRoles, applier: applierName, enabled,
+        before: before ? { server: before.serverName, connection: before.connectionName, viewRoles: before.viewRoles, editRoles: before.editRoles, applier: before.applier?.name ?? null, enabled: before.enabled } : null },
       clientIp(req));
     return this.summary(splunk.id, req);
   }
@@ -254,7 +285,13 @@ export class SplunkConfigController {
     }
     await audit(req.auth.user, "splunk.config.read", { type: "connection", id: a.splunkId },
       { splunk: a.splunkName, server: a.serverName, path: rel, offset: v.offset, end: v.end, hidden: v.hidden ?? 0 }, clientIp(req));
-    return v;
+    // Editing (P4.4): may this file be changed in OpsX, may you propose it, and do you already have a draft?
+    const why = editProblem(rel, v as never);
+    const draft = await one<{ id: string; updated_at: string }>(
+      "SELECT id, updated_at FROM splunk_config_drafts WHERE splunk_connection_id = $1 AND path = $2 AND created_by = $3 AND status = 'draft'",
+      [a.splunkId, rel, req.auth.user.id],
+    );
+    return { ...v, edit: { editable: isEditablePath(rel), why, canEdit: canEdit(req.auth.user.role, a), draft } };
   }
 
   /** Files and folders whose path contains the text (bounded: 300 hits, 20 s on the server). */

@@ -264,6 +264,8 @@ export class SplunkControlController {
       sshKey: b?.sshKey ? String(b.sshKey).trim() : undefined,
       config: b?.config === true,
       configSshKey: b?.configSshKey ? String(b.configSshKey).trim() : undefined,
+      apply: b?.apply === true,
+      applySshKey: b?.applySshKey ? String(b.applySshKey).trim() : undefined,
     };
     const problem = installProblem(o);
     if (problem) throw new BadRequestException(problem);
