@@ -91,6 +91,10 @@ backup, apply, verify and rollback.
 
 ## Phase 5: Cloud Financial Intelligence
 
+**Status (30 Nov): Implemented, not lab-verified.** Started on the owner's go-ahead. Design, review of Phases 1–4 and
+owner decisions: `PHASE5_DESIGN.md`; progress row P5 in `V3_PROGRESS.md`; decisions Q15–Q18 and lab checks R25 in
+`OPEN_ISSUES.md`.
+
 **Goal:** actual charges, credits applied, *verified* remaining credits and their expiry, budget, forecast (labelled as
 an estimate), estimated payable amount, trends, drill-downs (account, region, service, resource, usage type, period,
 customer, shared), evidence for an increase, customer attribution by explicit rules, and savings with stated

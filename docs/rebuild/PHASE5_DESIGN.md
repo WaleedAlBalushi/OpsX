@@ -23,7 +23,17 @@ operator process; reads go through fixed, least-privilege channels.
 | 3 Search Studio | Implemented, partly lab-verified | Code present |
 | 4 Config + File Explorer | Read-only foundation partly lab-verified; `7400400` additions not lab-verified; editing deferred and off | Code present; reader tests in the baseline run |
 
-Suites at the start of this shift: see §9 (baseline run).
+**Suites at the start of this shift**, at `749ae2d`: all match the handover's claims.
+
+| Suite | Result |
+|---|---|
+| Server | 660/660 |
+| tsc | clean |
+| Web logic tests | 78/78 |
+| Web build | passes (after `npm ci` in `web/` from the lockfile: `elkjs` was missing from a stale local `node_modules`) |
+| Splunk control wrapper | 29/29 |
+| Config reader | 105/105 |
+| File reader | 64/64 |
 
 **Still open in Phase 4** (handover §7.1), in my recommended order:
 1. The owner reinstalls both readers on Splunk 01 and runs the acceptance list (handover §6.4). Nothing else in Phase 4
@@ -118,8 +128,7 @@ today:
 | New part | Requests | When it runs |
 |---|---|---|
 | `history` (13 months: by service, before credits and refunds) | about 1–2 | At most once a day |
-| `history_types` (13 months: by record type) | 1 | At most once a day |
-| `by_tag` (one per allocation tag key, 3 months) | 1 per key; 0 when no tag rule exists | Each refresh |
+| `allocation` (by linked account, plus the allocation tag key when a tag rule exists; cost before credits; 3 months) | 1 | Each refresh |
 | `credits` (`GetCredits`, Billing API, not Cost Explorer) | Not counted | At most once a day |
 
 Saving: `anomalies` moves to at most once a day, because AWS runs anomaly detection daily. That saves 1 request a day.
@@ -167,7 +176,8 @@ The old page stays reachable until the owner accepts the new one.
 
 ## 8. Build order (each slice: tests, then build, then commit)
 
-1. **Server data:** `history`, `history_types`, `by_tag`, `credits` parts. Gate history, credits and anomalies to once a
+1. **Server data:** `history`, `allocation` and `credits` parts (the 13-month record types come from the existing
+   `by_record_type` read, widened once a day). Gate history, credits and anomalies to once a
    day. Migration: allow the new dimensions and parts.
 2. **Server model:** `finance.ts` (pure, tested), giving history, credits, budgets remaining, the payable range,
    allocation and freshness. `GET /aws/billing/:id/finance`.

@@ -25,6 +25,45 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-30 (Bahrain) — Developer 3 — Phase 5 started
+
+Branch: `rebuild/opsx-v3`. Base: `749ae2d`. The owner said to start Phase 5 and was away; **the lab tunnel was down**,
+so nothing was checked on the lab.
+
+**Completed:**
+- Review of Phases 1–4 against the code, and the Phase 5 design: `docs/rebuild/PHASE5_DESIGN.md`.
+- Baseline of every suite: all match the handover.
+- Phase 5 server:
+  - collector parts `history`, `allocation` and `credits`;
+  - `aws/finance.ts`;
+  - `GET /api/aws/billing/:id/finance`;
+  - migration `202612151000`.
+- Phase 5 web: Platforms › AWS › Cost rebuilt (`web/src/app/pages/AwsCost.tsx`). Old page at `/classic/aws/cost`.
+- Docs: `V3_PROGRESS.md` P5, `OPEN_ISSUES.md` Q15–Q18 and R25, `CODE_MAP.md`, `PHASES_2_5.md`.
+
+**Tests:** server 682/682; tsc clean; web 78/78 and build. The page was looked at against a throwaway local mock fed by
+the real `finance.ts` (scratch folder only, not in the repo).
+
+**Not tested:**
+- Anything against real AWS billing data.
+- The `credits` part with the real SDK (not installed).
+- Light theme of the new page.
+
+**Owner decisions needed:**
+- Q15: the Billing SDK package, for remaining credits.
+- Q16: the request cap, 20 → 30.
+- Q17: the allocation tag key and activating it.
+- Q18: resource-level cost.
+- R18 before customer figures are used.
+
+**Exact next task:**
+1. The owner pulls, rebuilds and runs the billing doctor and one refresh (R25).
+2. Compare the history with the Billing console.
+3. Fix what that shows.
+4. Then the Phase 4 items in `PHASE5_DESIGN.md` §2, in their order.
+
+---
+
 # Shift handoff — 2026-11-30 (Bahrain) — Developer 2 (outgoing) — full developer handover
 
 Branch: `rebuild/opsx-v3`. Head before this: `7400400`. Docs only; no code changed.

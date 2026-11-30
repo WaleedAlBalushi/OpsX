@@ -19,11 +19,11 @@ import { Card, Meter, Tag, type DeckTone } from "../console/deck";
 
 interface Part {
   at: string;
-  state: "ok" | "denied" | "not_enabled" | "failed" | "cap";
+  state: "ok" | "denied" | "not_enabled" | "failed" | "cap" | "unavailable";
   error: string | null;
   requests: number;
 }
-interface Billing {
+export interface Billing {
   id: string;
   name: string;
   auth_mode: string;
@@ -46,7 +46,7 @@ interface Billing {
     doctor_at: string | null;
   } | null;
 }
-interface Cost {
+export interface Cost {
   billing: {
     id: string;
     name: string;
@@ -171,6 +171,7 @@ const PART_WORD: Record<Part["state"], [string, DeckTone]> = {
   not_enabled: ["Not enabled", "unk"],
   failed: ["Read failed", "bad"],
   cap: ["Request budget reached", "warn"],
+  unavailable: ["Not available yet", "unk"],
 };
 
 export function AwsCostView() {
@@ -878,7 +879,7 @@ function MonthsCard({
   );
 }
 
-function ConnectionCard({ b, reload }: { b: Billing; reload: () => void }) {
+export function ConnectionCard({ b, reload }: { b: Billing; reload: () => void }) {
   const role = useAuth().me?.user.role;
   const admin = role === "admin";
   const canTest = admin || role === "soc_lead" || role === "engineer";
@@ -1092,7 +1093,7 @@ function ConnectionCard({ b, reload }: { b: Billing; reload: () => void }) {
   );
 }
 
-function NewBilling({ onDone }: { onDone: () => void }) {
+export function NewBilling({ onDone }: { onDone: () => void }) {
   const [f, setF] = useState({
     name: "",
     mode: "default_chain" as "default_chain" | "assume_role",
@@ -1222,7 +1223,7 @@ function NewBilling({ onDone }: { onDone: () => void }) {
   );
 }
 
-function PolicyCard() {
+export function PolicyCard() {
   const p = useLoad(
     () =>
       api.get<{
@@ -1256,7 +1257,7 @@ function PolicyCard() {
 
 // Where the money goes: each service split into its AWS usage types (billing dimensions) with the quantity AWS
 // metered, in every cost type AWS returned; plus Region and account splits.
-function Breakdown({ c }: { c: Cost }) {
+export function Breakdown({ c }: { c: Cost }) {
   const u = c.summary.unit;
   const months = [...new Set(c.usage.map((x) => x.period))].sort().reverse();
   const [month, setMonth] = useState(months[0] ?? "");
@@ -1394,7 +1395,7 @@ function Breakdown({ c }: { c: Cost }) {
 
 // Increases with the evidence near them: AWS anomaly root causes, the service's biggest usage types, and resources of
 // the types it bills that OpsX saw created or resized in the same window. Possible explanations, never proof.
-function Increases({ c }: { c: Cost }) {
+export function Increases({ c }: { c: Cost }) {
   const u = c.summary.unit;
   if (!c.explanations.length)
     return (
@@ -1512,7 +1513,7 @@ function Increases({ c }: { c: Cost }) {
 
 // Every cost figure OpsX shows, with its definition, scope, period and source, and how the differences between them
 // break down. Engineers can reconcile Month to date, the service table, charge types, budgets and the forecast.
-function Reconcile({ c }: { c: Cost }) {
+export function Reconcile({ c }: { c: Cost }) {
   const r = c.reconcile;
   const label = (id: string) => r.figures.find((f) => f.id === id)?.label ?? id;
   return (

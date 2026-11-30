@@ -227,7 +227,8 @@ export function thisMonth(input: {
   const rt = input.recordTypes.filter((r) => r.period === month);
   const credits = rt.filter((r) => isCredit(r.key)).reduce((m, r) => m + r.amount, 0);
   const refunds = rt.filter((r) => isRefund(r.key)).reduce((m, r) => m + r.amount, 0);
-  const afterCredits = rt.length ? Math.max(0, gross + credits + refunds) : null;
+  // Not clamped, so it matches the history's net for the same month; the payable range below never goes under zero.
+  const afterCredits = rt.length ? gross + credits + refunds : null;
   const f = input.forecast && Number.isFinite(input.forecast.amount) ? input.forecast : null;
   const expected = f
     ? {
@@ -253,8 +254,9 @@ export function thisMonth(input: {
       : input.remainingCredit && sameCurrency
         ? input.remainingCredit.amount
         : 0;
-    const low = afterCredits + Math.max(0, restLow - cover);
-    const high = afterCredits + restHigh;
+    const paid = Math.max(0, afterCredits);
+    const low = paid + Math.max(0, restLow - cover);
+    const high = paid + restHigh;
     const assumptions = [
       `So far this month after credits and refunds: ${r2(afterCredits)} ${unit} (AWS numbers).`,
       `Rest of the month: AWS forecast ${r2(f.amount)} ${f.unit}${f.low != null && f.high != null ? `, 80% range ${r2(f.low)} to ${r2(f.high)}` : ""}.`,

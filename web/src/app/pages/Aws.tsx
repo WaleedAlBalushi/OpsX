@@ -10,7 +10,7 @@ import { COV, ReadGaps, ResourceDrawer, type Gap } from "../../pages/AwsDiscover
 import { Inventory } from "./AwsInventory";
 import { ActivityWorkspace } from "../../pages/AwsInvestigate";
 import { ControlCenterSetup, NextSteps, OperationsView, type NextStep } from "../../pages/AwsControl";
-import { AwsCostView } from "../../pages/AwsCost";
+import { AwsCostV3 } from "./AwsCost";
 import { BackupRecoveryWorkspace, TemplatesWorkspace } from "../../pages/AwsRecovery";
 import { RegionsMap } from "./AwsRegions";
 import { OrgSuggestions, TagRulesCard } from "../../pages/AwsAccountsExtra";
@@ -111,9 +111,8 @@ function AwsV3({ tab }: { tab: string | undefined }) {
   ) : tab === "security" ? (
     <SecurityV3 list={list} />
   ) : tab === "cost" ? (
-    <AwsFrame title="Cost" sub="What the account costs, where the money goes, whether a budget is close, and where money may be wasted. AWS's own billing numbers, with their freshness.">
-      <div className="legacy"><AwsCostView /></div>
-    </AwsFrame>
+    // Phase 5: Cloud Financial Intelligence, rebuilt in place (app/pages/AwsCost.tsx).
+    <AwsCostV3 Frame={AwsFrame} />
   ) : tab === "recovery" ? (
     <AwsFrame title="Recovery" sub="What is protected, what isn't, and what can actually be recovered. Backed up and recovery verified are separate answers.">
       <div className="legacy"><BackupRecoveryWorkspace accounts={list} /></div>

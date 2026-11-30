@@ -162,6 +162,12 @@ describe("this month and the payable range", () => {
     const t = thisMonth({ days, recordTypes: rt, forecast, remainingCredit: { amount: 5, currency: "USD" }, creditsKnown: true, now });
     expect(t.payable).toMatchObject({ low: 10 + (28 - 5), high: 46 });
   });
+  it("keeps a net below zero as AWS's numbers say, but never a payable below zero", () => {
+    const t = thisMonth({ days, recordTypes: [m("2026-11-01", "Credit", -40)], forecast, remainingCredit: null, creditsKnown: false, now });
+    expect(t.afterCredits).toBe(-10);
+    expect(t.payable!.low).toBe(0);
+    expect(t.payable!.high).toBe(36);
+  });
   it("gives no payable figure without a forecast or charge types", () => {
     expect(thisMonth({ days, recordTypes: [], forecast, remainingCredit: null, creditsKnown: false, now }).payable).toBeNull();
     expect(thisMonth({ days, recordTypes: rt, forecast: null, remainingCredit: null, creditsKnown: false, now }).payable).toBeNull();
