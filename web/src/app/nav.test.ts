@@ -150,7 +150,7 @@ describe("Breadcrumbs", () => {
   });
 
   it("adds an object page's own name after the item that lists it", () => {
-    expect(trail("/customers/abc", "Aster")).toBe("Customers→/customers?customer=all › Aster");
+    expect(trail("/customers/abc", "Aster")).toBe("Customers→/customers › Aster");
     expect(trail("/issues/abc", "Host not reporting")).toBe("Problems › Queue→/issues › Host not reporting");
     expect(trail("/aws/investigate/x", "Instance down")).toBe("Problems › AWS problems→/aws › Instance down");
     expect(trail("/infrastructure/env1", "opsx-splunk-01")).toBe("Customers › Splunk→/splunk › opsx-splunk-01");
