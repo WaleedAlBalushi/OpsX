@@ -643,7 +643,7 @@ export function CustomerPage() {
 // hashes. The content opens on its investigation's page. GET /api/customers/:id/evidence.
 interface EvidenceRow {
   id: string;
-  kind: "file" | "effective";
+  kind: "file" | "effective" | "log";
   source: "splunk_config" | "server_files";
   target_name: string;
   path: string | null;
@@ -660,13 +660,16 @@ interface EvidenceRow {
   captured_by: string;
   situation_id: string;
   situation_title: string;
+  /** IA restructure S4: the server the evidence came from (older records may have none). */
+  server_id?: string | null;
+  server_name?: string | null;
 }
 function CustomerEvidence({ customerId }: { customerId: string }) {
   const ev = useLoad(() => api.get<EvidenceRow[]>(`/customers/${customerId}/evidence`), [customerId]);
   return (
     <Section
       title="Collected evidence"
-      description="Excerpts of files and effective settings saved in this customer's investigations: where they came from, when, by whom, with their integrity hashes. Evidence never changes once saved."
+      description="Excerpts of files, logs and effective settings saved in this customer's investigations: where they came from, when, by whom, with their integrity hashes. Evidence never changes once saved."
       flush
     >
       <ErrorBlock error={ev.error} what="the evidence" />
@@ -691,8 +694,9 @@ function CustomerEvidence({ customerId }: { customerId: string }) {
               <TableRow key={e.id} className="align-top">
                 <TableCell className="max-w-md pl-5 whitespace-normal">
                   <span className="font-mono text-sm break-all">
-                    {e.kind === "effective" ? `${e.conf ?? ""}${e.stanza ? ` [${e.stanza}]` : ""} (effective)` : `${e.path ?? ""}${e.lines ? `:${e.lines}` : ""}`}
+                    {e.kind === "effective" ? `${e.conf ?? ""}${e.stanza ? ` [${e.stanza}]` : ""} (effective)` : `${e.path ?? ""}${e.lines && e.kind !== "log" ? `:${e.lines}` : ""}`}
                   </span>
+                  {e.kind === "log" && <div className="text-xs text-muted-foreground">log excerpt{e.lines ? `: ${e.lines}` : ""}</div>}
                   {e.note && <div className="text-xs text-muted-foreground">{e.note}</div>}
                   <div className="font-mono text-[11px] text-muted-foreground" title="SHA-256 of the saved content">
                     sha256 {e.content_sha256.slice(0, 16)}…{e.hidden ? ` · ${e.hidden} secret value${e.hidden === 1 ? "" : "s"} hidden on the server` : ""}
@@ -701,6 +705,11 @@ function CustomerEvidence({ customerId }: { customerId: string }) {
                 <TableCell className="text-sm whitespace-normal">
                   {e.target_name}
                   <div className="text-xs text-muted-foreground">{e.source === "splunk_config" ? "Splunk configuration reader" : "Server file reader"}</div>
+                  {e.server_id && e.server_name && (
+                    <Link to={`/servers/${e.server_id}`} className="text-xs text-primary hover:underline">
+                      server {e.server_name}
+                    </Link>
+                  )}
                 </TableCell>
                 <TableCell className="max-w-64 text-sm whitespace-normal">
                   <Link to={`/issues/situations/${e.situation_id}`} className="text-primary hover:underline">

@@ -630,7 +630,7 @@ export function FileExplorer({ base, mode, splunkId, onActive }: { base: string;
               />
             ) : null}
             {tab && !tab.editing && !compare && splunkMode && fileKind(tab.path) === "conf" && (
-              <RelatedLogs base={base} conf={placeOf(tab.path).conf} fileName={baseName(tab.path)} />
+              <RelatedLogs base={base} conf={placeOf(tab.path).conf} fileName={baseName(tab.path)} evidenceUrl={`${base}/evidence`} situation={situation} />
             )}
             {!tab && !compare && (
               <Welcome quick={splunkMode ? QUICK : SERVER_QUICK} onOpen={(p) => { reveal(p); void openFile(p); }} />

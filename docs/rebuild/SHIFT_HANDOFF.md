@@ -25,6 +25,19 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-30 (Bahrain) — Developer 2 — IA restructure S3 check + S4
+
+Branch: `rebuild/opsx-v3`. Base: `6f335c4`. Head: see `git log` (one S4 commit). No local build or test (owner's way).
+S3 checked on the lab (read-only): Aster › Evidence and its API work; Aster › Map's three layers open. The Map's inner
+"Architecture | Impact" switch is intentional (what-if on one resource; the Impact layer's text points to it).
+S4 built: Related panel (situation Investigate view, alarm page), `GET /api/situations/:id/related`, evidence with
+customer and server, log excerpts as a third kind (migration `202612161000`), evidence button on related log lines.
+Owner: pull and rebuild api and web (the migration runs with them), then check an Aster investigation › Investigate ›
+Related, save a log excerpt (Read splunkd.log → Save as evidence), and Aster › Evidence shows it with its server.
+Next: S5 (Timeline, Search Studio context, Integrations & access), then S6 (Phase 2 UX).
+
+---
+
 # Shift handoff — 2026-11-30 (Bahrain) — Developer 3 — Phase 5 started
 
 Branch: `rebuild/opsx-v3`. Base: `749ae2d`. The owner said to start Phase 5 and was away; **the lab tunnel was down**,

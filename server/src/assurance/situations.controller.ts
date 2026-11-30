@@ -244,8 +244,11 @@ export class SituationsController {
     // Configuration and file excerpts saved as evidence from the explorers (Phase 4): what a file said, when, where.
     const evidence = await query(
       `SELECT e.id, e.kind, e.source, e.target_id, e.target_name, e.path, e.conf, e.stanza, e.app, e.lines, e.file_mtime, e.file_sha256,
-         e.content, e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by
-       FROM situation_evidence e JOIN users u ON u.id = e.captured_by WHERE e.situation_id = $1 ORDER BY e.captured_at DESC LIMIT 30`,
+         e.content, e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by,
+         e.server_id, v.name AS server_name, e.customer_id, cu.name AS customer_name
+       FROM situation_evidence e JOIN users u ON u.id = e.captured_by
+       LEFT JOIN servers v ON v.id = e.server_id LEFT JOIN customers cu ON cu.id = e.customer_id
+       WHERE e.situation_id = $1 ORDER BY e.captured_at DESC LIMIT 30`,
       [row.id],
     );
     return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST, actions, searches, evidence };
@@ -397,13 +400,96 @@ export class SituationsController {
   // immutable). The content itself stays on the investigation page; this lists what, where, when, who and the hashes.
   @Get("customers/:id/evidence")
   async customerEvidence(@Param("id") id: string) {
+    // The customer's own investigations, plus evidence recorded for this customer in a shared investigation (S4:
+    // each record names its customer and server).
     return query(
       `SELECT e.id, e.kind, e.source, e.target_name, e.path, e.conf, e.stanza, e.app, e.lines, e.file_mtime, e.file_sha256,
-         e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by, s.id AS situation_id, s.title AS situation_title
+         e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by, s.id AS situation_id, s.title AS situation_title,
+         e.server_id, v.name AS server_name
        FROM situation_evidence e JOIN situations s ON s.id = e.situation_id JOIN users u ON u.id = e.captured_by
-       WHERE s.customer_id = $1 ORDER BY e.captured_at DESC LIMIT 200`,
+       LEFT JOIN servers v ON v.id = e.server_id
+       WHERE s.customer_id = $1 OR e.customer_id = $1 ORDER BY e.captured_at DESC LIMIT 200`,
       [uuid(id)],
     );
+  }
+
+  /**
+   * IA restructure S4 (IA_RESTRUCTURE.md §6): what is related to an investigation, for its Related panel. The server
+   * its Splunk runs on, the sending host's server for host and log-type problems, the Splunk service as Splunk Control
+   * last read it, and operations on that Splunk in the last 14 days. Leads to look at, never a cause. Read only.
+   */
+  @Get("situations/:id/related")
+  async related(@Param("id") id: string) {
+    const s = await one<{ id: string; customer_id: string | null; connection_id: string | null; root_issue_id: string | null; connection_name: string | null }>(
+      `SELECT s.id, s.customer_id, s.connection_id, s.root_issue_id, k.name AS connection_name
+       FROM situations s LEFT JOIN connections k ON k.id = s.connection_id WHERE s.id = $1`,
+      [uuid(id)],
+    );
+    if (!s) throw new NotFoundException();
+    const root = s.root_issue_id
+      ? await one<{ kind: string | null; subject: string | null }>(
+          "SELECT b.kind, b.subject FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id WHERE i.id = $1",
+          [s.root_issue_id],
+        )
+      : null;
+    type ServerRef = { id: string; name: string; customer_id: string | null; customer_name: string | null };
+    const serverCols = "v.id, v.name, v.customer_id, cu.name AS customer_name";
+    // Where the Splunk runs: the server Splunk Control or the configuration reader is set up on (never a guess by name).
+    const splunkServer = s.connection_id
+      ? await one<ServerRef>(
+          `SELECT ${serverCols} FROM servers v LEFT JOIN customers cu ON cu.id = v.customer_id
+           WHERE v.deleted_at IS NULL AND v.id = COALESCE(
+             (SELECT server_id FROM splunk_controls WHERE splunk_connection_id = $1),
+             (SELECT server_id FROM splunk_config_access WHERE splunk_connection_id = $1))`,
+          [s.connection_id],
+        )
+      : null;
+    // The sending host, for "host keeps sending" and "expected log type" problems: subject "index/host" or
+    // "index/host|sourcetype"; a registered server whose Splunk host name (or name) is that host.
+    let hostServer: ServerRef | null = null;
+    if (root?.subject && (root.kind === "telemetry_host" || root.kind === "telemetry_logtype")) {
+      const at = root.subject.indexOf("/");
+      const host = (at >= 0 ? root.subject.slice(at + 1) : root.subject).split("|")[0];
+      if (host)
+        hostServer = await one<ServerRef>(
+          `SELECT ${serverCols} FROM servers v LEFT JOIN customers cu ON cu.id = v.customer_id
+           WHERE v.deleted_at IS NULL AND lower(COALESCE(v.splunk_host, v.name)) = lower($1) LIMIT 1`,
+          [host],
+        );
+    }
+    const control = s.connection_id
+      ? await one<{ last_status: Record<string, unknown> | null; last_status_at: string | null; environment: string; enabled: boolean }>(
+          "SELECT last_status, last_status_at, environment, enabled FROM splunk_controls WHERE splunk_connection_id = $1",
+          [s.connection_id],
+        )
+      : null;
+    const changes = s.connection_id
+      ? await query(
+          `SELECT o.id, o.number, o.action, o.status, o.resource_name, o.requested_at, o.finished_at, u.name AS requester
+           FROM operations o JOIN users u ON u.id = o.requested_by
+           WHERE o.target_kind = 'splunk' AND o.resource_id = $1 AND o.requested_at > NOW() - interval '14 days'
+           ORDER BY o.requested_at DESC LIMIT 10`,
+          [s.connection_id],
+        )
+      : [];
+    return {
+      kind: root?.kind ?? null,
+      subject: root?.subject ?? null,
+      splunk: s.connection_id ? { id: s.connection_id, name: s.connection_name } : null,
+      splunkServer,
+      hostServer,
+      control: control
+        ? {
+            state: (control.last_status?.state as string | undefined) ?? null,
+            pid: (control.last_status?.pid as string | undefined) ?? null,
+            since: (control.last_status?.since as string | undefined) ?? null,
+            readAt: control.last_status_at,
+            environment: control.environment,
+            enabled: control.enabled,
+          }
+        : null,
+      changes,
+    };
   }
 
   // People who can own an issue (engineers and above), for the Assign list.

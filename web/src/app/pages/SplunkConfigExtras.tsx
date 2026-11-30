@@ -136,8 +136,12 @@ export function ServiceStrip({ service, version, health, startedAt, restOk, splu
 const LOG = "var/log/splunk/splunkd.log";
 interface Win { text: string; offset: number; end: number; size: number; mtime: number }
 
-/** Under the viewer: recent splunkd.log lines from the components that act on this .conf (read on request). */
-export function RelatedLogs({ base, conf, fileName }: { base: string; conf: string | null; fileName: string }) {
+/**
+ * Recent splunkd.log lines from the components that act on this .conf (read on request). Under the viewer, and in an
+ * investigation's Related panel. With `evidenceUrl`, the lines can be saved as a log excerpt: OpsX reads and filters
+ * them again on the server (IA restructure S4).
+ */
+export function RelatedLogs({ base, conf, fileName, evidenceUrl, situation }: { base: string; conf: string | null; fileName: string; evidenceUrl?: string; situation?: string | null }) {
   const [open, setOpen] = useState(true);
   const [w, setW] = useState<Win | null>(null);
   const [busy, setBusy] = useState(false);
@@ -170,11 +174,15 @@ export function RelatedLogs({ base, conf, fileName }: { base: string; conf: stri
         <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-xs" disabled={busy} onClick={() => void read()}>
           {busy ? "Reading…" : w ? "Read again" : "Read splunkd.log"}
         </Button>
+        {evidenceUrl && w && lines.length > 0 && (
+          <EvidenceButton compact url={evidenceUrl} label={`these splunkd.log lines${conf ? ` about ${conf}.conf` : ""}`} body={{ log: { file: "splunkd.log", ...(conf ? { conf } : {}) } }} situation={situation} />
+        )}
       </div>
       {open && (
         <div className="max-h-48 overflow-auto px-3 pb-2 font-mono text-[11.5px] leading-[1.5]">
           <ErrorBlock error={err} what="splunkd.log" />
           {w && lines.length === 0 && <p className="font-sans text-xs text-muted-foreground">No recent line from these components. That's not proof nothing is wrong; older lines are further back in the log.</p>}
+          {evidenceUrl && w && lines.length > 0 && <p className="pb-1 font-sans text-[11px] text-muted-foreground">Saving keeps the matching lines as OpsX reads them again on the server, which may include lines written since.</p>}
           {lines.map((l, i) => (
             <div key={i} className="whitespace-pre-wrap">
               {logTokens(l).map((t, j) => (
