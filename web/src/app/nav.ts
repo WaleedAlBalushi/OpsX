@@ -86,14 +86,12 @@ export const WORKSPACES: Workspace[] = [
     label: "Customers",
     question: "What did we promise each customer, and is it delivered?",
     icon: Building2,
-    // With "All customers" chosen, one tab row: the list, then the same things a customer workspace shows, across all
-    // customers. With one customer chosen every one of these addresses opens that customer's workspace
-    // (app/customer-route.tsx), so the sidebar has one entry here.
+    // One tab row: the list, then the same things a customer workspace shows, across customers. The header's customer
+    // only filters these pages; they never redirect into the workspace (owner decision, 30 Nov).
     tabRow: ["/customers", "/servers", "/splunk", "/telemetry", "/ingestion", "/connections/baselines"],
     items: [
       // A customer opens its own workspace: Overview, Environment, Telemetry, Problems, Changes, Map, Evidence, Setup.
-      // The breadcrumb asks for the list explicitly: /customers alone opens the chosen customer's workspace.
-      { label: "Customers", to: "/customers", crumbTo: "/customers?customer=all" },
+      { label: "Customers", to: "/customers" },
       // Every registered server, shared ones too; each opens its workspace (Overview, Splunk, Files, Logs, Activity).
       { label: "Servers", to: "/servers", hidden: true, searchable: true },
       {

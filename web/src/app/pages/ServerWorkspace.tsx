@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { useLoad } from "../../ui";
+import { useInScope } from "../../scope";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCrumb } from "../crumbs";
@@ -101,7 +102,9 @@ function ServerTable({ rows, splunkOf, filesOf, showCustomer, linkFor = (s) => `
 // Customers › Servers (with All customers): every registered server, shared ones too, each opening its workspace.
 export function ServersPage() {
   const { servers, splunkOf, filesOf, ready } = useServerFacts();
-  const list = servers.data ?? [];
+  // The header's customer filters the list: that customer's servers and the shared ones.
+  const inScope = useInScope();
+  const list = (servers.data ?? []).filter((s) => inScope(s.customer_id));
   return (
     <V3Page>
       <PageHeader

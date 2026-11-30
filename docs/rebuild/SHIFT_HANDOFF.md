@@ -37,6 +37,8 @@ Related, save a log excerpt (Read splunkd.log â†’ Save as evidence), and Aster â
 S4 checked on the lab: `situations/:id/related` answers 200 with the Splunk server, service state and operations;
 the Related panel renders; the old evidence record now names its server (backfill worked).
 Owner review of the lab (30 Nov), then a sweep of every page in both scopes. Changed:
+- **Superseded later on 30 Nov (owner):** the header customer only filters pages; nothing redirects into the customer
+  workspace any more (`ForCustomer` is a pass-through; V3_PROGRESS row IA-FILTER). The original note follows.
 - One rule for Customers: with a customer chosen, /customers opens its workspace (no list of all customers); with
   "All customers" the page has one tab row, Customers | Servers | Splunk | Telemetry | Ingestion & licence | Baselines,
   mirroring a customer workspace (`tabRow` in `nav.ts`, `ViewTabs` in `page.tsx`); an item's own views are pills under
