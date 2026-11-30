@@ -1,4 +1,18 @@
 import { explainIncreases, reconcile } from "./cost-analysis";
+import type { Credit } from "./credits";
+import {
+  allocate,
+  AWS_DELAYS,
+  budgetsView,
+  creditsView,
+  freshness,
+  history,
+  thisMonth,
+  type BudgetData,
+  type ForecastData,
+  type PartInfo,
+} from "./finance";
+import { allocationKey } from "./tag-rules";
 import {
   BadRequestException,
   Body,
@@ -9,6 +23,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
 } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
@@ -18,6 +33,8 @@ import { seal } from "../security/secretbox";
 import { oneOf, req as reqText, text, uuid } from "../validate";
 import {
   BILLING_ACTIONS,
+  CREDITS_ACTIONS,
+  HISTORY_MONTHS,
   billingDoctor,
   billingPolicy,
   billings,
@@ -64,6 +81,8 @@ export class AwsBillingController {
     return {
       document: billingPolicy(),
       lines: BILLING_ACTIONS.map(([action, why]) => ({ action, why })),
+      // Not in the document above: add only after the owner's decision (PHASE5_DESIGN.md D1, L4).
+      optional: CREDITS_ACTIONS.map(([action, why]) => ({ action, why })),
     };
   }
 
@@ -239,6 +258,118 @@ export class AwsBillingController {
     };
   }
 
+  // Phase 5: the financial view of one billing connection, from what the collector stored (no AWS call is made here).
+  // ?month=YYYY-MM picks the month for customer allocation (default: this month).
+  @Get(":id/finance")
+  async finance(@Param("id") id: string, @Query("month") month?: string) {
+    const [b] = await billings(uuid(id));
+    if (!b) throw new NotFoundException();
+    if (month !== undefined && !/^\d{4}-\d{2}$/.test(month))
+      throw new BadRequestException("Month looks like 2026-11.");
+    const now = new Date();
+    const asDate = (p: Date | string) =>
+      typeof p === "string" ? p.slice(0, 10) : new Date(p).toISOString().slice(0, 10);
+    const points = (
+      await query<{ granularity: string; period: Date | string; dimension: string; key: string; amount: string; unit: string; estimated: boolean }>(
+        `SELECT granularity, period, dimension, key, amount, unit, estimated FROM aws_cost_points
+         WHERE billing_id = $1 AND ((granularity = 'day' AND dimension = 'service')
+           OR (granularity = 'month' AND dimension IN ('service', 'record_type', 'tag')))
+         ORDER BY period`,
+        [b.id],
+      )
+    ).map((p) => ({ ...p, period: asDate(p.period), amount: Number(p.amount) }));
+    const pick = (g: string, d: string) => points.filter((p) => p.granularity === g && p.dimension === d);
+    const data = Object.fromEntries(
+      (
+        await query<{ part: string; data: unknown; read_at: string }>(
+          "SELECT part, data, read_at FROM aws_billing_data WHERE billing_id = $1",
+          [b.id],
+        )
+      ).map((d) => [d.part, d.data]),
+    );
+    const parts = (b.parts ?? {}) as Record<string, PartInfo | undefined>;
+    const hist = history({
+      services: pick("month", "service"),
+      recordTypes: pick("month", "record_type"),
+      months: HISTORY_MONTHS,
+      now,
+    });
+    const credits = creditsView({
+      part: parts.credits,
+      credits: (data.credits as Credit[] | undefined) ?? null,
+      history: hist.months,
+      now,
+    });
+    const unit = hist.unit;
+    const remaining = credits.state === "ok" ? (credits.remainingByCurrency[unit] ?? 0) : null;
+    const month0 = thisMonth({
+      days: pick("day", "service"),
+      recordTypes: pick("month", "record_type"),
+      forecast: (data.forecast as ForecastData | undefined) ?? null,
+      remainingCredit: remaining === null ? null : { amount: remaining, currency: unit },
+      creditsKnown: credits.state === "ok",
+      now,
+    });
+    const accounts = await query<{ aws_account_id: string; name: string | null; customers: Array<{ id: string; name: string }> }>(
+      `SELECT a.account_id AS aws_account_id, k.name,
+         COALESCE((SELECT json_agg(json_build_object('id', c.id, 'name', c.name) ORDER BY c.name)
+                   FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = a.id), '[]') AS customers
+       FROM aws_accounts a JOIN connections k ON k.id = a.connection_id WHERE a.account_id IS NOT NULL`,
+    );
+    const rules = await query<{ aws_account_id: string | null; tag_key: string; tag_value: string; customer_id: string; customer: string }>(
+      `SELECT a.account_id AS aws_account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer
+       FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id LEFT JOIN aws_accounts a ON a.id = r.account_id`,
+    );
+    const { key, unused } = allocationKey(rules);
+    const allocRows = pick("month", "tag");
+    const periods = [...new Set(allocRows.map((r) => r.period))].sort();
+    const period = month ? `${month}-01` : month0.month;
+    return {
+      billing: {
+        id: b.id,
+        name: b.name,
+        account_id: b.account_id,
+        last_refresh: b.last_refresh,
+        cap: b.daily_request_cap,
+        used_today: await usedToday(b.id),
+        refresh_hours: b.refresh_hours,
+        status: b.status,
+      },
+      unit,
+      thisMonth: month0,
+      history: hist,
+      budgets: budgetsView((data.budgets as BudgetData[] | undefined) ?? []),
+      credits,
+      allocation: {
+        ...allocate({
+          rows: allocRows,
+          period,
+          accounts: accounts.map((a) => ({ awsAccountId: a.aws_account_id, name: a.name, customers: a.customers })),
+          rules: rules.map((r) => ({
+            awsAccountId: r.aws_account_id,
+            tagKey: r.tag_key,
+            tagValue: r.tag_value,
+            customerId: r.customer_id,
+            customer: r.customer,
+          })),
+          key,
+          unusedKeys: unused,
+        }),
+        periods,
+        rules: rules.length,
+      },
+      freshness: freshness(parts, now),
+      delays: AWS_DELAYS,
+      // Not available by design (owner decisions, PHASE5_DESIGN.md §9).
+      unavailable: [
+        {
+          what: "Cost per resource",
+          why: "Cost Explorer's resource-level data needs an opt-in on the payer account (14 days, extra AWS cost). It is not turned on.",
+        },
+      ],
+    };
+  }
+
   // Everything the Cost & Budgets page shows for one billing connection: AWS's numbers and OpsX's labelled comparisons.
   @Get(":id/cost")
   async cost(@Param("id") id: string) {
@@ -266,7 +397,8 @@ export class AwsBillingController {
         unit: string;
         estimated: boolean;
       }>(
-        "SELECT period, dimension, key, amount, unit, estimated, costs, quantity, quantity_unit FROM aws_cost_points WHERE billing_id = $1 AND granularity = 'month' AND dimension <> 'usage_type' ORDER BY period, dimension, amount DESC",
+        // Phase 5 also stores monthly 'service' and 'tag' rows (served by /finance); this view keeps its three.
+        "SELECT period, dimension, key, amount, unit, estimated, costs, quantity, quantity_unit FROM aws_cost_points WHERE billing_id = $1 AND granularity = 'month' AND dimension IN ('region', 'account', 'record_type') ORDER BY period, dimension, amount DESC",
         [b.id],
       )
     ).map((m) => ({
