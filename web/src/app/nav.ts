@@ -43,6 +43,8 @@ export interface NavItem {
   hidden?: boolean;
   /** A hidden item that search still offers (a real page reached from elsewhere, e.g. the user menu). */
   searchable?: boolean;
+  /** In the sidebar only with "All customers": with one customer chosen it is that customer's own tab, so not repeated. */
+  fleetOnly?: boolean;
   /** The page's one tab row: distinct views of this item. */
   views?: NavView[];
   viewStyle?: "tabs" | "filter";
@@ -133,11 +135,14 @@ export const WORKSPACES: Workspace[] = [
     question: "What do we run, for whom, and is it healthy?",
     icon: Server,
     items: [
-      // Every registered server; each opens its workspace (Overview, Splunk, Files, Logs, Activity).
-      { label: "Servers", to: "/servers" },
+      // Every registered server; each opens its workspace (Overview, Splunk, Files, Logs, Activity). Servers and Splunk
+      // list the whole fleet (shared ones too); with one customer chosen they are its Environment tab, so the sidebar
+      // drops them then (fleetOnly).
+      { label: "Servers", to: "/servers", fleetOnly: true },
       {
         label: "Splunk",
         to: "/splunk",
+        fleetOnly: true,
         match: ["/splunk", "/infrastructure", "/siem"],
         views: [
           { label: "Environments", to: "/splunk" },

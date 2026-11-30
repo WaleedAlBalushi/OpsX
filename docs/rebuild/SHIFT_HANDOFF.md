@@ -34,6 +34,10 @@ S4 built: Related panel (situation Investigate view, alarm page), `GET /api/situ
 customer and server, log excerpts as a third kind (migration `202612161000`), evidence button on related log lines.
 Owner: pull and rebuild api and web (the migration runs with them), then check an Aster investigation › Investigate ›
 Related, save a log excerpt (Read splunkd.log → Save as evidence), and Aster › Evidence shows it with its server.
+S4 checked on the lab: `situations/:id/related` answers 200 with the Splunk server, service state and operations;
+the Related panel renders; the old evidence record now names its server (backfill worked).
+Sidebar: Infrastructure › Servers and Splunk show only with "All customers" (`fleetOnly` in `nav.ts`); with one
+customer chosen they only redirected to its Environment tab, so they were duplicates.
 Next: S5 (Timeline, Search Studio context, Integrations & access), then S6 (Phase 2 UX).
 
 ---

@@ -197,6 +197,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
   const counters = useCounters();
   const here = locate(pathname);
+  const { scope } = useScope();
   const { state, isMobile } = useSidebar();
   // As a rail, a section with several pages opens a flyout beside it (folded lists can't show in a 68 px rail).
   const rail = state === "collapsed" && !isMobile;
@@ -236,7 +237,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
           {/* Settings sits at the bottom of the rail (nav.ts `bottom`), apart from the working sections. */}
           <SidebarMenu className="flex-1">
             {WORKSPACES.map((w) => {
-              const items = w.items.filter((i) => allowed(i, role) && !i.hidden);
+              const items = w.items.filter((i) => allowed(i, role) && !i.hidden && !(i.fleetOnly && scope));
               if (!items.length) return null;
               const active = here?.workspace.id === w.id;
               const total = items.reduce((n, i) => n + (i.counter ? counters[i.counter] : 0), 0);
