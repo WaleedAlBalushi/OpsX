@@ -28,7 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { Runway } from "../charts";
 import { useProblems } from "../problems-context";
-import { EmptyNote, ErrorBlock, HealthStrip, InWorkspace, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip } from "../page";
+import { EmptyNote, ErrorBlock, HealthStrip, InWorkspace, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { Posture, type PostureEnv } from "../ds";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
@@ -125,13 +125,8 @@ export function CustomersPage() {
           )
         }
       />
-      {/* The same customer data compared across all customers. Inside a customer it is that customer's own section. */}
-      <nav aria-label="Across all customers" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <span className="text-muted-foreground">Across all customers:</span>
-        <MoreLink to="/telemetry?customer=all">Telemetry</MoreLink>
-        <MoreLink to="/ingestion?customer=all">Ingestion &amp; licence</MoreLink>
-        <MoreLink to="/connections/baselines?customer=all">Baselines</MoreLink>
-      </nav>
+      {/* Customers, Servers, Splunk, Telemetry, Ingestion & licence, Baselines across all customers (nav.ts tabRow). */}
+      <ViewTabs />
       {adding && (
         <NewCustomer
           onDone={() => {
@@ -569,7 +564,8 @@ export function CustomerPage() {
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="flex flex-wrap items-center gap-2 font-heading text-2xl font-medium text-foreground md:text-[28px]">
             {c.name}
-            <StatusBadge condition={me?.overall ?? null} />
+            {/* Until the portfolio is read the state is not known yet: nothing, rather than "Not checked". */}
+            {all && <StatusBadge condition={me?.overall ?? null} />}
           </h1>
           <p className="text-sm text-muted-foreground">
             {splunks.map((k) => k.name).join(", ") || "No Splunk connected"} · {cap(c.status)} ({STATUS_NOTE[c.status] ?? c.status})
@@ -991,23 +987,13 @@ function Overview({ customerId }: { customerId: string }) {
           note="each closed by fresh healthy checks; a flapping source counts every time"
         />
       </KpiStrip>
-      {/* Every other view of this customer is one click into its own section, already scoped to them. */}
-      <nav aria-label="This customer in other sections" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <span className="text-xs text-muted-foreground">For {data.customer.name}:</span>
-        <MoreLink to={`/customers/${id}/telemetry`}>Telemetry</MoreLink>
-        <MoreLink to={`/customers/${id}/telemetry?mode=ingestion`}>Ingestion</MoreLink>
-        <MoreLink to={`/customers/${id}/environment`}>Splunk</MoreLink>
-        <MoreLink to={`/aws?customer=${id}`}>AWS</MoreLink>
-        <MoreLink to={`/customers/${id}/map`}>Map</MoreLink>
-        <MoreLink to={`/customers/${id}/evidence`}>Evidence report</MoreLink>
-      </nav>
-
+      {/* No row of links here: every other view of this customer is a tab above, already scoped to them. */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         <Section
           className="xl:col-span-2"
           title="Data path"
           description="Where this customer's telemetry goes, and the state of each step."
-          action={<MoreLink to={`/customers/${id}/map`}>Topology</MoreLink>}
+          action={<MoreLink to={`/customers/${id}/map`}>Map</MoreLink>}
         >
           <ol className="flex flex-col gap-2 md:flex-row md:items-stretch">
             {path.map((node, i) => (
@@ -1095,7 +1081,7 @@ function Overview({ customerId }: { customerId: string }) {
             </div>
           </div>
         </Section>
-        <Section title="Splunk servers" description="A dash means no fresh reading from Splunk, not zero." action={<MoreLink to="/splunk/performance">Server performance</MoreLink>} flush>
+        <Section title="Splunk servers" description="A dash means no fresh reading from Splunk, not zero." action={<MoreLink to={`/customers/${id}/environment`}>Environment</MoreLink>} flush>
           {!ov.data ? (
             <div className="px-5"><LoadingBlock rows={2} /></div>
           ) : envs.length === 0 ? (
@@ -1134,7 +1120,7 @@ function Overview({ customerId }: { customerId: string }) {
       </div>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <Section title="Needs attention" action={<MoreLink to="/issues">Investigations</MoreLink>} flush>
+        <Section title="Needs attention" description={attention.length ? `${attention.length} check${attention.length === 1 ? "" : "s"} not healthy` : undefined} action={<MoreLink to={`/customers/${id}/problems`}>Problems</MoreLink>} flush>
           {attention.length === 0 ? (
             <div className="px-5">
               <EmptyNote title={items.length ? "Every check is healthy" : "Nothing checked yet"}>
@@ -1150,8 +1136,11 @@ function Overview({ customerId }: { customerId: string }) {
                   <Link to={i.issue_id ? `/issues/${i.issue_id}` : "/issues"} className="flex items-start gap-3 px-5 py-2.5 hover:bg-accent">
                     <StatusIcon tone={toneOf(i.state)} className="mt-0.5" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-foreground">{i.label}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{i.actual ?? i.explanation ?? i.subject}</span>
+                      {/* The subject names which one: six "Host keeps sending" rows are otherwise the same line. */}
+                      <span className="block truncate text-sm font-medium text-foreground">
+                        {i.label} <span className="font-mono text-xs font-normal text-muted-foreground">{i.subject.split("/").slice(1).join("/") || i.subject}</span>
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">{i.actual ?? i.explanation ?? ""}</span>
                     </span>
                     <span className="text-xs text-muted-foreground tabular-nums">{i.evaluated_at ? ago(i.evaluated_at) : ""}</span>
                   </Link>
@@ -1160,7 +1149,7 @@ function Overview({ customerId }: { customerId: string }) {
             </ul>
           )}
         </Section>
-        <Section title="Recent activity" description="Last 7 days" action={<MoreLink to="/issues/changed">What changed</MoreLink>} flush>
+        <Section title="Recent activity" description="Last 7 days" action={<MoreLink to={`/customers/${id}/changes?mode=timeline`}>What changed</MoreLink>} flush>
           {!ov.data ? (
             <div className="px-5"><LoadingBlock rows={3} /></div>
           ) : ov.data.activity.length === 0 ? (
@@ -1240,7 +1229,8 @@ function Overview({ customerId }: { customerId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {shown.map((i) => (
+              {/* The Overview shows the first rows; every check is in the Telemetry tab (it had ~100 rows here). */}
+              {shown.slice(0, EXPECT_ROWS).map((i) => (
                 <TableRow key={i.id}>
                   <TableCell className="max-w-72 pl-5 whitespace-normal">
                     <div className="text-sm text-foreground">{i.label}</div>
@@ -1269,10 +1259,18 @@ function Overview({ customerId }: { customerId: string }) {
             </TableBody>
           </Table>
         )}
+        {shown.length > EXPECT_ROWS && (
+          <div className="border-t px-5 py-2.5 text-sm">
+            <MoreLink to={`/customers/${id}/telemetry`}>
+              {shown.length - EXPECT_ROWS} more in Telemetry
+            </MoreLink>
+          </div>
+        )}
       </Section>
     </div>
   );
 }
+const EXPECT_ROWS = 10;
 
 // --- Setup tab ----------------------------------------------------------------------------------------------------
 

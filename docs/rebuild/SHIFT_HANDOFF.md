@@ -36,8 +36,19 @@ Owner: pull and rebuild api and web (the migration runs with them), then check a
 Related, save a log excerpt (Read splunkd.log → Save as evidence), and Aster › Evidence shows it with its server.
 S4 checked on the lab: `situations/:id/related` answers 200 with the Splunk server, service state and operations;
 the Related panel renders; the old evidence record now names its server (backfill worked).
-Sidebar: Infrastructure › Servers and Splunk show only with "All customers" (`fleetOnly` in `nav.ts`); with one
-customer chosen they only redirected to its Environment tab, so they were duplicates.
+Owner review of the lab (30 Nov), then a sweep of every page in both scopes. Changed:
+- One rule for Customers: with a customer chosen, /customers opens its workspace (no list of all customers); with
+  "All customers" the page has one tab row, Customers | Servers | Splunk | Telemetry | Ingestion & licence | Baselines,
+  mirroring a customer workspace (`tabRow` in `nav.ts`, `ViewTabs` in `page.tsx`); an item's own views are pills under
+  it. Servers and Splunk left the sidebar (Infrastructure keeps AWS, Fleet map, Backup & DR). Breadcrumb "Customers"
+  asks for the list (`?customer=all`).
+- Header customer picker is one dropdown (status, open problems, find box past 8 customers), not a row of chips.
+- Customer Overview: the "For <customer>:" link row (copies of the tabs) is gone; its section links stay inside the
+  workspace; "Needs attention" names the host or log type; the expectations table shows 10 rows and links to Telemetry.
+- Customer header shows no state while loading (was "Not checked"); servers without an environment label no longer say
+  "no environment"; the Map's inner "Architecture | Impact" switch is a "What if it fails" checkbox.
+Seen, not changed yet: probable-cause text that lists 22 log types in full; three different check totals on Telemetry
+(97 / 95 / 102); a "Volume within normal" problem reads oddly while Broken.
 Next: S5 (Timeline, Search Studio context, Integrations & access), then S6 (Phase 2 UX).
 
 ---

@@ -19,5 +19,6 @@ export function ForCustomer({ section, mode, children }: { section: string; mode
   p.delete("customer");
   if (mode) p.set("mode", mode);
   const q = p.toString();
-  return <Navigate to={`/customers/${chosen}/${section}${q ? `?${q}` : ""}`} replace />;
+  // section "" is the customer's Overview (the Customers list with one customer chosen).
+  return <Navigate to={`/customers/${chosen}${section ? `/${section}` : ""}${q ? `?${q}` : ""}`} replace />;
 }

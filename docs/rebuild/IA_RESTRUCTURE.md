@@ -93,8 +93,8 @@ One header band:
 
 ### Server workspace: `/servers/:id/<section>` (new)
 
-Reached from a customer's Environment, Infrastructure › Servers, an investigation, or Resource 360°. The breadcrumb is
-*Customer › Environment › server*, or *Infrastructure › Servers › server* when shared.
+Reached from a customer's Environment, Customers › Servers (All customers), an investigation, or Resource 360°. The breadcrumb is
+*Customer › Environment › server*, or *Customers › Servers › server* when shared.
 
 | Section | Holds | When shown |
 |---|---|---|
@@ -128,7 +128,7 @@ The **Splunk environment** (a Splunk REST connection, possibly several servers) 
 | Delivery check | E | Source | Contextual action | Problems and Telemetry | Button on a source | — |
 | Ingestion overview | L | Fleet | Global | Customer detail page | Infrastructure › Splunk (licence, fleet) and Customer › Telemetry › Ingestion | Allowance per customer / days, hours |
 | Baselines | E, L | Customer | Customer | Telemetry and Customer Setup | Customer › Telemetry › Baselines | Decisions waiting / versions |
-| Splunk environments, performance, diagnostics, scheduled searches, forwarders | E | Splunk environment, server | Both | environment page tabs | Infrastructure › Splunk (fleet list) → environment page → server workspace | Health / queues, logs on demand |
+| Splunk environments, performance, diagnostics, scheduled searches, forwarders | E | Splunk environment, server | Both | environment page tabs | Customers › Splunk (fleet list, All customers) → environment page → server workspace | Health / queues, logs on demand |
 | Splunk Control | E, L | Server | Server | — | Server › Splunk | Live state / actions |
 | Configuration Explorer + Server files | E | Server | Server | two explorers | Server › Files (one explorer) | Tree + file / Effective, meanings, logs on demand |
 | Search Studio | E | Many Splunks | Global | — | Search (one item, its 5 views as modes in one tool) | Search box / library, runs, macros in a side panel |

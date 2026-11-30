@@ -217,7 +217,7 @@ function Routed() {
         <Route path="/classic/issues/situations/:id" element={<SituationDetail />} />
         <Route path="/issues/:id" element={<AlarmPage />} />
         <Route path="/classic/issues/:id" element={<IssueWhy />} />
-        <Route path="/customers" element={<CustomersPage />} />
+        <Route path="/customers" element={<ForCustomer section=""><CustomersPage /></ForCustomer>} />
         <Route path="/customers/:id" element={<CustomerPage />} />
         {/* Customer workspace sections (IA restructure S1). */}
         <Route path="/customers/:id/:section" element={<CustomerPage />} />

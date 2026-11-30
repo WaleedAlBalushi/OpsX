@@ -43,8 +43,6 @@ export interface NavItem {
   hidden?: boolean;
   /** A hidden item that search still offers (a real page reached from elsewhere, e.g. the user menu). */
   searchable?: boolean;
-  /** In the sidebar only with "All customers": with one customer chosen it is that customer's own tab, so not repeated. */
-  fleetOnly?: boolean;
   /** The page's one tab row: distinct views of this item. */
   views?: NavView[];
   viewStyle?: "tabs" | "filter";
@@ -59,6 +57,11 @@ export interface Workspace {
   items: NavItem[];
   /** Drawn at the bottom of the rail (Settings), apart from the working sections. */
   bottom?: boolean;
+  /**
+   * Items (by `to`) drawn as one tab row on their own pages, in this order; the item's views become pills under it.
+   * The Customers section uses it: with "All customers" chosen, its tabs mirror a customer workspace's sections.
+   */
+  tabRow?: string[];
 }
 
 const LEADS: Role[] = ["soc_lead", "admin"];
@@ -83,12 +86,30 @@ export const WORKSPACES: Workspace[] = [
     label: "Customers",
     question: "What did we promise each customer, and is it delivered?",
     icon: Building2,
+    // With "All customers" chosen, one tab row: the list, then the same things a customer workspace shows, across all
+    // customers. With one customer chosen every one of these addresses opens that customer's workspace
+    // (app/customer-route.tsx), so the sidebar has one entry here.
+    tabRow: ["/customers", "/servers", "/splunk", "/telemetry", "/ingestion", "/connections/baselines"],
     items: [
       // A customer opens its own workspace: Overview, Environment, Telemetry, Problems, Changes, Map, Evidence, Setup.
-      { label: "Customers", to: "/customers" },
-      // The same customer data across all customers: no sidebar entry (inside a customer it is that customer's own
-      // section). Reached from the Customers list with "All customers" chosen; with one customer chosen these addresses
-      // open the customer's workspace (app/customer-route.tsx).
+      // The breadcrumb asks for the list explicitly: /customers alone opens the chosen customer's workspace.
+      { label: "Customers", to: "/customers", crumbTo: "/customers?customer=all" },
+      // Every registered server, shared ones too; each opens its workspace (Overview, Splunk, Files, Logs, Activity).
+      { label: "Servers", to: "/servers", hidden: true, searchable: true },
+      {
+        label: "Splunk",
+        to: "/splunk",
+        hidden: true,
+        searchable: true,
+        match: ["/splunk", "/infrastructure", "/siem"],
+        views: [
+          { label: "Environments", to: "/splunk" },
+          { label: "Server performance", to: "/splunk/performance" },
+          { label: "Splunk diagnostics", to: "/splunk/diagnostics" },
+          { label: "Scheduled searches", to: "/splunk/searches" },
+          { label: "Forwarders", to: "/splunk/forwarders" },
+        ],
+      },
       {
         label: "Telemetry",
         to: "/telemetry",
@@ -135,23 +156,7 @@ export const WORKSPACES: Workspace[] = [
     question: "What do we run, for whom, and is it healthy?",
     icon: Server,
     items: [
-      // Every registered server; each opens its workspace (Overview, Splunk, Files, Logs, Activity). Servers and Splunk
-      // list the whole fleet (shared ones too); with one customer chosen they are its Environment tab, so the sidebar
-      // drops them then (fleetOnly).
-      { label: "Servers", to: "/servers", fleetOnly: true },
-      {
-        label: "Splunk",
-        to: "/splunk",
-        fleetOnly: true,
-        match: ["/splunk", "/infrastructure", "/siem"],
-        views: [
-          { label: "Environments", to: "/splunk" },
-          { label: "Server performance", to: "/splunk/performance" },
-          { label: "Splunk diagnostics", to: "/splunk/diagnostics" },
-          { label: "Scheduled searches", to: "/splunk/searches" },
-          { label: "Forwarders", to: "/splunk/forwarders" },
-        ],
-      },
+      // Servers and Splunk live under Customers (its tab row with "All customers"; a customer's Environment tab).
       // Both explorers now open inside a server's Files section; their fleet pages stay reachable (and for set-up).
       {
         label: "Configuration",
@@ -409,7 +414,7 @@ export function crumbsFor(path: string, object?: string | null): Crumb[] {
   const first = visible[0] ?? item;
   const showItem = item.label !== w.label && !(visible.length === 1 && visible[0] === item) && w.id !== "home";
   // A section is not a page: with an item crumb after it, it is a plain label; alone, it links to its one item.
-  const out: Crumb[] = [showItem ? { label: w.label } : { label: w.label, to: first.to }];
+  const out: Crumb[] = [showItem ? { label: w.label } : { label: w.label, to: first.crumbTo ?? first.to }];
   if (showItem) out.push({ label: item.label, to: item.crumbTo ?? item.to });
   const view = viewAt(path);
   if (view && view.to !== item.to && view.label !== item.label) out.push({ label: view.label, to: view.to });

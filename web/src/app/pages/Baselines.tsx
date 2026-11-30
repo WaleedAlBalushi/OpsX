@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, Meter, PageHeader, Section, V3Page, ViewTabs } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { LevelSheet, type LevelItem } from "./LevelSheet";
 
@@ -38,6 +38,7 @@ export function BaselinesPage() {
         tone={rows ? (waiting ? "warn" : "ok") : undefined}
         sub="Hosts, indexes, log types, reporting levels and limits OpsX is approved to monitor. Discovery suggests; an authorized person approves."
       />
+      <ViewTabs />
       <VisibilityPanel />
       <ChangedExpectations />
       <Section title="By customer" description="Open a customer's Setup tab to review, approve or add expectations." flush>

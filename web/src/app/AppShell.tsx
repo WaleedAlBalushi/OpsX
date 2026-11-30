@@ -1,7 +1,7 @@
 import type React from "react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
 import { api, ROLE_LABEL } from "../api";
 import { TopbarOff } from "../kit";
 import { useAuth, useTheme } from "../auth";
@@ -20,6 +20,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import {
   Sidebar,
@@ -48,7 +49,7 @@ import { CrumbProvider, Crumbs } from "./crumbs";
 import { useEnter } from "./motion";
 import { PROBLEM_DEFINITION, openCount } from "./problems";
 import { ProblemsProvider, useProblems } from "./problems-context";
-import { ago, pipOf, StatusDot, StatusPip, toneOf } from "./status";
+import { ago, pipOf, StatusPip } from "./status";
 
 // OpsX V3 application shell: one sidebar with the ten sections (nav.ts), one header with the breadcrumb and the
 // controls every page shares (customer, time window, evidence freshness, Splunk reachability, search), and the
@@ -197,7 +198,6 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
   const counters = useCounters();
   const here = locate(pathname);
-  const { scope } = useScope();
   const { state, isMobile } = useSidebar();
   // As a rail, a section with several pages opens a flyout beside it (folded lists can't show in a 68 px rail).
   const rail = state === "collapsed" && !isMobile;
@@ -237,7 +237,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
           {/* Settings sits at the bottom of the rail (nav.ts `bottom`), apart from the working sections. */}
           <SidebarMenu className="flex-1">
             {WORKSPACES.map((w) => {
-              const items = w.items.filter((i) => allowed(i, role) && !i.hidden && !(i.fleetOnly && scope));
+              const items = w.items.filter((i) => allowed(i, role) && !i.hidden);
               if (!items.length) return null;
               const active = here?.workspace.id === w.id;
               const total = items.reduce((n, i) => n + (i.counter ? counters[i.counter] : 0), 0);
@@ -402,12 +402,87 @@ function UserMenu() {
   );
 }
 
+// The customer shown on every page: one dropdown, so the header stays one line with 2 or 200 customers. Each entry
+// shows its worst state and its own open problems (shared problems are counted apart); a find box appears once the
+// list is long.
+function CustomerPicker({
+  rows,
+  scope,
+  off,
+  note,
+  openOf,
+  total,
+  onPick,
+}: {
+  rows: Array<{ id: string; name: string; overall: string | null }>;
+  scope: string | null;
+  off: boolean;
+  note?: string;
+  openOf: (id: string) => number;
+  total: number;
+  onPick: (id: string) => void;
+}) {
+  const [q, setQ] = useState("");
+  const cur = rows.find((r) => r.id === scope) ?? null;
+  const worstAll = rows.some((x) => x.overall === "broken") ? "broken" : rows.some((x) => x.overall === "degraded") ? "degraded" : rows.some((x) => x.overall) ? "healthy" : null;
+  const state = (overall: string | null) => (overall ? pipOf(overall) : "none");
+  const find = q.trim().toLowerCase();
+  const list = rows.filter((r) => !find || r.name.toLowerCase().includes(find));
+  const item = "flex items-center gap-2";
+  return (
+    <DropdownMenu modal={false} onOpenChange={(open) => !open && setQ("")}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          disabled={off}
+          aria-label={`Customer shown on every page: ${cur?.name ?? "All customers"}`}
+          title={note ?? "The number is open problems: that customer's own, or all of them; shared problems are counted apart."}
+          className={cn(
+            "inline-flex h-8 max-w-64 items-center gap-2 rounded-md border px-2.5 text-[13px] font-medium text-foreground transition-colors duration-(--dur-1) hover:bg-accent",
+            scope && !off && "border-primary/60 bg-primary/10",
+            off && "opacity-60",
+          )}
+        >
+          <StatusPip state={state(cur ? cur.overall : worstAll)} />
+          <span className="truncate">{cur?.name ?? "All customers"}</span>
+          <span className="font-mono text-xs text-muted-foreground">{cur ? openOf(cur.id) : total}</span>
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="v3 w-72">
+        {rows.length > 8 && (
+          <div className="p-1">
+            {/* Keys go to the box, not to the menu's own type-to-jump. */}
+            <Input aria-label="Find a customer" placeholder="Find a customer…" className="h-8" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+          </div>
+        )}
+        <DropdownMenuItem onSelect={() => onPick("")} className={cn(item, !scope && "bg-accent font-medium")}>
+          <StatusPip state={state(worstAll)} />
+          <span className="flex-1">All customers</span>
+          <span className="font-mono text-xs text-muted-foreground">{total}</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <div className="max-h-80 overflow-y-auto">
+          {list.map((r) => (
+            <DropdownMenuItem key={r.id} onSelect={() => onPick(r.id)} className={cn(item, r.id === scope && "bg-accent font-medium")}>
+              <StatusPip state={state(r.overall)} />
+              <span className="min-w-0 flex-1 truncate">{r.name}</span>
+              <span className="font-mono text-xs text-muted-foreground">{openOf(r.id)}</span>
+            </DropdownMenuItem>
+          ))}
+          {list.length === 0 && <div className="px-2 py-1.5 text-sm text-muted-foreground">No customer matches “{q}”</div>}
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 // The header every page shares: where you are, which customer and period, and how fresh the evidence is.
 function Header({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
   const { rows } = usePortfolio();
   const { byCustomer } = useProblems();
-  const { scope, customer, setScope, hours, setHours, refresh, tick } = useScope();
+  const { scope, setScope, hours, setHours, refresh, tick } = useScope();
   const controls = usePageControlsState();
   const navigate = useNavigate();
   const [env, setEnv] = useState<{ total: number; reachable: number; last: string | null } | null>(null);
@@ -452,77 +527,16 @@ function Header({ onSearch }: { onSearch: () => void }) {
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
       <Crumbs />
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        {/* Few customers: one segmented switch with each customer's worst state and own open problems (design
-            language §6, top bar). Many: the picker below. */}
-        {rows?.length && rows.length <= 4 ? (
-          <div
-            role="group"
-            aria-label="Customer shown on every page"
-            title={customerOff ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}` : "The number is that customer's own open problems; shared problems are counted apart."}
-            className={cn("flex flex-wrap gap-1 rounded-xl border bg-sidebar p-[3px]", customerOff && "opacity-60")}
-          >
-            {[{ id: "", name: "All customers", overall: null as string | null }, ...rows].map((r) => {
-              const on = (scope ?? "") === r.id;
-              const n = r.id ? (byCustomer.get(r.id)?.open ?? 0) : [...byCustomer.values()].reduce((a, b) => a + b.open, 0);
-              const worst = r.id ? r.overall : rows.some((x) => x.overall === "broken") ? "broken" : rows.some((x) => x.overall === "degraded") ? "degraded" : rows.some((x) => x.overall) ? "healthy" : null;
-              return (
-                <button
-                  key={r.id || "all"}
-                  type="button"
-                  disabled={customerOff}
-                  aria-pressed={on}
-                  onClick={() => pick(r.id)}
-                  className={cn(
-                    "inline-flex h-8 items-center gap-2 rounded-[9px] px-2.5 text-[13px] font-medium text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground",
-                    on && "bg-card text-foreground ring-1 ring-input",
-                  )}
-                >
-                  <StatusPip state={worst ? pipOf(worst) : "none"} />
-                  <span className="max-w-36 truncate">{r.name}</span>
-                  <span className={cn("font-mono text-xs", on ? "text-foreground" : "text-muted-foreground")}>{n}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : rows?.length ? (
-          <label
-            className={cn(
-              "flex h-8 items-center gap-2 rounded-md border px-2 text-sm",
-              scope && !customerOff && "border-primary/60 bg-primary/10",
-              customerOff && "opacity-60",
-            )}
-            title={
-              customerOff
-                ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}`
-                : "Customer shown on every page. The number is that customer's own open problems; shared problems are counted apart."
-            }
-          >
-            <StatusDot tone={customer?.overall ? toneOf(customer.overall) : "unk"} />
-            <span className="sr-only">Customer</span>
-            <select
-              className="max-w-44 bg-transparent outline-none"
-              value={scope ?? ""}
-              disabled={customerOff}
-              onChange={(e) => pick(e.target.value)}
-            >
-              <option value="">All customers</option>
-              {rows.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                  {byCustomer.get(r.id)?.open ? ` · ${byCustomer.get(r.id)!.open} open` : ""}
-                </option>
-              ))}
-            </select>
-            {scope && !customerOff && (
-              <button
-                type="button"
-                className="text-xs text-muted-foreground hover:text-foreground"
-                onClick={() => pick("")}
-              >
-                Clear
-              </button>
-            )}
-          </label>
+        {rows?.length ? (
+          <CustomerPicker
+            rows={rows}
+            scope={scope}
+            off={customerOff}
+            note={customerOff ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}` : undefined}
+            openOf={(id) => byCustomer.get(id)?.open ?? 0}
+            total={[...byCustomer.values()].reduce((a, b) => a + b.open, 0)}
+            onPick={pick}
+          />
         ) : null}
         <div
           role="group"

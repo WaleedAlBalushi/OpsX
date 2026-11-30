@@ -91,7 +91,8 @@ describe("V3 navigation registry: one home per capability", () => {
   });
 
   it("keeps old addresses working", () => {
-    expect(at("/infrastructure/abc")).toBe("infrastructure / Splunk");
+    expect(at("/infrastructure/abc")).toBe("customers / Splunk");
+    expect(at("/servers")).toBe("customers / Servers");
     expect(at("/changes/decide/token")).toBe("changes / Change requests");
     expect(at("/account")).toBe("settings / My account");
   });
@@ -149,10 +150,10 @@ describe("Breadcrumbs", () => {
   });
 
   it("adds an object page's own name after the item that lists it", () => {
-    expect(trail("/customers/abc", "Aster")).toBe("Customers→/customers › Aster");
+    expect(trail("/customers/abc", "Aster")).toBe("Customers→/customers?customer=all › Aster");
     expect(trail("/issues/abc", "Host not reporting")).toBe("Problems › Queue→/issues › Host not reporting");
     expect(trail("/aws/investigate/x", "Instance down")).toBe("Problems › AWS problems→/aws › Instance down");
-    expect(trail("/infrastructure/env1", "opsx-splunk-01")).toBe("Infrastructure › Splunk→/splunk › opsx-splunk-01");
+    expect(trail("/infrastructure/env1", "opsx-splunk-01")).toBe("Customers › Splunk→/splunk › opsx-splunk-01");
     // While the object loads, the trail ends at its list, still a link back.
     expect(trail("/issues/abc")).toBe("Problems › Queue→/issues");
   });

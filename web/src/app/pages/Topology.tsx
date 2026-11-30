@@ -341,13 +341,11 @@ export function ArchitectureCanvas({ customerId, embedded }: { customerId: strin
         toolbar={
           <>
             {finder.bar}
-            <div role="group" aria-label="Diagram mode" className="flex h-8 rounded-md border p-0.5">
-              {(["architecture", "impact"] as const).map((m) => (
-                <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={cn("rounded px-2.5 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", mode === m && "bg-accent text-foreground")}>
-                  {m === "architecture" ? "Architecture" : "Impact"}
-                </button>
-              ))}
-            </div>
+            {/* A what-if on this diagram, not a second Architecture/Impact switch (the layers above are those). */}
+            <label className="flex items-center gap-1.5 text-sm text-muted-foreground" title="Select a resource to mark what a failure there could reach">
+              <input type="checkbox" className="size-4 accent-(--primary)" checked={mode === "impact"} onChange={(e) => setMode(e.target.checked ? "impact" : "architecture")} />
+              What if it fails
+            </label>
             {hosts > 0 && hosts <= EXPAND_MAX && (
               <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
                 <input type="checkbox" className="size-4 accent-(--primary)" checked={expanded} onChange={(e) => setExpanded(e.target.checked)} />

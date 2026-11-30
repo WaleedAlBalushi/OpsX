@@ -379,11 +379,30 @@ export function SegmentBar({ parts, label }: { parts: Array<{ value: number; ton
  */
 export function ViewTabs() {
   const { pathname } = useLocation();
+  // Inside a customer or server workspace the workspace draws its own row.
+  const inner = useContext(InWorkspace);
   const here = locate(pathname);
-  const views = here?.item.views;
-  if (!here || !views?.length) return null;
+  if (!here || inner) return null;
+  const views = here.item.views;
   const current = viewAt(pathname);
   const filter = here.item.viewStyle === "filter";
+  // A section with a tab row (nav.ts `tabRow`): its items are the tabs, the item's own views become pills under them.
+  // Only on the item's list pages, never on an object page under it.
+  const row = here.workspace.tabRow;
+  if (row?.includes(here.item.to) && (pathname === here.item.to || current)) {
+    const tabs = row
+      .map((to) => here.workspace.items.find((i) => i.to === to))
+      .filter((i): i is NonNullable<typeof i> => !!i);
+    return (
+      <>
+        <LinkTabs label={`${here.workspace.label} views`} tabs={tabs.map((i) => ({ label: i.label, to: i.to, active: i === here.item }))} />
+        {views && views.length > 1 && (
+          <LinkTabs label={`${here.item.label} views`} variant="pills" tabs={views.map((v) => ({ label: v.label, to: v.to, active: v === current }))} />
+        )}
+      </>
+    );
+  }
+  if (!views?.length) return null;
   return (
     <LinkTabs
       label={filter ? `Show ${here.item.label.toLowerCase()}` : `${here.item.label} views`}

@@ -5,14 +5,14 @@ import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCrumb } from "../crumbs";
-import { EmptyNote, ErrorBlock, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ViewTabs } from "../page";
 import { ActivityPage } from "./Operations";
 import { StatusBadge } from "../status";
 import { EffectiveView, FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
 
 // Server workspace (IA restructure S1, docs/rebuild/IA_RESTRUCTURE.md §3): one place per machine. A server is
 // registered once (the server registry, /api/servers); its Splunk, its files (both readers, kept separate on the server)
-// and its AWS instance link to it. Reached from a customer's Environment, Infrastructure › Servers or an investigation.
+// and its AWS instance link to it. Reached from a customer's Environment, Customers › Servers (All customers) or an investigation.
 // Reads only; every action keeps its approvals (Splunk control runs through the operations engine).
 
 interface ServerRow {
@@ -78,7 +78,8 @@ function ServerTable({ rows, splunkOf, filesOf, showCustomer, linkFor = (s) => `
                   {s.name}
                 </Link>
                 <div className="text-xs text-muted-foreground">
-                  {s.environment || "no environment"} · {s.os === "linux" ? "Linux" : "Windows"}
+                  {/* The environment label (production, lab) is optional; unset it is left out, not "no environment". */}
+                  {s.environment ? `${s.environment} · ` : ""}{s.os === "linux" ? "Linux" : "Windows"}
                   {s.aws_instance_id ? ` · ${s.aws_instance_id}` : ""}
                 </div>
               </TableCell>
@@ -97,7 +98,7 @@ function ServerTable({ rows, splunkOf, filesOf, showCustomer, linkFor = (s) => `
   );
 }
 
-// Infrastructure › Servers: every registered server, each opening its workspace.
+// Customers › Servers (with All customers): every registered server, shared ones too, each opening its workspace.
 export function ServersPage() {
   const { servers, splunkOf, filesOf, ready } = useServerFacts();
   const list = servers.data ?? [];
@@ -108,6 +109,7 @@ export function ServersPage() {
         sub="Every machine OpsX knows, with its customer (or shared), its Splunk and its file reader. Open one for its workspace: health, Splunk control, files and configuration."
         actions={<Button asChild size="sm" variant="outline"><Link to="/workflows/servers">Register servers</Link></Button>}
       />
+      <ViewTabs />
       <ErrorBlock error={servers.error} what="the server list" />
       {!ready && !servers.error && <LoadingBlock rows={5} />}
       {ready && list.length === 0 && (
@@ -211,7 +213,7 @@ export function ServerWorkspacePage() {
       <PageHeader
         title={v.s.name}
         tone={v.s.capability.available ? undefined : "unk"}
-        sub={`Shared (several customers) · ${v.s.environment || "no environment"} · ${v.s.os === "linux" ? "Linux" : "Windows"}${v.s.address ? ` · ${v.s.address}` : ""}`}
+        sub={`Shared (several customers) · ${v.s.environment ? `${v.s.environment} · ` : ""}${v.s.os === "linux" ? "Linux" : "Windows"}${v.s.address ? ` · ${v.s.address}` : ""}`}
       />
       <ServerBody v={v} id={id} here={here} hrefFor={(k, m) => `/servers/${id}${k ? `/${k}` : ""}${m ? `?mode=${m}` : ""}`} mode={params.get("mode")} pills={false} />
     </V3Page>
@@ -232,7 +234,7 @@ export function EmbeddedServer({ id, tab, mode, hrefFor }: { id: string; tab: st
           <StatusBadge tone={v.s.capability.available ? "ok" : "unk"} label={v.s.capability.available ? "Reachable by OpsX" : "Not reachable by OpsX"} />
         </h2>
         <p className="text-sm text-muted-foreground">
-          Server · {v.s.environment || "no environment"} · {v.s.os === "linux" ? "Linux" : "Windows"}
+          Server · {v.s.environment ? `${v.s.environment} · ` : ""}{v.s.os === "linux" ? "Linux" : "Windows"}
           {v.s.address ? ` · ${v.s.address}` : ""}
         </p>
       </div>
