@@ -96,6 +96,12 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 
 ## 5. Status
 
+> **Current development (30 Nov 2026):** OpsX V3 on branch `rebuild/opsx-v3`. Phase 1 navigation (not accepted), Phase 2
+> Splunk Control (accepted on the lab), Phase 3 Search Studio (implemented), Phase 4 Configuration and Server File
+> Explorers (read-only, partly lab-verified; editing deferred). Phase 5 Cloud Financial Intelligence is next, only with
+> the owner's approval; Phase 6 is postponed. Details: `docs/DEVELOPER_HANDOVER.md`, `docs/rebuild/PHASES_2_5.md`.
+> The sections below are older and partly historical.
+
 Done work, the idea log and the decision log are in [progress/HISTORY.md](progress/HISTORY.md). Add a row there with each milestone.
 
 ### Open: Product redesign (`docs/REDESIGN_PLAN.md`)

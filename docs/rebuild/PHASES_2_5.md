@@ -26,7 +26,8 @@ systems below; none builds a second copy.
 
 ## Phase 2: Splunk Control Center
 
-**Status: Implemented (28 Nov 2026); page checked on the server (not-set-up state), not yet run against a real Splunk.** Design: `docs/decisions/ADR-0011-splunk-service-control.md`;
+**Status (30 Nov 2026): core operations Accepted on the lab** (owner ran start, stop, restart, status, logs, SSM, policies and
+Admin Override). Open UX: near-real-time status and progress, and a guided set-up (`docs/DEVELOPER_HANDOVER.md` §7.2). Design: `docs/decisions/ADR-0011-splunk-service-control.md`;
 set-up: `docs/runbooks/splunk-control.md`. What follows was the plan; the ADR records what was built.
 
 **Goal:** status, start, stop, restart, version and install details, recent service logs, and the last action and its
@@ -46,7 +47,8 @@ result for each self-hosted Splunk instance. All of it lives on the Splunk serve
 
 ## Phase 3: Splunk Search Studio and Macros
 
-**Status: Implemented (28 Nov 2026), not server-verified.** Design: `docs/decisions/ADR-0012-splunk-search-studio.md`;
+**Status (30 Nov 2026): Implemented; lab access configured by the owner; acceptance tests not all confirmed.** Macro changes
+need a separate token with `admin_all_objects` (Q10), not stored on the lab. Design: `docs/decisions/ADR-0012-splunk-search-studio.md`;
 set-up: `docs/runbooks/search-studio.md`. It became its own item (Platforms › Search studio) because it outgrew one view.
 What follows was the plan; the ADR records what was built.
 
@@ -68,7 +70,10 @@ Splunk deployments, with results kept separate per environment.
 and running on the lab (opsx-splunk-01); acceptance checks are still open. Controlled editing (P4.4) is built but **deferred and
 switched off** by the owner's decision; it is not part of Phase 4's acceptance. Design:
 `docs/decisions/ADR-0014-splunk-config-explorer.md`; set-up: `docs/runbooks/splunk-config.md`. Own item: Platforms ›
-Configuration (Explorer, Effective, Changes, Access). P4.5 (lab verification, investigation links, browser tests) next.
+Configuration (Explorer, Effective, Changes, Access). Links, setting meanings, service state, related logs, evidence and the
+customer filter are built (`df0359b`, `7400400`) but not lab-verified; browser tests dropped (Q13). **Open:** reinstall the
+readers, the acceptance list, and the owner's request to combine both explorers into one customer-based workspace
+(Customer → Server → Files → Configuration / Diagnostics / Evidence; handover §7.1).
 Architecture change (owner, 29 Nov): a general **Server File Explorer** for any registered server (ADR-0015), a separate
 read-only agent (`opsx-fsread`, unprivileged user, configurable scope, protected files). The Splunk explorer is one mode of
 the same UI; btool, effective configuration and editing stay Splunk-only.

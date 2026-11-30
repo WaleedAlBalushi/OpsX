@@ -2,6 +2,11 @@
 
 | # | Item | Kind | Owner | Since |
 |---|---|---|---|---|
+| Q14 | **Owner UI feedback (30 Nov):** combine the Splunk Configuration Explorer and Server files into one customer-based workspace: Customer → Server → Files → Configuration / Diagnostics / Evidence; no competing file experiences. Splunk-only abilities become tabs when the server hosts a connected Splunk; the two server agents stay separate. Design to agree with the owner first (place in navigation, what Diagnostics holds, Search Studio links). Handover §7.1 | Decision + build | Owner / next developer | 30 Nov |
+| R21 | **Phase 2 UX (owner):** service status and operation progress should refresh automatically (near real time); set-up needs too many steps (IAM, SSM document, connection, binding, set-up, policy): a guided set-up that automates the safe parts. IAM/AWS changes need approval | UX | Next developer | 30 Nov |
+| R22 | **Lab readers out of date since `7400400`:** paste both install commands again on Splunk 01 (Configuration › Access with the reader option; Server files › Access) to get `etc/system/README` (.spec) access and the faster reads | Lab | Owner | 30 Nov |
+| R23 | **`/home/ubuntu/opsx-lab` permission denied for `opsx-fsread`:** an ACL was proposed (`setfacl -m u:opsx-fsread:x` on the folders, `r` on the file); final state unconfirmed. Confirm with `getfacl` or decide it stays locked | Lab | Owner | 30 Nov |
+| R24 | **Unverified on the lab:** btool/Effective on the real Splunk; everything in `df0359b`/`7400400`; explorer role access (Viewer blocked); Splunk Control and Search Studio regressions after Phase 4 (handover §6.4) | Verification | Next developer + owner | 30 Nov |
 | ~~Q1~~ | **Answered 23 Nov:** the server (`~/OpsX`) runs `main` at `0d33fee`, clean, in sync with `origin/main`: the audited commit is exactly what is live | Closed | Owner | 23 Nov |
 | Q2 | The 8 owner decisions in `MASTER_PLAN.md` | Decision | Owner | 23 Nov |
 | Q3 | Who is Developer 2, and do they work from the same GitHub repository? | Question | Owner | 23 Nov |

@@ -1,5 +1,9 @@
 # OpsX unified rebuild: source of truth
 
+**New developer: start with `docs/DEVELOPER_HANDOVER.md`** (30 Nov 2026): the current state of `rebuild/opsx-v3`, what is
+accepted, what is not, and where to start. The Gate 0 files below describe the original plan (`opsx-next` as
+foundation); the work actually continued on `rebuild/opsx-v3`, branched from `main`.
+
 Read in this order at the start of every session:
 
 1. `GATE0_REPORT.md`: where both codebases stand and the recommendation (§9: the 23 Nov revision).

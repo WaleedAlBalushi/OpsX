@@ -1,5 +1,9 @@
 # Shared domain model and architecture (Gate 0 draft, for owner review)
 
+> **As built (30 Nov 2026):** the running V3 is `main`'s server and services with a rebuilt web app and the Phase 1–4
+> additions; `opsx-next` was not merged. Services, modules, channels and the approval flow as they are today:
+> `docs/DEVELOPER_HANDOVER.md` §1, §3, §4. This file stays the target domain model.
+
 Purpose: one backbone every provider (Splunk Enterprise, Splunk Cloud, Sentinel/Azure, AWS, on-prem) plugs into,
 so a new provider adds an adapter and capabilities, never another shell or another meaning of "healthy".
 

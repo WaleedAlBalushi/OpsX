@@ -25,6 +25,17 @@ Owner decisions needed:
 
 ---
 
+# Shift handoff — 2026-11-30 (Bahrain) — Developer 2 (outgoing) — full developer handover
+
+Branch: `rebuild/opsx-v3`. Head before this: `7400400`. Docs only; no code changed.
+Completed: `docs/DEVELOPER_HANDOVER.md` (start there); status updates in `PHASES_2_5.md` (Phase 2 accepted for the lab,
+Phase 3 and 4 status), `OPEN_ISSUES.md` (Q14 customer-based workspace, R21 Phase 2 UX, R22 reinstall readers, R23 ACL,
+R24 unverified items), `V3_PROGRESS.md` (H1), `ROADMAP.md` and `ARCHITECTURE.md` pointers, `rebuild/README.md`.
+Next developer's first task: handover §9 (verify claims and tests, lab acceptance with the owner, then the
+customer-based workspace design). Phase 5 only after the owner's go-ahead.
+
+---
+
 # Shift handoff — 2026-11-29 (Bahrain) — Developer 2 — Phase 4 change: Server File Explorer (ADR-0015)
 
 Branch: `rebuild/opsx-v3`. Base: `1153a54` (connection edit + Doctor fixes). Head: see `git log`.
