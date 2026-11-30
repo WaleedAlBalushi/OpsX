@@ -3,7 +3,7 @@ import { config } from "./config";
 import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
 import { runAwsChecks } from "./aws/aws-checks";
-import { runChecks, runHealthChecks } from "./assurance/runner";
+import { runChecks, runHealthChecks, skipReason } from "./assurance/runner";
 import { correlate } from "./assurance/correlate";
 import { applyChangeRetention, verifyChanges } from "./assurance/change-verify";
 import { applyActivityRetention, ingestActivity } from "./activity/ingest";
@@ -89,6 +89,13 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
         "SELECT id, name FROM connections WHERE kind = 'splunk' AND status IN ('ok', 'partial')",
       );
       for (const c of conns) {
+        // A Splunk the checks just found not answering is not discovered now: every discovery read would wait for its
+        // own timeout and hold up every customer's checks (30 Nov, Splunk-02 – Cedar). It is tried at the next run.
+        const down = skipReason(c.id);
+        if (down) {
+          console.error(`discovery on ${c.name} skipped: it didn't answer the checks (${down})`);
+          continue;
+        }
         try {
           await runDiscovery(c.id);
         } catch (error) {
