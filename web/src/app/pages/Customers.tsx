@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronLeft, ChevronRight, Plug, Plus } from "lucide-react";
 import { api, when } from "../../api";
@@ -12,7 +12,8 @@ import { CustomerSplunkV3 } from "./Splunk";
 import { CustomerIngestion } from "./Ingestion";
 import { GapDoc, type GapCustomer } from "../../pages/Reports";
 import { CustomerTopologyV3 } from "./Topology";
-import { CustomerServers } from "./ServerWorkspace";
+import { CustomerServers, EmbeddedServer } from "./ServerWorkspace";
+import { EnvironmentPage } from "./Splunk";
 import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./Telemetry";
 import { TelemetrySourcesPage } from "./TelemetrySources";
 import { DeliveryPage } from "./Delivery";
@@ -27,7 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { Runway } from "../charts";
 import { useProblems } from "../problems-context";
-import { EmptyNote, ErrorBlock, HealthStrip, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip } from "../page";
+import { EmptyNote, ErrorBlock, HealthStrip, InWorkspace, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip } from "../page";
 import { Posture, type PostureEnv } from "../ds";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
@@ -124,6 +125,13 @@ export function CustomersPage() {
           )
         }
       />
+      {/* The same customer data compared across all customers. Inside a customer it is that customer's own section. */}
+      <nav aria-label="Across all customers" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <span className="text-muted-foreground">Across all customers:</span>
+        <MoreLink to="/telemetry?customer=all">Telemetry</MoreLink>
+        <MoreLink to="/ingestion?customer=all">Ingestion &amp; licence</MoreLink>
+        <MoreLink to="/connections/baselines?customer=all">Baselines</MoreLink>
+      </nav>
       {adding && (
         <NewCustomer
           onDone={() => {
@@ -463,6 +471,19 @@ const MODES: Record<string, Array<[string, string]>> = {
   ],
 };
 
+// The shared (all customers) page for a customer section, used when "All customers" is chosen in the header.
+function sharedPageFor(section: string, mode: string): string {
+  const telemetry: Record<string, string> = { "": "/telemetry", matrix: "/telemetry/matrix", history: "/telemetry/history", volume: "/telemetry/volume", blindspots: "/telemetry/blindspots", delivery: "/telemetry/delivery", ingestion: "/ingestion", baselines: "/connections/baselines" };
+  const changes: Record<string, string> = { "": "/changes", scheduled: "/changes/scheduled", history: "/changes/history", timeline: "/issues/changed", activity: "/activity" };
+  if (section === "telemetry") return telemetry[mode] ?? "/telemetry";
+  if (section === "changes") return changes[mode] ?? "/changes";
+  if (section === "problems") return mode === "situations" ? "/issues/situations" : "/issues";
+  if (section === "environment") return "/splunk";
+  if (section === "map") return "/topology";
+  if (section === "evidence") return "/reports";
+  return "/customers";
+}
+
 export function CustomerPage() {
   const { id = "", section = "" } = useParams();
   const canEdit = useCanEdit();
@@ -472,8 +493,24 @@ export function CustomerPage() {
   const navigate = useNavigate();
   const { rows: all, reload: reloadPortfolio } = usePortfolio();
   // Opening a customer makes it the customer shown on every page (header → Clear undoes it).
-  const { setScope } = useScope();
+  const { scope, setScope } = useScope();
   useEffect(() => setScope(id), [id, setScope]);
+  // The header's customer choice and this workspace are one thing: choosing another customer opens the same section of
+  // that customer; choosing "All customers" opens the shared page for the same thing.
+  const seenId = useRef(id);
+  const synced = useRef(false);
+  useEffect(() => {
+    if (seenId.current !== id) {
+      seenId.current = id;
+      synced.current = false;
+    }
+    if (scope === id) {
+      synced.current = true;
+      return;
+    }
+    if (!synced.current) return;
+    navigate(scope ? `/customers/${scope}${section ? `/${section}` : ""}` : sharedPageFor(section, params.get("mode") ?? ""), { replace: true });
+  }, [scope, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const order = all ?? [];
   const at = order.findIndex((x) => x.id === id);
   const me = at >= 0 ? order[at] : null;
@@ -548,6 +585,7 @@ export function CustomerPage() {
         label="Customer workspace"
         tabs={SECTIONS.map(([key, label]) => ({ label, to: `/customers/${id}${key ? `/${key}` : ""}`, active: tab === key }))}
       />
+      <InWorkspace.Provider value={true}>
       {MODES[tab] && (
         <LinkTabs
           label={`${SECTIONS.find(([k]) => k === tab)?.[1]} views`}
@@ -586,6 +624,7 @@ export function CustomerPage() {
           <GapDoc customer={c as unknown as GapCustomer} />
         </div>
       )}
+      </InWorkspace.Provider>
     </V3Page>
   );
 }
@@ -594,6 +633,41 @@ export function CustomerPage() {
 // Its servers (and the shared ones it relies on), its Splunk environments, and its AWS resources. Each opens its own
 // workspace; shared infrastructure is marked, never counted as this customer's alone.
 function CustomerEnvironment({ customerId }: { customerId: string }) {
+  const [params] = useSearchParams();
+  const splunk = params.get("splunk");
+  const server = params.get("server");
+  const home = `/customers/${customerId}/environment`;
+  const back = (
+    <Link to={home} className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
+      <ChevronLeft className="size-4" /> All of this customer's environment
+    </Link>
+  );
+  // A Splunk environment or a server opens here, in the customer's workspace, with all its views.
+  if (splunk)
+    return (
+      <div className="flex flex-col gap-4">
+        {back}
+        <EnvironmentPage key={splunk} envId={splunk} embedded />
+      </div>
+    );
+  if (server)
+    return (
+      <div className="flex flex-col gap-4">
+        {back}
+        <EmbeddedServer
+          key={server}
+          id={server}
+          tab={params.get("tab") ?? ""}
+          mode={params.get("mode")}
+          hrefFor={(k, m) => {
+            const p = new URLSearchParams({ server });
+            if (k) p.set("tab", k);
+            if (m) p.set("mode", m);
+            return `${home}?${p}`;
+          }}
+        />
+      </div>
+    );
   return (
     <div className="flex flex-col gap-[22px]">
       <CustomerServers customerId={customerId} />
@@ -749,7 +823,7 @@ function Overview({ customerId }: { customerId: string }) {
       value: sources.length ? `${okOf(sources)}/${sources.length}` : "—",
       state: sources.length ? `${badOf(sources)} not healthy` : "none approved",
       tone: toneList(sources),
-      to: `/telemetry?customer=${id}`,
+      to: `/customers/${id}/telemetry`,
     },
     ...(envs.length
       ? envs.map((e) => ({
@@ -757,7 +831,7 @@ function Overview({ customerId }: { customerId: string }) {
           value: e.name,
           state: e.reachable ? (e.health === "healthy" ? "Healthy" : (e.healthNote ?? e.health)) : "Integration unavailable",
           tone: (e.reachable ? toneOf(e.health) : "unk") as Tone,
-          to: `/infrastructure/${e.id}`,
+          to: `/customers/${id}/environment?splunk=${e.id}`,
         }))
       : [{ kind: "Splunk", value: "—", state: "Not connected", tone: "unk" as Tone, to: "/connections" }]),
     {
@@ -765,7 +839,7 @@ function Overview({ customerId }: { customerId: string }) {
       value: searches.length ? `${okOf(searches)}/${searches.length}` : "—",
       state: searches.length ? `${badOf(searches)} failing` : "none approved",
       tone: toneList(searches),
-      to: "/splunk/searches",
+      to: `/customers/${id}/environment`,
     },
   ];
 
@@ -774,7 +848,7 @@ function Overview({ customerId }: { customerId: string }) {
       <KpiStrip>
         <Kpi
           label="Telemetry checks"
-          to={`/telemetry?customer=${id}`}
+          to={`/customers/${id}/telemetry`}
           value={t.total ? `${t.healthy}/${t.total}` : "—"}
           unit="healthy"
           tone={!t.total ? "unk" : t.healthy === t.total ? "ok" : "warn"}
@@ -782,7 +856,7 @@ function Overview({ customerId }: { customerId: string }) {
         />
         <Kpi
           label="Ingestion by midnight"
-          to={`/ingestion?customer=${id}`}
+          to={`/customers/${id}/telemetry?mode=ingestion`}
           value={estPct !== null ? `${estPct}%` : "—"}
           unit={estPct !== null ? "of allowance" : top ? "too early" : "no allowance"}
           tone={estTone}
@@ -790,7 +864,7 @@ function Overview({ customerId }: { customerId: string }) {
         />
         <Kpi
           label="Splunk health"
-          to={`/splunk?customer=${id}`}
+          to={`/customers/${id}/environment`}
           value={envs.length ? `${healthyEnvs}/${envs.length}` : "—"}
           unit="healthy"
           tone={!envs.length ? "unk" : healthyEnvs === envs.length ? "ok" : envs.some((e) => !e.reachable) ? "unk" : "warn"}
@@ -798,7 +872,7 @@ function Overview({ customerId }: { customerId: string }) {
         />
         <Kpi
           label="Open problems"
-          to={`/issues?customer=${customerId}`}
+          to={`/customers/${customerId}/problems`}
           value={problemsReady ? mine.open : "—"}
           tone={!problemsReady ? "unk" : mine.broken ? "bad" : mine.open ? "warn" : "ok"}
           note={
@@ -811,7 +885,7 @@ function Overview({ customerId }: { customerId: string }) {
           // The server counts closed alarms (issues), not problems: a source that flaps closes an alarm every time,
           // so this can be thousands. Said plainly.
           label="Alarms recovered"
-          to={`/issues?customer=${id}`}
+          to={`/customers/${id}/problems`}
           value={data.verifiedRecoveries}
           unit="in 7 days"
           note="each closed by fresh healthy checks; a flapping source counts every time"
@@ -820,11 +894,11 @@ function Overview({ customerId }: { customerId: string }) {
       {/* Every other view of this customer is one click into its own section, already scoped to them. */}
       <nav aria-label="This customer in other sections" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="text-xs text-muted-foreground">For {data.customer.name}:</span>
-        <MoreLink to={`/telemetry?customer=${id}`}>Telemetry</MoreLink>
-        <MoreLink to={`/ingestion?customer=${id}`}>Ingestion</MoreLink>
-        <MoreLink to={`/splunk?customer=${id}`}>Splunk</MoreLink>
+        <MoreLink to={`/customers/${id}/telemetry`}>Telemetry</MoreLink>
+        <MoreLink to={`/customers/${id}/telemetry?mode=ingestion`}>Ingestion</MoreLink>
+        <MoreLink to={`/customers/${id}/environment`}>Splunk</MoreLink>
         <MoreLink to={`/aws?customer=${id}`}>AWS</MoreLink>
-        <MoreLink to={`/topology/architecture?customer=${id}`}>Map</MoreLink>
+        <MoreLink to={`/customers/${id}/map`}>Map</MoreLink>
         <MoreLink to={`/customers/${id}?tab=evidence`}>Evidence report</MoreLink>
       </nav>
 
@@ -862,7 +936,7 @@ function Overview({ customerId }: { customerId: string }) {
         </Section>
         <Section
           title="Ingestion today"
-          action={<MoreLink to={`/ingestion?customer=${id}`}>Details</MoreLink>}
+          action={<MoreLink to={`/customers/${id}/telemetry?mode=ingestion`}>Details</MoreLink>}
           description={
             top ? (
               <StatusBadge tone={estTone} label={estTone === "bad" ? "Over allowance" : estTone === "warn" ? (cross ? `May pass ≈ ${cross}` : "May pass") : "Within allowance"} />

@@ -36,6 +36,7 @@ import { SearchStudioPage } from "./app/pages/SearchStudio";
 import { SplunkConfigPage } from "./app/pages/SplunkConfig";
 import { ServerFilesPage } from "./app/pages/ServerFiles";
 import { ServersPage, ServerWorkspacePage } from "./app/pages/ServerWorkspace";
+import { ForCustomer } from "./app/customer-route";
 import { ArchitecturePage, AwsNetworkPage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
@@ -208,9 +209,9 @@ function Routed() {
         <Route path="/home/previous" element={<CommandCenter />} />
         {/* The old overview, kept during the rebuild for side-by-side comparison. */}
         <Route path="/classic/overview" element={<Overview />} />
-        <Route path="/issues" element={<AlarmsPage />} />
+        <Route path="/issues" element={<ForCustomer section="problems"><AlarmsPage /></ForCustomer>} />
         <Route path="/classic/issues" element={<Issues />} />
-        <Route path="/issues/situations" element={<SituationsPage />} />
+        <Route path="/issues/situations" element={<ForCustomer section="problems" mode="situations"><SituationsPage /></ForCustomer>} />
         <Route path="/classic/issues/situations" element={<Situations />} />
         <Route path="/issues/situations/:id" element={<SituationPage />} />
         <Route path="/classic/issues/situations/:id" element={<SituationDetail />} />
@@ -222,12 +223,12 @@ function Routed() {
         <Route path="/customers/:id/:section" element={<CustomerPage />} />
         <Route path="/classic/customers" element={<Customers />} />
         <Route path="/classic/customers/:id" element={<CustomerDetail />} />
-        <Route path="/telemetry" element={<TelemetrySourcesPage />} />
+        <Route path="/telemetry" element={<ForCustomer section="telemetry"><TelemetrySourcesPage /></ForCustomer>} />
         <Route path="/classic/telemetry" element={<TelemetrySources />} />
-        <Route path="/ingestion" element={<IngestionPage />} />
-        <Route path="/ingestion/detail" element={<IngestionDetailPage />} />
+        <Route path="/ingestion" element={<ForCustomer section="telemetry" mode="ingestion"><IngestionPage /></ForCustomer>} />
+        <Route path="/ingestion/detail" element={<ForCustomer section="telemetry" mode="ingestion"><IngestionDetailPage /></ForCustomer>} />
         <Route path="/classic/ingestion/detail" element={<TelemetryLicence />} />
-        <Route path="/ingestion/capacity" element={<CapacityPage />} />
+        <Route path="/ingestion/capacity" element={<ForCustomer section="telemetry" mode="ingestion"><CapacityPage /></ForCustomer>} />
         <Route path="/classic/ingestion" element={<IngestionOverview />} />
         <Route path="/classic/ingestion/capacity" element={<IngestionCapacity />} />
         <Route path="/telemetry/source/:customerId/:type/:name" element={<SourceDetailPage />} />
@@ -244,16 +245,16 @@ function Routed() {
         <Route path="/classic/workflows/activity" element={<WorkflowActivity />} />
         <Route path="/workflows/:id" element={<WorkflowEditorPage />} />
         <Route path="/classic/workflows/:id" element={<WorkflowStudio />} />
-        <Route path="/telemetry/matrix" element={<MatrixPage />} />
-        <Route path="/telemetry/history" element={<HistoryPage />} />
-        <Route path="/telemetry/blindspots" element={<BlindSpotsPage />} />
+        <Route path="/telemetry/matrix" element={<ForCustomer section="telemetry" mode="matrix"><MatrixPage /></ForCustomer>} />
+        <Route path="/telemetry/history" element={<ForCustomer section="telemetry" mode="history"><HistoryPage /></ForCustomer>} />
+        <Route path="/telemetry/blindspots" element={<ForCustomer section="telemetry" mode="blindspots"><BlindSpotsPage /></ForCustomer>} />
         <Route path="/classic/telemetry/matrix" element={<SourceMatrix />} />
         <Route path="/classic/telemetry/history" element={<ReportingHistory />} />
         <Route path="/classic/telemetry/blindspots" element={<BlindSpots />} />
         <Route path="/classic/telemetry/volume" element={<VolumeQuality />} />
-        <Route path="/issues/changed" element={<WhatChangedPage />} />
+        <Route path="/issues/changed" element={<ForCustomer section="changes" mode="timeline"><WhatChangedPage /></ForCustomer>} />
         <Route path="/classic/issues/changed" element={<WhatChanged />} />
-        <Route path="/splunk/forwarders" element={<ForwardersPage />} />
+        <Route path="/splunk/forwarders" element={<ForCustomer section="environment"><ForwardersPage /></ForCustomer>} />
         <Route path="/classic/splunk/forwarders" element={<Forwarders />} />
         <Route path="/aws" element={<AwsSection />} />
         <Route path="/classic/aws" element={<AwsPage />} />
@@ -263,32 +264,32 @@ function Routed() {
         <Route path="/classic/aws/resource/:rowId" element={<AwsResource360Page />} />
         <Route path="/aws/investigate/:id" element={<AwsInvestigationV3 />} />
         <Route path="/classic/aws/investigate/:id" element={<AwsInvestigationPage />} />
-        <Route path="/telemetry/volume" element={<VolumeQualityPage />} />
-        <Route path="/telemetry/delivery" element={<DeliveryPage />} />
+        <Route path="/telemetry/volume" element={<ForCustomer section="telemetry" mode="volume"><VolumeQualityPage /></ForCustomer>} />
+        <Route path="/telemetry/delivery" element={<ForCustomer section="telemetry" mode="delivery"><DeliveryPage /></ForCustomer>} />
         <Route path="/classic/telemetry/delivery" element={<Delivery />} />
-        <Route path="/splunk" element={<EnvironmentsPage />} />
+        <Route path="/splunk" element={<ForCustomer section="environment"><EnvironmentsPage /></ForCustomer>} />
         <Route path="/classic/splunk" element={<Environments />} />
-        <Route path="/splunk/performance" element={<ServerPerformancePage />} />
+        <Route path="/splunk/performance" element={<ForCustomer section="environment"><ServerPerformancePage /></ForCustomer>} />
         <Route path="/classic/splunk/performance" element={<Infrastructure />} />
-        <Route path="/splunk/diagnostics" element={<DiagnosticsPage />} />
+        <Route path="/splunk/diagnostics" element={<ForCustomer section="environment"><DiagnosticsPage /></ForCustomer>} />
         <Route path="/classic/splunk/diagnostics" element={<SplunkLogs />} />
-        <Route path="/splunk/searches" element={<ScheduledSearchesPage />} />
+        <Route path="/splunk/searches" element={<ForCustomer section="environment"><ScheduledSearchesPage /></ForCustomer>} />
         <Route path="/splunk/search" element={<SearchStudioPage />} />
         <Route path="/splunk/search/:view" element={<SearchStudioPage />} />
         <Route path="/splunk/config" element={<SplunkConfigPage />} />
         <Route path="/splunk/config/:view" element={<SplunkConfigPage />} />
         {/* Server workspace (IA restructure S1); the static /servers/files routes below still win over :id. */}
-        <Route path="/servers" element={<ServersPage />} />
+        <Route path="/servers" element={<ForCustomer section="environment"><ServersPage /></ForCustomer>} />
         <Route path="/servers/:id" element={<ServerWorkspacePage />} />
         <Route path="/servers/:id/:section" element={<ServerWorkspacePage />} />
         <Route path="/servers/files" element={<ServerFilesPage />} />
         <Route path="/servers/files/:view" element={<ServerFilesPage />} />
         <Route path="/classic/splunk/searches" element={<SearchesPage />} />
         <Route path="/topology" element={<FleetPage />} />
-        <Route path="/topology/architecture" element={<ArchitecturePage />} />
+        <Route path="/topology/architecture" element={<ForCustomer section="map"><ArchitecturePage /></ForCustomer>} />
         <Route path="/topology/relationships" element={<DependenciesPage />} />
-        <Route path="/topology/impact" element={<ImpactPage />} />
-        <Route path="/topology/flow" element={<FlowPage />} />
+        <Route path="/topology/impact" element={<ForCustomer section="map"><ImpactPage /></ForCustomer>} />
+        <Route path="/topology/flow" element={<ForCustomer section="map"><FlowPage /></ForCustomer>} />
         <Route path="/topology/aws" element={<AwsNetworkPage />} />
         <Route path="/classic/topology" element={<FleetTopology />} />
         <Route
@@ -309,13 +310,13 @@ function Routed() {
         <Route path="/classic/reports/kpis" element={<Kpis />} />
         <Route path="/playbooks" element={<PlaybooksPage />} />
         <Route path="/classic/playbooks" element={<Playbooks />} />
-        <Route path="/activity" element={<ActivityPage />} />
+        <Route path="/activity" element={<ForCustomer section="changes" mode="activity"><ActivityPage /></ForCustomer>} />
         <Route path="/classic/activity" element={<Activity />} />
-        <Route path="/changes" element={<ChangesPage section="pending" />} />
+        <Route path="/changes" element={<ForCustomer section="changes"><ChangesPage section="pending" /></ForCustomer>} />
         <Route path="/classic/changes" element={<ChangeManagement section="pending" />} />
-        <Route path="/changes/scheduled" element={<ChangesPage section="scheduled" />} />
+        <Route path="/changes/scheduled" element={<ForCustomer section="changes" mode="scheduled"><ChangesPage section="scheduled" /></ForCustomer>} />
         <Route path="/classic/changes/scheduled" element={<ChangeManagement section="scheduled" />} />
-        <Route path="/changes/history" element={<ChangesPage section="history" />} />
+        <Route path="/changes/history" element={<ForCustomer section="changes" mode="history"><ChangesPage section="history" /></ForCustomer>} />
         <Route path="/classic/changes/history" element={<ChangeManagement section="history" />} />
         <Route path="/changes/new" element={<ChangeShell page="form" />} />
         <Route path="/classic/changes/new" element={<ChangeForm />} />
@@ -335,7 +336,7 @@ function Routed() {
         <Route path="/classic/connections/integrations" element={<Integrations />} />
         <Route path="/classic/connections/notifications" element={<Notifications />} />
         <Route path="/classic/connections/manage" element={<Connections />} />
-        <Route path="/connections/baselines" element={<BaselinesPage />} />
+        <Route path="/connections/baselines" element={<ForCustomer section="telemetry" mode="baselines"><BaselinesPage /></ForCustomer>} />
         <Route path="/classic/connections/baselines" element={<Baselines />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/account/mail/callback" element={<MailCallback />} />

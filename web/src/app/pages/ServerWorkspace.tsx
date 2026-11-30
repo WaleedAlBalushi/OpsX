@@ -8,7 +8,6 @@ import { useCrumb } from "../crumbs";
 import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { StatusBadge } from "../status";
 import { EffectiveView, FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
-import { SplunkControl } from "./SplunkControl";
 
 // Server workspace (IA restructure S1, docs/rebuild/IA_RESTRUCTURE.md §3): one place per machine. A server is
 // registered once (the server registry, /api/servers); its Splunk, its files (both readers, kept separate on the server)
@@ -55,7 +54,7 @@ function useServerFacts() {
   return { servers, splunkOf, filesOf, ready: !!servers.data && !!cfg.data && !!files.data };
 }
 
-function ServerTable({ rows, splunkOf, filesOf, showCustomer }: { rows: ServerRow[]; splunkOf: (s: ServerRow) => CfgTarget | null; filesOf: (s: ServerRow) => FileTarget | null; showCustomer: boolean }) {
+function ServerTable({ rows, splunkOf, filesOf, showCustomer, linkFor = (s) => `/servers/${s.id}` }: { rows: ServerRow[]; splunkOf: (s: ServerRow) => CfgTarget | null; filesOf: (s: ServerRow) => FileTarget | null; showCustomer: boolean; linkFor?: (s: ServerRow) => string }) {
   return (
     <Table>
       <TableHeader>
@@ -74,7 +73,7 @@ function ServerTable({ rows, splunkOf, filesOf, showCustomer }: { rows: ServerRo
           return (
             <TableRow key={s.id}>
               <TableCell className="pl-5">
-                <Link to={`/servers/${s.id}`} className="font-mono text-sm text-primary hover:underline">
+                <Link to={linkFor(s)} className="font-mono text-sm text-primary hover:underline">
                   {s.name}
                 </Link>
                 <div className="text-xs text-muted-foreground">
@@ -138,27 +137,26 @@ export function CustomerServers({ customerId }: { customerId: string }) {
           No server registered for this customer yet. Register servers in <Link to="/workflows/servers" className="text-primary hover:underline">Automation › Access › Servers</Link>.
         </p>
       )}
-      {ready && mine.length > 0 && <ServerTable rows={mine} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} />}
+      {ready && mine.length > 0 && <ServerTable rows={mine} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} linkFor={(s) => `/customers/${customerId}/environment?server=${s.id}`} />}
       {ready && shared.length > 0 && (
         <div className="mt-4 space-y-2">
           <p className="px-5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Shared servers (not this customer's alone)</p>
-          <ServerTable rows={shared} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} />
+          <ServerTable rows={shared} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} linkFor={(s) => `/customers/${customerId}/environment?server=${s.id}`} />
         </div>
       )}
     </Section>
   );
 }
 
+// Overview and Files. Splunk control is not repeated here: it lives with the Splunk environment the server hosts
+// (one home), and the Overview links to it.
 const SERVER_SECTIONS = [
   ["", "Overview"],
-  ["splunk", "Splunk"],
   ["files", "Files"],
 ] as const;
 
-// /servers/:id/<section>
-export function ServerWorkspacePage() {
-  const { id = "", section = "" } = useParams();
-  const [params] = useSearchParams();
+// Everything about one server, loaded once.
+function useServer(id: string) {
   const server = useLoad(() => api.get<ServerRow>(`/servers/${id}`), [id]);
   const cfg = useLoad(() => api.get<{ targets: CfgTarget[] }>("/splunk/config/targets").catch(() => ({ targets: [] as CfgTarget[] })), []);
   const files = useLoad(() => api.get<{ targets: FileTarget[] }>("/server-files/targets").catch(() => ({ targets: [] as FileTarget[] })), []);
@@ -167,62 +165,89 @@ export function ServerWorkspacePage() {
     () => (s?.aws_instance_id ? api.get<AwsRow[]>("/aws/resources").catch(() => [] as AwsRow[]) : Promise.resolve([] as AwsRow[])),
     [s?.aws_instance_id],
   );
-  useCrumb(s?.name ?? null);
-  if (server.error)
+  const ready = !!s && !!cfg.data && !!files.data;
+  return {
+    s,
+    error: server.error,
+    ready,
+    splunk: s ? (cfg.data?.targets.find((t) => t.serverId === s.id) ?? null) : null,
+    fileT: s ? (files.data?.targets.find((t) => t.id === s.id) ?? null) : null,
+    ec2: s ? ((aws.data ?? []).find((r) => r.type === "ec2_instance" && r.resource_id === s.aws_instance_id) ?? null) : null,
+  };
+}
+
+// /servers/:id/<section>: a shared server's own page. A customer's server opens inside that customer's workspace
+// (Environment), wherever the link came from.
+export function ServerWorkspacePage() {
+  const { id = "", section = "" } = useParams();
+  const [params] = useSearchParams();
+  const v = useServer(id);
+  useCrumb(v.s && !v.s.customer_id ? v.s.name : null);
+  if (v.error)
     return (
       <V3Page>
-        <ErrorBlock error={server.error} what="this server" />
+        <ErrorBlock error={v.error} what="this server" />
       </V3Page>
     );
-  if (!s || !cfg.data || !files.data)
+  if (!v.ready || !v.s)
     return (
       <V3Page>
         <LoadingBlock rows={6} />
       </V3Page>
     );
-  const splunk = cfg.data.targets.find((t) => t.serverId === s.id) ?? null;
-  const fileT = files.data.targets.find((t) => t.id === s.id) ?? null;
-  const ec2 = (aws.data ?? []).find((r) => r.type === "ec2_instance" && r.resource_id === s.aws_instance_id) ?? null;
-  const sections = SERVER_SECTIONS.filter(([k]) => k !== "splunk" || splunk);
-  const here = sections.find(([k]) => k === section)?.[0];
+  if (v.s.customer_id) {
+    const p = new URLSearchParams(params);
+    p.set("server", id);
+    if (section) p.set("tab", section);
+    return <Navigate to={`/customers/${v.s.customer_id}/environment?${p}`} replace />;
+  }
+  const here = SERVER_SECTIONS.find(([k]) => k === section)?.[0];
   if (here === undefined) return <Navigate to={`/servers/${id}`} replace />;
-  const fileMode = params.get("mode") ?? (fileT?.canView ? "" : splunk?.canView ? "splunk" : "");
   return (
     <V3Page className="max-w-[1800px]">
       <PageHeader
-        title={s.name}
-        tone={s.capability.available ? undefined : "unk"}
-        sub={
-          <>
-            {s.customer_id ? (
-              <Link to={`/customers/${s.customer_id}/environment`} className="text-primary hover:underline">
-                {s.customer_name}
-              </Link>
-            ) : (
-              "Shared (several customers)"
-            )}
-            {` · ${s.environment || "no environment"} · ${s.os === "linux" ? "Linux" : "Windows"}`}
-            {s.address ? ` · ${s.address}` : ""}
-            {splunk ? ` · Splunk: ${splunk.name}` : ""}
-          </>
-        }
+        title={v.s.name}
+        tone={v.s.capability.available ? undefined : "unk"}
+        sub={`Shared (several customers) · ${v.s.environment || "no environment"} · ${v.s.os === "linux" ? "Linux" : "Windows"}${v.s.address ? ` · ${v.s.address}` : ""}`}
       />
-      <LinkTabs label="Server workspace" tabs={sections.map(([k, label]) => ({ label, to: `/servers/${id}${k ? `/${k}` : ""}`, active: here === k }))} />
-      {here === "" && <ServerOverview s={s} splunk={splunk} fileT={fileT} ec2={ec2} />}
-      {here === "splunk" && splunk && (
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Start, restart and stop go through approvals and are verified by reading the service back. More about this Splunk:{" "}
-            <Link to={`/infrastructure/${splunk.id}`} className="text-primary hover:underline">environment page</Link>.
-          </p>
-          <SplunkControl splunkId={splunk.id} />
-        </div>
-      )}
-      {here === "files" && <ServerFiles id={id} fileT={fileT} splunk={splunk} mode={fileMode} />}
+      <ServerBody v={v} id={id} here={here} hrefFor={(k, m) => `/servers/${id}${k ? `/${k}` : ""}${m ? `?mode=${m}` : ""}`} mode={params.get("mode")} pills={false} />
     </V3Page>
   );
 }
 
+// The same server inside a customer's Environment section (?server=<id>&tab=files).
+export function EmbeddedServer({ id, tab, mode, hrefFor }: { id: string; tab: string; mode: string | null; hrefFor: (k: string, mode?: string) => string }) {
+  const v = useServer(id);
+  if (v.error) return <ErrorBlock error={v.error} what="this server" />;
+  if (!v.ready || !v.s) return <LoadingBlock rows={5} />;
+  const here = SERVER_SECTIONS.find(([k]) => k === tab)?.[0] ?? "";
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="min-w-0">
+        <h2 className="flex flex-wrap items-center gap-2 font-heading text-lg font-medium">
+          <span className="font-mono">{v.s.name}</span>
+          <StatusBadge tone={v.s.capability.available ? "ok" : "unk"} label={v.s.capability.available ? "Reachable by OpsX" : "Not reachable by OpsX"} />
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Server · {v.s.environment || "no environment"} · {v.s.os === "linux" ? "Linux" : "Windows"}
+          {v.s.address ? ` · ${v.s.address}` : ""}
+        </p>
+      </div>
+      <ServerBody v={v} id={id} here={here} hrefFor={hrefFor} mode={mode} pills />
+    </div>
+  );
+}
+
+function ServerBody({ v, id, here, hrefFor, mode, pills }: { v: ReturnType<typeof useServer>; id: string; here: string; hrefFor: (k: string, mode?: string) => string; mode: string | null; pills: boolean }) {
+  const fileMode = mode ?? (v.fileT?.canView ? "" : v.splunk?.canView ? "splunk" : "");
+  return (
+    <>
+      <LinkTabs label="Server views" variant={pills ? "pills" : "tabs"} tabs={SERVER_SECTIONS.map(([k, label]) => ({ label, to: hrefFor(k), active: here === k }))} />
+      {here === "" && <ServerOverview s={v.s!} splunk={v.splunk} fileT={v.fileT} ec2={v.ec2} />}
+      {here === "files" && <ServerFiles id={id} fileT={v.fileT} splunk={v.splunk} mode={fileMode} hrefFor={(m) => hrefFor("files", m)} />}
+    </>
+  );
+}
 function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTarget | null; fileT: FileTarget | null; ec2: AwsRow | null }) {
   const facts: Array<[string, ReactNode]> = [
     ["Customer", s.customer_name ?? "Shared (several customers)"],
@@ -271,7 +296,7 @@ function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTa
 
 // One Files section (S1): the server's file system and, when it hosts a connected Splunk, its configuration views. The
 // two readers stay separate on the server (different users and scopes); S2 merges them into one tree.
-function ServerFiles({ id, fileT, splunk, mode }: { id: string; fileT: FileTarget | null; splunk: CfgTarget | null; mode: string }) {
+function ServerFiles({ id, fileT, splunk, mode, hrefFor }: { id: string; fileT: FileTarget | null; splunk: CfgTarget | null; mode: string; hrefFor: (mode: string) => string }) {
   const tabs = [
     ...(fileT?.canView ? [["", "Files"]] : []),
     ...(splunk?.canView ? [["splunk", "Splunk configuration"], ["effective", "Effective settings"]] : []),
@@ -287,7 +312,7 @@ function ServerFiles({ id, fileT, splunk, mode }: { id: string; fileT: FileTarge
   const active = tabs.some(([k]) => k === mode) ? mode : tabs[0]![0];
   return (
     <div className="space-y-3">
-      {tabs.length > 1 && <LinkTabs label="Files views" variant="pills" tabs={tabs.map(([k, label]) => ({ label, to: `/servers/${id}/files${k ? `?mode=${k}` : ""}`, active: active === k }))} />}
+      {tabs.length > 1 && <LinkTabs label="Files views" variant="pills" tabs={tabs.map(([k, label]) => ({ label, to: hrefFor(k), active: active === k }))} />}
       {active === "" && fileT && <FileExplorer key={`f-${id}`} base={`/server-files/${id}`} mode="server" />}
       {active === "splunk" && splunk && <FileExplorer key={`s-${splunk.id}`} base={`/splunk/config/${splunk.id}`} mode="splunk" splunkId={splunk.id} />}
       {active === "effective" && splunk && <EffectiveView key={`e-${splunk.id}`} splunk={splunk} />}

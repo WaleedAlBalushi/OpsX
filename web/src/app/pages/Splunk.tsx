@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChevronRight, LayoutGrid, Rows3, Server, Wrench } from "lucide-react";
 import { ExplorerButtons } from "./ConfigLinks";
 import { api } from "../../api";
@@ -311,18 +311,33 @@ const VIEWS = [
   { key: "control", label: "Control" },
 ] as const;
 
-export function EnvironmentPage() {
-  const { id = "" } = useParams();
+// A Splunk environment. A customer's own Splunk always opens inside that customer's workspace (IA restructure: one place
+// for everything about a customer), wherever the link came from; a shared Splunk keeps this page. `embedded` draws it
+// inside the customer workspace: no page header or breadcrumb of its own, and its tabs keep the customer's address.
+export function EnvironmentPage({ envId, embedded = false }: { envId?: string; embedded?: boolean } = {}) {
+  const routeId = useParams().id ?? "";
+  const id = envId ?? routeId;
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const asked = params.get("tab") ?? params.get("view");
   const view = VIEWS.some((v) => v.key === asked) ? asked! : "overview";
   const [hours, setHours] = useState<6 | 24 | 168>(24);
   const { data, error } = useLoad(() => api.get<ServerData>(`/infrastructure/${id}?hours=${hours}`), [id, hours]);
-  useCrumb(data?.name);
+  useCrumb(embedded ? undefined : data?.name);
   const envs = useLoad(() => api.get<{ environments: Env[] }>("/console/overview"), [id]);
   const env = envs.data?.environments.find((e) => e.id === id) ?? null;
   const { rows } = usePortfolio();
+  const tabTo = (k: string) => {
+    const p = new URLSearchParams(params);
+    p.set("tab", k);
+    p.delete("view");
+    return `${pathname}?${p}`;
+  };
+  if (!embedded && env?.customerId) {
+    const p = new URLSearchParams(params);
+    p.set("splunk", id);
+    return <Navigate to={`/customers/${env.customerId}/environment?${p}`} replace />;
+  }
   if (error) return <V3Page><ErrorBlock error={error} what="this Splunk environment" /></V3Page>;
   if (!data) return <V3Page><LoadingBlock rows={8} /></V3Page>;
   const now = data.metrics?.value.hosts[0];
@@ -330,6 +345,43 @@ export function EnvironmentPage() {
   const notGreen = data.health?.value.notGreen ?? [];
   const condition = env && !env.reachable ? "unknown" : (data.health?.value.condition ?? "unknown");
   const customer = env?.customerId ? rows?.find((r) => r.id === env.customerId) : null;
+  const body = (
+    <>
+      <LinkTabs label="Environment views" variant={embedded ? "pills" : "tabs"} tabs={VIEWS.map((v) => ({ label: v.label, to: tabTo(v.key), active: v.key === view }))} />
+      {view === "overview" && (env ? <EnvOverview e={env} here /> : envs.error ? <ErrorBlock error={envs.error} what="the environment summary" /> : <LoadingBlock rows={5} />)}
+      {view === "health" && (
+        <div className="legacy legacy-noverdict">
+          <TopbarOff.Provider value={true}>
+            <TelemetrySiem only={id} />
+          </TopbarOff.Provider>
+        </div>
+      )}
+      {view === "performance" && <Performance d={data} hours={hours} setHours={setHours} host={host} now={now} notGreen={notGreen} />}
+      {view === "control" && <SplunkControl splunkId={id} />}
+    </>
+  );
+  if (embedded)
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="flex flex-wrap items-center gap-2 font-heading text-lg font-medium">
+              {data.name} <StatusBadge condition={condition} />
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Splunk environment · <span className="font-mono">{host ?? data.host}</span>
+              {env ? ` · ${env.reachable ? "connected" : "integration unavailable"}` : ""}
+              {env?.lastRead ? ` · read ${agoText(env.lastRead)}` : ""}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <ExplorerButtons splunkId={id} />
+            <Button variant="outline" size="sm" asChild><Link to={`/changes/new?title=${encodeURIComponent(`Change on ${data.name}`)}`}><Wrench /> Request a change</Link></Button>
+          </div>
+        </div>
+        {body}
+      </div>
+    );
   return (
     <V3Page>
       <PageHeader
@@ -352,17 +404,7 @@ export function EnvironmentPage() {
           </>
         }
       />
-      <LinkTabs label="Environment views" tabs={VIEWS.map((v) => ({ label: v.label, to: `${pathname}?tab=${v.key}`, active: v.key === view }))} />
-      {view === "overview" && (env ? <EnvOverview e={env} here /> : envs.error ? <ErrorBlock error={envs.error} what="the environment summary" /> : <LoadingBlock rows={5} />)}
-      {view === "health" && (
-        <div className="legacy legacy-noverdict">
-          <TopbarOff.Provider value={true}>
-            <TelemetrySiem only={id} />
-          </TopbarOff.Provider>
-        </div>
-      )}
-      {view === "performance" && <Performance d={data} hours={hours} setHours={setHours} host={host} now={now} notGreen={notGreen} />}
-      {view === "control" && <SplunkControl splunkId={id} />}
+      {body}
     </V3Page>
   );
 }

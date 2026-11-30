@@ -84,10 +84,14 @@ export const WORKSPACES: Workspace[] = [
     items: [
       // A customer opens its own workspace: Overview, Environment, Telemetry, Problems, Changes, Map, Evidence, Setup.
       { label: "Customers", to: "/customers" },
-      // The same customer data across all customers (each also opens inside the customer's workspace).
+      // The same customer data across all customers: no sidebar entry (inside a customer it is that customer's own
+      // section). Reached from the Customers list with "All customers" chosen; with one customer chosen these addresses
+      // open the customer's workspace (app/customer-route.tsx).
       {
         label: "Telemetry",
         to: "/telemetry",
+        hidden: true,
+        searchable: true,
         views: [
           { label: "Sources", to: "/telemetry" },
           { label: "Matrix", to: "/telemetry/matrix" },
@@ -100,13 +104,15 @@ export const WORKSPACES: Workspace[] = [
       {
         label: "Ingestion & licence",
         to: "/ingestion",
+        hidden: true,
+        searchable: true,
         views: [
           { label: "All customers", to: "/ingestion" },
           { label: "Customer detail", to: "/ingestion/detail" },
           { label: "Capacity warnings", to: "/ingestion/capacity" },
         ],
       },
-      { label: "Baselines", to: "/connections/baselines" },
+      { label: "Baselines", to: "/connections/baselines", hidden: true, searchable: true },
     ],
   },
   {

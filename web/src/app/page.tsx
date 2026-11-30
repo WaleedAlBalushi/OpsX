@@ -14,8 +14,17 @@ import { StatusIcon, StatusPip, toneText, type Tone } from "./status";
 // (loading, empty, error, denied) always handled. A missing value is a dash with a reason, never 0.
 
 export function V3Page({ children, className }: { children: ReactNode; className?: string }) {
+  const inner = useContext(InWorkspace);
+  // Inside a customer workspace the page is a section of it: no second page width or margins.
+  if (inner) return <div className={cn("v3 flex w-full flex-col gap-5", className?.replace(/max-w-\S+/g, ""))}>{children}</div>;
   return <div className={cn("v3 mx-auto flex w-full max-w-[1500px] flex-col gap-5", className)}>{children}</div>;
 }
+
+/**
+ * Set by a workspace (a customer) around the pages it hosts as its sections. Their headers then draw as a compact
+ * section heading under the workspace's own header, instead of a second page-wide band.
+ */
+export const InWorkspace = createContext(false);
 
 // The page header is quiet (UX plan P2): the answer as the title with its status, one line under it, actions on the
 // right. The eyebrow is no longer drawn: the shell header already names the workspace and the tabs name the view
@@ -33,6 +42,20 @@ export function PageHeader({
   tone?: Tone;
   actions?: ReactNode;
 }) {
+  const inner = useContext(InWorkspace);
+  if (inner)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="min-w-[min(100%,20rem)] flex-1 space-y-0.5">
+          <h2 className={cn("flex items-center gap-2 font-heading text-lg leading-tight font-medium", tone && tone !== "info" ? toneText(tone) : "text-foreground")}>
+            {tone && tone !== "info" && <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />}
+            <span className="text-foreground">{title}</span>
+          </h2>
+          {sub && <OneLine>{sub}</OneLine>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+    );
   // The brief (design language §6): the page's answer as a band, tinted faintly by its state, the severity word
   // above the headline, actions on the right. Every page that uses PageHeader gets it.
   const tint = tone === "bad" ? "var(--bad)" : tone === "warn" ? "var(--warn)" : tone === "ok" ? "var(--ok)" : tone === "info" ? "var(--info)" : "var(--dim)";
