@@ -392,6 +392,20 @@ export class SituationsController {
     return { ok: true };
   }
 
+  // IA restructure S3: every piece of evidence collected in one customer's investigations, newest first, for the
+  // customer workspace's Evidence section. Same access as an investigation's own page; read only (evidence is
+  // immutable). The content itself stays on the investigation page; this lists what, where, when, who and the hashes.
+  @Get("customers/:id/evidence")
+  async customerEvidence(@Param("id") id: string) {
+    return query(
+      `SELECT e.id, e.kind, e.source, e.target_name, e.path, e.conf, e.stanza, e.app, e.lines, e.file_mtime, e.file_sha256,
+         e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by, s.id AS situation_id, s.title AS situation_title
+       FROM situation_evidence e JOIN situations s ON s.id = e.situation_id JOIN users u ON u.id = e.captured_by
+       WHERE s.customer_id = $1 ORDER BY e.captured_at DESC LIMIT 200`,
+      [uuid(id)],
+    );
+  }
+
   // People who can own an issue (engineers and above), for the Assign list.
   @Get("people")
   people() {

@@ -11,7 +11,7 @@ import { CustomerBaseline } from "./Baselines";
 import { CustomerSplunkV3 } from "./Splunk";
 import { CustomerIngestion } from "./Ingestion";
 import { GapDoc, type GapCustomer } from "../../pages/Reports";
-import { CustomerTopologyV3 } from "./Topology";
+import { CustomerTopologyV3, FlowPage, ImpactPage } from "./Topology";
 import { CustomerServers, EmbeddedServer } from "./ServerWorkspace";
 import { EnvironmentPage } from "./Splunk";
 import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./Telemetry";
@@ -462,6 +462,16 @@ const MODES: Record<string, Array<[string, string]>> = {
     ["", "Alarms"],
     ["situations", "Situations & maintenance"],
   ],
+  // One map, three layers of the same customer: how it is built, where its data flows, what a problem reaches.
+  map: [
+    ["", "Architecture"],
+    ["flow", "Telemetry flow"],
+    ["impact", "Impact"],
+  ],
+  evidence: [
+    ["", "Collected evidence"],
+    ["report", "Service report"],
+  ],
   changes: [
     ["", "Waiting for a decision"],
     ["scheduled", "Scheduled"],
@@ -601,7 +611,7 @@ export function CustomerPage() {
       {tab === "problems" && (mode === "situations" ? <SituationsPage /> : <AlarmsPage />)}
       {tab === "changes" &&
         (mode === "timeline" ? <WhatChangedPage /> : mode === "activity" ? <ActivityPage /> : <ChangesPage section={mode === "scheduled" ? "scheduled" : mode === "history" ? "history" : "pending"} />)}
-      {tab === "map" && <CustomerTopologyV3 customerId={id} />}
+      {tab === "map" && (mode === "flow" ? <FlowPage /> : mode === "impact" ? <ImpactPage /> : <CustomerTopologyV3 customerId={id} />)}
       {tab === "setup" && (
         <Setup
           c={c}
@@ -612,14 +622,12 @@ export function CustomerPage() {
           }}
         />
       )}
-      {tab === "evidence" && (
+      {tab === "evidence" && mode !== "report" && <CustomerEvidence customerId={id} />}
+      {tab === "evidence" && mode === "report" && (
         <div className="legacy flex flex-col gap-4">
           <div className="v3 flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
-              <Link to={`/customers/${id}/telemetry?mode=delivery`}>Delivery check</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to={`/reports?customer=${id}`}>Reports for this customer</Link>
+              <Link to={`/reports?customer=${id}`}>All report types for this customer</Link>
             </Button>
           </div>
           <GapDoc customer={c as unknown as GapCustomer} />
@@ -627,6 +635,88 @@ export function CustomerPage() {
       )}
       </InWorkspace.Provider>
     </V3Page>
+  );
+}
+
+// --- Evidence: what was collected in this customer's investigations -----------------------------------------------------
+// Each item is what OpsX itself read from a server at that moment (never text a browser sent), kept unchanged with its
+// hashes. The content opens on its investigation's page. GET /api/customers/:id/evidence.
+interface EvidenceRow {
+  id: string;
+  kind: "file" | "effective";
+  source: "splunk_config" | "server_files";
+  target_name: string;
+  path: string | null;
+  conf: string | null;
+  stanza: string | null;
+  app: string | null;
+  lines: string | null;
+  file_mtime: string | null;
+  file_sha256: string | null;
+  content_sha256: string;
+  hidden: number;
+  note: string;
+  captured_at: string;
+  captured_by: string;
+  situation_id: string;
+  situation_title: string;
+}
+function CustomerEvidence({ customerId }: { customerId: string }) {
+  const ev = useLoad(() => api.get<EvidenceRow[]>(`/customers/${customerId}/evidence`), [customerId]);
+  return (
+    <Section
+      title="Collected evidence"
+      description="Excerpts of files and effective settings saved in this customer's investigations: where they came from, when, by whom, with their integrity hashes. Evidence never changes once saved."
+      flush
+    >
+      <ErrorBlock error={ev.error} what="the evidence" />
+      {!ev.data && !ev.error && <div className="px-5"><LoadingBlock rows={4} /></div>}
+      {ev.data && ev.data.length === 0 && (
+        <p className="px-5 text-sm text-muted-foreground">
+          No evidence collected yet. In an investigation, open a server's file or effective settings and use Save as evidence.
+        </p>
+      )}
+      {ev.data && ev.data.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-5">What</TableHead>
+              <TableHead>From</TableHead>
+              <TableHead>Investigation</TableHead>
+              <TableHead className="pr-5">Saved</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {ev.data.map((e) => (
+              <TableRow key={e.id} className="align-top">
+                <TableCell className="max-w-md pl-5 whitespace-normal">
+                  <span className="font-mono text-sm break-all">
+                    {e.kind === "effective" ? `${e.conf ?? ""}${e.stanza ? ` [${e.stanza}]` : ""} (effective)` : `${e.path ?? ""}${e.lines ? `:${e.lines}` : ""}`}
+                  </span>
+                  {e.note && <div className="text-xs text-muted-foreground">{e.note}</div>}
+                  <div className="font-mono text-[11px] text-muted-foreground" title="SHA-256 of the saved content">
+                    sha256 {e.content_sha256.slice(0, 16)}…{e.hidden ? ` · ${e.hidden} secret value${e.hidden === 1 ? "" : "s"} hidden on the server` : ""}
+                  </div>
+                </TableCell>
+                <TableCell className="text-sm whitespace-normal">
+                  {e.target_name}
+                  <div className="text-xs text-muted-foreground">{e.source === "splunk_config" ? "Splunk configuration reader" : "Server file reader"}</div>
+                </TableCell>
+                <TableCell className="max-w-64 text-sm whitespace-normal">
+                  <Link to={`/issues/situations/${e.situation_id}`} className="text-primary hover:underline">
+                    {e.situation_title}
+                  </Link>
+                </TableCell>
+                <TableCell className="pr-5 text-sm whitespace-nowrap">
+                  {when(e.captured_at)}
+                  <div className="text-xs text-muted-foreground">{e.captured_by}</div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Section>
   );
 }
 
