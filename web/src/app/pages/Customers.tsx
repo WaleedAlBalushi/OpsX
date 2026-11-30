@@ -509,7 +509,8 @@ export function CustomerPage() {
       return;
     }
     if (!synced.current) return;
-    navigate(scope ? `/customers/${scope}${section ? `/${section}` : ""}` : sharedPageFor(section, params.get("mode") ?? ""), { replace: true });
+    const m = params.get("mode") ?? "";
+    navigate(scope ? `/customers/${scope}${section ? `/${section}` : ""}${m ? `?mode=${m}` : ""}` : sharedPageFor(section, m), { replace: true });
   }, [scope, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const order = all ?? [];
   const at = order.findIndex((x) => x.id === id);
