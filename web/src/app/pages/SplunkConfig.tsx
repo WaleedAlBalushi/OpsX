@@ -304,7 +304,7 @@ interface OpenFile { path: string; win: FileWindow | null; loading: boolean; err
  * and the Server File Explorer (mode "server", ADR-0015: paths under /, any registered Linux server). `base` is the API
  * prefix with the same routes on both: GET base (summary), base/list, base/file, base/find, POST base/check.
  */
-export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "splunk" | "server"; splunkId?: string }) {
+export function FileExplorer({ base, mode, splunkId, onActive }: { base: string; mode: "splunk" | "server"; splunkId?: string; onActive?: (path: string | null) => void }) {
   const id = base;
   const splunkMode = mode === "splunk";
   const [params, setParams] = useSearchParams();
@@ -338,6 +338,8 @@ export function FileExplorer({ base, mode, splunkId }: { base: string; mode: "sp
       setInfoAt(summary.data.infoAt ?? null);
     }
   }, [summary.data]);
+  // The server workspace links the same file between the server's file tree and its Splunk view (IA restructure S2).
+  useEffect(() => onActive?.(active), [active]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => store("opsx-conf-tree", treeW), [treeW]);
   useEffect(() => store("opsx-conf-side", side), [side]);
   useEffect(() => store("opsx-conf-tree-open", treeOpen), [treeOpen]);
