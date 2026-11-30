@@ -375,7 +375,7 @@ export function EnvironmentPage({ envId, embedded = false }: { envId?: string; e
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <ExplorerButtons splunkId={id} />
+            <ExplorerButtons splunkId={id} customerId={env?.customerId} />
             <Button variant="outline" size="sm" asChild><Link to={`/changes/new?title=${encodeURIComponent(`Change on ${data.name}`)}`}><Wrench /> Request a change</Link></Button>
           </div>
         </div>

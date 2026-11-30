@@ -26,15 +26,18 @@ function useTargets() {
  * "Configuration" and "Server files" buttons for one Splunk (by connection id) or one EC2 instance (by instance id).
  * Renders nothing when neither explorer is set up there for your role.
  */
-export function ExplorerButtons({ splunkId, instanceId, legacy = false }: { splunkId?: string; instanceId?: string; legacy?: boolean }) {
+// `customerId`: inside a customer's workspace the buttons open the server's Files there (IA restructure: stay in the
+// customer); otherwise the shared explorer pages.
+export function ExplorerButtons({ splunkId, instanceId, legacy = false, customerId }: { splunkId?: string; instanceId?: string; legacy?: boolean; customerId?: string | null }) {
   const t = useTargets();
   const sp = t.splunk.find((x) => (splunkId ? x.id === splunkId : !!instanceId && x.instanceId === instanceId) && x.canView);
   const serverId = sp?.serverId ?? null;
   const fs = t.files.find((x) => (serverId ? x.id === serverId : !!instanceId && x.instanceId === instanceId) && x.canView);
   if (!sp && !fs) return null;
+  const inCustomer = (server: string, mode?: string) => `/customers/${customerId}/environment?server=${server}&tab=files${mode ? `&mode=${mode}` : ""}`;
   const links = [
-    sp && { to: `/splunk/config?splunk=${sp.id}`, label: "Splunk configuration", icon: <FileCog aria-hidden /> },
-    fs && { to: `/servers/files?server=${fs.id}`, label: "Server files", icon: <FolderTree aria-hidden /> },
+    sp && { to: customerId && sp.serverId ? inCustomer(sp.serverId, "splunk") : `/splunk/config?splunk=${sp.id}`, label: "Splunk configuration", icon: <FileCog aria-hidden /> },
+    fs && { to: customerId ? inCustomer(fs.id) : `/servers/files?server=${fs.id}`, label: "Server files", icon: <FolderTree aria-hidden /> },
   ].filter(Boolean) as Array<{ to: string; label: string; icon: ReactNode }>;
   if (legacy)
     return (

@@ -899,7 +899,7 @@ function Overview({ customerId }: { customerId: string }) {
         <MoreLink to={`/customers/${id}/environment`}>Splunk</MoreLink>
         <MoreLink to={`/aws?customer=${id}`}>AWS</MoreLink>
         <MoreLink to={`/customers/${id}/map`}>Map</MoreLink>
-        <MoreLink to={`/customers/${id}?tab=evidence`}>Evidence report</MoreLink>
+        <MoreLink to={`/customers/${id}/evidence`}>Evidence report</MoreLink>
       </nav>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
@@ -907,7 +907,7 @@ function Overview({ customerId }: { customerId: string }) {
           className="xl:col-span-2"
           title="Data path"
           description="Where this customer's telemetry goes, and the state of each step."
-          action={<MoreLink to={`/customers/${id}?tab=topology`}>Topology</MoreLink>}
+          action={<MoreLink to={`/customers/${id}/map`}>Topology</MoreLink>}
         >
           <ol className="flex flex-col gap-2 md:flex-row md:items-stretch">
             {path.map((node, i) => (
@@ -974,7 +974,7 @@ function Overview({ customerId }: { customerId: string }) {
       </div>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <Section title="Last 30 days" description="Share of healthy checks per day" action={<MoreLink to={`/customers/${id}?tab=evidence`}>Evidence</MoreLink>}>
+        <Section title="Last 30 days" description="Share of healthy checks per day" action={<MoreLink to={`/customers/${id}/evidence`}>Evidence</MoreLink>}>
           <div className="space-y-3">
             {AREA_ROWS.map(([k, label]) => {
               const days = strip(k);
