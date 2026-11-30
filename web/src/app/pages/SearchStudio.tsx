@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { Ban, Braces, CheckCircle2, Play, Plus, Search as SearchIcon, ShieldCheck, Square } from "lucide-react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
+import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +22,7 @@ import { agoText, StatusBadge, type Tone } from "../status";
 type Role = "viewer" | "engineer" | "soc_lead" | "admin";
 type RunState = "queued" | "running" | "done" | "failed" | "refused" | "timeout" | "cancelled" | "interrupted";
 interface Target {
-  id: string; name: string; customer: string | null; status: string | null; run_roles: string[]; environment: string;
+  id: string; name: string; customer_id: string | null; customer: string | null; status: string | null; run_roles: string[]; environment: string;
   macro_write: boolean; macro_username: string | null; configured: boolean; canRun: boolean;
 }
 interface Targets { limits: { maxTargets: number; maxRows: number; maxSeconds: number; maxWindowHours: number; retentionDays: number }; targets: Target[] }
@@ -115,7 +116,19 @@ function SearchView({ t }: { t: Targets }) {
   const [maxRows, setMaxRows] = useState(1000);
   const runnable = t.targets.filter((x) => x.canRun);
   const preset = params.get("connection");
-  const [picked, setPicked] = useState<string[]>(() => (preset && runnable.some((x) => x.id === preset) ? [preset] : runnable.length === 1 ? [runnable[0]!.id] : []));
+  // The customer chosen in the header (S5): that customer's Splunks come first and are ticked; any other Splunk is
+  // there to tick by hand. Permissions don't change: a Splunk your role can't search stays off.
+  const { scope } = useScope();
+  const ownFirst = (fromScope: string | null) => {
+    if (preset && runnable.some((x) => x.id === preset)) return [preset];
+    const own = fromScope ? runnable.filter((x) => x.customer_id === fromScope).map((x) => x.id) : [];
+    if (own.length) return own.slice(0, t.limits.maxTargets);
+    return runnable.length === 1 ? [runnable[0]!.id] : [];
+  };
+  const [picked, setPicked] = useState<string[]>(() => ownFirst(scope));
+  useEffect(() => setPicked(ownFirst(scope)), [scope]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = scope ? [...t.targets.filter((x) => x.customer_id === scope), ...t.targets.filter((x) => x.customer_id !== scope)] : t.targets;
+  const ownCount = scope ? t.targets.filter((x) => x.customer_id === scope).length : 0;
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [busy, setBusy] = useState<"check" | "run" | null>(null);
   const [err, setErr] = useState<unknown>(null);
@@ -264,8 +277,9 @@ function SearchView({ t }: { t: Targets }) {
 
         <Section className="col-span-12 xl:col-span-4" title="Where" description={`Up to ${t.limits.maxTargets} Splunks. Each one runs and answers on its own.`}>
           <ul className="flex flex-col gap-1.5">
-            {t.targets.map((x) => (
+            {listed.map((x, i) => (
               <li key={x.id}>
+                {scope && i === ownCount && <p className="mt-2 mb-1 text-xs text-muted-foreground">{ownCount ? "Other Splunks: tick them yourself" : "This customer has no Splunk here. Other Splunks:"}</p>}
                 <label className={cn("flex items-start gap-2 rounded-lg border bg-card px-3 py-2 text-sm", !x.canRun && "opacity-60")}>
                   <input
                     type="checkbox"

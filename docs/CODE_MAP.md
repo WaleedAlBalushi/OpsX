@@ -50,7 +50,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | `/` | V3: `app/pages/Home.tsx` (design language; previous V3 Home `app/pages/CommandCenter.tsx` at `/home/previous`); old: `Overview.tsx`, `console/Visibility.tsx` | `assurance/console.controller.ts`, `states.ts`, `aws/intel.controller.ts` |
 | `/issues`, `/issues/:id` | `Issues.tsx`, `IssueWhy.tsx`, `Investigation.tsx` (playbook run) | `assurance/work.controller.ts`, `playbooks.ts`, `investigate.ts` |
 | `/issues/situations[/:id]` | `Situations.tsx`, `SituationDetail.tsx` | `assurance/situations.ts`, `correlate.ts`, `situations.controller.ts` |
-| `/issues/changed` | `WhatChanged.tsx`, `console/EvidenceTimeline.tsx` | `assurance/workspaces.controller.ts` |
+| `/issues/changed` (Changes › Timeline) | `WhatChanged.tsx`, `console/EvidenceTimeline.tsx` | `assurance/workspaces.controller.ts` + `activity/activity.controller.ts` (joined in the page) |
 | `/customers[/:id]` | `Customers.tsx` (`CustomerDetail`), `CustomerViews.tsx`, `CustomerTelemetry.tsx` | `setup/catalog.controller.ts`, `assurance/service.controller.ts` |
 | `/telemetry` | `Telemetry.tsx` (`TelemetrySources`), `console/SourceTable.tsx`, `console/SourceCards.tsx` | `assurance/views.controller.ts`, `charts.controller.ts` |
 | `/telemetry/matrix`, `/history`, `/blindspots` | `TelemetryViews.tsx` | `assurance/workspaces.ts`, `workspaces.controller.ts` |
@@ -77,6 +77,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | `/connections/manage` | `Connections.tsx` | `setup/connections.controller.ts` |
 | `/connections/baselines` | `Baselines.tsx`, `Baseline.tsx`, `LevelEditor.tsx` | `assurance/baseline.ts`, `discovery.ts` |
 | `/account`, `/account/mail/callback` | `Admin.tsx` (`Account`), `MailAccounts.tsx` | `account/mail-accounts.controller.ts`, `mail-oauth.ts` |
+| `/settings/access` (Integrations & access, links only) | `AccessHub.tsx` | — (each linked page owns its API) |
 | `/admin/users`, `/email`, `/audit`, `/platform` | `Admin.tsx` | `admin/users.controller.ts`, `audit.ts`, `platform.controller.ts` |
 | `/login...` | `AuthPages.tsx` | `auth/` |
 | any other `/:area` | `Pending.tsx` (not found) | — |

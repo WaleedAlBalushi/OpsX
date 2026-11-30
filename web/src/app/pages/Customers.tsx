@@ -471,7 +471,7 @@ const MODES: Record<string, Array<[string, string]>> = {
     ["", "Waiting for a decision"],
     ["scheduled", "Scheduled"],
     ["history", "Change history"],
-    ["timeline", "What changed"],
+    ["timeline", "Timeline"],
     ["activity", "Activity log"],
   ],
 };
@@ -1149,7 +1149,7 @@ function Overview({ customerId }: { customerId: string }) {
             </ul>
           )}
         </Section>
-        <Section title="Recent activity" description="Last 7 days" action={<MoreLink to={`/customers/${id}/changes?mode=timeline`}>What changed</MoreLink>} flush>
+        <Section title="Recent activity" description="Last 7 days" action={<MoreLink to={`/customers/${id}/changes?mode=timeline`}>Timeline</MoreLink>} flush>
           {!ov.data ? (
             <div className="px-5"><LoadingBlock rows={3} /></div>
           ) : ov.data.activity.length === 0 ? (

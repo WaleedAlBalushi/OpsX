@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FileText, Play, Power, RefreshCw, RotateCw, ShieldCheck } from "lucide-react";
 import { api } from "../../api";
@@ -68,8 +68,19 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
   const [readErr, setReadErr] = useState<unknown>(null);
   const [asking, setAsking] = useState<ActionInfo | null>(null);
   const [openOp, setOpenOp] = useState<string | null>(null);
+  // S6: the page follows OpsX's stored state by itself (a database read, never a call to the server): every 5 s while
+  // an operation is open, every minute otherwise, and not while the tab is hidden. "Check now" still reads it live.
+  const busyNow = !!s.data?.busy;
+  const watching = !!s.data?.configured;
+  useEffect(() => {
+    if (!watching) return;
+    const t = setInterval(() => {
+      if (!document.hidden) s.reload();
+    }, busyNow ? 5_000 : 60_000);
+    return () => clearInterval(t);
+  }, [splunkId, busyNow, watching]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (s.error) return <ErrorBlock error={s.error} what="Splunk control" />;
+  if (s.error && !s.data) return <ErrorBlock error={s.error} what="Splunk control" />;
   if (!s.data) return <LoadingBlock rows={6} />;
   const d = s.data;
 
@@ -107,10 +118,12 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
       setReading(false);
     }
   };
-  // The newest reading wins: a live one just made, else the last stored one.
-  const svc: Service | null = live ? live.service : (d.lastStatus ?? null);
-  const rest: Rest | null = live ? live.rest : (d.lastStatus?.rest ?? null);
-  const readAt = live?.readAt ?? d.lastStatusAt ?? null;
+  // The newest reading wins: a live one just made, unless the stored one is newer (an operation's read-back, or the
+  // refresh above).
+  const useLive = !!live && (!d.lastStatusAt || Date.parse(live.readAt) >= Date.parse(d.lastStatusAt));
+  const svc: Service | null = useLive ? live!.service : (d.lastStatus ?? null);
+  const rest: Rest | null = useLive ? live!.rest : (d.lastStatus?.rest ?? null);
+  const readAt = (useLive ? live!.readAt : d.lastStatusAt) ?? null;
   const stale = !readAt || Date.now() - Date.parse(readAt) > STALE_MS;
   const state: State = svc?.state ?? "unknown";
 
@@ -129,7 +142,7 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
           }
         >
           <ErrorBlock error={readErr} what="the service state" />
-          {live?.serviceError && (
+          {useLive && live?.serviceError && (
             <p role="alert" className="rounded-lg border border-status-warn/40 bg-status-warn/10 px-3 py-2 text-sm">
               The control channel didn't give a service state: {live.serviceError}. The state below is <b>Unknown</b>, not stopped.
             </p>

@@ -307,7 +307,61 @@ function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTa
           <Link to="/workflows/servers" className="text-primary hover:underline">Change how it is reached</Link>
         </div>
       </Section>
+      <SetupSteps s={s} splunk={splunk} fileT={fileT} ec2={ec2} />
     </div>
+  );
+}
+
+// S6: guided server onboarding. Each step is checked from what OpsX already records (no call to the server); every
+// "Set up" opens the page that owns that set-up, with its own rules and audit. Anything in AWS or IAM is a step the
+// owner does in AWS: OpsX never changes IAM.
+function SetupSteps({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTarget | null; fileT: FileTarget | null; ec2: AwsRow | null }) {
+  const control = useLoad(
+    () =>
+      splunk && !splunk.cloud
+        ? api.get<{ configured: boolean; unreadable?: boolean }>(`/splunk/control/${splunk.id}`).catch(() => ({ configured: false, unreadable: true }))
+        : Promise.resolve({ configured: false, unreadable: true }),
+    [splunk?.id],
+  );
+  const ctl = control.data && !control.data.unreadable ? control.data : null;
+  type Step = { title: string; state: "done" | "todo" | "optional" | "unknown"; note: string; to?: string; owner?: boolean };
+  const steps: Step[] = [
+    { title: "Registered in OpsX", state: "done", note: `${s.customer_name ?? "Shared"} · ${s.environment || "no environment set"}` },
+    { title: "OpsX can reach it", state: s.capability.available ? "done" : "todo", note: s.capability.why, to: "/workflows/servers" },
+    s.aws_instance_id
+      ? { title: "Matched to its EC2 instance", state: ec2 ? "done" : "todo", note: ec2 ? s.aws_instance_id : "The instance isn't in OpsX's AWS inventory: connect its AWS account (the read-only role is created in AWS by the owner).", to: "/aws/accounts", owner: !ec2 }
+      : { title: "Matched to an EC2 instance", state: "optional", note: "Only for servers on AWS: set the instance id where the server is registered.", to: "/workflows/servers" },
+    { title: "Server file reader", state: fileT?.configured ? "done" : "todo", note: fileT?.configured ? (fileT.canView ? "Installed; your role can read it." : "Installed; your role can't read it.") : "Install the reader on the server, then allow paths and roles.", to: "/servers/files/access" },
+    splunk
+      ? { title: "Splunk configuration reader", state: splunk.configured ? "done" : "todo", note: `${splunk.name}${splunk.configured ? "" : ": the reader isn't set up yet"}`, to: "/splunk/config/access" }
+      : { title: "Splunk on this server", state: "optional", note: "No Splunk is linked. If this server runs Splunk, install the configuration reader: it links the two.", to: "/splunk/config/access" },
+  ];
+  if (splunk && !splunk.cloud)
+    steps.push({
+      title: "Splunk control",
+      state: ctl ? (ctl.configured ? "done" : "todo") : "unknown",
+      note: ctl ? (ctl.configured ? "Start, stop and restart go through the operations engine and its approvals." : "Connect this Splunk to the server's control channel (admin).") : control.loading ? "Reading…" : "Couldn't read whether control is set up.",
+      to: `/infrastructure/${splunk.id}?tab=control`,
+    });
+  const TONE = { done: "ok", todo: "warn", optional: "unk", unknown: "unk" } as const;
+  const WORD = { done: "Done", todo: "To do", optional: "Optional", unknown: "Unknown" } as const;
+  const left = steps.filter((x) => x.state === "todo").length;
+  return (
+    <Section className="xl:col-span-12" title="Set-up" description={left ? `${left} step${left === 1 ? "" : "s"} left. Each one opens the page that owns it.` : "Every required step is done."} flush>
+      <ol className="divide-y border-t">
+        {steps.map((x, i) => (
+          <li key={x.title} className="flex items-start gap-3 px-5 py-2.5 text-sm">
+            <span className="w-5 pt-0.5 text-right font-mono text-xs text-muted-foreground tabular-nums">{i + 1}</span>
+            <StatusBadge tone={TONE[x.state]} label={WORD[x.state]} />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{x.title}{x.owner && <span className="ml-2 text-xs font-normal text-muted-foreground">owner step in AWS</span>}</span>
+              <span className="block text-xs break-words text-muted-foreground">{x.note}</span>
+            </span>
+            {x.to && x.state !== "done" && <Link to={x.to} className="shrink-0 text-sm text-primary hover:underline">Set up</Link>}
+          </li>
+        ))}
+      </ol>
+    </Section>
   );
 }
 

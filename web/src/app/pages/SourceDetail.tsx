@@ -470,7 +470,12 @@ function Delivery({ d, onDone }: { d: Detail; onDone: () => void }) {
               </label>
               <Button size="sm" disabled={busy || !subject} onClick={run}>{busy ? "Checking…" : "Verify delivery"}</Button>
             </div>
-            <p className="text-xs text-muted-foreground">Times in your browser's time zone. At most 31 days, never in the future.</p>
+            <p className="text-xs text-muted-foreground">
+              Times in your browser's time zone. At most 31 days, never in the future.{" "}
+              <Link to={`/telemetry/delivery?customer=${d.customer.id}&kind=${d.type}&subject=${encodeURIComponent(subject)}`} className="text-primary hover:underline">
+                Full delivery check (customer's time zone, gaps and late data)
+              </Link>
+            </p>
             <ErrorBlock error={err} what="the delivery check" />
             {res && (
               <div className={cn("space-y-2 rounded-lg border p-3", proofTone(res.result.verdict) === "bad" && "border-status-bad/40", proofTone(res.result.verdict) === "warn" && "border-status-warn/40")}>

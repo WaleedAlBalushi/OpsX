@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Download, FileCheck2, Printer, ShieldCheck, ShieldX } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
@@ -141,8 +141,11 @@ export function DeliveryPage() {
   );
   const recent = useLoad(() => api.get<Recent[]>(`/delivery${customerId ? `?customerId=${customerId}` : ""}`), [customerId]);
   const tz = sources.data?.customer.timezone ?? "UTC";
-  const [kind, setKind] = useState<Kind>("host");
-  const [subject, setSubject] = useState("");
+  // A source page can open this pre-filled: ?kind=host&subject=web01 (the check itself is still a button press).
+  const [params] = useSearchParams();
+  const askedKind = params.get("kind");
+  const [kind, setKind] = useState<Kind>(askedKind === "index" || askedKind === "sourcetype" ? askedKind : "host");
+  const [subject, setSubject] = useState(params.get("subject")?.slice(0, 300) ?? "");
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   useEffect(() => {
     const now = Date.now();

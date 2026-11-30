@@ -247,13 +247,14 @@ export const WORKSPACES: Workspace[] = [
       },
       // AWS and Splunk service operations (ADR-0010, ADR-0011): one queue, one approval flow.
       { label: "Operations", to: "/aws/operations" },
-      // One timeline of what happened: what changed, and every action taken (S5 merges them into one stream).
+      // One timeline of what happened (What changed + the Activity log's changing actions, joined in the page), and
+      // the full Activity log with its own filters.
       {
         label: "Timeline",
         to: "/issues/changed",
         match: ["/issues/changed", "/activity"],
         views: [
-          { label: "What changed", to: "/issues/changed" },
+          { label: "Timeline", to: "/issues/changed" },
           { label: "Activity log", to: "/activity" },
         ],
       },
@@ -316,6 +317,8 @@ export const WORKSPACES: Workspace[] = [
           { label: "Integrations", to: "/connections/integrations" },
         ],
       },
+      // S5: one list of every read / run / send set-up; each keeps its own page.
+      { label: "Integrations & access", to: "/settings/access" },
       { label: "Users & roles", to: "/admin/users", roles: ["admin"] },
       { label: "Email sign-in", to: "/admin/email", roles: ["admin"] },
       { label: "Audit log", to: "/admin/audit", roles: LEADS },

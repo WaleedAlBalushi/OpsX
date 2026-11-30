@@ -42,6 +42,7 @@ import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
 import { ActivityPage, ChangeShell, ChangesPage } from "./app/pages/Operations";
 import { WhatChangedPage } from "./app/pages/WhatChanged";
+import { AccessHubPage } from "./app/pages/AccessHub";
 import { AccountPage, AuditPage, EmailSignInPage, PlatformPage, UsersPage } from "./app/pages/Admin";
 import { KpisPage } from "./app/pages/Kpis";
 import { ReportsPage } from "./app/pages/Reports";
@@ -327,6 +328,7 @@ function Routed() {
         <Route path="/changes/decide/:token" element={<ChangeShell page="decide" />} />
         <Route path="/classic/changes/decide/:token" element={<ChangeDecide />} />
         <Route path="/lab" element={<LabPage />} />
+        <Route path="/settings/access" element={<AccessHubPage />} />
         <Route path="/classic/lab" element={<Lab />} />
         <Route path="/connections" element={<OnboardingPage />} />
         <Route path="/connections/integrations" element={<IntegrationsPage />} />

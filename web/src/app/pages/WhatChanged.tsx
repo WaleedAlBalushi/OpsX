@@ -7,16 +7,28 @@ import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { localZone, Pager, useTable } from "../table";
 
-// Command Center · What changed (V3). "What changed around the time something went wrong?" One timeline of
-// monitoring, Splunk, AWS and OpsX events. A change at the same time isn't proof it caused anything.
-// Owner API: GET /api/console/changed?hours=&customerId=.
+// Changes · Timeline (V3, S5). "What changed around the time something went wrong?" One stream of monitoring,
+// Splunk, change approvals and OpsX settings (GET /api/console/changed) plus the actions in the Activity log that
+// change things: AWS calls and configuration, workflow runs and service operations (GET /api/activity). The two
+// readers stay separate; they are only joined here, in the page. A change at the same time isn't proof it caused
+// anything.
 
+type Row = { at: string; source: string; what: string; detail: string | null; customer: string | null; to: string | null };
 interface Changed {
   hours: number;
   limit: number;
   awsConnected: boolean;
-  rows: Array<{ at: string; source: string; what: string; detail: string | null; customer: string | null; to: string | null }>;
+  rows: Row[];
 }
+interface Act {
+  id: string; occurred_at: string; platform: string; category: string; actor: string | null; customer: string | null;
+  action: string; result: string;
+}
+// Only the categories that change something. OpsX actions are left out: the settings ones already come from
+// What changed, and views and sign-ins aren't changes.
+const ACT_CATEGORIES = "aws_call,aws_config,workflow,operation";
+const ACT_SOURCE = (e: Act) => (e.platform === "aws" ? "AWS" : e.category === "workflow" ? "Workflows" : "Operations");
+const actor = (a: string | null) => (a ? (a.match(/assumed-role\/([^/]+)\/(.+)$/)?.slice(1).join(" / ") ?? (a.startsWith("arn:") ? a.split(":").pop() : a) ?? a) : null);
 
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -25,7 +37,32 @@ const DOT: Record<string, string> = { Monitoring: "bg-status-warn", Splunk: "bg-
 
 export function WhatChangedPage() {
   const { scope, hours } = useScope();
-  const { data, error } = useLoad(() => api.get<Changed>(`/console/changed?hours=${hours}${scope ? `&customerId=${scope}` : ""}`), [scope, hours]);
+  const changed = useLoad(() => api.get<Changed>(`/console/changed?hours=${hours}${scope ? `&customerId=${scope}` : ""}`), [scope, hours]);
+  // The Activity log is for engineers and up; a viewer gets the rest of the timeline and a note.
+  const acts = useLoad(
+    () =>
+      api
+        .get<{ rows: Act[]; next: string | null; missing?: boolean }>(`/activity?category=${ACT_CATEGORIES}&from=${encodeURIComponent(new Date(Date.now() - hours * 3_600_000).toISOString())}${scope ? `&customer=${scope}` : ""}`)
+        .catch(() => ({ rows: [] as Act[], next: null, missing: true })),
+    [scope, hours],
+  );
+  const error = changed.error;
+  const actRows = acts.data?.rows;
+  const actMore = !!acts.data?.next;
+  const actMissing = !!acts.data?.missing;
+  const data = useMemo(() => {
+    if (!changed.data || acts.loading) return null;
+    const fromLog: Row[] = (actRows ?? []).map((e) => ({
+      at: e.occurred_at,
+      source: ACT_SOURCE(e),
+      what: e.action,
+      detail: [actor(e.actor), e.result !== "succeeded" ? e.result : null].filter(Boolean).join(" · ") || null,
+      customer: e.customer,
+      to: `/activity?event=${e.id}`,
+    }));
+    const rows = [...changed.data.rows, ...fromLog].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    return { ...changed.data, rows };
+  }, [changed.data, actRows, acts.loading]);
   // The source filter lives in the address (?source=AWS), so another page can link straight to "AWS changes" and
   // Back keeps it.
   const [params, setParams] = useSearchParams();
@@ -60,17 +97,20 @@ export function WhatChangedPage() {
     return m;
   }, [rows]);
   const span = hours === 168 ? "7 days" : `${hours} hours`;
+  const cut = !!changed.data && changed.data.rows.length >= changed.data.limit;
   return (
     <V3Page>
       <PageHeader
-                title={data ? `${data.rows.length}${data.rows.length >= data.limit ? "+" : ""} change${data.rows.length === 1 ? "" : "s"} in the last ${span}` : "What changed?"}
-        sub="Monitoring, Splunk, AWS and OpsX events on one timeline. Something changing at the same time isn't proof it caused a problem."
+        title={data ? `${data.rows.length}${cut || actMore ? "+" : ""} change${data.rows.length === 1 ? "" : "s"} in the last ${span}` : "What changed?"}
+        sub="Monitoring, Splunk, change approvals, OpsX settings, AWS calls, workflow runs and operations on one timeline. Something changing at the same time isn't proof it caused a problem."
+        actions={<Link to="/activity" className="text-sm text-primary hover:underline">Full activity log</Link>}
       />
       <ErrorBlock error={error} what="what changed" />
       {!data && !error && <LoadingBlock rows={6} />}
       {data && (
         <>
           {!data.awsConnected && <p className="text-sm text-muted-foreground">AWS changes aren't included because no AWS account is connected.</p>}
+          {actMissing && <p className="text-sm text-muted-foreground">AWS calls, workflow runs and operations aren't shown: the Activity log couldn't be read (it needs the Engineer role or higher).</p>}
           <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="Source" className="flex flex-wrap gap-1.5">
               <button type="button" aria-pressed={!source} onClick={() => setSource("")} className={cn("h-8 rounded-md border px-3 text-sm text-muted-foreground transition-colors hover:text-foreground", !source && "border-primary/60 bg-primary/10 text-foreground")}>
@@ -124,7 +164,9 @@ export function WhatChangedPage() {
           <Pager table={table} noun="events" />
           <p className="text-xs text-muted-foreground">
             Times in {localZone()}.
-            {data.rows.length >= data.limit ? ` Showing the newest ${data.limit}. Choose a shorter window or a customer to see the rest.` : ""}
+            {cut ? ` Showing the newest ${data.limit} monitoring and settings events.` : ""}
+            {actMore ? " Showing the newest 100 actions from the Activity log; open the full activity log for the rest." : ""}
+            {cut || actMore ? " Choose a shorter window or a customer to see more." : ""}
           </p>
         </>
       )}
