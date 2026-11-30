@@ -666,10 +666,12 @@ export async function runChecks(
         customerId: item.customer_id,
         itemId: item.id,
         connectionId: null,
+        // A failing check is titled by what went wrong ("Volume below normal"), not by the expectation it failed
+        // ("Volume within normal" read as fine). Unknown keeps the neutral label: no evidence is not a failure.
         title:
           item.kind === "telemetry_logtype"
-            ? `${BASELINE_KINDS[item.kind].label} · ${item.subject.replace("|", " · ")}`
-            : `${BASELINE_KINDS[item.kind].label} · ${item.subject}`,
+            ? `${titleLabel(item.kind, result.condition)} · ${item.subject.replace("|", " · ")}`
+            : `${titleLabel(item.kind, result.condition)} · ${item.subject}`,
         problemStartedAt: isSilenceKind(item.kind) ? result.sourceTime : null,
       },
       result,
@@ -836,4 +838,22 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
     );
   }
   return conns.length;
+}
+
+// What a failing check is titled by: what went wrong, not the expectation it failed. Only for a check that is Broken or
+// Degraded; Unknown (no or stale evidence) keeps the neutral expectation label, never a claim that something failed.
+const FAILING_LABEL: Partial<Record<BaselineKind, string>> = {
+  telemetry_index: "Data stopped arriving",
+  telemetry_host: "Host stopped sending",
+  telemetry_sourcetype: "Sourcetype stopped arriving",
+  telemetry_logtype: "Expected log type missing",
+  telemetry_volume: "Volume below normal",
+  telemetry_quality: "Late or malformed data",
+  telemetry_forwarder: "Forwarder disconnected",
+  scheduled_search: "Scheduled search not running as approved",
+  ingestion_allowance: "Ingestion over allowance",
+};
+export function titleLabel(kind: BaselineKind, condition: string): string {
+  const failing = condition === "broken" || condition === "degraded";
+  return (failing ? FAILING_LABEL[kind] : undefined) ?? BASELINE_KINDS[kind].label;
 }

@@ -694,10 +694,11 @@ export function explainCause(input: {
           ? [`Checked, nothing found: ${ruledNow.join(" · ")}.`]
           : [];
         return {
+          // The cause stays one readable line: the first log types and how many more (the full list is in the evidence).
           cause:
             lt.hosts.length === 1
-              ? `${lt.hosts[0]} stopped sending ${lt.types.join(", ")} while it still reports — why is not known yet`
-              : `${lt.types.join(", ")} stopped on ${plural(lt.hosts.length, "host")} at the same time — a shared problem is likely, where is not known yet`,
+              ? `${lt.hosts[0]} stopped sending ${someOf(lt.types)} while it still reports — why is not known yet`
+              : `${someOf(lt.types)} stopped on ${plural(lt.hosts.length, "host")} at the same time — a shared problem is likely, where is not known yet`,
           evidence: [
             lt.hosts.length === 1
               ? members.length === 1
@@ -900,4 +901,10 @@ export function eventFor(s: {
     rank(s.level) < rank(s.notifiedLevel as Level);
   const broke = s.condition === "broken" && s.notifiedCondition !== "broken";
   return higher || broke ? "worse" : null;
+}
+
+/** "a, b, c and 19 more": a list kept to one readable line. Up to `n` items are named; three or fewer are all named. */
+export function someOf(items: string[], n = 3): string {
+  if (items.length <= n) return items.join(", ");
+  return `${items.slice(0, n).join(", ")} and ${items.length - n} more`;
 }

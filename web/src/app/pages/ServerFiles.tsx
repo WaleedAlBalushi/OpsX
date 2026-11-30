@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
@@ -34,6 +34,18 @@ export function ServerFilesPage() {
   const admin = useAuth().me?.user.role === "admin";
   const viewable = (t.data?.targets ?? []).filter((x) => x.canView);
   const picked = viewable.find((x) => x.id === params.get("server")) ?? viewable[0] ?? null;
+  // A link to a customer's server files opens them inside the customer's workspace, with the same file and
+  // investigation (IA restructure: stay in the customer). A shared server, and the Access view, keep this page.
+  const servers = useLoad(() => api.get<Array<{ id: string; customer_id: string | null }>>("/servers").catch(() => []), []);
+  const askedId = params.get("server");
+  const owner = askedId ? (servers.data?.find((s) => s.id === askedId)?.customer_id ?? null) : null;
+  if (owner && askedId && view !== "access") {
+    const p = new URLSearchParams(params);
+    p.delete("customer");
+    p.set("tab", "files");
+    p.delete("mode");
+    return <Navigate to={`/customers/${owner}/environment?${p}`} replace />;
+  }
   return (
     <V3Page className="max-w-[1800px]">
       <PageHeader

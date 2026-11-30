@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Check,
   ChevronDown,
@@ -197,6 +197,22 @@ export function SplunkConfigPage() {
   const pick = (id: string) => setParams((p) => { p.set("splunk", id); p.delete("path"); return p; }, { replace: true });
   const navigate = useNavigate();
   const titles: Record<string, string> = { explorer: "Splunk configuration", effective: "Effective configuration", changes: "Configuration changes", access: "Who may view or change configuration" };
+  // A link to a customer's Splunk configuration (an investigation's "Configuration that may explain it", splunkd.log,
+  // the environment's buttons) opens that server's Files inside the customer's workspace, with the same file, settings
+  // and investigation, so Save as evidence still goes to it (IA restructure: stay in the customer). A shared server,
+  // and the Changes and Access views, keep this page.
+  const servers = useLoad(() => api.get<Array<{ id: string; customer_id: string | null }>>("/servers").catch(() => []), []);
+  const asked = t.data?.targets.find((x) => x.id === params.get("splunk")) as (Target & { serverId?: string | null }) | undefined;
+  const owner = asked?.serverId ? (servers.data?.find((s) => s.id === asked.serverId)?.customer_id ?? null) : null;
+  if (owner && asked?.serverId && (view === "explorer" || view === "effective")) {
+    const p = new URLSearchParams(params);
+    p.delete("splunk");
+    p.delete("customer");
+    p.set("server", asked.serverId);
+    p.set("tab", "files");
+    p.set("mode", view === "effective" ? "effective" : "splunk");
+    return <Navigate to={`/customers/${owner}/environment?${p}`} replace />;
+  }
   return (
     <V3Page className="max-w-[1800px]">
       <PageHeader
