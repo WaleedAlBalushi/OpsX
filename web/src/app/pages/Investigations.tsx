@@ -294,10 +294,14 @@ export function SituationsPage() {
   const canAct = role === "admin" || role === "soc_lead" || role === "engineer";
   const lead = role === "admin" || role === "soc_lead";
   const inScope = useInScope();
-  const { tick } = useScope();
-  const all = useLoad(() => api.get<SituationsData>("/situations"), [tick]);
+  // The app already reads /situations for every counter (problems-context.tsx); this page uses that same copy instead
+  // of a second 1 MB read, so it opens at once and shows the same numbers as the sidebar.
+  const prob = useProblems();
+  const all = { data: prob.situations as SituationsData | null, error: prob.situations ? null : prob.error, reload: prob.reload };
   const data = all.data && {
     ...all.data,
+    windows: all.data.windows ?? [],
+    causes: all.data.causes ?? [],
     situations: all.data.situations.filter((s) => inScope(s.customer_id)),
     resolved: all.data.resolved.filter((s) => inScope(s.customer_id)),
   };

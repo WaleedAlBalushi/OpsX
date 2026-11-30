@@ -78,6 +78,14 @@ async function groupOf(
 
 const SITUATION_COLS = `s.id, s.title, s.condition::text AS condition, s.customer_id, c.name AS customer_name,
   s.connection_id, k.name AS connection_name, s.opened_at, s.closed_at, s.root_issue_id, s.root_level, s.analysis`;
+// The list (/situations) carries only the analysis fields lists and counters use; the causal chain, ruled-out causes,
+// evidence and affected sources stay on GET /situations/:id. This was most of a 1.6 MB answer read every minute.
+const LIST_COLS = SITUATION_COLS.replace(
+  "s.analysis",
+  `jsonb_strip_nulls(jsonb_build_object('cause', s.analysis->'cause', 'summary', s.analysis->'summary', 'level', s.analysis->'level',
+     'closedBy', s.analysis->'closedBy', 'impact', s.analysis->'impact',
+     'potential', CASE WHEN s.analysis ? 'potential' THEN jsonb_build_object('total', s.analysis->'potential'->'total') END)) AS analysis`,
+);
 const SITUATION_FROM = `FROM situations s LEFT JOIN customers c ON c.id = s.customer_id
   LEFT JOIN connections k ON k.id = s.connection_id`;
 
@@ -188,11 +196,11 @@ export class SituationsController {
   @Get("situations")
   async situations() {
     const open = await query<Row>(
-      `SELECT ${SITUATION_COLS} ${SITUATION_FROM} WHERE s.closed_at IS NULL
+      `SELECT ${LIST_COLS} ${SITUATION_FROM} WHERE s.closed_at IS NULL
        ORDER BY CASE s.condition WHEN 'broken' THEN 0 WHEN 'degraded' THEN 1 ELSE 2 END, s.opened_at`,
     );
     const resolved = await query<Row>(
-      `SELECT ${SITUATION_COLS} ${SITUATION_FROM}
+      `SELECT ${LIST_COLS} ${SITUATION_FROM}
        WHERE s.closed_at > NOW() - interval '7 days' AND s.merged_into IS NULL
        ORDER BY s.closed_at DESC LIMIT 100`,
     );

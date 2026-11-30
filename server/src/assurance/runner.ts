@@ -97,8 +97,41 @@ const hourlyCache = new Map<
 >();
 const QUALITY_WINDOW_MINUTES = 60;
 
-const failure = (r: { kind: string }, conn: { name: string }) =>
-  `${r.kind.replace("_", " ")} on ${conn.name}`;
+// Each failed read counts once, however many checks share its cached result.
+const counted = new WeakSet<object>();
+const failure = (r: { kind: string }, conn: { id?: string; name: string }) => {
+  const text = `${r.kind.replace("_", " ")} on ${conn.name}`;
+  if (conn.id && (r.kind === "timeout" || r.kind === "unreachable") && !counted.has(r)) {
+    counted.add(r);
+    strike(conn.id, r.kind, text);
+  }
+  return text;
+};
+
+// A Splunk that doesn't answer (30 Nov: one unreachable Splunk made every check round take ~500 s instead of ~2 s,
+// so every customer's results went stale). After it refuses the connection once, or times out twice, within 2 minutes,
+// its remaining checks say so at once (Unknown, integration failed) instead of each waiting for its own timeout. It is
+// asked again after 2 minutes. One slow search alone doesn't trip it.
+const SKIP_MS = 2 * 60_000;
+const strikes = new Map<string, { n: number; at: number; kind: string; text: string }>();
+function strike(id: string, kind: string, text: string, now = Date.now()) {
+  const s = strikes.get(id);
+  const fresh = s && now - s.at <= SKIP_MS;
+  strikes.set(id, { n: fresh ? s.n + 1 : 1, at: now, kind, text });
+}
+export function skipReason(id: string, now = Date.now()): string | null {
+  const s = strikes.get(id);
+  if (!s || now - s.at > SKIP_MS) return null;
+  return s.kind === "unreachable" || s.n >= 2 ? s.text : null;
+}
+function answering(t: ConnectionTarget | null): ConnectionTarget | null {
+  const why = t ? skipReason(t.id) : null;
+  if (t && why)
+    throw new Error(
+      `${t.name} didn't answer earlier in this check round (${why}); OpsX asks it again within 2 minutes.`,
+    );
+  return t;
+}
 
 function notConfigured(kind: BaselineKind, explanation: string): CheckResult {
   return {
@@ -127,7 +160,7 @@ async function ownConnection(
   if (!row) return null;
   if (!cache.targets.has(row.id))
     cache.targets.set(row.id, loadSplunkTarget(row.id));
-  return cache.targets.get(row.id)!;
+  return answering(await cache.targets.get(row.id)!);
 }
 
 async function evaluateAllowanceItem(
@@ -348,7 +381,7 @@ async function connectionOf(
   const id = await itemConnectionId(item.customer_id, item.kind, item.subject);
   if (!id) return null;
   if (!cache.targets.has(id)) cache.targets.set(id, loadSplunkTarget(id));
-  return cache.targets.get(id)!;
+  return answering(await cache.targets.get(id)!);
 }
 
 async function evaluateVolumeItem(
