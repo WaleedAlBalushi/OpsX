@@ -231,9 +231,10 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
+        <SidebarGroup className="flex-1">
           <SidebarGroupLabel>Workspaces</SidebarGroupLabel>
-          <SidebarMenu>
+          {/* Settings sits at the bottom of the rail (nav.ts `bottom`), apart from the working sections. */}
+          <SidebarMenu className="flex-1">
             {WORKSPACES.map((w) => {
               const items = w.items.filter((i) => allowed(i, role) && !i.hidden);
               if (!items.length) return null;
@@ -242,7 +243,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
               // One entry: the section is the link (no fold-out list that repeats its own name).
               if (items.length === 1)
                 return (
-                  <SidebarMenuItem key={w.id}>
+                  <SidebarMenuItem key={w.id} className={cn(w.bottom && "mt-auto")}>
                     <SidebarMenuButton asChild tooltip={w.label} isActive={active}>
                       <NavLink to={items[0]!.to} end={items[0]!.to === "/"}>
                         <w.icon />
@@ -254,7 +255,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
                 );
               if (rail)
                 return (
-                  <SidebarMenuItem key={w.id}>
+                  <SidebarMenuItem key={w.id} className={cn(w.bottom && "mt-auto")}>
                     {/* Non-modal: a modal menu locks scrolling with an injected <style>, which the CSP blocks. */}
                     <DropdownMenu modal={false}>
                       <DropdownMenuTrigger asChild>
@@ -288,7 +289,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
                   </SidebarMenuItem>
                 );
               return (
-                <Collapsible key={w.id} asChild defaultOpen={active} className="group/ws">
+                <Collapsible key={w.id} asChild defaultOpen={active} className={cn("group/ws", w.bottom && "mt-auto")}>
                   <SidebarMenuItem>
                     <CollapsibleTrigger asChild>
                       <SidebarMenuButton tooltip={w.label} isActive={active}>

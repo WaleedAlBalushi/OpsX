@@ -60,7 +60,7 @@ import { EvidenceButton, KeyWithMeaning, RelatedLogs, ServiceStrip, SettingMeani
 // Everything comes from the read-only reader on the Splunk server; secret values arrive already hidden.
 
 type Role = "viewer" | "engineer" | "soc_lead" | "admin";
-interface Target {
+export interface Target {
   id: string; name: string; customer: string | null; status: string | null; cloud: boolean; configured: boolean; environment: string | null;
   server: string | null; version: string | null; enabled: boolean; viewRoles: string[]; canView: boolean;
 }
@@ -1294,7 +1294,7 @@ function CompareView({ base, splunkMode = true, left, right, onSwap }: { base: s
 
 // ---- Effective view --------------------------------------------------------------------------------------------------
 
-function EffectiveView({ splunk }: { splunk: Target }) {
+export function EffectiveView({ splunk }: { splunk: Target }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [conf, setConf] = useState(params.get("conf") ?? "inputs");

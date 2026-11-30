@@ -1,0 +1,296 @@
+import type { ReactNode } from "react";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { api } from "../../api";
+import { useLoad } from "../../ui";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCrumb } from "../crumbs";
+import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { StatusBadge } from "../status";
+import { EffectiveView, FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
+import { SplunkControl } from "./SplunkControl";
+
+// Server workspace (IA restructure S1, docs/rebuild/IA_RESTRUCTURE.md §3): one place per machine. A server is
+// registered once (the server registry, /api/servers); its Splunk, its files (both readers, kept separate on the server)
+// and its AWS instance link to it. Reached from a customer's Environment, Infrastructure › Servers or an investigation.
+// Reads only; every action keeps its approvals (Splunk control runs through the operations engine).
+
+interface ServerRow {
+  id: string;
+  name: string;
+  address: string | null;
+  os: "linux" | "windows";
+  customer_id: string | null;
+  customer_name: string | null;
+  environment: string;
+  tags: Record<string, string>;
+  aws_instance_id: string | null;
+  splunk_host: string | null;
+  source: string;
+  routes: Array<{ bindingId: string; connectionName: string; kind: string; usable: boolean; why: string }>;
+  capability: { available: boolean; why: string };
+}
+interface FileTarget {
+  id: string;
+  name: string;
+  configured: boolean;
+  canView: boolean;
+  customer: string | null;
+  osName: string | null;
+}
+type CfgTarget = ConfigTarget & { serverId: string | null; instanceId: string | null };
+interface AwsRow {
+  id: string;
+  type: string;
+  resource_id: string;
+}
+
+// What OpsX knows about every server, joined once: its Splunk (config reader target), its file reader, its EC2 row.
+function useServerFacts() {
+  const servers = useLoad(() => api.get<ServerRow[]>("/servers"), []);
+  const cfg = useLoad(() => api.get<{ targets: CfgTarget[] }>("/splunk/config/targets").catch(() => ({ targets: [] as CfgTarget[] })), []);
+  const files = useLoad(() => api.get<{ targets: FileTarget[] }>("/server-files/targets").catch(() => ({ targets: [] as FileTarget[] })), []);
+  const splunkOf = (s: ServerRow) => (cfg.data?.targets ?? []).find((t) => t.serverId === s.id) ?? null;
+  const filesOf = (s: ServerRow) => (files.data?.targets ?? []).find((t) => t.id === s.id) ?? null;
+  return { servers, splunkOf, filesOf, ready: !!servers.data && !!cfg.data && !!files.data };
+}
+
+function ServerTable({ rows, splunkOf, filesOf, showCustomer }: { rows: ServerRow[]; splunkOf: (s: ServerRow) => CfgTarget | null; filesOf: (s: ServerRow) => FileTarget | null; showCustomer: boolean }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="pl-5">Server</TableHead>
+          {showCustomer && <TableHead>Customer</TableHead>}
+          <TableHead>Splunk</TableHead>
+          <TableHead>Files</TableHead>
+          <TableHead className="pr-5">Reachable by OpsX</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((s) => {
+          const sp = splunkOf(s);
+          const f = filesOf(s);
+          return (
+            <TableRow key={s.id}>
+              <TableCell className="pl-5">
+                <Link to={`/servers/${s.id}`} className="font-mono text-sm text-primary hover:underline">
+                  {s.name}
+                </Link>
+                <div className="text-xs text-muted-foreground">
+                  {s.environment || "no environment"} · {s.os === "linux" ? "Linux" : "Windows"}
+                  {s.aws_instance_id ? ` · ${s.aws_instance_id}` : ""}
+                </div>
+              </TableCell>
+              {showCustomer && <TableCell className="text-sm">{s.customer_name ?? <span className="text-muted-foreground">Shared</span>}</TableCell>}
+              <TableCell className="text-sm">{sp ? sp.name : <span className="text-muted-foreground">—</span>}</TableCell>
+              <TableCell className="text-sm">{f?.configured ? (f.canView ? "Readable" : "Set up, not for your role") : <span className="text-muted-foreground">Not set up</span>}</TableCell>
+              <TableCell className="max-w-72 pr-5 whitespace-normal">
+                <StatusBadge tone={s.capability.available ? "ok" : "unk"} label={s.capability.available ? "Yes" : "No"} />
+                <div className="mt-1 text-xs text-muted-foreground">{s.capability.why}</div>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
+// Infrastructure › Servers: every registered server, each opening its workspace.
+export function ServersPage() {
+  const { servers, splunkOf, filesOf, ready } = useServerFacts();
+  const list = servers.data ?? [];
+  return (
+    <V3Page>
+      <PageHeader
+        title={servers.data ? `${list.length} registered server${list.length === 1 ? "" : "s"}` : "Servers"}
+        sub="Every machine OpsX knows, with its customer (or shared), its Splunk and its file reader. Open one for its workspace: health, Splunk control, files and configuration."
+        actions={<Button asChild size="sm" variant="outline"><Link to="/workflows/servers">Register servers</Link></Button>}
+      />
+      <ErrorBlock error={servers.error} what="the server list" />
+      {!ready && !servers.error && <LoadingBlock rows={5} />}
+      {ready && list.length === 0 && (
+        <EmptyNote title="No server registered yet" action={<Button asChild size="sm"><Link to="/workflows/servers">Register servers</Link></Button>}>
+          Register a server once (by hand, or from the AWS instances and Splunk hosts OpsX already knows); its Splunk, files and actions then live in its workspace.
+        </EmptyNote>
+      )}
+      {ready && list.length > 0 && (
+        <Section title="Servers" description="Shared servers serve several customers and are never counted as one customer's." flush>
+          <ServerTable rows={list} splunkOf={splunkOf} filesOf={filesOf} showCustomer />
+        </Section>
+      )}
+    </V3Page>
+  );
+}
+
+// Customer › Environment: this customer's servers and the shared ones it relies on.
+export function CustomerServers({ customerId }: { customerId: string }) {
+  const { servers, splunkOf, filesOf, ready } = useServerFacts();
+  const mine = (servers.data ?? []).filter((s) => s.customer_id === customerId);
+  const shared = (servers.data ?? []).filter((s) => !s.customer_id);
+  return (
+    <Section title="Servers" description="Open a server for its health, Splunk control, files and configuration." flush>
+      <ErrorBlock error={servers.error} what="the servers" />
+      {!ready && !servers.error && <div className="px-5"><LoadingBlock rows={3} /></div>}
+      {ready && mine.length === 0 && shared.length === 0 && (
+        <p className="px-5 text-sm text-muted-foreground">
+          No server registered for this customer yet. Register servers in <Link to="/workflows/servers" className="text-primary hover:underline">Automation › Access › Servers</Link>.
+        </p>
+      )}
+      {ready && mine.length > 0 && <ServerTable rows={mine} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} />}
+      {ready && shared.length > 0 && (
+        <div className="mt-4 space-y-2">
+          <p className="px-5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Shared servers (not this customer's alone)</p>
+          <ServerTable rows={shared} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} />
+        </div>
+      )}
+    </Section>
+  );
+}
+
+const SERVER_SECTIONS = [
+  ["", "Overview"],
+  ["splunk", "Splunk"],
+  ["files", "Files"],
+] as const;
+
+// /servers/:id/<section>
+export function ServerWorkspacePage() {
+  const { id = "", section = "" } = useParams();
+  const [params] = useSearchParams();
+  const server = useLoad(() => api.get<ServerRow>(`/servers/${id}`), [id]);
+  const cfg = useLoad(() => api.get<{ targets: CfgTarget[] }>("/splunk/config/targets").catch(() => ({ targets: [] as CfgTarget[] })), []);
+  const files = useLoad(() => api.get<{ targets: FileTarget[] }>("/server-files/targets").catch(() => ({ targets: [] as FileTarget[] })), []);
+  const s = server.data?.id === id ? server.data : null;
+  const aws = useLoad(
+    () => (s?.aws_instance_id ? api.get<AwsRow[]>("/aws/resources").catch(() => [] as AwsRow[]) : Promise.resolve([] as AwsRow[])),
+    [s?.aws_instance_id],
+  );
+  useCrumb(s?.name ?? null);
+  if (server.error)
+    return (
+      <V3Page>
+        <ErrorBlock error={server.error} what="this server" />
+      </V3Page>
+    );
+  if (!s || !cfg.data || !files.data)
+    return (
+      <V3Page>
+        <LoadingBlock rows={6} />
+      </V3Page>
+    );
+  const splunk = cfg.data.targets.find((t) => t.serverId === s.id) ?? null;
+  const fileT = files.data.targets.find((t) => t.id === s.id) ?? null;
+  const ec2 = (aws.data ?? []).find((r) => r.type === "ec2_instance" && r.resource_id === s.aws_instance_id) ?? null;
+  const sections = SERVER_SECTIONS.filter(([k]) => k !== "splunk" || splunk);
+  const here = sections.find(([k]) => k === section)?.[0];
+  if (here === undefined) return <Navigate to={`/servers/${id}`} replace />;
+  const fileMode = params.get("mode") ?? (fileT?.canView ? "" : splunk?.canView ? "splunk" : "");
+  return (
+    <V3Page className="max-w-[1800px]">
+      <PageHeader
+        title={s.name}
+        tone={s.capability.available ? undefined : "unk"}
+        sub={
+          <>
+            {s.customer_id ? (
+              <Link to={`/customers/${s.customer_id}/environment`} className="text-primary hover:underline">
+                {s.customer_name}
+              </Link>
+            ) : (
+              "Shared (several customers)"
+            )}
+            {` · ${s.environment || "no environment"} · ${s.os === "linux" ? "Linux" : "Windows"}`}
+            {s.address ? ` · ${s.address}` : ""}
+            {splunk ? ` · Splunk: ${splunk.name}` : ""}
+          </>
+        }
+      />
+      <LinkTabs label="Server workspace" tabs={sections.map(([k, label]) => ({ label, to: `/servers/${id}${k ? `/${k}` : ""}`, active: here === k }))} />
+      {here === "" && <ServerOverview s={s} splunk={splunk} fileT={fileT} ec2={ec2} />}
+      {here === "splunk" && splunk && (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Start, restart and stop go through approvals and are verified by reading the service back. More about this Splunk:{" "}
+            <Link to={`/infrastructure/${splunk.id}`} className="text-primary hover:underline">environment page</Link>.
+          </p>
+          <SplunkControl splunkId={splunk.id} />
+        </div>
+      )}
+      {here === "files" && <ServerFiles id={id} fileT={fileT} splunk={splunk} mode={fileMode} />}
+    </V3Page>
+  );
+}
+
+function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTarget | null; fileT: FileTarget | null; ec2: AwsRow | null }) {
+  const facts: Array<[string, ReactNode]> = [
+    ["Customer", s.customer_name ?? "Shared (several customers)"],
+    ["Environment", s.environment || "—"],
+    ["Address", <span className="font-mono">{s.address ?? "—"}</span>],
+    ["EC2 instance", ec2 ? <Link to={`/aws/resource/${ec2.id}`} className="font-mono text-primary hover:underline">{s.aws_instance_id}</Link> : <span className="font-mono">{s.aws_instance_id ?? "—"}</span>],
+    ["Splunk host name", <span className="font-mono">{s.splunk_host ?? "—"}</span>],
+    ["Splunk", splunk ? <Link to={`/infrastructure/${splunk.id}`} className="text-primary hover:underline">{splunk.name}</Link> : "—"],
+    ["File reader", fileT?.configured ? (fileT.canView ? "Set up" : "Set up, not for your role") : "Not set up"],
+    ["Tags", Object.entries(s.tags).map(([k, v]) => `${k} = ${v}`).join(" · ") || "—"],
+  ];
+  return (
+    <div className="grid gap-[22px] xl:grid-cols-12">
+      <Section className="xl:col-span-7" title="This server" description="What OpsX has registered for it, and what it is linked to.">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+          {facts.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted-foreground">{k}</dt>
+              <dd className="min-w-0 break-words">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </Section>
+      <Section className="xl:col-span-5" title="How OpsX reaches it" description="Reaching a server allows nothing by itself: each action has its own rule and approvals.">
+        <div className="space-y-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2">
+            <StatusBadge tone={s.capability.available ? "ok" : "unk"} label={s.capability.available ? "Reachable" : "Not reachable"} />
+            <span className="text-muted-foreground">{s.capability.why}</span>
+          </p>
+          {s.routes.length > 0 && (
+            <ul className="divide-y rounded-lg border bg-card">
+              {s.routes.map((r) => (
+                <li key={r.bindingId} className="flex items-start gap-2 px-3 py-2">
+                  <StatusBadge tone={r.usable ? "ok" : "unk"} label={r.usable ? "Works" : "Can't"} />
+                  <span className="text-muted-foreground">{r.why}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link to="/workflows/servers" className="text-primary hover:underline">Change how it is reached</Link>
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+// One Files section (S1): the server's file system and, when it hosts a connected Splunk, its configuration views. The
+// two readers stay separate on the server (different users and scopes); S2 merges them into one tree.
+function ServerFiles({ id, fileT, splunk, mode }: { id: string; fileT: FileTarget | null; splunk: CfgTarget | null; mode: string }) {
+  const tabs = [
+    ...(fileT?.canView ? [["", "Files"]] : []),
+    ...(splunk?.canView ? [["splunk", "Splunk configuration"], ["effective", "Effective settings"]] : []),
+  ] as Array<[string, string]>;
+  if (!tabs.length)
+    return (
+      <EmptyNote title="No file access for your role on this server" action={<Button asChild size="sm" variant="outline"><Link to="/servers/files/access">File reader set-up</Link></Button>}>
+        {fileT?.configured || splunk?.configured
+          ? "A reader is set up here, but not for your role. An admin allows roles in the reader's Access view."
+          : "Neither the file reader nor the Splunk configuration reader is set up on this server yet. An admin installs one (one paste on the server) and connects it."}
+      </EmptyNote>
+    );
+  const active = tabs.some(([k]) => k === mode) ? mode : tabs[0]![0];
+  return (
+    <div className="space-y-3">
+      {tabs.length > 1 && <LinkTabs label="Files views" variant="pills" tabs={tabs.map(([k, label]) => ({ label, to: `/servers/${id}/files${k ? `?mode=${k}` : ""}`, active: active === k }))} />}
+      {active === "" && fileT && <FileExplorer key={`f-${id}`} base={`/server-files/${id}`} mode="server" />}
+      {active === "splunk" && splunk && <FileExplorer key={`s-${splunk.id}`} base={`/splunk/config/${splunk.id}`} mode="splunk" splunkId={splunk.id} />}
+      {active === "effective" && splunk && <EffectiveView key={`e-${splunk.id}`} splunk={splunk} />}
+    </div>
+  );
+}

@@ -63,6 +63,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | `/splunk/diagnostics` | `SplunkLogs.tsx` | `assurance/logs.controller.ts`, `splunkd-patterns.ts`, `connectors/splunkd-log.ts` |
 | `/splunk/searches` | `Searches.tsx` | `assurance/views.controller.ts` (`telemetry/scheduled-searches`), `cron.ts` |
 | `/splunk/forwarders` | `Forwarders.tsx` | `assurance/workspaces.controller.ts` |
+| `/customers/:id/:section` (customer workspace), `/servers`, `/servers/:id/:section` (server workspace, IA restructure S1) | `app/pages/Customers.tsx` (`CustomerPage` sections, `CustomerEnvironment`), `app/pages/ServerWorkspace.tsx` (`ServersPage`, `ServerWorkspacePage`, `CustomerServers`) | `execution/servers.controller.ts`, `splunk-config/config.controller.ts` (`targets`), `server-files/server-files.controller.ts` (`targets`) |
 | `/aws`, `/aws/:tab`, `/aws/resource/:rowId`, `/aws/investigate/:id` | `AwsOperations.tsx` (7 sections, old tab URLs redirect), `AwsCommandCenter.tsx` (Situation Room), `AwsInvestigation.tsx` (one investigation per problem; `SecurityInvestigations` is Security's default view), `AwsResource360.tsx` + `AwsResourceWorkspace.tsx` (+ files in §4) | `aws/aws.controller.ts`, `aws/billing.controller.ts` |
 | `/topology`, `/topology/impact`, `/topology/flow` | `Topology.tsx`, `topology/Canvas.tsx` (drawing), `topology/NodePanel.tsx`, `topology/model.ts` | `assurance/topology-model.ts`, `topology.ts`, `topology.controller.ts` |
 | `/workflows[/:id]` | `WorkflowStudio.tsx`, `WorkflowParts.tsx` | `workflows/` (§3) |

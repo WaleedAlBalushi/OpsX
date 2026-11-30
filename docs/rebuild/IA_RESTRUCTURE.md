@@ -1,6 +1,6 @@
 # OpsX information architecture restructure: proposal
 
-Status: **proposal, waiting for the owner's agreement** (§9). Written 30 Nov 2026 from the real repository
+Status: **agreed by the owner on 30 Nov ("Agree, start S1")**. S1 is built (progress row IA-S1 in `V3_PROGRESS.md`). Written 30 Nov 2026 from the real repository
 (`web/src/app/nav.ts`, `web/src/main.tsx`, the object pages) at `1e6f7e5`. No Phase 5 work is part of this.
 
 Goal (owner): one connected SOC engineering platform. *Open a customer → understand its environment → find a problem →

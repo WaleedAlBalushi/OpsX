@@ -12,6 +12,13 @@ import { CustomerSplunkV3 } from "./Splunk";
 import { CustomerIngestion } from "./Ingestion";
 import { GapDoc, type GapCustomer } from "../../pages/Reports";
 import { CustomerTopologyV3 } from "./Topology";
+import { CustomerServers } from "./ServerWorkspace";
+import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./Telemetry";
+import { TelemetrySourcesPage } from "./TelemetrySources";
+import { DeliveryPage } from "./Delivery";
+import { AlarmsPage, SituationsPage } from "./Investigations";
+import { ActivityPage, ChangesPage } from "./Operations";
+import { WhatChangedPage } from "./WhatChanged";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -406,20 +413,58 @@ interface CustomerRecord {
   connections: Array<{ id: string; name: string; kind: string; status: string; last_test_at: string | null }>;
 }
 
-const TABS = [
-  ["profile", "Overview"],
+// The customer workspace (IA restructure S1, docs/rebuild/IA_RESTRUCTURE.md §3): everything about one customer under
+// /customers/:id/<section>. Opening a customer sets the customer scope, so the sections reuse the shared pages already
+// filtered to it; shared infrastructure stays visible and marked as shared.
+const SECTIONS = [
+  ["", "Overview"],
+  ["environment", "Environment"],
   ["telemetry", "Telemetry"],
-  ["ingestion", "Ingestion"],
-  ["siem", "Splunk"],
-  ["aws", "AWS"],
-  ["topology", "Topology"],
+  ["problems", "Problems"],
+  ["changes", "Changes"],
+  ["map", "Map"],
   ["evidence", "Evidence"],
   ["setup", "Setup"],
 ] as const;
-type Tab = (typeof TABS)[number][0];
+type Tab = (typeof SECTIONS)[number][0];
+// Old ?tab= addresses (links in emails, reports and bookmarks) → the section that holds them now.
+const OLD_TAB: Record<string, string> = {
+  telemetry: "telemetry",
+  ingestion: "telemetry?mode=ingestion",
+  baseline: "telemetry?mode=baselines",
+  siem: "environment",
+  aws: "environment",
+  topology: "map",
+  evidence: "evidence",
+  setup: "setup",
+};
+// Views inside a section, as a small pill group (design language: one tab row; sub-views are segmented controls).
+const MODES: Record<string, Array<[string, string]>> = {
+  telemetry: [
+    ["", "Sources"],
+    ["matrix", "Matrix"],
+    ["history", "History"],
+    ["volume", "Volume & quality"],
+    ["blindspots", "Blind spots"],
+    ["delivery", "Delivery check"],
+    ["ingestion", "Ingestion & licence"],
+    ["baselines", "Baselines"],
+  ],
+  problems: [
+    ["", "Alarms"],
+    ["situations", "Situations & maintenance"],
+  ],
+  changes: [
+    ["", "Waiting for a decision"],
+    ["scheduled", "Scheduled"],
+    ["history", "Change history"],
+    ["timeline", "What changed"],
+    ["activity", "Activity log"],
+  ],
+};
 
 export function CustomerPage() {
-  const { id = "" } = useParams();
+  const { id = "", section = "" } = useParams();
   const canEdit = useCanEdit();
   const customer = useLoad(() => api.get<CustomerRecord>(`/customers/${id}`), [id]);
   useCrumb(customer.data?.id === id ? customer.data.name : null);
@@ -434,9 +479,10 @@ export function CustomerPage() {
   const me = at >= 0 ? order[at] : null;
   const prev = at > 0 ? order[at - 1] : order[order.length - 1];
   const next = at >= 0 ? order[(at + 1) % order.length] : order[0];
-  const asked = params.get("tab") === "baseline" ? "setup" : params.get("tab");
-  const tab: Tab = (TABS.find(([k]) => k === asked)?.[0] ?? "profile") as Tab;
-  const keep = (to: string) => `/customers/${to}${tab !== "profile" ? `?tab=${tab}` : ""}`;
+  const oldTab = params.get("tab");
+  const tab: Tab = (SECTIONS.find(([k]) => k === section)?.[0] ?? "") as Tab;
+  const mode = params.get("mode") ?? "";
+  const keep = (to: string) => `/customers/${to}${tab ? `/${tab}` : ""}`;
   // "[" and "]" go to the previous / next customer and keep the open tab.
   useEffect(() => {
     if (order.length < 2) return;
@@ -448,6 +494,11 @@ export function CustomerPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+  // An old ?tab= address lands on its section (the query's other parts are dropped: they only ever carried the tab).
+  if (oldTab !== null && !section) {
+    const to = OLD_TAB[oldTab];
+    return <Navigate to={`/customers/${id}${to ? `/${to}` : ""}`} replace />;
+  }
   if (customer.error)
     return (
       <V3Page>
@@ -492,18 +543,26 @@ export function CustomerPage() {
           </div>
         )}
       </div>
-      {/* One page per customer (redesign, decision 2): Overview links into each section for this customer, Setup holds
-          its settings. The other views stay reachable by their old ?tab= address (shown here only while open), so no
-          link breaks and nothing is lost; they are no longer seven copies of whole workspaces in the tab row. */}
+      {/* The customer workspace's one section row (IA restructure S1). */}
       <LinkTabs
-        label="Customer areas"
-        tabs={TABS.filter(([key]) => key === "profile" || key === "setup" || key === tab).map(([key, label]) => ({
-          label,
-          to: key === "profile" ? `/customers/${id}` : `/customers/${id}?tab=${key}`,
-          active: tab === key,
-        }))}
+        label="Customer workspace"
+        tabs={SECTIONS.map(([key, label]) => ({ label, to: `/customers/${id}${key ? `/${key}` : ""}`, active: tab === key }))}
       />
-      {tab === "profile" && <Overview customerId={id} />}
+      {MODES[tab] && (
+        <LinkTabs
+          label={`${SECTIONS.find(([k]) => k === tab)?.[1]} views`}
+          variant="pills"
+          tabs={MODES[tab]!.map(([key, label]) => ({ label, to: `/customers/${id}/${tab}${key ? `?mode=${key}` : ""}`, active: mode === key }))}
+        />
+      )}
+      {tab === "" && <Overview customerId={id} />}
+      {tab === "environment" && <CustomerEnvironment customerId={id} />}
+      {tab === "telemetry" &&
+        (mode === "matrix" ? <MatrixPage /> : mode === "history" ? <HistoryPage /> : mode === "volume" ? <VolumeQualityPage /> : mode === "blindspots" ? <BlindSpotsPage /> : mode === "delivery" ? <DeliveryPage /> : mode === "ingestion" ? <CustomerIngestion customerId={id} /> : mode === "baselines" ? <CustomerBaseline customerId={c.id} customerName={c.name} canEdit={canEdit} /> : <TelemetrySourcesPage />)}
+      {tab === "problems" && (mode === "situations" ? <SituationsPage /> : <AlarmsPage />)}
+      {tab === "changes" &&
+        (mode === "timeline" ? <WhatChangedPage /> : mode === "activity" ? <ActivityPage /> : <ChangesPage section={mode === "scheduled" ? "scheduled" : mode === "history" ? "history" : "pending"} />)}
+      {tab === "map" && <CustomerTopologyV3 customerId={id} />}
       {tab === "setup" && (
         <Setup
           c={c}
@@ -514,31 +573,37 @@ export function CustomerPage() {
           }}
         />
       )}
-      {tab === "ingestion" && <CustomerIngestion customerId={id} />}
-      {tab === "siem" && <CustomerSplunkV3 customerId={id} />}
-      {tab === "topology" && <CustomerTopologyV3 customerId={id} />}
-      {tab !== "profile" && tab !== "setup" && tab !== "ingestion" && tab !== "siem" && tab !== "topology" && (
+      {tab === "evidence" && (
         <div className="legacy flex flex-col gap-4">
-          {/* The rebuilt sections, scoped to this customer, replace the old embedded copies (design language: one place
-              per kind of information). Old links with ?tab=telemetry or ?tab=aws land there. */}
-          {tab === "telemetry" && <Navigate to={`/telemetry?customer=${id}`} replace />}
-          {tab === "aws" && <Navigate to={`/aws?customer=${id}`} replace />}
-          {tab === "evidence" && (
-            <>
-              <div className="v3 flex flex-wrap gap-2">
-                <Button asChild variant="outline" size="sm">
-                  <Link to="/telemetry/delivery">Delivery check</Link>
-                </Button>
-                <Button asChild variant="outline" size="sm">
-                  <Link to="/reports">All reports</Link>
-                </Button>
-              </div>
-              <GapDoc customer={c as unknown as GapCustomer} />
-            </>
-          )}
+          <div className="v3 flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/customers/${id}/telemetry?mode=delivery`}>Delivery check</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/reports?customer=${id}`}>Reports for this customer</Link>
+            </Button>
+          </div>
+          <GapDoc customer={c as unknown as GapCustomer} />
         </div>
       )}
     </V3Page>
+  );
+}
+
+// --- Environment: what this customer runs on ------------------------------------------------------------------------
+// Its servers (and the shared ones it relies on), its Splunk environments, and its AWS resources. Each opens its own
+// workspace; shared infrastructure is marked, never counted as this customer's alone.
+function CustomerEnvironment({ customerId }: { customerId: string }) {
+  return (
+    <div className="flex flex-col gap-[22px]">
+      <CustomerServers customerId={customerId} />
+      <CustomerSplunkV3 customerId={customerId} />
+      <Section title="AWS" description="AWS resources in this customer's accounts, and shared accounts it uses, with their health, exposure and cost.">
+        <Button asChild size="sm" variant="outline">
+          <Link to={`/aws?customer=${customerId}`}>Open AWS for this customer</Link>
+        </Button>
+      </Section>
+    </div>
   );
 }
 
@@ -1130,7 +1195,14 @@ function Setup({ c, canEdit, onChanged }: { c: CustomerRecord; canEdit: boolean;
           )}
         </Section>
       </div>
-      <CustomerBaseline customerId={c.id} customerName={c.name} canEdit={canEdit} />
+      {/* Baselines live in this customer's Telemetry section (one home). */}
+      <p className="text-sm text-muted-foreground">
+        Baselines (what this customer should send) are in{" "}
+        <Link to={`/customers/${c.id}/telemetry?mode=baselines`} className="text-primary hover:underline">
+          Telemetry › Baselines
+        </Link>
+        .
+      </p>
     </div>
   );
 }

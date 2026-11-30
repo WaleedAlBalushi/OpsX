@@ -24,8 +24,8 @@ const ROUTES = [...MAIN.slice(MAIN.indexOf("<AppShell>")).matchAll(/<Route\s+pat
 const items = WORKSPACES.flatMap((w) => w.items.map((i) => ({ w, i })));
 
 describe("V3 navigation registry: one home per capability", () => {
-  it("has ten sections and no duplicate sidebar destination", () => {
-    expect(WORKSPACES.length).toBe(10);
+  it("has eight working sections plus Settings, and no duplicate sidebar destination", () => {
+    expect(WORKSPACES.length).toBe(9);
     const all = items.map(({ i }) => i.to);
     expect(new Set(all).size).toBe(all.length);
   });
@@ -60,38 +60,38 @@ describe("V3 navigation registry: one home per capability", () => {
     expect(at("/issues/0b9f-alarm")).toBe("problems / Queue");
     expect(at("/issues/situations/42")).toBe("problems / Situations & maintenance");
     expect(at("/aws/investigate/abc")).toBe("problems / AWS problems");
-    expect(at("/issues/changed")).toBe("changes / What changed");
-    expect(at("/telemetry/matrix")).toBe("telemetry / Sources");
-    expect(at("/telemetry/delivery")).toBe("telemetry / Sources");
-    expect(at("/connections/baselines")).toBe("telemetry / Baselines");
+    expect(at("/issues/changed")).toBe("changes / Timeline");
+    expect(at("/telemetry/matrix")).toBe("customers / Telemetry");
+    expect(at("/telemetry/delivery")).toBe("customers / Telemetry");
+    expect(at("/connections/baselines")).toBe("customers / Baselines");
     expect(at("/connections/manage")).toBe("settings / Connections");
     expect(at("/customers/abc")).toBe("customers / Customers");
-    expect(at("/topology/flow")).toBe("map / Topology");
-    expect(at("/topology/aws")).toBe("map / Topology");
+    expect(at("/topology/flow")).toBe("infrastructure / Fleet map");
+    expect(at("/topology/aws")).toBe("infrastructure / Fleet map");
   });
 
   it("splits AWS by what the engineer is doing", () => {
-    expect(at("/aws")).toBe("platforms / AWS");
-    expect(at("/aws/resource/abc")).toBe("platforms / AWS");
-    expect(at("/aws/recovery")).toBe("platforms / Backup & DR");
+    expect(at("/aws")).toBe("infrastructure / AWS");
+    expect(at("/aws/resource/abc")).toBe("infrastructure / AWS");
+    expect(at("/aws/recovery")).toBe("infrastructure / Backup & DR");
     expect(at("/aws/operations")).toBe("changes / Operations");
   });
 
   it("keeps automation and changes apart, with status as a filter", () => {
     expect(at("/workflows")).toBe("automation / Workflows");
     expect(at("/workflows/abc-123")).toBe("automation / Workflows");
-    expect(at("/workflows/activity")).toBe("automation / Runs & approvals");
+    expect(at("/workflows/activity")).toBe("automation / Workflows");
     expect(at("/workflows/commands")).toBe("automation / Access");
     expect(at("/workflows/integrations")).toBe("automation / Access");
     expect(at("/playbooks")).toBe("automation / Playbooks");
     expect(at("/changes/history")).toBe("changes / Change requests");
     expect(at("/changes/scheduled")).toBe("changes / Change requests");
     expect(locate("/changes")!.item.viewStyle).toBe("filter");
-    expect(at("/activity")).toBe("changes / Activity log");
+    expect(at("/activity")).toBe("changes / Timeline");
   });
 
   it("keeps old addresses working", () => {
-    expect(at("/infrastructure/abc")).toBe("platforms / Splunk");
+    expect(at("/infrastructure/abc")).toBe("infrastructure / Splunk");
     expect(at("/changes/decide/token")).toBe("changes / Change requests");
     expect(at("/account")).toBe("settings / My account");
   });
@@ -141,10 +141,10 @@ describe("Routes in main.tsx against the registry", () => {
 describe("Breadcrumbs", () => {
   it("names section, item and view; the current page is not a link", () => {
     expect(trail("/")).toBe("Home");
-    expect(trail("/telemetry")).toBe("Telemetry › Sources");
-    expect(trail("/telemetry/matrix")).toBe("Telemetry › Sources→/telemetry › Matrix");
+    expect(trail("/telemetry")).toBe("Customers › Telemetry");
+    expect(trail("/telemetry/matrix")).toBe("Customers › Telemetry→/telemetry › Matrix");
     expect(trail("/customers")).toBe("Customers");
-    expect(trail("/aws/explore")).toBe("Platforms › AWS→/aws › Explore");
+    expect(trail("/aws/explore")).toBe("Infrastructure › AWS→/aws › Explore");
     expect(trail("/changes/history")).toBe("Changes › Change requests→/changes › History");
   });
 
@@ -152,7 +152,7 @@ describe("Breadcrumbs", () => {
     expect(trail("/customers/abc", "Aster")).toBe("Customers→/customers › Aster");
     expect(trail("/issues/abc", "Host not reporting")).toBe("Problems › Queue→/issues › Host not reporting");
     expect(trail("/aws/investigate/x", "Instance down")).toBe("Problems › AWS problems→/aws › Instance down");
-    expect(trail("/infrastructure/env1", "opsx-splunk-01")).toBe("Platforms › Splunk→/splunk › opsx-splunk-01");
+    expect(trail("/infrastructure/env1", "opsx-splunk-01")).toBe("Infrastructure › Splunk→/splunk › opsx-splunk-01");
     // While the object loads, the trail ends at its list, still a link back.
     expect(trail("/issues/abc")).toBe("Problems › Queue→/issues");
   });

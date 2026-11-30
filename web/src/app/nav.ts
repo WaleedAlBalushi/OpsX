@@ -2,8 +2,7 @@ import {
   Building2,
   FileText,
   LayoutDashboard,
-  Network,
-  Radio,
+  SearchCode,
   Server,
   Settings,
   Siren,
@@ -56,15 +55,20 @@ export interface Workspace {
   question: string;
   icon: LucideIcon;
   items: NavItem[];
+  /** Drawn at the bottom of the rail (Settings), apart from the working sections. */
+  bottom?: boolean;
 }
 
 const LEADS: Role[] = ["soc_lead", "admin"];
 
+// IA restructure S1 (docs/rebuild/IA_RESTRUCTURE.md): 8 working sections plus Settings at the bottom of the rail.
+// Customer-specific work opens in the customer workspace (/customers/:id/<section>), server work in the server
+// workspace (/servers/:id/<section>); these sections keep the shared, cross-customer views and every old address.
 export const WORKSPACES: Workspace[] = [
   {
     id: "home",
     label: "Home",
-    question: "What needs me now, across every customer and provider?",
+    question: "What needs me now, across every customer?",
     icon: LayoutDashboard,
     items: [
       { label: "Shift board", to: "/" },
@@ -73,32 +77,16 @@ export const WORKSPACES: Workspace[] = [
     ],
   },
   {
-    id: "problems",
-    label: "Problems",
-    question: "What is wrong, why, and is it fixed?",
-    icon: Siren,
-    items: [
-      { label: "Queue", to: "/issues", counter: "issues" },
-      { label: "Situations & maintenance", to: "/issues/situations" },
-      // An AWS problem opens its investigation here, wherever it was listed (Home, AWS overview, AWS Security).
-      { label: "AWS problems", to: "/aws/investigate", hidden: true, crumbTo: "/aws" },
-    ],
-  },
-  {
     id: "customers",
     label: "Customers",
-    question: "What did we promise each customer, and what proves it?",
+    question: "What did we promise each customer, and is it delivered?",
     icon: Building2,
-    items: [{ label: "Customers", to: "/customers" }],
-  },
-  {
-    id: "telemetry",
-    label: "Telemetry",
-    question: "Is every expected source sending, within its allowance?",
-    icon: Radio,
     items: [
+      // A customer opens its own workspace: Overview, Environment, Telemetry, Problems, Changes, Map, Evidence, Setup.
+      { label: "Customers", to: "/customers" },
+      // The same customer data across all customers (each also opens inside the customer's workspace).
       {
-        label: "Sources",
+        label: "Telemetry",
         to: "/telemetry",
         views: [
           { label: "Sources", to: "/telemetry" },
@@ -106,7 +94,6 @@ export const WORKSPACES: Workspace[] = [
           { label: "History", to: "/telemetry/history" },
           { label: "Volume & quality", to: "/telemetry/volume" },
           { label: "Blind spots", to: "/telemetry/blindspots" },
-          // Was also a Problems entry: one home now, here, next to the sources it tests.
           { label: "Delivery check", to: "/telemetry/delivery" },
         ],
       },
@@ -119,16 +106,29 @@ export const WORKSPACES: Workspace[] = [
           { label: "Capacity warnings", to: "/ingestion/capacity" },
         ],
       },
-      // Was also a Connections view: one home now, here.
       { label: "Baselines", to: "/connections/baselines" },
     ],
   },
   {
-    id: "platforms",
-    label: "Platforms",
-    question: "Is every Splunk and AWS environment reachable, healthy, protected?",
+    id: "problems",
+    label: "Problems",
+    question: "What is wrong across the fleet, why, and is it fixed?",
+    icon: Siren,
+    items: [
+      { label: "Queue", to: "/issues", counter: "issues" },
+      { label: "Situations & maintenance", to: "/issues/situations" },
+      // An AWS problem opens its investigation here, wherever it was listed (Home, AWS overview, AWS Security).
+      { label: "AWS problems", to: "/aws/investigate", hidden: true, crumbTo: "/aws" },
+    ],
+  },
+  {
+    id: "infrastructure",
+    label: "Infrastructure",
+    question: "What do we run, for whom, and is it healthy?",
     icon: Server,
     items: [
+      // Every registered server; each opens its workspace (Overview, Splunk, Files, Logs, Activity).
+      { label: "Servers", to: "/servers" },
       {
         label: "Splunk",
         to: "/splunk",
@@ -141,22 +141,12 @@ export const WORKSPACES: Workspace[] = [
           { label: "Forwarders", to: "/splunk/forwarders" },
         ],
       },
-      // Phase 3 (ADR-0012): saved, parameterised SPL run on several Splunks, native macros. Its own item: five views.
-      {
-        label: "Search studio",
-        to: "/splunk/search",
-        views: [
-          { label: "Search", to: "/splunk/search" },
-          { label: "Library", to: "/splunk/search/library" },
-          { label: "Macros", to: "/splunk/search/macros" },
-          { label: "Runs", to: "/splunk/search/runs" },
-          { label: "Access", to: "/splunk/search/access" },
-        ],
-      },
-      // Phase 4 (ADR-0014): read-only Splunk configuration files, btool's merged result, and who may view them.
+      // Both explorers now open inside a server's Files section; their fleet pages stay reachable (and for set-up).
       {
         label: "Configuration",
         to: "/splunk/config",
+        hidden: true,
+        searchable: true,
         views: [
           { label: "Explorer", to: "/splunk/config" },
           { label: "Effective", to: "/splunk/config/effective" },
@@ -164,10 +154,11 @@ export const WORKSPACES: Workspace[] = [
           { label: "Access", to: "/splunk/config/access" },
         ],
       },
-      // ADR-0015: read-only file browsing on any registered Linux server.
       {
         label: "Server files",
         to: "/servers/files",
+        hidden: true,
+        searchable: true,
         views: [
           { label: "Explorer", to: "/servers/files" },
           { label: "Access", to: "/servers/files/access" },
@@ -184,18 +175,8 @@ export const WORKSPACES: Workspace[] = [
           { label: "Accounts & Access", to: "/aws/accounts" },
         ],
       },
-      // Its own entry, not under AWS: DR covers Splunk backup, restore rehearsal and migration too (parity 6.3–6.8).
-      { label: "Backup & DR", to: "/aws/recovery" },
-    ],
-  },
-  {
-    id: "map",
-    label: "Map",
-    question: "How is it connected, and what does a problem reach?",
-    icon: Network,
-    items: [
       {
-        label: "Topology",
+        label: "Fleet map",
         to: "/topology",
         views: [
           { label: "Fleet", to: "/topology" },
@@ -203,8 +184,29 @@ export const WORKSPACES: Workspace[] = [
           { label: "Telemetry flow", to: "/topology/flow" },
           { label: "Impact", to: "/topology/impact" },
           { label: "Dependencies", to: "/topology/relationships" },
-          // Was AWS › Explore › Map: every diagram lives in Map.
           { label: "AWS network", to: "/topology/aws" },
+        ],
+      },
+      // DR covers Splunk backup, restore rehearsal and migration too (parity 6.3–6.8), so not under AWS.
+      { label: "Backup & DR", to: "/aws/recovery" },
+    ],
+  },
+  {
+    id: "search",
+    label: "Search",
+    question: "What does the data say, in one or many Splunks?",
+    icon: SearchCode,
+    items: [
+      // Phase 3 (ADR-0012): shared across customers; opened from a customer it starts on that customer's Splunks.
+      {
+        label: "Search studio",
+        to: "/splunk/search",
+        views: [
+          { label: "Search", to: "/splunk/search" },
+          { label: "Library", to: "/splunk/search/library" },
+          { label: "Macros", to: "/splunk/search/macros" },
+          { label: "Runs", to: "/splunk/search/runs" },
+          { label: "Access", to: "/splunk/search/access" },
         ],
       },
     ],
@@ -219,7 +221,7 @@ export const WORKSPACES: Workspace[] = [
         label: "Change requests",
         to: "/changes",
         counter: "changes",
-        // Waiting, scheduled and done are one list filtered by status (were three sidebar entries).
+        // Waiting, scheduled and done are one list filtered by status.
         viewStyle: "filter",
         views: [
           { label: "Waiting for a decision", to: "/changes" },
@@ -229,8 +231,16 @@ export const WORKSPACES: Workspace[] = [
       },
       // AWS and Splunk service operations (ADR-0010, ADR-0011): one queue, one approval flow.
       { label: "Operations", to: "/aws/operations" },
-      { label: "What changed", to: "/issues/changed" },
-      { label: "Activity log", to: "/activity", roles: ["engineer", "soc_lead", "admin"] },
+      // One timeline of what happened: what changed, and every action taken (S5 merges them into one stream).
+      {
+        label: "Timeline",
+        to: "/issues/changed",
+        match: ["/issues/changed", "/activity"],
+        views: [
+          { label: "What changed", to: "/issues/changed" },
+          { label: "Activity log", to: "/activity" },
+        ],
+      },
     ],
   },
   {
@@ -239,11 +249,19 @@ export const WORKSPACES: Workspace[] = [
     question: "What runs by itself, and did it work?",
     icon: Workflow,
     items: [
-      { label: "Workflows", to: "/workflows" },
-      { label: "Runs & approvals", to: "/workflows/activity", counter: "approvals" },
+      // Runs and their approvals are a view of the workflows they belong to.
+      {
+        label: "Workflows",
+        to: "/workflows",
+        counter: "approvals",
+        views: [
+          { label: "Workflows", to: "/workflows" },
+          { label: "Runs & approvals", to: "/workflows/activity" },
+        ],
+      },
       { label: "Playbooks", to: "/playbooks" },
       {
-        // Servers, commands and APIs are what automation may reach: one entry with three views (were three entries).
+        // Servers, commands and APIs automation may reach (moves to Settings › Integrations & access in S5).
         label: "Access",
         to: "/workflows/servers",
         match: ["/workflows/servers", "/workflows/commands", "/workflows/integrations"],
@@ -270,6 +288,7 @@ export const WORKSPACES: Workspace[] = [
     label: "Settings",
     question: "Connections, people and the platform itself.",
     icon: Settings,
+    bottom: true,
     items: [
       {
         label: "Connections",
@@ -291,7 +310,6 @@ export const WORKSPACES: Workspace[] = [
     ],
   },
 ];
-
 // Old addresses → their one home. main.tsx renders these; nav.test.ts checks that every target has a home and that
 // no redirect leads to another redirect. Query strings in a target are kept.
 export const REDIRECTS: Array<[from: string, to: string]> = [

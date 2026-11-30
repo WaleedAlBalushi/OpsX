@@ -35,6 +35,7 @@ import { DiagnosticsPage, ForwardersPage, ScheduledSearchesPage, ServerPerforman
 import { SearchStudioPage } from "./app/pages/SearchStudio";
 import { SplunkConfigPage } from "./app/pages/SplunkConfig";
 import { ServerFilesPage } from "./app/pages/ServerFiles";
+import { ServersPage, ServerWorkspacePage } from "./app/pages/ServerWorkspace";
 import { ArchitecturePage, AwsNetworkPage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
@@ -217,6 +218,8 @@ function Routed() {
         <Route path="/classic/issues/:id" element={<IssueWhy />} />
         <Route path="/customers" element={<CustomersPage />} />
         <Route path="/customers/:id" element={<CustomerPage />} />
+        {/* Customer workspace sections (IA restructure S1). */}
+        <Route path="/customers/:id/:section" element={<CustomerPage />} />
         <Route path="/classic/customers" element={<Customers />} />
         <Route path="/classic/customers/:id" element={<CustomerDetail />} />
         <Route path="/telemetry" element={<TelemetrySourcesPage />} />
@@ -274,6 +277,10 @@ function Routed() {
         <Route path="/splunk/search/:view" element={<SearchStudioPage />} />
         <Route path="/splunk/config" element={<SplunkConfigPage />} />
         <Route path="/splunk/config/:view" element={<SplunkConfigPage />} />
+        {/* Server workspace (IA restructure S1); the static /servers/files routes below still win over :id. */}
+        <Route path="/servers" element={<ServersPage />} />
+        <Route path="/servers/:id" element={<ServerWorkspacePage />} />
+        <Route path="/servers/:id/:section" element={<ServerWorkspacePage />} />
         <Route path="/servers/files" element={<ServerFilesPage />} />
         <Route path="/servers/files/:view" element={<ServerFilesPage />} />
         <Route path="/classic/splunk/searches" element={<SearchesPage />} />
