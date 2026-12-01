@@ -42,7 +42,7 @@ export function WhatChangedPage() {
   const acts = useLoad(
     () =>
       api
-        .get<{ rows: Act[]; next: string | null; missing?: boolean }>(`/activity?category=${ACT_CATEGORIES}&from=${encodeURIComponent(new Date(Date.now() - hours * 3_600_000).toISOString())}${scope ? `&customer=${scope}` : ""}`)
+        .get<{ rows: Act[]; next: string | null; missing?: boolean }>(`/activity?category=${ACT_CATEGORIES}&routine=hide&from=${encodeURIComponent(new Date(Date.now() - hours * 3_600_000).toISOString())}${scope ? `&customer=${scope}` : ""}`)
         .catch(() => ({ rows: [] as Act[], next: null, missing: true })),
     [scope, hours],
   );

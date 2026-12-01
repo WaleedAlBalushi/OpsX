@@ -40,6 +40,27 @@ const COLS = `e.id::text AS id, e.occurred_at, e.observed_at, e.source, e.source
   e.approval_ref, e.run_id, e.evidence, e.hash, ${CHANGE_MATCH} AS change`;
 
 type Q = Record<string, string | undefined>;
+
+// Routine AWS calls (Phase 5 C4): agents and services checking in, not someone changing something. On the lab, 98 of
+// the last 100 AWS events were ssm:UpdateInstanceInformation. With ?routine=hide they are left out of the list and
+// counted by GET /activity/routine; the rows themselves are kept for forensic use.
+export const ROUTINE_ACTIONS: Record<string, string> = {
+  "ssm:UpdateInstanceInformation": "SSM agent check-in",
+  "ssm:UpdateInstanceAssociationStatus": "SSM agent association status",
+  "ssm:PutInventory": "SSM agent inventory upload",
+  "ssm:PutComplianceItems": "SSM agent compliance upload",
+  "ec2messages:AcknowledgeMessage": "SSM agent message",
+  "ec2messages:DeleteMessage": "SSM agent message",
+  "ec2messages:SendReply": "SSM agent message",
+  "ssmmessages:CreateControlChannel": "SSM session channel",
+  "ssmmessages:OpenControlChannel": "SSM session channel",
+  "logs:PutLogEvents": "Log delivery",
+  "logs:CreateLogStream": "Log delivery",
+  "monitoring:PutMetricData": "Metric upload",
+  "cloudwatch:PutMetricData": "Metric upload",
+};
+const ROUTINE_LIST = Object.keys(ROUTINE_ACTIONS);
+
 const SOURCES = [
   "opsx",
   "aws_cloudtrail",
@@ -121,6 +142,9 @@ export function filters(
       `(e.action ILIKE ${n} OR e.actor ILIKE ${n} OR e.resources::text ILIKE ${n} OR e.customer ILIKE ${n})`,
     );
   }
+  if (q.routine === "hide") add("NOT (e.action = ANY(?))", ROUTINE_LIST);
+  else if (q.routine === "only") add("e.action = ANY(?)", ROUTINE_LIST);
+  else if (q.routine) throw new BadRequestException("routine is hide or only.");
   if (q.approval === "none")
     w.push(
       `e.category = 'aws_call' AND e.result = 'succeeded' AND (e.evidence->>'operation') IS NULL AND (${CHANGE_MATCH}) IS NULL`,
@@ -202,6 +226,22 @@ export class ActivityController {
     const out = rows.slice(0, 100).map((r) => shape(r, lead));
     const last = out.at(-1) as (typeof out)[number] & { k?: string };
     return { rows: out, next: more && last ? `${last.k}|${last.id}` : null };
+  }
+
+  // Routine calls for the same filters, as one count per call (what the list hides with ?routine=hide).
+  @Get("routine")
+  async routine(@Query() q: Q, @Req() req: AuthedRequest) {
+    const { where, params } = filters({ ...q, routine: "only" }, isLead(req));
+    const rows = await query<{ action: string; n: number; last: string; resources: number }>(
+      `SELECT e.action, count(*)::int AS n, max(e.occurred_at) AS last,
+         count(DISTINCT e.resources::text)::int AS resources
+       FROM activity_events e ${where} GROUP BY e.action ORDER BY n DESC LIMIT 50`,
+      params,
+    );
+    return {
+      total: rows.reduce((m, r) => m + r.n, 0),
+      calls: rows.map((r) => ({ ...r, what: ROUTINE_ACTIONS[r.action] ?? "Routine call" })),
+    };
   }
 
   @Get("facets")

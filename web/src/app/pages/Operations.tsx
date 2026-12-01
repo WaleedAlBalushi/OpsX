@@ -308,7 +308,7 @@ const PERIODS = [
   { d: 90, label: "Last 90 days" },
   { d: 365, label: "Last 365 days" },
 ];
-const FILTER_KEYS = ["q", "days", "category", "result", "actor", "account", "region", "customer", "approval", "resource"] as const;
+const FILTER_KEYS = ["q", "days", "category", "result", "actor", "account", "region", "customer", "approval", "resource", "routine"] as const;
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const who = (a: string | null) => (a ? (a.match(/assumed-role\/([^/]+)\/(.+)$/)?.slice(1).join(" / ") ?? (a.startsWith("arn:") ? a.split(":").pop() : a) ?? a) : "Not recorded by this source");
@@ -318,8 +318,10 @@ function query(sp: URLSearchParams): URLSearchParams {
   for (const k of FILTER_KEYS) {
     // The customer is the app-wide one from the address: only a real id goes to the API ("all" means no filter).
     const v = k === "customer" ? customerParam(sp) : sp.get(k);
-    if (v && k !== "days") p.set(k, v);
+    if (v && k !== "days" && k !== "routine") p.set(k, v);
   }
+  // Routine AWS calls (agent check-ins) are hidden unless asked for (?routine=show); GET /activity/routine counts them.
+  if (sp.get("routine") !== "show") p.set("routine", sp.get("routine") === "only" ? "only" : "hide");
   p.set("from", new Date(Date.now() - Number(sp.get("days") ?? 7) * 86_400_000).toISOString());
   return p;
 }
@@ -338,6 +340,11 @@ export function ActivityPage() {
   const d = useLoad(() => api.get<{ rows: Ev[]; next: string | null }>(`/activity?${p}`), [p]);
   const vis = useLoad(() => api.get<Visibility>("/activity/visibility"), []);
   const facets = useLoad(() => api.get<Facets>("/activity/facets"), []);
+  const routine = useLoad(() => {
+    const r = new URLSearchParams(p);
+    r.delete("routine");
+    return api.get<{ total: number; calls: Array<{ action: string; n: number; what: string }> }>(`/activity/routine?${r}`).catch(() => null);
+  }, [p]);
   useEffect(() => {
     setMore([]);
     setNext(d.data?.next ?? null);
@@ -409,6 +416,18 @@ export function ActivityPage() {
           </Button>
         )}
       </form>
+      {routine.data && routine.data.total > 0 && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-card px-3 py-2 text-sm">
+          <span className="text-muted-foreground">
+            {sp.get("routine") === "show" ? "Showing" : "Hiding"} {routine.data.total} routine AWS call{routine.data.total === 1 ? "" : "s"}:{" "}
+            {routine.data.calls.slice(0, 3).map((c) => `${c.what} (${c.action}) ×${c.n}`).join(", ")}
+            {routine.data.calls.length > 3 ? ` and ${routine.data.calls.length - 3} more` : ""}.
+          </span>
+          <button type="button" className="text-primary hover:underline" onClick={() => set("routine", sp.get("routine") === "show" ? "" : "show")}>
+            {sp.get("routine") === "show" ? "Hide them" : "Show them"}
+          </button>
+        </p>
+      )}
       <ErrorBlock error={d.error} what="the activity log" />
       {!d.data && !d.error && <LoadingBlock rows={6} />}
       {d.data && (
