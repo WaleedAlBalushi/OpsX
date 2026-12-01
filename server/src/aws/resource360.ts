@@ -175,7 +175,7 @@ export function splunkHostOf(
     .filter((x): x is string => typeof x === "string" && !!x)
     .map((x) => x.toLowerCase().split(".")[0]!);
   const hit = m.hosts.filter((h) =>
-    names.includes(h.host.toLowerCase().split(".")[0]!),
+    names.includes((h.host ?? "").toLowerCase().split(".")[0]!),
   );
   return hit.length === 1
     ? {

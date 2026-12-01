@@ -94,7 +94,10 @@ export async function loadOpsx(accountId: string): Promise<OpsxContext> {
   return {
     connections: await query(
       `SELECT k.id, k.name, k.kind::text AS kind, k.host, k.customer_id, c.name AS customer, k.status::text AS status
-       FROM connections k LEFT JOIN customers c ON c.id = k.customer_id WHERE k.kind::text NOT IN ('aws', 'aws_billing', 'slack', 'email')`,
+       FROM connections k LEFT JOIN customers c ON c.id = k.customer_id WHERE k.kind::text NOT IN ('aws', 'aws_billing', 'slack', 'email')
+         -- Only connections with a host can point at an instance. AWS SSM channels (file reader, config reader, Splunk
+         -- control) have none, and one without a host made Resource 360 and Security & IAM fail (1 Dec).
+         AND NULLIF(btrim(k.host), '') IS NOT NULL`,
     ),
     accountCustomers: await query(
       "SELECT c.id, c.name FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = $1",
