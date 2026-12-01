@@ -43,11 +43,11 @@ export function Tile({
   className?: string;
 }) {
   const body = (
-    <div className={cn("flex h-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-4", to && "transition-colors hover:border-primary/50", className)}>
+    <div className={cn("flex h-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 sm:p-4", to && "transition-colors hover:border-primary/50", className)}>
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className={cn("font-heading text-[26px] leading-none font-medium tabular-nums", tone ? TEXT[tone] : "text-foreground")}>{value}</p>
+      <p className={cn("font-heading text-[22px] leading-none font-medium tabular-nums sm:text-[26px]", tone ? TEXT[tone] : "text-foreground")}>{value}</p>
       {children && <div className="mt-1">{children}</div>}
-      {foot && <p className="mt-auto pt-1 text-sm text-muted-foreground">{foot}</p>}
+      {foot && <p className="mt-auto pt-1 text-xs text-muted-foreground sm:text-sm">{foot}</p>}
     </div>
   );
   return to ? (
@@ -59,9 +59,9 @@ export function Tile({
   );
 }
 
-/** Tiles in a responsive row: 1 column on a phone, 2 at half screen, up to 4 on a wide screen. */
+/** Tiles in a responsive row: 2 columns on a phone and at half screen, 4 on a wide screen. */
 export function TileRow({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{children}</div>;
+  return <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">{children}</div>;
 }
 
 /** A panel: title, optional one-line note and action, content. The one container every AWS page uses. */
@@ -219,7 +219,8 @@ export function Columns({
   label,
   format,
 }: {
-  points: Array<{ key: string; label: string; value: number | null; overlay?: number | null; estimated?: boolean }>;
+  // `tick` is the short axis text (e.g. "Dec"); `label` stays the full name for the tip and screen readers.
+  points: Array<{ key: string; label: string; tick?: string; value: number | null; overlay?: number | null; estimated?: boolean }>;
   selected?: string | null;
   onSelect?: (key: string) => void;
   height?: number;
@@ -274,7 +275,7 @@ export function Columns({
         </div>
         <div className="mt-1 flex gap-1 text-[11px] text-muted-foreground">
           {points.map((p, i) => (
-            <span key={p.key} className="flex-1 truncate text-center">{i % Math.ceil(points.length / 7) === 0 || i === points.length - 1 ? p.label : ""}</span>
+            <span key={p.key} className="min-w-0 flex-1 whitespace-nowrap text-center">{i % Math.ceil(points.length / 7) === 0 || i === points.length - 1 ? (p.tick ?? p.label) : ""}</span>
           ))}
         </div>
       </div>

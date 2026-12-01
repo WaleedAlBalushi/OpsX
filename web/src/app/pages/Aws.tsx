@@ -138,6 +138,16 @@ const TITLE: Record<string, string> = {
 // Security: identities and policies, configured exposure, AWS findings, network access, changes, logging. Each item
 // names its AWS evidence; a source OpsX couldn't read is named, never shown as clean. GET /api/aws/security.
 
+// Every source the Security page depends on, once each: configuration, AWS security services and the extra sources
+// (e.g. AWS Config) listed under SOURCES.
+const SEEN = [...new Set([...EXPOSURE_INPUTS, ...FINDING_INPUTS, ...SOURCES.map(([id]) => id)])];
+const SOURCE_NAME = new Map(SOURCES);
+// "ec2.security_groups" → "EC2 security groups" for sources SOURCES has no name for.
+const sourceWord = (id: string) => {
+  const [svc, what = ""] = id.split(".");
+  return `${svc!.length <= 3 ? svc!.toUpperCase() : svc![0]!.toUpperCase() + svc!.slice(1)} ${what.replace(/_/g, " ")}`.trim();
+};
+
 const SEC_VIEWS = ["fix", "findings", "identities", "network", "logging"] as const;
 type SecView = (typeof SEC_VIEWS)[number];
 const SEC_LABEL: Record<SecView, string> = {
@@ -165,18 +175,20 @@ function SecurityV3({ list }: { list: Account[] }) {
   const x = d.data;
   const exp = x ? inputs(x, EXPOSURE_INPUTS) : null;
   const fin = x ? inputs(x, FINDING_INPUTS) : null;
+  const seen = x ? inputs(x, SEEN) : null;
   const count = (s: string) => x?.indicators.filter((i) => i.severity === s).length ?? 0;
   const high = count("high");
   const medium = count("medium");
   const groups = x ? groupFindings(x.indicators.filter((i) => (sev ? i.severity === sev : i.severity === "high" || i.severity === "medium"))) : [];
-  const unread = x ? SOURCES.filter(([id]) => !readable(sourceState(x, id))) : [];
+  // The unread list uses the same sources the "What OpsX can see" tile counts, so the two numbers always agree.
+  const unread = x ? SEEN.filter((id) => !readable(sourceState(x, id))).map((id) => [id, SOURCE_NAME.get(id) ?? sourceWord(id)] as const) : [];
   const risky = x ? x.changes.filter((c) => c.risk) : [];
   const to = (k: SecView) => `${pathname}${k === "fix" ? "" : `?view=${k}`}`;
   return (
     <AwsFrame
       title={!x ? "Security" : !exp!.read ? "Exposure unknown" : high ? `${high} high-risk issue${high === 1 ? "" : "s"} to fix` : medium ? `${medium} medium-risk issue${medium === 1 ? "" : "s"}` : "No high or medium risk found"}
       tone={!x ? undefined : !exp!.read ? "unk" : high ? "bad" : medium ? "warn" : "ok"}
-      sub={x ? `${exp!.read} of ${exp!.total} configuration sources read${fin!.read ? ` · AWS security services: ${fin!.read} of ${fin!.total}` : " · no AWS security service enabled"}` : undefined}
+      sub={x ? `${exp!.read} of ${exp!.total} configuration sources read${fin!.read ? ` · AWS security services: ${fin!.read} of ${fin!.total}` : fin!.blind ? " · AWS security services not readable (no permission or not read)" : " · no AWS security service enabled"}` : undefined}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Switch label="Security views" options={SEC_VIEWS.map((k) => ({ label: SEC_LABEL[k], to: to(k), active: k === view, count: k === "findings" && x && fin!.read ? x.findings.length : undefined }))} />
@@ -204,13 +216,13 @@ function SecurityV3({ list }: { list: Account[] }) {
                 />
               </button>
             ))}
-            <Tile label="What OpsX can see" value={`${exp!.read + fin!.read} of ${exp!.total + fin!.total}`} foot={unread.length ? `${unread.length} source${unread.length === 1 ? "" : "s"} not read: unknown, not safe` : "every source read"}>
+            <Tile label="What OpsX can see" value={`${seen!.read} of ${seen!.total}`} foot={unread.length ? `${unread.length} source${unread.length === 1 ? "" : "s"} not read: unknown, not safe` : "every source read"}>
               <Stack
                 label="Security sources read"
                 parts={[
-                  { name: "Read", value: exp!.read + fin!.read, tone: "ok" },
-                  { name: "Not enabled", value: exp!.off + fin!.off, tone: "unk" },
-                  { name: "Not readable", value: exp!.blind + fin!.blind, tone: "bad" },
+                  { name: "Read", value: seen!.read, tone: "ok" },
+                  { name: "Not enabled", value: seen!.off, tone: "unk" },
+                  { name: "Not readable", value: seen!.blind, tone: "bad" },
                 ]}
               />
             </Tile>
@@ -485,7 +497,11 @@ function AccountConnection({ a, list, reload }: { a: Account; list: Account[]; r
         <Panel
           className="xl:col-span-7"
           title="Doctor"
-          note={a.doctor_at ? `Run ${agoText(a.doctor_at)}: ${steps.length - failing.length} of ${steps.length} checks passed` : "Not run yet"}
+          note={
+            a.doctor_at
+              ? `Run ${agoText(a.doctor_at)}: ${steps.length - failing.length} of ${steps.length} checks passed${Date.now() - new Date(a.doctor_at).getTime() > 7 * 864e5 ? " · over a week old, run again before trusting it" : ""}`
+              : "Not run yet"
+          }
           action={<Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>{busy ? "Checking…" : "Run again"}</Button>}
         >
           <ErrorBlock error={err} what="the Doctor" />
@@ -496,10 +512,19 @@ function AccountConnection({ a, list, reload }: { a: Account; list: Account[]; r
               {failing.length > 0 && (
                 <ul className="mb-3 space-y-2">
                   {failing.map((s) => (
-                    <li key={s.name} className="rounded-lg border border-status-bad/30 bg-status-bad/5 px-3 py-2 text-sm">
-                      <span className="font-medium">{s.name}</span>
-                      <span className="block text-muted-foreground">{s.detail}</span>
-                      {s.fix && <span className="block">Fix: {s.fix}</span>}
+                    // The fix is the readable part; AWS's own error text stays one click away, as evidence.
+                    <li key={s.name} className={cn("rounded-lg border px-3 py-2 text-sm", s.state === "warn" ? "border-status-warn/30 bg-status-warn/5" : "border-status-bad/30 bg-status-bad/5")}>
+                      <span className="flex items-start gap-2 font-medium">
+                        <StatusIcon tone={s.state === "warn" ? "warn" : "bad"} className="mt-0.5" />
+                        {s.name}
+                      </span>
+                      <span className="mt-0.5 block text-muted-foreground">{s.fix ?? s.detail}</span>
+                      {s.fix && s.detail && (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">AWS error</summary>
+                          <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{s.detail}</p>
+                        </details>
+                      )}
                     </li>
                   ))}
                 </ul>

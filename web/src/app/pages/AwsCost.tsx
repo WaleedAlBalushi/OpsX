@@ -111,6 +111,12 @@ export const money = (v: number | null | undefined, unit = "USD") =>
     : `${v <= -0.005 ? "−" : ""}${unit === "USD" ? "$" : ""}${(Math.abs(v) < 0.005 ? 0 : Math.abs(v)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${unit === "USD" ? "" : ` ${unit}`}`;
 const monthName = (p: string, long = false) =>
   new Date(`${p}T00:00:00Z`).toLocaleDateString(undefined, { month: long ? "long" : "short", year: "numeric", timeZone: "UTC" });
+// Axis text: "Dec", with the year only on January ("Jan 26") so the year change stays visible.
+const monthTick = (p: string) => {
+  const d = new Date(`${p}T00:00:00Z`);
+  const m = d.toLocaleDateString(undefined, { month: "short", timeZone: "UTC" });
+  return d.getUTCMonth() === 0 ? `${m} ${String(d.getUTCFullYear()).slice(2)}` : m;
+};
 const dateOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
 const pctText = (v: number | null) => (v === null ? "—" : `${v >= 0 ? "+" : "−"}${Math.abs(Math.round(v * 100))}%`);
 
@@ -222,7 +228,10 @@ function CostBody({ b, all, Frame, reload, onPick }: { b: Billing; all: Billing[
         ? "No cost read yet"
         : t!.notRead || t!.gross === null
           ? `${monthName(t!.month, true)} not read yet${lastClosed ? ` · ${money(lastClosed.gross, u)} used in ${monthName(lastClosed.period, true)}` : ""}`
-          : `${money(t!.gross, u)} used in ${monthName(t!.month, true)}${t!.credits ? `, ${money(-t!.credits, u)} covered by credits` : ""}`;
+          : t!.gross <= 0.005 && lastClosed
+            ? // First days of a month: AWS hasn't posted a day yet, so lead with the last full month.
+              `${money(lastClosed.gross, u)} used in ${monthName(lastClosed.period, true)} · nothing posted yet for ${monthName(t!.month)}`
+            : `${money(t!.gross, u)} used in ${monthName(t!.month, true)}${t!.credits ? `, ${money(-t!.credits, u)} covered by credits` : ""}`;
   // One short line: what needs attention, then when AWS's numbers were read. Request counts and part states are in Data.
   const sub = d ? (
     <>
@@ -298,7 +307,8 @@ function Overview({ d, c }: { d: Finance; c: Cost | undefined }) {
   const t = d.thisMonth;
   const months = d.history.months;
   const last = [...months].reverse().find((m) => m.closed && m.gross !== null);
-  const [month, setMonth] = useState<string>(t.gross !== null && !t.notRead ? t.month : (last?.period ?? t.month));
+  // Open on this month only once it has cost; on the first days AWS hasn't posted any yet, so start on the last closed month.
+  const [month, setMonth] = useState<string>(t.gross !== null && !t.notRead && t.gross > 0.005 ? t.month : (last?.period ?? t.month));
   const services = d.history.services
     .map((s) => ({ key: s.service, value: s.byMonth[month] ?? 0 }))
     .filter((s) => s.value > 0.005)
@@ -312,7 +322,7 @@ function Overview({ d, c }: { d: Finance; c: Cost | undefined }) {
         <Panel className="xl:col-span-7" title="Spend by month" note="Before credits. The grey foot is what credits covered. Select a month to see where the money went.">
           <Columns
             label="Cost per month, 13 months"
-            points={months.map((m) => ({ key: m.period, label: monthName(m.period), value: m.gross, overlay: m.credits === null ? null : -m.credits, estimated: m.estimated }))}
+            points={months.map((m) => ({ key: m.period, label: monthName(m.period), tick: monthTick(m.period), value: m.gross, overlay: m.credits === null ? null : -m.credits, estimated: m.estimated }))}
             selected={month}
             onSelect={setMonth}
             format={(v) => money(v, u)}
@@ -417,7 +427,13 @@ function MoneyTiles({ d, c }: { d: Finance; c: Cost | undefined }) {
       <Tile
         label={`Spent · ${monthName(t.month, true)}`}
         value={t.gross === null ? "—" : money(t.gross, u)}
-        foot={t.gross === null ? `Not read yet this month${last ? ` · ${monthName(last.period)}: ${money(last.gross, u)}` : ""}` : `before credits${t.credits ? ` · ${money(-t.credits, u)} covered` : ""}`}
+        foot={
+          t.gross === null
+            ? `Not read yet this month${last ? ` · ${monthName(last.period)}: ${money(last.gross, u)}` : ""}`
+            : t.gross <= 0.005 && last
+              ? `AWS posts each day about a day later · ${monthName(last.period)}: ${money(last.gross, u)}`
+              : `before credits${t.credits ? ` · ${money(-t.credits, u)} covered` : ""}`
+        }
       >
         {days.length > 0 && (
           <div className="flex h-8 items-end gap-px" role="img" aria-label="Cost per day this month">
