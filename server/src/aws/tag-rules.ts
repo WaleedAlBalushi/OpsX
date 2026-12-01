@@ -42,6 +42,35 @@ export function allocationKey(rules: Array<{ tag_key: string }>): {
 
 // The customer of one resource: by tag rule when exactly one customer matches, else the account's only customer,
 // else shared (null). `how` says which, for display.
+// Which customer a resource belongs to, and how OpsX knows (owner decision D5, 1 Dec). A tag rule wins. The account's
+// one customer applies only when nothing OpsX knows says otherwise: if an OpsX connection on this instance belongs to
+// another customer (R18: opsx-splunk-02 serves Cedar in an account mapped to Aster), it stays unattributed and says why.
+export function attribution(
+  owner: { customerId: string | null; how: string; rules: Array<{ tag_key: string; tag_value: string }> },
+  ownerName: string | null,
+  links: Array<{ connection: { name: string; customer: string | null; customerId: string | null } }>,
+) {
+  const rules = owner.rules.map((r) => `${r.tag_key} = ${r.tag_value}`);
+  const other = links.filter((l) => l.connection.customerId && l.connection.customerId !== owner.customerId);
+  if (owner.how === "account" && other.length)
+    return {
+      id: null,
+      name: null,
+      how: "evidence_conflict",
+      rules,
+      note: `The account belongs to ${ownerName ?? "one customer"}, but OpsX connection ${other.map((l) => `${l.connection.name} (${l.connection.customer ?? "another customer"})`).join(", ")} runs on it. Add a tag rule to say whose it is.`,
+    };
+  const note =
+    owner.how === "tag_rule"
+      ? `Tag rule ${rules.join(", ")}.`
+      : owner.how === "account"
+        ? "The AWS account belongs to this customer only."
+        : owner.how === "conflict"
+          ? `Tag rules give it to several customers (${rules.join(", ")}).`
+          : "The account is shared or has no customer, and no tag rule matches.";
+  return { id: owner.customerId, name: ownerName, how: owner.how, rules, note };
+}
+
 export function customerFor(
   r: Tagged,
   rules: TagRule[],

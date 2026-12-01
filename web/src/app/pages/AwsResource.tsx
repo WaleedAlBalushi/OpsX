@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { Network, RefreshCw } from "lucide-react";
 import { api } from "../../api";
@@ -7,12 +7,12 @@ import { usePageControls, useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { typeLabel } from "../../pages/AwsDiscovery";
 import { NextSteps, ManagePanel, type NextStep } from "../../pages/AwsControl";
-import { Activity, Cost, Monitoring, Network as NetworkView, Relations, Security, Storage, Summary, TAB_LABEL, type R360 } from "../../pages/AwsResource360";
+import { Activity, Cost, Monitoring, Network as NetworkView, Relations, Security, Storage, Summary, type R360 } from "../../pages/AwsResource360";
 import { ResourceWorkspace } from "../../pages/AwsResourceWorkspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
 
@@ -88,7 +88,9 @@ function Resource({ x }: { x: R360 }) {
             <StatusBadge tone={tone} label={x.goneAt ? "Deleted" : x.health.word} />
             <span className="font-mono text-xs">{r.id}</span>
             <span>· read {agoText(r.observedAt)}</span>
-            <span>· {x.customer.name ? `customer ${x.customer.name}` : "no customer attributed"}</span>
+            <span title={(x.customer as { note?: string }).note}>
+              · {x.customer.name ? `customer ${x.customer.name}` : (x.customer as { how?: string }).how === "evidence_conflict" ? "customer unclear" : "no customer attributed"}
+            </span>
             <span>· {x.opsx?.connections.length ? `monitored by OpsX (${x.opsx.connections.map((c) => c.connection.name).join(", ")})` : "not monitored by OpsX"}</span>
           </span>
         }
@@ -122,35 +124,94 @@ function Resource({ x }: { x: R360 }) {
           </span>
         </p>
       )}
-      <LinkTabs
-        label="Resource views"
-        tabs={views.map((k) => ({ label: `${k === "workspace" ? "Workspace" : (TAB_LABEL[k] ?? k)}${note(k) ? ` · ${note(k)}` : ""}`, to: `${pathname}?tab=${k}`, active: k === view }))}
-      />
-      {view !== "workspace" && view !== "manage" && <p className="text-xs text-muted-foreground">Evidence: every field OpsX read from AWS, each with its source. Nothing is filled in when a read is missing.</p>}
-      <div className="legacy">
-        {view === "workspace" ? (
-          <ResourceWorkspace x={x} evidenceLink={`${pathname}?tab=summary`} bare />
-        ) : view === "summary" ? (
-          <Summary x={x} />
-        ) : view === "network" ? (
-          <NetworkView x={x} />
-        ) : view === "storage" ? (
-          <Storage x={x} />
-        ) : view === "security" ? (
-          <Security x={x} />
-        ) : view === "monitoring" ? (
-          <Monitoring x={x} />
-        ) : view === "cost" ? (
-          <Cost x={x} />
-        ) : view === "activity" ? (
-          <Activity x={x} />
-        ) : view === "manage" && r.row ? (
-          <ManagePanel rowId={r.row} />
-        ) : (
-          <Relations x={x} />
-        )}
-      </div>
+      {(x.customer as { how?: string; note?: string }).how === "evidence_conflict" && (
+        <p className="flex items-start gap-2 rounded-lg border border-status-warn/40 bg-status-warn/8 px-3 py-2 text-sm">
+          <StatusIcon tone="warn" className="mt-0.5" />
+          <span>Customer unclear: {(x.customer as { note?: string }).note}</span>
+        </p>
+      )}
+      {asked === "workspace" ? (
+        // The relationship canvas, full width (kept for those who use it; the page below is the default).
+        <>
+          <Link to={pathname} className="text-sm text-primary hover:underline">← Back to the resource</Link>
+          <div className="legacy"><ResourceWorkspace x={x} evidenceLink={`${pathname}?tab=summary`} bare /></div>
+        </>
+      ) : (
+        <OnePage x={x} asked={asked} canManage={views.includes("manage")} canvas={canWork ? `${pathname}?tab=workspace` : null} note={note} />
+      )}
     </V3Page>
+  );
+}
+
+// Phase 5 rebuild, stage C2 (PHASE5_AWS_REVIEW.md §4): one page instead of ten tabs. What matters first (risks, what
+// changed, actions), then how it connects, then health, cost and every raw field on demand. The sections are the same
+// components as before, so nothing is lost; an old ?tab= link opens and scrolls to its section.
+function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string | null; canManage: boolean; canvas: string | null; note: (k: string) => number | undefined }) {
+  const r = x.resource;
+  const open = (k: string) => asked === k;
+  useEffect(() => {
+    if (asked) document.getElementById(`r360-${asked}`)?.scrollIntoView({ block: "start" });
+  }, [asked]);
+  const Fold = ({ id, title, sub, children }: { id: string; title: string; sub?: ReactNode; children: ReactNode }) => (
+    <details id={`r360-${id}`} open={open(id) || undefined} className="group rounded-xl border bg-card">
+      <summary className="flex cursor-pointer items-baseline justify-between gap-3 px-5 py-3.5 select-none">
+        <span className="font-heading text-base font-medium">{title}</span>
+        <span className="text-sm text-muted-foreground">{sub}</span>
+      </summary>
+      <div className="legacy border-t px-5 py-4">{children}</div>
+    </details>
+  );
+  return (
+    <div className="space-y-[22px]">
+      <div className="grid gap-[22px] xl:grid-cols-12">
+        <div className="min-w-0 space-y-[22px] xl:col-span-8">
+          <div id="r360-security">
+            <Section title="Risks" description={note("security") ? `${note("security")} security indicator${note("security") === 1 ? "" : "s"} or findings` : "No security indicator for this resource"}>
+              <div className="legacy"><Security x={x} /></div>
+            </Section>
+          </div>
+          <div id="r360-activity">
+            <Section title="What changed" description="Configuration changes first; AWS API calls on it below." action={<Link to="/activity" className="text-sm text-primary hover:underline">Activity log</Link>}>
+              <div className="legacy"><Activity x={x} /></div>
+            </Section>
+          </div>
+        </div>
+        <div className="min-w-0 space-y-[22px] xl:col-span-4">
+          <Section title="Actions" description="Each one is previewed, approved where policy says, and verified by reading AWS again.">
+            {canManage && r.row ? <div className="legacy"><ManagePanel rowId={r.row} /></div> : <p className="text-sm text-muted-foreground">OpsX has no approved operation for this resource type.</p>}
+          </Section>
+          {canvas && (
+            <Section title="Relationship canvas" description="Every link around this resource on one canvas, with its inspector.">
+              <Button asChild variant="outline" size="sm"><Link to={canvas}>Open the canvas</Link></Button>
+            </Section>
+          )}
+        </div>
+      </div>
+      <div id="r360-relations">
+        <Section title="How it connects" description={note("relations") ? `${note("relations")} thing${note("relations") === 1 ? "" : "s"} depend on it` : "What it uses and what uses it, each link with its evidence"}>
+          <div className="legacy"><Relations x={x} /></div>
+        </Section>
+      </div>
+      <Fold id="monitoring" title="Health and metrics" sub={`${x.monitoring.alarms.length} alarm${x.monitoring.alarms.length === 1 ? "" : "s"} defined`}>
+        <Monitoring x={x} />
+      </Fold>
+      <Fold id="cost" title="Cost" sub="what OpsX can attribute to it">
+        <Cost x={x} />
+      </Fold>
+      {x.network && (
+        <Fold id="network" title="Network" sub={x.network.subnet ? x.network.subnet.name : undefined}>
+          <NetworkView x={x} />
+        </Fold>
+      )}
+      {x.storage && (
+        <Fold id="storage" title="Storage" sub={`${x.storage.volumes.length} volume${x.storage.volumes.length === 1 ? "" : "s"}`}>
+          <Storage x={x} />
+        </Fold>
+      )}
+      <Fold id="summary" title="Evidence: every field read from AWS" sub="with its source and read time">
+        <Summary x={x} />
+      </Fold>
+    </div>
   );
 }
 

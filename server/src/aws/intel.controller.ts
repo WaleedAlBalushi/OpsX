@@ -23,7 +23,7 @@ import { accounts, authOf, scopeRegions } from "./inventory";
 import { configHistory } from "./config-history";
 import { compareSince, correlateIssues, type ChangeRow } from "./investigate";
 import { buildResource360, type OpsxContext, type Unread } from "./resource360";
-import { customerFor, type TagRule } from "./tag-rules";
+import { attribution, customerFor, type TagRule } from "./tag-rules";
 import { health, type Link, type Row } from "./topology";
 
 // AWS intelligence views built on the discovered graph (plan §14): the account Overview and Resource 360°.
@@ -329,12 +329,7 @@ export class AwsIntelController {
       activity: { changes, events, trailGap: trail },
       cost,
       costConnected: !!c,
-      customer: {
-        id: owner.customerId,
-        name: ownerName,
-        how: owner.how,
-        rules: owner.rules.map((r) => `${r.tag_key} = ${r.tag_value}`),
-      },
+      customer: attribution(owner, ownerName, x.opsx?.connections ?? []),
     };
   }
 

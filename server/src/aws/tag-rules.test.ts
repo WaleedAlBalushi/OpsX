@@ -2,7 +2,24 @@ import { describe, expect, it } from "vitest";
 import { awsIssues } from "./aws-checks";
 import { configHistory, historyDiffs } from "./config-history";
 import { orgAccounts } from "./collectors/org";
-import { customerFor, type TagRule } from "./tag-rules";
+import { attribution, customerFor, type TagRule } from "./tag-rules";
+
+describe("attribution with OpsX evidence (D5)", () => {
+  const link = (name: string, customer: string | null, customerId: string | null) => ({ connection: { name, customer, customerId } });
+  it("keeps the account's customer when nothing OpsX knows disagrees", () => {
+    const a = attribution({ customerId: "aster", how: "account", rules: [] }, "Aster", [link("Splunk 01", "Aster", "aster")]);
+    expect(a).toMatchObject({ id: "aster", how: "account" });
+  });
+  it("leaves it unattributed when an OpsX connection on it belongs to another customer (R18)", () => {
+    const a = attribution({ customerId: "aster", how: "account", rules: [] }, "Aster", [link("Splunk-02 – Cedar", "Cedar", "cedar")]);
+    expect(a).toMatchObject({ id: null, how: "evidence_conflict" });
+    expect(a.note).toMatch(/Cedar/);
+  });
+  it("a tag rule still wins over a connection", () => {
+    const a = attribution({ customerId: "aster", how: "tag_rule", rules: [{ tag_key: "customer", tag_value: "aster" }] }, "Aster", [link("Splunk-02 – Cedar", "Cedar", "cedar")]);
+    expect(a).toMatchObject({ id: "aster", how: "tag_rule" });
+  });
+});
 
 // Test data only.
 const rule = (
