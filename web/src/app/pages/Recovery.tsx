@@ -112,7 +112,11 @@ function Readiness() {
           <TileRow>
             <Tile label="Linux servers" value={linux.length} foot={`${all.length - linux.length} other server${all.length - linux.length === 1 ? "" : "s"}`} />
             <Tile label="Agent set up" value={`${setUp.length} of ${linux.length}`} tone={setUp.length < linux.length ? "warn" : "ok"} foot={setUp.length < linux.length ? "the rest can't be discovered or exported" : "every Linux server"} />
-            <Tile label="Discovered" value={`${discovered.length} of ${setUp.length}`} foot={discovered.some((s) => stale(s.discovery.at)) ? `some older than ${STALE_DAYS} days` : "what each server holds"} />
+            <Tile
+              label="Discovered"
+              value={setUp.length ? `${discovered.length} of ${setUp.length}` : "—"}
+              foot={!setUp.length ? "needs the agent first" : discovered.some((s) => stale(s.discovery.at)) ? `some older than ${STALE_DAYS} days` : "what each server holds"}
+            />
             <Tile label="Proven recoverable" value="0" tone="unk" foot="needs a package and a passed restore test" />
           </TileRow>
           <Panel title="Servers" note="Open a server to see what it holds and what a package would need to include.">
