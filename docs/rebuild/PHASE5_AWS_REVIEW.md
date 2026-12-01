@@ -1,5 +1,14 @@
 # Phase 5 — AWS workspace rebuild: consolidated review
 
+> **Status 1 Dec (owner: "go ahead", recommendations D1, D2, D4, D5, D7 approved; D3 later; D6 no; D8 open).**
+> Built, not yet checked on the lab: **C1** Cost (`9250002`), **C2** Resource 360° one page (`01a3fea`), **C3**
+> Security "What to fix" (`87589c9`), **C4** CloudTrail routine calls (`bdfff98`), **C5** Accounts cards and
+> needs-action (`08431ec`), **B10** self-protection (OpsX's own security group and volume). See V3_PROGRESS rows
+> AWS-C1…C5.
+> **Not built yet:** C6 (new AWS Overview, Resources list ⇄ map, retiring replaced legacy views, customer AWS block),
+> guided 6-step onboarding, `sg.restrict_source` (D4; a new write path waits for a lab run), B12 (faster map and
+> Backup & DR), D8 (a real lab run of an EC2 action, your call). Owner action: IAM `billing:GetCredits` for D1.
+
 Owner brief "OpsX V3 — Phase 5: complete AWS workspace rebuild" (1 Dec 2026). This is the first deliverable: what
 exists, what is wrong, the proposed structure, the backend work actually needed, stages, decisions and acceptance
 criteria. **Nothing in this document is built yet.** Figures marked *(lab, 1 Dec)* were read from the lab through the

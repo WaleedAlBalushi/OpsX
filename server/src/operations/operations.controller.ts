@@ -137,10 +137,13 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
   const risk = riskFor(a, t.tags, input);
   const impact = t.type === "cfn_stack" ? null : await impactOf(t);
   // OpsX never stops, reboots or resizes the instance it runs on: it would cut itself off mid-operation.
+  // Nor does it remove a rule from a security group, or detach a volume, that its own instance uses (Phase 5 B10).
   const selfStop =
     impact?.self && ["ec2.stop", "ec2.reboot", "ec2.resize"].includes(a.id)
       ? "This is the instance OpsX itself runs on. OpsX won't stop, reboot or resize it (it would cut itself off mid-operation); do it from the AWS console."
-      : null;
+      : impact?.selfLinked && ["sg.ingress_remove", "ebs.detach"].includes(a.id)
+        ? "The instance OpsX runs on uses this resource. OpsX won't remove its rules or detach it (it could cut itself off); do it from the AWS console."
+        : null;
   return {
     impact,
     action: a.id,

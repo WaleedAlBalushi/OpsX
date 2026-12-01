@@ -120,6 +120,8 @@ export interface Impact {
   monitored: Array<{ name: string; kind: string; host: string }>;
   customer: string | null;
   self: boolean;
+  /** Used by the instance OpsX runs on (its security group, its volume): changing it can cut OpsX off. */
+  selfLinked: boolean;
   unknown: string[];
 }
 export async function impactOf(t: TargetRow): Promise<Impact> {
@@ -145,6 +147,10 @@ export async function impactOf(t: TargetRow): Promise<Impact> {
       )
     : [];
   const self = t.type === "ec2_instance" && !!cfg?.identity?.endsWith(`/${t.resource_id}`);
+  // The OpsX instance is the session name of the account's identity (instance role): .../i-0123….
+  const selfId = cfg?.identity?.match(/\/(i-[0-9a-f]+)$/)?.[1] ?? null;
+  const selfLinked =
+    !!selfId && t.type !== "ec2_instance" && links.some((x) => x.type === "ec2_instance" && x.id === selfId);
   const ref = (x: (typeof links)[number]) => ({ name: x.name || x.id, type: x.type, relation: x.relation, row: x.row });
   return {
     dependents: links.filter((x) => x.dir === "in").map(ref),
@@ -152,6 +158,7 @@ export async function impactOf(t: TargetRow): Promise<Impact> {
     monitored,
     customer: t.customer,
     self,
+    selfLinked,
     unknown: [
       "Application-level dependencies (for example forwarders sending data to this server, or users of its web interface) are only known when they are modelled in OpsX Topology.",
     ],
