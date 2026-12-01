@@ -286,3 +286,17 @@ Not done without you: IAM or SCP changes, enabling AWS services, paid data, writ
 
 **Operations**
 - Existing approval rules, MFA, policies and audit unchanged; self-protection extended (B10); no data lost.
+
+**Visual and usability (added after the owner's review, 1 Dec)**
+- One AWS tab row (Overview · Resources · Security · Cost · Accounts); no page shows a second tab row. Views inside
+  a page are a switch in its header.
+- Every AWS page opens with a visual answer (tiles with a chart, gauge or bar) before any paragraph; definitions,
+  API names and calculation notes are closed by default ("How these figures are worked out", "AWS evidence").
+- Cost: spend by month is selectable and drives "where it went"; budget, credits and payable each have a visual;
+  a value not read is "—" and says why.
+- Security: one row per kind of risk listing all affected resources (no duplicate cards); severity, confidence,
+  resources and the action are visible without opening the row.
+- Accounts: no area is longer than about two screens at 1440 px; forms and the full matrix are opened on demand.
+- Every AWS page at 1440 px, 960 px (half screen) and 375 px: no clipped text, no sideways scroll, body text ≥ 14 px,
+  tiles wrap (4 → 2 → 1).
+- A resource has one investigation page whether opened from AWS, Security, a customer or the map.

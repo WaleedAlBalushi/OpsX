@@ -768,12 +768,52 @@ function CustomerEnvironment({ customerId }: { customerId: string }) {
     <div className="flex flex-col gap-[22px]">
       <CustomerServers customerId={customerId} />
       <CustomerSplunkV3 customerId={customerId} />
-      <Section title="AWS" description="AWS resources in this customer's accounts, and shared accounts it uses, with their health, exposure and cost.">
-        <Button asChild size="sm" variant="outline">
-          <Link to={`/aws?customer=${customerId}`}>Open AWS for this customer</Link>
-        </Button>
-      </Section>
+      <CustomerAws customerId={customerId} />
     </div>
+  );
+}
+
+// The customer's AWS resources (Phase 5 C6): attributed the same way as on the resource page (tag rule, the account,
+// or an OpsX connection running on it); shared accounts' resources marked shared. Each opens the one AWS resource
+// page, so a resource has a single investigation home whether reached from AWS or from the customer.
+function CustomerAws({ customerId }: { customerId: string }) {
+  const d = useLoad(() => api.get<{ resources: Array<{ id: string; type: string; resourceId: string; name: string | null; state: string | null; region: string; account: string; how: string; shared: boolean }> }>(`/aws/customers/${customerId}/resources`), [customerId]);
+  const own = d.data?.resources.filter((r) => !r.shared) ?? [];
+  const shared = d.data?.resources.filter((r) => r.shared) ?? [];
+  const TYPE: Record<string, string> = { ec2_instance: "Instance", ebs_volume: "Volume", rds_instance: "Database", rds_cluster: "DB cluster", lambda_function: "Function", dynamodb_table: "Table", s3_bucket: "Bucket", load_balancer: "Load balancer", elastic_ip: "Elastic IP", ecs_service: "ECS service", eks_cluster: "EKS cluster" };
+  const row = (r: (typeof own)[number]) => (
+    <li key={r.id}>
+      <Link to={`/aws/resource/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 text-sm transition-colors hover:bg-accent">
+        <span className="min-w-0">
+          <span className="block truncate font-medium">{r.name || r.resourceId}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {TYPE[r.type] ?? r.type} · {r.region} · {r.how === "shared" ? `shared account ${r.account}` : r.how === "account" ? `account ${r.account}` : r.how}
+          </span>
+        </span>
+        <StatusBadge tone={r.state === "running" || r.state === "in-use" || r.state === "available" ? "ok" : r.state === "stopped" ? "unk" : "info"} label={r.state ?? "—"} />
+      </Link>
+    </li>
+  );
+  return (
+    <Section
+      title="AWS"
+      description={d.data ? `${own.length} resource${own.length === 1 ? "" : "s"} attributed to this customer${shared.length ? ` · ${shared.length} in shared accounts` : ""}` : "This customer's AWS resources"}
+      action={<MoreLink to={`/aws?customer=${customerId}`}>AWS overview</MoreLink>}
+      flush
+    >
+      <ErrorBlock error={d.error} what="this customer's AWS resources" />
+      {!d.data && !d.error && <div className="px-5"><LoadingBlock rows={2} /></div>}
+      {d.data && own.length + shared.length === 0 && (
+        <p className="px-5 text-sm text-muted-foreground">No AWS resource is attributed to this customer. Link an account or add a tag rule in AWS › Accounts › Administration.</p>
+      )}
+      {own.length > 0 && <ul className="divide-y border-t">{own.map(row)}</ul>}
+      {shared.length > 0 && (
+        <details className="border-t">
+          <summary className="cursor-pointer px-5 py-2.5 text-sm text-muted-foreground select-none">{shared.length} resource{shared.length === 1 ? "" : "s"} in shared accounts</summary>
+          <ul className="divide-y border-t">{shared.map(row)}</ul>
+        </details>
+      )}
+    </Section>
   );
 }
 

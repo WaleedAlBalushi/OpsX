@@ -128,6 +128,9 @@ export async function loadOpsx(accountId: string): Promise<OpsxContext> {
   };
 }
 
+// Resource types a customer's AWS block lists (things a service runs on; networking stays in the map).
+const CUSTOMER_TYPES = ["ec2_instance", "ebs_volume", "rds_instance", "rds_cluster", "lambda_function", "dynamodb_table", "s3_bucket", "load_balancer", "elastic_ip", "ecs_service", "eks_cluster"];
+
 const SEEN_TYPES_OF = (c: AwsCategory) =>
   COLLECTORS.filter((x) => x.category === c);
 
@@ -335,6 +338,46 @@ export class AwsIntelController {
 
   // Global Accounts & Regions: per Region, three separate facts — enabled for the account (ec2:DescribeRegions),
   // monitored by OpsX (scope), and affected by an AWS Health event — plus what OpsX read there.
+  // A customer's AWS resources (Phase 5 C6): the same attribution as Resource 360° (tag rule, then the account's one
+  // customer unless an OpsX connection on the instance belongs to someone else), plus the resources of shared accounts
+  // this customer uses, marked shared. Each opens the one Resource 360° page. Read-only; no AWS call.
+  @Get("customers/:id/resources")
+  async customerResources(@Param("id") id: string) {
+    const cid = uuid(id);
+    const accts = await query<{ id: string; customers: string[] }>(
+      `SELECT a.id, COALESCE(array_agg(ac.customer_id::text) FILTER (WHERE ac.customer_id IS NOT NULL), '{}') AS customers
+       FROM aws_accounts a LEFT JOIN aws_account_customers ac ON ac.account_id = a.id GROUP BY a.id`,
+    );
+    const rules = await query<TagRule & { customer: string }>(
+      "SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id",
+    );
+    const conns = await query<{ name: string; host: string; customer_id: string | null }>(
+      "SELECT name, btrim(host) AS host, customer_id FROM connections WHERE NULLIF(btrim(host), '') IS NOT NULL",
+    );
+    const rows = await query<{ id: string; account_id: string; account: string; region: string; type: string; resource_id: string; name: string | null; state: string | null; tags: Record<string, string>; config: Record<string, unknown>; observed_at: string }>(
+      `SELECT r.id, r.account_id, k.name AS account, r.region, r.type, r.resource_id, r.name, r.state, r.tags, r.config, r.observed_at
+       FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id JOIN connections k ON k.id = a.connection_id
+       WHERE r.gone_at IS NULL AND r.type = ANY($1) ORDER BY r.type, lower(COALESCE(r.name, r.resource_id)) LIMIT 2000`,
+      [CUSTOMER_TYPES],
+    );
+    const out = [];
+    for (const r of rows) {
+      const owners = accts.find((a) => a.id === r.account_id)?.customers ?? [];
+      const owner = customerFor({ account_id: r.account_id, tags: r.tags ?? {} }, rules, owners);
+      const ip = typeof r.config?.privateIp === "string" ? r.config.privateIp : null;
+      const serves = ip ? conns.filter((c) => c.host === ip && c.customer_id) : [];
+      let how: string | null = null;
+      if (owner.how === "tag_rule" && owner.customerId === cid) how = "tag rule";
+      else if (owner.how === "account" && serves.some((c) => c.customer_id !== owner.customerId))
+        how = serves.some((c) => c.customer_id === cid) ? `runs ${serves.find((c) => c.customer_id === cid)!.name}` : null;
+      else if (owner.how === "account" && owner.customerId === cid) how = "account";
+      else if (owner.how === "shared" && owners.includes(cid)) how = "shared";
+      if (!how) continue;
+      out.push({ id: r.id, type: r.type, resourceId: r.resource_id, name: r.name, state: r.state, region: r.region, account: r.account, how, shared: how === "shared", observedAt: r.observed_at });
+    }
+    return { resources: out };
+  }
+
   @Get("regions")
   async regions() {
     const list = await accounts();

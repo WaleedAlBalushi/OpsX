@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { FindingGroups, groupFindings, type IndicatorLike } from "../aws/findings";
 
 // AWS Resource 360° and investigation (V3).
 // Resource 360° (/aws/resource/:rowId): "What is this resource, how does it fit, is it healthy, what changed, and what
@@ -167,7 +168,13 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
         <div className="min-w-0 space-y-[22px] xl:col-span-8">
           <div id="r360-security">
             <Section title="Risks" description={note("security") ? `${note("security")} security indicator${note("security") === 1 ? "" : "s"} or findings` : "No security indicator for this resource"}>
-              <div className="legacy"><Security x={x} /></div>
+              {/* The same grouped rows as AWS › Security; the full security evidence opens below. */}
+              <FindingGroups groups={groupFindings(x.security.indicators as unknown as IndicatorLike[])} all={x.security.indicators as unknown as IndicatorLike[]} empty="No security indicator for this resource in what OpsX could read." />
+              {x.security.findings.length > 0 && <p className="mt-2 text-sm text-muted-foreground">Plus {x.security.findings.length} finding{x.security.findings.length === 1 ? "" : "s"} from AWS security services (security detail below).</p>}
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-muted-foreground select-none">Security detail: every rule, finding and source</summary>
+                <div className="legacy mt-2"><Security x={x} /></div>
+              </details>
             </Section>
           </div>
           <div id="r360-activity">

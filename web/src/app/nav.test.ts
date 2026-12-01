@@ -145,7 +145,7 @@ describe("Breadcrumbs", () => {
     expect(trail("/telemetry")).toBe("Customers › Telemetry");
     expect(trail("/telemetry/matrix")).toBe("Customers › Telemetry→/telemetry › Matrix");
     expect(trail("/customers")).toBe("Customers");
-    expect(trail("/aws/explore")).toBe("Infrastructure › AWS→/aws › Explore");
+    expect(trail("/aws/explore")).toBe("Infrastructure › AWS→/aws › Resources");
     expect(trail("/changes/history")).toBe("Changes › Change requests→/changes › History");
   });
 

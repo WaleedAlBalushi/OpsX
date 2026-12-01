@@ -181,12 +181,13 @@ export const WORKSPACES: Workspace[] = [
       {
         label: "AWS",
         to: "/aws",
+        // One AWS workspace (Phase 5 rebuild): five questions, one tab row. Pages switch their own views in the header.
         views: [
-          { label: "Command Center", to: "/aws" },
-          { label: "Explore", to: "/aws/explore" },
+          { label: "Overview", to: "/aws" },
+          { label: "Resources", to: "/aws/explore" },
           { label: "Security", to: "/aws/security" },
           { label: "Cost", to: "/aws/cost" },
-          { label: "Accounts & Access", to: "/aws/accounts" },
+          { label: "Accounts", to: "/aws/accounts" },
         ],
       },
       {
