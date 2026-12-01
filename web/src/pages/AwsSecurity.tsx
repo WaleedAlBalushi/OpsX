@@ -31,6 +31,14 @@ interface Indicator {
   } | null;
   evidence: Array<{ source: string; detail: string }>;
   limits: string;
+  /** Plain words, class, response and the approved action (server finding-guide.ts, Phase 5 C3). */
+  guide?: {
+    class: "configuration" | "exposure_path" | "verified" | "unknown";
+    plain: string;
+    why: string;
+    response: string;
+    action: null | { kind: "security_group_rules"; label: string };
+  };
 }
 export interface Data {
   indicators: Indicator[];
@@ -249,6 +257,7 @@ export const FINDING_INPUTS = [
   "accessanalyzer.findings",
 ];
 export const VIEW_INPUTS: Record<string, [string, string[]]> = {
+  fix: ["The list of what to fix", [...EXPOSURE_INPUTS, ...FINDING_INPUTS]],
   investigations: ["The investigations", [...EXPOSURE_INPUTS, ...FINDING_INPUTS]],
   exposure: ["The indicator list", EXPOSURE_INPUTS],
   findings: ["The findings list", FINDING_INPUTS],

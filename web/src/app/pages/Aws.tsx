@@ -137,9 +137,10 @@ const TITLE: Record<string, string> = {
 // Security: identities and policies, configured exposure, AWS findings, network access, changes, logging. Each item
 // names its AWS evidence; a source OpsX couldn't read is named, never shown as clean. GET /api/aws/security.
 
-const SEC_VIEWS = ["investigations", "exposure", "findings", "identities", "network", "changes", "logging"] as const;
+const SEC_VIEWS = ["fix", "investigations", "exposure", "findings", "identities", "network", "changes", "logging"] as const;
 type SecView = (typeof SEC_VIEWS)[number];
 const SEC_LABEL: Record<SecView, string> = {
+  fix: "What to fix",
   investigations: "Investigations",
   exposure: "Exposure",
   findings: "AWS findings",
@@ -241,7 +242,9 @@ function SecurityV3({ list }: { list: Account[] }) {
           <LinkTabs variant="pills" label="Security views" tabs={SEC_VIEWS.map((k) => ({ label: `${SEC_LABEL[k]}${note[k] !== undefined ? ` · ${note[k]}` : ""}`, to: to(k), active: k === view }))} />
           <div className="legacy flex flex-col gap-3">
             <ReadGaps what={VIEW_INPUTS[view]![0]} gaps={x.coverage.filter((c) => VIEW_INPUTS[view]![1].includes(c.collector) && !readable(c.state))} />
-            {view === "investigations" ? (
+            {view === "fix" ? (
+              <WhatToFix x={x} blind={exp!.blind} />
+            ) : view === "investigations" ? (
               <SecurityInvestigations account={account} />
             ) : view === "exposure" ? (
               exp!.read ? <Exposure items={x.indicators} onOpen={setOpen} /> : <EmptyNote title="Exposure unknown">None of the configuration these rules check could be read, so OpsX can't say whether anything is exposed.</EmptyNote>
@@ -261,6 +264,96 @@ function SecurityV3({ list }: { list: Account[] }) {
       )}
       {open && <div className="legacy"><ResourceDrawer id={open} onClose={() => setOpen(null)} onOpen={setOpen} /></div>}
     </AwsFrame>
+  );
+}
+
+// Security › What to fix (Phase 5 C3, PHASE5_AWS_REVIEW.md §5.6): one card per risk, worst first. What is wrong in
+// plain words, where, why it matters, how sure OpsX is, what to do, and the approved action that can help. The AWS
+// evidence (API names, fields) stays one click down. Sources OpsX couldn't read are named as unknown, never as safe.
+const CLASS_WORD: Record<string, [string, string]> = {
+  configuration: ["Confirmed configuration", "AWS settings say so; read from AWS."],
+  exposure_path: ["Exposure path in configuration", "Rule, address and route all allow it. OpsX didn't test a connection."],
+  verified: ["Verified by OpsX", "OpsX tested it."],
+  unknown: ["Unknown", "The input wasn't read."],
+};
+const SEV_TONE: Record<string, Tone> = { high: "bad", medium: "warn", low: "info", info: "unk" };
+function WhatToFix({ x, blind }: { x: SecData; blind: number }) {
+  const [all, setAll] = useState(false);
+  const items = x.indicators.filter((i) => all || i.severity === "high" || i.severity === "medium");
+  // A reachable instance's rule lives on its security group: link the card to that group's actions.
+  const sgRow = (title: string) => {
+    const sg = title.match(/\b(sg-[0-9a-f]+)\b/)?.[1];
+    return sg ? x.indicators.find((i) => i.resource?.type === "security_group" && i.resource.id === sg)?.resource?.row ?? null : null;
+  };
+  return (
+    <div className="space-y-3">
+      {blind > 0 && (
+        <p className="flex items-start gap-2 rounded-lg border border-dashed px-3 py-2 text-sm">
+          <StatusIcon tone="unk" className="mt-0.5" />
+          {blind} input{blind === 1 ? "" : "s"} for these checks couldn't be read, so this list may be incomplete. Missing access is not a finding: it's listed under Accounts.
+        </p>
+      )}
+      {x.findings.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          AWS's own security services also report {x.findings.length} finding{x.findings.length === 1 ? "" : "s"}: see AWS findings.
+        </p>
+      )}
+      {items.length === 0 ? (
+        <EmptyNote title="Nothing high or medium">No high or medium risk in what OpsX could read.</EmptyNote>
+      ) : (
+        <ul className="space-y-3">
+          {items.map((i) => {
+            const g = i.guide;
+            const cls = CLASS_WORD[g?.class ?? "configuration"]!;
+            const row = i.resource?.type === "security_group" ? i.resource.row : sgRow(i.title);
+            return (
+              <li key={i.id} className="rounded-xl border bg-card p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge tone={SEV_TONE[i.severity] ?? "unk"} label={i.severity === "high" ? "High" : i.severity === "medium" ? "Medium" : i.severity === "low" ? "Low" : "Info"} />
+                      <span className="text-xs text-muted-foreground" title={cls[1]}>{cls[0]}</span>
+                    </div>
+                    <p className="font-medium">{g?.plain ?? i.title}</p>
+                    {i.resource && (
+                      <p className="text-sm text-muted-foreground">
+                        <Link to={`/aws/resource/${i.resource.row}`} className="text-primary hover:underline">{i.resource.name || i.resource.id}</Link> · {i.resource.region}
+                      </p>
+                    )}
+                  </div>
+                  {g?.action && row && (
+                    <Button asChild size="sm" variant="outline">
+                      <Link to={`/aws/resource/${row}?tab=manage`}>{g.action.label}</Link>
+                    </Button>
+                  )}
+                </div>
+                {g?.why && <p className="mt-2 text-sm"><span className="text-muted-foreground">Why it matters: </span>{g.why}</p>}
+                {g?.response && <p className="mt-1 text-sm"><span className="text-muted-foreground">What to do: </span>{g.response}</p>}
+                <details className="mt-2 text-sm">
+                  <summary className="cursor-pointer text-muted-foreground select-none">Evidence</summary>
+                  <div className="mt-2 space-y-1 rounded-lg border bg-background px-3 py-2">
+                    <p>{i.title}</p>
+                    <ul className="space-y-0.5 font-mono text-xs text-muted-foreground">
+                      {i.evidence.map((e) => (
+                        <li key={`${e.source}${e.detail}`}>
+                          {e.source}: {e.detail}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs text-muted-foreground">Doesn't prove: {i.limits}</p>
+                  </div>
+                </details>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!all && x.indicators.some((i) => i.severity === "low" || i.severity === "info") && (
+        <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
+          Show {x.indicators.filter((i) => i.severity === "low" || i.severity === "info").length} low and info items
+        </Button>
+      )}
+    </div>
   );
 }
 

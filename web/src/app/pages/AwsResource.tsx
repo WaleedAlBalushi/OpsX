@@ -177,9 +177,11 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
           </div>
         </div>
         <div className="min-w-0 space-y-[22px] xl:col-span-4">
-          <Section title="Actions" description="Each one is previewed, approved where policy says, and verified by reading AWS again.">
-            {canManage && r.row ? <div className="legacy"><ManagePanel rowId={r.row} /></div> : <p className="text-sm text-muted-foreground">OpsX has no approved operation for this resource type.</p>}
-          </Section>
+          <div id="r360-manage">
+            <Section title="Actions" description="Each one is previewed, approved where policy says, and verified by reading AWS again.">
+              {canManage && r.row ? <div className="legacy"><ManagePanel rowId={r.row} /></div> : <p className="text-sm text-muted-foreground">OpsX has no approved operation for this resource type.</p>}
+            </Section>
+          </div>
           {canvas && (
             <Section title="Relationship canvas" description="Every link around this resource on one canvas, with its inspector.">
               <Button asChild variant="outline" size="sm"><Link to={canvas}>Open the canvas</Link></Button>
