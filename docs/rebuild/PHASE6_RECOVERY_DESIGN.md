@@ -1,8 +1,8 @@
 # Phase 6 — Server Environment Export, Import and Disaster Recovery: Technical Design
 
-Status: **design for owner approval (P6.1).** Nothing in this document is built. No new component, agent, bucket, IAM
-change or paid resource is created before the owner approves the decisions in §13. Written 1 Dec 2026 from the
-repository at branch `rebuild/opsx-v3`.
+Status: **approved (1 Dec 2026): decisions A1–A12 as recommended; recorded in ADR-0016.** Still open: the lab network
+route for A4 (chosen at P6.3); each lab resource in A9 is approved per test, with its cost shown first. Written 1 Dec
+2026 from the repository at branch `rebuild/opsx-v3`.
 
 **Goal in one line:** an engineer selects a server, OpsX exports its environment into an encrypted, self-describing
 recovery package, and the engineer restores the supported parts on any compatible Linux server — on any provider or
@@ -100,7 +100,7 @@ data (a fresh install shows "no recovery agent installed", not demo packages).
 - the SSM document `OpsX-RecoveryExport`, or the SSH route (decision A2).
 
 **Verbs** (the SSM document's `allowedPattern`, like the existing documents):
-`discover`, `inventory <page>`, `prepare <b64-plan>`, `start <job>`, `status <job>`, `cancel <job>`,
+`info`, `discover`, `inventory <page>`, `prepare <b64-plan>`, `start <job>`, `status <job>`, `cancel <job>`,
 `cleanup <job>`, `uname -s`. Nothing else, and no verb returns file content.
 
 **Why it runs as root, and what limits it.** An environment export must read what every application owns

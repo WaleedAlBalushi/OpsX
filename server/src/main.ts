@@ -35,6 +35,7 @@ import { SearchStudioController } from "./search-studio/search-studio.controller
 import { SplunkConfigController } from "./splunk-config/config.controller";
 import { SplunkConfigChangeController } from "./splunk-config/config-change.controller";
 import { ServerFilesController } from "./server-files/server-files.controller";
+import { EnvironmentRecoveryController } from "./recovery/recovery.controller";
 import { ConfigEvidenceController } from "./splunk-config/evidence.controller";
 import { RecoveryController, TemplatesController } from "./operations/cloud.controller";
 import { AwsTagRulesController } from "./aws/tag-rules.controller";
@@ -86,6 +87,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     SplunkConfigController,
     SplunkConfigChangeController,
     ServerFilesController,
+    EnvironmentRecoveryController,
     ConfigEvidenceController,
     TemplatesController,
     RecoveryController,

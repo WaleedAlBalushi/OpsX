@@ -3,7 +3,7 @@
 // the connection is configured with, and says which role it plays, so a reader connection never needs rights on the
 // diagnostic document (or the other way round).
 
-export type DocKind = "diagnostic" | "control" | "reader" | "applier" | "files";
+export type DocKind = "diagnostic" | "control" | "reader" | "applier" | "files" | "recovery";
 
 export interface KnownDocument {
   name: string;
@@ -49,6 +49,13 @@ export const KNOWN_DOCUMENTS: KnownDocument[] = [
     refuses: ["'stage' 'e30'", "'btool' 'e30'", "'list' 'e30;id'", "'list' 'e30' 'e30'", "'cat' '/etc/shadow'"],
     source: "deploy/server-files/OpsX-FileRead.ssm.json",
   },
+  {
+    name: "OpsX-RecoveryExport", kind: "recovery", label: "the recovery agent (discovery and exports; never returns file content)",
+    run: "/usr/local/bin/opsx-recover {{ commandLine }}",
+    accepts: ["'info' 'e30'", "'discover' 'e30'", "'inventory' 'eyJwYWdlIjowfQ'", "'status' 'e30'", "'uname' '-s'"],
+    refuses: ["'read' 'e30'", "'list' 'e30'", "'discover' 'e30;id'", "'discover' 'e30' 'e30'", "'cat' '/etc/shadow'"],
+    source: "deploy/recovery/OpsX-RecoveryExport.ssm.json",
+  },
 ];
 export const DOCUMENT_NAMES = KNOWN_DOCUMENTS.map((d) => d.name);
 export const knownDocument = (name: string) => KNOWN_DOCUMENTS.find((d) => d.name === name) ?? null;
@@ -92,7 +99,7 @@ export function inspectDocument(name: string, content: string): Inspection {
   const expected = knownDocument(name);
   const runOf = (d: KnownDocument) => (p ? p.runs.some((r) => r.trim() === d.run) : content.includes(d.run!));
   // The apply program's path starts with the reader's: compare whole run lines, apply first.
-  const order: DocKind[] = ["applier", "reader", "control", "files"];
+  const order: DocKind[] = ["applier", "reader", "control", "files", "recovery"];
   let found: KnownDocument | null = null;
   for (const k of order) {
     const d = KNOWN_DOCUMENTS.find((x) => x.kind === k)!;

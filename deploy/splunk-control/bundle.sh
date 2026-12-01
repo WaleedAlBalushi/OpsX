@@ -21,7 +21,11 @@ fs.writeFileSync(
     "// Server file reader (ADR-0015): deploy/server-files/{opsx-fsread,fsread.py,install.sh}.\n" +
     "export const FS_READER = " + r("../server-files/opsx-fsread") + ";\n" +
     "export const FS_HELPER = " + r("../server-files/fsread.py") + ";\n" +
-    "export const FS_INSTALLER = " + r("../server-files/install.sh") + ";\n",
+    "export const FS_INSTALLER = " + r("../server-files/install.sh") + ";\n" +
+    "// Recovery agent (ADR-0016): deploy/recovery/{opsx-recover,recover.py,install.sh}.\n" +
+    "export const REC_AGENT = " + r("../recovery/opsx-recover") + ";\n" +
+    "export const REC_HELPER = " + r("../recovery/recover.py") + ";\n" +
+    "export const REC_INSTALLER = " + r("../recovery/install.sh") + ";\n",
 );
 '
 echo "server/src/operations/splunkctl-bundle.ts updated"

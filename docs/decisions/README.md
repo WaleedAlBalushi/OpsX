@@ -27,3 +27,5 @@ This directory records significant OpsX technical/product architecture decisions
 - `ADR-0008-investigation-first-ui.md`
 - `ADR-0009-operational-control-capability-classes.md` (Accepted)
 - `ADR-0010-external-change-operations.md` (Accepted)
+- `ADR-0011` to `ADR-0015`: Splunk control, Search Studio, Admin Override, Configuration Explorer, Server File Explorer (Accepted)
+- `ADR-0016-server-recovery-packages.md` (Accepted, 1 Dec 2026)

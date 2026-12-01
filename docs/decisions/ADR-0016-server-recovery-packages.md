@@ -1,0 +1,71 @@
+# ADR-0016: Server recovery packages (Phase 6: export, restore, disaster recovery)
+
+Status: accepted (1 Dec 2026, the owner approved decisions A1–A12 of `docs/rebuild/PHASE6_RECOVERY_DESIGN.md` as
+recommended). The design document holds the full reasoning, formats and tests; this record keeps the decisions.
+
+## Context
+
+The owner wants to export a server's environment (applications, configuration, data, logs, metadata) into a package
+that can be restored on any compatible Linux server, on any provider or on-premises, without that server, its provider
+or OpsX being connected or even running. The Server File Explorer (ADR-0015) is read-only, unprivileged and masks
+secrets on purpose, so it can't be a backup engine. Today's control channels (SSM, SSH) carry kilobytes.
+
+## Decision
+
+1. **A separate export agent per server**: `/usr/local/bin/opsx-recover` with its helper, reached only through its own
+   SSM document `OpsX-RecoveryExport`, or over SSH as `opsx-recover` with a sudoers rule for exactly that program.
+   Fixed verbs: `info`, `discover`, `inventory`, then (from P6.3) `prepare`, `start`, `status`, `cancel` and `cleanup`,
+   plus `uname -s`. **It runs as root (A2)** because an export must read what every application owns. To compensate:
+   - **no verb returns file content to OpsX**, only metadata and status;
+   - export plans must be signed by OpsX (Ed25519) after an approved `recovery.export` operation;
+   - the server's own `/etc/opsx/recovery.conf` (`ROOTS`, `DENY`) wins over any plan;
+   - data goes only to stores allowed by that file.
+
+   The file reader (ADR-0015) is unchanged and gains no verb.
+2. **Package format `opsx-recovery/1`**:
+   - a signed plaintext index (`PACKAGE.json` plus its signature, using OpsX's existing proof key);
+   - an encrypted manifest;
+   - encrypted, independently checksummed parts of about 1 GiB each;
+   - a plaintext README and the restore utility.
+3. **Encryption with `age` (A1)**: X25519 recipients, so packages decrypt with the standard tool without OpsX.
+   - **OpsX holds only public recovery keys.** Each package goes to at least two recipients (primary and break-glass).
+   - Secret classes (application secrets such as `splunk.secret` and `OPSX_MASTER_KEY`, credentials, private keys)
+     are excluded by default (A5). They are included only by explicit choice, at high risk, into separate files that
+     may have their own recipients.
+   - The agent needs `age` and `zstd` from the distribution's repositories.
+4. **Stores (A3, A4)**:
+   - OpsX-local first, labelled "not off-site";
+   - then S3-compatible buckets at any provider, through presigned URLs, so the agent never holds storage
+     credentials;
+   - or a folder on the source.
+
+   Package data never travels through SSM or SSH output. For the lab, the S3 route or a VPC-only bind of OpsX is
+   chosen at P6.3.
+5. **Adapters**: `linux`, generic `files`, `splunk`, `postgresql`, `docker` and `opsx`, sharing one Python contract
+   between agent and restore utility. Unknown applications are "files only — restore not verified".
+   - **Splunk (A6):** a two-pass copy. First live warm and cold buckets, then a short stop through the existing
+     approved `splunk.stop` / `splunk.start` for the hot buckets and the delta. No forced bucket rolls.
+6. **Standalone restore utility `opsx-restore` (A12)**:
+   - Python ≥ 3.8, standard library only, calling `age`, `tar` and `zstd`;
+   - a manual `age` + `tar` path is documented too;
+   - verify, unlock, inspect, dry-run plan, apply with a journal, check, report;
+   - it never overwrites (`--move-aside` only on explicit choice).
+7. **Evidence levels L0–L4.** "Recoverable" needs an application-level restore test (L4) on a package that still
+   passes its integrity check (L1).
+8. **Access (A10)**:
+   - export: engineer requests, SOC lead approves (not the requester); risk rises with secrets or downtime;
+     production needs a change request;
+   - download: SOC lead or admin, with MFA step-up within 10 minutes and expiring links;
+   - scheduled backups run under one approved standing change per schedule (A7).
+9. **Full server images are advice only in Phase 6 (A8).** AWS image export needs a separate IAM and cost approval.
+10. **UI (A11):** Infrastructure › Recovery (`/recovery`), one page with Readiness · Packages · Protection · Tests, plus
+    a Recovery section on each server page. AWS Backup & DR stays and is linked.
+11. **Lab resources (A9)** are approved per test, with the cost shown before each one.
+
+## Consequences
+
+- **One more paste per server and one more SSM document.** The owner creates the SSM document and gives OpsX's SSM
+  role `ssm:SendCommand`, `ssm:GetCommandInvocation` and `ssm:GetDocument` on it — an IAM change the owner makes, as
+  for the file reader.
+- **A privileged agent is the largest new trust in OpsX**; it is limited as in rule 1, not removed.
+- **Losing every recovery key loses the packages.** That is the price of OpsX never holding them.
