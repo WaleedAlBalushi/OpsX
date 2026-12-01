@@ -73,6 +73,8 @@ export interface AccountLite {
   name: string;
   status: string | null;
   regions: string[];
+  /** Everything AWS listed for the account, modelled or not (the inventory list counts only what OpsX models). */
+  resources?: number;
 }
 
 export const COV: Record<

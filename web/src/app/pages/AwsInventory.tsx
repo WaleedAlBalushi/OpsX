@@ -85,6 +85,16 @@ export function Inventory({ accounts, initialCategory }: { accounts: AccountLite
           options={[{ key: "", label: "All", count: total }, ...CATS.filter((c) => byCat.get(c.key) || c.key === category).map((c) => ({ key: c.key, label: c.label, count: byCat.get(c.key) ?? 0 }))]}
         />
       )}
+      {inv.data && !category && !query && !gone && (() => {
+        // The account's total (header, Accounts) counts everything AWS listed; this list counts what OpsX models.
+        const inScope = accounts.filter((a) => !account || a.id === account).reduce((m, a) => m + (a.resources ?? 0), 0);
+        const other = inScope - total;
+        return other > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {total} resources OpsX models are listed here. The account total of {inScope} also counts {other} that AWS lists but OpsX doesn't model yet (no health, links or actions for them).
+          </p>
+        ) : null;
+      })()}
       {inv.data && inv.data.gaps.length > 0 && (
         <div className="legacy">
           <ReadGaps gaps={inv.data.gaps} what={category ? `The ${CATS.find((x) => x.key === category)?.label.toLowerCase() ?? category} list` : "The list"} />

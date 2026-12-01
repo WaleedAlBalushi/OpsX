@@ -377,18 +377,146 @@ function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
       {view === "regions" ? (
         <RegionsMap />
       ) : (
-        <div className="legacy flex flex-col gap-4">
-          <AccountsView list={list} reload={reload} />
-          {list.length > 0 && (
-            <div className="dk-page">
-              <TagRulesCard accounts={list} />
-              <ControlCenterSetup accounts={list} />
-              <OrgSuggestions registered={list.map((a) => a.account_id)} />
+        <>
+          {list.map((a) => (
+            <AccountHealth key={a.id} a={a} />
+          ))}
+          <details open={list.length === 0 || undefined} className="rounded-xl border bg-card">
+            <summary className="cursor-pointer px-5 py-3.5 font-heading text-base font-medium select-none">
+              {list.length ? "Advanced: connection set-up, Doctor, every read by Region, IAM policy, tag rules, control set-up" : "Connect an AWS account"}
+            </summary>
+            <div className="legacy flex flex-col gap-4 border-t px-5 py-4">
+              <AccountsView list={list} reload={reload} />
+              {list.length > 0 && (
+                <div className="dk-page">
+                  <TagRulesCard accounts={list} />
+                  <ControlCenterSetup accounts={list} />
+                  <OrgSuggestions registered={list.map((a) => a.account_id)} />
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </details>
+        </>
       )}
     </AwsFrame>
+  );
+}
+
+// Accounts › one card per account (Phase 5 C5, PHASE5_AWS_REVIEW.md §5.8): is it connected, who is OpsX there, what
+// does it cover, and what needs someone, grouped by cause with who can fix it. An SCP is never "add an IAM
+// permission" (denial causes come from AWS's own error text, server aws/denial.ts). GET /api/aws/accounts/:id/coverage.
+interface CovRow {
+  region: string;
+  collector: string;
+  state: string;
+  error: string | null;
+  missing_action: string | null;
+  last_success: string | null;
+  denial: { cause: string; label: string; fix: string; iamFixes: boolean } | null;
+}
+const WHO_FIXES: Record<string, string> = {
+  missing_allow: "You: add the action to the OpsX read-only IAM policy (Advanced › IAM policy)",
+  explicit_identity: "An IAM administrator: remove or narrow the Deny",
+  scp: "Your AWS Organizations administrators (an SCP; IAM can't override it)",
+  rcp: "Your AWS Organizations administrators (an RCP)",
+  boundary: "An IAM administrator: change the permissions boundary",
+  session: "Whoever set the session policy for the OpsX role",
+  resource_policy: "The resource's owner",
+  endpoint_policy: "The network team (VPC endpoint policy)",
+  not_enabled: "Nobody, unless you want this service read: then enable it in AWS",
+  unknown: "Check IAM, SCPs and boundaries before changing anything",
+  failed: "OpsX retries by itself; if it keeps failing, see the error",
+};
+const COV_STATES: Array<[string, string, string]> = [
+  ["complete", "Complete", "bg-status-ok"],
+  ["partial", "Partial", "bg-status-warn/70"],
+  ["denied", "Denied", "bg-status-bad"],
+  ["failed", "Failed", "bg-status-bad/60"],
+  ["not_enabled", "Not enabled", "bg-muted-foreground/40"],
+  ["never", "Not read yet", "bg-muted"],
+];
+function AccountHealth({ a }: { a: Account }) {
+  const c = useLoad(() => api.get<{ rows: CovRow[] }>(`/aws/accounts/${a.id}/coverage`), [a.id]);
+  const rows = c.data?.rows ?? [];
+  const count = (s: string) => rows.filter((r) => r.state === s).length;
+  const total = rows.length;
+  const needs = rows.filter((r) => r.state === "denied" || r.state === "failed" || r.state === "not_enabled");
+  const groups = new Map<string, { label: string; fix: string; who: string; items: CovRow[] }>();
+  for (const r of needs) {
+    const key = r.state === "failed" ? "failed" : (r.denial?.cause ?? "unknown");
+    const g = groups.get(key) ?? {
+      label: r.state === "failed" ? "Read failed" : (r.denial?.label ?? "Refused, cause not stated"),
+      fix: r.state === "failed" ? (r.error ?? "") : (r.denial?.fix ?? ""),
+      who: WHO_FIXES[key] ?? WHO_FIXES.unknown!,
+      items: [],
+    };
+    g.items.push(r);
+    groups.set(key, g);
+  }
+  // Worst first: what someone must act on (denials) before what is only informational (not enabled).
+  const ordered = [...groups.entries()].sort(([k1], [k2]) => Number(k1 === "not_enabled") - Number(k2 === "not_enabled"));
+  const identity = a.doctor?.find((s) => s.name === "Identity");
+  const ok = a.status === "ok" || a.status === "partial";
+  return (
+    <Section
+      title={`${a.name}${a.account_id ? ` · ${a.account_id}` : ""}`}
+      description={`${a.region_mode === "all" ? "All enabled Regions" : `${a.regions.length} Region${a.regions.length === 1 ? "" : "s"}: ${a.regions.join(", ")}`} · ${a.resources} resources · last full read ${agoText(a.last_success) ?? "never"} · ${a.customers.length ? `customer${a.customers.length === 1 ? "" : "s"}: ${a.customers.map((x) => x.name).join(", ")}` : "no customer"}`}
+      action={<StatusBadge tone={ok ? (needs.some((r) => r.state !== "not_enabled") ? "warn" : "ok") : "bad"} label={ok ? "Connected" : "Not connected"} />}
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          {identity ? `${identity.state === "ok" ? "Identity verified" : "Identity check failed"}: ${identity.detail}` : "Identity not checked yet: run the Doctor (Advanced)."}
+        </p>
+        <ErrorBlock error={c.error} what="this account's coverage" />
+        {!c.data && !c.error && <LoadingBlock rows={2} />}
+        {c.data && total > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-sm">
+              Discovery coverage: <span className="font-medium">{count("complete")} complete</span>
+              {count("denied") ? `, ${count("denied")} denied` : ""}
+              {count("failed") ? `, ${count("failed")} failed` : ""}
+              {count("not_enabled") ? `, ${count("not_enabled")} not enabled` : ""}
+              {count("partial") ? `, ${count("partial")} partial` : ""}
+              {count("never") ? `, ${count("never")} not read yet` : ""} <span className="text-muted-foreground">of {total} reads</span>
+            </p>
+            <div className="flex h-2.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Coverage: ${COV_STATES.map(([s, l]) => `${count(s)} ${l.toLowerCase()}`).join(", ")}`}>
+              {COV_STATES.map(([s, l, cls]) => (count(s) ? <span key={s} className={cls} style={{ width: `${(count(s) / total) * 100}%` }} title={`${count(s)} ${l.toLowerCase()}`} /> : null))}
+            </div>
+          </div>
+        )}
+        {ordered.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Needs action</p>
+            <ul className="space-y-2">
+              {ordered.map(([k, g]) => (
+                <li key={k} className="rounded-lg border bg-background px-3 py-2.5 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">
+                      {g.label} · {g.items.length} read{g.items.length === 1 ? "" : "s"}
+                    </span>
+                    <StatusBadge tone={k === "not_enabled" ? "unk" : k === "missing_allow" ? "warn" : "bad"} label={k === "not_enabled" ? "Informational" : k === "missing_allow" ? "You can fix" : "Someone else fixes"} />
+                  </div>
+                  <p className="mt-1 text-muted-foreground">Who: {g.who}</p>
+                  {g.fix && <p className="text-muted-foreground">{g.fix}</p>}
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-muted-foreground select-none">Which reads</summary>
+                    <ul className="mt-1 space-y-0.5 font-mono text-xs text-muted-foreground">
+                      {g.items.map((r) => (
+                        <li key={`${r.region}/${r.collector}`}>
+                          {r.collector} · {r.region}
+                          {r.missing_action ? ` · needs ${r.missing_action}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {c.data && total > 0 && ordered.length === 0 && <p className="text-sm text-muted-foreground">Every read is complete. Nothing needs action.</p>}
+      </div>
+    </Section>
   );
 }
 
