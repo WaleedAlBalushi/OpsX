@@ -492,7 +492,7 @@ function SetupPanel({ x, onDone }: { x: ServerRow; onDone: () => void }) {
           )}
         </div>
         {checked && <p className="text-xs text-status-ok">{checked}</p>}
-        <ErrorBlock error={err} what="the set-up" />
+        <ErrorBlock error={err} what="an answer about the agent" />
       </div>
     </Panel>
   );

@@ -114,6 +114,8 @@ const SSM_DOCUMENTS = [
   { name: "OpsX-SplunkControl", label: "OpsX-SplunkControl: Splunk start / stop / restart" },
   { name: "OpsX-SplunkConfig", label: "OpsX-SplunkConfig: read-only configuration reader" },
   { name: "OpsX-SplunkConfigApply", label: "OpsX-SplunkConfigApply: approved configuration changes" },
+  { name: "OpsX-FileRead", label: "OpsX-FileRead: read-only server file reader" },
+  { name: "OpsX-RecoveryExport", label: "OpsX-RecoveryExport: recovery agent (discovery, exports)" },
 ];
 
 /** An existing connection to edit (what the list returns; the secret is never returned). */

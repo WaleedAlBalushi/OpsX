@@ -251,7 +251,8 @@ const awsError = (e: unknown, what: string) => {
         : c.kind === "auth" || c.kind === "credentials"
           ? "auth"
           : "failed",
-    `${what}: ${c.message} ${fixFor(c.kind)}`,
+    // SSM calls need OpsX's SSM policy (the document and the instance), not the read-only one.
+    `${what}: ${c.message} ${c.kind === "permission" ? "Allow it in OpsX's SSM policy (on that document and that instance); the owner makes this IAM change." : fixFor(c.kind)}`,
   );
 };
 
