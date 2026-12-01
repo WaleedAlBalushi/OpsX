@@ -110,14 +110,20 @@ const failure = (r: { kind: string }, conn: { id?: string; name: string }) => {
 
 // A Splunk that doesn't answer (30 Nov: one unreachable Splunk made every check round take ~500 s instead of ~2 s,
 // so every customer's results went stale). After it refuses the connection once, or times out twice, within 2 minutes,
-// its remaining checks say so at once (Unknown, integration failed) instead of each waiting for its own timeout. It is
-// asked again after 2 minutes. One slow search alone doesn't trip it.
-const SKIP_MS = 2 * 60_000;
+// its remaining checks say so at once (Unknown, integration failed) instead of each waiting for its own timeout. Each
+// failed request costs ~16 s (3 tries × 5 s connect), and a round runs longer than 2 minutes, so the skip lasts
+// 10 minutes; the 5-minute health read still asks it each time and clears the skip once it answers. One slow search
+// alone doesn't trip it.
+const SKIP_MS = 10 * 60_000;
 const strikes = new Map<string, { n: number; at: number; kind: string; text: string }>();
 function strike(id: string, kind: string, text: string, now = Date.now()) {
   const s = strikes.get(id);
   const fresh = s && now - s.at <= SKIP_MS;
   strikes.set(id, { n: fresh ? s.n + 1 : 1, at: now, kind, text });
+}
+/** A Splunk answered: forget its failures. */
+function answered(id: string) {
+  strikes.delete(id);
 }
 export function skipReason(id: string, now = Date.now()): string | null {
   const s = strikes.get(id);
@@ -755,6 +761,19 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
       "GET /services/server/health/splunkd/details",
       null,
     );
+    // It answered: checks skipped because of earlier failures run again. It didn't answer at all: the other reads below
+    // would each wait for the same timeout, so this round records the health result only and the checks skip it.
+    if (r.ok) answered(id);
+    else if (r.kind === "timeout" || r.kind === "unreachable") {
+      strike(id, "unreachable", `${r.kind} on ${conn.name}`);
+      await trackIssue(
+        `health:${id}`,
+        { customerId: conn.customerId, itemId: null, connectionId: id, title: `Splunk health · ${conn.name}` },
+        result,
+        now,
+      );
+      continue;
+    }
     // Server resources (CPU, memory, disk) as Splunk itself records them; shown on Infrastructure.
     const m = await readHostMetrics(conn.target);
     const pipe = await readPipelineStats(conn.target);

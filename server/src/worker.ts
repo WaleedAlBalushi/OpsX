@@ -159,14 +159,20 @@ let stopping = false;
 async function cycle(): Promise<void> {
   const started = new Date();
   let failed = 0;
+  const slow: string[] = [];
   for (const job of jobs) {
+    const t = Date.now();
     try {
       await job.run();
     } catch (error) {
       failed++;
       console.error(`job ${job.name} failed: ${(error as Error).message}`);
     }
+    const s = Math.round((Date.now() - t) / 1000);
+    if (s >= 10) slow.push(`${job.name} ${s}s`);
   }
+  // Which jobs made a round slow, in the worker log (docker compose logs worker).
+  if (slow.length) console.log(`slow round: ${slow.join(", ")}`);
   // Recorded so Platform health can show cycle time and missed cycles (OpsX watching itself).
   try {
     await query(
