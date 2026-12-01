@@ -6,6 +6,7 @@ import {
   creditsView,
   freshness,
   history,
+  monthChange,
   parseAllocationKey,
   thisMonth,
   type MonthPoint,
@@ -87,6 +88,52 @@ describe("13-month history", () => {
     expect(nov).toMatchObject({ gross: 110, credits: -60, net: 50, closed: false, estimated: true });
     expect(nov.change).toBeCloseTo(0.1, 5);
     expect(h.services[0]).toMatchObject({ service: "EC2", total: 190 });
+  });
+});
+
+describe("history uses one read for gross and credits", () => {
+  it("takes gross from the record types when they exist, so an older service total never makes net negative", () => {
+    // 30 Nov: services (read in the morning) said 154.25; record types (read at night) 156.34 usage, −156.34 credit.
+    const h = history({
+      services: [m("2026-11-01", "EC2", 154.25, true)],
+      recordTypes: [m("2026-11-01", "Usage", 156.34, true), m("2026-11-01", "Credit", -156.34, true)],
+      months: 2,
+      now: new Date("2026-11-30T23:00:00Z"),
+    });
+    expect(h.months.at(-1)).toMatchObject({ gross: 156.34, credits: -156.34, net: 0 });
+  });
+});
+
+describe("this month before any read of it", () => {
+  it("says not read yet instead of zero when the last read predates the month", () => {
+    const t = thisMonth({
+      days: [],
+      recordTypes: [],
+      forecast: null,
+      remainingCredit: null,
+      creditsKnown: false,
+      dailyReadAt: "2026-11-30T22:53:43.955Z",
+      now: new Date("2026-12-01T06:00:00Z"),
+    });
+    expect(t.gross).toBeNull();
+    expect(t.notRead?.reason).toMatch(/before the month began/);
+  });
+});
+
+describe("month change", () => {
+  it("lists the biggest movers between the two last full months, both directions", () => {
+    const c = monthChange({
+      services: [
+        { service: "EC2", byMonth: { "2026-10-01": 33.76, "2026-11-01": 133.5 } },
+        { service: "S3", byMonth: { "2026-10-01": 3, "2026-11-01": 1 } },
+      ],
+      usageTypes: [m("2026-10-01", "BoxUsage:t3.large", 30), m("2026-11-01", "BoxUsage:t3.large", 120)],
+      now: new Date("2026-12-01T06:00:00Z"),
+    });
+    expect(c).toMatchObject({ from: "2026-10-01", to: "2026-11-01" });
+    expect(c.services[0]).toMatchObject({ key: "EC2", diff: 99.74 });
+    expect(c.services[1]).toMatchObject({ key: "S3", diff: -2 });
+    expect(c.usageTypes[0]).toMatchObject({ key: "BoxUsage:t3.large", diff: 90 });
   });
 });
 

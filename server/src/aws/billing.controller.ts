@@ -7,6 +7,7 @@ import {
   creditsView,
   freshness,
   history,
+  monthChange,
   thisMonth,
   type BudgetData,
   type ForecastData,
@@ -273,7 +274,7 @@ export class AwsBillingController {
       await query<{ granularity: string; period: Date | string; dimension: string; key: string; amount: string; unit: string; estimated: boolean }>(
         `SELECT granularity, period, dimension, key, amount, unit, estimated FROM aws_cost_points
          WHERE billing_id = $1 AND ((granularity = 'day' AND dimension = 'service')
-           OR (granularity = 'month' AND dimension IN ('service', 'record_type', 'tag')))
+           OR (granularity = 'month' AND dimension IN ('service', 'record_type', 'tag', 'usage_type')))
          ORDER BY period`,
         [b.id],
       )
@@ -308,8 +309,10 @@ export class AwsBillingController {
       forecast: (data.forecast as ForecastData | undefined) ?? null,
       remainingCredit: remaining === null ? null : { amount: remaining, currency: unit },
       creditsKnown: credits.state === "ok",
+      dailyReadAt: parts.daily?.at ?? null,
       now,
     });
+    const change = monthChange({ services: hist.services, usageTypes: pick("month", "usage_type"), now });
     const accounts = await query<{ aws_account_id: string; name: string | null; customers: Array<{ id: string; name: string }> }>(
       `SELECT a.account_id AS aws_account_id, k.name,
          COALESCE((SELECT json_agg(json_build_object('id', c.id, 'name', c.name) ORDER BY c.name)
@@ -338,6 +341,7 @@ export class AwsBillingController {
       unit,
       thisMonth: month0,
       history: hist,
+      change,
       budgets: budgetsView((data.budgets as BudgetData[] | undefined) ?? []),
       credits,
       allocation: {

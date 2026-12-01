@@ -296,5 +296,10 @@ export function billingDue(b: Pick<BillingRow, "status" | "last_refresh" | "refr
   if (requested && (!lastAttempt || requested > lastAttempt)) return true;
   if (!lastAttempt) return true;
   const lastOk = b.last_refresh ? new Date(b.last_refresh).getTime() : 0;
+  // A new UTC month (AWS bills in UTC months): one extra refresh 3 h in, so the month's first figures don't wait for
+  // the interval (owner decision D2, 1 Dec; about one or two Cost Explorer requests a month).
+  const d = new Date(now);
+  const monthStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  if (lastOk < monthStart && now - monthStart >= 3 * 3_600_000 && now - lastAttempt >= 3_600_000) return true;
   return now - lastOk >= b.refresh_hours * 3_600_000 && now - lastAttempt >= 3_600_000;
 }

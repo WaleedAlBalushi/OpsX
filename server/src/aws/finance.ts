@@ -108,7 +108,15 @@ export function history(input: {
   for (const p of periods) {
     const svc = input.services.filter((r) => r.period === p);
     const rt = input.recordTypes.filter((r) => r.period === p);
-    const gross = svc.length ? svc.reduce((m, r) => m + r.amount, 0) : null;
+    // Gross comes from the same read as credits when there is one (record types: usage, tax, fees…), so net is never
+    // an old service total minus newer credits. The 13-month service read runs once a day and the record types twice:
+    // on 30 Nov that mix showed November at −2.08 net while credits had covered it exactly.
+    const rtGross = rt.filter((r) => !isCredit(r.key) && !isRefund(r.key));
+    const gross = rtGross.length
+      ? rtGross.reduce((m, r) => m + r.amount, 0)
+      : svc.length
+        ? svc.reduce((m, r) => m + r.amount, 0)
+        : null;
     const credits = rt.length ? (sumOf(rt, p, isCredit) ?? 0) : null;
     const refunds = rt.length ? (sumOf(rt, p, isRefund) ?? 0) : null;
     const tax = rt.length ? (sumOf(rt, p, isTax) ?? 0) : null;
@@ -145,6 +153,9 @@ export function budgetsView(budgets: BudgetData[]) {
     const remaining = b.limit !== null && b.actual !== null ? b.limit - b.actual : null;
     return {
       name: b.name,
+      // The budget's figures are for the period AWS Budgets last calculated (for a monthly budget, the month of
+      // `updated`): on the 1st this is still last month while the month view has moved on.
+      period: b.timeUnit === "MONTHLY" && b.updated ? monthKey(new Date(b.updated)) : null,
       timeUnit: b.timeUnit,
       unit: b.unit,
       limit: b.limit,
@@ -215,12 +226,34 @@ export function thisMonth(input: {
   forecast: ForecastData | null;
   remainingCredit: { amount: number; currency: string } | null; // null: unknown
   creditsKnown: boolean;
+  /** When the daily cost was last read; a read from before this month began knows nothing about this month. */
+  dailyReadAt?: string | null;
   now: Date;
 }) {
   const t = new Date(Date.UTC(input.now.getUTCFullYear(), input.now.getUTCMonth(), input.now.getUTCDate()));
   const month = monthKey(t);
   const today = t.toISOString().slice(0, 10);
   const unit = input.days[0]?.unit ?? input.forecast?.unit ?? "USD";
+  // Missing is not zero (1 Dec: December showed $0 from a read made on 30 Nov).
+  if (input.dailyReadAt !== undefined && (!input.dailyReadAt || input.dailyReadAt.slice(0, 10) < month))
+    return {
+      month,
+      unit,
+      notRead: {
+        lastRead: input.dailyReadAt ?? null,
+        reason: input.dailyReadAt
+          ? `Not read yet for this month: the last cost read (${input.dailyReadAt.slice(0, 16).replace("T", " ")} UTC) was before the month began. AWS bills in UTC months.`
+          : "Cost has not been read yet.",
+      },
+      gross: null,
+      credits: null,
+      refunds: null,
+      afterCredits: null,
+      estimatedDays: [] as string[],
+      forecast: null,
+      expected: null,
+      payable: null,
+    };
   const inMonth = input.days.filter((d) => d.period >= month && d.period <= today);
   const gross = inMonth.reduce((m, d) => m + d.amount, 0);
   const beforeToday = inMonth.filter((d) => d.period < today).reduce((m, d) => m + d.amount, 0);
@@ -273,7 +306,8 @@ export function thisMonth(input: {
   return {
     month,
     unit,
-    gross: r2(gross),
+    notRead: null as null | { lastRead: string | null; reason: string },
+    gross: r2(gross) as number | null,
     credits: rt.length ? r2(credits) : null,
     refunds: rt.length ? r2(refunds) : null,
     afterCredits: afterCredits === null ? null : r2(afterCredits),
@@ -285,6 +319,46 @@ export function thisMonth(input: {
       high: expected.high === null ? null : r2(expected.high),
     },
     payable,
+  };
+}
+
+// --- Why it changed: the last two closed months, by service and by usage type --------------------------------------
+// AWS's own monthly figures before credits; OpsX only subtracts. The biggest movers first, both directions.
+export function monthChange(input: {
+  services: Array<{ service: string; byMonth: Record<string, number> }>;
+  usageTypes: MonthPoint[];
+  now: Date;
+}) {
+  const to = addMonths(monthKey(input.now), -1);
+  const from = addMonths(to, -1);
+  const rows = (pairs: Array<{ key: string; from: number; to: number }>) =>
+    pairs
+      .map((p) => ({ ...p, from: r2(p.from), to: r2(p.to), diff: r2(p.to - p.from) }))
+      .filter((p) => Math.abs(p.diff) >= 0.01)
+      .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))
+      .slice(0, 12);
+  const services = rows(
+    input.services.map((s) => ({ key: s.service, from: s.byMonth[from] ?? 0, to: s.byMonth[to] ?? 0 })),
+  );
+  const ut = new Map<string, { from: number; to: number }>();
+  for (const u of input.usageTypes) {
+    if (u.period !== from && u.period !== to) continue;
+    const v = ut.get(u.key) ?? { from: 0, to: 0 };
+    if (u.period === from) v.from += u.amount;
+    else v.to += u.amount;
+    ut.set(u.key, v);
+  }
+  const fromTotal = input.services.reduce((m, s) => m + (s.byMonth[from] ?? 0), 0);
+  const toTotal = input.services.reduce((m, s) => m + (s.byMonth[to] ?? 0), 0);
+  return {
+    from,
+    to,
+    total: { from: r2(fromTotal), to: r2(toTotal), diff: r2(toTotal - fromTotal) },
+    services,
+    usageTypes: rows([...ut].map(([key, v]) => ({ key, ...v }))),
+    usageTypesRead: input.usageTypes.some((u) => u.period === to),
+    definition:
+      "Cost before credits and refunds for the two last full calendar months (AWS Cost Explorer, by service and by usage type). A change is a fact; why it happened is shown separately and stays a hypothesis unless a change record supports it.",
   };
 }
 

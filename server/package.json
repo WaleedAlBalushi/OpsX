@@ -16,6 +16,7 @@
     "@aws-sdk/client-apigatewayv2": "3.1156.0",
     "@aws-sdk/client-auto-scaling": "3.1156.0",
     "@aws-sdk/client-backup": "3.1156.0",
+    "@aws-sdk/client-billing": "3.1156.0",
     "@aws-sdk/client-budgets": "3.1156.0",
     "@aws-sdk/client-cloudformation": "3.1156.0",
     "@aws-sdk/client-cloudfront": "3.1156.0",

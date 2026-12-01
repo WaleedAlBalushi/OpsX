@@ -37,7 +37,9 @@ interface Finance {
   thisMonth: {
     month: string;
     unit: string;
-    gross: number;
+    /** Set when nothing has been read for this month yet (the figures below are then null, never zero). */
+    notRead?: { lastRead: string | null; reason: string } | null;
+    gross: number | null;
     credits: number | null;
     refunds: number | null;
     afterCredits: number | null;
@@ -51,7 +53,16 @@ interface Finance {
     months: Array<{ period: string; gross: number | null; credits: number | null; refunds: number | null; tax: number | null; net: number | null; estimated: boolean; closed: boolean; change: number | null }>;
     services: Array<{ service: string; total: number; byMonth: Record<string, number> }>;
   };
-  budgets: Array<{ name: string; timeUnit: string | null; unit: string | null; limit: number | null; actual: number | null; forecast: number | null; remaining: number | null; used: number | null; overNow: boolean; overByForecast: boolean; counts: string; updated: string | null; definition: string }>;
+  change?: {
+    from: string;
+    to: string;
+    total: { from: number; to: number; diff: number };
+    services: Array<{ key: string; from: number; to: number; diff: number }>;
+    usageTypes: Array<{ key: string; from: number; to: number; diff: number }>;
+    usageTypesRead: boolean;
+    definition: string;
+  };
+  budgets: Array<{ name: string; period?: string | null; timeUnit: string | null; unit: string | null; limit: number | null; actual: number | null; forecast: number | null; remaining: number | null; used: number | null; overNow: boolean; overByForecast: boolean; counts: string; updated: string | null; definition: string }>;
   credits: {
     state: string;
     reason: string | null;
@@ -199,13 +210,16 @@ function CostBody({ b, all, Frame, reload, onPick }: { b: Billing; all: Billing[
   // Spending is never "Broken" (that word means a promised service is failing): a budget over its limit, a forecast
   // over it, a credit expiring soon or a part not read all "need attention"; the Budgets panel shows the overrun in red.
   const tone: Tone | undefined = !checked || !d ? "unk" : noData ? "unk" : over.length || willPass.length || expiring.length || failing.length ? "warn" : "ok";
+  const lastClosed = d ? [...d.history.months].reverse().find((m) => m.closed && m.gross !== null) : undefined;
   const title = !checked
     ? "Billing connection not checked"
     : !d
       ? "Cost"
       : noData
         ? "No cost read yet"
-        : `${money(t!.gross, u)} used in ${monthName(t!.month, true)}${t!.credits ? `, ${money(-t!.credits, u)} covered by credits` : ""}`;
+        : t!.notRead || t!.gross === null
+          ? `${monthName(t!.month, true)} not read yet${lastClosed ? ` · ${money(lastClosed.gross, u)} used in ${monthName(lastClosed.period, true)}` : ""}`
+          : `${money(t!.gross, u)} used in ${monthName(t!.month, true)}${t!.credits ? `, ${money(-t!.credits, u)} covered by credits` : ""}`;
   const sub = d ? (
     <>
       {over.length ? `${over.length === 1 ? `Budget "${over[0]!.name}" is` : `${over.length} budgets are`} over its limit. ` : willPass.length ? `AWS forecasts ${willPass.length === 1 ? `budget "${willPass[0]!.name}"` : `${willPass.length} budgets`} will pass the limit. ` : ""}
@@ -245,7 +259,7 @@ function CostBody({ b, all, Frame, reload, onPick }: { b: Billing; all: Billing[
               The first read runs within a few minutes of the doctor passing. If Cost Explorer isn't enabled for the account, Data says so. OpsX never shows sample or estimated amounts in place of AWS's.
             </EmptyNote>
           )}
-          {d && !noData && view === "overview" && <Overview d={d} />}
+          {d && !noData && view === "overview" && <Overview d={d} c={c.data ?? undefined} />}
           {d && !noData && view === "trends" && <Trends d={d} c={c.data ?? undefined} cError={c.error} />}
           {d && !noData && view === "breakdown" && <BreakdownView d={d} c={c.data ?? undefined} cError={c.error} />}
           {d && !noData && view === "customers" && <Customers d={d} />}
@@ -259,15 +273,248 @@ function CostBody({ b, all, Frame, reload, onPick }: { b: Billing; all: Billing[
 
 // --- Overview ------------------------------------------------------------------------------------------------------
 
-function Overview({ d }: { d: Finance }) {
+// Phase 5 rebuild (PHASE5_AWS_REVIEW.md §5.4): the overview answers the money questions in one screen. Each figure
+// keeps its own period, source and read time; figures that look comparable but aren't get a reconciliation note.
+function Overview({ d, c }: { d: Finance; c: Cost | undefined }) {
+  return (
+    <div className="space-y-[22px]">
+      <Answers d={d} />
+      <div className="grid gap-[22px] xl:grid-cols-12">
+        <div className="space-y-[22px] xl:col-span-7">
+          <WhyChanged d={d} c={c} />
+          <Section title="Last 13 months" description="Cost before credits per month (bars), with the share credits covered. A month not read is dashed, never zero." action={<Link className="text-sm text-primary hover:underline" to="?view=trends">Trends</Link>}>
+            <MonthBars months={d.history.months} unit={d.unit} height={120} />
+          </Section>
+          <ThisMonthDetail d={d} />
+        </div>
+        <div className="space-y-[22px] xl:col-span-5">
+          <Reconciliation d={d} />
+          <SavingsShort c={c} unit={d.unit} />
+          <BudgetsPanel d={d} />
+          <CreditsPanel d={d} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The four answers: spent, budget left, credits, what we will pay. Each says what it can't know.
+function Answers({ d }: { d: Finance }) {
+  const t = d.thisMonth;
+  const u = d.unit;
+  const last = [...d.history.months].reverse().find((m) => m.closed && m.gross !== null);
+  const b = d.budgets[0];
+  const cr = d.credits;
+  const left = Object.entries(cr.remainingByCurrency);
+  const Card = ({ q, value, note, tone, k }: { q: string; value: ReactNode; note: ReactNode; tone?: Tone; k?: "aws" | "opsx" | "estimate" }) => (
+    <div className="min-w-0 rounded-xl border bg-card p-4">
+      <p className="text-sm text-muted-foreground">
+        {q}
+        {k && <Kind k={k} />}
+      </p>
+      <p className={cn("mt-1 font-heading text-2xl font-medium tabular-nums", tone === "bad" ? "text-status-bad" : tone === "warn" ? "text-status-warn" : "text-foreground")}>{value}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{note}</p>
+    </div>
+  );
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <Card
+        q={`Spent in ${monthName(t.month, true)}`}
+        k={t.gross === null ? undefined : "aws"}
+        value={t.gross === null ? "Not read yet" : money(t.gross, u)}
+        note={
+          t.notRead
+            ? `${t.notRead.reason}${last ? ` ${monthName(last.period, true)}: ${money(last.gross, u)} before credits${last.net !== null ? `, ${money(last.net, u)} after credits` : ""}.` : ""}`
+            : `Before credits${t.credits ? `; ${money(-t.credits, u)} covered by credits` : ""}${t.estimatedDays.length ? `; ${t.estimatedDays.length} day${t.estimatedDays.length === 1 ? "" : "s"} still AWS estimates` : ""}.`
+        }
+      />
+      <Card
+        q={b ? `Budget left${b.period ? ` for ${monthName(b.period, true)}` : ""}` : "Budget left"}
+        k={b ? "opsx" : undefined}
+        value={!b ? "No budget" : b.remaining === null ? "No limit" : b.remaining < 0 ? `Over by ${money(-b.remaining, b.unit ?? u)}` : money(b.remaining, b.unit ?? u)}
+        tone={b?.overNow ? "bad" : b?.overByForecast ? "warn" : undefined}
+        note={
+          !b
+            ? "No AWS budget is set up; budgets are created in AWS."
+            : `"${b.name}": ${money(b.actual, b.unit ?? u)} of ${money(b.limit, b.unit ?? u)} counted by AWS Budgets${b.updated ? `, updated ${agoText(b.updated)}` : ""}. A budget is a limit, not money in the account.`
+        }
+      />
+      <Card
+        q="Credits"
+        k={cr.state === "ok" ? "aws" : undefined}
+        value={cr.state === "ok" ? (left.length ? left.map(([cur, v]) => money(v, cur)).join(" + ") : "None left") : "Balance unavailable"}
+        note={
+          <>
+            {cr.appliedLastClosedMonth?.amount != null ? `${money(-cr.appliedLastClosedMonth.amount, u)} applied in ${monthName(cr.appliedLastClosedMonth.period, true)}. ` : ""}
+            {cr.state === "ok" ? "Remaining balance as AWS reports it." : "AWS's remaining balance isn't read yet (needs the Billing API); OpsX doesn't estimate it."}
+          </>
+        }
+      />
+      <Card
+        q={`Expected to pay for ${monthName(t.month, true)}`}
+        k={t.payable ? "estimate" : undefined}
+        value={t.payable ? (t.payable.low === t.payable.high ? money(t.payable.low, u) : `${money(t.payable.low, u)} – ${money(t.payable.high, u)}`) : "Can't say yet"}
+        note={
+          t.payable
+            ? "A range from AWS's forecast and the credits AWS reports; assumptions under This month."
+            : t.notRead
+              ? "Needs this month's first cost read."
+              : cr.state !== "ok"
+                ? "Needs AWS's remaining credit balance to tell what credits will still cover."
+                : "Needs AWS's forecast and this month's charge types."
+        }
+      />
+    </div>
+  );
+}
+
+// Month over month by service and usage type (facts), then the possible explanations (hypotheses), kept apart.
+function WhyChanged({ d, c }: { d: Finance; c: Cost | undefined }) {
+  const ch = d.change;
+  const u = d.unit;
+  if (!ch) return null;
+  const max = Math.max(0.01, ...ch.services.map((s) => Math.abs(s.diff)));
+  const up = ch.total.diff >= 0;
+  return (
+    <Section
+      title={`Why ${monthName(ch.to, true)} cost ${up ? "more" : "less"} than ${monthName(ch.from, true)}`}
+      description={`${money(ch.total.from, u)} → ${money(ch.total.to, u)} before credits (${ch.total.diff >= 0 ? "+" : "−"}${money(Math.abs(ch.total.diff), u)}). AWS Cost Explorer by service.`}
+    >
+      {ch.services.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No service changed by a cent or more between the two months.</p>
+      ) : (
+        <ul className="space-y-2">
+          {ch.services.slice(0, 6).map((s) => (
+            <li key={s.key} className="grid grid-cols-[minmax(0,1fr)_minmax(80px,40%)_auto] items-center gap-3 text-sm">
+              <span className="truncate" title={s.key}>{s.key}</span>
+              <span className="relative h-2.5 rounded bg-muted" aria-hidden>
+                <span className={cn("absolute inset-y-0 left-0 rounded", s.diff >= 0 ? "bg-status-warn" : "bg-status-ok")} style={{ width: `${(Math.abs(s.diff) / max) * 100}%` }} />
+              </span>
+              <span className="text-right tabular-nums">
+                {s.diff >= 0 ? "+" : "−"}
+                {money(Math.abs(s.diff), u)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {ch.usageTypes.length > 0 && (
+        <details className="mt-3 rounded-lg border bg-card px-3 py-2 text-sm">
+          <summary className="cursor-pointer text-muted-foreground select-none">Which usage types moved</summary>
+          <ul className="mt-2 divide-y">
+            {ch.usageTypes.slice(0, 8).map((x) => (
+              <li key={x.key} className="flex justify-between gap-3 py-1.5">
+                <span className="min-w-0 truncate font-mono text-xs" title={x.key}>{x.key}</span>
+                <span className="tabular-nums">
+                  {money(x.from, u)} → {money(x.to, u)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {!ch.usageTypesRead && <p className="mt-2 text-xs text-muted-foreground">Usage types for {monthName(ch.to, true)} aren't read yet.</p>}
+      {c && c.explanations.length > 0 && (
+        <div className="mt-4 space-y-1.5">
+          <p className="text-sm font-medium">Possible explanations <span className="font-normal text-muted-foreground">(hypotheses, last 14 days)</span></p>
+          <ul className="space-y-1 text-sm text-muted-foreground">
+            {c.explanations.slice(0, 3).map((x) => (
+              <li key={x.service}>
+                <span className="text-foreground">{x.service}</span>: {money(x.prev7, u)} → {money(x.last7, u)} a week. <Link to="?view=breakdown" className="text-primary hover:underline">Evidence</Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="mt-3 text-xs text-muted-foreground">{ch.definition}</p>
+    </Section>
+  );
+}
+
+// When two figures look comparable but aren't (a budget for last month, a month not read yet), say so with both
+// periods, sources and read times, and the difference when it can be computed.
+function Reconciliation({ d }: { d: Finance }) {
+  const u = d.unit;
+  const notes: Array<{ title: string; lines: string[] }> = [];
+  const daily = d.freshness.find((x) => x.id === "daily");
+  for (const b of d.budgets) {
+    if (!b.period || b.actual === null) continue;
+    const m = d.history.months.find((x) => x.period === b.period);
+    const lines = [
+      `AWS Budgets "${b.name}": ${money(b.actual, b.unit ?? u)} for ${monthName(b.period, true)} (${b.counts})${b.updated ? `, updated ${dateTime(b.updated)}` : ""}.`,
+      m && m.gross !== null
+        ? `Cost Explorer: ${money(m.gross, u)} before credits for ${monthName(b.period, true)}${m.credits !== null ? `, ${money(-m.credits, u)} credits, ${money(m.net, u)} after credits` : ""}${m.estimated ? " (still an AWS estimate)" : ""}${daily?.at ? `, read ${dateTime(daily.at)}` : ""}.`
+        : `Cost Explorer has no figure for ${monthName(b.period, true)} yet.`,
+    ];
+    if (m && m.gross !== null) {
+      const diff = b.actual - m.gross;
+      lines.push(
+        Math.abs(diff) < 0.01
+          ? "They agree."
+          : `Difference ${money(Math.abs(diff), u)}: the budget counts its own cost types and filters and AWS Budgets updates on its own schedule, so the two can differ until AWS closes the month.`,
+      );
+    }
+    if (b.period !== d.thisMonth.month) lines.push(`The budget figure is for ${monthName(b.period, true)}; "Spent" above is ${monthName(d.thisMonth.month, true)}. Don't compare them.`);
+    notes.push({ title: `${b.name} and Cost Explorer`, lines });
+  }
+  if (!notes.length) return null;
+  return (
+    <Section title="Why figures differ" description="Figures from different AWS services, periods or read times, side by side.">
+      <div className="space-y-3 text-sm">
+        {notes.map((n) => (
+          <div key={n.title}>
+            <p className="font-medium">{n.title}</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
+              {n.lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// What could be cheaper: OpsX's idle facts and AWS's recommendations, short; the Savings view has the detail.
+function SavingsShort({ c, unit }: { c: Cost | undefined; unit: string }) {
+  if (!c) return null;
+  const recs = (c.data.recommendations?.data ?? []) as Rec[];
+  const part = c.billing.parts.recommendations;
+  return (
+    <Section title="Could cost less" description="Facts, not savings guesses. Each opens the resource or AWS's own estimate." action={<Link className="text-sm text-primary hover:underline" to="?view=savings">Savings</Link>}>
+      <ul className="space-y-1.5 text-sm">
+        {c.idle.slice(0, 5).map((r) => (
+          <li key={r.id}>
+            <Link to={`/aws/resource/${r.id}`} className="font-mono text-primary hover:underline">{r.name ?? r.resource_id}</Link>
+            <span className="text-muted-foreground"> · {r.why}</span>
+          </li>
+        ))}
+        {c.idle.length === 0 && <li className="text-muted-foreground">Nothing idle in the inventory (unattached volumes, free Elastic IPs, stopped instances with volumes).</li>}
+        <li className="pt-1 text-muted-foreground">
+          {part?.state === "ok"
+            ? `${recs.length} AWS recommendation${recs.length === 1 ? "" : "s"}, up to ${money(recs.reduce((m, r) => m + (r.savings ?? 0), 0), recs[0]?.currency ?? unit)} a month (AWS estimate).`
+            : part?.state === "not_enabled"
+              ? "AWS Cost Optimization Hub isn't enabled, so there are no AWS savings estimates."
+              : "AWS savings recommendations aren't read."}
+        </li>
+      </ul>
+    </Section>
+  );
+}
+
+const dateTime = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+// This month in detail: the figures behind "Spent" and "Expected to pay".
+function ThisMonthDetail({ d }: { d: Finance }) {
   const t = d.thisMonth;
   const u = d.unit;
   const f = t.forecast;
   const range = (lo: number | null | undefined, hi: number | null | undefined) => (lo != null && hi != null ? `${money(lo, u)} to ${money(hi, u)}` : null);
+  if (t.notRead) return null;
   return (
-    <div className="grid gap-[22px] xl:grid-cols-12">
-      <div className="space-y-[22px] xl:col-span-7">
-        <Section title={`${monthName(t.month, true)} so far`} description="What AWS has charged this month, and how much credits covered. AWS's numbers; today and yesterday are still AWS estimates.">
+    <div className="space-y-[22px]">
+        <Section title={`${monthName(t.month, true)} in detail`} description="What AWS has charged this month, and how much credits covered. AWS's numbers; today and yesterday are still AWS estimates.">
           <div className="space-y-4">
             <StatStrip
               items={[
@@ -300,14 +547,6 @@ function Overview({ d }: { d: Finance }) {
             </div>
           </div>
         </Section>
-        <Section title="Last 13 months" description="Cost before credits per month (bars), with credits applied. Closed months are final once AWS closes the bill." action={<Link className="text-sm text-primary hover:underline" to="?view=trends">Trends</Link>}>
-          <MonthBars months={d.history.months} unit={u} height={120} />
-        </Section>
-      </div>
-      <div className="space-y-[22px] xl:col-span-5">
-        <BudgetsPanel d={d} />
-        <CreditsPanel d={d} />
-      </div>
     </div>
   );
 }
@@ -509,7 +748,7 @@ function Trends({ d, c, cError }: { d: Finance; c: Cost | undefined; cError: unk
   const rest = d.history.services.slice(8);
   const restBy = (p: string) => rest.reduce((m, s) => m + (s.byMonth[p] ?? 0), 0);
   const cur = months.find((m) => m.period === d.thisMonth.month);
-  const curGap = cur?.gross != null ? cur.gross - d.thisMonth.gross : null;
+  const curGap = cur?.gross != null && d.thisMonth.gross !== null ? cur.gross - d.thisMonth.gross : null;
   return (
     <div className="space-y-[22px]">
       <Section title="Month by month" description="Cost before credits, credits applied and the result, for 13 months. A month OpsX hasn't read is a dash, never zero." flush>

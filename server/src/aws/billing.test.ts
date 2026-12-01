@@ -162,6 +162,12 @@ describe("billingDue", () => {
     ).toBe(false);
     expect(billingDue({ ...base, status: "failed" }, now)).toBe(false);
   });
+  it("refreshes once 3 h into a new UTC month, even inside the interval", () => {
+    const read = { daily: { at: "2026-11-30T22:53:00Z", state: "ok", error: null, requests: 1 } };
+    const b = { ...base, parts: read, last_refresh: "2026-11-30T22:53:00Z" };
+    expect(billingDue(b, Date.parse("2026-12-01T02:00:00Z"))).toBe(false);
+    expect(billingDue(b, Date.parse("2026-12-01T03:30:00Z"))).toBe(true);
+  });
 });
 
 describe("failure", () => {
