@@ -546,7 +546,7 @@ const READERS: Record<Source, Reader> = {
       : ["-infinity", "00000000-0000-0000-0000-000000000000"];
     const r = await query<RunRow & { k: string }>(
       `SELECT r.id, r.number, r.workflow_id, w.name AS workflow, r.mode, r.trigger, r.status, r.started_by,
-         u.email AS starter, r.finished_at, jsonb_array_length(r.targets) AS targets, r.error,
+         u.username AS starter, r.finished_at, jsonb_array_length(r.targets) AS targets, r.error,
          r.finished_at::text || '|' || r.id::text AS k
        FROM workflow_runs r LEFT JOIN workflows w ON w.id = r.workflow_id LEFT JOIN users u ON u.id = r.started_by
        WHERE r.finished_at IS NOT NULL AND (r.finished_at, r.id) > ($1::timestamptz, $2::uuid)

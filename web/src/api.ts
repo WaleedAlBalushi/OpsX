@@ -41,14 +41,14 @@ export const api = {
 };
 
 export type Role = "viewer" | "engineer" | "soc_lead" | "admin";
-export type Stage = "mfa" | "change_password" | "enroll" | "full";
+export type Stage = "change_password" | "full";
 export interface Me {
   user: {
     id: string;
-    email: string;
+    username: string;
+    email: string | null;
     name: string;
     role: Role;
-    mfaEnabled: boolean;
   };
   stage: Stage;
   /** TEMPORARY: the server let this request in without sign-in (OPSX_DEV_AUTO_LOGIN). */

@@ -777,7 +777,7 @@ function CustomerEnvironment({ customerId }: { customerId: string }) {
 // or an OpsX connection running on it); shared accounts' resources marked shared. Each opens the one AWS resource
 // page, so a resource has a single investigation home whether reached from AWS or from the customer.
 function CustomerAws({ customerId }: { customerId: string }) {
-  const d = useLoad(() => api.get<{ resources: Array<{ id: string; type: string; resourceId: string; name: string | null; state: string | null; region: string; account: string; how: string; shared: boolean }> }>(`/aws/customers/${customerId}/resources`), [customerId]);
+  const d = useLoad(() => api.get<{ resources: Array<{ id: string; type: string; resourceId: string; name: string | null; state: string | null; region: string; account: string; how: string; shared: boolean }> }>(`/aws/customers/${customerId}/owned-resources`), [customerId]);
   const own = d.data?.resources.filter((r) => !r.shared) ?? [];
   const shared = d.data?.resources.filter((r) => r.shared) ?? [];
   const TYPE: Record<string, string> = { ec2_instance: "Instance", ebs_volume: "Volume", rds_instance: "Database", rds_cluster: "DB cluster", lambda_function: "Function", dynamodb_table: "Table", s3_bucket: "Bucket", load_balancer: "Load balancer", elastic_ip: "Elastic IP", ecs_service: "ECS service", eks_cluster: "EKS cluster" };

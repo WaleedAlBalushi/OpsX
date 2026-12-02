@@ -341,7 +341,7 @@ export class AwsIntelController {
   // A customer's AWS resources (Phase 5 C6): the same attribution as Resource 360° (tag rule, then the account's one
   // customer unless an OpsX connection on the instance belongs to someone else), plus the resources of shared accounts
   // this customer uses, marked shared. Each opens the one Resource 360° page. Read-only; no AWS call.
-  @Get("customers/:id/resources")
+  @Get("customers/:id/owned-resources") // "/resources" is the tag-rule view (tag-rules.controller.ts)
   async customerResources(@Param("id") id: string) {
     const cid = uuid(id);
     const accts = await query<{ id: string; customers: string[] }>(

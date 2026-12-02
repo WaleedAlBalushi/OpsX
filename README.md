@@ -421,12 +421,13 @@ Requirements: Linux or WSL2, Docker with Compose, OpenSSL, curl.
 
 ```bash
 git clone <this repository> OpsX && cd OpsX
-cli/opsxctl init     # creates deploy/.env (mode 600) and prints a one-time setup token
+cli/opsxctl init     # creates deploy/.env (mode 600) 
 cli/opsxctl start    # builds and starts db, migrate, api, worker, web; waits until healthy
 cli/opsxctl url      # prints the address (default http://127.0.0.1:5180)
 ```
 
-1. Open the address and enter the **setup token** to create the first admin, then set up MFA.
+1. Open the address through localhost (or a tunnel) and create the first admin: name, username, password. From another
+   address, use the link from `cli/opsxctl setup-link`.
 2. **Connections → Onboarding & doctor:** add a customer's Splunk with a read-only token; the doctor checks it.
 3. After the first **discovery**, approve the proposed expectations in **Telemetry** or the customer's **Baseline** tab.
 4. Within 5 minutes, **Home** shows the first verdicts.

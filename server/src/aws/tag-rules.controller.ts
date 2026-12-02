@@ -42,7 +42,7 @@ const loadRules = () =>
     }
   >(
     `SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer, k.name AS account, r.approved_at,
-       u.email AS approved_by
+       u.username AS approved_by
      FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id
      LEFT JOIN aws_accounts a ON a.id = r.account_id LEFT JOIN connections k ON k.id = a.connection_id
      LEFT JOIN users u ON u.id = r.approved_by ORDER BY lower(r.tag_key), r.tag_value`,

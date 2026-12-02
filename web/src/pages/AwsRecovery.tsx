@@ -641,7 +641,7 @@ function PlanDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                       className="aws-link"
                       onClick={() => setDeploy("failover")}
                     >
-                      prepare a failover (critical: two approvers with MFA)
+                      prepare a failover (critical: two approvers)
                     </button>
                     . Set the image parameters to the copies in {p.dr_region}.
                   </>

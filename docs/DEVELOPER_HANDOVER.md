@@ -119,7 +119,7 @@ the lab), not Accepted.
 - the operator runs one fixed root-owned wrapper, `/usr/local/bin/opsx-splunkctl`, through SSM document
   `OpsX-SplunkControl` (or SSH user `opsx-splunkctl`);
 - verification needs the service state *and* Splunk REST health;
-- production stop or restart needs two approvers with MFA and an approved change request;
+- production stop or restart needs two approvers and an approved change request;
 - the wrapper refuses to act on OpsX's own host;
 - a one-paste installer (`deploy/splunk-control/install.sh`), shown in the UI;
 - operation policies accept Splunk actions.
@@ -232,7 +232,7 @@ They came from `main`, and the V3 web app gives each one a home (`docs/rebuild/F
 - AWS operations with approvals, recovery, and cost (Cost Explorer, budgets, Cost Optimization Hub);
 - change management with email approvals (the email only opens OpsX);
 - Workflow Studio: allowed commands, SSM/SSH diagnostics, playbooks, approvals;
-- audit log and activity log; roles, MFA and sessions; reports and KPIs; the lab regression runner.
+- audit log and activity log; roles and sessions; reports and KPIs; the lab regression runner.
 
 ---
 
@@ -334,7 +334,7 @@ Each one is separate, so one channel's rights never reach another.
    approver: EC2 tags, stop and reboot; Splunk stop and restart; macro changes; config apply and rollback.
 3. Approvals are made in the operation drawer (`/api/aws/operations/:id/approve`). Nobody approves their own request.
    An admin may use an Admin Override only where ADR-0013 allows it.
-4. Critical risk needs two approvers with MFA.
+4. Critical risk needs two approvers, each confirming with their password.
 5. Production needs an approved change request.
 6. The operator rechecks the policy, the requester's role, the set-up and the override validity, then the state hash.
    Then it executes and verifies.

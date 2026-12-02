@@ -68,7 +68,7 @@ and delete the snapshot by hand afterwards (OpsX has no delete action).
   named `opsx-*`, and can pass only the deploy role, only to CloudFormation. The deploy role holds the EC2 create/delete
   permissions templates need (and rollbacks use); CloudFormation uses it for OpsX stacks only.
 - **Critical** (opening a port to `0.0.0.0/0` or `::/0`, preparing or executing a failover): two approvers, each
-  typing a current MFA code; the requester can't approve.
+  typing their current password; the requester can't approve.
 
 ## Backup & Recovery, Templates & Migration
 

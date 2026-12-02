@@ -3,12 +3,17 @@
 Requirements: Linux (or WSL2), Docker with Compose, OpenSSL, curl.
 
 ```bash
-cli/opsxctl init        # creates deploy/.env (mode 600) and prints a one-time setup token
+cli/opsxctl init        # creates deploy/.env (mode 600) 
 cli/opsxctl start       # builds and starts db, migrate, api, worker, workflow-runner, web; waits until healthy
 cli/opsxctl url         # prints the address (default http://127.0.0.1:5180)
 ```
 
-Open the address, enter the setup token to create the first admin, then set up MFA.
+Open the address and create the first admin: full name, username, password. Through localhost or a tunnel nothing else
+is needed; from another address, open the link that `cli/opsxctl setup-link` prints. Setup closes for good once the admin
+exists, so do this right after the first start.
+
+Upgrading from email sign-in: each user's username is the part of their email before the `@` (shown in Users & roles).
+Their email also still works in the username field. MFA codes are no longer asked (ADR-0017).
 
 ## Day to day
 | Task | Command |

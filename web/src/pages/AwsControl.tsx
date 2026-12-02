@@ -560,7 +560,7 @@ export function RequestDrawer({
                   p.policy.decision === "deny" ? (
                     <span key="a">Not allowed: {p.policy.reason}</span>
                   ) : p.policy.decision === "approve" ? (
-                    `Needs ${p.policy.approvals === 2 ? "two SOC lead or admin approvals, each with an MFA code" : "a SOC lead or admin to approve"}. ${p.policy.reason}`
+                    `Needs ${p.policy.approvals === 2 ? "two SOC lead or admin approvals, each confirmed with their password" : "a SOC lead or admin to approve"}. ${p.policy.reason}`
                   ) : (
                     `Runs without approval. ${p.policy.reason}`
                   ),
@@ -659,7 +659,7 @@ export function OperationDrawer({
   const lead = me?.role === "admin" || me?.role === "soc_lead";
   const d = useLoad(() => api.get<OpDetail>(`/aws/operations/${id}`), [id]);
   const [note, setNote] = useState("");
-  const [mfa, setMfa] = useState("");
+  const [password, setPassword] = useState("");
   const [exec, setExec] = useState(false);
   const [next, setNext] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
@@ -677,11 +677,13 @@ export function OperationDrawer({
     try {
       await api.post(
         `/aws/operations/${id}/${verb}`,
-        verb === "cancel" ? {} : { note: note.trim() || undefined, mfaCode: mfa.trim() || undefined },
+        verb === "cancel" ? {} : { note: note.trim() || undefined, password: password || undefined },
       );
       d.reload();
     } catch (e) {
       setErr(e);
+    } finally {
+      setPassword("");
     }
   };
   return (
@@ -732,7 +734,7 @@ export function OperationDrawer({
                   onChange={(e) => setNote(e.target.value)}
                 />
                 {o.risk === "critical" && (
-                  <input aria-label="MFA code" inputMode="numeric" autoComplete="one-time-code" placeholder="MFA code (critical: required to approve)" value={mfa} onChange={(e) => setMfa(e.target.value)} />
+                  <input type="password" aria-label="Your password" autoComplete="current-password" placeholder="Your password (critical: required to approve)" value={password} onChange={(e) => setPassword(e.target.value)} />
                 )}
                 <div className="aws-filters">
                   <button

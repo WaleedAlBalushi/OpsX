@@ -753,7 +753,7 @@ function Form({
         <section className="card stack" id="notify">
           <h2>7 · Approval & notifications</h2>
           <p className="muted small">
-            Only an OpsX SOC lead or admin, signed in with MFA, can approve.
+            Only an OpsX SOC lead or admin, signed in to OpsX, can approve.
             People you notify receive the request to read; they get no decision
             buttons and no approval rights.
           </p>

@@ -26,7 +26,6 @@ check() { # name expected actual
 call() { # jar method path [json]
   curl -sS -b "$1" -c "$1" -X "$2" -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' ${4:+-d "$4"} -w ' HTTP%{http_code}' "$BASE$3"
 }
-totp() { docker run --rm -v "$ROOT/server/dist:/d:ro" node:22-alpine node -e "const t=require('/d/security/totp.js');console.log(t.totpAt('$1',t.currentStep()))"; }
 
 echo "Starting throwaway stack…"
 dc up -d --build >/dev/null 2>&1
@@ -36,19 +35,24 @@ echo "Setup and security"
 check "health responds" '"db":true' "$(curl -sS $BASE/health)"
 check "fresh install needs setup" '"needsSetup":true' "$(curl -sS $BASE/auth/setup)"
 check "POST without CSRF header refused" 'HTTP403' "$(curl -sS -X POST -H 'Content-Type: application/json' -d '{}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
-check "wrong setup token refused" 'HTTP403' "$(call "$JAR" POST /auth/setup '{"setupToken":"nope","name":"A","email":"a@x.io","password":"long-password-123"}')"
-check "short password refused" 'HTTP400' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"A\",\"email\":\"a@x.io\",\"password\":\"short\"}")"
-check "first admin created" '"ok":true' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"Ada Admin\",\"email\":\"admin@lab.io\",\"password\":\"long-password-123\"}")"
-check "setup works only once" 'HTTP403' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"B\",\"email\":\"b@x.io\",\"password\":\"long-password-123\"}")"
+check "another address needs the setup link" '"linkNeeded":true' "$(curl -sS -H 'Host: opsx.example.org' $BASE/auth/setup)"
+check "another address without the link refused" 'HTTP403' "$(curl -sS -X POST -H 'Host: opsx.example.org' -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d '{"name":"A","username":"ada","password":"long-password-123"}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
+check "behind another proxy without the link refused" 'HTTP403' "$(curl -sS -X POST -H 'X-Forwarded-For: 203.0.113.9' -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d '{"name":"A","username":"ada","password":"long-password-123"}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
+check "a wrong link token refused" 'HTTP403' "$(curl -sS -X POST -H 'Host: opsx.example.org' -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d '{"setupToken":"nope","name":"A","username":"ada","password":"long-password-123"}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
+check "short password refused" 'HTTP400' "$(call "$JAR" POST /auth/setup '{"name":"A","username":"ada","password":"short"}')"
+check "bad username refused" 'HTTP400' "$(call "$JAR" POST /auth/setup '{"name":"A","username":"a b@c","password":"long-password-123"}')"
+check "first admin created on localhost without token or email" '"ok":true' "$(call "$JAR" POST /auth/setup '{"name":"Ada Admin","username":"Ada.Admin","password":"long-password-123"}')"
+check "setup doesn't sign anyone in" 'HTTP401' "$(call "$JAR" GET /auth/me)"
+check "setup works only once, even with the token" 'HTTP403' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"B\",\"username\":\"bob\",\"password\":\"long-password-123\"}")"
+check "setup reports itself closed" '"needsSetup":false' "$(curl -sS $BASE/auth/setup)"
 check "unauthenticated API refused" 'HTTP401' "$(call "$JAR2" GET /overview)"
 
-echo "Sign-in with MFA"
-check "wrong password refused" 'HTTP401' "$(call "$JAR" POST /auth/login '{"email":"admin@lab.io","password":"wrong-password-1"}')"
-check "login asks for MFA enrolment" '"stage":"enroll"' "$(call "$JAR" POST /auth/login '{"email":"admin@lab.io","password":"long-password-123"}')"
-check "data blocked until MFA" 'HTTP403' "$(call "$JAR" GET /overview)"
-SECRET=$(call "$JAR" POST /auth/mfa/enroll/start | sed -E 's/.*"secret":"([A-Z2-7]+)".*/\1/')
-check "wrong MFA code refused" 'HTTP400' "$(call "$JAR" POST /auth/mfa/enroll/confirm '{"code":"000000"}')"
-check "MFA enrolment completes sign-in" '"stage":"full"' "$(call "$JAR" POST /auth/mfa/enroll/confirm "{\"code\":\"$(totp "$SECRET")\"}")"
+echo "Sign-in with username and password"
+check "wrong password refused" 'HTTP401' "$(call "$JAR" POST /auth/login '{"username":"ada.admin","password":"wrong-password-1"}')"
+check "unknown username gives the same answer" 'Username or password is wrong.' "$(call "$JAR" POST /auth/login '{"username":"nobody","password":"wrong-password-1"}')"
+check "no password, no session" 'HTTP401' "$(call "$JAR" GET /overview)"
+check "username and password sign in (any letter case)" '"stage":"full"' "$(call "$JAR" POST /auth/login '{"username":"ADA.admin","password":"long-password-123"}')"
+check "MFA routes are gone" 'HTTP404' "$(call "$JAR" POST /auth/mfa/verify '{"code":"000000"}')"
 check "empty overview is Unknown, not Healthy" '"condition":"unknown"' "$(call "$JAR" GET /overview)"
 
 echo "Setup model"
@@ -238,13 +242,21 @@ DBDUMP=$(dc exec -T db psql -U opsx -d opsx -Atc "select ciphertext from secrets
 if [[ "$DBDUMP" == *Sup3r-S3cret-Value* ]]; then check "secret encrypted in database" 'encrypted' 'plaintext'; else check "secret encrypted in database" 'v1:' "$DBDUMP"; fi
 
 echo "Users, roles, audit"
-NEWU=$(call "$JAR" POST /users '{"name":"Eve Engineer","email":"eve@lab.io","role":"engineer"}')
+NEWU=$(call "$JAR" POST /users '{"name":"Eve Engineer","username":"eve","role":"engineer"}')
 TEMP=$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$NEWU")
-check "user created with temporary password" '"temporaryPassword"' "$NEWU"
-check "new user must change password first" '"stage":"change_password"' "$(call "$JAR2" POST /auth/login "{\"email\":\"eve@lab.io\",\"password\":\"$TEMP\"}")"
-call "$JAR2" POST /auth/password "{\"current\":\"$TEMP\",\"next\":\"eve-own-password-1\"}" >/dev/null
-ESECRET=$(call "$JAR2" POST /auth/mfa/enroll/start | sed -E 's/.*"secret":"([A-Z2-7]+)".*/\1/')
-call "$JAR2" POST /auth/mfa/enroll/confirm "{\"code\":\"$(totp "$ESECRET")\"}" >/dev/null
+EID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$NEWU")
+check "user created by username, no email, with temporary password" '"temporaryPassword"' "$NEWU"
+check "duplicate username refused (any letter case)" 'HTTP400' "$(call "$JAR" POST /users '{"name":"X","username":"EVE","role":"viewer"}')"
+check "new user must change password first" '"stage":"change_password"' "$(call "$JAR2" POST /auth/login "{\"username\":\"eve\",\"password\":\"$TEMP\"}")"
+check "data blocked until the password is changed" 'HTTP403' "$(call "$JAR2" GET /overview)"
+check "changing it completes sign-in" '"stage":"full"' "$(call "$JAR2" POST /auth/password "{\"current\":\"$TEMP\",\"next\":\"eve-own-password-1\"}")"
+check "admin adds an email later" '"ok":true' "$(call "$JAR" PATCH "/users/$EID" '{"email":"eve@lab.io"}')"
+check "an account's email still signs in" '"stage":"full"' "$(call "$(mktemp)" POST /auth/login '{"username":"eve@lab.io","password":"eve-own-password-1"}')"
+check "admin cannot change their own role" 'HTTP400' "$(call "$JAR" PATCH "/users/$(call "$JAR" GET /auth/me | sed -E 's/.*"id":"([^"]+)".*/\1/')" '{"role":"viewer"}')"
+LOCKU=$(call "$JAR" POST /users '{"name":"Lock Test","username":"lock.test","role":"viewer"}')
+for _ in 1 2 3 4 5; do call "$(mktemp)" POST /auth/login '{"username":"lock.test","password":"wrong-password-1"}' >/dev/null; done
+check "five wrong passwords lock the account" 'Account locked' "$(call "$(mktemp)" POST /auth/login "{\"username\":\"lock.test\",\"password\":\"$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$LOCKU")\"}")"
+check "audit names the user by username" '"actor_label":"ada.admin"' "$(call "$JAR" GET /audit)"
 check "engineer cannot manage users" 'HTTP403' "$(call "$JAR2" GET /users)"
 check "engineer cannot create customers" 'HTTP403' "$(call "$JAR2" POST /customers '{"name":"X","code":"x"}')"
 check "engineer cannot approve expectations" 'HTTP403' "$(call "$JAR2" POST "/baseline/$BID/approve")"
@@ -321,6 +333,7 @@ TRULE=$(call "$JAR" POST /aws/tag-rules "{\"tagKey\":\"Customer\",\"tagValue\":\
 check "aws tag rule approved by an admin" '"id"' "$TRULE"
 check "aws tag rule duplicate refused" 'HTTP400' "$(call "$JAR" POST /aws/tag-rules "{\"tagKey\":\"Customer\",\"tagValue\":\"cedar\",\"customerId\":\"$CID\"}")"
 check "aws customer resources by tag rule" '"tag":"Customer = cedar"' "$(call "$JAR" GET "/aws/customers/$CID/resources")"
+check "aws resources owned by a customer (Environment page)" '"resources":[]' "$(call "$JAR" GET "/aws/customers/$CID/owned-resources")"
 check "aws tag rule removed" '"ok":true' "$(call "$JAR" DELETE "/aws/tag-rules/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$TRULE")")"
 check "aws config history of unknown resource is 404" 'HTTP404' "$(call "$JAR" GET /aws/resource360/00000000-0000-0000-0000-000000000000/config-history)"
 check "aws collectors include AWS Organizations" '"id":"organizations.accounts"' "$(call "$JAR" GET /aws/collectors)"
@@ -375,8 +388,8 @@ for _ in $(seq 1 20); do OPD=$(call "$JAR" GET "/aws/operations/$OP3"); [[ "$OPD
 check "operator re-checks the policy before acting" 'policy no longer allows it' "$OPD"
 echo "Phases 2b–5: critical approvals, tiers, templates, cloning, recovery, portability"
 CRIT=$(dc exec -T db psql -tA -U opsx -d opsx -c "INSERT INTO operations (action, tier, risk, account_ref, region, resource_row, resource_type, resource_id, preview, state_hash, decision, approvals_needed, status, requested_by, idempotency_key, expires_at) SELECT 'ec2.start', 'routine', 'critical', r.account_id, 'eu-north-1', r.id, 'ec2_instance', r.resource_id, '{\"live\":{},\"changes\":[],\"warnings\":[],\"cost\":\"\",\"policy\":{\"reason\":\"smoke\"}}', 'x', 'approve', 2, 'pending_approval', u.id, gen_random_uuid()::text, NOW() + interval '1 day' FROM aws_resources r, users u WHERE r.id = '$ROW' AND u.email = 'eve@lab.io' RETURNING id" | head -1)
-check "critical approval refused without an MFA code" 'enter a current MFA code' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{}')"
-check "critical approval with MFA counts one of two" '"approvals":1' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" "{\"mfaCode\":\"$(totp "$SECRET")\"}")"
+check "critical approval refused without the password" 'enter your current password' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{}')"
+check "critical approval with the password counts one of two" '"approvals":1' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{"password":"long-password-123"}')"
 check "build-tier IAM: deletes only restore-test volumes, plus the deploy role" 'OpsXDeleteOnlyRestoreTests' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=build")"
 check "IAM refuses an unknown tier" 'HTTP400' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=admin")"
 check "modify-tier change connection added" '"id"' "$(call "$JAR" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"tier\":\"modify\",\"roleArn\":\"arn:aws:iam::123456789012:role/OpsX-Operator-Modify\",\"externalId\":\"0123456789abcdef0123\"}")"
@@ -433,8 +446,8 @@ dc exec -T db psql -q -U opsx -d opsx -c "ALTER TABLE activity_events DISABLE TR
 check "activity: chain check detects an edited record" '"ok":false' "$(call "$JAR" GET /activity/verify)"
 
 echo "Lockout"
-for _ in 1 2 3 4 5; do call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"wrong-password-x"}' >/dev/null; done
-check "account locks after 5 failures" 'locked' "$(call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"eve-own-password-1"}')"
+for _ in 1 2 3 4 5; do call "$JAR2" POST /auth/login '{"username":"eve","password":"wrong-password-x"}' >/dev/null; done
+check "account locks after 5 failures" 'locked' "$(call "$JAR2" POST /auth/login '{"username":"eve","password":"eve-own-password-1"}')"
 
 echo
 echo "$PASS passed, $FAIL failed"

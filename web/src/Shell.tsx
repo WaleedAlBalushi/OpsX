@@ -537,7 +537,7 @@ function Frame({ children }: { children: ReactNode }) {
                   textOverflow: "ellipsis",
                 }}
               >
-                {me.user.email}
+                {me.user.username}
               </div>
             </div>
             <button

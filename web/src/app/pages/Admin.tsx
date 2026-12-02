@@ -4,7 +4,7 @@ import { Copy, RefreshCw } from "lucide-react";
 import { api, ROLE_LABEL, when, type Role } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
-import { ChangePasswordFields } from "./Auth";
+import { ChangePasswordFields, USERNAME_HINT, USERNAME_PATTERN } from "./Auth";
 import { MailAccountsCard, MailApps } from "../../pages/MailAccounts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,7 @@ import { localZone, Pager, SortHead, useTable } from "../table";
 
 // Administration (V3). Users & roles (admin): "Who can see and do what?" Audit log (leads): "Who did what, when?"
 // (append-only). Platform health (leads): "Is OpsX itself working? If OpsX is blind, it says so." My account. Email
-// sign-in (admin). Owner APIs: /api/users (+ reset-password, reset-mfa, PATCH role/disabled), /api/audit,
+// sign-in (admin). Owner APIs: /api/users (+ reset-password, PATCH username/name/email/role/disabled), /api/audit,
 // /api/platform. Every change is audited by the API; nobody can change their own role or disable themselves here.
 
 export function AdminFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -38,10 +38,10 @@ export function AdminFrame({ title, tone, sub, actions, children }: { title: Rea
 
 interface User {
   id: string;
-  email: string;
+  username: string;
+  email: string | null;
   name: string;
   role: Role;
-  mfa_enabled: boolean;
   disabled: boolean;
   must_change_password: boolean;
   last_login_at: string | null;
@@ -59,9 +59,10 @@ const MATRIX: Array<[string, number, number, number, number]> = [
 ];
 
 export function UsersPage() {
-  const { me } = useAuth();
+  const { me, refresh } = useAuth();
   const { data, error, reload } = useLoad(() => api.get<User[]>("/users"));
-  const [f, setF] = useState({ name: "", email: "", role: "engineer" });
+  const [f, setF] = useState({ name: "", username: "", email: "", role: "engineer" });
+  const [edit, setEdit] = useState<{ id: string; name: string; username: string; email: string } | null>(null);
   const [secret, setSecret] = useState<{ who: string; password: string } | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -81,17 +82,25 @@ export function UsersPage() {
     e.preventDefault();
     void act(async () => {
       const r = await api.post<{ temporaryPassword: string }>("/users", f);
-      setSecret({ who: f.email, password: r.temporaryPassword });
-      setF({ name: "", email: "", role: "engineer" });
+      setSecret({ who: f.username.trim().toLowerCase(), password: r.temporaryPassword });
+      setF({ name: "", username: "", email: "", role: "engineer" });
     });
   };
   const resetPassword = (u: User) =>
     act(async () => {
       const r = await api.post<{ temporaryPassword: string }>(`/users/${u.id}/reset-password`);
-      setSecret({ who: u.email, password: r.temporaryPassword });
+      setSecret({ who: u.username, password: r.temporaryPassword });
     });
+  const saveEdit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!edit) return;
+    void act(async () => {
+      await api.patch(`/users/${edit.id}`, { name: edit.name, username: edit.username, email: edit.email });
+      if (edit.id === me?.user.id) await refresh();
+      setEdit(null);
+    });
+  };
   const list = data ?? [];
-  const noMfa = list.filter((u) => !u.disabled && !u.mfa_enabled).length;
   const admins = list.filter((u) => !u.disabled && u.role === "admin").length;
   return (
     <AdminFrame title="Users & roles" sub="Who can see and do what. Every change is written to the audit log.">
@@ -102,7 +111,6 @@ export function UsersPage() {
           <KpiStrip>
             <Kpi label="Users" value={list.filter((u) => !u.disabled).length} note={`${list.filter((u) => u.disabled).length} disabled`} />
             <Kpi label="Admins" value={admins} tone={admins < 2 ? "warn" : "ok"} note={admins < 2 ? "one admin is a single point of failure" : "can manage users and secrets"} />
-            <Kpi label="Without MFA" value={noMfa} tone={noMfa ? "warn" : "ok"} note="they set it up at first sign-in" />
             <Kpi label="Temporary passwords" value={list.filter((u) => !u.disabled && u.must_change_password).length} note="not signed in yet" />
           </KpiStrip>
           {secret && (
@@ -116,10 +124,11 @@ export function UsersPage() {
               <Button size="sm" onClick={() => setSecret(null)}>I have copied it</Button>
             </div>
           )}
-          <Section title="Invite a user" description="OpsX creates a temporary password. The user must change it and set up MFA at first sign-in.">
+          <Section title="Add a user" description="OpsX creates a temporary password. The user chooses their own at first sign-in. Email is only for notifications and approval emails.">
             <form className="flex flex-wrap items-end gap-3" onSubmit={create}>
               <label className="grid gap-1.5 text-sm"><span className="font-medium">Full name</span><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required className="w-56" /></label>
-              <label className="grid gap-1.5 text-sm"><span className="font-medium">Email</span><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required className="w-64" /></label>
+              <label className="grid gap-1.5 text-sm"><span className="font-medium">Username</span><Input value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoComplete="off" autoCapitalize="none" spellCheck={false} pattern={USERNAME_PATTERN} title={USERNAME_HINT} required className="w-48" /></label>
+              <label className="grid gap-1.5 text-sm"><span className="font-medium">Email <span className="font-normal text-muted-foreground">· optional</span></span><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="off" className="w-64" /></label>
               <label className="grid gap-1.5 text-sm">
                 <span className="font-medium">Role</span>
                 <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className="h-9 rounded-md border bg-transparent px-2 text-sm">
@@ -129,13 +138,23 @@ export function UsersPage() {
               <Button type="submit" disabled={busy}>Create user</Button>
             </form>
           </Section>
+          {edit && (
+            <Section title={`Edit ${list.find((u) => u.id === edit.id)?.name ?? "user"}`} description="A new username applies from the next sign-in. The audit history stays with the same account.">
+              <form className="flex flex-wrap items-end gap-3" onSubmit={saveEdit}>
+                <label className="grid gap-1.5 text-sm"><span className="font-medium">Full name</span><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} maxLength={120} autoFocus required className="w-56" /></label>
+                <label className="grid gap-1.5 text-sm"><span className="font-medium">Username</span><Input value={edit.username} onChange={(e) => setEdit({ ...edit, username: e.target.value })} autoComplete="off" autoCapitalize="none" spellCheck={false} pattern={USERNAME_PATTERN} title={USERNAME_HINT} required className="w-48" /></label>
+                <label className="grid gap-1.5 text-sm"><span className="font-medium">Email <span className="font-normal text-muted-foreground">· optional</span></span><Input type="email" value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} autoComplete="off" className="w-64" /></label>
+                <Button type="submit" disabled={busy}>Save</Button>
+                <Button type="button" variant="outline" onClick={() => setEdit(null)}>Cancel</Button>
+              </form>
+            </Section>
+          )}
           <Section title="Users" flush>
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="pl-5">User</TableHead>
                   <TableHead>Role</TableHead>
-                  <TableHead>MFA</TableHead>
                   <TableHead>State</TableHead>
                   <TableHead>Last sign-in</TableHead>
                   <TableHead className="pr-5 text-right">Actions</TableHead>
@@ -149,7 +168,7 @@ export function UsersPage() {
                       <TableCell className="pl-5">
                         <span className="font-medium">{u.name}</span>
                         {self && <span className="text-xs text-muted-foreground"> (you)</span>}
-                        <div className="text-xs text-muted-foreground">{u.email}</div>
+                        <div className="text-xs text-muted-foreground"><span className="font-mono">{u.username}</span>{u.email ? ` · ${u.email}` : ""}</div>
                       </TableCell>
                       <TableCell>
                         {self ? (
@@ -160,21 +179,22 @@ export function UsersPage() {
                           </select>
                         )}
                       </TableCell>
-                      <TableCell><StatusBadge tone={u.mfa_enabled ? "ok" : "warn"} label={u.mfa_enabled ? "On" : "Not set up"} /></TableCell>
                       <TableCell>
                         {u.disabled ? <StatusBadge tone="unk" label="Disabled" /> : u.must_change_password ? <span className="text-xs text-muted-foreground">temporary password</span> : <StatusBadge tone="ok" label="Active" />}
                       </TableCell>
                       <TableCell className="text-sm">{when(u.last_login_at)}</TableCell>
                       <TableCell className="pr-5 text-right">
-                        {!self && (
-                          <span className="inline-flex flex-wrap justify-end gap-1.5">
-                            <Button size="sm" variant="outline" disabled={busy} onClick={() => resetPassword(u)}>Reset password</Button>
-                            <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => api.post(`/users/${u.id}/reset-mfa`))}>Reset MFA</Button>
-                            <Button size="sm" variant={u.disabled ? "outline" : "destructive"} disabled={busy} onClick={() => act(() => api.patch(`/users/${u.id}`, { disabled: !u.disabled }))}>
-                              {u.disabled ? "Enable" : "Disable"}
-                            </Button>
-                          </span>
-                        )}
+                        <span className="inline-flex flex-wrap justify-end gap-1.5">
+                          <Button size="sm" variant="outline" disabled={busy} aria-label={`Edit ${u.name}`} onClick={() => setEdit({ id: u.id, name: u.name, username: u.username, email: u.email ?? "" })}>Edit</Button>
+                          {!self && (
+                            <>
+                              <Button size="sm" variant="outline" disabled={busy} onClick={() => resetPassword(u)}>Reset password</Button>
+                              <Button size="sm" variant={u.disabled ? "outline" : "destructive"} disabled={busy} onClick={() => act(() => api.patch(`/users/${u.id}`, { disabled: !u.disabled }))}>
+                                {u.disabled ? "Enable" : "Disable"}
+                              </Button>
+                            </>
+                          )}
+                        </span>
                       </TableCell>
                     </TableRow>
                   );
@@ -203,7 +223,7 @@ export function UsersPage() {
                 ))}
               </TableBody>
             </Table>
-            <p className="px-5 pt-3 text-xs text-muted-foreground">Local accounts with MFA. Company single sign-on (OIDC / SAML) is a later phase.</p>
+            <p className="px-5 pt-3 text-xs text-muted-foreground">Local accounts. Company single sign-on (OIDC / SAML) is a later phase.</p>
           </Section>
         </>
       )}
@@ -421,14 +441,14 @@ export function AccountPage() {
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
             <dt className="text-muted-foreground">Name</dt>
             <dd className="font-medium">{me.user.name}</dd>
+            <dt className="text-muted-foreground">Username</dt>
+            <dd className="font-mono">{me.user.username}</dd>
             <dt className="text-muted-foreground">Email</dt>
-            <dd>{me.user.email}</dd>
+            <dd>{me.user.email ?? "none (optional)"}</dd>
             <dt className="text-muted-foreground">Role</dt>
             <dd>{ROLE_LABEL[me.user.role]}</dd>
-            <dt className="text-muted-foreground">MFA</dt>
-            <dd><StatusBadge tone={me.user.mfaEnabled ? "ok" : "warn"} label={me.user.mfaEnabled ? "On" : "Not set up"} /></dd>
           </dl>
-          <p className="mt-3 text-xs text-muted-foreground">To reset MFA on a new phone, ask an admin.</p>
+          <p className="mt-3 text-xs text-muted-foreground">An admin changes your username or email in Users & roles.</p>
         </Section>
         <Section title="Change password">
           {done && <p className="mb-3 flex items-start gap-2 text-sm"><StatusIcon tone="ok" className="mt-0.5" /> Password changed. Your other sessions were signed out.</p>}

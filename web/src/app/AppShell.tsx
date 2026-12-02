@@ -178,7 +178,7 @@ function Frame({ children }: { children: ReactNode }) {
         <Header onSearch={() => setSearching(true)} />
         {me.devAutoLogin && (
           <div role="status" className="v3 border-b border-status-warn/40 bg-status-warn/10 px-4 py-1.5 text-center text-xs text-foreground">
-            Sign-in is turned off for development: every visitor acts as <strong>{me.user.name}</strong> ({me.user.email}). Unset OPSX_DEV_AUTO_LOGIN on the server to restore sign-in.
+            Sign-in is turned off for development: every visitor acts as <strong>{me.user.name}</strong> ({me.user.username}). Unset OPSX_DEV_AUTO_LOGIN on the server to restore sign-in.
           </div>
         )}
         <header className="topbar">
@@ -382,7 +382,7 @@ function UserMenu() {
           <DropdownMenuContent side="top" align="start" className="w-60">
             <DropdownMenuLabel className="font-normal">
               <div className="text-sm font-medium">{me.user.name}</div>
-              <div className="truncate text-xs text-muted-foreground">{me.user.email}</div>
+              <div className="truncate text-xs text-muted-foreground">{me.user.username}</div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => navigate("/account")}>

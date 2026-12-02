@@ -18,6 +18,8 @@ export const config = {
   masterKey: () => required("OPSX_MASTER_KEY"),
   // One-time token required to create the first admin. Unused once any user exists.
   setupToken: () => process.env.OPSX_SETUP_TOKEN ?? "",
+  // Unset = unknown, treated as reachable from the network (the setup link is then needed).
+  bind: () => process.env.OPSX_BIND ?? "",
   cookieSecure: process.env.OPSX_COOKIE_SECURE === "true",
   sessionHours: Number(process.env.OPSX_SESSION_HOURS ?? 8),
   workerIntervalMs: Number(process.env.OPSX_WORKER_INTERVAL_MS ?? 30000),

@@ -42,8 +42,6 @@ cmd_init() {
   chmod 600 "$ENV_FILE"
   echo "Created $ENV_FILE (mode 600)."
   echo
-  echo "  Setup token (creates the first admin, works once): $token"
-  echo
   echo "Keep OPSX_MASTER_KEY safe — without it stored secrets cannot be decrypted. Next: opsxctl start"
 }
 
@@ -53,12 +51,28 @@ cmd_start() {
   for _ in $(seq 1 60); do
     if curl -fsS "$(web_url)/api/health" >/dev/null 2>&1; then
       echo "OpsX is up: $(web_url)"
+      cmd_setup_link
       return 0
     fi
     sleep 2
   done
   echo "OpsX did not become healthy in time. Run: opsxctl doctor" >&2
   exit 1
+}
+
+# The first admin is created in the browser. On localhost or through a tunnel nothing is needed; anywhere else this link
+# (its token stays after the "#", so it never reaches a server log) proves you have access to the server.
+cmd_setup_link() {
+  case "$(curl -fsS --max-time 5 "$(web_url)/api/auth/setup" 2>/dev/null || true)" in
+    *'"needsSetup":true'*)
+      echo
+      echo "Create the first admin:"
+      echo "  on this machine or through a tunnel: open OpsX, nothing to type in but your details"
+      echo "  from another address, use this path:  /setup#token=$(env_value OPSX_SETUP_TOKEN)"
+      echo "It stops working once the first admin exists." ;;
+    *'"needsSetup":false'*) [ "${1:-}" = "--say" ] && echo "The first admin already exists: setup is closed." || true ;;
+    *) [ "${1:-}" = "--say" ] && die "OpsX isn't answering at $(web_url) (run: opsxctl start)" || true ;;
+  esac
 }
 
 web_url() { printf 'http://%s:%s' "$(env_value OPSX_BIND || echo 127.0.0.1)" "$(env_value OPSX_WEB_PORT || echo 5180)"; }
@@ -109,8 +123,9 @@ cmd_help() {
   cat <<'EOF'
 opsxctl — operate OpsX
 
-  init [--force]   create deploy/.env with generated secrets and a one-time setup token
+  init [--force]   create deploy/.env with generated secrets
   start            build and start all services, wait until healthy
+  setup-link       how to create the first admin (only until one exists)
   stop             stop all services (data is kept)
   restart          restart all services
   status           show containers
@@ -126,6 +141,7 @@ EOF
 case "${1:-help}" in
   init) shift; cmd_init "$@" ;;
   start) cmd_start ;;
+  setup-link) cmd_setup_link --say ;;
   stop) compose stop ;;
   restart) compose restart ;;
   status) compose ps ;;

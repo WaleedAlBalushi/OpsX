@@ -8,7 +8,7 @@ export function clientIp(req: Request): string {
 
 // Never put secrets in `detail`.
 export async function audit(
-  actor: Pick<UserRow, "id" | "email"> | { system: string } | null,
+  actor: Pick<UserRow, "id" | "username"> | { system: string } | null,
   action: string,
   target: { type: string; id?: string } | null,
   detail: Record<string, unknown>,
@@ -18,7 +18,7 @@ export async function audit(
     ? "anonymous"
     : "system" in actor
       ? `system:${actor.system}`
-      : actor.email;
+      : actor.username;
   const actorId = actor && "id" in actor ? actor.id : null;
   await query(
     `INSERT INTO audit_log (actor_user_id, actor_label, action, target_type, target_id, detail, ip)

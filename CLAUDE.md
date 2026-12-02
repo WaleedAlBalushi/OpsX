@@ -21,7 +21,7 @@ delivering what we promised — and what evidence proves it?"**
 - v1 lives only in git tag `v1-prototype`; everything in the tree is v2. One branch: `main`.
 - **No fake data in the product.** Fake data lives only in tests (`test/fixtures/`).
 - Every page needs: empty, loading, error, stale and "not connected" states.
-- Production-ready from day 1: auth + roles + MFA + audit log, encrypted secrets.
+- Production-ready from day 1: auth + roles + audit log (no MFA for now, owner's decision: ADR-0017), encrypted secrets.
 - Reading is read-only. Commands/scripts on production need an Approval step.
 - Web UI and `opsxctl` CLI use the same API — never write to the DB directly.
 

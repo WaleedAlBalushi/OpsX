@@ -53,7 +53,7 @@ export const ENVIRONMENTS = ["production", "staging", "test", "lab"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
 
 const UP: Record<Risk, Risk> = { low: "medium", medium: "high", high: "critical", critical: "critical" };
-/** Production is one risk level higher (restart and stop become critical: two approvers with MFA). */
+/** Production is one risk level higher (restart and stop become critical: two approvers). */
 export const splunkRisk = (a: SplunkActionDef, env: string): Risk => (env === "production" ? UP[a.risk] : a.risk);
 
 /** Splunk Cloud has no service control: the provider runs the service. */
@@ -143,7 +143,7 @@ export function planOf(a: SplunkActionDef, s: ServiceStatus, f: ControlFacts) {
       "Forwarders queue data while the indexer is down, within their own queue limits; data older than those limits can be lost.",
     );
   if (a.verb === "restart") warnings.push("A restart usually takes 1–3 minutes; OpsX waits for the service and Splunk's REST answer before calling it done.");
-  if (f.environment === "production") warnings.push("Production: needs an approved change request and two approvers with MFA for stop or restart.");
+  if (f.environment === "production") warnings.push("Production: needs an approved change request and two approvers for stop or restart.");
   return {
     changes: [{ field: "Splunk service", from: s.state, to }],
     warnings,

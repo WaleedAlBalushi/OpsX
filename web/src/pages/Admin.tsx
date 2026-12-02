@@ -25,10 +25,10 @@ import { MailAccountsCard, MailApps } from "./MailAccounts";
 
 interface User {
   id: string;
-  email: string;
+  username: string;
+  email: string | null;
   name: string;
   role: Role;
-  mfa_enabled: boolean;
   disabled: boolean;
   must_change_password: boolean;
   last_login_at: string | null;
@@ -38,7 +38,7 @@ const ROLES: Role[] = ["viewer", "engineer", "soc_lead", "admin"];
 export function Users() {
   const { me } = useAuth();
   const { data, error, reload } = useLoad(() => api.get<User[]>("/users"));
-  const [f, setF] = useState({ name: "", email: "", role: "engineer" });
+  const [f, setF] = useState({ name: "", username: "", role: "engineer" });
   const [secret, setSecret] = useState<{
     who: string;
     password: string;
@@ -57,8 +57,8 @@ export function Users() {
     e.preventDefault();
     act(async () => {
       const r = await api.post<{ temporaryPassword: string }>("/users", f);
-      setSecret({ who: f.email, password: r.temporaryPassword });
-      setF({ name: "", email: "", role: "engineer" });
+      setSecret({ who: f.username, password: r.temporaryPassword });
+      setF({ name: "", username: "", role: "engineer" });
     });
   };
   const resetPassword = (u: User) =>
@@ -66,7 +66,7 @@ export function Users() {
       const r = await api.post<{ temporaryPassword: string }>(
         `/users/${u.id}/reset-password`,
       );
-      setSecret({ who: u.email, password: r.temporaryPassword });
+      setSecret({ who: u.username, password: r.temporaryPassword });
     });
 
   return (
@@ -88,11 +88,10 @@ export function Users() {
             />
           </label>
           <label className="field">
-            Email
+            Username
             <input
-              type="email"
-              value={f.email}
-              onChange={(e) => setF({ ...f, email: e.target.value })}
+              value={f.username}
+              onChange={(e) => setF({ ...f, username: e.target.value })}
               required
             />
           </label>
@@ -112,8 +111,8 @@ export function Users() {
           <button className="btn btn-primary">Create user</button>
         </div>
         <p className="muted small">
-          OpsX creates a temporary password. The user must change it and set up
-          MFA at first sign-in.
+          OpsX creates a temporary password. The user must change it at first
+          sign-in.
         </p>
       </form>
       {secret && (
@@ -140,7 +139,6 @@ export function Users() {
               <tr>
                 <th>User</th>
                 <th>Role</th>
-                <th>MFA</th>
                 <th>State</th>
                 <th>Last sign-in</th>
                 <th />
@@ -154,7 +152,7 @@ export function Users() {
                     <td>
                       <strong>{u.name}</strong>
                       {self && <span className="muted small"> (you)</span>}
-                      <div className="muted small">{u.email}</div>
+                      <div className="muted small">{u.username}</div>
                     </td>
                     <td>
                       {self ? (
@@ -180,9 +178,6 @@ export function Users() {
                       )}
                     </td>
                     <td>
-                      <Badge value={u.mfa_enabled ? "ok" : "warn"} />
-                    </td>
-                    <td>
                       {u.disabled ? (
                         <Badge value="disabled" />
                       ) : u.must_change_password ? (
@@ -200,14 +195,6 @@ export function Users() {
                             onClick={() => resetPassword(u)}
                           >
                             Reset password
-                          </button>
-                          <button
-                            className="btn btn-sm"
-                            onClick={() =>
-                              act(() => api.post(`/users/${u.id}/reset-mfa`))
-                            }
-                          >
-                            Reset MFA
                           </button>
                           <button
                             className="btn btn-sm btn-danger"
@@ -276,7 +263,7 @@ export function Users() {
           </table>
         </div>
         <p className="small muted">
-          Local accounts with MFA. Company single sign-on (OIDC / SAML) is a
+          Local accounts. Company single sign-on (OIDC / SAML) is a
           later phase.
         </p>
       </Section>
@@ -562,15 +549,9 @@ export function Account() {
           <p>
             <strong>{me.user.name}</strong>
           </p>
-          <p className="muted">{me.user.email}</p>
+          <p className="muted">{me.user.username}</p>
           <p>
             Role: <strong>{ROLE_LABEL[me.user.role]}</strong>
-          </p>
-          <p>
-            MFA: <Badge value={me.user.mfaEnabled ? "ok" : "warn"} />
-          </p>
-          <p className="muted small">
-            To reset MFA on a new phone, ask an Admin.
           </p>
         </section>
         <section className="card stack grow">

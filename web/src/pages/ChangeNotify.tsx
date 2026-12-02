@@ -8,7 +8,7 @@ import { fmt } from "./ChangeShared";
 
 // Approval & Notifications (Change Management C7): who decides, who is told, which mailbox sends, a preview of the
 // exact emails, and what each send returned. Notified people only read the request; approving stays with OpsX
-// SOC leads and admins signed in with MFA. API: /api/changes/channels/senders, PUT /api/changes/:id/recipients,
+// SOC leads and admins signed in to OpsX. API: /api/changes/channels/senders, PUT /api/changes/:id/recipients,
 // POST /api/changes/:id/send/preview|now|slack, GET /api/changes/:id/messages.
 
 export interface Sender {
@@ -231,7 +231,7 @@ export function EmailPreview({
           {tab === "approval" && (
             <p className="muted small">
               In the real email each button carries a single-use link for this
-              approver only; it opens OpsX, where they sign in with MFA and
+              approver only; it opens OpsX, where they sign in and
               confirm.
             </p>
           )}
@@ -387,7 +387,7 @@ export function ApprovalNotifications({
           <h2>Approval & notifications</h2>
           <p className="muted small">
             The request waits in Pending approvals either way. Emails bring
-            people to it; only an OpsX SOC lead or admin, signed in with MFA,
+            people to it; only an OpsX SOC lead or admin, signed in to OpsX,
             can decide.
           </p>
         </div>

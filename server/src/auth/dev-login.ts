@@ -4,7 +4,7 @@ import type { SessionRow, UserRow } from "./session";
 
 // TEMPORARY development switch (owner, 25 Nov 2026): skip the sign-in screen while the UI is being rebuilt.
 // OFF unless OPSX_DEV_AUTO_LOGIN names an existing, enabled user. Then a request without a valid session acts as that
-// user: same role checks, same audit entries under that user's name, no password and no MFA. It refuses to work when
+// user (username or email): same role checks, same audit entries under that user's name, no password. It refuses to work when
 // the web/API port is bound beyond localhost (OPSX_BIND other than 127.0.0.1), so it only applies through an SSH
 // tunnel. Remove this file and its two call sites to take it out for good.
 
@@ -29,8 +29,8 @@ export function devAutoLoginEmail(): string | null {
 export async function devAutoLogin(): Promise<{ session: SessionRow; user: UserRow } | null> {
   const email = devAutoLoginEmail();
   if (!email) return null;
-  const user = await one<UserRow>("SELECT * FROM users WHERE lower(email) = $1 AND disabled = FALSE", [email]);
+  const user = await one<UserRow>("SELECT * FROM users WHERE (username = $1 OR lower(email) = $1) AND disabled = FALSE", [email]);
   if (!user) return null;
-  // A stand-in session: it matches no row, so session-only actions (MFA, password change) change nothing.
-  return { user, session: { id: NO_SESSION, user_id: user.id, mfa_passed: true, expires_at: new Date(Date.now() + 3_600_000) } };
+  // A stand-in session: it matches no row, so session-only actions change nothing.
+  return { user, session: { id: NO_SESSION, user_id: user.id, expires_at: new Date(Date.now() + 3_600_000) } };
 }

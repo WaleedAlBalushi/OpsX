@@ -452,7 +452,7 @@ export const MODIFY_ACTIONS: ActionDef[] = [
       ];
       if (isWorld(r.cidr))
         warnings.unshift(
-          "This opens the port to the whole internet. It is critical: two approvers, each confirming with an MFA code.",
+          "This opens the port to the whole internet. It is critical: two approvers, each confirming with their password.",
         );
       if (
         isWorld(r.cidr) &&

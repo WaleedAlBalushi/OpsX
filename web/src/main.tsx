@@ -52,7 +52,7 @@ import { ServersAccessPage } from "./app/pages/ServersAccess";
 import { WorkflowEditorPage, WorkflowsPage } from "./app/pages/Workflows";
 import { ConnectionsPage, IntegrationsPage, NotificationsPage, OnboardingPage } from "./app/pages/Connections";
 import { LabPage } from "./app/pages/Lab";
-import { ChangePasswordScreen, EnrollScreen, LoginScreen, MfaScreen, SetupScreen } from "./app/pages/Auth";
+import { ChangePasswordScreen, LoginScreen, SetupScreen } from "./app/pages/Auth";
 import { Overview } from "./pages/Overview";
 import { Issues } from "./pages/Issues";
 import { IssueWhy } from "./pages/IssueWhy";
@@ -102,13 +102,7 @@ import { AwsInvestigationPage } from "./pages/AwsInvestigation";
 import "./styles.css";
 import "./console/console.css";
 
-const STAGE_PATH = {
-  mfa: "/login/mfa",
-  change_password: "/login/password",
-  enroll: "/login/enroll",
-} as const;
-
-// A link opened before signing in (e.g. a change decision from an email) is reopened after sign-in and MFA.
+// A link opened before signing in (e.g. a change decision from an email) is reopened after sign-in.
 // Only an in-app path is kept: it must start with one "/" (never "//" or a URL), so it can't lead off OpsX.
 const RETURN_KEY = "opsx-return";
 const safePath = (p: string | null) =>
@@ -183,12 +177,10 @@ function Routed() {
   if (me.stage !== "full") {
     return (
       <Routes>
-        <Route path="/login/mfa" element={<MfaScreen />} />
         <Route path="/login/password" element={<ChangePasswordScreen forced />} />
-        <Route path="/login/enroll" element={<EnrollScreen />} />
         <Route
           path="*"
-          element={<Navigate to={STAGE_PATH[me.stage]} replace />}
+          element={<Navigate to="/login/password" replace />}
         />
       </Routes>
     );

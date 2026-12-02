@@ -35,7 +35,7 @@ import { transition } from "./changes.controller";
 
 // Approval channels (Change Management C5). The request always waits in OpsX; email and Slack only bring the approver
 // to it. Email decision links are single-use, bound to one approver and one request version, expire after 72 h and
-// grant nothing alone: the page needs a signed-in OpsX session (password + MFA) as that approver, and the decision runs
+// grant nothing alone: the page needs a signed-in OpsX session as that approver, and the decision runs
 // through the same transition as the screen (row lock, status, version), so it can't be decided twice.
 
 const LINK_HOURS = 72;
@@ -233,7 +233,7 @@ function senderKey(raw: unknown): string | null {
 interface Approver {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   role: string;
   disabled: boolean;
 }
@@ -245,6 +245,8 @@ export function approverProblem(a: Approver | null, requester: string | null) {
     return `${a.name} isn't a SOC lead or admin, so can't approve.`;
   if (a.id === requester)
     return "The requester can't approve their own request.";
+  if (!a.email)
+    return `${a.name} has no email address in OpsX. They can decide in OpsX; to email them, an admin adds an address in Users & roles.`;
   return null;
 }
 const approverById = (id: string) =>
@@ -343,7 +345,7 @@ async function sendApproval(
       }
     : null;
   const m = approvalEmail(c, links, expires);
-  const to = [approver.email.toLowerCase()];
+  const to = [approver.email!.toLowerCase()]; // approverProblem refused an approver without one
   try {
     const result = await sender.send({ to, cc: [], ...m });
     await record(c, req, {
@@ -463,7 +465,7 @@ async function buildPreview(
   const approval =
     approver && !ap
       ? {
-          to: [approver.email],
+          to: [approver.email!],
           ...approvalEmail(
             c,
             sample
@@ -479,7 +481,7 @@ async function buildPreview(
         }
       : null;
   // Same split as the send: the approver gets only their own email.
-  const skip = approval ? approver!.email.toLowerCase() : "";
+  const skip = approval ? approver!.email!.toLowerCase() : "";
   const nTo = to.filter((x) => x !== skip);
   const nCc = cc.filter((x) => x !== skip && !nTo.includes(x));
   const [t, k] = nTo.length ? [nTo, nCc] : [nCc, []];
@@ -607,7 +609,7 @@ export class ChangeChannelsController {
     const sender = await resolveSender(c.mail_sender, req.auth.user.id);
     const results = [];
     if (approver) results.push(await sendApproval(c, approver, sender, req));
-    const skip = approver ? approver.email.toLowerCase() : "";
+    const skip = approver ? approver.email!.toLowerCase() : "";
     const to = c.notify_to.filter((x) => x !== skip);
     const cc = c.notify_cc.filter((x) => x !== skip && !to.includes(x));
     if (to.length || cc.length)
@@ -742,7 +744,7 @@ export class ChangeChannelsController {
     return { ok: true };
   }
 
-  // Open a decision link. The guard already requires a full sign-in (password + MFA); here: it must be the approver
+  // Open a decision link. The guard already requires a full sign-in; here: it must be the approver
   // the link was sent to, the link unused and unexpired, and the request still the version that was sent.
   @Get("decide/:token")
   async open(@Param("token") token: string, @Req() req: AuthedRequest) {

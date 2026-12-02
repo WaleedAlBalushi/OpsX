@@ -50,7 +50,7 @@ dependency context → explainable result → investigation → verified recover
 - Connectors read with least-privilege, read-only credentials.
 - Commands/scripts on production targets run only after an Approval step,
   with output logged. Code nodes run sandboxed (no network, no files, time limit).
-- Approval links in email never approve by themselves — they open OpsX + MFA.
+- Approval links in email never approve by themselves — they open OpsX, where the approver signs in.
 - Outbound HTTP from workflows uses an allow-list.
 
 ## UI rules — non-negotiable

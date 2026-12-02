@@ -143,7 +143,7 @@ Grouped by the eight workspaces of the redesign (left column) so a feature is fo
 |---|---|---|---|---|
 | Connections + Connection Doctor | `pages/Setup.tsx` (Manage), `Connections.tsx` | `setup/connections.controller.ts`, `setup/doctor.ts`, `connectors/http.ts` | `connections*`, `connections/:id/{test,trust-certificate}` | `http.test.ts`, `splunk.test.ts` |
 | Users & roles, audit log, platform health, email sign-in | `pages/Admin.tsx` | `admin/users.controller.ts`, `audit.ts`, `platform.controller.ts` | `users*`, `platform`, `health`, `admin/mail-apps` | `security.test.ts` |
-| Sign-in, MFA, setup wizard | `pages/AuthPages.tsx`, `auth.tsx` | `auth/auth.controller.ts`, `guard.ts`, `session.ts`, `security/password.ts`, `totp.ts` | `auth/{setup,login,me,mfa/*,password,logout}` | `security.test.ts` |
+| Sign-in, first admin | `app/pages/Auth.tsx`, `auth.tsx` | `auth/auth.controller.ts`, `guard.ts`, `session.ts`, `auth/credentials.ts`, `security/password.ts` | `auth/{setup,login,me,password,logout}` | `security.test.ts` |
 | Lab scenarios | `pages/Lab.tsx` | `assurance/lab.ts`, `work.controller.ts` | `lab`, `lab/runs`, `lab/runs/:id/finish` | `lab.test.ts`, `labfixes.test.ts` |
 
 ## 4. Frontend structure (`web/src`)
@@ -247,9 +247,9 @@ isolation (RLS) in `main`: that comes from the `opsx-next` foundation (§12).
 
 ## 8. Security
 
-Sessions and RBAC: `auth/guard.ts` (route rules), `auth/session.ts` (roles viewer, engineer, soc_lead, admin; MFA
-before password change before enrolment). Secrets: `security/secretbox.ts` (AES-256-GCM, `v1:` format, master key
-from `config.ts`). Passwords: `security/password.ts` (scrypt). MFA: `security/totp.ts`. Proofs:
+Sessions and RBAC: `auth/guard.ts` (route rules), `auth/session.ts` (roles viewer, engineer, soc_lead, admin; a
+temporary password must be changed first). Secrets: `security/secretbox.ts` (AES-256-GCM, `v1:` format, master key
+from `config.ts`). Passwords: `security/password.ts` (scrypt). Proofs:
 `security/proof-signing.ts` (Ed25519 derived from the master key). Audit: `audit.ts` (never secrets in `detail`).
 Request validation: `validate.ts`.
 

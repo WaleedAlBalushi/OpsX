@@ -61,7 +61,7 @@ export function overrideProblem(c: OverrideCase): string | null {
   if (c.role !== "admin") return "Only an admin can use Admin Override.";
   if (c.requestedBy !== c.userId) return "Admin Override is only for your own request. For someone else's, approve or reject it.";
   if (c.status !== "pending_approval") return "This operation isn't waiting for a decision.";
-  if (c.risk === "critical") return "Critical operations always need two independent approvers with MFA.";
+  if (c.risk === "critical") return "Critical operations always need two independent approvers.";
   if (!c.environment) return "OpsX doesn't know this target's environment, so it needs an independent approver. (AWS: tag it Environment=lab.)";
   if (c.environment === "production") return "Production operations always need an independent approver.";
   if (!c.allowed.includes(c.environment))

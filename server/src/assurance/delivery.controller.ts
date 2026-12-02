@@ -291,7 +291,7 @@ export class DeliveryController {
         deliveryDelaySpl(index, filter),
       ],
       ranAt: new Date(now).toISOString(),
-      ranBy: req.auth.user.email,
+      ranBy: req.auth.user.username,
       verdict: verdict({
         what,
         events,

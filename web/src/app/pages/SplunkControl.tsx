@@ -189,7 +189,7 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
                   <div className="text-xs text-muted-foreground">
                     Risk {a.risk}
                     {" · "}
-                    {denied ? "not allowed for your role" : a.policy.decision === "approve" ? `${a.policy.approvals} approval${a.policy.approvals > 1 ? "s" : ""}${a.risk === "critical" ? " with MFA" : ""}` : "no approval needed"}
+                    {denied ? "not allowed for your role" : a.policy.decision === "approve" ? `${a.policy.approvals} approval${a.policy.approvals > 1 ? "s" : ""}${a.risk === "critical" ? " with password" : ""}` : "no approval needed"}
                     {a.needsChange ? " · change request" : ""}
                   </div>
                   <Button
@@ -699,7 +699,7 @@ function SetupForm({ splunkId, initial, onDone, onCancel }: { splunkId: string; 
         <span className="font-medium">Environment</span>
         <select className="h-9 rounded-md border bg-transparent px-2" value={environment} onChange={(e) => setEnvironment(e.target.value)}>
           <option value="">Choose…</option>
-          {ENVS.map((e) => <option key={e} value={e}>{e}{e === "production" ? " (stop/restart: change request + 2 approvers with MFA)" : ""}</option>)}
+          {ENVS.map((e) => <option key={e} value={e}>{e}{e === "production" ? " (stop/restart: change request + 2 approvers)" : ""}</option>)}
         </select>
       </label>
       <ErrorBlock error={err} what="the set-up" />

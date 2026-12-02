@@ -11,6 +11,8 @@ import { api, ApiError, type Me } from "./api";
 interface AuthState {
   me: Me | null;
   needsSetup: boolean;
+  /** Creating the first admin from this address needs the link printed by opsxctl. */
+  linkNeeded: boolean;
   ready: boolean;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
@@ -21,6 +23,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [linkNeeded, setLinkNeeded] = useState(false);
   const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -30,9 +33,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) throw error;
       setMe(null);
-      setNeedsSetup(
-        (await api.get<{ needsSetup: boolean }>("/auth/setup")).needsSetup,
+      const s = await api.get<{ needsSetup: boolean; linkNeeded?: boolean }>(
+        "/auth/setup",
       );
+      setNeedsSetup(s.needsSetup);
+      setLinkNeeded(!!s.linkNeeded);
     } finally {
       setReady(true);
     }
@@ -48,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   return (
-    <AuthContext.Provider value={{ me, needsSetup, ready, refresh, logout }}>
+    <AuthContext.Provider value={{ me, needsSetup, linkNeeded, ready, refresh, logout }}>
       {children}
     </AuthContext.Provider>
   );

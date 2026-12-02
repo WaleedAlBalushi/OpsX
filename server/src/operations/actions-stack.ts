@@ -94,7 +94,7 @@ export const STACK_ACTIONS: ActionDef[] = [
         "Nothing is created or changed yet: AWS lists what would happen, then executing it is a separate, approved operation.",
         ...(i.purpose === "failover"
           ? [
-              "This prepares a failover: it is critical (two approvers with MFA).",
+              "This prepares a failover: it is critical (two approvers).",
             ]
           : []),
       ],

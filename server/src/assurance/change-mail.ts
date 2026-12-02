@@ -354,7 +354,7 @@ ${
 ${
   notify
     ? ""
-    : `<tr><td style="padding:6px 24px 22px;font-size:12px;color:#667085;line-height:1.5">Each button opens this request in OpsX. You sign in (password and MFA) and confirm there; the link alone approves nothing.
+    : `<tr><td style="padding:6px 24px 22px;font-size:12px;color:#667085;line-height:1.5">Each button opens this request in OpsX. You sign in and confirm there; the link alone approves nothing.
 It works once, only for you, and expires ${esc(new Date(expires).toUTCString())}. If the request is changed, this email no longer applies.${links ? ` <a href="${esc(links.page)}" style="color:#0e7490">Open the request</a>.` : ""}</td></tr>`
 }
 </table><div style="font-size:11px;color:#98a2b3;margin-top:10px">Sent by OpsX. OpsX never carries out the change.</div></td></tr></table></body></html>`;

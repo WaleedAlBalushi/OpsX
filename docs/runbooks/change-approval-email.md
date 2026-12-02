@@ -2,7 +2,7 @@
 
 For Change Management C5 (`docs/CHANGE_MANAGEMENT_PLAN.md`). The request always waits in OpsX (Pending approvals);
 email and Slack only bring the approver to it. The approver must be an OpsX user (SOC lead or admin) and signs in with
-password and MFA before deciding. A decision link is single-use, only for that approver, for that version of the
+username and password before deciding. A decision link is single-use, only for that approver, for that version of the
 request, and expires after 72 hours; OpsX stores only a hash of it.
 
 ## 1. OpsX's address for managers

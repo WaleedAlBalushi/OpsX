@@ -43,8 +43,7 @@ import {
   type Tier,
 } from "./catalog";
 import { STACK_NAME } from "./actions-stack";
-import { verifyTotp } from "../security/totp";
-import { open } from "../security/secretbox";
+import { checkPassword, LOCKED_TEXT } from "../auth/credentials";
 import { decide, type PolicyRule } from "./policy";
 import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
 import { isMacroAction } from "../search-studio/splunk-macro";
@@ -883,6 +882,26 @@ export class OperationsController {
     req: AuthedRequest,
   ) {
     const note = text(b, "note", { optional: true, max: 1000 });
+    // Critical actions: each approver confirms with their password again (ADR-0010 rule 3), so an unlocked browser
+    // alone can't approve one. Checked before the transaction: a wrong password must still be counted and audited.
+    let confirmed = false;
+    if (decision === "approve") {
+      const pre = await one<{ risk: string; status: string; requested_by: string }>(
+        "SELECT risk, status, requested_by FROM operations WHERE id = $1",
+        [uuid(id)],
+      );
+      if (pre?.risk === "critical" && pre.status === "pending_approval" && pre.requested_by !== req.auth.user.id) {
+        // Nothing typed isn't a guess: ask for it without counting towards the lock.
+        if (typeof b?.password !== "string" || !b.password)
+          throw new ForbiddenException("This is a critical operation: enter your current password to approve it.");
+        const check = await checkPassword(req.auth.user, b.password);
+        if (check.result !== "ok") {
+          await audit(req.auth.user, "operation.approve_refused", { type: "operation", id }, { reason: check.result === "locked" ? "locked" : "wrong password" }, clientIp(req));
+          throw new ForbiddenException(check.result === "locked" ? LOCKED_TEXT : "This is a critical operation: enter your current password to approve it.");
+        }
+        confirmed = true;
+      }
+    }
     const out = await tx(async (c) => {
       const o = (
         await c.query<{
@@ -907,18 +926,8 @@ export class OperationsController {
             ? "Nobody approves their own request. As an admin you can use Admin Override, in permitted environments only."
             : "Nobody decides on their own request.",
         );
-      // Critical actions: each approver confirms with a fresh MFA code (ADR-0010 rule 3).
-      if (decision === "approve" && o.risk === "critical") {
-        const u = (
-          await c.query<{ mfa_secret_enc: string | null; mfa_last_step: string | null }>(
-            "SELECT mfa_secret_enc, mfa_last_step FROM users WHERE id = $1 FOR UPDATE",
-            [req.auth.user.id],
-          )
-        ).rows[0];
-        const step = u?.mfa_secret_enc ? verifyTotp(open(u.mfa_secret_enc), String(b?.mfaCode ?? ""), Number(u.mfa_last_step ?? 0)) : null;
-        if (step === null) throw new ForbiddenException("This is a critical operation: enter a current MFA code to approve it.");
-        await c.query("UPDATE users SET mfa_last_step = $2 WHERE id = $1", [req.auth.user.id, step]);
-      }
+      if (decision === "approve" && o.risk === "critical" && !confirmed)
+        throw new ForbiddenException("This is a critical operation: enter your current password to approve it.");
       await c.query(
         `INSERT INTO operation_approvals (operation_id, user_id, decision, note) VALUES ($1, $2, $3, $4)
          ON CONFLICT (operation_id, user_id) DO UPDATE SET decision = EXCLUDED.decision, note = EXCLUDED.note, at = NOW()`,

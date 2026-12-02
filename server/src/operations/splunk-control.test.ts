@@ -81,7 +81,7 @@ describe("Splunk control: what may be requested", () => {
     expect(isCloud("acme.splunkcloud.com")).toBe(true);
     expect(isCloud("10.0.1.12")).toBe(false);
   });
-  it("raises risk in production: restart and stop become critical (two approvers with MFA)", () => {
+  it("raises risk in production: restart and stop become critical (two approvers)", () => {
     expect(splunkRisk(start, "lab")).toBe("medium");
     expect(splunkRisk(restart, "lab")).toBe("high");
     expect(splunkRisk(stop, "production")).toBe("critical");

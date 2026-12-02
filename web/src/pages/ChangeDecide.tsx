@@ -7,7 +7,7 @@ import { Tag } from "../console/deck";
 import { CHANGE_TABS, fmt, ref, RISK_TONE } from "./ChangeShared";
 
 // The decision page an approval email opens (Change Management C5). One question: do you approve this change?
-// Reaching it needed a full OpsX sign-in (password + MFA); the server also checks the link was sent to you, is unused,
+// Reaching it needed a full OpsX sign-in; the server also checks the link was sent to you, is unused,
 // unexpired and for the current version. The decision runs through the same code as the change page.
 
 interface Opened {

@@ -389,7 +389,7 @@ export class ConnectionsController {
       );
     const r = await postSlack(
       url,
-      `OpsX test message from ${req.auth.user.email} — notifications for ${conn.name} work.`,
+      `OpsX test message from ${req.auth.user.username} — notifications for ${conn.name} work.`,
     );
     await audit(
       req.auth.user,

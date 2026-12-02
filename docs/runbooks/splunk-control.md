@@ -84,8 +84,8 @@ reads the service state and Splunk's REST health until the expected state shows.
 | Action | Risk (production) | Approvals | Success means |
 |---|---|---|---|
 | Start | medium (high) | policy (1 in production) | service running **and** Splunk REST answers |
-| Restart | high (critical) | 1 (2 + MFA in production) | new start time, service running, REST answers |
-| Stop | high (critical) | 1 (2 + MFA in production) | service stopped |
+| Restart | high (critical) | 1 (2 in production, each with their password) | new start time, service running, REST answers |
+| Stop | high (critical) | 1 (2 in production, each with their password) | service stopped |
 
 - Production stop or restart also needs an approved or scheduled change request.
 - The requester types the server's name to confirm a stop or restart.

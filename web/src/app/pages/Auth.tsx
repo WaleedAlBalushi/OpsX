@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Moon, ShieldCheck, Sun } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { Moon, Sun } from "lucide-react";
 import { api } from "../../api";
 import { useAuth, useTheme } from "../../auth";
 import { Button } from "@/components/ui/button";
@@ -7,9 +7,8 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { StatusBadge, type Tone } from "../status";
 
-// Sign-in screens (V3): first admin, sign in, MFA code, MFA set-up, change password. Owner APIs: /api/auth/setup,
-// /api/auth/login, /api/auth/mfa/verify, /api/auth/mfa/enroll/start|confirm, /api/auth/password. Nothing here is
-// remembered in the browser; the session is an HTTP-only cookie set by the API.
+// Sign-in screens (V3): first admin, sign in, change password. Owner APIs: /api/auth/setup, /api/auth/login,
+// /api/auth/password. Nothing here is remembered in the browser; the session is an HTTP-only cookie set by the API.
 
 const ROLES: Array<[string, string, Tone]> = [
   ["Engineer", "Investigate, acknowledge, run read-only playbooks, request changes", "info"],
@@ -104,22 +103,40 @@ function useSubmit(action: () => Promise<void>) {
   return { error, busy, onSubmit };
 }
 
+export const USERNAME_HINT = "3–32 letters, digits, dot, dash or underscore";
+// Same rule as the API (usernames are stored in lower case).
+export const USERNAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{2,31}";
+
+/** The one-time token in the link printed by opsxctl (after the "#", so it never reaches a server log). */
+const linkToken = () => new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
+
 export function SetupScreen() {
-  const { refresh } = useAuth();
-  const [f, setF] = useState({ setupToken: "", name: "", email: "", password: "", confirm: "" });
+  const { refresh, linkNeeded } = useAuth();
+  const [f, setF] = useState({ name: "", username: "", password: "", confirm: "" });
+  const [setupToken] = useState(linkToken);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const { error, busy, onSubmit } = useSubmit(async () => {
     if (f.password !== f.confirm) throw new Error("Passwords do not match.");
-    await api.post("/auth/setup", { setupToken: f.setupToken.trim(), name: f.name, email: f.email, password: f.password });
+    await api.post("/auth/setup", { setupToken: setupToken || undefined, name: f.name, username: f.username, password: f.password });
     await refresh();
   });
+  if (linkNeeded && !setupToken)
+    return (
+      <AuthLayout>
+        <Heading title="Open the setup link" sub="OpsX is reachable from the network, so the first admin can only be created by someone with access to the server." />
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          <li>On the OpsX server, run <code className="font-mono">cli/opsxctl setup-link</code>.</li>
+          <li>Open the path it prints at this address. There is nothing to type in.</li>
+        </ol>
+        <p className="text-xs text-muted-foreground">Opening OpsX through localhost (on the server, or an SSH or SSM tunnel) needs no link.</p>
+      </AuthLayout>
+    );
   return (
     <AuthLayout>
       <form className="space-y-4" onSubmit={onSubmit}>
-        <Heading title="Create the first admin" sub={<>Use the setup token printed by <code className="font-mono">opsxctl init</code>. It works once.</>} />
-        <Field label="Setup token"><Input value={f.setupToken} onChange={set("setupToken")} autoComplete="off" spellCheck={false} required /></Field>
-        <Field label="Full name"><Input value={f.name} onChange={set("name")} autoComplete="name" required /></Field>
-        <Field label="Email"><Input type="email" value={f.email} onChange={set("email")} autoComplete="username" required /></Field>
+        <Heading title="Create the first admin" sub="This page closes for good once the admin exists." />
+        <Field label="Full name"><Input value={f.name} onChange={set("name")} autoComplete="name" maxLength={120} autoFocus required /></Field>
+        <Field label="Username"><Input value={f.username} onChange={set("username")} autoComplete="username" autoCapitalize="none" spellCheck={false} pattern={USERNAME_PATTERN} title={USERNAME_HINT} required /></Field>
         <Field label="Password" hint="at least 12 characters"><Input type="password" value={f.password} onChange={set("password")} autoComplete="new-password" minLength={12} required /></Field>
         <Field label="Confirm password"><Input type="password" value={f.confirm} onChange={set("confirm")} autoComplete="new-password" required /></Field>
         <FormError error={error} />
@@ -131,99 +148,22 @@ export function SetupScreen() {
 
 export function LoginScreen() {
   const { refresh } = useAuth();
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const { error, busy, onSubmit } = useSubmit(async () => {
-    await api.post("/auth/login", { email, password });
+    await api.post("/auth/login", { username, password });
     await refresh();
   });
   return (
     <AuthLayout>
       <form className="space-y-4" onSubmit={onSubmit}>
         <Heading title="Sign in" sub="Use your OpsX account" />
-        <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoFocus required /></Field>
+        <Field label="Username"><Input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus required /></Field>
         <Field label="Password"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
         <FormError error={error} />
-        <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Continue"}</Button>
-        <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>
-        <Button type="button" variant="outline" className="w-full border-dashed" disabled>Company single sign-on · later phase</Button>
-        <p className="text-xs text-muted-foreground">5 failed attempts lock the account for 15 minutes. Sessions end after 8 hours. Accounts are created by an admin; there is no self sign-up. MFA is required for everyone.</p>
+        <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+        <p className="text-xs text-muted-foreground">5 failed attempts lock the account for 15 minutes. Accounts are created by an admin.</p>
       </form>
-    </AuthLayout>
-  );
-}
-
-function CodeForm({ onCode, label = "Verify" }: { onCode: (code: string) => Promise<void>; label?: string }) {
-  const [code, setCode] = useState("");
-  const { error, busy, onSubmit } = useSubmit(() => onCode(code.replace(/\s/g, "")));
-  return (
-    <form className="space-y-4" onSubmit={onSubmit}>
-      <Field label="6-digit code">
-        <Input
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          autoFocus
-          maxLength={7}
-          className="h-11 text-center font-mono text-lg tracking-[0.3em]"
-          required
-        />
-      </Field>
-      <FormError error={error} />
-      <Button type="submit" className="w-full" disabled={busy}>{busy ? "Checking…" : label}</Button>
-    </form>
-  );
-}
-
-export function MfaScreen() {
-  const { refresh, logout } = useAuth();
-  return (
-    <AuthLayout>
-      <Heading title="Confirm it's you" sub="Enter the code from your authenticator app." />
-      <CodeForm
-        onCode={async (code) => {
-          await api.post("/auth/mfa/verify", { code });
-          await refresh();
-        }}
-      />
-      <Button type="button" variant="ghost" size="sm" onClick={() => logout()}>Use another account</Button>
-    </AuthLayout>
-  );
-}
-
-export function EnrollScreen() {
-  const { refresh } = useAuth();
-  const [setup, setSetup] = useState<{ secret: string; otpauth: string } | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    api.post<{ secret: string; otpauth: string }>("/auth/mfa/enroll/start").then(setSetup).catch(setError);
-  }, []);
-  return (
-    <AuthLayout>
-      <Heading title="Set up MFA" icon={<ShieldCheck className="size-6 text-primary" />} />
-      <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Open Google Authenticator, Microsoft Authenticator or similar.</li>
-        <li>Add an account, choose "enter a setup key", and type the key below.</li>
-        <li>Enter the 6-digit code it shows.</li>
-      </ol>
-      <FormError error={error} />
-      {!setup && !error && <p className="text-sm text-muted-foreground">Preparing your key…</p>}
-      {setup && (
-        <>
-          <div aria-label="Setup key" className="rounded-lg border bg-muted/40 px-3 py-3 text-center font-mono text-base tracking-wider break-all select-all">
-            {setup.secret.match(/.{1,4}/g)?.join(" ")}
-          </div>
-          <a className="block text-sm text-primary hover:underline" href={setup.otpauth}>Open in an authenticator app on this device</a>
-          <CodeForm
-            label="Turn on MFA"
-            onCode={async (code) => {
-              await api.post("/auth/mfa/enroll/confirm", { code });
-              await refresh();
-            }}
-          />
-        </>
-      )}
     </AuthLayout>
   );
 }

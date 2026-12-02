@@ -49,7 +49,7 @@ services:
       OPSX_SETUP_TOKEN: ${OPSX_SETUP_TOKEN:-}
       OPSX_COOKIE_SECURE: ${OPSX_COOKIE_SECURE:-false}
       # TEMPORARY development switch (owner, 25 Nov 2026). Empty = normal sign-in. An e-mail = every request without a
-      # session acts as that existing, enabled user (no password, no MFA). Refused unless OPSX_BIND is 127.0.0.1.
+      # session acts as that existing, enabled user (no password). Refused unless OPSX_BIND is 127.0.0.1.
       OPSX_DEV_AUTO_LOGIN: ${OPSX_DEV_AUTO_LOGIN:-}
       OPSX_BIND: ${OPSX_BIND:-127.0.0.1}
     depends_on:

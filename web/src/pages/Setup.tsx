@@ -701,7 +701,7 @@ export function Notifications() {
               "Only a SOC Lead or Admin approves — and never their own request.",
               "Every decision is signed with the person's name and written to the audit log.",
               "Approving opens the maintenance window; it does not run anything.",
-              "Approving from Slack or email is planned: buttons will only open OpsX, where you sign in with MFA (email scanners click links, so a link alone never approves).",
+              "Approving from Slack or email is planned: buttons will only open OpsX, where you sign in (email scanners click links, so a link alone never approves).",
             ].map((t) => (
               <span key={t} className="small">
                 ✓ {t}

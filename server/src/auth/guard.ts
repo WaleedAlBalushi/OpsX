@@ -26,7 +26,7 @@ const ANY_STAGE = "opsx:any-stage";
 
 /** Route needs no session (health, setup, login). */
 export const Public = () => SetMetadata(PUBLIC, true);
-/** Route is allowed before the login flow is complete (MFA, password change, enrolment). */
+/** Route is allowed while the user still has a temporary password. */
 export const AnyStage = () => SetMetadata(ANY_STAGE, true);
 /** Only these roles may call the route. */
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
@@ -67,7 +67,7 @@ export class AuthGuard implements CanActivate {
     const dev = real ? null : await devAutoLogin();
     const loaded = real ?? dev;
     if (!loaded) throw new UnauthorizedException("Sign in required.");
-    const stage = dev ? "full" : nextStage(loaded.user, loaded.session.mfa_passed);
+    const stage = dev ? "full" : nextStage(loaded.user);
     req.auth = { ...loaded, stage, dev: !!dev };
 
     if (
