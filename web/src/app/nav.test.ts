@@ -71,8 +71,8 @@ describe("V3 navigation registry: one home per capability", () => {
   });
 
   it("splits AWS by what the engineer is doing", () => {
-    expect(at("/aws")).toBe("infrastructure / AWS");
-    expect(at("/aws/resource/abc")).toBe("infrastructure / AWS");
+    expect(at("/aws")).toBe("infrastructure / Cloud");
+    expect(at("/aws/resource/abc")).toBe("infrastructure / Cloud");
     expect(at("/aws/recovery")).toBe("infrastructure / Backup & DR");
     expect(at("/aws/operations")).toBe("changes / Operations");
   });
@@ -146,7 +146,7 @@ describe("Breadcrumbs", () => {
     expect(trail("/telemetry")).toBe("Customers › Telemetry");
     expect(trail("/telemetry/matrix")).toBe("Customers › Telemetry→/telemetry › Matrix");
     expect(trail("/customers")).toBe("Customers");
-    expect(trail("/aws/explore")).toBe("Infrastructure › AWS→/aws › Resources");
+    expect(trail("/aws/explore")).toBe("Infrastructure › Cloud→/aws › Resources");
     expect(trail("/changes/history")).toBe("Changes › Change requests→/changes › History");
   });
 

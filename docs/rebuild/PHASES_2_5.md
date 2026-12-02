@@ -1,5 +1,7 @@
 # OpsX V3: future milestones, Phases 2–5 (scope and dependencies)
 
+> **History.** The official phase list is `docs/ROADMAP.md` §5 (2 Dec 2026); it says where each requirement here went.
+
 Recorded 28 Nov 2026 from the owner's "New Development Goals" brief. **Status: Planned. Nothing here is implemented.**
 Work goes phase by phase: Phase 1 → 2 → 3 → 4 → 5. A phase starts only after the owner accepts the one before it.
 **Phase 6 (Environment Portability and Disaster Recovery) is postponed.** Nothing in this file commits to how it will

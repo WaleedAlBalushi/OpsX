@@ -1,5 +1,7 @@
 # Master plan (from the owner's "OpsX Unified Rebuild" plan, 23 Nov 2026)
 
+> **History.** The official phase list is `docs/ROADMAP.md` §5 (2 Dec 2026); it says where each requirement here went.
+
 Vertical slices, one gate at a time; each gate ends with a demonstrated user task and evidence.
 
 | Gate | Builds | Done when |

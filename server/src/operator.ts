@@ -3,6 +3,7 @@ import { audit } from "./audit";
 import { one, pool, query } from "./db";
 import { ACTION, environmentOf, riskFor } from "./operations/catalog";
 import { decide } from "./operations/policy";
+import { onboardingTick } from "./onboarding/runner";
 import {
   runOperation,
   verifyOperation,
@@ -451,6 +452,8 @@ async function loop() {
         await expire();
         await recover();
       }
+      // Connecting environments (ADR-0018): the same kill switch stops it.
+      if (!(await paused())) await onboardingTick();
       while (inflight.size < MAX_PARALLEL && !(await paused())) {
         const op = await claim();
         if (!op) break;

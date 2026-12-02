@@ -1,3 +1,4 @@
+import { siemKinds } from "./siem/adapters";
 import { hostname } from "os";
 import { config } from "./config";
 import { pool, query } from "./db";
@@ -86,7 +87,8 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     run: async () => {
       if (!due("discovery", 360 * MINUTE)) return;
       const conns = await query<{ id: string; name: string }>(
-        "SELECT id, name FROM connections WHERE kind = 'splunk' AND status IN ('ok', 'partial')",
+        "SELECT id, name FROM connections WHERE kind::text = ANY($1) AND status IN ('ok', 'partial')",
+        [siemKinds()],
       );
       for (const c of conns) {
         // A Splunk the checks just found not answering is not discovered now: every discovery read would wait for its

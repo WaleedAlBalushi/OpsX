@@ -1,3 +1,4 @@
+import { siemKinds } from "../siem/adapters";
 import { one, query } from "../db";
 import { Result } from "../connectors/http";
 import {
@@ -732,7 +733,8 @@ export async function runChecks(
 // Nothing is learned here: Splunk's own thresholds are the expectation, so no approval is needed.
 export async function runHealthChecks(now = new Date()): Promise<number> {
   const conns = await query<{ id: string }>(
-    "SELECT id FROM connections WHERE kind = 'splunk' AND status <> 'not_tested'",
+    "SELECT id FROM connections WHERE kind::text = ANY($1) AND status <> 'not_tested'",
+    [siemKinds()],
   );
   for (const { id } of conns) {
     const conn = await loadSplunkTarget(id);

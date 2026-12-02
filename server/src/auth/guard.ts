@@ -18,7 +18,8 @@ import {
   Stage,
   UserRow,
 } from "./session";
-import { devAutoLogin } from "./dev-login";
+import { CUSTOMER_SCOPE, scopeProblem, type ScopeRule } from "./customer-scope";
+import { query } from "../db";
 
 const PUBLIC = "opsx:public";
 const ROLES = "opsx:roles";
@@ -35,8 +36,8 @@ export interface AuthContext {
   user: UserRow;
   session: SessionRow;
   stage: Stage;
-  /** TEMPORARY: true when the request was let in by OPSX_DEV_AUTO_LOGIN (dev-login.ts), not a real session. */
-  dev?: boolean;
+  /** The customers this user is limited to; null = all of them. */
+  customers: ReadonlySet<string> | null;
 }
 
 export type AuthedRequest = Request & { auth: AuthContext };
@@ -60,15 +61,23 @@ export class AuthGuard implements CanActivate {
     }
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC, targets)) return true;
 
-    const real = await loadSession(
+    const loaded = await loadSession(
       parseCookies(req.headers.cookie)[SESSION_COOKIE],
     );
-    // TEMPORARY (dev-login.ts): with OPSX_DEV_AUTO_LOGIN set, a request without a session acts as that user.
-    const dev = real ? null : await devAutoLogin();
-    const loaded = real ?? dev;
     if (!loaded) throw new UnauthorizedException("Sign in required.");
-    const stage = dev ? "full" : nextStage(loaded.user);
-    req.auth = { ...loaded, stage, dev: !!dev };
+    const stage = nextStage(loaded.user);
+    const customers =
+      loaded.user.customer_scope === "list"
+        ? new Set(
+            (
+              await query<{ id: string }>(
+                "SELECT customer_id AS id FROM user_customers WHERE user_id = $1",
+                [loaded.user.id],
+              )
+            ).map((r) => r.id),
+          )
+        : null;
+    req.auth = { ...loaded, stage, customers };
 
     if (
       stage !== "full" &&
@@ -83,6 +92,12 @@ export class AuthGuard implements CanActivate {
     if (roles && !roles.includes(loaded.user.role)) {
       throw new ForbiddenException("Your role does not allow this.");
     }
+    const refused = scopeProblem(
+      this.reflector.getAllAndOverride<ScopeRule>(CUSTOMER_SCOPE, targets),
+      customers,
+      req.params as Record<string, string | undefined>,
+    );
+    if (refused) throw new ForbiddenException(refused);
     return true;
   }
 }

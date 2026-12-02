@@ -18,6 +18,7 @@ export interface UserRow {
   failed_attempts: number;
   locked_until: Date | null;
   disabled: boolean;
+  customer_scope: "all" | "list";
   last_login_at: Date | null;
   created_at: Date;
 }

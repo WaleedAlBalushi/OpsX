@@ -452,11 +452,7 @@ export function AccountPage() {
         </Section>
         <Section title="Change password">
           {done && <p className="mb-3 flex items-start gap-2 text-sm"><StatusIcon tone="ok" className="mt-0.5" /> Password changed. Your other sessions were signed out.</p>}
-          {me.devAutoLogin ? (
-            <EmptyNote title="Not while sign-in is off">Sign-in is turned off for development, so there is no session to change a password from.</EmptyNote>
-          ) : (
-            <ChangePasswordFields onDone={async () => { setDone(true); await refresh(); }} />
-          )}
+          <ChangePasswordFields onDone={async () => { setDone(true); await refresh(); }} />
         </Section>
       </div>
       <div className="legacy"><MailAccountsCard canSend={me.user.role !== "viewer"} /></div>

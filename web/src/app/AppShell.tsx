@@ -176,9 +176,9 @@ function Frame({ children }: { children: ReactNode }) {
       <AppSidebar onSearch={() => setSearching(true)} />
       <SidebarInset className="min-w-0">
         <Header onSearch={() => setSearching(true)} />
-        {me.devAutoLogin && (
-          <div role="status" className="v3 border-b border-status-warn/40 bg-status-warn/10 px-4 py-1.5 text-center text-xs text-foreground">
-            Sign-in is turned off for development: every visitor acts as <strong>{me.user.name}</strong> ({me.user.username}). Unset OPSX_DEV_AUTO_LOGIN on the server to restore sign-in.
+        {me.limited && (
+          <div role="status" className="v3 border-b border-status-info/40 bg-status-info/10 px-4 py-1.5 text-center text-xs text-foreground">
+            Your account is limited to some customers. Pages that can't keep customers apart yet are closed to you.
           </div>
         )}
         <header className="topbar">

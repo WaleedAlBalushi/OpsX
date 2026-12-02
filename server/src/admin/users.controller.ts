@@ -10,7 +10,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
-import { one, query } from "../db";
+import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import type { Role } from "../auth/session";
 import { hashPassword, temporaryPassword } from "../security/password";
@@ -18,7 +18,7 @@ import { bool, oneOf, optionalEmail, req as reqText, username, uuid } from "../v
 
 const ROLES: readonly Role[] = ["viewer", "engineer", "soc_lead", "admin"];
 const COLUMNS =
-  "id, username, email, name, role, disabled, must_change_password, last_login_at, created_at";
+  "id, username, email, name, role, disabled, must_change_password, last_login_at, created_at, customer_scope,\n  ARRAY(SELECT customer_id FROM user_customers uc WHERE uc.user_id = users.id) AS customers";
 
 /** Usernames and (when given) emails are unique. `self` = the user being edited. */
 async function refuseTaken(name: string, address: string | null, self: string | null = null) {
@@ -90,16 +90,25 @@ export class UsersController {
     const address = body?.email === undefined ? current.email : optionalEmail(body);
     const name = body?.name === undefined ? current.name : reqText(body, "name", 120);
     await refuseTaken(login, address === current.email ? null : address, id);
-    await query(
-      "UPDATE users SET role = $2, disabled = $3, username = $4, email = $5, name = $6, updated_at = NOW() WHERE id = $1",
-      [id, role, disabled, login, address, name],
-    );
+    // customers: null = all of them; a list = only those (an admin always sees all).
+    const scope = body?.customers === undefined ? undefined : body.customers === null ? null : (Array.isArray(body.customers) ? body.customers : [body.customers]).map((c) => uuid(String(c)));
+    if (scope && role === "admin") throw new BadRequestException("An admin sees every customer. Choose another role to limit this user.");
+    await tx(async (c) => {
+      // An admin sees all customers, so a promotion lifts the limit.
+      await c.query(
+        `UPDATE users SET role = $2::user_role, disabled = $3, username = $4, email = $5, name = $6, updated_at = NOW(),
+           customer_scope = CASE WHEN $2::user_role = 'admin' THEN 'all' ELSE COALESCE($7::text, customer_scope) END WHERE id = $1`,
+        [id, role, disabled, login, address, name, scope === undefined ? null : scope ? "list" : "all"],
+      );
+      if (scope !== undefined || role === "admin") await c.query("DELETE FROM user_customers WHERE user_id = $1", [id]);
+      if (scope) await c.query("INSERT INTO user_customers (user_id, customer_id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING", [id, scope]);
+    });
     if (disabled) await query("DELETE FROM sessions WHERE user_id = $1", [id]);
     await audit(
       req.auth.user,
       "user.updated",
       { type: "user", id },
-      { from: current, to: { username: login, email: address, name, role, disabled } },
+      { from: current, to: { username: login, email: address, name, role, disabled }, ...(scope === undefined ? {} : { customers: scope ?? "all" }) },
       clientIp(req),
     );
     return { ok: true };

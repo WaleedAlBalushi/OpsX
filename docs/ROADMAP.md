@@ -96,11 +96,32 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 
 ## 5. Status
 
-> **Current development (30 Nov 2026):** OpsX V3 on branch `rebuild/opsx-v3`. Phase 1 navigation (not accepted), Phase 2
-> Splunk Control (accepted on the lab), Phase 3 Search Studio (implemented), Phase 4 Configuration and Server File
-> Explorers (read-only, partly lab-verified; editing deferred). Phase 5 Cloud Financial Intelligence is next, only with
-> the owner's approval; Phase 6 is postponed. Details: `docs/DEVELOPER_HANDOVER.md`, `docs/rebuild/PHASES_2_5.md`.
-> The sections below are older and partly historical.
+> **This is the one official phase list (2 Dec 2026).** Older files with other numberings are history; the table below says
+> where each of their requirements went.
+
+| Phase | Name | State |
+|---|---|---|
+| 1 | Navigation and base UI | Implemented; final recheck open (R19) |
+| 2 | Splunk Control Center | Accepted on the lab (core); live status open (R21) |
+| 3 | Search Studio and macros | Implemented; acceptance open (Q10) |
+| 4 | Configuration and file explorers | Read-only on the lab, checks open (R24); editing built, switched off |
+| 5 | AWS workspace and cloud cost | Implemented; acceptance open |
+| 6 | Recovery and export | Design approved, discovery built (P6.2), never run on the lab. Paused while 8 runs |
+| 7 | Functionality, usability, investigation exports and redaction | Planned, after 8 |
+| **8** | **Universal onboarding and integration** | **In progress.** M0–M3 and M6 built; M4, M5 and M7 partly; not run on the lab. Details: `docs/rebuild/PHASE8_ONBOARDING_PLAN.md` |
+
+| Where it was asked | Requirement | Now in |
+|---|---|---|
+| `rebuild/MASTER_PLAN.md` 0–4 | Journeys, shared domain, first SOC journey, AWS on the case | 1–5; gaps in 7 |
+| `rebuild/MASTER_PLAN.md` 5 | Sentinel, Azure, Splunk Cloud | 8, one approval each |
+| `rebuild/MASTER_PLAN.md` 6; `opsx-next` phases 4, 5, 7 | App-consistent backup, isolated restore, cross-Linux move, drills with RPO/RTO | 6 |
+| `rebuild/MASTER_PLAN.md` 7 | 20+ tenants, 1,000+ alarms, partial permissions | 7; onboarding in 8 |
+| `planning/OPSX_INVESTIGATION_UX_REDESIGN_BACKLOG.md` | Triage queue, situation workspace, acceptance criteria | 7 |
+| `rebuild/FEATURE_PARITY.md` 2.14 | Case export (printable proof) | 7, with redaction |
+| `opsx-next` phase 8 | Windows agent, Azure; penetration and load tests | Connectors in 8; tests in 7 |
+| `rebuild/OPEN_ISSUES.md` R26 | A second sign-in factor or single sign-on | 7, before real customers |
+
+The sections below are older backlogs. They still count unless the table says otherwise.
 
 Done work, the idea log and the decision log are in [progress/HISTORY.md](progress/HISTORY.md). Add a row there with each milestone.
 

@@ -38,6 +38,7 @@ import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, Pa
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, HowTo, Panel, Ring, Stack, Switch, Tile, TileRow } from "../aws/kit";
 import { FindingGroups, groupFindings } from "../aws/findings";
+import { CloudBar, useCloudAccount } from "../cloud";
 
 // Infrastructure & Cloud · AWS (V3). Read-only: OpsX never changes AWS from these views; every number was read from
 // AWS by OpsX, nothing is sampled. Command Center: "What in this AWS account needs me now, and what is it touching?"
@@ -76,7 +77,8 @@ function AwsFrame({ title, tone, sub, actions, children }: { title: ReactNode; t
         actions={actions}
       />
       {/* The AWS views come from the registry (nav.ts); Backup & DR and AWS operations are their own sidebar entries,
-          so they show no AWS tab row. */}
+          so they show no AWS tab row and no cloud selectors. */}
+      {!/^\/aws\/(recovery|operations)/.test(pathname) && <CloudBar />}
       <ViewTabs />
       {children}
     </V3Page>
@@ -101,7 +103,7 @@ function AwsV3({ tab }: { tab: string | undefined }) {
         <ErrorBlock error={accounts.error ?? resources.error} what="AWS" />
         {loading && <LoadingBlock rows={6} />}
         {!loading && accounts.data && list.length === 0 && (
-          <EmptyNote title="No AWS account connected" action={<Button asChild size="sm"><Link to="/aws/accounts?view=accounts">Connect an AWS account</Link></Button>}>
+          <EmptyNote title="No AWS account connected" action={<Button asChild size="sm"><Link to="/connect?what=aws_account">Connect an AWS account</Link></Button>}>
             OpsX shows no AWS numbers until it has read them from an authorized account. Splunk monitoring doesn't depend on this, and no customer is shown unhealthy because AWS isn't connected.
           </EmptyNote>
         )}
@@ -164,7 +166,7 @@ const SEC_OLD: Record<string, SecView> = { investigations: "fix", exposure: "fix
 // glance, why / response / evidence in place; recent security changes and what OpsX can't see beside them. The
 // identity, network, logging and AWS-findings lists are one switch away. GET /api/aws/security.
 function SecurityV3({ list }: { list: Account[] }) {
-  const [account, setAccount] = useState(list[0]?.id ?? "");
+  const account = useCloudAccount(list)[0]?.id ?? "";
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const asked = params.get("view") ?? "";
@@ -192,11 +194,6 @@ function SecurityV3({ list }: { list: Account[] }) {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Switch label="Security views" options={SEC_VIEWS.map((k) => ({ label: SEC_LABEL[k], to: to(k), active: k === view, count: k === "findings" && x && fin!.read ? x.findings.length : undefined }))} />
-          {list.length > 1 && (
-            <select aria-label="AWS account" value={account} onChange={(e) => setAccount(e.target.value)} className="h-9 rounded-md border bg-transparent px-2 text-sm">
-              {list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-          )}
         </div>
       }
     >
@@ -343,10 +340,10 @@ function useCoverage(id: string | undefined) {
 
 function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
   const { pathname } = useLocation();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const asked = params.get("area") ?? (params.get("view") === "regions" ? "regions" : "");
   const area: AccArea = (ACC_AREAS as readonly string[]).includes(asked) ? (asked as AccArea) : "overview";
-  const a = list.find((x) => x.id === params.get("account")) ?? list[0];
+  const [a] = useCloudAccount(list);
   const cov = useCoverage(a?.id);
   const to = (k: AccArea) => {
     const p = new URLSearchParams(params);
@@ -375,11 +372,6 @@ function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Switch label="Account areas" options={ACC_AREAS.map((k) => ({ label: ACC_LABEL[k], to: to(k), active: k === area, count: k === "coverage" && cov.toFix ? cov.toFix : undefined }))} />
-          {list.length > 1 && (
-            <select aria-label="AWS account" value={a.id} onChange={(e) => { const p = new URLSearchParams(params); p.set("account", e.target.value); setParams(p, { replace: true }); }} className="h-9 rounded-md border bg-transparent px-2 text-sm">
-              {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-          )}
         </div>
       }
     >
@@ -755,26 +747,19 @@ const SERVICE: Record<string, string> = {
 
 function CommandCenter({ list }: { list: Account[] }) {
   const { scope: customerId, customer, hours } = useScope();
-  const [sp, setSp] = useSearchParams();
-  const account = sp.get("account") ?? list[0]?.id ?? "";
+  const account = useCloudAccount(list)[0]?.id ?? "";
   const d = useLoad(() => api.get<CC>(`/aws/command-center?accountId=${account}&hours=${hours}${customerId ? `&customerId=${customerId}` : ""}`), [account, hours, customerId]);
   const x = d.data;
-  const picker =
-    list.length > 1 ? (
-      <select aria-label="AWS account" value={account} onChange={(e) => setSp({ account: e.target.value }, { replace: true })} className="h-9 rounded-md border bg-transparent px-2 text-sm">
-        {list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-      </select>
-    ) : undefined;
   if (d.error || !x)
     return (
-      <AwsFrame title="AWS overview" actions={picker}>
+      <AwsFrame title="AWS overview">
         <ErrorBlock error={d.error} what="the AWS overview" />
         {!d.error && <LoadingBlock rows={8} />}
       </AwsFrame>
     );
   if (x.notAttributed)
     return (
-      <AwsFrame title="AWS overview" actions={picker}>
+      <AwsFrame title="AWS overview">
         <EmptyNote title={`This AWS account isn't attributed to ${customer?.name ?? "the selected customer"}`}>
           AWS data here is per account. {x.scope.owners.length ? `It belongs to ${x.scope.owners.map((o) => o.name).join(", ")}.` : "No customer is linked to it."} Choose All customers at the top to see it, or link the account to a customer in Accounts & Access.
         </EmptyNote>
@@ -785,13 +770,15 @@ function CommandCenter({ list }: { list: Account[] }) {
   const lead = main[0];
   const rest = main.slice(1);
   const visible = x.figures.find((f) => f.key === "visibility");
+  // No data is not Healthy: an empty list only means "fine" when AWS was read and is still being read.
+  const unknown = !x.freshness.lastSuccess || visible?.value === "0" ? "OpsX hasn't read this account yet" : !x.freshness.collectorAlive ? "OpsX isn't reading this account now" : null;
   const inv = (q: Item) => `/aws/investigate/${encodeURIComponent(q.id)}?account=${x.account.id}`;
   const running = x.instances.filter((i) => i.state === "running").length;
   const failingChecks = x.instances.filter((i) => i.state === "running" && i.checks === "failing").length;
   return (
     <AwsFrame
-      title={lead ? `${main.length} situation${main.length === 1 ? "" : "s"} need${main.length === 1 ? "s" : ""} attention` : "Nothing needs attention in what OpsX can see"}
-      tone={lead ? lead.tone : "ok"}
+      title={lead ? `${main.length} situation${main.length === 1 ? "" : "s"} need${main.length === 1 ? "s" : ""} attention` : unknown ? `State unknown: ${unknown}` : "Nothing needs attention in what OpsX can see"}
+      tone={lead ? lead.tone : unknown ? "unk" : "ok"}
       sub={
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Cloud className="size-4" />
@@ -804,12 +791,12 @@ function CommandCenter({ list }: { list: Account[] }) {
           {customerId && x.scope.shared && <span className="font-medium text-status-warn">· account shared by {x.scope.owners.map((o) => o.name).join(", ") || "no customer"}: figures cover the whole account</span>}
         </span>
       }
-      actions={picker}
+
     >
       <KpiStrip>
-        <Kpi label="Situations" value={main.length} tone={lead ? lead.tone : "ok"} note={hygiene.length ? `plus ${hygiene.length} hygiene rule${hygiene.length === 1 ? "" : "s"}` : "worst first below"} />
-        <Kpi label="Instances running" value={running} unit={`of ${x.instances.length}`} tone={failingChecks ? "bad" : "ok"} note={failingChecks ? `${failingChecks} failing status checks` : "status checks from AWS"} to="/aws/explore?view=compute" />
-        <Kpi label="Proven recoverable" value={x.backup.readable ? x.backup.verified : "—"} unit={x.backup.readable ? `of ${x.backup.volumes} volumes` : undefined} tone={!x.backup.readable ? "unk" : x.backup.none ? "warn" : "ok"} note={x.backup.readable ? `${x.backup.none} without a snapshot` : "snapshots can't be read"} />
+        <Kpi label="Situations" value={!lead && unknown ? "—" : main.length} tone={lead ? lead.tone : unknown ? "unk" : "ok"} note={hygiene.length ? `plus ${hygiene.length} hygiene rule${hygiene.length === 1 ? "" : "s"}` : lead ? "worst first below" : unknown ? "not known yet" : "none found"} />
+        <Kpi label="Instances running" value={running} unit={`of ${x.instances.length}`} tone={failingChecks ? "bad" : unknown ? "unk" : "ok"} note={unknown ? "not confirmed" : failingChecks ? `${failingChecks} failing status checks` : "status checks from AWS"} to="/aws/explore?view=compute" />
+        <Kpi label="Proven recoverable" value={x.backup.readable ? x.backup.verified : "—"} unit={x.backup.readable ? `of ${x.backup.volumes} volumes` : undefined} tone={!x.backup.readable || unknown ? "unk" : x.backup.none ? "warn" : "ok"} note={x.backup.readable ? `${x.backup.none} without a snapshot` : "snapshots can't be read"} />
         <Kpi label="Spend this month" value={x.cost ? fmtMoney(x.cost.mtd, x.cost.unit) : "—"} tone={x.cost ? undefined : "unk"} note={x.cost ? "used so far, before credits" : "no billing connection"} to="/aws/cost" />
       </KpiStrip>
 
@@ -844,6 +831,10 @@ function CommandCenter({ list }: { list: Account[] }) {
             <p className="text-xs text-muted-foreground">After any change: {lead.verify}</p>
           </aside>
         </section>
+      ) : unknown ? (
+        <Section title={unknown}>
+          <p className="text-sm text-muted-foreground">So nothing here means safe yet. <Link to="/aws/accounts?view=accounts" className="text-primary hover:underline">See what OpsX can read</Link></p>
+        </Section>
       ) : (
         <Section title="Nothing needs attention" className="border-status-ok/40">
           <p className="text-sm text-muted-foreground">{visible ? `${visible.value} of ${visible.of} checks are visible; parts OpsX can't read stay unknown, not safe.` : "Parts OpsX can't read stay unknown, not safe."}</p>

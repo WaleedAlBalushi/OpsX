@@ -36,6 +36,7 @@ import { SearchStudioPage } from "./app/pages/SearchStudio";
 import { SplunkConfigPage } from "./app/pages/SplunkConfig";
 import { ServerFilesPage } from "./app/pages/ServerFiles";
 import { RecoveryPage } from "./app/pages/Recovery";
+import { ConnectPage } from "./app/pages/Connect";
 import { ServersPage, ServerWorkspacePage } from "./app/pages/ServerWorkspace";
 import { ForCustomer } from "./app/customer-route";
 import { ArchitecturePage, AwsNetworkPage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
@@ -285,6 +286,9 @@ function Routed() {
         <Route path="/servers/files" element={<ServerFilesPage />} />
         <Route path="/servers/files/:view" element={<ServerFilesPage />} />
         {/* Environment recovery (ADR-0016, Phase 6): readiness of every server; one server's discovery and set-up. */}
+        {/* Connect environment (ADR-0018): the start and one enrollment, live. */}
+        <Route path="/connect" element={<ConnectPage />} />
+        <Route path="/connect/:id" element={<ConnectPage />} />
         <Route path="/recovery" element={<RecoveryPage />} />
         <Route path="/recovery/:id" element={<RecoveryPage />} />
         <Route path="/classic/splunk/searches" element={<SearchesPage />} />

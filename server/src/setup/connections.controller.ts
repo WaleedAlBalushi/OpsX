@@ -14,6 +14,7 @@ import {
 import { SSM_DOCUMENT } from "../execution/adapters";
 import { applierConnectionProblem, readerConnectionProblem } from "../splunk-config/channel";
 import { fsConnectionProblem } from "../server-files/channel";
+import { agentConnectionProblem } from "../recovery/channel";
 import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
@@ -171,7 +172,7 @@ function withDocument(kind: string, s: Record<string, unknown>): Record<string, 
  * document/user, the configuration reader and apply step theirs. Pure, so it is tested without a database.
  */
 export function usageProblem(
-  uses: { control: string[]; reader: string[]; applier: string[]; files?: string[] },
+  uses: { control: string[]; reader: string[]; applier: string[]; files?: string[]; discover?: string[] },
   next: { kind: string; settings: Record<string, unknown>; username: string | null },
 ): string | null {
   const c = { kind: next.kind, settings: next.settings as Record<string, string>, username: next.username };
@@ -192,7 +193,21 @@ export function usageProblem(
     const p = fsConnectionProblem(c);
     if (p) return `This connection is the file reader for ${list(uses.files)}. ${p} Change the set-up in Server files › Access first.`;
   }
+  if (uses.discover?.length) {
+    const p = agentConnectionProblem(c);
+    if (p) return `This connection is the recovery agent's channel for ${list(uses.discover)}. ${p} Change the set-up in Recovery first.`;
+  }
   return null;
+}
+
+/** Everything that stops working without this connection: as a server's channel, or as the Splunk the set-up is for. */
+async function usesOf(connectionId: string) {
+  return query<{ capability: string; label: string; name: string; as: "channel" | "splunk" }>(
+    `SELECT c.capability, c.label, s.name, CASE WHEN c.connection_id = $1 THEN 'channel' ELSE 'splunk' END AS "as"
+     FROM server_capabilities c JOIN servers s ON s.id = c.server_id
+     WHERE c.connection_id = $1 OR c.splunk_connection_id = $1 ORDER BY c.label, s.name`,
+    [connectionId],
+  );
 }
 
 const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k.host, k.port, k.use_tls, k.username, k.settings,
@@ -316,14 +331,10 @@ export class ConnectionsController {
     if (kind === "aws_ssm" && secret) throw new BadRequestException("An SSM connection has no secret: it uses OpsX's instance role or a role to assume.");
     if (secret && secret.length > (kind === "ssh" ? 16000 : 4000)) throw new BadRequestException("Secret is too long.");
     // Places that rely on this connection keep working, or the edit is refused.
-    const [control, reader, applier, files] = await Promise.all([
-      query<{ name: string }>("SELECT sp.name FROM splunk_controls c JOIN connections sp ON sp.id = c.splunk_connection_id WHERE c.control_connection_id = $1", [cur.id]),
-      query<{ name: string }>("SELECT sp.name FROM splunk_config_access a JOIN connections sp ON sp.id = a.splunk_connection_id WHERE a.reader_connection_id = $1", [cur.id]),
-      query<{ name: string }>("SELECT sp.name FROM splunk_config_access a JOIN connections sp ON sp.id = a.splunk_connection_id WHERE a.applier_connection_id = $1", [cur.id]),
-      query<{ name: string }>("SELECT s.name FROM server_file_access a JOIN servers s ON s.id = a.server_id WHERE a.connection_id = $1", [cur.id]),
-    ]);
+    const uses = await usesOf(cur.id);
+    const named = (capability: string) => uses.filter((u) => u.capability === capability && u.as === "channel").map((u) => u.name);
     const problem = usageProblem(
-      { control: control.map((r) => r.name), reader: reader.map((r) => r.name), applier: applier.map((r) => r.name), files: files.map((r) => r.name) },
+      { control: named("splunk_control"), reader: named("splunk_config_read"), applier: named("splunk_config_apply"), files: named("files"), discover: named("discover") },
       { kind, settings, username },
     );
     if (problem) throw new ConflictException(problem);
@@ -411,6 +422,12 @@ export class ConnectionsController {
       [uuid(id)],
     );
     if (!row) throw new NotFoundException();
+    // Deleting it would silently remove these set-ups (the database cascades), so they are removed on purpose first.
+    const uses = await usesOf(id);
+    if (uses.length)
+      throw new ConflictException(
+        `${row.name} is in use: ${uses.map((u) => `${u.label} of ${u.name}`).join(", ")}. Remove ${uses.length === 1 ? "that set-up" : "those set-ups"} first.`,
+      );
     await tx(async (c) => {
       await c.query("DELETE FROM connections WHERE id = $1", [id]);
       if (row.secret_id)

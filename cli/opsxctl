@@ -87,7 +87,8 @@ cmd_doctor() {
     bad "No .env — run opsxctl init"
     exit 1
   fi
-  for svc in db api worker workflow-runner aws-collector web; do
+  grep -qE '^OPSX_DEV_AUTO_LOGIN=.+' "$ENV_FILE" && warn "OPSX_DEV_AUTO_LOGIN in .env does nothing any more (the sign-in bypass was removed): delete the line"
+  for svc in db api worker workflow-runner aws-collector operator web; do
     state=$(compose ps --format '{{.State}}' "$svc" 2>/dev/null | head -1)
     [ "$state" = running ] && ok "Container $svc running" || bad "Container $svc is ${state:-not created}"
   done

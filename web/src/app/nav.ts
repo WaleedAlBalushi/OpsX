@@ -179,7 +179,8 @@ export const WORKSPACES: Workspace[] = [
         ],
       },
       {
-        label: "AWS",
+        // Infrastructure › Cloud (ADR-0020): the provider and account are picked on the page. AWS keeps its addresses.
+        label: "Cloud",
         to: "/aws",
         // One AWS workspace (Phase 5 rebuild): five questions, one tab row. Pages switch their own views in the header.
         views: [
@@ -308,6 +309,8 @@ export const WORKSPACES: Workspace[] = [
     icon: Settings,
     bottom: true,
     items: [
+      // One way in for anything new (ADR-0018); Connections keeps what exists and the manual forms.
+      { label: "Connect environment", to: "/connect", roles: ["engineer", "soc_lead", "admin"] },
       {
         label: "Connections",
         to: "/connections",
@@ -333,6 +336,7 @@ export const WORKSPACES: Workspace[] = [
 // Old addresses → their one home. main.tsx renders these; nav.test.ts checks that every target has a home and that
 // no redirect leads to another redirect. Query strings in a target are kept.
 export const REDIRECTS: Array<[from: string, to: string]> = [
+  ["/cloud", "/aws"],
   ["/coverage", "/telemetry/blindspots"],
   ["/packages/*", "/telemetry/blindspots"],
   ["/telemetry/coverage", "/telemetry/blindspots"],

@@ -299,6 +299,52 @@ check "search needs sign-in" 'HTTP401' "$(curl -s -o /dev/null -w 'HTTP%{http_co
 check "audit log records actions" 'connection.tested' "$(call "$JAR" GET /audit)"
 check "audit log is append-only" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c 'delete from audit_log' 2>&1 || true)"
 
+echo "Connections in use, customer scope"
+SRV=$(call "$JAR" POST /servers "{\"name\":\"smoke-srv\",\"address\":\"10.0.0.9\",\"os\":\"linux\",\"customerId\":\"$CID\"}" | sed -E 's/.*"id":"([^"]+)".*/\1/')
+RK=$(call "$JAR" POST /connections '{"name":"Smoke reader","kind":"aws_ssm","settings":{"region":"eu-north-1","accountId":"123456789012","document":"OpsX-FileRead"}}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
+dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO server_file_access (server_id, connection_id, view_roles, updated_by) SELECT '$SRV', '$RK', '{admin}', id FROM users WHERE username = 'ada.admin'" >/dev/null
+check "a connection in use can't be deleted" 'Server file reader of smoke-srv' "$(call "$JAR" DELETE "/connections/$RK")"
+check "nor turned into something else" 'HTTP409' "$(call "$JAR" PUT "/connections/$RK" '{"settings":{"region":"eu-north-1","accountId":"123456789012","document":"OpsX-Diagnostic"}}')"
+call "$JAR" DELETE "/server-files/$SRV/access" >/dev/null
+check "it can be deleted once nothing uses it" '"ok":true' "$(call "$JAR" DELETE "/connections/$RK")"
+OTHER=$(call "$JAR" POST /customers '{"name":"Other Customer","code":"other"}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
+check "an admin can't be limited to some customers" 'HTTP400' "$(call "$JAR" PATCH "/users/$EID" "{\"role\":\"admin\",\"customers\":[\"$CID\"]}")"
+check "a user is limited to one customer" '"ok":true' "$(call "$JAR" PATCH "/users/$EID" "{\"customers\":[\"$CID\"]}")"
+LIM=$(call "$JAR2" GET /customers)
+if [[ "$LIM" == *Cedar* && "$LIM" != *"Other Customer"* ]]; then check "they see only that customer" x x; else check "they see only that customer" 'Cedar only' "$LIM"; fi
+check "another customer is refused" 'HTTP403' "$(call "$JAR2" GET "/customers/$OTHER")"
+check "an undeclared page is refused, not leaked" 'limited to some customers' "$(call "$JAR2" GET /situations)"
+check "the limit is lifted again" '"ok":true' "$(call "$JAR" PATCH "/users/$EID" '{"customers":null}')"
+check "and the page opens" 'HTTP200' "$(call "$JAR2" GET /situations)"
+
+echo "Connect environment (no AWS here: it must wait for a person, never pretend)"
+check "Azure is named as not available" '"id":"azure","label":"Microsoft Azure","kind":"cloud_account","what":"Subscription inventory and cost.","why":"Not built yet.","available":false' "$(call "$JAR" GET /enrollments/catalog)"
+check "and can't be started" "isn't available yet" "$(call "$JAR" POST /enrollments '{"provider":"azure","environment":"lab","capabilities":["inventory"]}')"
+check "engineer can't start one" 'HTTP403' "$(call "$JAR2" POST /enrollments '{"provider":"aws_account"}')"
+check "bad account refused" 'HTTP400' "$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"lab","capabilities":["inventory"],"account":"12","regions":["eu-north-1"]}')"
+check "a sensitive capability asks for the password" 'Enter your password' "$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"lab","capabilities":["inventory","servers","splunk_control"],"account":"210987654321","regions":["eu-north-1"]}')"
+PRODE=$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"production","capabilities":["inventory","servers","splunk_control"],"account":"210987654321","regions":["eu-north-1"],"password":"long-password-123"}')
+check "in production it waits for a second person" '"state":"awaiting_approval"' "$PRODE"
+PEID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$PRODE")
+check "nobody approves their own" 'approves their own' "$(call "$JAR" POST "/enrollments/$PEID/approve" '{"password":"long-password-123"}')"
+check "cancelled before anything ran" '"ok":true' "$(call "$JAR" POST "/enrollments/$PEID/cancel")"
+ENR=$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"lab","capabilities":["inventory","cost","servers"],"account":"210987654321","regions":["eu-north-1"]}')
+check "account enrollment starts" '"state":"running"' "$ENR"
+ENID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$ENR")
+check "the same account twice is refused" 'already enrolled' "$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"lab","capabilities":["inventory"],"account":"210987654321","regions":["eu-north-1"]}')"
+for _ in $(seq 1 40); do ED=$(call "$JAR" GET "/enrollments/$ENID"); [[ "$ED" == *'"state":"needs_you"'* ]] && break; sleep 3; done
+check "without AWS it waits for the administrator, with the command" '"command":"bash opsx-connect.sh"' "$ED"
+check "an engineer sees progress but not the command" 'An admin has to do this step' "$(call "$JAR2" GET "/enrollments/$ENID")"
+check "nothing is connected or invented meanwhile" '"accounts":[]' "$(call "$JAR" GET /cloud/accounts)"
+SCR=$(call "$JAR" POST "/enrollments/$ENID/script")
+check "the script is for that account" 'ACCOUNT=210987654321' "$SCR"
+if [[ "$SCR" == *"PRIVATE KEY"* || "$SCR" == *"$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2-)"* ]]; then check "the script holds no secret" 'none' 'secret found'; else check "the script holds no secret" x x; fi
+dc restart operator >/dev/null 2>&1; sleep 6; call "$JAR" POST "/enrollments/$ENID/check" >/dev/null; sleep 20
+check "a restart in the middle duplicates nothing" '1|7' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT count(*) FROM enrollments WHERE target = 'aws:210987654321' AND state <> 'cancelled') || '|' || (SELECT count(*) FROM enrollment_steps WHERE enrollment_id = '$ENID')")"
+check "cloud providers: AWS only" '"id":"azure","label":"Microsoft Azure","available":false' "$(call "$JAR" GET /cloud/providers)"
+check "every step is in the audit log" 'enrollment.script_issued' "$(call "$JAR" GET /audit)"
+call "$JAR" POST "/enrollments/$ENID/cancel" >/dev/null
+
 echo "AWS Account Intelligence (no AWS account: nothing invented)"
 check "aws collectors listed with their actions" '"actions":["ec2:DescribeSubnets"]' "$(call "$JAR" GET /aws/collectors)"
 check "aws inventory empty without an account" '"rows":[]' "$(call "$JAR" GET /aws/inventory)"

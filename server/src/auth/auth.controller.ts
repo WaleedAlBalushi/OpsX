@@ -21,6 +21,7 @@ import {
 } from "../security/password";
 import { optionalEmail, req as reqText, username } from "../validate";
 import { checkPassword, LOCKED_TEXT, setupAllowed } from "./credentials";
+import { CustomerScope } from "./customer-scope";
 import { AnyStage, AuthedRequest, Public } from "./guard";
 import {
   createSession,
@@ -56,6 +57,7 @@ const mayEnrolFirstAdmin = (req: Request, token: string) =>
   });
 
 @Controller("auth")
+@CustomerScope("global")
 export class AuthController {
   @Public()
   @Get("setup")
@@ -182,7 +184,7 @@ export class AuthController {
   @AnyStage()
   @Get("me")
   me(@Req() req: AuthedRequest) {
-    return { user: publicUser(req.auth.user), stage: req.auth.stage, devAutoLogin: !!req.auth.dev };
+    return { user: publicUser(req.auth.user), stage: req.auth.stage, limited: !!req.auth.customers };
   }
 
   @AnyStage()
