@@ -110,7 +110,8 @@ describe("V3 navigation registry: one home per capability", () => {
 
 describe("Routes in main.tsx against the registry", () => {
   const redirectFrom = new Set(REDIRECTS.map(([f]) => f));
-  const special = new Set(["/:area", "*"]);
+  // The sign-in addresses aren't pages: ReturnAfterLogin leaves them at once.
+  const special = new Set(["/:area", "*", "/login/*", "/setup"]);
 
   it("gives every page route a home", () => {
     const homeless = ROUTES.filter((p) => !p.startsWith("/classic") && !special.has(p) && !redirectFrom.has(p) && !locate(p));

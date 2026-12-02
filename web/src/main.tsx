@@ -130,7 +130,10 @@ function ReturnAfterLogin() {
     } catch {
       p = null;
     }
+    // Signing in (or changing a temporary password) ends on a sign-in address: go to the remembered link, else Home.
+    const here = window.location.pathname;
     if (p) navigate(p, { replace: true });
+    else if (/^\/(login|setup)(\/|$)/.test(here)) navigate("/", { replace: true });
   }, []);
   return null;
 }
@@ -199,6 +202,9 @@ function Routed() {
         {REDIRECTS.map(([from, to]) => (
           <Route key={from} path={from} element={<Redirect to={to} />} />
         ))}
+        {/* Left by ReturnAfterLogin above; without these, "/:area" below shows "Page not found". */}
+        <Route path="/login/*" element={null} />
+        <Route path="/setup" element={null} />
         <Route path="/" element={<HomePage />} />
         <Route path="/home/previous" element={<CommandCenter />} />
         {/* The old overview, kept during the rebuild for side-by-side comparison. */}
