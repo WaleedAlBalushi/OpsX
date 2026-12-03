@@ -313,7 +313,7 @@ def link_splunk(a, i, row, plugin):
         why = next((x for x in (err + "\n" + out).splitlines() if "stopped" in x), (err.strip().splitlines() or ["no detail"])[-1])
         row["d"] = why[:120]
         return a.report(msg="%s: the Splunk tools weren't installed. %s" % (label(i), why[:200]))
-    if "OPSXLINK1." in send(i, "OpsX-Install-Splunk", "check")[1] and not ask("%s was linked before. Make a new Splunk token for OpsX?" % (i["name"] or i["id"])):
+    if "OPSXLINK1." in send(i, "OpsX-Install-Splunk", "check")[1] and not ask("%s was linked before%s. Make a new Splunk token for OpsX?" % (i["name"] or i["id"], "" if i["id"] in P["linked"] else ", but OpsX has no connection for it now"), i["id"] not in P["linked"]):
         return None
     if not plugin:
         return a.report(msg="%s: OpsX's page shows the one command for the Splunk sign-in." % label(i))
@@ -628,6 +628,8 @@ def main():
         elif place == "aws":
             remove_aws() if "--remove" in sys.argv else connect_aws()
         elif place == "server":
+            if "--remove" in sys.argv:
+                raise Stop("On a server, use the command OpsX shows after Disconnect environment. Nothing was changed.")
             connect_server()
         else:
             raise Stop("This is %s. OpsX can't connect that yet; nothing was changed. Run the command in AWS CloudShell or on a Linux server." % place)

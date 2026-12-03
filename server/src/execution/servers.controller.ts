@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -11,7 +12,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
-import { one, query } from "../db";
+import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
 import { selectorProblem, type Selector } from "./access";
@@ -270,18 +271,43 @@ export class ServersController {
   @Delete(":id")
   @Roles(...LEAD)
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const row = await one<{ name: string }>(
-      "UPDATE servers SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING name",
+    const live = await one<{ name: string }>(
+      "SELECT name FROM enrollments WHERE server_id = $1 AND state <> 'cancelled' LIMIT 1",
       [uuid(id)],
     );
+    if (live)
+      throw new ConflictException(
+        "This server was connected with Add connection. Use Disconnect there (Settings › Add connection): it also removes its connections and agent set-ups.",
+      );
+    // Its own bindings and agent set-ups go with it: left behind, they'd keep its connections "in use" with no page to
+    // remove them on. Rules stay (they apply to other servers).
+    const { row, setUps } = await tx(async (c) => {
+      const r = await c.query<{ name: string }>(
+        "UPDATE servers SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING name",
+        [id],
+      );
+      const had = await c.query<{ label: string }>(
+        "SELECT label FROM server_capabilities WHERE server_id = $1 ORDER BY label",
+        [id],
+      );
+      if (r.rows[0])
+        for (const t of [
+          "execution_bindings",
+          "server_access_checks",
+          "recovery_agents",
+          "server_file_access",
+          "splunk_config_access",
+          "splunk_controls",
+        ])
+          await c.query(`DELETE FROM ${t} WHERE server_id = $1`, [id]);
+      return { row: r.rows[0], setUps: had.rows.map((x) => x.label) };
+    });
     if (!row) throw new NotFoundException();
-    // Its explicit bindings go with it; rules stay (they apply to other servers).
-    await query("DELETE FROM execution_bindings WHERE server_id = $1", [id]);
     await audit(
       req.auth.user,
       "server.removed",
       { type: "server", id },
-      { name: row.name },
+      { name: row.name, setUps },
       clientIp(req),
     );
     return { ok: true };

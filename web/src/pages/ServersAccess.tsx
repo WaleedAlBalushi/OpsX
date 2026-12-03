@@ -514,7 +514,7 @@ function ServerDrawer({
               onClick={async () => {
                 if (
                   !confirm(
-                    `Remove ${s.name}? Its own bindings are removed too.`,
+                    `Remove ${s.name}? Its own bindings and agent set-ups are removed too. Nothing on the server changes.`,
                   )
                 )
                   return;

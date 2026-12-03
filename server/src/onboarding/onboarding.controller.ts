@@ -7,11 +7,12 @@ import { one, query, tx } from "../db";
 import { seal } from "../security/secretbox";
 import { uuid } from "../validate";
 import { ownRole } from "./aws-account";
+import { closeSessions, planHash, planOf, removePlanned } from "./disconnect";
 import { CHANGE_CAPS, COMMAND_HOURS, COMMAND_LIMIT, connectCommand } from "./aws-kit";
 import { siemKinds } from "../siem/adapters";
 import { adapterOf } from "./registry";
 import { enrollmentOf } from "./runner";
-import { keysOf } from "./servers";
+import { keysOf, linkedInstances } from "./servers";
 import { newSessionKeys, publicOf, readAnswer, sshPublicOf } from "./splunk-link";
 import { summaryOf, type StepRow } from "./state";
 import { ensureSteps } from "./steps";
@@ -22,6 +23,7 @@ import type { Enrollment } from "./types";
 // person. Nothing here holds AWS administrator rights or a Splunk admin password.
 
 type B = Record<string, unknown> | undefined;
+const ANY_STATE = ["awaiting_approval", "running", "needs_you", "failed", "active", "cancelled"];
 
 async function confirm(req: AuthedRequest, b: B, what: string) {
   if (typeof b?.password !== "string" || !b.password) throw new ForbiddenException(`Enter your password to ${what}.`);
@@ -59,7 +61,9 @@ export class OnboardingController {
       `SELECT e.id, e.provider, e.name, e.customer_id, c.name AS customer, e.environment, e.target, e.capabilities, e.state, e.server_id, e.created_at, e.updated_at,
          COALESCE((SELECT json_agg(json_build_object('key', s.key, 'state', s.state, 'title', s.title, 'attempts', s.attempts) ORDER BY s.position) FROM enrollment_steps s WHERE s.enrollment_id = e.id), '[]') AS steps
        FROM enrollments e LEFT JOIN customers c ON c.id = e.customer_id
-       WHERE ($1::uuid[] IS NULL OR e.customer_id = ANY($1)) AND e.state <> 'cancelled' AND (e.provider <> 'session' OR (e.state <> 'active' AND e.created_at > NOW() - make_interval(hours => $2)))
+       WHERE ($1::uuid[] IS NULL OR e.customer_id = ANY($1)) AND (e.state <> 'cancelled' OR (EXISTS (SELECT 1 FROM connections k WHERE k.enrollment_id = e.id)
+         AND NOT EXISTS (SELECT 1 FROM enrollments o WHERE o.server_id = e.server_id AND o.state <> 'cancelled')))
+         AND (e.provider <> 'session' OR (e.state <> 'active' AND e.created_at > NOW() - make_interval(hours => $2)))
        ORDER BY e.created_at DESC LIMIT 200`,
       [allowedCustomers(req.auth), COMMAND_HOURS],
     );
@@ -125,7 +129,7 @@ export class OnboardingController {
     const known = await query<{ target: string }>("SELECT target FROM enrollments WHERE provider = 'aws_account' AND state = 'active'");
     const [instance, region] = [process.env.OPSX_HOST_INSTANCE, process.env.OPSX_HOST_REGION];
     const command = connectCommand({
-      session: e.id, principal: (await ownRole())?.arn ?? null, host: instance && region ? { instance, region } : null, known: known.map((k) => k.target.replace("aws:", "")), publicPem: publicOf(keys.pem), sshPublic: sshPublicOf(keys.ssh),
+      session: e.id, principal: (await ownRole())?.arn ?? null, host: instance && region ? { instance, region } : null, known: known.map((k) => k.target.replace("aws:", "")), linked: await linkedInstances(), publicPem: publicOf(keys.pem), sshPublic: sshPublicOf(keys.ssh),
     });
     await audit(req.auth.user, "enrollment.command_issued", { type: "enrollment", id: e.id }, {}, clientIp(req));
     return { command, fitsCloudShell: command.length <= COMMAND_LIMIT };
@@ -227,8 +231,50 @@ export class OnboardingController {
     await query("UPDATE enrollments SET state = 'cancelled', finished_at = NOW(), updated_at = NOW(), key_secret_id = NULL WHERE id = $1", [e.id]);
     // The session's servers share its key: it goes with the last one.
     if (e.key_secret_id) await query("DELETE FROM secrets WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM enrollments WHERE key_secret_id = $1)", [e.key_secret_id]);
+    await tx(closeSessions);
     await audit(req.auth.user, "enrollment.cancelled", { type: "enrollment", id: e.id }, { name: e.name, target: e.target }, clientIp(req));
     return { ok: true };
+  }
+
+  /** What Disconnect would remove, what stays and why. Changes nothing. */
+  @Get(":id/disconnect")
+  @Roles("admin")
+  async disconnectPlan(@Param("id") id: string) {
+    const e = await this.mine(id, ANY_STATE);
+    const { all: _all, ...plan } = await tx((c) => planOf(c, e));
+    return { ...plan, seen: planHash(plan), name: e.name };
+  }
+
+  /**
+   * Disconnect environment (ADR-0022): removes everything this connection made in OpsX, in one transaction, after the admin
+   * saw the list and gave their password. Works in every state, also after a failed or cancelled one, and again afterwards.
+   */
+  @Post(":id/disconnect")
+  @Roles("admin")
+  async disconnect(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const e = await this.mine(id, ANY_STATE);
+    await confirm(req, b, "disconnect this");
+    const first = await tx((c) => planOf(c, e));
+    if (first.blockers.length) throw new ConflictException(first.blockers.join(" "));
+    if (b?.seen !== planHash(first)) throw new ConflictException("Something changed since you opened this list. Look at it again.");
+    // Stop first, so no step starts. One that is running may still add something: then wait for it.
+    const ids = first.all.map((x) => x.id);
+    await query("UPDATE enrollments SET state = 'cancelled', finished_at = NOW(), updated_at = NOW() WHERE id = ANY($1) AND state <> 'cancelled'", [ids]);
+    // Sessions that started one of them count too.
+    const busy = () => one("SELECT 1 FROM enrollments WHERE lease_until > NOW() AND (id = ANY($1) OR (provider = 'session' AND facts->'children' ?| $1::text[]))", [ids]);
+    for (let n = 0; n < 20 && (await busy()); n++) await new Promise((r) => setTimeout(r, 1000));
+    if (await busy()) throw new ConflictException("The connection is stopped, but its last step is still finishing. Nothing was removed yet: press Disconnect again in a minute.");
+    const done = await tx(async (c) => {
+      const p = await planOf(c, e);
+      if (p.blockers.length || planHash(p) !== planHash(first)) throw new ConflictException(["The connection is stopped, but something changed meanwhile. Nothing was removed yet: look at the list again.", ...p.blockers].join(" "));
+      await removePlanned(c, p);
+      return p;
+    });
+    await audit(req.auth.user, "enrollment.disconnected", { type: "enrollment", id: e.id }, {
+      name: e.name, enrollments: done.enrollments.map((x) => x.name), servers: done.servers.map((s) => s.name), connections: done.connections.map((k) => k.name),
+      setUps: done.setUps.map((s) => `${s.label} of ${s.name}`), kept: done.kept.map((k) => k.name), alsoRemoved: done.also,
+    }, clientIp(req));
+    return { ok: true, outside: done.outside, removed: { servers: done.servers.length, connections: done.connections.length, setUps: done.setUps.length } };
   }
 
   private async mine(id: string, states: string[]): Promise<Enrollment> {

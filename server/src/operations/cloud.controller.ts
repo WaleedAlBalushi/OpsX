@@ -435,8 +435,8 @@ export class RecoveryController {
   @Get("restore-tests")
   restoreTests() {
     return query(
-      `SELECT t.*, o.number, a.account_id AS aws_account FROM restore_tests t LEFT JOIN operations o ON o.id = t.operation_id
-       JOIN aws_accounts a ON a.id = t.account_ref ORDER BY t.at DESC LIMIT 200`,
+      `SELECT t.*, o.number, COALESCE(a.account_id, o.aws_account) AS aws_account FROM restore_tests t LEFT JOIN operations o ON o.id = t.operation_id
+       LEFT JOIN aws_accounts a ON a.id = t.account_ref ORDER BY t.at DESC LIMIT 200`,
     );
   }
 

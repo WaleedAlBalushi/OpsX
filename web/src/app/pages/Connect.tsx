@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { AddConnection } from "../add-connection";
+import { DisconnectButton } from "../disconnect";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page";
 import { agoText, StatusBadge, type Tone } from "../status";
 import { Panel } from "../aws/kit";
@@ -40,7 +41,7 @@ function List() {
   const problem = (useLocation().state as { problem?: string } | null)?.problem;
   const list = useLoad(() => api.get<{ enrollments: Row[] }>("/enrollments"), []);
   const rows = list.data?.enrollments ?? [];
-  const open = rows.filter((r) => r.state === "needs_you" || r.state === "failed" || r.state === "awaiting_approval").length;
+  const open = rows.filter((r) => r.state === "needs_you" || r.state === "failed" || r.state === "awaiting_approval" || r.state === "cancelled").length;
   return (
     <V3Page className="max-w-[1000px]">
       <PageHeader
@@ -56,12 +57,12 @@ function List() {
         {list.data && rows.length === 0 && <EmptyNote title="Nothing yet">Click Add connection, copy the command and run it in AWS CloudShell or on a Linux server.</EmptyNote>}
         <ul className="divide-y">
           {rows.map((r) => {
-            const [word, tone] = stateOf(r);
+            const [word, tone] = r.state === "cancelled" ? (["Cancelled, not disconnected", "warn"] as [string, Tone]) : stateOf(r);
             return (
               <li key={r.id}>
                 <Link to={`/connect/${r.id}`} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-md px-2 py-3 hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring">
                   <span className="min-w-0"><span className="block truncate font-medium">{r.name}</span><span className="text-xs text-muted-foreground">{r.provider === "session" ? `command made ${agoText(r.created_at) ?? "now"}` : `${r.label} · ${r.customer ?? "Shared"} · ${r.environment}`}</span></span>
-                  <span className="flex items-center gap-3 text-sm text-muted-foreground">{r.state !== "active" ? nowOf(r.steps)?.title : null}<StatusBadge tone={tone} label={word} /></span>
+                  <span className="flex items-center gap-3 text-sm text-muted-foreground">{r.state !== "active" && r.state !== "cancelled" ? nowOf(r.steps)?.title : null}<StatusBadge tone={tone} label={word} /></span>
                 </Link>
               </li>
             );
@@ -147,7 +148,7 @@ function Connection({ id }: { id: string }) {
     }
   };
   if (!x) return <V3Page className="max-w-[1000px]"><PageHeader title="Connection" /><ErrorBlock error={d.error} what="this connection" />{!d.error && <LoadingBlock rows={6} />}</V3Page>;
-  const p = { x, busy, act };
+  const p = { x, busy, act, reload: d.reload };
   return (
     <V3Page className="max-w-[1000px]">
       <Link to="/connect" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden /> Connections</Link>
@@ -156,10 +157,10 @@ function Connection({ id }: { id: string }) {
   );
 }
 
-interface ViewProps { x: Detail; busy: boolean; act: (target: string, path: string, body?: Record<string, unknown>) => Promise<boolean>; error: unknown }
+interface ViewProps { x: Detail; busy: boolean; reload: () => void; act: (target: string, path: string, body?: Record<string, unknown>) => Promise<boolean>; error: unknown }
 
 /** Waiting → Discovering → Identifying → Configuring → Connecting → Verifying → Connected. */
-function Session({ x, busy, act, error }: ViewProps) {
+function Session({ x, busy, act, reload, error }: ViewProps) {
   const navigate = useNavigate();
   const now = STAGES.find(([k]) => x.steps.some((s) => s.key === k && s.state !== "done" && s.state !== "unavailable"));
   const step = x.steps.find((s) => s.key === now?.[0]);
@@ -183,7 +184,7 @@ function Session({ x, busy, act, error }: ViewProps) {
         title={x.state === "active" ? (done === kids.length ? "Connected" : `Connected: ${done} of ${kids.length}`) : step?.help?.connect && step.key === "authorize:script" ? "Run one command" : `${word}…`}
         tone={tone}
         sub={going ? "Opening its workspace…" : x.state === "active" ? (done === kids.length ? "Everything below was checked by OpsX, not only installed." : "Not everything is connected yet: see below.") : (step?.detail ?? "Starting.")}
-        actions={x.state !== "active" && x.state !== "cancelled" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm("Cancel this connection?\n\nNothing is removed: registered servers, connections, agents, Splunk's read-only user and its token stay. Running a new command on the same server reuses them.")) void act(x.id, "cancel"); }}>Cancel</Button> : undefined}
+        actions={<div className="flex flex-wrap gap-2">{kids.length > 0 && <DisconnectButton id={x.id} onDone={reload} />}{x.state !== "active" && x.state !== "cancelled" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm("Cancel this connection?\n\nNothing is removed: registered servers, connections, agents, Splunk's read-only user and its token stay. Running a new command on the same server reuses them. To remove them, use Disconnect environment.")) void act(x.id, "cancel"); }}>Cancel</Button> : null}</div>}
       />
       <ErrorBlock error={error} what="the answer" />
       <ol className="v3-noscrollbar flex gap-1 overflow-x-auto" aria-label="Stages" aria-live="polite">
@@ -247,7 +248,7 @@ function Steps({ steps }: { steps: Step[] }) {
 }
 
 /** One connected account or server: its checks, a re-check, and the switch for Splunk changes. */
-function One({ x, busy, act, error }: ViewProps) {
+function One({ x, busy, act, reload, error }: ViewProps) {
   const me = useAuth().me?.user;
   const admin = me?.role === "admin";
   const [password, setPassword] = useState("");
@@ -269,7 +270,8 @@ function One({ x, busy, act, error }: ViewProps) {
             {x.open && <Button asChild size="sm"><Link to={x.open}>Open <ArrowRight aria-hidden /></Link></Button>}
             {admin && x.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act(x.id, "retry")}>Retry</Button>}
             {admin && x.state === "active" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(x.id, "retry", { all: true })}>Check everything again</Button>}
-            {admin && x.state !== "cancelled" && <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm(`Stop managing ${x.name} here?\n\nNothing is removed: the server, its connections, agents and Splunk's read-only user stay. Connecting it again reuses them.`)) void act(x.id, "cancel"); }}>{x.state === "active" ? "Forget" : "Cancel"}</Button>}
+            {admin && x.state !== "cancelled" && <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm(`Stop managing ${x.name} here?\n\nNothing is removed: the server, its connections, agents and Splunk's read-only user stay. Connecting it again reuses them. To remove them, use Disconnect environment.`)) void act(x.id, "cancel"); }}>{x.state === "active" ? "Forget" : "Cancel"}</Button>}
+            <DisconnectButton id={x.id} onDone={reload} />
           </div>
         }
       />

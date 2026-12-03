@@ -71,8 +71,25 @@ Cancelling only stops the connection; nothing is removed. Running a new command 
 After switching a server from SSH to CloudShell, its old `opsx-… · <server>` SSH connections are no longer used by its set-ups.
 They can be deleted in Settings › Connections; OpsX refuses while something still needs one.
 
-To remove a server for good: `sudo bash install.sh --uninstall` of each agent on the server, then delete the set-ups, the
-connections and the server in OpsX.
+## Disconnect environment
+
+Removes a connection from OpsX completely: also a failed or cancelled one. Settings › Add connection › the connection ›
+**Disconnect environment** (admins, with their password).
+
+1. It lists what goes, what stays and why. Nothing is removed yet.
+2. If something has to be settled first (an open operation, a recovery plan), it says so.
+3. Enter your password and click **Disconnect**. All of it is removed, or nothing.
+
+It changes nothing on the servers, in Splunk or in AWS. The result shows optional clean-up commands for those, for when you won't
+connect again. On an AWS account it disconnects the account and its servers; on one server only that server.
+
+| It says | Do |
+|---|---|
+| Something changed since you opened this list | Look at the new list, then try again |
+| Its last step is still finishing | Wait a minute and press Disconnect again; nothing was removed yet |
+| This server was connected with Add connection | You were in Servers & Access: use Disconnect environment instead |
+
+**Connect again:** Add connection makes a new command. When it says a server was linked before, Enter picks the right answer.
 
 ## After connecting
 

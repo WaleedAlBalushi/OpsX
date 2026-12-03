@@ -24,7 +24,7 @@ beforeAll(async () => {
   kit = await import("./aws-kit");
   link = await import("./splunk-link");
   keys = link.newSessionKeys();
-  command = (over = {}) => kit.connectCommand({ session: SESSION, principal: null, host: { instance: "i-0aaaaaaaaaaaaaaaa", region: "eu-north-1" }, known: ["999999999999"], publicPem: link.publicOf(keys.pem), sshPublic: link.sshPublicOf(keys.ssh), ...over });
+  command = (over = {}) => kit.connectCommand({ session: SESSION, principal: null, host: { instance: "i-0aaaaaaaaaaaaaaaa", region: "eu-north-1" }, known: ["999999999999"], linked: [S1], publicPem: link.publicOf(keys.pem), sshPublic: link.sshPublicOf(keys.ssh), ...over });
 });
 
 /** A terminal that answers when a question appears: [[part of the question, answer], …]. */
@@ -134,9 +134,11 @@ describe("the script in an AWS account", () => {
     const plan = r.out.slice(r.out.indexOf("This will create or update"), r.out.indexOf("OpsX's role:"));
     for (const x of ["instance metadata set to IMDSv2 only", "IAM roles OpsX may use", "the tag opsx-enroll=allowed on splunk-01, splunk-02", "Attach a role to splunk-01"]) expect(plan).toContain(x);
     w.clear();
-    const again = w.run([...YES, ["was linked before", "n"], ["was linked before", "n"]]);
+    // Enter: no new token where OpsX holds the connection (splunk-01), a new one where it doesn't (splunk-02).
+    const again = w.run([...YES, ["was linked before. Make a new Splunk token for OpsX? [y/N]", ""], ["no connection for it now. Make a new Splunk token for OpsX? [Y/n]", ""]]);
     expect(again.code, again.out).toBe(0);
-    expect(w.calls().filter((c) => /create-document|update-document|create-role|associate-|authorize-|start-session/.test(c))).toEqual([]);
+    expect(w.calls().filter((c) => /create-document|update-document|create-role|associate-|authorize-/.test(c))).toEqual([]);
+    expect(w.calls().filter((c) => c.includes("start-session"))).toEqual([expect.stringContaining(S2)]);
   });
   it("gets over an AWS that doesn't know the new role yet, and leaves a late server to OpsX", () => {
     const w = world({ failDeploy: true, online: [], splunk: [S2] });

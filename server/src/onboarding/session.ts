@@ -93,6 +93,9 @@ async function ensureEnrollment(e: Enrollment, n: NewEnrollment): Promise<string
   if (have && n.provider === "linux_ssh" && have.customer_id && e.customer_id && have.customer_id !== e.customer_id && !n.target.endsWith(e.customer_id))
     return ensureEnrollment(e, { ...n, target: `${n.target}@${e.customer_id}` });
   if (have) return have.id;
+  // This session started it before and a person cancelled or disconnected it since: it stays ended. A new command starts over.
+  const ended = await one<{ id: string }>("SELECT id FROM enrollments WHERE id = ANY($1::uuid[]) AND provider = $2 AND target = $3 ORDER BY created_at DESC LIMIT 1", [childIds(e), n.provider, n.target]);
+  if (ended) return ended.id;
   const input = JSON.stringify({ ...n.input, session: e.id });
   const made = await one<{ id: string }>(
     `INSERT INTO enrollments (provider, name, customer_id, environment, parent_id, target, capabilities, input, state, key_secret_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'running', $9, $10)

@@ -260,6 +260,14 @@ async function splunkOf(e: Enrollment) {
   );
 }
 
+/** EC2 instances whose Splunk OpsX holds a connection for (made by Add connection). */
+export async function linkedInstances(): Promise<string[]> {
+  const r = await query<{ id: string | null }>(
+    `SELECT DISTINCT COALESCE(s.aws_instance_id, e.input #>> '{host,ec2,instance}') AS id FROM connections k
+     JOIN enrollments e ON e.id = k.enrollment_id JOIN servers s ON s.id = e.server_id AND s.deleted_at IS NULL WHERE k.kind = 'splunk' LIMIT 25`);
+  return r.flatMap((x) => (x.id ? [x.id] : []));
+}
+
 const hashOf = (line: string) => createHash("sha256").update(line).digest("hex").slice(0, 16);
 
 /** The encrypted answer the Splunk sign-in left for OpsX: on the server (SSM), or in the line a person pasted (SSH). */

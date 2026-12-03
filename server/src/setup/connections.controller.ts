@@ -205,7 +205,7 @@ export function usageProblem(
 async function usesOf(connectionId: string) {
   return query<{ capability: string; label: string; name: string; as: "channel" | "splunk" }>(
     `SELECT c.capability, c.label, s.name, CASE WHEN c.connection_id = $1 THEN 'channel' ELSE 'splunk' END AS "as"
-     FROM server_capabilities c JOIN servers s ON s.id = c.server_id
+     FROM server_capabilities c JOIN servers s ON s.id = c.server_id AND s.deleted_at IS NULL
      WHERE c.connection_id = $1 OR c.splunk_connection_id = $1
      UNION ALL
      SELECT 'splunk_tunnel', 'The SSH route to Splunk', k.name, 'channel' FROM connections k WHERE k.settings #>> '{tunnel,connectionId}' = $1::uuid::text

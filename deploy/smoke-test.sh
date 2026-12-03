@@ -352,9 +352,27 @@ check "in production it waits for a second person" '"waits":true' "$(call "$JAR"
 check "nobody approves their own" 'approves their own' "$(call "$JAR" POST "/enrollments/$KID/approve" '{"password":"long-password-123"}')"
 check "declined: connected as before, no change rights" 'active|{discover,files,splunk_config_read}' "$(call "$JAR" POST "/enrollments/$KID/decline" >/dev/null; dc exec -T db psql -tA -U opsx -d opsx -c "SELECT state, capabilities FROM enrollments WHERE id = '$KID'")"
 call "$JAR" POST "/enrollments/$KID/cancel" >/dev/null
-check "the key stays while the session uses it" '1' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM secrets WHERE purpose = 'enrollment_key'")"
-call "$JAR" POST "/enrollments/$ENID/cancel" >/dev/null
-check "and goes with the last one" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM secrets WHERE purpose = 'enrollment_key'")"
+check "cancelling its only server ends the session too" 'cancelled' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT state FROM enrollments WHERE id = '$ENID'")"
+check "and its key goes" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM secrets WHERE purpose = 'enrollment_key'")"
+# Disconnect environment (ADR-0022), on what a failed connection and a removed server leave behind; one connection is shared.
+dc exec -T db psql -q -U opsx -d opsx >/dev/null <<SQL
+INSERT INTO servers (id, name, address, deleted_at) VALUES ('00000000-0000-4000-8000-0000000000d1', 'smoke-gone', '192.0.2.1', NOW()), ('00000000-0000-4000-8000-0000000000d2', 'smoke-other', '192.0.2.2', NULL);
+INSERT INTO connections (id, name, kind, port, username, enrollment_id) VALUES ('00000000-0000-4000-8000-0000000000c1', 'smoke recover', 'ssh', 22, 'opsx-recover', '$KID'), ('00000000-0000-4000-8000-0000000000c2', 'smoke files', 'ssh', 22, 'opsx-fsread', '$KID');
+INSERT INTO recovery_agents (server_id, connection_id, updated_by) SELECT '00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000c1', id FROM users LIMIT 1;
+INSERT INTO server_file_access (server_id, connection_id, updated_by) SELECT s.id, '00000000-0000-4000-8000-0000000000c2', u.id FROM (SELECT id FROM users LIMIT 1) u, servers s WHERE s.name IN ('smoke-gone', 'smoke-other');
+SQL
+DPLAN=$(call "$JAR" GET "/enrollments/$KID/disconnect")
+check "disconnect lists a removed server's forgotten set-up" 'Recovery agent' "$DPLAN"
+check "disconnect keeps what another server uses" 'Still used by Server file reader of smoke-other' "$DPLAN"
+SEEN=$(sed -E 's/.*"seen":"([0-9a-f]+)".*/\1/' <<<"$DPLAN")
+check "disconnect needs the password" 'Enter your password' "$(call "$JAR" POST "/enrollments/$KID/disconnect" "{\"seen\":\"$SEEN\"}")"
+check "disconnect refuses a list that changed" 'Something changed' "$(call "$JAR" POST "/enrollments/$KID/disconnect" '{"password":"long-password-123","seen":"x"}')"
+check "disconnect needs an admin" 'HTTP403' "$(call "$JAR2" GET "/enrollments/$KID/disconnect")"
+check "disconnect removes the rest" '"connections":1' "$(call "$JAR" POST "/enrollments/$KID/disconnect" "{\"password\":\"long-password-123\",\"seen\":\"$SEEN\"}")"
+check "and only that" 'smoke files|1|0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT string_agg(name, ',') FROM connections WHERE name LIKE 'smoke %'), (SELECT count(*) FROM server_file_access), (SELECT count(*) FROM recovery_agents)")"
+call "$JAR" DELETE /servers/00000000-0000-4000-8000-0000000000d2 >/dev/null
+check "removing a server by hand removes its set-ups" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM server_file_access")"
+check "so its connection can be deleted" '"ok":true' "$(call "$JAR" DELETE /connections/00000000-0000-4000-8000-0000000000c2)"
 rm -rf "$CDIR"
 
 echo "AWS Account Intelligence (no AWS account: nothing invented)"

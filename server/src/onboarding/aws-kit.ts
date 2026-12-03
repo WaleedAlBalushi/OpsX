@@ -83,6 +83,8 @@ export interface CommandInput {
   host: { instance: string; region: string } | null;
   /** AWS accounts OpsX reaches already: a server there needs no SSH route. */
   known: string[];
+  /** EC2 instances whose Splunk this OpsX holds a connection for: there a new sign-in is optional. */
+  linked: string[];
   /** The session's public keys: answers are encrypted for the first, SSH signs in with the second. */
   publicPem: string;
   sshPublic: string;
@@ -94,7 +96,7 @@ export interface CommandInput {
  */
 export function connectCommand(c: CommandInput): string {
   if (!/^[0-9a-f-]{36}$/.test(c.session)) throw new Error("Bad session id.");
-  const params = JSON.stringify({ tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, pub: Buffer.from(c.publicPem).toString("base64"), ssh: c.sshPublic, template: iamTemplate() });
+  const params = JSON.stringify({ tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, pub: Buffer.from(c.publicPem).toString("base64"), ssh: c.sshPublic, template: iamTemplate() });
   return (
     "python3 -c 'import base64,gzip,lzma,os,sys;d=os.path.expanduser(\"~/opsx-connect\");os.makedirs(d+\"/agents\",448,True);" +
     'f=[x.split(b"\\n",1) for x in lzma.decompress(base64.b85decode(sys.argv[1])).split(b"\\0")]+[[b"params.json",gzip.decompress(base64.b64decode(sys.argv[2]))]];' +

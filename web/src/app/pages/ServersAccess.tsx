@@ -297,7 +297,7 @@ function ServerDetail({ s, lead, admin, customers, onRemoved, onChange }: { s: S
   const [edit, setEdit] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const remove = async () => {
-    if (!confirm(`Remove ${s.name}? Its own bindings are removed too.`)) return;
+    if (!confirm(`Remove ${s.name}? Its own bindings and agent set-ups (files, recovery, Splunk) are removed too. Nothing on the server changes.`)) return;
     setError(null);
     try {
       await api.del(`/servers/${s.id}`);
