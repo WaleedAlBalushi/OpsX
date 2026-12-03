@@ -13,7 +13,7 @@ import { siemKinds } from "../siem/adapters";
 import { adapterOf } from "./registry";
 import { enrollmentOf } from "./runner";
 import { resolveOwner, setOwner } from "./owner";
-import { keysOf, linkedInstances } from "./servers";
+import { commandKeys, linkedInstances } from "./servers";
 import { newSessionKeys, publicOf, readAnswer, sshPublicOf } from "./splunk-link";
 import { summaryOf, type StepRow } from "./state";
 import { ensureSteps } from "./steps";
@@ -117,8 +117,10 @@ export class OnboardingController {
   @Roles("admin")
   async command(@Param("id") id: string, @Req() req: AuthedRequest) {
     const e = await this.mine(id, ["running", "needs_you", "failed"]);
-    const keys = e.provider === "session" ? await keysOf(e) : null;
-    if (!keys) throw new ConflictException("This connection has no command. Click Add connection.");
+    const had = e.provider === "session" ? await commandKeys(e) : null;
+    if (!had) throw new ConflictException("This connection has no command. Click Add connection.");
+    const keys = had.keys;
+    if (had.replaced) await audit({ system: "onboarding" }, "enrollment.ssh_key_replaced", { type: "enrollment", id: e.id }, { why: "unreadable when it was made; never used in a command" });
     const known = await query<{ target: string }>("SELECT target FROM enrollments WHERE provider = 'aws_account' AND state = 'active'");
     const [instance, region] = [process.env.OPSX_HOST_INSTANCE, process.env.OPSX_HOST_REGION];
     const command = connectCommand({

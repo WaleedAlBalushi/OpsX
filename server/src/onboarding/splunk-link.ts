@@ -14,9 +14,28 @@ export interface SessionKeys {
   pem: string;
   ssh: string;
 }
+/** Whether the SSH library can read this private key back and use it. */
+export function sshKeyOk(privateKey: string): boolean {
+  const k = utils.parseKey(privateKey);
+  if (k instanceof Error || Array.isArray(k)) return false;
+  const probe = Buffer.from("opsx");
+  const sig = k.sign(probe);
+  return Buffer.isBuffer(sig) && k.verify(probe, sig) === true;
+}
+/**
+ * ssh2 1.17.0 drops leading zero bytes of the ed25519 public key when it writes the key, so about 1 in 256 can't be read
+ * back ("Malformed OpenSSH private key"). Only a key that was read back and signed with is used.
+ */
+export function newSshKey(make: () => string = () => utils.generateKeyPairSync("ed25519").private): string {
+  for (let n = 0; n < 50; n++) {
+    const key = make();
+    if (sshKeyOk(key)) return key;
+  }
+  throw new Error("OpsX couldn't make a usable SSH key. Try again.");
+}
 export function newSessionKeys(): SessionKeys {
   const k = generateKeyPairSync("rsa", { modulusLength: 3072, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
-  return { pem: k.privateKey, ssh: utils.generateKeyPairSync("ed25519").private };
+  return { pem: k.privateKey, ssh: newSshKey() };
 }
 export const publicOf = (privatePem: string): string => createPublicKey(privatePem).export({ type: "spki", format: "pem" }).toString();
 export function sshPublicOf(privateKey: string): string {

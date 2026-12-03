@@ -15,7 +15,7 @@ import { runDoctor, summarize, type Check } from "../setup/doctor";
 import { configAccessOf, READER_USER, runReader } from "../splunk-config/channel";
 import { accountOf, ensureChannel, serversRole } from "./aws-account";
 import { ENROLL_TAG, parseInstall, READ_CAPS, SERVER_DOCS, type ServerCapability } from "./aws-kit";
-import { linkCommand, publicOf, readLink, type HostAnswer, type SessionKeys, type SplunkLink } from "./splunk-link";
+import { linkCommand, newSshKey, publicOf, readLink, sshKeyOk, type HostAnswer, type SessionKeys, type SplunkLink } from "./splunk-link";
 import type { StepResult } from "./state";
 import type { Enrollment, OnboardingAdapter, StepSpec } from "./types";
 
@@ -35,6 +35,21 @@ const sessionOf = (e: Enrollment) => String(e.input.session ?? e.id);
 export async function keysOf(e: Enrollment): Promise<SessionKeys | null> {
   const k = e.key_secret_id ? await one<{ ciphertext: string }>("SELECT ciphertext FROM secrets WHERE id = $1", [e.key_secret_id]) : null;
   return k ? (JSON.parse(open(k.ciphertext)) as SessionKeys) : null;
+}
+/**
+ * A session's keys for its command. An unreadable SSH key (see newSshKey) is replaced here: no command was ever made with it,
+ * so nothing outside OpsX knows it. The other key, the session and everything else stay. Returns whether it was replaced.
+ */
+export async function commandKeys(e: Enrollment): Promise<{ keys: SessionKeys; replaced: boolean } | null> {
+  const row = e.key_secret_id ? await one<{ ciphertext: string }>("SELECT ciphertext FROM secrets WHERE id = $1", [e.key_secret_id]) : null;
+  if (!row) return null;
+  const keys = JSON.parse(open(row.ciphertext)) as SessionKeys;
+  if (sshKeyOk(keys.ssh)) return { keys, replaced: false };
+  const fixed = { ...keys, ssh: newSshKey() };
+  // Only if nobody replaced it meanwhile; then that one counts.
+  const mine = await one("UPDATE secrets SET ciphertext = $2 WHERE id = $1 AND ciphertext = $3 RETURNING id", [e.key_secret_id, seal(JSON.stringify(fixed)), row.ciphertext]);
+  const now = mine ? fixed : await keysOf(e);
+  return now ? { keys: now, replaced: !!mine } : null;
 }
 const textOf = (e: unknown) => (e as Error).message.slice(0, 350);
 

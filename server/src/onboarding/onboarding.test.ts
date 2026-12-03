@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { constants, publicEncrypt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { utils } from "ssh2";
 import { beforeAll, describe, expect, it } from "vitest";
 
 // Universal onboarding (ADR-0018, ADR-0021): the state machine, the adapters and the Splunk link. The script: connect.test.ts.
@@ -69,6 +70,23 @@ describe("a session follows what it started", () => {
   it("waiting for something else never uses up the attempts and never counts as done", () => {
     expect(st.afterStep({ attempts: 3 }, { state: "wait", detail: "x" })).toEqual({ state: "running", attempts: 0, waitMs: 5_000 });
   });
+});
+
+describe("the session's SSH key", () => {
+  it("is never one the SSH library can't read back (1 in 256 of what it makes)", () => {
+    let broken = "";
+    for (let n = 0; n < 20_000 && !broken; n++) {
+      const k = utils.generateKeyPairSync("ed25519").private;
+      if (utils.parseKey(k) instanceof Error) broken = k;
+    }
+    expect(broken, "ssh2 no longer makes unreadable keys: newSshKey can become a plain call").not.toBe("");
+    expect(link.sshKeyOk(broken)).toBe(false);
+    expect(() => link.sshPublicOf(broken)).toThrow(/can't be read/);
+    const made = [broken, broken, utils.generateKeyPairSync("ed25519").private, link.newSshKey()];
+    expect(link.sshKeyOk(link.newSshKey(() => made.shift()!))).toBe(true);
+    expect(() => link.newSshKey(() => broken)).toThrow(/usable SSH key/);
+    for (let n = 0; n < 300; n++) expect(link.sshPublicOf(link.newSshKey())).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]{68} opsx$/);
+  }, 60_000);
 });
 
 describe("Splunk link", () => {

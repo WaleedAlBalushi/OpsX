@@ -7,17 +7,19 @@ import * as https from "node:https";
 import { Server as SshServer, utils } from "ssh2";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { requestJson } from "../connectors/http";
+import { newSshKey } from "../onboarding/splunk-link";
 import { peerCertificate } from "../setup/doctor";
 import { fingerprint } from "./adapters";
 import { forward, tunnelOf } from "./tunnel";
 
 // Splunk read through an SSH forward: a real SSH server and a real TLS server on this machine.
-const hostKey = utils.generateKeyPairSync("ed25519");
-const user = utils.generateKeyPairSync("ed25519");
+// Not utils.generateKeyPairSync directly: 1 in 256 of its keys can't be read back (newSshKey).
+const hostKey = { private: newSshKey() };
+const user = { private: newSshKey() };
 let splunk: https.Server, ssh: SshServer, sshPort = 0, port = 0, fp = "";
 let sessions = 0;
 const listen = (s: { listen: Server["listen"]; address(): unknown }) => new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as { port: number }).port)));
-const parsed = utils.parseKey(hostKey.public);
+const parsed = utils.parseKey(hostKey.private);
 const pin = fingerprint((parsed as { getPublicSSH(): Buffer }).getPublicSSH());
 
 beforeAll(async () => {
