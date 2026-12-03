@@ -61,6 +61,7 @@ const policyCtx = (c: Control, role: string, a: SplunkActionDef) => ({
   customer_id: c.customerId,
   resource_type: SPLUNK_RESOURCE,
   environment: c.environment,
+  resource_id: c.splunkId,
   risk: splunkRisk(a, c.environment),
 });
 

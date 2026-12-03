@@ -13,6 +13,8 @@ export interface PolicyRule {
   customer_id: string | null;
   resource_type: string | null;
   environment: string | null;
+  /** One resource only, e.g. one Splunk connection. Empty: every resource the other fields allow. */
+  resource_id?: string | null;
   note: string;
 }
 
@@ -24,6 +26,7 @@ export interface PolicyContext {
   customer_id: string | null;
   resource_type: string;
   environment: string | null;
+  resource_id?: string;
   risk: Risk;
 }
 
@@ -42,6 +45,7 @@ export function matches(r: PolicyRule, c: PolicyContext): boolean {
     (r.region === null || r.region === c.region) &&
     (r.customer_id === null || r.customer_id === c.customer_id) &&
     (r.resource_type === null || r.resource_type === c.resource_type) &&
+    (!r.resource_id || r.resource_id === c.resource_id) &&
     (r.environment === null || r.environment.toLowerCase() === c.environment)
   );
 }
@@ -91,7 +95,7 @@ export function decide(rules: PolicyRule[], c: PolicyContext): Decision {
       approvals: 0,
       rule: null,
       reason:
-        "No operation policy allows this for your role here. An admin adds policies in AWS Operations › Accounts & Regions.",
+        "No operation policy allows this for your role here. An admin adds a rule under Cloud › Operations › rules, or for a Splunk with Add connection.",
     };
   const always = ALWAYS_APPROVE[c.action];
   const floor = c.risk === "critical" ? 2 : c.risk === "high" || always ? 1 : 0;

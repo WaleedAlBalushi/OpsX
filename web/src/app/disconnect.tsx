@@ -27,19 +27,20 @@ interface Done { outside: Outside; removed: { servers: number; connections: numb
 const CLEAN =
   "sudo bash -c 'rm -f /usr/local/bin/opsx-{fsread,recover,splunkctl,splunkconf,splunkconf-apply} /etc/sudoers.d/opsx-{recover,splunkctl,splunkconf,splunkapply} /etc/opsx/installed-* /var/lib/opsx/splunk-link; rm -rf /usr/local/lib/opsx; for u in opsx-fsread opsx-recover opsx-splunkctl opsx-splunkconf opsx-splunkapply; do h=$(getent passwd $u | cut -d: -f6); [ -n \"$h\" ] && rm -f \"$h/.ssh/authorized_keys\"; done; echo OpsX agents removed.'";
 
-export function DisconnectButton({ id, onDone }: { id: string; onDone: () => void }) {
+/** `path`: the owner API of what is disconnected, e.g. /enrollments/<id> or /environments/servers/<id>. */
+export function DisconnectButton({ path, onDone }: { path: string; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   if (useAuth().me?.user.role !== "admin") return null;
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) onDone(); }}>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Unplug aria-hidden /> Disconnect environment</Button>
-      {open && <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"><Body id={id} onDone={onDone} close={() => setOpen(false)} /></DialogContent>}
+      {open && <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"><Body path={path} onDone={onDone} close={() => setOpen(false)} /></DialogContent>}
     </Dialog>
   );
 }
 
-function Body({ id, onDone, close }: { id: string; onDone: () => void; close: () => void }) {
-  const plan = useLoad(() => api.get<Plan>(`/enrollments/${id}/disconnect`), [id]);
+function Body({ path, onDone, close }: { path: string; onDone: () => void; close: () => void }) {
+  const plan = useLoad(() => api.get<Plan>(`${path}/disconnect`), [path]);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
@@ -50,8 +51,7 @@ function Body({ id, onDone, close }: { id: string; onDone: () => void; close: ()
     setBusy(true);
     setErr(null);
     try {
-      setDone(await api.post<Done>(`/enrollments/${id}/disconnect`, { password, seen: p!.seen }));
-      onDone();
+      setDone(await api.post<Done>(`${path}/disconnect`, { password, seen: p!.seen }));
     } catch (x) {
       setErr(x);
       plan.reload();
@@ -60,7 +60,7 @@ function Body({ id, onDone, close }: { id: string; onDone: () => void; close: ()
       setBusy(false);
     }
   };
-  if (done) return <Finished done={done} close={close} />;
+  if (done) return <Finished done={done} close={() => { close(); onDone(); }} />;
   const nothing = p && !p.servers.length && !p.setUps.length && !p.connections.length;
   return (
     <>

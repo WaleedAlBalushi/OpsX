@@ -90,7 +90,7 @@ export async function changeRole(
 
 export const policies = () =>
   query<PolicyRule>(
-    "SELECT id, effect, roles, actions, account_ref, region, customer_id, resource_type, environment, note FROM operation_policies ORDER BY created_at",
+    "SELECT id, effect, roles, actions, account_ref, region, customer_id, resource_type, environment, resource_id, note FROM operation_policies ORDER BY created_at",
   );
 
 export async function paused(): Promise<boolean> {

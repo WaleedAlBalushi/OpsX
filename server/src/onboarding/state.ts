@@ -14,6 +14,8 @@ export interface Help {
   instructions?: string[];
   /** The card with the one connection command (ADR-0021); the page fetches the command itself. */
   connect?: boolean;
+  /** The card that asks who a server belongs to (ADR-0023). `suggested`: a customer id, or null. */
+  owner?: { suggested: string | null; askControl: boolean };
 }
 
 export type StepResult =

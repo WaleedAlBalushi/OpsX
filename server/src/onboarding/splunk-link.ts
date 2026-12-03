@@ -78,6 +78,8 @@ export interface HostAnswer {
   ec2: { instance: string; region: string; account: string } | null;
   splunk: string | null;
   hasSplunk: boolean;
+  /** Service control was allowed in the script and its SSH user is set up. */
+  control: boolean;
   environment: "production" | "staging" | "test" | "lab";
 }
 export type Answer = HostAnswer | { kind: "aws"; account: string; region: string };
@@ -102,7 +104,7 @@ export function readAnswer(line: string, session: string): Answer {
     kind: "server", name: v.name, os: String(v.os ?? "Linux").slice(0, 80), ips, port: Number.isInteger(v.port) && v.port > 0 && v.port < 65536 ? v.port : 22,
     keys: list(v.keys, /^SHA256:[A-Za-z0-9+/]{43}$/, 8),
     ec2: e && /^i-[0-9a-f]{8,17}$/.test(e.instance) && REGION.test(e.region) && /^\d{12}$/.test(e.account) ? { instance: e.instance, region: e.region, account: e.account } : null,
-    splunk: typeof v.splunk === "string" && v.splunk.startsWith(LINK_MARK) ? v.splunk : null, hasSplunk: v.hasSplunk === true,
+    splunk: typeof v.splunk === "string" && v.splunk.startsWith(LINK_MARK) ? v.splunk : null, hasSplunk: v.hasSplunk === true, control: v.control === true,
     environment: (["production", "staging", "test", "lab"] as const).find((x) => x === v.env) ?? "production",
   };
 }

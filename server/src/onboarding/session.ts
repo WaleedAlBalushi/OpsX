@@ -3,7 +3,7 @@ import { audit } from "../audit";
 import { assumeRole, ATTEMPTS, HTTP } from "../aws/client";
 import { one, query } from "../db";
 import { ownRole, serversRole } from "./aws-account";
-import { COMMAND_HOURS, READ_CAPS, readReport, reportName, type Report } from "./aws-kit";
+import { COMMAND_HOURS, readReport, reportName, serverCaps, type Report } from "./aws-kit";
 import { ensureSteps } from "./steps";
 import type { HostAnswer } from "./splunk-link";
 import { childPast, type EnrollmentState, type Stage, type StepResult, type StepState } from "./state";
@@ -87,20 +87,22 @@ interface NewEnrollment {
 
 /** Finds the enrollment of this target or starts it. The same thing is never enrolled twice. */
 async function ensureEnrollment(e: Enrollment, n: NewEnrollment): Promise<string> {
-  const find = () => one<{ id: string; customer_id: string | null }>("SELECT id, customer_id FROM enrollments WHERE provider = $1 AND target = $2 AND state <> 'cancelled'", [n.provider, n.target]);
+  const find = () => one<{ id: string; keys: string[] | null }>("SELECT id, input #> '{host,keys}' AS keys FROM enrollments WHERE provider = $1 AND target = $2 AND state <> 'cancelled'", [n.provider, n.target]);
   const have = await find();
-  // Two customers can both have a "splunk-01" at 10.0.0.5. Only an AWS id is the same thing everywhere.
-  if (have && n.provider === "linux_ssh" && have.customer_id && e.customer_id && have.customer_id !== e.customer_id && !n.target.endsWith(e.customer_id))
-    return ensureEnrollment(e, { ...n, target: `${n.target}@${e.customer_id}` });
+  // Two networks can both have a "splunk-01" at 10.0.0.5. Another SSH host key is another machine; an AWS id is unique.
+  const keys = (n.input.host as HostAnswer | undefined)?.keys ?? [];
+  if (have?.keys?.length && keys.length && !keys.some((k) => have.keys!.includes(k)) && !n.target.includes("@")) return ensureEnrollment(e, { ...n, target: `${n.target}@${keys[0]!.slice(7, 23)}` });
   if (have) return have.id;
   // This session started it before and a person cancelled or disconnected it since: it stays ended. A new command starts over.
   const ended = await one<{ id: string }>("SELECT id FROM enrollments WHERE id = ANY($1::uuid[]) AND provider = $2 AND target = $3 ORDER BY created_at DESC LIMIT 1", [childIds(e), n.provider, n.target]);
   if (ended) return ended.id;
-  const input = JSON.stringify({ ...n.input, session: e.id });
+  // The customer picked at the top is only a suggestion for a server: the person confirms it per server (servers.ts askOwner).
+  const server = n.provider !== "aws_account";
+  const input = JSON.stringify({ ...n.input, session: e.id, ...(server && e.customer_id ? { suggestCustomer: e.customer_id } : {}) });
   const made = await one<{ id: string }>(
     `INSERT INTO enrollments (provider, name, customer_id, environment, parent_id, target, capabilities, input, state, key_secret_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'running', $9, $10)
      ON CONFLICT DO NOTHING RETURNING id`,
-    [n.provider, n.name.slice(0, 100), e.customer_id, n.environment, n.parent ?? null, n.target, n.capabilities, input, e.key_secret_id, e.created_by],
+    [n.provider, n.name.slice(0, 100), server ? null : e.customer_id, n.environment, n.parent ?? null, n.target, n.capabilities, input, e.key_secret_id, e.created_by],
   );
   if (!made) return (await find())!.id;
   const row = await one<Enrollment>("SELECT * FROM enrollments WHERE id = $1", [made.id]);
@@ -113,10 +115,10 @@ async function ensureEnrollment(e: Enrollment, n: NewEnrollment): Promise<string
 async function widen(id: string, e: Enrollment, caps: string[], input: Record<string, unknown>): Promise<void> {
   const cur = await one<Enrollment>("SELECT * FROM enrollments WHERE id = $1", [id]);
   if (!cur || cur.state === "cancelled") return;
-  // Started without a customer, and this run names one.
-  if (!cur.customer_id && e.customer_id) await query("UPDATE enrollments SET customer_id = $2 WHERE id = $1", [id, e.customer_id]);
+  // Started without a customer, and this run names one. For a server it's a suggestion (askOwner).
+  if (!cur.customer_id && e.customer_id && cur.provider === "aws_account") await query("UPDATE enrollments SET customer_id = $2 WHERE id = $1", [id, e.customer_id]);
   const capabilities = [...new Set([...cur.capabilities, ...caps])];
-  const next: Record<string, unknown> = { ...cur.input, ...input, session: e.id };
+  const next: Record<string, unknown> = { ...cur.input, ...input, session: e.id, ...(cur.provider !== "aws_account" && e.customer_id ? { suggestCustomer: e.customer_id } : {}) };
   for (const k of ["regions", "serverRegions"]) if (Array.isArray(input[k])) next[k] = [...new Set([...((cur.input[k] as string[] | undefined) ?? []), ...(input[k] as string[])])];
   const changed = capabilities.length !== cur.capabilities.length || JSON.stringify(next) !== JSON.stringify(cur.input);
   if (changed) {
@@ -137,13 +139,13 @@ async function enrollReport(e: Enrollment, r: Report): Promise<string[]> {
   const ready = r.servers.filter((s) => s.state === "ready");
   const caps = ["inventory", ...(r.cost ? ["cost"] : []), ...(ready.length ? ["servers"] : [])];
   const serverRegions = [...new Set(ready.map((s) => s.region))];
-  const account = await ensureEnrollment(e, { provider: "aws_account", name: `AWS ${r.account}`, target: `aws:${r.account}`, environment: r.environment, capabilities: caps, input: { account: r.account, regions: r.regions, serverRegions } });
-  await widen(account, e, caps, { regions: r.regions, serverRegions });
+  const account = await ensureEnrollment(e, { provider: "aws_account", name: `AWS ${r.account}`, target: `aws:${r.account}`, environment: r.environment, capabilities: caps, input: { account: r.account, regions: r.regions, serverRegions, control: r.control } });
+  await widen(account, e, caps, { regions: r.regions, serverRegions, control: r.control });
   const ids = [account];
   for (const s of ready) {
     const input = { account: r.account, region: s.region, instanceId: s.id, ip: s.ip, changeAllowed: r.change };
-    const id = await ensureEnrollment(e, { provider: "linux_ssm", name: s.name || s.id, target: `ec2:${s.id}`, environment: r.environment, capabilities: READ_CAPS, input, parent: account });
-    await widen(id, e, [], input);
+    const id = await ensureEnrollment(e, { provider: "linux_ssm", name: s.name || s.id, target: `ec2:${s.id}`, environment: r.environment, capabilities: serverCaps(r.control), input, parent: account });
+    await widen(id, e, serverCaps(r.control), input);
     ids.push(id);
   }
   return [...new Set([...childIds(e), ...ids])];
@@ -161,14 +163,15 @@ async function discover(e: Enrollment): Promise<StepResult> {
 async function identify(e: Enrollment): Promise<StepResult> {
   if (!e.facts.host) return { state: "done", detail: "The AWS connection was started.", facts: { children: await enrollReport(e, e.facts.report as Report) } };
   const h = e.facts.host as HostAnswer;
-  const base = { name: h.name, environment: h.environment, capabilities: READ_CAPS as string[] };
   // A server of an account OpsX reaches already goes through AWS, so SSH stays closed.
-  const account = h.ec2 ? await one<{ id: string }>("SELECT id FROM enrollments WHERE provider = 'aws_account' AND target = $1 AND state = 'active'", [`aws:${h.ec2.account}`]) : null;
+  const account = h.ec2 ? await one<{ id: string; control: boolean | null }>("SELECT id, (input->>'control')::boolean AS control FROM enrollments WHERE provider = 'aws_account' AND target = $1 AND state = 'active'", [`aws:${h.ec2.account}`]) : null;
+  const caps = serverCaps(account ? account.control === true : h.control);
+  const base = { name: h.name, environment: h.environment, capabilities: caps as string[] };
   const input: Record<string, unknown> = account ? { account: h.ec2!.account, region: h.ec2!.region, instanceId: h.ec2!.instance, ip: h.ips[0] } : { host: h };
   const id = account
     ? await ensureEnrollment(e, { ...base, provider: "linux_ssm", target: `ec2:${h.ec2!.instance}`, input, parent: account.id })
     : await ensureEnrollment(e, { ...base, provider: "linux_ssh", target: `ssh:${h.name}:${h.ips[0]}`, input });
-  await widen(id, e, [], input);
+  await widen(id, e, caps, input);
   return { state: "done", detail: account ? "Reached through the AWS account you connected before." : "Reached over SSH.", facts: { children: [id] } };
 }
 

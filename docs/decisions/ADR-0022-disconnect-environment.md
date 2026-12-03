@@ -31,5 +31,5 @@ page hid them, and deleting their connection was refused as "in use".
 - Stored readings (Splunk facts, AWS resources) and open issues of a removed connection are deleted; they're read again later.
 - "Made by Add connection" is the connection's `enrollment_id`; for a server, that it was registered after its first enrollment
   began.
-- Not built: disconnecting an environment that was set up entirely by hand (its set-ups, connections and server are still
-  removed one by one), and removing the agents from OpsX.
+- A server set up by hand is disconnected the same way from Connections › Manage (ADR-0023).
+- Not built: removing the agents from OpsX.

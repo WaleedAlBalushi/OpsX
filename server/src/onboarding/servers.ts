@@ -4,7 +4,7 @@ import { audit } from "../audit";
 import { one, query, tx } from "../db";
 import { ExecError, sshExec, ssmExec, ssmInstance } from "../execution/adapters";
 import { commandLine } from "../execution/commands";
-import { controlOf, readService } from "../operations/splunk-control";
+import { controlOf, readService, requestFor, runWrapper, SPLUNK_ACTIONS, SPLUNK_RESOURCE } from "../operations/splunk-control";
 import { agentOf, REC_USER, runAgent } from "../recovery/channel";
 import { briefOf, RecoveryError } from "../recovery/protocol";
 import { open, seal } from "../security/secretbox";
@@ -89,14 +89,15 @@ async function reach(e: Enrollment): Promise<StepResult> {
 
 /**
  * The same machine, however it was connected before: its EC2 instance, or the same address with the same host key. An
- * address alone counts only for the same customer, because private addresses repeat between networks.
+ * address alone counts only for the same customer and while no host key is known, because private addresses repeat.
  */
 async function knownServer(e: Enrollment, m: { ip: string | null; instance: string | null; hostKey?: string }) {
   return one<{ id: string; name: string; customer_id: string | null; customer: string | null }>(
     `SELECT s.id, s.name, s.customer_id, c.name AS customer FROM servers s LEFT JOIN customers c ON c.id = s.customer_id
      WHERE s.deleted_at IS NULL AND (s.aws_instance_id IS NULL OR $1::text IS NULL OR s.aws_instance_id = $1) AND (
        s.aws_instance_id = $1 OR s.id IN (SELECT server_id FROM enrollments WHERE input #>> '{host,ec2,instance}' = $1)
-       OR ($3::text IS NOT NULL AND s.address = $2 AND (s.customer_id IS NOT DISTINCT FROM $4 OR EXISTS (SELECT 1 FROM server_access_checks a WHERE a.server_id = s.id AND a.host_key = $3))))
+       OR ($3::text IS NOT NULL AND s.address = $2 AND (EXISTS (SELECT 1 FROM server_access_checks a WHERE a.server_id = s.id AND a.host_key = $3)
+         OR (s.customer_id IS NOT DISTINCT FROM $4 AND NOT EXISTS (SELECT 1 FROM server_access_checks a WHERE a.server_id = s.id AND a.host_key IS NOT NULL)))))
      ORDER BY s.aws_instance_id = $1 DESC NULLS LAST, s.created_at LIMIT 1`,
     [m.instance, m.ip, m.hostKey ?? null, e.customer_id],
   );
@@ -167,7 +168,7 @@ const install = (installer: string, needsSplunk: boolean) => async (e: Enrollmen
   }
 };
 
-const SSH_USERS: Partial<Record<ServerCapability, string>> = { files: FS_USER, discover: REC_USER, splunk_config_read: READER_USER };
+const SSH_USERS: Partial<Record<ServerCapability, string>> = { files: FS_USER, discover: REC_USER, splunk_config_read: READER_USER, splunk_control: "opsx-splunkctl" };
 /** The connection for one capability. SSH: the session's key, the capability's own user, and the host key `reach` checked. */
 async function channel(e: Enrollment, cap: ServerCapability): Promise<string> {
   if (!viaSsh(e)) return ensureChannel(e, accountOf(e), regionOf(e), SERVER_DOCS[cap].channel);
@@ -392,15 +393,58 @@ async function verifyConfig(e: Enrollment): Promise<StepResult> {
   }
 }
 
+/** Status and logs are really read. Start, stop and restart are never tried: they run only as approved operations. */
 async function verifyControl(e: Enrollment): Promise<StepResult> {
   const k = await splunkOf(e);
   if (!k) return { state: "unavailable", detail: "No Splunk is connected for this server." };
-  if (!(await controlOf(k.id)))
-    await query("INSERT INTO splunk_controls (splunk_connection_id, server_id, control_connection_id, environment, enabled, created_by) VALUES ($1, $2, $3, $4, true, $5) ON CONFLICT (splunk_connection_id) DO NOTHING", [k.id, serverId(e), await channel(e, "splunk_control"), e.environment, e.created_by]);
-  const r = await readService((await controlOf(k.id))!);
-  return r.status
-    ? { state: "done", detail: `Service state read: ${r.status.state}. Starting or stopping it still needs an operation policy and approval.` }
-    : { state: "retry", detail: (r.error ?? "The control wrapper didn't answer.").slice(0, 350) };
+  if (await ours(e, await controlOf(k.id)))
+    await query(
+      `INSERT INTO splunk_controls (splunk_connection_id, server_id, control_connection_id, environment, enabled, created_by) VALUES ($1, $2, $3, $4, true, $5)
+       ON CONFLICT (splunk_connection_id) DO UPDATE SET server_id = EXCLUDED.server_id, control_connection_id = EXCLUDED.control_connection_id, updated_at = NOW()`,
+      [k.id, serverId(e), await channel(e, "splunk_control"), e.environment, e.created_by]);
+  const c = (await controlOf(k.id))!;
+  const r = await readService(c);
+  if (!r.status) return { state: "retry", detail: (r.error ?? "The control wrapper didn't answer.").slice(0, 350) };
+  await query("UPDATE splunk_controls SET last_status = $2, last_status_at = NOW() WHERE splunk_connection_id = $1", [k.id, JSON.stringify(r.status)]);
+  let logs: string;
+  try {
+    const l = await runWrapper(c, requestFor("logs", 5), 90_000, 64_000);
+    logs = l.exitCode === 0 ? "splunkd.log read" : `splunkd.log couldn't be read (${(l.stderr || l.stdout).trim().slice(0, 120)})`;
+  } catch (x) {
+    return { state: "retry", detail: textOf(x) };
+  }
+  const rule = await allowRequests(e, k.id, k.name);
+  return { state: "done", detail: `Service ${r.status.state}; ${logs}. ${rule ? "Start, stop and restart can be requested; another person approves each one." : "Start, stop and restart stay off until an admin adds an operation rule."}` };
+}
+
+/** The rule a person agreed to on the ownership card: requests for this Splunk only, each with an approval. Made once. */
+async function allowRequests(e: Enrollment, splunkId: string, name: string): Promise<boolean> {
+  if (await one("SELECT 1 FROM operation_policies WHERE resource_id = $1 AND resource_type = $2 AND effect <> 'deny'", [splunkId, SPLUNK_RESOURCE])) return true;
+  const by = (e.facts.owner as { by?: string; requests?: boolean } | undefined) ?? {};
+  if (!by.requests || !by.by) return false;
+  await addRequestRule(splunkId, name, by.by);
+  return true;
+}
+
+/** Start, stop and restart of this one Splunk may be requested by engineers and up; another person approves each one. */
+export async function addRequestRule(splunkId: string, name: string, by: string): Promise<void> {
+  if (await one("SELECT 1 FROM operation_policies WHERE resource_id = $1 AND resource_type = $2 AND effect <> 'deny'", [splunkId, SPLUNK_RESOURCE])) return;
+  const actions = SPLUNK_ACTIONS.map((a) => a.id);
+  const note = `${name}: start, stop and restart may be requested; another person approves (Add connection)`.slice(0, 500);
+  const row = await one<{ id: string }>(
+    "INSERT INTO operation_policies (effect, roles, actions, resource_type, resource_id, note, created_by) VALUES ('approve', '{engineer,soc_lead,admin}', $1, $2, $3, $4, $5) RETURNING id", [actions, SPLUNK_RESOURCE, splunkId, note, by]);
+  await audit({ system: "onboarding" }, "operation.policy_added", { type: "operation_policy", id: row!.id }, { effect: "approve", actions, splunk: name, agreedBy: by });
+}
+
+/** Who it belongs to. Asked once, with what is known filled in; the pipeline goes on by itself after the answer. */
+async function askOwner(e: Enrollment): Promise<StepResult> {
+  const s = await one<{ customer_id: string | null; name: string | null }>("SELECT s.customer_id, c.name FROM servers s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = $1", [serverId(e)]);
+  if (e.facts.owner) return { state: "done", detail: s?.name ? `Belongs to ${s.name}.` : "Shared: it belongs to no single customer." };
+  const suggested = s?.customer_id ?? (typeof e.input.suggestCustomer === "string" ? e.input.suggestCustomer : null);
+  return {
+    state: "needs_you", ms: 10_000, detail: "Confirm who this server belongs to.",
+    help: { why: "Its Splunk, baselines, alerts and reports go to this customer.", where: "", owner: { suggested, askControl: e.capabilities.includes("splunk_control") && !!e.facts.splunk } },
+  };
 }
 
 async function verifyApply(e: Enrollment): Promise<StepResult> {
@@ -433,9 +477,12 @@ const CAPS: OnboardingAdapter["capabilities"] = [
   { id: "files", label: "Files (read)", what: "Browse files as an unprivileged user; keys and passwords are hidden on the server.", sensitive: false, default: true },
   { id: "splunk_config_read", label: "Splunk and its configuration (read)", what: "Splunk Enterprise with a read-only user, and its configuration files.", sensitive: false, default: true },
 ];
+/** Allowed by the person who runs the script. Reading is immediate; every start, stop and restart needs its own approval. */
+const CONTROL: OnboardingAdapter["capabilities"] = [
+  { id: "splunk_control", label: "Splunk service control", what: "Status and logs. Start, stop and restart, each with its own approval.", sensitive: true, default: false },
+];
 /** Switched on later, by an admin with their password (and a second person in production). */
 const CHANGE: OnboardingAdapter["capabilities"] = [
-  { id: "splunk_control", label: "Splunk service control", what: "Start, stop and restart. Every action still needs a policy and its own approval.", sensitive: true, default: false },
   { id: "splunk_config_apply", label: "Splunk configuration changes", what: "The apply step for approved configuration changes.", sensitive: true, default: false },
 ];
 
@@ -444,26 +491,26 @@ function steps(ssh: boolean) {
     const has = (c: string) => e.capabilities.includes(c);
     const add = (on: boolean, ...s: StepSpec[]) => (on ? s : []);
     const inst = (key: string, title: string, doc: string, splunk: boolean): StepSpec[] => add(!ssh, { key, stage: "install", title, run: install(doc, splunk) });
-    const change = has("splunk_control") || has("splunk_config_apply");
     return [
       ...(ssh
         ? [{ key: "discover:agent", stage: "discover" as const, title: "Reach the server over SSH", run: reach }, { key: "connect:server", stage: "connect" as const, title: "Register the server", run: registerSsh }]
         : [{ key: "discover:agent", stage: "discover" as const, title: "Reach the server through AWS", run: discover }, { key: "connect:server", stage: "connect" as const, title: "Register the server", run: register }]),
       ...inst("install:recovery", "Install the discovery agent", "OpsX-Install-Recovery", false),
       { key: "verify:discover", stage: "identify", title: "Find what runs on it", run: identify },
+      { key: "configure:owner", stage: "configure", title: "Confirm who it belongs to", run: askOwner },
       ...add(has("files"), ...inst("install:files", "Install the file reader", "OpsX-Install-Files", false), { key: "verify:files", stage: "verify", title: "Check the file reader", run: verifyFiles }),
       ...add(has("splunk_config_read"), ...inst("install:splunk", "Install the Splunk tools", "OpsX-Install-Splunk", true),
         { key: "configure:splunk", stage: "configure", title: "Link Splunk with a read-only user", run: linkSplunk },
         { key: "verify:splunk", stage: "verify", title: "Check the Splunk connection", run: verifySplunk },
         { key: "verify:splunk_config_read", stage: "verify", title: "Check the configuration reader", run: verifyConfig }),
-      ...add(change, ...inst("install:splunk_change", "Install the Splunk change tools", "OpsX-Install-SplunkChange", true)),
       ...add(has("splunk_control"), { key: "verify:splunk_control", stage: "verify", title: "Check service control", run: verifyControl }),
+      ...add(has("splunk_config_apply"), ...inst("install:splunk_change", "Install the Splunk change tools", "OpsX-Install-SplunkChange", true)),
       ...add(has("splunk_config_apply"), { key: "verify:splunk_config_apply", stage: "verify", title: "Check the apply step", run: verifyApply }),
       { key: "monitor:start", stage: "monitor", title: "Start monitoring", run: monitor },
     ];
   };
 }
 
-export const linuxSsm: OnboardingAdapter = { id: "linux_ssm", label: "Linux server in AWS", kind: "server", available: true, what: "A server of a connected AWS account, reached through Systems Manager.", capabilities: [...CAPS, ...CHANGE], steps: steps(false) };
-export const linuxSsh: OnboardingAdapter = { id: "linux_ssh", label: "Linux server", kind: "server", available: true, what: "Any other Linux server, reached over a restricted SSH route.", capabilities: CAPS, steps: steps(true) };
+export const linuxSsm: OnboardingAdapter = { id: "linux_ssm", label: "Linux server in AWS", kind: "server", available: true, what: "A server of a connected AWS account, reached through Systems Manager.", capabilities: [...CAPS, ...CONTROL, ...CHANGE], steps: steps(false) };
+export const linuxSsh: OnboardingAdapter = { id: "linux_ssh", label: "Linux server", kind: "server", available: true, what: "Any other Linux server, reached over a restricted SSH route.", capabilities: [...CAPS, ...CONTROL], steps: steps(true) };
 export const SERVER_CAPS: string[] = READ_CAPS;

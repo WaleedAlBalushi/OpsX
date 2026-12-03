@@ -7,7 +7,7 @@ import { one, query, tx } from "../db";
 import { execDoctor } from "../execution/run";
 import { seal } from "../security/secretbox";
 import { summarize } from "../setup/doctor";
-import { externalId, READ_CAPS, roleNames, SERVER_DOCS } from "./aws-kit";
+import { externalId, roleNames, SERVER_DOCS, serverCaps } from "./aws-kit";
 import type { StepResult } from "./state";
 import type { Enrollment, OnboardingAdapter, StepSpec } from "./types";
 
@@ -155,7 +155,7 @@ async function verifyServers(e: Enrollment): Promise<StepResult> {
   if (!regions.length) return { state: "unavailable", detail: "No server was chosen in this account." };
   let n = 0;
   for (const region of regions)
-    for (const cap of READ_CAPS) {
+    for (const cap of serverCaps(e.input.control === true)) {
       const conn = await ensureChannel(e, accountOf(e), region, SERVER_DOCS[cap].channel);
       const checks = await execDoctor(conn);
       await query("UPDATE connections SET status = $2, last_test_at = NOW(), last_test_result = $3, updated_at = NOW() WHERE id = $1", [conn, summarize(checks), JSON.stringify(checks)]);

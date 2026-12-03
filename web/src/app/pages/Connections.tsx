@@ -3,12 +3,15 @@ import { Link } from "react-router-dom";
 import { Check } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
+import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { NewConnection } from "../../pages/Connections";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { DisconnectButton } from "../disconnect";
 import { allowed, WORKSPACES } from "../nav";
+import { OwnerForm } from "../owner";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
@@ -294,45 +297,51 @@ export function OnboardingPage() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Connections: "Where does OpsX read evidence from, and does each connection work?"
+// Connections › Manage (ADR-0023): "What is connected, for whom, and does each part work?" One card per environment; its
+// technical connections sit inside it. Owner APIs: /api/environments, /api/connections.
+
+interface Cap { id: string; label: string; state: "ok" | "off" | "unknown" | "failed"; detail: string; checkedAt: string | null; connection: string | null; requests?: boolean }
+interface Env {
+  key: string; type: "server" | "aws_account" | "siem"; id: string; name: string; customer: { id: string; name: string } | null; environment: string | null;
+  identity: string[]; via: string; integrations: string[]; capabilities: Cap[]; connections: Array<{ id: string; shared: boolean }>;
+  enrollment: { id: string; state: string } | null; status: "ok" | "warn" | "unknown"; why: string;
+}
+interface Grouped { environments: Env[]; platform: string[]; unused: string[] }
+const ENV_TONE: Record<Env["status"], [Tone, string]> = { ok: ["ok", "Connected"], warn: ["warn", "Needs attention"], unknown: ["unk", "Not checked"] };
+const CAP_TONE: Record<Cap["state"], [Tone, string]> = { ok: ["ok", "Works"], off: ["unk", "Off"], unknown: ["unk", "Not checked"], failed: ["bad", "Failed"] };
+
+interface Manage { list: Conn[]; customers: Array<{ id: string; name: string }>; open: string | null; setOpen: (id: string | null) => void; editing: string | null; setEditing: (id: string | null) => void; busy: string | null; sent: string | null; run: (id: string, fn: () => Promise<unknown>, show?: boolean) => Promise<void>; notifyTest: (id: string) => void; reload: () => void }
 
 export function ConnectionsPage() {
   const role = useAuth().me?.user.role;
   const isAdmin = role === "admin";
-  const canTest = role !== "viewer";
-  const lead = isAdmin || role === "soc_lead";
+  const { scope } = useScope();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const list = useLoad(() => api.get<Conn[]>("/connections"));
+  const conns = useLoad(() => api.get<Conn[]>("/connections"));
+  const envs = useLoad(() => api.get<Grouped>("/environments"));
   const customers = useLoad(() => api.get<Array<{ id: string; name: string }>>("/customers"));
+  const reload = () => {
+    conns.reload();
+    envs.reload();
+    customers.reload();
+  };
   const run = async (id: string, fn: () => Promise<unknown>, show = true) => {
     setBusy(id);
     setError(null);
     try {
       await fn();
       if (show) setOpen(id);
-      list.reload();
+      reload();
     } catch (err) {
       setError(err);
     } finally {
       setBusy(null);
     }
-  };
-  const test = (id: string) => run(id, () => api.post(`/connections/${id}/test`));
-  const trust = async (k: Conn, fingerprint: string) => {
-    if (!confirm(`Trust only this certificate for "${k.name}"?\n\nSHA-256 ${fingerprint}\n\nCompare it with the fingerprint shown on the server itself first.`)) return;
-    await run(k.id, async () => {
-      await api.post(`/connections/${k.id}/trust-certificate`, { fingerprint });
-      await api.post(`/connections/${k.id}/test`);
-    });
-  };
-  const forget = (k: Conn) => {
-    if (!confirm(`Forget the trusted certificate for "${k.name}"? OpsX stops sending the token until a certificate is trusted again.`)) return;
-    void run(k.id, () => api.del(`/connections/${k.id}/trust-certificate`), false);
   };
   const notifyTest = (id: string) => {
     setSent(null);
@@ -341,121 +350,172 @@ export function ConnectionsPage() {
       setSent(id);
     }, false);
   };
-  const remove = (k: Conn) => {
-    if (!confirm(`Delete connection "${k.name}" and its stored secret?`)) return;
-    void run(k.id, () => api.del(`/connections/${k.id}`), false);
-  };
-  const all = list.data ?? [];
-  const count = (s: string) => all.filter((k) => (CONN_STATE[k.status] ? k.status : "none") === s).length;
+  const all = conns.data ?? [];
+  const g = envs.data;
+  // The customer picked at the top filters what belongs to one; shared environments stay visible.
+  const shown = (g?.environments ?? []).filter((e) => !scope || !e.customer || e.customer.id === scope);
+  const n = (s: Env["status"]) => shown.filter((e) => e.status === s).length;
+  const m: Manage = { list: all, customers: customers.data ?? [], open, setOpen, editing, setEditing, busy, sent, run, notifyTest, reload };
+  const pick = (ids: string[]) => ids.map((id) => all.find((k) => k.id === id)).filter((k): k is Conn => !!k);
+  const loaded = !!g && !!conns.data;
   return (
     <ConnectionsFrame
-      title={list.data ? (all.length ? `${count("ok")} of ${all.length} connections healthy` : "Connections") : "Connections"}
-      tone={list.data && all.length ? (count("ok") === all.length ? "ok" : "warn") : undefined}
-      sub="Where does OpsX read evidence from, and does each connection work? Read-only accounts only. OpsX only sends credentials to a trusted or pinned certificate."
-      actions={isAdmin && <Button size="sm" variant={adding ? "outline" : "default"} onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add connection"}</Button>}
+      title={loaded ? (shown.length ? (n("ok") === shown.length ? `${shown.length} environment${shown.length > 1 ? "s" : ""} connected` : `${n("ok")} of ${shown.length} environments fully working`) : "Nothing is connected yet") : "Connections"}
+      tone={loaded ? (!shown.length ? "unk" : n("ok") === shown.length && !g.unused.length ? "ok" : "warn") : undefined}
+      sub="What is connected, for whom, and does each part work? A problem here means OpsX can't read it, not that the customer's service is down."
+      actions={isAdmin && <Button size="sm" variant="outline" onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add by hand"}</Button>}
     >
-      {adding && (
-        <div className="legacy">
-          <NewConnection customers={customers.data ?? []} onDone={() => { setAdding(false); list.reload(); }} />
-        </div>
-      )}
-      <div className="rounded-lg border border-status-warn/40 bg-status-warn/8 px-4 py-3 text-sm">
-        The Connection Doctor checks DNS, network and TLS for real. Splunk connections also check login, permission and a test query. Other types show "Not run" until their connector is installed, never "OK".
-      </div>
-      <ErrorBlock error={error ?? list.error} what="connections" />
-      {!list.data && !list.error && <LoadingBlock rows={5} />}
-      {list.data && (
+      {adding && <div className="legacy"><NewConnection customers={customers.data ?? []} onDone={() => { setAdding(false); reload(); }} /></div>}
+      <ErrorBlock error={error ?? envs.error ?? conns.error} what="connections" />
+      {!loaded && !envs.error && !conns.error && <LoadingBlock rows={5} />}
+      {loaded && (
         <>
-          <KpiStrip>
-            <Kpi label="Healthy" value={count("ok")} tone={count("ok") ? "ok" : undefined} note="passed the last check" />
-            <Kpi label="Partly" value={count("partial")} tone={count("partial") ? "warn" : undefined} note="some checks warn" />
-            <Kpi label="Failed" value={count("failed")} tone={count("failed") ? "bad" : undefined} note="see what to fix" />
-            <Kpi label="Not tested" value={count("none")} tone={count("none") ? "unk" : undefined} note="never counted as healthy" />
-          </KpiStrip>
-          {all.length === 0 && !adding && (
-            <EmptyNote title="No connections yet" action={isAdmin && <Button size="sm" onClick={() => setAdding(true)}>Add your first connection</Button>}>
-              Add your SIEM, for example a Splunk server in the AWS lab. OpsX only reads; it never changes anything there.
-            </EmptyNote>
+          {g.unused.length > 0 && (
+            <Section title={`${g.unused.length} connection${g.unused.length > 1 ? "s" : ""} used by nothing`} description="Left over from something that was removed. OpsX holds a key or role for them that nothing needs.">
+              <ul className="divide-y">{pick(g.unused).map((k) => <ConnRow key={k.id} k={k} m={m} />)}</ul>
+            </Section>
           )}
-          <ul className="space-y-3">
-            {all.map((k) => {
-              const st = connState(k.status);
-              const where = k.host ? `${k.host}:${k.port}` : k.kind === "ssh" ? `servers chosen in Servers & access · port ${k.port}` : "servers chosen in Servers & access";
+          {shown.length === 0 && !adding && <EmptyNote title="No environments yet">Click Add connection, copy the command and run it in AWS CloudShell or on a Linux server. Each server and account then appears here.</EmptyNote>}
+          <ul className="space-y-4">{shown.map((e) => <li key={e.key}><EnvCard e={e} m={m} /></li>)}</ul>
+          {g.platform.length > 0 && (
+            <Section title="Platform connections" description="Notifications, HTTP APIs and access rules. They belong to no single environment.">
+              <ul className="divide-y">{pick(g.platform).map((k) => <ConnRow key={k.id} k={k} m={m} />)}</ul>
+            </Section>
+          )}
+        </>
+      )}
+    </ConnectionsFrame>
+  );
+}
+
+function EnvCard({ e, m }: { e: Env; m: Manage }) {
+  const role = useAuth().me?.user.role;
+  const admin = role === "admin";
+  const [moving, setMoving] = useState(false);
+  const [said, setSaid] = useState<Record<string, { ok: boolean; detail: string }>>({});
+  const [tone, word] = ENV_TONE[e.status];
+  const cap = (c: Cap, action: "check" | "on" | "off" | "allow-requests") => {
+    if (action === "off" && !confirm(`Switch off "${c.label}" on ${e.name}?\n\nOpsX stops using it. Nothing is uninstalled, and an admin can switch it on again${c.id === "splunk_config_apply" ? " from Add connection" : ""}.`)) return;
+    if (action === "allow-requests" && !confirm(`Let engineers request start, stop and restart of Splunk on ${e.name}?\n\nAnother person approves each request.`)) return;
+    void m.run(`${e.key}:${c.id}`, async () => {
+      const r = await api.post<{ ok: boolean; detail: string }>(`/environments/servers/${e.id}/capabilities/${c.id}`, { action });
+      setSaid((x) => ({ ...x, [c.id]: r }));
+    }, false);
+  };
+  const mine = e.connections.map((x) => ({ ...x, k: m.list.find((k) => k.id === x.id) })).filter((x): x is { id: string; shared: boolean; k: Conn } => !!x.k);
+  return (
+    <Section
+      title={<span className="flex flex-wrap items-center gap-2"><span className="min-w-0 break-words">{e.name}</span> <StatusBadge tone={tone} label={word} /></span>}
+      description={<>{e.integrations.join(", ")} · {e.identity.length ? <span className="font-mono text-xs">{e.identity.join(" · ")}</span> : "no address known"} · {e.via}{e.environment ? ` · ${e.environment}` : ""}</>}
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <span>Customer: <span className="font-medium">{e.customer?.name ?? "Shared"}</span></span>
+          {admin && e.type === "server" && <Button size="sm" variant="ghost" aria-expanded={moving} onClick={() => setMoving(!moving)}>{moving ? "Close" : "Change"}</Button>}
+          {e.status !== "ok" && <span className="text-muted-foreground">{e.why}.{e.enrollment && ["failed", "needs_you", "running", "awaiting_approval"].includes(e.enrollment.state) && <> <Link to={`/connect/${e.enrollment.id}`} className="text-primary hover:underline">Open its set-up</Link></>}</span>}
+        </div>
+        {moving && <div className="rounded-lg border p-4"><OwnerForm path={`/environments/servers/${e.id}/owner`} current={e.customer?.id ?? null} submit="Move it" onCancel={() => setMoving(false)} onDone={() => { setMoving(false); m.reload(); }} /><p className="mt-2 text-xs text-muted-foreground">Its Splunk connection moves too. Baselines and history stay with the customer they were made for.</p></div>}
+        {e.capabilities.length === 0 ? <p className="text-sm text-muted-foreground">No capability is set up.</p> : (
+          <ul className="divide-y rounded-lg border">
+            {e.capabilities.map((c) => {
+              const [t, w] = CAP_TONE[c.state];
+              const now = said[c.id];
+              const working = m.busy === `${e.key}:${c.id}` || (c.id === "siem" && m.busy === c.connection);
+              const isAgent = e.type === "server" && c.id !== "siem";
               return (
-                <li key={k.id}>
-                  <Section
-                    title={<span className="flex flex-wrap items-center gap-2">{k.name} <StatusBadge tone={st.tone} label={st.word} /></span>}
-                    description={
-                      <>
-                        {KIND_LABEL[k.kind] ?? k.kind} · <span className="font-mono">{where}</span> · {k.use_tls ? (k.tls_fingerprint ? "TLS (pinned certificate)" : "TLS") : "no TLS"} · {k.customer_name ?? "shared"} · secret {k.has_secret ? "stored" : "none"} · tested {when(k.last_test_at)}
-                        {k.last_discovery && ` · discovered ${when(k.last_discovery.finished_at ?? k.last_discovery.started_at)}`}
-                      </>
-                    }
-                  >
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap gap-1.5">
-                        {canTest && <Button size="sm" variant="outline" disabled={busy === k.id} onClick={() => test(k.id)}>{busy === k.id ? "Working…" : "Run Connection Doctor"}</Button>}
-                        {canTest && k.kind === "splunk" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={busy === k.id || k.status === "not_tested" || k.status === "failed"}
-                            title={k.status === "ok" || k.status === "partial" ? "Find indexes, rhythm, settings and monitor records, and propose a baseline" : "Pass the Connection Doctor first"}
-                            onClick={() => run(k.id, () => api.post(`/connections/${k.id}/discover`))}
-                          >
-                            Run discovery
-                          </Button>
-                        )}
-                        {lead && k.kind === "slack" && (
-                          <Button size="sm" variant="outline" disabled={busy === k.id} onClick={() => notifyTest(k.id)}>
-                            {sent === k.id ? <><Check /> Sent</> : "Send test message"}
-                          </Button>
-                        )}
-                        {(k.last_test_result || k.last_discovery) && <Button size="sm" variant="ghost" aria-expanded={open === k.id} onClick={() => setOpen(open === k.id ? null : k.id)}>{open === k.id ? "Hide result" : "Show result"}</Button>}
-                        {isAdmin && k.tls_fingerprint && <Button size="sm" variant="ghost" onClick={() => forget(k)}>Forget certificate</Button>}
-                        {isAdmin && <Button size="sm" variant="ghost" aria-expanded={editing === k.id} onClick={() => setEditing(editing === k.id ? null : k.id)}>{editing === k.id ? "Close edit" : "Edit"}</Button>}
-                        {isAdmin && <Button size="sm" variant="ghost" className="text-status-bad hover:text-status-bad" onClick={() => remove(k)}>Delete</Button>}
-                      </div>
-                      {editing === k.id && (
-                        <div className="legacy">
-                          <NewConnection
-                            customers={customers.data ?? []}
-                            initial={k}
-                            onCancel={() => setEditing(null)}
-                            onDone={() => { setEditing(null); list.reload(); }}
-                          />
-                        </div>
-                      )}
-                      {k.kind === "aws_ssm" && <p className="text-xs text-muted-foreground">SSM document <span className="font-mono">{String(k.settings?.document ?? "not set (uses OpsX-Diagnostic)")}</span></p>}
-                      {k.health && (
-                        <p className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="text-muted-foreground">Splunk health report</span>
-                          <StatusBadge tone={toneOf(k.health.value.condition)} />
-                          <span className="text-muted-foreground">
-                            {k.health.value.condition === "healthy" ? k.health.value.explanation : <Link to="/issues" className="text-primary hover:underline">{k.health.value.explanation}</Link>} · read {when(k.health.observed_at)}
-                          </span>
-                        </p>
-                      )}
-                      {open === k.id && k.last_test_result && <div className="v3-fade"><DoctorChecks checks={k.last_test_result} onTrust={isAdmin ? (fp) => trust(k, fp) : undefined} /></div>}
-                      {open === k.id && k.last_discovery && (
-                        <div className="v3-fade space-y-2">
-                          <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                            Discovery <StatusBadge tone={CONN_STATE[k.last_discovery.status]?.tone ?? "unk"} label={k.last_discovery.status} />
-                            <span className="font-normal text-muted-foreground">{when(k.last_discovery.finished_at)}</span>
-                          </h3>
-                          <DoctorChecks checks={k.last_discovery.steps} />
-                          <p className="text-xs text-muted-foreground">Proposals appear on each customer's Baseline tab for approval.</p>
-                        </div>
-                      )}
-                    </div>
-                  </Section>
+                <li key={`${c.id}:${c.connection}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{c.label} <StatusBadge tone={now && !now.ok ? "bad" : t} label={now && !now.ok ? "No answer" : w} /></p>
+                    <p className="text-xs break-words text-muted-foreground" aria-live="polite">{now?.detail ?? c.detail}{!now && c.checkedAt && c.state !== "off" ? ` · ${agoText(c.checkedAt)}` : ""}{c.requests === false && c.state !== "off" ? " · start and stop can't be requested yet" : ""}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {role !== "viewer" && c.state !== "off" && (isAgent ? <Button size="sm" variant="outline" disabled={working} onClick={() => cap(c, "check")}>{working ? "Checking…" : "Check"}</Button> : c.connection && <Button size="sm" variant="outline" disabled={working} onClick={() => void m.run(c.connection!, () => api.post(`/connections/${c.connection}/test`), false)}>{working ? "Checking…" : "Check"}</Button>)}
+                    {admin && c.requests === false && c.state !== "off" && <Button size="sm" variant="outline" disabled={working} onClick={() => cap(c, "allow-requests")}>Allow requests</Button>}
+                    {admin && isAgent && (c.state === "off" ? <Button size="sm" variant="outline" disabled={working} onClick={() => cap(c, "on")}>Switch on</Button> : <Button size="sm" variant="ghost" disabled={working} onClick={() => cap(c, "off")}>Switch off</Button>)}
+                  </div>
                 </li>
               );
             })}
           </ul>
-        </>
+        )}
+        <details>
+          <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">Technical connections ({mine.length})</summary>
+          <ul className="mt-2 divide-y">{mine.map((x) => <ConnRow key={x.id} k={x.k} shared={x.shared} m={m} />)}</ul>
+        </details>
+        <div className="flex flex-wrap gap-2 border-t pt-3">
+          {e.type === "server" && <Button size="sm" variant="outline" asChild><Link to={`/servers/${e.id}`}>Open server</Link></Button>}
+          {e.type === "server" ? <DisconnectButton path={`/environments/servers/${e.id}`} onDone={m.reload} /> : e.enrollment ? <DisconnectButton path={`/enrollments/${e.enrollment.id}`} onDone={m.reload} /> : null}
+          {e.type === "aws_account" && !e.enrollment && <p className="text-xs text-muted-foreground">Added by hand: remove it under Cloud › AWS › Accounts.</p>}
+          {e.type === "siem" && <p className="text-xs text-muted-foreground">Its server isn't connected. Delete it under Technical connections.</p>}
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+/** One technical connection, with what can be done to it. The API refuses to delete one that is in use. */
+function ConnRow({ k, shared, m }: { k: Conn; shared?: boolean; m: Manage }) {
+  const role = useAuth().me?.user.role;
+  const isAdmin = role === "admin";
+  const canTest = role !== "viewer";
+  const lead = isAdmin || role === "soc_lead";
+  const { open, setOpen, editing, setEditing, busy, sent, run } = m;
+  const test = (id: string) => run(id, () => api.post(`/connections/${id}/test`));
+  const trust = async (fingerprint: string) => {
+    if (!confirm(`Trust only this certificate for "${k.name}"?\n\nSHA-256 ${fingerprint}\n\nCompare it with the fingerprint shown on the server itself first.`)) return;
+    await run(k.id, async () => {
+      await api.post(`/connections/${k.id}/trust-certificate`, { fingerprint });
+      await api.post(`/connections/${k.id}/test`);
+    });
+  };
+  const forget = () => {
+    if (!confirm(`Forget the trusted certificate for "${k.name}"? OpsX stops sending the token until a certificate is trusted again.`)) return;
+    void run(k.id, () => api.del(`/connections/${k.id}/trust-certificate`), false);
+  };
+  const remove = () => {
+    if (!confirm(`Delete connection "${k.name}" and its stored secret?\n\nTo remove a whole environment, use Disconnect environment.`)) return;
+    void run(k.id, () => api.del(`/connections/${k.id}`), false);
+  };
+  const st = connState(k.status);
+  const where = k.host ? `${k.host}:${k.port}` : k.kind === "ssh" ? `port ${k.port}` : "";
+  return (
+    <li className="space-y-2 py-3">
+      <div>
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium"><span className="min-w-0 break-words">{k.name}</span> {/* An agent channel inside an environment is checked through its capability. */}{(shared === undefined || !["ssh", "aws_ssm"].includes(k.kind) || k.status !== "not_tested") && <StatusBadge tone={st.tone} label={st.word} />}{shared && <span className="text-xs font-normal text-muted-foreground">also used by another environment</span>}</p>
+        <p className="text-xs break-words text-muted-foreground">
+          {KIND_LABEL[k.kind] ?? k.kind}{where && <> · <span className="font-mono">{where}</span></>}{k.username ? ` · user ${k.username}` : ""} · {["ssh", "aws_ssm"].includes(k.kind) ? "" : <>{k.use_tls ? (k.tls_fingerprint ? "TLS (pinned certificate)" : "TLS") : "no TLS"} · </>} secret {k.has_secret ? "stored" : "none"} · tested {when(k.last_test_at)}
+          {k.kind === "aws_ssm" && <> · document <span className="font-mono">{String(k.settings?.document ?? "OpsX-Diagnostic")}</span></>}
+          {k.last_discovery && ` · discovered ${when(k.last_discovery.finished_at ?? k.last_discovery.started_at)}`}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {canTest && <Button size="sm" variant="outline" disabled={busy === k.id} onClick={() => test(k.id)}>{busy === k.id ? "Working…" : "Run Connection Doctor"}</Button>}
+        {canTest && k.kind === "splunk" && (
+          <Button size="sm" variant="outline" disabled={busy === k.id || k.status === "not_tested" || k.status === "failed"} title={k.status === "ok" || k.status === "partial" ? "Find indexes, rhythm, settings and monitor records, and propose a baseline" : "Pass the Connection Doctor first"} onClick={() => void run(k.id, () => api.post(`/connections/${k.id}/discover`))}>Run discovery</Button>
+        )}
+        {lead && k.kind === "slack" && <Button size="sm" variant="outline" disabled={busy === k.id} onClick={() => m.notifyTest(k.id)}>{sent === k.id ? <><Check /> Sent</> : "Send test message"}</Button>}
+        {(k.last_test_result || k.last_discovery) && <Button size="sm" variant="ghost" aria-expanded={open === k.id} onClick={() => setOpen(open === k.id ? null : k.id)}>{open === k.id ? "Hide result" : "Show result"}</Button>}
+        {isAdmin && k.tls_fingerprint && <Button size="sm" variant="ghost" onClick={forget}>Forget certificate</Button>}
+        {isAdmin && <Button size="sm" variant="ghost" aria-expanded={editing === k.id} onClick={() => setEditing(editing === k.id ? null : k.id)}>{editing === k.id ? "Close edit" : "Edit"}</Button>}
+        {isAdmin && <Button size="sm" variant="ghost" className="text-status-bad hover:text-status-bad" onClick={remove}>Delete</Button>}
+      </div>
+      {editing === k.id && <div className="legacy"><NewConnection customers={m.customers} initial={k} onCancel={() => setEditing(null)} onDone={() => { setEditing(null); m.reload(); }} /></div>}
+      {k.health && (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Splunk health report</span>
+          <StatusBadge tone={toneOf(k.health.value.condition)} />
+          <span className="text-muted-foreground">{k.health.value.condition === "healthy" ? k.health.value.explanation : <Link to="/issues" className="text-primary hover:underline">{k.health.value.explanation}</Link>} · read {when(k.health.observed_at)}</span>
+        </p>
       )}
-    </ConnectionsFrame>
+      {open === k.id && k.last_test_result && <div className="v3-fade"><DoctorChecks checks={k.last_test_result} onTrust={isAdmin ? (fp) => void trust(fp) : undefined} /></div>}
+      {open === k.id && k.last_discovery && (
+        <div className="v3-fade space-y-2">
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">Discovery <StatusBadge tone={CONN_STATE[k.last_discovery.status]?.tone ?? "unk"} label={k.last_discovery.status} /> <span className="font-normal text-muted-foreground">{when(k.last_discovery.finished_at)}</span></h3>
+          <DoctorChecks checks={k.last_discovery.steps} />
+          <p className="text-xs text-muted-foreground">Proposals appear on each customer's Baseline tab for approval.</p>
+        </div>
+      )}
+    </li>
   );
 }
 

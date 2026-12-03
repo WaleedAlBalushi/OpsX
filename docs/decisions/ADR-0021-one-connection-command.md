@@ -28,7 +28,7 @@ The first version asked what to connect, for the account, the Regions and the ca
    audit are those of ADR-0018.
 5. **The Splunk sign-in** happens on the Splunk server (`splunklink.py`, installed with the agents), from CloudShell through
    Session Manager or with one short command. The encrypted answer stays there until OpsX picks it up.
-6. **Changes to Splunk need three yeses:** the AWS administrator in the script, an OpsX admin with their password, and in
+6. **Changes to Splunk's configuration need three yeses** (service control: ADR-0023)**:** the AWS administrator in the script, an OpsX admin with their password, and in
    production another person. Until then OpsX's role can't start those documents.
 7. **The Cloud workspace lists only providers with a connected account.**
 
@@ -47,7 +47,7 @@ The first version asked what to connect, for the account, the Regions and the ca
   discovery agent, and the installer checks the route as that user.
 - Not polled on purpose: trying the session's key on known servers would fill their logs with failed sign-ins.
 
-- AWS CloudShell takes 65,412 characters per command; this one is about 64,000, so there is little room left. `connect.test.ts` fails past the limit. Then:
+- AWS CloudShell takes 65,412 characters per command; this one is about 64,400, so there is little room left. `connect.test.ts` fails past the limit. Then:
   shorten the agents, or split the Splunk change tools off.
 - The external id is per OpsX installation, not per account: the script can't compute one for an account it hasn't seen. The
   role's trust still names only OpsX's own role.

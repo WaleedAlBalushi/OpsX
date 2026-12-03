@@ -77,7 +77,7 @@ function world(over: Record<string, unknown> = {}) {
   return { dir, paste, run, state, calls, clear: () => writeFileSync(join(dir, "calls"), "") };
 }
 const CHANGES = /create-|update-|delete-|put-|deploy|associate-|attach-|add-|modify-|authorize-|send-command|start-session/;
-const YES: Array<[string, string]> = [["(Enter = none)", "2,3"], ["the strictest)", "lab"], ["Read costs too", "n"], ["reconfigure Splunk later", "y"], ["Continue?", "y"], ["Allow TCP 8089 to splunk-01", "y"], ["Allow TCP 8089 to splunk-02", "y"]];
+const YES: Array<[string, string]> = [["(Enter = none)", "2,3"], ["the strictest)", "lab"], ["Read costs too", "n"], ["start, stop or restart it?", "y"], ["configuration files later", "y"], ["Continue?", "y"], ["Allow TCP 8089 to splunk-01", "y"], ["Allow TCP 8089 to splunk-02", "y"]];
 
 describe("the one command", () => {
   it("is one line that fits in what CloudShell takes", () => {
@@ -119,7 +119,7 @@ describe("the script in an AWS account", () => {
     const r = w.run(YES);
     expect(r.code, r.out).toBe(0);
     const s = w.state();
-    expect(s.stack).toEqual(expect.arrayContaining(["Cost=no", "Change=yes", expect.stringMatching(/^Principal=arn:aws:iam::123456789012:role\/OpsX-Server-/)]));
+    expect(s.stack).toEqual(expect.arrayContaining(["Cost=no", "Control=yes", "Change=yes", expect.stringMatching(/^Principal=arn:aws:iam::123456789012:role\/OpsX-Server-/)]));
     expect(s.tagged).toEqual([S1, S2]); // not the OpsX server, not "web"
     expect(s.instances[0].profile).toMatch(/^OpsX-Server-/); // OpsX had no role
     expect(s.instances[1].profile).toMatch(/^OpsX-Managed-/); // splunk-01 wasn't in Systems Manager
@@ -143,7 +143,7 @@ describe("the script in an AWS account", () => {
   it("gets over an AWS that doesn't know the new role yet, and leaves a late server to OpsX", () => {
     const w = world({ failDeploy: true, online: [], splunk: [S2] });
     w.paste();
-    const r = w.run([["(Enter = none)", "3"], ["the strictest)", "lab"], ["Read costs too", "n"], ["reconfigure Splunk later", "n"], ["Continue?", "y"]]);
+    const r = w.run([["(Enter = none)", "3"], ["the strictest)", "lab"], ["Read costs too", "n"], ["start, stop or restart it?", "n"], ["configuration files later", "n"], ["Continue?", "y"]]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("trying again");
     expect(w.calls().filter((c) => c.startsWith("cloudformation delete-stack"))).toHaveLength(1);
@@ -154,7 +154,7 @@ describe("the script in an AWS account", () => {
   it("changes nothing before the yes", () => {
     const w = world();
     w.paste();
-    const r = w.run([["(Enter = none)", "all"], ["the strictest)", ""], ["Read costs too", ""], ["reconfigure Splunk later", ""], ["Continue?", ""]]);
+    const r = w.run([["(Enter = none)", "all"], ["the strictest)", ""], ["Read costs too", ""], ["start, stop or restart it?", ""], ["configuration files later", ""], ["Continue?", ""]]);
     expect(r.code).toBe(1);
     expect(r.out).toContain("Nothing was changed.");
     expect(w.calls().filter((c) => CHANGES.test(c))).toEqual([]);
@@ -243,11 +243,14 @@ describe("what it would create", () => {
       expect(JSON.stringify(r.Properties.Policies).replace(/\s/g, "").length).toBeLessThan(10_240); // AWS limit for inline role policies
       for (const p of r.Properties.Policies.map((x) => x["Fn::If"]?.[1] ?? x)) for (const s of p.PolicyDocument.Statement) for (const a of [s.Action].flat()) expect(a).toMatch(/^[a-z0-9-]+:[A-Za-z][A-Za-z0-9*]+$/);
     }
-    const [base, change] = t.Resources.ServersRole!.Properties.Policies;
+    const [base, control, change] = t.Resources.ServersRole!.Properties.Policies;
     expect(JSON.stringify(base)).toContain("ssm:resourceTag/opsx-enroll");
-    expect(JSON.stringify([base, change])).not.toMatch(/AWS-RunShellScript|ssm:(Create|Update|Delete)/);
+    expect(JSON.stringify([base, control, change])).not.toMatch(/AWS-RunShellScript|ssm:(Create|Update|Delete)/);
     expect(JSON.stringify(base)).not.toMatch(/SplunkControl|SplunkConfigApply|SplunkChange/);
+    expect(control["Fn::If"][0]).toBe("Control");
+    expect(JSON.stringify(control)).not.toMatch(/Install|ConfigApply/); // the control document and nothing else
     expect(change["Fn::If"][0]).toBe("Change");
+    expect(JSON.stringify(change)).not.toContain("SplunkControl");
     expect(t.Resources.CostRole!.Condition).toBe("Cost");
   });
 });
@@ -261,7 +264,7 @@ describe("what comes back", () => {
   it("reads a server's line only for its own session", () => {
     const body = { kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1", "$(id)"], port: 22, keys: ["SHA256:" + "A".repeat(43), "x"], ec2: null, splunk: "evil", hasSplunk: true, env: "lab", s: SESSION };
     const line = execFileSync("python3", ["-c", "import base64,gzip,sys;print('OPSXHOST1.'+base64.urlsafe_b64encode(gzip.compress(sys.stdin.buffer.read())).decode().rstrip('='))"], { input: JSON.stringify(body), encoding: "utf8" });
-    expect(link.readAnswer(line, SESSION)).toEqual({ kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1"], port: 22, keys: ["SHA256:" + "A".repeat(43)], ec2: null, splunk: null, hasSplunk: true, environment: "lab" });
+    expect(link.readAnswer(line, SESSION)).toEqual({ kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1"], port: 22, keys: ["SHA256:" + "A".repeat(43)], ec2: null, splunk: null, hasSplunk: true, control: false, environment: "lab" });
     expect(() => link.readAnswer(line, "22222222-2222-4222-8222-222222222222")).toThrow(/another connection/);
     expect(() => link.readAnswer(line.slice(0, 60), SESSION)).toThrow(/missing/);
     expect(() => link.readAnswer("hello", SESSION)).toThrow(/OPSXHOST1/);

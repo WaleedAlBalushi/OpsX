@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { AddConnection } from "../add-connection";
 import { DisconnectButton } from "../disconnect";
+import { OwnerForm } from "../owner";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page";
 import { agoText, StatusBadge, type Tone } from "../status";
 import { Panel } from "../aws/kit";
@@ -18,7 +19,7 @@ import { Panel } from "../aws/kit";
 // Owner API: /api/enrollments.
 
 type StepState = "pending" | "running" | "done" | "unavailable" | "needs_you" | "failed";
-interface Help { why: string; where?: string; command?: string; instructions?: string[]; connect?: boolean }
+interface Help { why: string; where?: string; command?: string; instructions?: string[]; connect?: boolean; owner?: { suggested: string | null; askControl: boolean } }
 interface Step { key: string; stage: string; title: string; state: StepState; attempts: number; detail: string | null; help: Help | null; finished_at: string | null }
 type State = "awaiting_approval" | "running" | "needs_you" | "active" | "failed" | "cancelled";
 interface Row { id: string; provider: string; label: string; name: string; customer: string | null; environment: string; state: State; created_at: string; summary: { verified: number; total: number }; steps: Step[] }
@@ -184,7 +185,7 @@ function Session({ x, busy, act, reload, error }: ViewProps) {
         title={x.state === "active" ? (done === kids.length ? "Connected" : `Connected: ${done} of ${kids.length}`) : step?.help?.connect && step.key === "authorize:script" ? "Run one command" : `${word}…`}
         tone={tone}
         sub={going ? "Opening its workspace…" : x.state === "active" ? (done === kids.length ? "Everything below was checked by OpsX, not only installed." : "Not everything is connected yet: see below.") : (step?.detail ?? "Starting.")}
-        actions={<div className="flex flex-wrap gap-2">{kids.length > 0 && <DisconnectButton id={x.id} onDone={reload} />}{x.state !== "active" && x.state !== "cancelled" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm("Cancel this connection?\n\nNothing is removed: registered servers, connections, agents, Splunk's read-only user and its token stay. Running a new command on the same server reuses them. To remove them, use Disconnect environment.")) void act(x.id, "cancel"); }}>Cancel</Button> : null}</div>}
+        actions={<div className="flex flex-wrap gap-2">{kids.length > 0 && <DisconnectButton path={`/enrollments/${x.id}`} onDone={reload} />}{x.state !== "active" && x.state !== "cancelled" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm("Cancel this connection?\n\nNothing is removed: registered servers, connections, agents, Splunk's read-only user and its token stay. Running a new command on the same server reuses them. To remove them, use Disconnect environment.")) void act(x.id, "cancel"); }}>Cancel</Button> : null}</div>}
       />
       <ErrorBlock error={error} what="the answer" />
       <ol className="v3-noscrollbar flex gap-1 overflow-x-auto" aria-label="Stages" aria-live="polite">
@@ -197,7 +198,7 @@ function Session({ x, busy, act, reload, error }: ViewProps) {
       {kids.length > 0 && (
         <section aria-label="What was found" className="space-y-3">
           <h2 className="font-heading text-base font-medium">What was found</h2>
-          {kids.map((c) => <Found key={c.id} c={c} busy={busy} act={act} />)}
+          {kids.map((c) => <Found key={c.id} c={c} busy={busy} act={act} reload={reload} />)}
         </section>
       )}
     </>
@@ -205,7 +206,7 @@ function Session({ x, busy, act, reload, error }: ViewProps) {
 }
 
 /** One thing the command found: its result, what it's doing, and what it needs. */
-function Found({ c, busy, act }: { c: Detail; busy: boolean; act: ViewProps["act"] }) {
+function Found({ c, busy, act, reload }: { c: Detail; busy: boolean; act: ViewProps["act"]; reload: () => void }) {
   const admin = useAuth().me?.user.role === "admin";
   const [word, tone] = stateOf(c);
   const now = nowOf(c.steps);
@@ -215,7 +216,7 @@ function Found({ c, busy, act }: { c: Detail; busy: boolean; act: ViewProps["act
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <h3 className="truncate text-sm font-medium"><Link to={`/connect/${c.id}`} className="hover:underline">{c.name}</Link></h3>
-          <p className="text-xs text-muted-foreground">{c.label}{c.splunk ? ` · ${c.splunk.name}${c.splunk.version ? ` ${c.splunk.version}` : ""}` : ""} · {c.environment}</p>
+          <p className="text-xs text-muted-foreground">{c.customer ? `${c.customer} · ` : ""}{c.label}{c.splunk ? ` · ${c.splunk.name}${c.splunk.version ? ` ${c.splunk.version}` : ""}` : ""} · {c.environment}</p>
         </div>
         <div className="flex items-center gap-2">
           <StatusBadge tone={tone} label={word} />
@@ -224,7 +225,7 @@ function Found({ c, busy, act }: { c: Detail; busy: boolean; act: ViewProps["act
         </div>
       </div>
       {now && !waiting?.help && <p className="flex items-start gap-2 text-sm"><span className="mt-0.5 flex size-5 shrink-0 items-center justify-center">{MARK[now.state === "pending" && c.state === "running" ? "running" : now.state]}</span><span className="min-w-0"><span className="font-medium">{now.title}</span>{now.detail && <span className="block text-xs break-words text-muted-foreground">{now.detail}</span>}</span></p>}
-      {waiting?.help && <HelpCard title={waiting.title} h={waiting.help} />}
+      {waiting?.help && <HelpCard title={waiting.title} h={waiting.help} id={c.id} onDone={reload} />}
       <details className="text-sm">
         <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">{c.steps.filter((s) => s.state === "done").length} of {c.steps.length} steps done</summary>
         <Steps steps={c.steps} />
@@ -271,7 +272,7 @@ function One({ x, busy, act, reload, error }: ViewProps) {
             {admin && x.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act(x.id, "retry")}>Retry</Button>}
             {admin && x.state === "active" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(x.id, "retry", { all: true })}>Check everything again</Button>}
             {admin && x.state !== "cancelled" && <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm(`Stop managing ${x.name} here?\n\nNothing is removed: the server, its connections, agents and Splunk's read-only user stay. Connecting it again reuses them. To remove them, use Disconnect environment.`)) void act(x.id, "cancel"); }}>{x.state === "active" ? "Forget" : "Cancel"}</Button>}
-            <DisconnectButton id={x.id} onDone={reload} />
+            <DisconnectButton path={`/enrollments/${x.id}`} onDone={reload} />
           </div>
         }
       />
@@ -281,10 +282,10 @@ function One({ x, busy, act, reload, error }: ViewProps) {
           {me?.role === "admin" || me?.role === "soc_lead" ? <form className="flex flex-wrap items-end gap-3" onSubmit={send("approve")}>{field}<Button type="submit" disabled={busy || !password}><ShieldCheck aria-hidden /> Approve</Button><Button type="button" variant="outline" disabled={busy} onClick={() => void act(x.id, "decline")}>Decline</Button></form> : <p className="text-sm">A SOC lead or another admin approves it here.</p>}
         </Panel>
       )}
-      {waiting?.help && <HelpCard title={waiting.title} h={waiting.help} />}
+      {waiting?.help && <HelpCard title={waiting.title} h={waiting.help} id={x.id} onDone={reload} />}
       <Panel title="Steps"><Steps steps={x.steps} /></Panel>
       {admin && x.canChange && x.state === "active" && (
-        <Panel title="Let OpsX change this Splunk" note="Start, stop, restart and approved configuration changes. Every single change still needs its own approval.">
+        <Panel title="Let OpsX change this Splunk's configuration" note="Approved configuration changes only. Every single change still needs its own approval.">
           <form className="flex flex-wrap items-end gap-3" onSubmit={send("allow-changes")}>{field}<Button type="submit" variant="outline" disabled={busy || !password}>Switch it on</Button></form>
           {x.environment === "production" && <p className="mt-2 text-xs text-status-warn">Production: another SOC lead or admin approves it first.</p>}
         </Panel>
@@ -387,8 +388,16 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
   );
 }
 
-function HelpCard({ title, h }: { title: string; h: Help }) {
+function HelpCard({ title, h, id, onDone }: { title: string; h: Help; id?: string; onDone?: () => void }) {
   const [copied, copy] = useCopy();
+  if (h.owner && id)
+    return (
+      <section role="status" className="space-y-3 rounded-2xl border border-primary/40 bg-primary/5 p-4">
+        <h4 className="font-heading text-sm font-medium">{title}</h4>
+        <p className="text-sm text-muted-foreground">{h.why} OpsX goes on by itself after this.</p>
+        <OwnerForm path={`/enrollments/${id}/owner`} current={h.owner.suggested} askControl={h.owner.askControl} submit="Confirm" onDone={onDone ?? (() => undefined)} />
+      </section>
+    );
   return (
     <section role="status" className="space-y-3 rounded-2xl border border-status-warn/50 bg-status-warn/5 p-4">
       <h4 className="flex items-center gap-2 font-heading text-sm font-medium"><CircleAlert className="size-4 text-status-warn" aria-hidden /> Needs you: {title}</h4>

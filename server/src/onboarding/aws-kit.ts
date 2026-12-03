@@ -27,12 +27,16 @@ export const SERVER_DOCS: Record<ServerCapability, { channel: string; installer:
   files: { channel: "OpsX-FileRead", installer: "OpsX-Install-Files" },
   discover: { channel: "OpsX-RecoveryExport", installer: "OpsX-Install-Recovery" },
   splunk_config_read: { channel: "OpsX-SplunkConfig", installer: "OpsX-Install-Splunk" },
-  splunk_control: { channel: "OpsX-SplunkControl", installer: "OpsX-Install-SplunkChange" },
+  splunk_control: { channel: "OpsX-SplunkControl", installer: "OpsX-Install-Splunk" },
   splunk_config_apply: { channel: "OpsX-SplunkConfigApply", installer: "OpsX-Install-SplunkChange" },
 };
-/** Read-only server capabilities, and the ones that can change Splunk (a separate yes in AWS and in OpsX). */
+/**
+ * Read-only server capabilities; service control (status and logs, and start, stop and restart as approved operations),
+ * which the person running the script allows; and configuration changes (a separate yes there and in OpsX).
+ */
 export const READ_CAPS: ServerCapability[] = ["discover", "files", "splunk_config_read"];
-export const CHANGE_CAPS: ServerCapability[] = ["splunk_control", "splunk_config_apply"];
+export const CHANGE_CAPS: ServerCapability[] = ["splunk_config_apply"];
+export const serverCaps = (control: boolean): ServerCapability[] => [...READ_CAPS, ...(control ? (["splunk_control"] as const) : [])];
 
 export function parseInstall(stdout: string): { have: string | null; want: string; link: string | null } | null {
   const m = /^OPSXINSTALL1 \S+ have=(\S+) want=(\S+)$/m.exec(stdout);
@@ -53,8 +57,8 @@ export function iamTemplate(): Record<string, unknown> {
   return {
     AWSTemplateFormatVersion: "2010-09-09",
     Description: `OpsX connection ${instanceTag()}: roles OpsX may assume. Delete this stack to disconnect.`,
-    Parameters: { Principal: { Type: "String", Description: "The IAM role OpsX runs as" }, Cost: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Change: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] } },
-    Conditions: { Cost: { "Fn::Equals": [{ Ref: "Cost" }, "yes"] }, Change: { "Fn::Equals": [{ Ref: "Change" }, "yes"] } },
+    Parameters: { Principal: { Type: "String", Description: "The IAM role OpsX runs as" }, Cost: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Control: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Change: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] } },
+    Conditions: { Control: { "Fn::Equals": [{ Ref: "Control" }, "yes"] }, Cost: { "Fn::Equals": [{ Ref: "Cost" }, "yes"] }, Change: { "Fn::Equals": [{ Ref: "Change" }, "yes"] } },
     Resources: {
       ReadRole: role(n.read, "OpsX: read-only (inventory, security)", [{ PolicyName: "OpsXReadOnly", PolicyDocument: policyDocument([], null) }]),
       CostRole: { ...role(n.cost, "OpsX: read-only (cost)", [{ PolicyName: "OpsXBillingReadOnly", PolicyDocument: billingPolicy() }]), Condition: "Cost" },
@@ -65,6 +69,7 @@ export function iamTemplate(): Record<string, unknown> {
           { Sid: "ReadResultsAndAgents", Effect: "Allow", Action: ["ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation"], Resource: "*" },
           { Sid: "ReadTheScriptsProgress", Effect: "Allow", Action: "ssm:GetParameter", Resource: { "Fn::Sub": `arn:aws:ssm:*:\${AWS::AccountId}:parameter${reportName()}` } },
         ]),
+        { "Fn::If": ["Control", policy("OpsXSplunkControl", [{ Sid: "OnlyOpsXControlDocument", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(["splunk_control"]).slice(0, 1) }]), { Ref: "AWS::NoValue" }] },
         { "Fn::If": ["Change", policy("OpsXSplunkChange", [{ Sid: "OnlyOpsXChangeDocuments", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(CHANGE_CAPS) }]), { Ref: "AWS::NoValue" }] },
       ]),
     },
@@ -120,6 +125,7 @@ export interface Report {
   account: string;
   regions: string[];
   cost: boolean;
+  control: boolean;
   change: boolean;
   environment: "production" | "staging" | "test" | "lab";
   servers: ReportServer[];
@@ -147,7 +153,7 @@ export function readReport(text: string): Report | null {
     return state && /^i-[0-9a-f]{8,17}$/.test(str(s.i, 30)) && REGION.test(str(s.r, 30)) ? [{ id: str(s.i, 30), region: str(s.r, 30), name: str(s.n, 40), ip: IP.test(str(s.ip, 20)) ? str(s.ip, 20) : null, state, detail: str(s.d, 120) }] : [];
   });
   return {
-    session: str(v.s, 40), stage, account: str(v.account, 20), regions, cost: v.cost === true, change: v.change === true,
+    session: str(v.s, 40), stage, account: str(v.account, 20), regions, cost: v.cost === true, control: v.control === true, change: v.change === true,
     environment: (["production", "staging", "test", "lab"] as const).find((x) => x === v.env) ?? "production", servers, message: str(v.msg, 300),
   };
 }

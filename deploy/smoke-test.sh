@@ -370,6 +370,17 @@ check "disconnect refuses a list that changed" 'Something changed' "$(call "$JAR
 check "disconnect needs an admin" 'HTTP403' "$(call "$JAR2" GET "/enrollments/$KID/disconnect")"
 check "disconnect removes the rest" '"connections":1' "$(call "$JAR" POST "/enrollments/$KID/disconnect" "{\"password\":\"long-password-123\",\"seen\":\"$SEEN\"}")"
 check "and only that" 'smoke files|1|0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT string_agg(name, ',') FROM connections WHERE name LIKE 'smoke %'), (SELECT count(*) FROM server_file_access), (SELECT count(*) FROM recovery_agents)")"
+# Connections › Manage (ADR-0023)
+EKEY=00000000-0000-4000-8000-0000000000d2
+check "environments group a connection under its server" '"key":"server:00000000-0000-4000-8000-0000000000d2"' "$(call "$JAR" GET /environments)"
+check "environments need sign-in" 'HTTP401' "$(call "$(mktemp)" GET /environments)"
+check "a capability can be switched off" '"ok":true' "$(call "$JAR" POST "/environments/servers/$EKEY/capabilities/files" '{"action":"off"}')"
+check "and shows as off, not failed" '"id":"files","label":"Files","connection":"00000000-0000-4000-8000-0000000000c2","checkedAt":null,"state":"off"' "$(call "$JAR" GET /environments)"
+check "an unknown capability is refused" 'HTTP404' "$(call "$JAR" POST "/environments/servers/$EKEY/capabilities/splunk_control" '{"action":"check"}')"
+check "one owner only" 'Choose a customer' "$(call "$JAR" POST "/environments/servers/$EKEY/owner" '{"shared":true,"newCustomer":"X"}')"
+check "a new customer while assigning" '"customer":"Smoke Owner"' "$(call "$JAR" POST "/environments/servers/$EKEY/owner" '{"newCustomer":"Smoke Owner"}')"
+check "the same name isn't made twice" 'exists already' "$(call "$JAR" POST "/environments/servers/$EKEY/owner" '{"newCustomer":"smoke owner"}')"
+check "back to shared" '"customer":"Shared"' "$(call "$JAR" POST "/environments/servers/$EKEY/owner" '{"shared":true}')"
 call "$JAR" DELETE /servers/00000000-0000-4000-8000-0000000000d2 >/dev/null
 check "removing a server by hand removes its set-ups" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM server_file_access")"
 check "so its connection can be deleted" '"ok":true' "$(call "$JAR" DELETE /connections/00000000-0000-4000-8000-0000000000c2)"

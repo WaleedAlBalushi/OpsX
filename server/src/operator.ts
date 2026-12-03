@@ -128,6 +128,7 @@ async function stillAllowed(op: Row): Promise<string | null> {
       customer_id: c.customerId,
       resource_type: SPLUNK_RESOURCE,
       environment: c.environment,
+      resource_id: op.resource_id,
       risk: splunkRisk(a, c.environment),
     });
     return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;

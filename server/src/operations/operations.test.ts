@@ -41,6 +41,11 @@ const ctx = (p: Partial<PolicyContext> = {}): PolicyContext => ({
 });
 
 describe("operation policy", () => {
+  it("a rule for one resource covers that resource and nothing else", () => {
+    const r = [rule({ effect: "approve", resource_id: "splunk-1", resource_type: "splunk_service" })];
+    expect(decide(r, ctx({ resource_type: "splunk_service", resource_id: "splunk-1", action: "splunk.start" })).decision).toBe("approve");
+    for (const other of ["splunk-2", undefined]) expect(decide(r, ctx({ resource_type: "splunk_service", resource_id: other, action: "splunk.start" })).decision).toBe("deny");
+  });
   it("denies by default and for viewers", () => {
     expect(decide([], ctx()).decision).toBe("deny");
     expect(

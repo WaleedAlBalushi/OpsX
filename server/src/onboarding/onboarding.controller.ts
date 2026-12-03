@@ -1,17 +1,18 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Req } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
-import { checkPassword, LOCKED_TEXT } from "../auth/credentials";
 import { allowedCustomers, CustomerScope } from "../auth/customer-scope";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query, tx } from "../db";
 import { seal } from "../security/secretbox";
 import { uuid } from "../validate";
 import { ownRole } from "./aws-account";
-import { closeSessions, planHash, planOf, removePlanned } from "./disconnect";
+import { confirm } from "./confirm";
+import { closeSessions, disconnectNow, planHash, planOf } from "./disconnect";
 import { CHANGE_CAPS, COMMAND_HOURS, COMMAND_LIMIT, connectCommand } from "./aws-kit";
 import { siemKinds } from "../siem/adapters";
 import { adapterOf } from "./registry";
 import { enrollmentOf } from "./runner";
+import { resolveOwner, setOwner } from "./owner";
 import { keysOf, linkedInstances } from "./servers";
 import { newSessionKeys, publicOf, readAnswer, sshPublicOf } from "./splunk-link";
 import { summaryOf, type StepRow } from "./state";
@@ -24,14 +25,6 @@ import type { Enrollment } from "./types";
 
 type B = Record<string, unknown> | undefined;
 const ANY_STATE = ["awaiting_approval", "running", "needs_you", "failed", "active", "cancelled"];
-
-async function confirm(req: AuthedRequest, b: B, what: string) {
-  if (typeof b?.password !== "string" || !b.password) throw new ForbiddenException(`Enter your password to ${what}.`);
-  const c = await checkPassword(req.auth.user, b.password);
-  if (c.result === "ok") return;
-  await audit(req.auth.user, "enrollment.confirm_refused", { type: "user", id: req.auth.user.id }, { what }, clientIp(req));
-  throw new ForbiddenException(c.result === "locked" ? LOCKED_TEXT : "That password is wrong.");
-}
 
 type FullStep = StepRow & { enrollment_id: string; stage: string; title: string; detail: string | null; help: unknown };
 const stepsOf = (ids: string[]) =>
@@ -152,6 +145,26 @@ export class OnboardingController {
     return { ok: true };
   }
 
+  /**
+   * Who this server belongs to: an existing customer, a new one, or shared. With `allowRequests`, a rule is made that lets
+   * start, stop and restart of this one Splunk be requested, each with another person's approval. The pipeline goes on.
+   */
+  @Post(":id/owner")
+  @Roles("admin")
+  async owner(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const e = await this.mine(id, ["running", "needs_you", "active", "failed"]);
+    if (!e.server_id) throw new ConflictException("The server isn't registered yet. Wait a moment.");
+    const r = await tx(async (c) => {
+      const o = await resolveOwner(c, b);
+      const moved = await setOwner(c, e.server_id!, o.id);
+      await c.query("UPDATE enrollments SET facts = facts || $2::jsonb, next_run_at = NOW() WHERE id = $1", [e.id, JSON.stringify({ owner: { by: req.auth.user.id, requests: b?.allowRequests === true } })]);
+      return { ...o, ...moved };
+    });
+    if (r.created) await audit(req.auth.user, "customer.created", { type: "customer", id: r.id! }, { name: r.name, from: "add connection" }, clientIp(req));
+    await audit(req.auth.user, "enrollment.owner_confirmed", { type: "enrollment", id: e.id }, { name: e.name, customer: r.name, splunk: r.siem, allowRequests: b?.allowRequests === true }, clientIp(req));
+    return { ok: true, customer: r.name };
+  }
+
   /** Lets OpsX change this server's Splunk: the admin's password, and in production another person's. */
   @Post(":id/allow-changes")
   @Roles("admin")
@@ -241,7 +254,7 @@ export class OnboardingController {
   @Roles("admin")
   async disconnectPlan(@Param("id") id: string) {
     const e = await this.mine(id, ANY_STATE);
-    const { all: _all, ...plan } = await tx((c) => planOf(c, e));
+    const { all: _all, ...plan } = await tx((c) => planOf(c, { e }));
     return { ...plan, seen: planHash(plan), name: e.name };
   }
 
@@ -253,28 +266,7 @@ export class OnboardingController {
   @Roles("admin")
   async disconnect(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
     const e = await this.mine(id, ANY_STATE);
-    await confirm(req, b, "disconnect this");
-    const first = await tx((c) => planOf(c, e));
-    if (first.blockers.length) throw new ConflictException(first.blockers.join(" "));
-    if (b?.seen !== planHash(first)) throw new ConflictException("Something changed since you opened this list. Look at it again.");
-    // Stop first, so no step starts. One that is running may still add something: then wait for it.
-    const ids = first.all.map((x) => x.id);
-    await query("UPDATE enrollments SET state = 'cancelled', finished_at = NOW(), updated_at = NOW() WHERE id = ANY($1) AND state <> 'cancelled'", [ids]);
-    // Sessions that started one of them count too.
-    const busy = () => one("SELECT 1 FROM enrollments WHERE lease_until > NOW() AND (id = ANY($1) OR (provider = 'session' AND facts->'children' ?| $1::text[]))", [ids]);
-    for (let n = 0; n < 20 && (await busy()); n++) await new Promise((r) => setTimeout(r, 1000));
-    if (await busy()) throw new ConflictException("The connection is stopped, but its last step is still finishing. Nothing was removed yet: press Disconnect again in a minute.");
-    const done = await tx(async (c) => {
-      const p = await planOf(c, e);
-      if (p.blockers.length || planHash(p) !== planHash(first)) throw new ConflictException(["The connection is stopped, but something changed meanwhile. Nothing was removed yet: look at the list again.", ...p.blockers].join(" "));
-      await removePlanned(c, p);
-      return p;
-    });
-    await audit(req.auth.user, "enrollment.disconnected", { type: "enrollment", id: e.id }, {
-      name: e.name, enrollments: done.enrollments.map((x) => x.name), servers: done.servers.map((s) => s.name), connections: done.connections.map((k) => k.name),
-      setUps: done.setUps.map((s) => `${s.label} of ${s.name}`), kept: done.kept.map((k) => k.name), alsoRemoved: done.also,
-    }, clientIp(req));
-    return { ok: true, outside: done.outside, removed: { servers: done.servers.length, connections: done.connections.length, setUps: done.setUps.length } };
+    return disconnectNow(req, b, { e }, { type: "enrollment", id: e.id, name: e.name });
   }
 
   private async mine(id: string, states: string[]): Promise<Enrollment> {

@@ -15,6 +15,11 @@ One button, one command (ADR-0021). Admins start; engineers and SOC leads can fo
 
 The command works for 24 hours, holds no secret, and is safe to run again: it goes on where it was.
 
+## What OpsX asks on its page
+
+**Who it belongs to**, once per server: an existing customer, a new one, or shared. What is known is filled in. With Splunk on it, one
+tick says whether engineers may *request* start, stop and restart of that Splunk. After **Confirm** it goes on by itself.
+
 ## What it asks in AWS
 
 | Question | Advice |
@@ -22,7 +27,8 @@ The command works for 24 hours, holds no secret, and is safe to run again: it go
 | Which servers may OpsX use? | Numbers or `all`. OpsX installs read-only agents there. Enter = none |
 | Environment | `lab`, `test`, `staging`; Enter = production (the strictest approvals) |
 | Read costs too? | About $0.01 per Cost Explorer request, at most 20 a day |
-| Start, stop and reconfigure Splunk later? | Only a permission in AWS; see "Splunk changes" |
+| Read the Splunk service's status and logs, and start, stop or restart it? | Enter = yes. Each start, stop or restart still needs approval in OpsX |
+| Change Splunk's configuration files later? | Only a permission in AWS; see "Splunk changes" |
 | Continue? | Before this, nothing is changed |
 | Splunk admin sign-in, per Splunk server | Typed on that server through Session Manager; never sent to OpsX |
 | Allow TCP 8089 from the OpsX server? | Only when needed, and only from OpsX's security group |
@@ -71,6 +77,21 @@ Cancelling only stops the connection; nothing is removed. Running a new command 
 After switching a server from SSH to CloudShell, its old `opsx-… · <server>` SSH connections are no longer used by its set-ups.
 They can be deleted in Settings › Connections; OpsX refuses while something still needs one.
 
+## Manage what is connected
+
+Settings › Connections › **Manage**: one card per server or AWS account, with its customer, identity, status and capabilities.
+
+| You want to | Do |
+|---|---|
+| Know if a part works now | *Check* next to it (engineers and up) |
+| Stop OpsX from using a part | *Switch off* (admins). Nothing is uninstalled; *Switch on* brings it back |
+| Move a server to another customer | *Change* next to the customer. Its Splunk moves too; baselines and history stay |
+| Let start and stop be requested | *Allow requests* at Splunk service control |
+| See or edit the technical connections | Open *Technical connections* on the card |
+| Remove all of it | *Disconnect environment* (below) |
+
+*Connections used by nothing* on top are leftovers. Delete them there.
+
 ## Disconnect environment
 
 Removes a connection from OpsX completely: also a failed or cancelled one. Settings › Add connection › the connection ›
@@ -94,7 +115,9 @@ connect again. On an AWS account it disconnects the account and its servers; on 
 ## After connecting
 
 - **Baselines** are proposed, never approved, by OpsX. Approve them under the customer.
-- **Splunk changes:** open the server's connection (Settings › Add connection) and *Switch it on* with your password. In
+- **Service control** is ready: Splunk › its Control view. Status and logs at once; start, stop and restart as requests another person
+  approves. If requests weren't allowed while connecting: Connections › Manage › *Allow requests*.
+- **Splunk configuration changes:** open the server's connection (Settings › Add connection) and *Switch it on* with your password. In
   production another SOC lead or admin approves. Every change still needs its own approval.
 - **The Splunk token ends after 90 days.** Then *Check everything again* on the server's connection brings the sign-in back. OpsX
   doesn't warn before the end yet.

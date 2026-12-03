@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
 import type { PoolClient, QueryResultRow } from "pg";
+import { ConflictException } from "@nestjs/common";
+import { audit, clientIp } from "../audit";
+import type { AuthedRequest } from "../auth/guard";
+import { one, query, tx } from "../db";
+import { siemKinds } from "../siem/adapters";
+import { confirm } from "./confirm";
 import type { Enrollment } from "./types";
 
 // Disconnect an environment (ADR-0022): everything one connection made in OpsX, removed together. `planOf` says what goes,
@@ -27,6 +33,8 @@ export const planHash = (p: Plan): string =>
   createHash("sha256").update(JSON.stringify([p.enrollments, p.servers, p.setUps, p.connections, p.kept, p.blockers])).digest("hex").slice(0, 32);
 
 const rows = async <T extends QueryResultRow>(c: PoolClient, sql: string, args: unknown[]): Promise<T[]> => (await c.query<T>(sql, args)).rows;
+/** Where it begins: a connection made by Add connection, or a registered server (also one set up by hand). */
+export type Start = { e: Enrollment; serverId?: string } | { e?: undefined; serverId: string };
 const OPEN = ["pending_approval", "queued", "prechecking", "executing", "verifying"];
 
 /** The enrollments that belong together: a session's, an account's servers, and earlier ones of the same servers. */
@@ -41,35 +49,42 @@ async function family(c: PoolClient, e: Enrollment): Promise<Enrollment[]> {
   );
 }
 
-export async function planOf(c: PoolClient, e: Enrollment): Promise<Plan & { all: Enrollment[] }> {
-  const all = await family(c, e);
+export async function planOf(c: PoolClient, start: Start): Promise<Plan & { all: Enrollment[] }> {
+  const e = start.e;
+  const all = e ? await family(c, e) : [];
   const ids = all.map((x) => x.id);
   const kept: Plan["kept"] = [];
   const blockers: string[] = [];
 
   // A cancelled connection whose server is connected again: the living one is the place to disconnect.
-  const alive = e.state === "cancelled" && e.server_id ? all.find((x) => x.server_id === e.server_id && x.state !== "cancelled") : undefined;
+  const alive = e?.state === "cancelled" && e.server_id ? all.find((x) => x.server_id === e!.server_id && x.state !== "cancelled") : undefined;
   if (alive) blockers.push(`${alive.name} was connected again since. Disconnect that connection instead.`);
 
-  // Servers: the ones Add connection registered. One registered by hand before stays, without these set-ups.
+  // Servers: the ones Add connection registered. One registered by hand before stays, without these set-ups, unless the
+  // person asked to disconnect that server itself.
   const servers = await rows<{ id: string; name: string; made: boolean; gone: boolean }>(
     c,
     `SELECT s.id, s.name, s.deleted_at IS NOT NULL AS gone, s.created_at >= (SELECT min(x.created_at) FROM enrollments x WHERE x.server_id = s.id) AS made
-     FROM servers s WHERE s.id IN (SELECT server_id FROM enrollments WHERE id = ANY($1)) ORDER BY s.name, s.id FOR UPDATE OF s`,
-    [ids],
+     FROM servers s WHERE s.id IN (SELECT server_id FROM enrollments WHERE id = ANY($1)) OR s.id = $2 ORDER BY s.name, s.id FOR UPDATE OF s`,
+    [ids, start.serverId ?? null],
   );
+  for (const s of servers) if (s.id === start.serverId) s.made = true;
   const here = servers.map((s) => s.id);
   const drop = servers.filter((s) => s.made || s.gone).map((s) => s.id);
   for (const s of servers) if (!s.made && !s.gone) kept.push({ name: s.name, why: "The server was registered by hand before. Its set-ups made here go." });
 
-  // Connections made by these enrollments, and the change connections that only exist for an account that goes.
+  // Connections made by these enrollments, and the change connections that only exist for an account that goes. For a server
+  // the person picked: also the ones made by hand for it. What anything else uses is kept below.
   const made = await rows<{ id: string; name: string; kind: string }>(
     c,
-    `WITH mine AS (SELECT id FROM connections WHERE enrollment_id = ANY($1))
+    `WITH mine AS (SELECT id FROM connections WHERE enrollment_id = ANY($1)
+       OR (enrollment_id IS NULL AND id IN (SELECT connection_id FROM server_capabilities WHERE server_id = $2 UNION SELECT splunk_connection_id FROM server_capabilities WHERE server_id = $2
+                 UNION SELECT connection_id FROM execution_bindings WHERE server_id = $2))
+       OR (kind::text = ANY($3) AND enrollment_id IS NULL AND EXISTS (SELECT 1 FROM servers s WHERE s.id = $2 AND s.address = connections.host AND s.customer_id IS NOT DISTINCT FROM connections.customer_id)))
      SELECT id, name, kind::text AS kind FROM connections
      WHERE id IN (SELECT id FROM mine) OR id IN (SELECT x.connection_id FROM aws_change_connections x JOIN aws_accounts a ON a.id = x.account_ref WHERE a.connection_id IN (SELECT id FROM mine))
      ORDER BY name, id`,
-    [ids],
+    [ids, start.serverId ?? null, siemKinds()],
   );
   // Used by anything that isn't part of this environment: it stays.
   const elsewhere = await rows<{ id: string; what: string }>(
@@ -128,6 +143,7 @@ export async function planOf(c: PoolClient, e: Enrollment): Promise<Plan & { all
     await count("maintenance windows of these connections", "maintenance_windows WHERE connection_id = ANY($1)", [gone]),
     await count("stored AWS resources (read again when you reconnect)", "aws_resources WHERE account_id = ANY($1)", [acc]),
     await count("operation rules for this AWS account", "operation_policies WHERE account_ref = ANY($1)", [acc]),
+    await count("operation rules for these connections only", "operation_policies WHERE resource_id = ANY($1::text[])", [gone]),
     await count("clone plans into this AWS account", "clone_plans WHERE target_account_ref = ANY($1)", [acc]),
   ].filter((x) => x.count > 0);
 
@@ -138,11 +154,40 @@ export async function planOf(c: PoolClient, e: Enrollment): Promise<Plan & { all
     setUps: setUps.map(({ kind, label, key, name }) => ({ kind, label, key, name })),
     connections, kept, also, blockers,
     outside: {
-      servers: [...new Set(all.filter((x) => x.server_id).map((x) => x.name))],
+      servers: [...new Set([...all.filter((x) => x.server_id).map((x) => x.name), ...servers.filter((s) => s.id === start.serverId).map((s) => s.name)])],
       splunk: [...new Set(all.filter((x) => x.facts.splunk).map((x) => x.name))],
       aws: accounts.flatMap((a) => (a.account ? [a.account] : [])),
     },
   };
+}
+
+/**
+ * Disconnect: the password, then the same list as the person saw, then everything in one transaction. Used by Add connection
+ * and by Connections › Manage.
+ */
+export async function disconnectNow(req: AuthedRequest, b: Record<string, unknown> | undefined, start: Start, what: { type: string; id: string; name: string }) {
+  await confirm(req, b, "disconnect this");
+  const first = await tx((c) => planOf(c, start));
+  if (first.blockers.length) throw new ConflictException(first.blockers.join(" "));
+  if (b?.seen !== planHash(first)) throw new ConflictException("Something changed since you opened this list. Look at it again.");
+  // Stop first, so no step starts. One that is running may still add something: then wait for it.
+  const ids = first.all.map((x) => x.id);
+  await query("UPDATE enrollments SET state = 'cancelled', finished_at = NOW(), updated_at = NOW() WHERE id = ANY($1) AND state <> 'cancelled'", [ids]);
+  // Sessions that started one of them count too.
+  const busy = () => one("SELECT 1 FROM enrollments WHERE lease_until > NOW() AND (id = ANY($1) OR (provider = 'session' AND facts->'children' ?| $1::text[]))", [ids]);
+  for (let n = 0; n < 20 && (await busy()); n++) await new Promise((r) => setTimeout(r, 1000));
+  if (await busy()) throw new ConflictException("The connection is stopped, but its last step is still finishing. Nothing was removed yet: press Disconnect again in a minute.");
+  const done = await tx(async (c) => {
+    const p = await planOf(c, start);
+    if (p.blockers.length || planHash(p) !== planHash(first)) throw new ConflictException(["The connection is stopped, but something changed meanwhile. Nothing was removed yet: look at the list again.", ...p.blockers].join(" "));
+    await removePlanned(c, p);
+    return p;
+  });
+  await audit(req.auth.user, "enrollment.disconnected", { type: what.type, id: what.id }, {
+    name: what.name, enrollments: done.enrollments.map((x) => x.name), servers: done.servers.map((s) => s.name), connections: done.connections.map((k) => k.name),
+    setUps: done.setUps.map((s) => `${s.label} of ${s.name}`), kept: done.kept.map((k) => k.name), alsoRemoved: done.also,
+  }, clientIp(req));
+  return { ok: true, outside: done.outside, removed: { servers: done.servers.length, connections: done.connections.length, setUps: done.setUps.length } };
 }
 
 /** Removes exactly the plan. The caller checked the password, the plan's hash and that no step is running. */
@@ -158,6 +203,7 @@ export async function removePlanned(c: PoolClient, p: Plan & { all: Enrollment[]
   const secrets = (await c.query<{ id: string }>(
     "SELECT secret_id AS id FROM connections WHERE id = ANY($1) AND secret_id IS NOT NULL UNION SELECT macro_secret_id FROM splunk_search_access WHERE splunk_connection_id = ANY($1) AND macro_secret_id IS NOT NULL UNION SELECT key_secret_id FROM enrollments WHERE id = ANY($2) AND key_secret_id IS NOT NULL", [gone, ids])).rows.map((r) => r.id);
   await c.query("DELETE FROM connections WHERE id = ANY($1)", [gone]);
+  await c.query("DELETE FROM operation_policies WHERE resource_id = ANY($1::text[])", [gone]);
   // Servers are marked removed, as by hand: evidence and history keep their name.
   await c.query("UPDATE servers SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY($1) AND deleted_at IS NULL", [servers]);
   await c.query("UPDATE enrollments SET state = 'cancelled', finished_at = COALESCE(finished_at, NOW()), updated_at = NOW(), key_secret_id = NULL WHERE id = ANY($1)", [ids]);

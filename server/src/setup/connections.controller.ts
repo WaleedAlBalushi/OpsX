@@ -437,6 +437,7 @@ export class ConnectionsController {
       );
     await tx(async (c) => {
       await c.query("DELETE FROM connections WHERE id = $1", [id]);
+      await c.query("DELETE FROM operation_policies WHERE resource_id = $1::text", [id]);
       if (row.secret_id)
         await c.query("DELETE FROM secrets WHERE id = $1", [row.secret_id]);
     });
