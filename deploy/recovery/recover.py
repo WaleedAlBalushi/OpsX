@@ -23,7 +23,7 @@ import sys
 import time
 import zlib
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 MARK = "OPSXRC1 "
 BUDGET = 22000  # characters; SSM keeps 24,000 of stdout
 PAGE_BYTES = 11000  # compressed inventory bytes per "inventory" answer
@@ -567,7 +567,7 @@ def detect_splunk(procs, secrets, measure_queue):
     return apps
 
 
-def detect_postgres(procs, measure_queue):
+def detect_postgres(procs, measure_queue, splunks=()):
     apps, seen = [], set()
     clusters = []
     rc, txt = run(["pg_lsclusters", "--no-header"], 10)
@@ -588,6 +588,11 @@ def detect_postgres(procs, measure_queue):
         if d in seen:
             continue
         seen.add(d)
+        host = next((s for s in splunks if under(os.path.realpath(d), os.path.realpath(s["home"]))), None)
+        if host:  # Splunk Enterprise 10 ships and runs its own PostgreSQL: a part of Splunk, never an application of its own
+            host["bundled"] = host.get("bundled", []) + [{"name": "PostgreSQL", "version": c["version"], "dataDir": d, "running": c["status"] == "online"}]
+            host["warnings"].append("Splunk runs its own PostgreSQL %s in %s. Copying those files while Splunk runs isn't a safe backup: use Splunk's own backup for it." % (c["version"] or "(version unknown)", d))
+            continue
         owner = c["owner"] or "postgres"
         app = {"adapter": "postgresql", "name": "PostgreSQL", "support": "supported", "version": c["version"], "dataDir": d,
                "port": c["port"], "running": c["status"] == "online", "owner": owner, "databases": None, "paths": [{"path": d, "role": "database files (captured with pg_dump, not copied)"}],
@@ -952,7 +957,7 @@ def v_discover(_a, conf):
     ms = mounts()
     procs = processes()
     apps = detect_splunk(procs, secrets, queue)
-    apps += detect_postgres(procs, queue)
+    apps += detect_postgres(procs, queue, apps)
     docker = docker_state(queue, secrets)
     apps += container_apps(docker)
     users, groups = users_groups({a.get("owner") for a in apps if a.get("owner")})

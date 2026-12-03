@@ -14,6 +14,7 @@ import { Check, runDoctor } from "../setup/doctor";
 import { splitLogtype, splitSource } from "./baseline";
 import { dayStart } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
+import { viaOf } from "../execution/tunnel";
 import { concludePipeline, dataPipeline, pipelineSteps } from "./pipeline";
 import { serverOnDataPath } from "./situations";
 import { explainUsage } from "./investigate";
@@ -550,9 +551,10 @@ async function cannotRead(
     kind: string;
     username: string | null;
     tls_fingerprint: string | null;
+    settings: Record<string, unknown> | null;
     ciphertext: string | null;
   }>(
-    `SELECT k.name, k.host, k.port, k.use_tls, k.kind, k.username, k.tls_fingerprint, s.ciphertext
+    `SELECT k.name, k.host, k.port, k.use_tls, k.kind, k.username, k.tls_fingerprint, k.settings, s.ciphertext
      FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1`,
     [connectionId],
   );
@@ -565,6 +567,7 @@ async function cannotRead(
     username: c.username,
     secret: c.ciphertext ? open(c.ciphertext) : null,
     tlsFingerprint: c.tls_fingerprint,
+    via: viaOf(c.settings, c.port),
   });
   const failed = steps.find((s) => s.state === "fail");
   return {

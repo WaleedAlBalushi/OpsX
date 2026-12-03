@@ -87,8 +87,11 @@ interface NewEnrollment {
 
 /** Finds the enrollment of this target or starts it. The same thing is never enrolled twice. */
 async function ensureEnrollment(e: Enrollment, n: NewEnrollment): Promise<string> {
-  const find = () => one<{ id: string }>("SELECT id FROM enrollments WHERE provider = $1 AND target = $2 AND state <> 'cancelled'", [n.provider, n.target]);
+  const find = () => one<{ id: string; customer_id: string | null }>("SELECT id, customer_id FROM enrollments WHERE provider = $1 AND target = $2 AND state <> 'cancelled'", [n.provider, n.target]);
   const have = await find();
+  // Two customers can both have a "splunk-01" at 10.0.0.5. Only an AWS id is the same thing everywhere.
+  if (have && n.provider === "linux_ssh" && have.customer_id && e.customer_id && have.customer_id !== e.customer_id && !n.target.endsWith(e.customer_id))
+    return ensureEnrollment(e, { ...n, target: `${n.target}@${e.customer_id}` });
   if (have) return have.id;
   const input = JSON.stringify({ ...n.input, session: e.id });
   const made = await one<{ id: string }>(
@@ -107,6 +110,8 @@ async function ensureEnrollment(e: Enrollment, n: NewEnrollment): Promise<string
 async function widen(id: string, e: Enrollment, caps: string[], input: Record<string, unknown>): Promise<void> {
   const cur = await one<Enrollment>("SELECT * FROM enrollments WHERE id = $1", [id]);
   if (!cur || cur.state === "cancelled") return;
+  // Started without a customer, and this run names one.
+  if (!cur.customer_id && e.customer_id) await query("UPDATE enrollments SET customer_id = $2 WHERE id = $1", [id, e.customer_id]);
   const capabilities = [...new Set([...cur.capabilities, ...caps])];
   const next: Record<string, unknown> = { ...cur.input, ...input, session: e.id };
   for (const k of ["regions", "serverRegions"]) if (Array.isArray(input[k])) next[k] = [...new Set([...((cur.input[k] as string[] | undefined) ?? []), ...(input[k] as string[])])];

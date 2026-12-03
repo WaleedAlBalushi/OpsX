@@ -543,12 +543,19 @@ def connect_server():
     via_aws = bool(ec2 and ec2["account"] in P.get("known", []))
     say("Found: %s (%s%s). Splunk Enterprise: %s." % (socket.gethostname(), osname, ", AWS EC2 %s" % ec2["instance"] if ec2 else "", "yes" if splunk else "not found"))
     port = re.search(r"(?m)^port (\d+)", run(["/usr/sbin/sshd", "-T"]))
+    if ec2 and not via_aws:
+        say("\nThis is a server in AWS account %s. Paste this same command in AWS CloudShell instead: it connects this account and all its" % ec2["account"])
+        say("servers in one run, opens no SSH, opens Splunk's port for OpsX when you say yes, and there is no line to copy back.")
+        if not ask("Connect only this server, over SSH, anyway?"):
+            raise Stop("Nothing was changed. Open AWS CloudShell, signed in as an administrator, and paste the command there.")
     say("\nThis will, on this server:")
     say("  - install OpsX's read-only agents: discovery%s and files (users opsx-recover, opsx-fsread)" % (", Splunk configuration" if splunk else ""))
     if not via_aws:
         say("  - let OpsX in over SSH (port %s) with a key that can only run those agents" % (port.group(1) if port else "22"))
     if splunk:
         say("  - create a read-only Splunk user for OpsX, after you sign in to Splunk here as its admin")
+        if not via_aws:
+            say("  - let that SSH key reach Splunk's management port on this server itself, so the port needn't be opened on the network")
     if not ask("Continue?"):
         raise Stop("Nothing was changed.")
     env = ask_environment()
@@ -563,6 +570,8 @@ def connect_server():
                 args += [x for g in ("adm", "splunk") if run(["getent", "group", g]) for x in ("--group", g)]
             if name == "OpsX-Install-Splunk":
                 args.append("--config")
+                if not via_aws:
+                    args += ["--config-forward", run([sys.executable, "-I", d + "/splunklink.py", "port"]).strip() or "8089"]
                 os.makedirs("/usr/local/lib/opsx", 0o755, True)
                 shutil.copy(d + "/splunklink.py", "/usr/local/lib/opsx/splunklink.py")
             r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
@@ -580,7 +589,13 @@ def connect_server():
             link = pathlib.Path("/var/lib/opsx/splunk-link").read_text().strip()
     ips = run(["hostname", "-I"]).split()[:6]
     line = code({"kind": "server", "name": socket.gethostname()[:100], "os": osname[:80], "ips": ips, "port": int(port.group(1)) if port else 22, "keys": host_keys(), "ec2": ec2, "splunk": link, "hasSplunk": splunk, "env": env})
-    say("\nDone here. OpsX can't look into this server by itself yet: paste this one line into OpsX's page.\n\n%s\n" % line)
+    say("\nDone here. Give OpsX this one line: on its page press Ctrl+V, or click Paste the line.\n\n%s\n" % line)
+    try:  # OSC 52: terminals that allow it (Windows Terminal, iTerm2, kitty) put the line on your clipboard
+        with open("/dev/tty", "w") as tty:
+            tty.write("\033]52;c;%s\a" % base64.b64encode(line.encode()).decode())
+        say("Many terminals have copied it already. If Ctrl+V does nothing in OpsX, select the line above and copy it.")
+    except OSError:
+        pass
 
 
 # ---- Where does it run? --------------------------------------------------------------------------------------------------

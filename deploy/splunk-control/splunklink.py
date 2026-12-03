@@ -6,13 +6,6 @@ the certificate Splunk really presents, and keeps the answer in /var/lib/opsx/sp
 """
 import base64, getpass, hashlib, json, os, re, secrets, socket, ssl, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
 
-if len(sys.argv) < 3 or not re.match(r"^[0-9a-f-]{36}$", sys.argv[1]):
-    sys.exit("Use the command OpsX shows.")
-if os.geteuid() != 0:
-    sys.exit("Run it with sudo.")
-NONCE = sys.argv[1]
-KEY = base64.b64decode(sys.argv[2])
-
 
 def mapped_port():
     """The management port on this server: Docker may publish it under another number."""
@@ -26,6 +19,14 @@ def mapped_port():
     return 8089
 
 
+if sys.argv[1:] == ["port"]:  # for the connection script
+    sys.exit(print(mapped_port()))
+if len(sys.argv) < 3 or not re.match(r"^[0-9a-f-]{36}$", sys.argv[1]):
+    sys.exit("Use the command OpsX shows.")
+if os.geteuid() != 0:
+    sys.exit("Run it with sudo.")
+NONCE = sys.argv[1]
+KEY = base64.b64decode(sys.argv[2])
 PORT = int(sys.argv[3]) if len(sys.argv) > 3 else mapped_port()
 tty = open("/dev/tty")  # answers come from the terminal, also when the script itself is piped in
 def ask(q):
@@ -69,7 +70,8 @@ if state and str(state["entry"][0]["content"].get("disabled")).lower() in ("1", 
     if ask("Token sign-in is off in this Splunk. Switch it on (for the whole Splunk)? [y/N] ").lower() != "y":
         sys.exit("OpsX needs a token. The role and user were created; run this again when you're ready.")
     call("POST", "/services/admin/token-auth/tokens_auth", {"disabled": "false"})
-tok = call("POST", "/services/authorization/tokens", {"name": "opsx_reader", "audience": "OpsX", "expires_on": "+90d"})["entry"][0]["content"]["token"]
+new = call("POST", "/services/authorization/tokens", {"name": "opsx_reader", "audience": "OpsX", "expires_on": "+90d"})["entry"][0]["content"]
+tok = new["token"]
 body = json.dumps({"n": NONCE, "port": PORT, "username": "opsx_reader", "token": tok, "fingerprint": fp, "version": str(info.get("version")), "serverName": str(info.get("serverName"))}).encode()
 parts = []
 with tempfile.NamedTemporaryFile() as pub:
@@ -83,4 +85,20 @@ fd = os.open("/var/lib/opsx/splunk-link.new", os.O_WRONLY | os.O_CREAT | os.O_TR
 with os.fdopen(fd, "w") as f:
     f.write("OPSXLINK1." + ".".join(parts) + "\n")
 os.replace("/var/lib/opsx/splunk-link.new", "/var/lib/opsx/splunk-link")
+
+
+def retire_old_tokens():
+    """Earlier runs left tokens behind. Splunk keeps the disabled ones in its list; an admin can delete them there."""
+    old = [e["name"] for e in call("GET", "/services/authorization/tokens?count=0&username=opsx_reader")["entry"]
+           if e["content"].get("claims", {}).get("sub") == "opsx_reader" and e["content"].get("status") == "enabled" and e["name"] != new["id"]]
+    if old and ask("opsx_reader has %d older token(s). Disable them? Say no if another OpsX reads this Splunk. [Y/n] " % len(old)).lower() in ("", "y", "yes"):
+        for i in old:
+            call("POST", "/services/authorization/tokens/opsx_reader", {"id": i, "status": "disabled"})
+        print("Disabled. The new token takes over as soon as OpsX has read it.", file=sys.stderr)
+
+
+try:
+    retire_old_tokens()
+except (SystemExit, KeyError, TypeError, AttributeError, OSError) as e:  # the new token works; this is tidying up
+    print("The older tokens were left as they are: %s" % e, file=sys.stderr)
 print("Done. OpsX picks it up from here; only this OpsX can read it.", file=sys.stderr)

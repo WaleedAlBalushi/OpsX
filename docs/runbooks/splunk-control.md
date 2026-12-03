@@ -60,7 +60,7 @@ and `uname -s`. Start, stop and restart are capped at 5 minutes. It never waits 
 1. `sudo useradd --system --create-home --shell /bin/sh opsx-splunkctl && sudo passwd --lock opsx-splunkctl`
 2. `sudo install -m 0440 sudoers-opsx-splunkctl /etc/sudoers.d/opsx-splunkctl && sudo visudo -cf /etc/sudoers.d/opsx-splunkctl`
 3. `~opsx-splunkctl/.ssh/authorized_keys` (700/600), one line:
-   `command="sudo -n /usr/local/bin/opsx-splunkctl",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA… opsx-splunkctl`
+   `command="/usr/local/bin/opsx-splunkctl",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA… opsx-splunkctl`
 4. In OpsX: Settings › Connections › Add connection › **SSH**, user `opsx-splunkctl`, the private key.
 
 ## 3. In OpsX

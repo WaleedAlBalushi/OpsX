@@ -7,8 +7,8 @@ One button, one command (ADR-0021). Admins start; engineers and SOC leads can fo
 
 | To connect | Run it in |
 |---|---|
-| An AWS account, its servers and their Splunk | AWS **CloudShell** of that account, as an administrator |
-| Any other Linux server (and its Splunk) | A terminal on that server; it asks for sudo |
+| **Anything in AWS**: the account, its servers and their Splunk | AWS **CloudShell** of that account, as an administrator. Once, not on each server |
+| A Linux server elsewhere (and its Splunk) | A terminal on that server; it asks for sudo |
 
 3. It shows what it found and everything it will change, and asks first. Watch the OpsX page: it follows by itself and opens
    the new workspace.
@@ -44,12 +44,35 @@ It writes the IAM template and every document to `./opsx-review` and changes not
 |---|---|
 | Link Splunk with a read-only user | Run the short command it shows on that server; OpsX notices by itself |
 | The server isn't in Systems Manager | Give it a few minutes, or restart the server |
-| The Splunk port is blocked | Allow TCP 8089 only from the OpsX server |
+| The Splunk port is blocked | AWS: run the command again in CloudShell and say yes to the port. Over SSH no port is needed: run the command again on the server, it renews the key's rights |
+| This server belongs to another customer | Change the server's customer, or choose that customer at the top and start again |
 | Can't reach this server over SSH | Allow the SSH port only from the OpsX server |
 | The script stopped | Fix the reason and run the same command again |
 
-**A line starting with `OPSXHOST1`:** outside AWS (or when OpsX runs in another AWS account) OpsX can't look by itself. Paste that
-line into the page.
+**A line starting with `OPSXHOST1`:** outside AWS (or when OpsX runs in another AWS account) OpsX can't look by itself. Press
+Ctrl+V on the page, or click *Paste the line*. Many terminals have it on the clipboard already.
+
+## Cancel and repeat
+
+Cancelling only stops the connection; nothing is removed. Running a new command on the same server reuses everything:
+
+| On the server or in Splunk | After cancel | When repeated |
+|---|---|---|
+| Agents, users `opsx-recover`, `opsx-fsread`, `opsx-splunkconf` | Stay | Updated in place; the old file is kept as `.bak-<time>` |
+| The SSH key of each user | Stays, still works | Replaced: always one line per user |
+| Splunk role and user `opsx_reader` | Stay | Reused |
+| Splunk tokens | Stay | A new one; the script offers to disable the older ones (Splunk keeps disabled ones in its list) |
+
+| In OpsX | After cancel | When repeated |
+|---|---|---|
+| The server, its connections, Splunk connection and set-ups | Stay | The same records, also when you switch from SSH to CloudShell |
+| The customer | Stays | Filled in when it was empty; a different customer asks you |
+
+After switching a server from SSH to CloudShell, its old `opsx-… · <server>` SSH connections are no longer used by its set-ups.
+They can be deleted in Settings › Connections; OpsX refuses while something still needs one.
+
+To remove a server for good: `sudo bash install.sh --uninstall` of each agent on the server, then delete the set-ups, the
+connections and the server in OpsX.
 
 ## After connecting
 

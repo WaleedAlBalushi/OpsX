@@ -12,6 +12,7 @@
 #   sudo ./install.sh --ssh-key 'ssh-ed25519 AAAA... opsx'   # also set up the SSH route (skip for AWS SSM)
 #   sudo ./install.sh --config                 # also install the read-only configuration reader (ADR-0014)
 #   sudo ./install.sh --config --config-ssh-key 'ssh-ed25519 AAAA... opsx-conf'  # and its own SSH route
+#   sudo ./install.sh --config --config-ssh-key 'ssh-ed25519 …' --config-forward 8089  # OpsX reads Splunk through SSH too
 #   sudo ./install.sh --config --apply         # also the apply step for approved config changes (P4.4)
 #   sudo ./install.sh --config --apply --apply-ssh-key 'ssh-ed25519 AAAA... opsx-apply'
 #   sudo ./install.sh --uninstall              # remove the wrapper, reader, settings, sudoers lines and SSH keys
@@ -31,7 +32,7 @@ APPLY_DST=/usr/local/bin/opsx-splunkconf-apply
 APPLY_SUDOERS=/etc/sudoers.d/opsx-splunkapply
 APPLY_SSH_USER=opsx-splunkapply
 STAMP=$(date +%Y%m%d%H%M%S)
-MODE="" CONTAINER="" UNIT="" SPLUNK_HOME="" SPLUNK_USER="" SSH_KEY="" UNINSTALL=0 CONFIG=0 CONFIG_SSH_KEY="" APPLY=0 APPLY_SSH_KEY=""
+MODE="" CONTAINER="" UNIT="" SPLUNK_HOME="" SPLUNK_USER="" SSH_KEY="" UNINSTALL=0 CONFIG=0 CONFIG_SSH_KEY="" CONFIG_FORWARD="" APPLY=0 APPLY_SSH_KEY=""
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WRAPPER_SRC="$HERE/opsx-splunkctl"
 CONF_DIR="$HERE"
@@ -53,15 +54,17 @@ while [ $# -gt 0 ]; do
     --wrapper) WRAPPER_SRC="${2:-}"; shift 2 ;;
     --config) CONFIG=1; shift ;;
     --config-ssh-key) CONFIG_SSH_KEY="${2:-}"; CONFIG=1; shift 2 ;;
+    --config-forward) CONFIG_FORWARD="${2:-}"; shift 2 ;;
     --config-dir) CONF_DIR="${2:-}"; shift 2 ;;
     --apply) APPLY=1; CONFIG=1; shift ;;
     --apply-ssh-key) APPLY_SSH_KEY="${2:-}"; APPLY=1; CONFIG=1; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
 
+case "$CONFIG_FORWARD" in *[!0-9]*) die "--config-forward needs a port number." ;; esac
 [ "$(id -u)" = 0 ] || die "run it as root (sudo)."
 [ "$(uname -s)" = Linux ] || die "Splunk control works on Linux servers only."
 
@@ -172,9 +175,16 @@ else
 fi
 
 # ---- SSH routes (only with --ssh-key / --config-ssh-key) -------------------------------------------------------------
-# ssh_route USER PROGRAM SUDOERS KEY: a locked user whose one key can only run PROGRAM as root (forced command).
+# ssh_route USER PROGRAM SUDOERS KEY [PORT]: a locked user whose one key can only run PROGRAM (forced command). PROGRAM
+# asks sudo for itself. With PORT the key may also forward to 127.0.0.1:PORT on this server, to nothing else.
 ssh_route() {
-  local user="$1" prog="$2" sudoers="$3" key="$4" home line tmp
+  local user="$1" prog="$2" sudoers="$3" key="$4" port="${5:-}" fwd=no-port-forwarding v home line tmp
+  if [ -n "$port" ]; then
+    fwd="permitopen=\"127.0.0.1:$port\""
+    # No listening ports for OpsX on this server either. OpenSSH before 7.8 doesn't know the option and would refuse the key.
+    v=$(ssh -V 2>&1 | sed -n 's/^OpenSSH_\([0-9]*\)\.\([0-9]*\).*/\1 \2/p')
+    [ -n "$v" ] && [ $((${v% *} * 100 + ${v#* })) -ge 708 ] && fwd="$fwd,permitlisten=\"127.0.0.1:1\""
+  fi
   case "$key" in
     ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-nistp256\ *) ;;
     *) die "the SSH key for $user must be one public key line (ssh-ed25519 …)." ;;
@@ -187,13 +197,13 @@ ssh_route() {
   passwd --lock "$user" >/dev/null 2>&1 || true
   home=$(getent passwd "$user" | cut -d: -f6)
   install -d -o "$user" -g "$(id -gn "$user")" -m 0700 "$home/.ssh"
-  line="command=\"sudo -n $prog\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $key"
+  line="command=\"$prog\",$fwd,no-agent-forwarding,no-X11-forwarding,no-pty $key"
   if [ "$(cat "$home/.ssh/authorized_keys" 2>/dev/null)" != "$line" ]; then
     keep "$home/.ssh/authorized_keys"
     printf '%s\n' "$line" > "$home/.ssh/authorized_keys"
     chown "$user:$(id -gn "$user")" "$home/.ssh/authorized_keys"
     chmod 0600 "$home/.ssh/authorized_keys"
-    say "set the SSH key of $user (it can only run $prog)"
+    say "set the SSH key of $user (it can only run $prog${port:+ and reach 127.0.0.1:$port})"
   fi
   tmp=$(mktemp "/etc/sudoers.d/.$(basename "$sudoers").XXXXXX")
   printf '%s\n' "# OpsX (ADR-0011/0014): the $user user may run $prog as root, nothing else." \
@@ -202,6 +212,8 @@ ssh_route() {
   visudo -cf "$tmp" >/dev/null || { rm -f "$tmp"; die "the sudoers line didn't pass visudo; nothing was changed in /etc/sudoers.d."; }
   if ! cmp -s "$tmp" "$sudoers" 2>/dev/null; then keep "$sudoers"; mv -f "$tmp" "$sudoers"; say "wrote $sudoers"; else rm -f "$tmp"; fi
 }
+# as_ssh USER PROGRAM REQUEST: what OpsX gets over SSH, through the same user, request and sudo rule.
+as_ssh() { runuser -u "$1" -- env "SSH_ORIGINAL_COMMAND=$3" "$2" 2>&1 || true; }
 [ -z "$SSH_KEY" ] || ssh_route "$SSH_USER" "$WRAPPER_DST" "$SUDOERS" "$SSH_KEY"
 
 # ---- Configuration reader (only with --config) -----------------------------------------------------------------------
@@ -218,7 +230,7 @@ if [ "$CONFIG" = 1 ]; then
       say "$dst is already this version"
     fi
   done
-  [ -z "$CONFIG_SSH_KEY" ] || ssh_route "$CONF_SSH_USER" "$CONF_DST" "$CONF_SUDOERS" "$CONFIG_SSH_KEY"
+  [ -z "$CONFIG_SSH_KEY" ] || ssh_route "$CONF_SSH_USER" "$CONF_DST" "$CONF_SUDOERS" "$CONFIG_SSH_KEY" "$CONFIG_FORWARD"
 fi
 if [ "$APPLY" = 1 ]; then
   if ! cmp -s "$CONF_DIR/opsx-splunkconf-apply" "$APPLY_DST" 2>/dev/null; then
@@ -239,6 +251,10 @@ state=$(echo "$out" | sed -n 's/^state=//p')
 say "wrapper answers: state=$state ($(echo "$out" | sed -n 's/^detail=//p'))"
 if "$WRAPPER_DST" 'rm -rf /' >/dev/null 2>&1; then die "the wrapper accepted a request it must refuse. Remove it (--uninstall) and report this."; fi
 say "wrapper refuses anything else: ok"
+if [ -n "$SSH_KEY" ]; then
+  out=$(as_ssh "$SSH_USER" "$WRAPPER_DST" "'status'")
+  case "$out" in *opsx_splunkctl=1*) say "wrapper answers the SSH user too: ok" ;; *) die "the wrapper didn't answer the user $SSH_USER: $(echo "$out" | head -3 | tr '\n' ' ')" ;; esac
+fi
 [ "$state" = unknown ] && say "note: the state is unknown; check the settings above match how Splunk runs here."
 if [ "$CONFIG" = 1 ]; then
   out=$("$CONF_DST" info e30 2>&1 || true)
@@ -248,10 +264,15 @@ if [ "$CONFIG" = 1 ]; then
   esac
   if "$CONF_DST" 'rm -rf /' >/dev/null 2>&1; then die "the reader accepted a request it must refuse. Remove it (--uninstall) and report this."; fi
   say "reader refuses anything else: ok"
+  if [ -n "$CONFIG_SSH_KEY" ]; then
+    out=$(as_ssh "$CONF_SSH_USER" "$CONF_DST" "'info' 'e30'")
+    case "$out" in OPSXCONF1\ *) say "reader answers the SSH user too: ok" ;; *) die "the reader didn't answer the user $CONF_SSH_USER: $(echo "$out" | head -3 | tr '\n' ' ')" ;; esac
+  fi
 fi
 if [ "$APPLY" = 1 ]; then
   if "$APPLY_DST" read e30 >/dev/null 2>&1; then die "the apply step accepted a read request it must refuse. Remove it (--uninstall) and report this."; fi
   [ "$("$APPLY_DST" uname -s 2>/dev/null)" = Linux ] || die "the apply step didn't answer uname -s."
+  [ -z "$APPLY_SSH_KEY" ] || runuser -u "$APPLY_SSH_USER" -- sudo -n -l "$APPLY_DST" >/dev/null 2>&1 || die "the user $APPLY_SSH_USER may not run the apply step with sudo."
   say "apply step answers and refuses anything else: ok (nothing was written)"
 fi
 

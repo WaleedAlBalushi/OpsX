@@ -10,7 +10,8 @@ import { briefOf, RecoveryError } from "../recovery/protocol";
 import { open, seal } from "../security/secretbox";
 import { fileAccessOf, FS_USER, runFs } from "../server-files/channel";
 import { FsError } from "../server-files/protocol";
-import { runDoctor, summarize } from "../setup/doctor";
+import { viaOf } from "../execution/tunnel";
+import { runDoctor, summarize, type Check } from "../setup/doctor";
 import { configAccessOf, READER_USER, runReader } from "../splunk-config/channel";
 import { accountOf, ensureChannel, serversRole } from "./aws-account";
 import { ENROLL_TAG, parseInstall, READ_CAPS, SERVER_DOCS, type ServerCapability } from "./aws-kit";
@@ -86,13 +87,47 @@ async function reach(e: Enrollment): Promise<StepResult> {
   };
 }
 
-async function registerSsh(e: Enrollment): Promise<StepResult> {
-  const ip = String(e.facts.ip);
-  const have = await one<{ id: string; name: string }>("SELECT id, name FROM servers WHERE address = $1 AND customer_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL ORDER BY created_at LIMIT 1", [ip, e.customer_id]);
-  const id = have?.id ?? (await addServer(e, ip, null, "manual"));
-  await query("UPDATE enrollments SET server_id = $2 WHERE id = $1", [e.id, id]);
-  return { state: "done", detail: have ? `Registered before as "${have.name}". OpsX keeps that server.` : "Registered." };
+/**
+ * The same machine, however it was connected before: its EC2 instance, or the same address with the same host key. An
+ * address alone counts only for the same customer, because private addresses repeat between networks.
+ */
+async function knownServer(e: Enrollment, m: { ip: string | null; instance: string | null; hostKey?: string }) {
+  return one<{ id: string; name: string; customer_id: string | null; customer: string | null }>(
+    `SELECT s.id, s.name, s.customer_id, c.name AS customer FROM servers s LEFT JOIN customers c ON c.id = s.customer_id
+     WHERE s.deleted_at IS NULL AND (s.aws_instance_id IS NULL OR $1::text IS NULL OR s.aws_instance_id = $1) AND (
+       s.aws_instance_id = $1 OR s.id IN (SELECT server_id FROM enrollments WHERE input #>> '{host,ec2,instance}' = $1)
+       OR ($3::text IS NOT NULL AND s.address = $2 AND (s.customer_id IS NOT DISTINCT FROM $4 OR EXISTS (SELECT 1 FROM server_access_checks a WHERE a.server_id = s.id AND a.host_key = $3))))
+     ORDER BY s.aws_instance_id = $1 DESC NULLS LAST, s.created_at LIMIT 1`,
+    [m.instance, m.ip, m.hostKey ?? null, e.customer_id],
+  );
 }
+
+/** Registers the server once. What was registered before is kept and completed, never added a second time. */
+async function registerOnce(e: Enrollment, m: { ip: string | null; instance: string | null; hostKey?: string }, source: "aws" | "manual"): Promise<StepResult> {
+  const have = await knownServer(e, m);
+  if (have?.customer_id && e.customer_id && have.customer_id !== e.customer_id)
+    return {
+      state: "needs_you", detail: `This server is registered as "${have.name}" of ${have.customer}.`,
+      help: { why: "OpsX never moves a server from one customer to another by itself.", where: "Automation › Access › Servers", instructions: [`Change the customer of "${have.name}" there if that's right, or cancel this connection and choose ${have.customer} at the top first.`] },
+    };
+  const id = have?.id ?? (await addServer(e, m.ip, m.instance, source));
+  if (have) {
+    await query("UPDATE servers SET address = COALESCE(address, $2), aws_instance_id = COALESCE(aws_instance_id, $3), updated_at = NOW() WHERE id = $1", [id, m.ip, m.instance]);
+    if (!have.customer_id && e.customer_id) {
+      const set = await one("UPDATE servers s SET customer_id = $2 WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM servers o WHERE o.customer_id = $2 AND lower(o.name) = lower(s.name) AND o.deleted_at IS NULL) RETURNING id", [id, e.customer_id]);
+      if (set) await audit({ system: "onboarding" }, "server.customer_set", { type: "server", id }, { customer: e.customer_id, enrollment: e.id });
+    }
+  }
+  await query("UPDATE enrollments SET server_id = $2, customer_id = COALESCE(customer_id, $3) WHERE id = $1", [e.id, id, have?.customer_id ?? null]);
+  if (e.provider === "linux_ssm") {
+    // Connected over SSH before: AWS is the way in from now on. The old entry ends; its connections and agents stay in use.
+    const old = await query<{ id: string }>("UPDATE enrollments SET state = 'cancelled', finished_at = NOW(), updated_at = NOW() WHERE server_id = $1 AND id <> $2 AND provider = 'linux_ssh' AND state <> 'cancelled' RETURNING id", [id, e.id]);
+    for (const o of old) await audit({ system: "onboarding" }, "enrollment.replaced", { type: "enrollment", id: o.id }, { by: e.id });
+  }
+  return { state: "done", detail: have ? `Registered before as "${have.name}". OpsX keeps that server.` : "Registered.", facts: { ip: m.ip } };
+}
+
+const registerSsh = (e: Enrollment) => registerOnce(e, { ip: String(e.facts.ip), instance: host(e).ec2?.instance ?? null, hostKey: String(e.facts.hostKey) }, "manual");
 
 async function addServer(e: Enrollment, ip: string | null, instance: string | null, source: "aws" | "manual"): Promise<string> {
   let name = e.name;
@@ -104,15 +139,8 @@ async function addServer(e: Enrollment, ip: string | null, instance: string | nu
 }
 
 async function register(e: Enrollment): Promise<StepResult> {
-  const r = await one<{ name: string | null; ip: string | null }>("SELECT name, config->>'privateIp' AS ip FROM aws_resources WHERE type = 'ec2_instance' AND resource_id = $1 AND gone_at IS NULL LIMIT 1", [instanceOf(e)]);
-  const ip = r?.ip ?? (typeof e.input.ip === "string" ? e.input.ip : null);
-  const have = await one<{ id: string; name: string }>("SELECT id, name FROM servers WHERE aws_instance_id = $1 AND deleted_at IS NULL ORDER BY created_at LIMIT 1", [instanceOf(e)]);
-  if (have) {
-    await query("UPDATE enrollments SET server_id = $2 WHERE id = $1", [e.id, have.id]);
-    return { state: "done", detail: `Registered before as "${have.name}". OpsX keeps that server.`, facts: { ip } };
-  }
-  await query("UPDATE enrollments SET server_id = $2 WHERE id = $1", [e.id, await addServer(e, ip, instanceOf(e), "aws")]);
-  return { state: "done", detail: "Registered.", facts: { ip } };
+  const r = await one<{ ip: string | null }>("SELECT config->>'privateIp' AS ip FROM aws_resources WHERE type = 'ec2_instance' AND resource_id = $1 AND gone_at IS NULL LIMIT 1", [instanceOf(e)]);
+  return registerOnce(e, { ip: r?.ip ?? (typeof e.input.ip === "string" ? e.input.ip : null), instance: instanceOf(e) }, "aws");
 }
 
 async function send(e: Enrollment, installer: string, word: "check" | "install") {
@@ -146,10 +174,15 @@ async function channel(e: Enrollment, cap: ServerCapability): Promise<string> {
   const user = SSH_USERS[cap]!;
   const keys = await keysOf(e);
   if (!keys) throw new Error("This connection has no key any more. Click Add connection again.");
-  const have = await one<{ id: string; secret_id: string }>("SELECT id, secret_id FROM connections WHERE kind = 'ssh' AND enrollment_id = $1 AND username = $2", [e.id, user]);
+  // Made by an earlier connection of this same server, cancelled or not: it's taken over, so there is one per user.
+  const have = await one<{ id: string; secret_id: string }>(
+    "SELECT id, secret_id FROM connections WHERE kind = 'ssh' AND username = $2 AND enrollment_id IN (SELECT id FROM enrollments WHERE id = $1 OR server_id = $3) ORDER BY enrollment_id = $1 DESC, created_at DESC LIMIT 1", [e.id, user, serverId(e)]);
   let id = have?.id;
   // A later run of the command put the new session's key on the server, so the connection follows it.
-  if (have) await query("UPDATE secrets SET ciphertext = $2 WHERE id = $1", [have.secret_id, seal(keys.ssh)]);
+  if (have) {
+    await query("UPDATE secrets SET ciphertext = $2 WHERE id = $1", [have.secret_id, seal(keys.ssh)]);
+    await query("UPDATE connections SET enrollment_id = $2, port = $3, updated_at = NOW() WHERE id = $1", [have.id, e.id, host(e).port]);
+  }
   if (!id) {
     id = await tx(async (c) => {
       const secret = (await c.query<{ id: string }>("INSERT INTO secrets (purpose, ciphertext) VALUES ('connection', $1) RETURNING id", [seal(keys.ssh)])).rows[0]!.id;
@@ -163,14 +196,22 @@ async function channel(e: Enrollment, cap: ServerCapability): Promise<string> {
   );
   return id;
 }
+/**
+ * Whether this run sets the channel: there is none yet, the script just renewed the SSH keys, or the server came in over
+ * SSH by an earlier connection and is now reached through AWS. A channel someone made by hand is left alone.
+ */
+async function ours(e: Enrollment, cur: { connectionId: string; connectionKind: string } | null): Promise<boolean> {
+  if (viaSsh(e) || !cur) return true;
+  return cur.connectionKind === "ssh" && !!(await one("SELECT 1 FROM connections k JOIN enrollments x ON x.id = k.enrollment_id WHERE k.id = $1 AND x.server_id = $2", [cur.connectionId, serverId(e)]));
+}
 const serverId = (e: Enrollment) => {
   if (!e.server_id) throw new Error("The server isn't registered yet.");
   return e.server_id;
 };
 
 async function verifyFiles(e: Enrollment): Promise<StepResult> {
-  if (viaSsh(e) || !(await fileAccessOf(serverId(e))))
-    await query("INSERT INTO server_file_access (server_id, connection_id, view_roles, enabled, updated_by) VALUES ($1, $2, $3, true, $4) ON CONFLICT (server_id) DO NOTHING", [serverId(e), await channel(e, "files"), VIEW, e.created_by]);
+  if (await ours(e, await fileAccessOf(serverId(e))))
+    await query("INSERT INTO server_file_access (server_id, connection_id, view_roles, enabled, updated_by) VALUES ($1, $2, $3, true, $4) ON CONFLICT (server_id) DO UPDATE SET connection_id = EXCLUDED.connection_id", [serverId(e), await channel(e, "files"), VIEW, e.created_by]);
   try {
     const info = await runFs((await fileAccessOf(serverId(e)))!, "info");
     if (info.opsx_fsread !== 1 || info.root === true) return { state: "retry", detail: "The file reader answered, but not as an unprivileged reader." };
@@ -183,8 +224,8 @@ async function verifyFiles(e: Enrollment): Promise<StepResult> {
 
 async function identify(e: Enrollment): Promise<StepResult> {
   const id = serverId(e);
-  if (viaSsh(e) || !(await agentOf(id)))
-    await query("INSERT INTO recovery_agents (server_id, connection_id, view_roles, enabled, updated_by) VALUES ($1, $2, $3, true, $4) ON CONFLICT (server_id) DO NOTHING", [id, await channel(e, "discover"), VIEW, e.created_by]);
+  if (await ours(e, await agentOf(id)))
+    await query("INSERT INTO recovery_agents (server_id, connection_id, view_roles, enabled, updated_by) VALUES ($1, $2, $3, true, $4) ON CONFLICT (server_id) DO UPDATE SET connection_id = EXCLUDED.connection_id", [id, await channel(e, "discover"), VIEW, e.created_by]);
   try {
     const a = (await agentOf(id))!;
     const info = await runAgent(a, "info");
@@ -207,14 +248,15 @@ async function identify(e: Enrollment): Promise<StepResult> {
 }
 
 /**
- * The Splunk connection of this server: the one this enrollment made, or one of the same customer that already points at
- * its address. Never another customer's: private addresses repeat between networks.
+ * The Splunk connection of this server: the one an enrollment of this same server made, or one of the same customer that
+ * already points at its address. Never another customer's: private addresses repeat between networks.
  */
 async function splunkOf(e: Enrollment) {
   return one<{ id: string; name: string; status: string; tls_fingerprint: string | null; own: boolean }>(
-    `SELECT id, name, status, tls_fingerprint, COALESCE(enrollment_id = $1, false) AS own FROM connections
-     WHERE kind = 'splunk' AND (enrollment_id = $1 OR ($2::text IS NOT NULL AND host = $2 AND customer_id IS NOT DISTINCT FROM $3)) ORDER BY own DESC, created_at LIMIT 1`,
-    [e.id, typeof e.facts.ip === "string" ? e.facts.ip : null, e.customer_id],
+    `SELECT k.id, k.name, k.status, k.tls_fingerprint, o.own FROM connections k
+     CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM enrollments x WHERE x.id = k.enrollment_id AND (x.id = $1 OR x.server_id = $4)) AS own) o
+     WHERE k.kind = 'splunk' AND (o.own OR ($2::text IS NOT NULL AND k.host = $2 AND k.customer_id IS NOT DISTINCT FROM $3)) ORDER BY o.own DESC, k.created_at LIMIT 1`,
+    [e.id, typeof e.facts.ip === "string" ? e.facts.ip : null, e.customer_id, e.server_id],
   );
 }
 
@@ -277,7 +319,7 @@ async function saveSplunkLink(e: Enrollment, l: SplunkLink): Promise<string> {
     const sid = (await c.query<{ id: string }>("INSERT INTO secrets (purpose, ciphertext) VALUES ('connection', $1) RETURNING id", [seal(l.token)])).rows[0]!.id;
     if (have) {
       const old = (await c.query<{ secret_id: string | null }>("SELECT secret_id FROM connections WHERE id = $1", [have.id])).rows[0]!.secret_id;
-      await c.query("UPDATE connections SET secret_id = $2, port = $3, use_tls = true, username = $4, tls_fingerprint = $5, status = 'not_tested', last_test_result = NULL, updated_at = NOW() WHERE id = $1", [have.id, sid, l.port, l.username, l.fingerprint]);
+      await c.query("UPDATE connections SET secret_id = $2, port = $3, use_tls = true, username = $4, tls_fingerprint = $5, customer_id = COALESCE(customer_id, $6), status = 'not_tested', last_test_result = NULL, updated_at = NOW() WHERE id = $1", [have.id, sid, l.port, l.username, l.fingerprint, e.customer_id]);
       if (old) await c.query("DELETE FROM secrets WHERE id = $1", [old]);
       return have.id;
     }
@@ -290,17 +332,33 @@ async function saveSplunkLink(e: Enrollment, l: SplunkLink): Promise<string> {
 async function verifySplunk(e: Enrollment): Promise<StepResult> {
   const k = await splunkOf(e);
   if (!k) return { state: "unavailable", detail: "No Splunk is connected for this server." };
-  const t = (await one<{ host: string; port: number; use_tls: boolean; username: string | null; tls_fingerprint: string | null; ciphertext: string | null }>(
-    "SELECT k.host, k.port, k.use_tls, k.username, k.tls_fingerprint, s.ciphertext FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1", [k.id]))!;
-  const checks = await runDoctor({ host: t.host, port: t.port, useTls: t.use_tls, kind: "splunk", username: t.username, secret: t.ciphertext ? open(t.ciphertext) : null, tlsFingerprint: t.tls_fingerprint });
+  const t = (await one<{ host: string; port: number; use_tls: boolean; username: string | null; tls_fingerprint: string | null; settings: Record<string, unknown> | null; ciphertext: string | null }>(
+    "SELECT k.host, k.port, k.use_tls, k.username, k.tls_fingerprint, k.settings, s.ciphertext FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1", [k.id]))!;
+  const doctor = (settings: Record<string, unknown>) =>
+    runDoctor({ host: t.host, port: t.port, useTls: t.use_tls, kind: "splunk", username: t.username, secret: t.ciphertext ? open(t.ciphertext) : null, tlsFingerprint: t.tls_fingerprint, via: viaOf(settings, t.port) });
+  const blocked = (c: Check[]) => c.find((x) => x.state === "fail" && (x.name === "Network" || x.name === "DNS"));
+  // Over SSH: through the server's own SSH route first, so no Splunk port has to be open on the network; directly where that
+  // isn't allowed. Through AWS: directly, and over an SSH route from before only when the port is closed.
+  const { tunnel: before, ...direct } = t.settings ?? {};
+  const tunnel = viaSsh(e) && k.own ? { serverId: serverId(e), connectionId: await channel(e, "splunk_config_read") } : before;
+  const ways: Array<Record<string, unknown>> = !tunnel ? [direct] : viaSsh(e) ? [{ ...direct, tunnel }, direct] : [direct, { ...direct, tunnel }];
+  let settings = ways[0]!;
+  let checks = await doctor(settings);
+  const refused = blocked(checks)?.detail;
+  if (refused && ways[1]) {
+    const other = await doctor(ways[1]);
+    if (!blocked(other)) [settings, checks] = [ways[1], other];
+  }
   const status = summarize(checks);
-  await query("UPDATE connections SET status = $2, last_test_at = NOW(), last_test_result = $3, updated_at = NOW() WHERE id = $1", [k.id, status, JSON.stringify(checks)]);
+  await query("UPDATE connections SET status = $2, last_test_at = NOW(), last_test_result = $3, settings = $4, enrollment_id = CASE WHEN $5 THEN $6::uuid ELSE enrollment_id END, updated_at = NOW() WHERE id = $1", [k.id, status, JSON.stringify(checks), JSON.stringify(settings), k.own, e.id]);
   const bad = checks.find((c) => c.state === "fail");
   if (bad?.name === "Network" || bad?.name === "DNS")
     return {
       state: "needs_you",
       detail: bad.detail,
-      help: { why: "OpsX reads Splunk over its management port. Something between them blocks it.", where: "AWS console, security group of the Splunk server", instructions: [`Allow TCP ${t.port} only from the security group (or private address) of the OpsX server. Never from the internet.`, "OpsX checks again every 30 seconds."] },
+      help: viaSsh(e)
+        ? { why: "OpsX reads Splunk's management port through the SSH route of this server, and that doesn't work yet.", where: `A terminal on ${e.name}`, instructions: [`Last answer: ${refused || bad.detail}`, "If it was connected by an older OpsX: click Add connection and run the command on it again. It renews the SSH key's rights.", `If sshd forbids forwarding (AllowTcpForwarding no): allow "local", or allow TCP ${t.port} only from the OpsX server's address.`] }
+        : { why: "OpsX reads Splunk over its management port. Something between them blocks it.", where: "AWS CloudShell", instructions: ["Click Add connection and run the command again in CloudShell. It opens the port for the OpsX server's security group only, when you say yes.", `By hand: allow TCP ${t.port} only from the security group (or private address) of the OpsX server. Never from the internet.`, "OpsX checks again every 30 seconds."] },
     };
   // An expired or revoked token: the same command makes a new one (it reuses the role and the user).
   if (bad?.name === "Login") {
@@ -315,8 +373,8 @@ async function verifySplunk(e: Enrollment): Promise<StepResult> {
 async function verifyConfig(e: Enrollment): Promise<StepResult> {
   const k = await splunkOf(e);
   if (!k) return { state: "unavailable", detail: "No Splunk is connected for this server." };
-  if (viaSsh(e) || !(await configAccessOf(k.id)))
-    await query("INSERT INTO splunk_config_access (splunk_connection_id, server_id, reader_connection_id, environment, view_roles, enabled, updated_by) VALUES ($1, $2, $3, $4, $5, true, $6) ON CONFLICT (splunk_connection_id) DO NOTHING", [k.id, serverId(e), await channel(e, "splunk_config_read"), e.environment, VIEW, e.created_by]);
+  if (await ours(e, await configAccessOf(k.id)))
+    await query("INSERT INTO splunk_config_access (splunk_connection_id, server_id, reader_connection_id, environment, view_roles, enabled, updated_by) VALUES ($1, $2, $3, $4, $5, true, $6) ON CONFLICT (splunk_connection_id) DO UPDATE SET server_id = EXCLUDED.server_id, reader_connection_id = EXCLUDED.reader_connection_id", [k.id, serverId(e), await channel(e, "splunk_config_read"), e.environment, VIEW, e.created_by]);
   try {
     const info = await runReader((await configAccessOf(k.id))!, "info");
     await query("UPDATE splunk_config_access SET last_info = $2, last_info_at = NOW() WHERE splunk_connection_id = $1", [k.id, JSON.stringify(info)]);

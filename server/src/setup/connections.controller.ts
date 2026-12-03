@@ -23,6 +23,7 @@ import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
 import { peerCertificate, runDoctor, summarize, type Check } from "./doctor";
 import { postSlack, slackUrl } from "../notify";
 import { execDoctor } from "../execution/run";
+import { viaOf } from "../execution/tunnel";
 import { pathProblem } from "../execution/http-api";
 import { apiDoctor } from "../execution/api";
 import { mailConnection, mailDoctor } from "../assurance/change-mail";
@@ -205,7 +206,10 @@ async function usesOf(connectionId: string) {
   return query<{ capability: string; label: string; name: string; as: "channel" | "splunk" }>(
     `SELECT c.capability, c.label, s.name, CASE WHEN c.connection_id = $1 THEN 'channel' ELSE 'splunk' END AS "as"
      FROM server_capabilities c JOIN servers s ON s.id = c.server_id
-     WHERE c.connection_id = $1 OR c.splunk_connection_id = $1 ORDER BY c.label, s.name`,
+     WHERE c.connection_id = $1 OR c.splunk_connection_id = $1
+     UNION ALL
+     SELECT 'splunk_tunnel', 'The SSH route to Splunk', k.name, 'channel' FROM connections k WHERE k.settings #>> '{tunnel,connectionId}' = $1::uuid::text
+     ORDER BY 2, 3`,
     [connectionId],
   );
 }
@@ -326,7 +330,10 @@ export class ConnectionsController {
     const customerId = has("customerId") ? (body.customerId ? uuid(String(body.customerId)) : null) : cur.customer_id;
     // Kinds whose settings OpsX validates are replaced as a whole when sent; others keep what they have.
     const validated = ["http", "email", "aws_ssm"].includes(kind);
-    const settings = validated && has("settings") ? withDocument(kind, kindSettings(kind, body)) : (cur.settings ?? {});
+    const { tunnel, ...kept } = cur.settings ?? {};
+    // A Splunk moved to another address or port isn't behind the same SSH forward any more.
+    const same = host === cur.host && port === cur.port;
+    const settings = validated && has("settings") ? withDocument(kind, kindSettings(kind, body)) : { ...kept, ...(tunnel && same ? { tunnel } : {}) };
     const secret = typeof body?.secret === "string" && body.secret ? body.secret : null;
     if (kind === "aws_ssm" && secret) throw new BadRequestException("An SSM connection has no secret: it uses OpsX's instance role or a role to assume.");
     if (secret && secret.length > (kind === "ssh" ? 16000 : 4000)) throw new BadRequestException("Secret is too long.");
@@ -453,9 +460,10 @@ export class ConnectionsController {
       kind: string;
       username: string | null;
       tls_fingerprint: string | null;
+      settings: Record<string, unknown> | null;
       ciphertext: string | null;
     }>(
-      `SELECT k.host, k.port, k.use_tls, k.kind, k.username, k.tls_fingerprint, s.ciphertext
+      `SELECT k.host, k.port, k.use_tls, k.kind, k.username, k.tls_fingerprint, k.settings, s.ciphertext
        FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1`,
       [uuid(id)],
     );
@@ -474,6 +482,7 @@ export class ConnectionsController {
               username: conn.username,
               secret: conn.ciphertext ? open(conn.ciphertext) : null,
               tlsFingerprint: conn.tls_fingerprint,
+              via: viaOf(conn.settings, conn.port),
             });
     const status = summarize(checks);
     await query(
@@ -503,8 +512,8 @@ export class ConnectionsController {
       throw new BadRequestException(
         "fingerprint must be a SHA-256 fingerprint (AB:CD:…).",
       );
-    const conn = await one<{ host: string; port: number; use_tls: boolean }>(
-      "SELECT host, port, use_tls FROM connections WHERE id = $1",
+    const conn = await one<{ host: string; port: number; use_tls: boolean; settings: Record<string, unknown> | null }>(
+      "SELECT host, port, use_tls, settings FROM connections WHERE id = $1",
       [uuid(id)],
     );
     if (!conn) throw new NotFoundException();
@@ -516,7 +525,7 @@ export class ConnectionsController {
       throw new BadRequestException("This connection does not use TLS.");
     let current: string;
     try {
-      current = (await peerCertificate(conn.host, conn.port)).fingerprint;
+      current = (await peerCertificate(conn.host, conn.port, viaOf(conn.settings, conn.port))).fingerprint;
     } catch {
       throw new BadRequestException(
         "Could not read the server certificate. Run the Connection Doctor.",

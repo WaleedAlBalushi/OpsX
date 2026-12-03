@@ -16,10 +16,12 @@ The first version asked what to connect, for the account, the Regions and the ca
    - **AWS CloudShell:** the account, its Regions and servers, and the OpsX server. It asks which servers, the environment,
      costs (AWS charges for them) and Splunk changes; lists every change; asks once. Then: roles, Systems Manager access,
      documents, the Splunk port (from the OpsX server's security group only), and the Splunk admin sign-in on each server.
-   - **A Linux server:** installs the agents and an SSH route that can only run them.
+   - **A Linux server:** installs the agents and an SSH route that can only run them. On an AWS server it first says that
+     CloudShell does the whole account in one run, and goes on only after a yes.
    - **Azure or Google Cloud Shell, or anything else:** says it isn't built, and changes nothing.
 3. **OpsX hears from it without being reachable.** In AWS the script writes its progress to one SSM parameter
-   (`/opsx/connect/<tag>`, no secret) that OpsX reads through the role it created. Elsewhere the person pastes one line.
+   (`/opsx/connect/<tag>`, no secret) that OpsX reads through the role it created. Elsewhere the person pastes one line:
+   the script puts it on the clipboard (OSC 52, where the terminal allows it) and the page takes Ctrl+V anywhere.
    A callback would need a public address; OpsX usually sits behind a tunnel.
 4. **The session starts everything it found** as separate enrollments (account, each server), follows them, and opens the
    workspace when one thing was connected, or lists them when several were. The engine, its checks, retries, approvals and
@@ -30,9 +32,22 @@ The first version asked what to connect, for the account, the Regions and the ca
    production another person. Until then OpsX's role can't start those documents.
 7. **The Cloud workspace lists only providers with a connected account.**
 
+8. **Over SSH, Splunk needs no open port** (3 Dec). The `opsx-splunkconf` key may forward to `127.0.0.1:<management port>` of
+   its own server and to nothing else (`permitopen`, and `permitlisten` on OpenSSH 7.8 or newer). OpsX reads Splunk through
+   that (`execution/tunnel.ts`, `connections.settings.tunnel`), still checks the pinned certificate inside it, and goes
+   direct where sshd forbids forwarding. It gives OpsX no more than an open 8089 would: the Splunk user stays read-only.
+9. **Cancelling removes nothing, and repeating adds nothing** (3 Dec). A server is recognised by its EC2 instance id, or its
+   address with the same host key; its connections, Splunk connection and set-ups are taken over. A customer named later is
+   filled in; a different one asks. A new Splunk sign-in offers to disable the older `opsx_reader` tokens.
+
 ## Consequences
 
-- AWS CloudShell takes 65,412 characters per command; this one is about 62,000. `connect.test.ts` fails past the limit. Then:
+- The old forced command `sudo -n <program>` never worked: sudo drops `SSH_ORIGINAL_COMMAND`, so every request arrived empty
+  ("refused: unknown request"). The programs now read the request as their SSH user and call sudo themselves, like the
+  discovery agent, and the installer checks the route as that user.
+- Not polled on purpose: trying the session's key on known servers would fill their logs with failed sign-ins.
+
+- AWS CloudShell takes 65,412 characters per command; this one is about 64,000, so there is little room left. `connect.test.ts` fails past the limit. Then:
   shorten the agents, or split the Splunk change tools off.
 - The external id is per OpsX installation, not per account: the script can't compute one for an account it hasn't seen. The
   role's trust still names only OpsX's own role.

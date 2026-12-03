@@ -39,6 +39,10 @@ case "${WORD:-}" in
   *) refuse "unknown request" ;;
 esac
 
+# SSH route: this program is the forced command of the user opsx-splunkctl. sudo doesn't pass SSH_ORIGINAL_COMMAND on, so the
+# request is read and checked above, as that user, and handed over as arguments. sudoers allows exactly this program.
+if [ "$(id -un)" = opsx-splunkctl ]; then exec sudo -n /usr/local/bin/opsx-splunkctl "$WORD" ${ARG:+"$ARG"}; fi
+
 # Settings: only these keys, only safe characters (the file is root's, but parse it rather than sourcing it).
 MODE="" CONTAINER="" UNIT="" SPLUNK_HOME="/opt/splunk" SPLUNK_USER="splunk"
 [ -r "$CONF" ] || { echo "state=unknown"; echo "detail=Not set up: $CONF is missing." ; exit 3; }

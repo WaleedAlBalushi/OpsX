@@ -184,6 +184,30 @@ describe("the script in an AWS account", () => {
   });
 });
 
+describe("the script on an AWS server", () => {
+  it("says CloudShell is the better place, and changes nothing unless told to go on", () => {
+    const py = `
+import sys, json, pathlib
+sys.path.insert(0, sys.argv[1])
+import connect as c
+c.os.geteuid = lambda: 0
+c.ec2_identity = lambda: {"instance": "${S1}", "region": "eu-north-1", "account": "${ACCOUNT}"}
+c.has_splunk = lambda: True
+asked = []
+c.ask = lambda q, default=False: asked.append(q) or False
+try:
+    c.connect_server()
+except c.Stop as e:
+    print("STOP", e, len(asked))
+`;
+    const w = world();
+    w.paste();
+    const r = spawnSync("python3", ["-Bc", py, join(w.dir, "opsx-connect")], { encoding: "utf8", env: { ...process.env, HOME: w.dir } });
+    expect(r.stdout).toContain(`This is a server in AWS account ${ACCOUNT}`);
+    expect(r.stdout).toMatch(/STOP Nothing was changed\. Open AWS CloudShell.* 1$/m);
+  });
+});
+
 describe("what it would create", () => {
   it("--review writes documents OpsX recognises, within AWS's 64 KB, that accept two words and unpack to OpsX's files", () => {
     const w = world();

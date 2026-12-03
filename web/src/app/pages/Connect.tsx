@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, CircleAlert, Copy, Loader2, Minus, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardPaste, Copy, Loader2, Minus, ShieldCheck, X } from "lucide-react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
@@ -183,7 +183,7 @@ function Session({ x, busy, act, error }: ViewProps) {
         title={x.state === "active" ? (done === kids.length ? "Connected" : `Connected: ${done} of ${kids.length}`) : step?.help?.connect && step.key === "authorize:script" ? "Run one command" : `${word}…`}
         tone={tone}
         sub={going ? "Opening its workspace…" : x.state === "active" ? (done === kids.length ? "Everything below was checked by OpsX, not only installed." : "Not everything is connected yet: see below.") : (step?.detail ?? "Starting.")}
-        actions={x.state !== "active" && x.state !== "cancelled" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm("Stop following this connection? What works already keeps working.")) void act(x.id, "cancel"); }}>Cancel</Button> : undefined}
+        actions={x.state !== "active" && x.state !== "cancelled" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm("Cancel this connection?\n\nNothing is removed: registered servers, connections, agents, Splunk's read-only user and its token stay. Running a new command on the same server reuses them.")) void act(x.id, "cancel"); }}>Cancel</Button> : undefined}
       />
       <ErrorBlock error={error} what="the answer" />
       <ol className="v3-noscrollbar flex gap-1 overflow-x-auto" aria-label="Stages" aria-live="polite">
@@ -269,7 +269,7 @@ function One({ x, busy, act, error }: ViewProps) {
             {x.open && <Button asChild size="sm"><Link to={x.open}>Open <ArrowRight aria-hidden /></Link></Button>}
             {admin && x.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act(x.id, "retry")}>Retry</Button>}
             {admin && x.state === "active" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(x.id, "retry", { all: true })}>Check everything again</Button>}
-            {admin && x.state !== "cancelled" && <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm(`Stop managing ${x.name} here? What works now keeps working.`)) void act(x.id, "cancel"); }}>{x.state === "active" ? "Forget" : "Cancel"}</Button>}
+            {admin && x.state !== "cancelled" && <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm(`Stop managing ${x.name} here?\n\nNothing is removed: the server, its connections, agents and Splunk's read-only user stay. Connecting it again reuses them.`)) void act(x.id, "cancel"); }}>{x.state === "active" ? "Forget" : "Cancel"}</Button>}
           </div>
         }
       />
@@ -323,6 +323,30 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
     }
   };
   const again = step.key !== "authorize:script";
+  const take = (text: string) => {
+    const found = /OPSXHOST1\.[\w-]+(?:\r?\n[\w-]+(?=\r?\n|$))*/.exec(text)?.[0];
+    if (found) void onLine(found).then((ok) => ok && setLine(""));
+    return !!found;
+  };
+  // The line can be pasted anywhere on this page.
+  const latest = useRef(take);
+  latest.current = take;
+  useEffect(() => {
+    if (again) return;
+    const onPaste = (ev: ClipboardEvent) => {
+      if (latest.current(ev.clipboardData?.getData("text") ?? "")) ev.preventDefault();
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [again]);
+  const [noLine, setNoLine] = useState(false);
+  const fromClipboard = async () => {
+    try {
+      setNoLine(!take(await navigator.clipboard.readText()));
+    } catch {
+      setNoLine(true); // no permission, or a browser without it
+    }
+  };
   return (
     <section role="status" className="space-y-4 rounded-2xl border border-primary/40 bg-primary/5 p-5">
       {again && <p className="flex items-start gap-2 text-sm"><CircleAlert className="mt-0.5 size-4 shrink-0 text-status-warn" aria-hidden /> {step.detail}</p>}
@@ -331,8 +355,8 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
         <span className="text-sm text-muted-foreground">Paste it in a terminal and press Enter.</span>
       </div>
       <dl className="grid gap-2 text-sm sm:grid-cols-[11rem_1fr]">
-        <dt className="font-medium">AWS and its servers</dt><dd className="text-muted-foreground">AWS CloudShell, signed in as an administrator. It finds the servers and their Splunk too.</dd>
-        <dt className="font-medium">Any other Linux server</dt><dd className="text-muted-foreground">A terminal on that server.</dd>
+        <dt className="font-medium">Anything in AWS</dt><dd className="text-muted-foreground">Once, in AWS CloudShell, signed in as an administrator. Not on the servers: it connects the account, its servers and their Splunk together, with nothing to copy back.</dd>
+        <dt className="font-medium">A Linux server elsewhere</dt><dd className="text-muted-foreground">A terminal on that server. At the end it prints one line; press Ctrl+V on this page.</dd>
       </dl>
       <p className="text-sm text-muted-foreground">It shows everything it will change and asks first. This page then follows by itself. The command works for 24 hours and holds no secret.</p>
       <ErrorBlock error={err} what="the command" />
@@ -344,8 +368,12 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
       {!again && (
         <details className="border-t pt-3">
           <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">The command printed a line starting with OPSXHOST1</summary>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <Button type="button" size="sm" disabled={busy} onClick={() => void fromClipboard()}><ClipboardPaste aria-hidden /> Paste the line</Button>
+            <span role="status" className="text-sm text-muted-foreground">{noLine ? "No such line on the clipboard. Copy it from the terminal, or paste it below." : "Or press Ctrl+V anywhere on this page."}</span>
+          </div>
           <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void onLine(line).then((ok) => ok && setLine("")); }}>
-            <label className="grid gap-1.5 text-sm">OpsX can't look into that place by itself yet. Paste the whole line here.
+            <label className="grid gap-1.5 text-sm">By hand: the whole line.
               <textarea rows={3} value={line} onChange={(e) => setLine(e.target.value)} placeholder="OPSXHOST1.…" spellCheck={false} autoComplete="off" className="w-full rounded-md border bg-card p-2 font-mono text-xs break-all" required />
             </label>
             <Button type="submit" size="sm" disabled={busy || !line.trim()}>Continue</Button>

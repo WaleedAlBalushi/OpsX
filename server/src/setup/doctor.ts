@@ -1,6 +1,7 @@
 import { promises as dns } from "dns";
 import { isIP, Socket } from "net";
 import * as tls from "tls";
+import type { Via } from "../connectors/http";
 import { splunkChecks } from "../connectors/splunk";
 
 export type CheckState = "ok" | "warn" | "fail" | "skip";
@@ -25,6 +26,7 @@ export interface DoctorTarget {
   username: string | null;
   secret: string | null;
   tlsFingerprint: string | null;
+  via?: Via;
 }
 
 const TIMEOUT_MS = 5000;
@@ -53,15 +55,17 @@ function tcp(host: string, port: number): Promise<void> {
   });
 }
 
-export function peerCertificate(
+export async function peerCertificate(
   host: string,
   port: number,
+  via?: Via,
 ): Promise<{
   validTo: Date;
   authorized: boolean;
   reason?: string;
   fingerprint: string;
 }> {
+  const through = await via?.();
   return new Promise((resolve, reject) => {
     const socket = tls.connect(
       {
@@ -70,6 +74,7 @@ export function peerCertificate(
         servername: isIP(host) ? undefined : host,
         rejectUnauthorized: false,
         timeout: TIMEOUT_MS,
+        ...(through && { socket: through }),
       },
       () => {
         const cert = socket.getPeerCertificate();
@@ -123,11 +128,14 @@ export async function runDoctor(target: DoctorTarget): Promise<Check[]> {
   if (checks[0].state === "fail") blocked("Network");
   else {
     try {
-      await tcp(target.host, target.port);
+      if (target.via) (await target.via()).destroy();
+      else await tcp(target.host, target.port);
       checks.push({
         name: "Network",
         state: "ok",
-        detail: `Port ${target.port} is open.`,
+        detail: target.via
+          ? `Reached through SSH; port ${target.port} needn't be open on the network.`
+          : `Port ${target.port} is open.`,
       });
     } catch (e) {
       checks.push({
@@ -149,7 +157,7 @@ export async function runDoctor(target: DoctorTarget): Promise<Check[]> {
   else if (checks[1].state !== "ok") blocked("TLS");
   else {
     try {
-      const cert = await peerCertificate(target.host, target.port);
+      const cert = await peerCertificate(target.host, target.port, target.via);
       const days = daysUntil(cert.validTo);
       if (days < 0)
         checks.push({
@@ -222,6 +230,7 @@ export async function runDoctor(target: DoctorTarget): Promise<Check[]> {
         port: target.port,
         useTls: target.useTls,
         tlsFingerprint: target.tlsFingerprint,
+        via: target.via,
         username: target.username,
         token: target.secret,
       })),

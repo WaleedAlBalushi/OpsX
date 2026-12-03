@@ -216,7 +216,10 @@ export class OnboardingController {
     return { ok: true };
   }
 
-  /** Stops it. What already works keeps working; connections and agents are removed where they live, on purpose. */
+  /**
+   * Stops it, and removes nothing: servers, connections, agents, Splunk's user and token stay. Running the command again
+   * finds and reuses them. Connections and agents are removed where they live, on purpose.
+   */
   @Post(":id/cancel")
   @Roles("admin")
   async cancel(@Param("id") id: string, @Req() req: AuthedRequest) {

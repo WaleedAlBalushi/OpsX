@@ -27,7 +27,7 @@
    environment (production, staging, test, lab). The connection is a dedicated one:
    - SSM: the document `OpsX-SplunkControl`, whose `allowedPattern` accepts only `status`, `start`, `stop`,
      `restart`, `logs <n>` and `uname -s`, and which runs `/usr/local/bin/opsx-splunkctl` as root.
-   - SSH: user `opsx-splunkctl` with a forced command (`command="sudo -n /usr/local/bin/opsx-splunkctl"`) and one
+   - SSH: user `opsx-splunkctl` with a forced command (`command="/usr/local/bin/opsx-splunkctl"`, which calls sudo itself since ADR-0021) and one
      sudoers line for that script only.
 
    OpsX sends one word. The wrapper on the server validates it again and knows locally how Splunk runs (Docker

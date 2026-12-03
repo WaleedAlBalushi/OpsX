@@ -50,6 +50,7 @@ import {
   searchLateSeconds,
 } from "./baseline";
 import { cronIntervalMinutes } from "./cron";
+import { viaOf } from "../execution/tunnel";
 
 // Discovery: read what a Splunk connection reports, keep it as facts, and turn facts into proposals.
 // Proposals are candidates only — nothing becomes expected until a person approves it.
@@ -73,9 +74,10 @@ export async function loadSplunkTarget(
     use_tls: boolean;
     username: string | null;
     tls_fingerprint: string | null;
+    settings: Record<string, unknown> | null;
     ciphertext: string | null;
   }>(
-    `SELECT k.id, k.name, k.customer_id, k.host, k.port, k.use_tls, k.username, k.tls_fingerprint, s.ciphertext
+    `SELECT k.id, k.name, k.customer_id, k.host, k.port, k.use_tls, k.username, k.tls_fingerprint, k.settings, s.ciphertext
      FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1 AND k.kind = 'splunk'`,
     [connectionId],
   );
@@ -89,6 +91,7 @@ export async function loadSplunkTarget(
       port: row.port,
       useTls: row.use_tls,
       tlsFingerprint: row.tls_fingerprint,
+      via: viaOf(row.settings, row.port),
       username: row.username,
       token: row.ciphertext ? open(row.ciphertext) : null,
     },
