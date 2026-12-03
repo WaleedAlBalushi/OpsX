@@ -8,6 +8,9 @@ x-server-env: &server-env
   OPSX_DB_PASSWORD: ${POSTGRES_PASSWORD:?run opsxctl init}
   OPSX_DB_NAME: opsx
   OPSX_MASTER_KEY: ${OPSX_MASTER_KEY:?run opsxctl init}
+  # The EC2 instance OpsX runs on (opsxctl start finds it); empty anywhere else. Add connection uses it.
+  OPSX_HOST_INSTANCE: ${OPSX_HOST_INSTANCE:-}
+  OPSX_HOST_REGION: ${OPSX_HOST_REGION:-}
 
 services:
   db:

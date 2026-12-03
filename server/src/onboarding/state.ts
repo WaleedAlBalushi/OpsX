@@ -6,22 +6,23 @@ export type Stage = (typeof STAGES)[number];
 export type StepState = "pending" | "running" | "done" | "unavailable" | "needs_you" | "failed";
 export type EnrollmentState = "awaiting_approval" | "running" | "needs_you" | "active" | "failed" | "cancelled";
 
-/** What a person must do, said exactly. `paste`: the command prints one line to paste back into OpsX. */
+/** What a person must do, said exactly. */
 export interface Help {
   why: string;
   where: string;
   command?: string;
   instructions?: string[];
-  paste?: boolean;
-  /** A file offered instead of a very long command. */
-  file?: { name: string };
+  /** The card with the one connection command (ADR-0021); the page fetches the command itself. */
+  connect?: boolean;
 }
 
 export type StepResult =
   | { state: "done"; detail: string; evidence?: Record<string, unknown>; facts?: Record<string, unknown> }
   /** Not possible here, with the reason. The enrollment goes on without it and never shows it as working. */
   | { state: "unavailable"; detail: string; facts?: Record<string, unknown> }
-  | { state: "needs_you"; detail: string; help: Help; facts?: Record<string, unknown> }
+  | { state: "needs_you"; detail: string; help: Help; facts?: Record<string, unknown>; ms?: number }
+  /** Something else is still working (the script, another enrollment). Not an attempt, so it never runs out. */
+  | { state: "wait"; detail: string; ms?: number; facts?: Record<string, unknown> }
   /** Try again later by itself: a timeout, a throttled call, an answer that isn't certain. */
   | { state: "retry"; detail: string };
 
@@ -40,7 +41,8 @@ export interface StepRow {
 /** The step's next row state. A retry past the limit is a failure with its last reason, never a success. */
 export function afterStep(row: Pick<StepRow, "attempts">, r: StepResult): { state: StepState; attempts: number; waitMs: number } {
   if (r.state === "done" || r.state === "unavailable") return { state: r.state, attempts: row.attempts + 1, waitMs: 0 };
-  if (r.state === "needs_you") return { state: "needs_you", attempts: 0, waitMs: CHECK_MS };
+  if (r.state === "needs_you") return { state: "needs_you", attempts: 0, waitMs: r.ms ?? CHECK_MS };
+  if (r.state === "wait") return { state: "running", attempts: 0, waitMs: r.ms ?? 5_000 };
   const attempts = row.attempts + 1;
   return attempts >= MAX_ATTEMPTS ? { state: "failed", attempts, waitMs: 0 } : { state: "pending", attempts, waitMs: retryMs(attempts) };
 }
@@ -61,6 +63,11 @@ export function enrollmentState(steps: StepRow[]): Exclude<EnrollmentState, "awa
 export function summaryOf(steps: Array<Pick<StepRow, "key" | "state">>): { verified: number; total: number } {
   const v = steps.filter((s) => s.key.startsWith("verify:"));
   return { verified: v.filter((s) => s.state === "done").length, total: v.length };
+}
+
+/** A child's part of a session's stage is over: every such step is settled, or the child itself has ended. */
+export function childPast(child: { state: EnrollmentState; steps: Array<{ stage: string; state: StepState }> }, stages: Stage[]): boolean {
+  return ["active", "failed", "cancelled"].includes(child.state) || child.steps.filter((s) => (stages as string[]).includes(s.stage)).every((s) => SETTLED.has(s.state));
 }
 
 const MOVES: Record<EnrollmentState, EnrollmentState[]> = {

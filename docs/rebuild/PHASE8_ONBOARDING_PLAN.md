@@ -2,6 +2,8 @@
 
 Status: **approved 2 Dec 2026** ("work on it, make the best decisions"), and being built. Written against commit `f9758aa`.
 **Changed while building (the ADRs win over this text):**
+- **The whole Connect page:** the owner's clarification of 2 Dec 2026 replaced the "choose what to connect" wizard with one button
+  and one command (ADR-0021). §4.2's separate adapters stay, internally.
 - **D2/D3:** no release-signing key. The installers sit inside SSM documents whose content the AWS administrator fixes; OpsX can
   only start them (ADR-0018).
 - **§4.3/§4.4:** no `draft`, `command_ready` or `expired` state, and no enrollment token: nothing calls OpsX back, so there is no

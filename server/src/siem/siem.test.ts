@@ -36,7 +36,7 @@ describe("SIEM adapters", () => {
 // The platform asks the adapters which connections are SIEMs. This number may only go down; new code uses siemKinds().
 describe("ratchet: Splunk written into shared code", () => {
   it("doesn't grow", () => {
-    const own = /^(splunk-config|search-studio|connectors|siem)\/|^operations\/(splunk-control|override)|^workflows\/nodes\/splunk|^onboarding\/linux-ssm/;
+    const own = /^(splunk-config|search-studio|connectors|siem)\/|^operations\/(splunk-control|override)|^workflows\/nodes\/splunk|^onboarding\/servers/;
     const root = resolve(__dirname, "..");
     const files = (d: string): string[] => readdirSync(join(root, d)).flatMap((f) => (statSync(join(root, d, f)).isDirectory() ? files(join(d, f)) : [join(d, f)]));
     const n = files(".").filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !own.test(f))

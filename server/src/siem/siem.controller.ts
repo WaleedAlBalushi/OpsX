@@ -3,7 +3,7 @@ import { allowedCustomers, CustomerScope } from "../auth/customer-scope";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { siemConnections } from "./adapters";
 
-// What each connected SIEM can do, from what OpsX last verified (ADR-0019). Shown on Connect environment.
+// What each connected SIEM can do, from what OpsX last verified (ADR-0019). Shown on Add connection.
 @Controller("siem")
 @Roles("viewer", "engineer", "soc_lead", "admin")
 export class SiemController {

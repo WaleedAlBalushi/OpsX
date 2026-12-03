@@ -89,7 +89,7 @@ export function ConnectionsFrame({ title, tone, sub, actions, children }: { titl
   const items = (WORKSPACES.find((w) => w.id === "admin")?.items ?? []).filter((i) => role && allowed(i, role));
   return (
     <V3Page>
-      <PageHeader title={title} tone={tone} sub={sub} actions={<>{role === "admin" && <Button asChild size="sm" variant={actions ? "outline" : "default"}><Link to="/connect">Connect environment</Link></Button>}{actions}</>} />
+      <PageHeader title={title} tone={tone} sub={sub} actions={<>{actions}</>} />
       <ViewTabs />
       {children}
     </V3Page>

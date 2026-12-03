@@ -19,17 +19,6 @@ export interface StoredStep extends StepRow {
 const COLUMNS = "id, provider, name, customer_id, environment, parent_id, server_id, target, capabilities, input, facts, state, key_secret_id, created_by";
 export const enrollmentOf = (id: string) => one<Enrollment>(`SELECT ${COLUMNS} FROM enrollments WHERE id = $1`, [id]);
 
-/** Creates missing step rows and leaves existing ones alone, so a repeated run continues where it was. */
-export async function ensureSteps(e: Enrollment): Promise<void> {
-  const steps = adapterOf(e.provider)?.steps(e) ?? [];
-  for (const [i, s] of steps.entries())
-    await query(
-      `INSERT INTO enrollment_steps (enrollment_id, key, stage, title, position) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (enrollment_id, key) DO UPDATE SET stage = EXCLUDED.stage, title = EXCLUDED.title, position = EXCLUDED.position`,
-      [e.id, s.key, s.stage, s.title, i],
-    );
-}
-
 async function claim(): Promise<string | null> {
   const r = await one<{ id: string }>(
     `UPDATE enrollments SET lease_until = NOW() + ${LEASE} WHERE id = (

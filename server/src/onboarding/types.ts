@@ -41,7 +41,7 @@ export interface OnboardingAdapter {
   id: string;
   label: string;
   what: string;
-  kind: "cloud_account" | "server" | "siem";
+  kind: "session" | "cloud_account" | "server" | "siem";
   /** false: shown as "Not available yet" and can't be started. */
   available: boolean;
   why?: string;

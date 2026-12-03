@@ -1,9 +1,6 @@
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { useAuth } from "../auth";
 import { useLoad } from "../ui";
-import { Button } from "@/components/ui/button";
 
 // Infrastructure › Cloud: the provider and account selectors (ADR-0020). They work like the customer selector: the
 // choice is in the address (?account=) and remembered in this browser, so it follows you from tab to tab.
@@ -48,18 +45,17 @@ const field = "h-9 max-w-full rounded-md border bg-card px-2 text-sm focus-visib
 export function CloudBar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const admin = useAuth().me?.user.role === "admin";
   const p = useLoad(() => api.get<{ providers: Provider[] }>("/cloud/providers"), []);
   const a = useLoad(() => api.get<{ accounts: CloudAccount[] }>("/cloud/accounts"), [pathname]);
   const list = (a.data?.accounts ?? []).filter((x) => x.provider === "aws");
   const [account, setAccount] = useCloudAccount(list);
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Cloud">
-      <select aria-label="Cloud provider" className={field} value="aws" onChange={(e) => { const x = p.data?.providers.find((y) => y.id === e.target.value); if (x?.home) navigate(x.home); }}>
-        {(p.data?.providers ?? [{ id: "aws", label: "Amazon Web Services", available: true, home: "/aws" }]).map((x) => (
-          <option key={x.id} value={x.id} disabled={!x.available}>{x.label}{x.available ? "" : " (not available yet)"}</option>
-        ))}
-      </select>
+      {(p.data?.providers.length ?? 0) > 0 && (
+        <select aria-label="Cloud provider" className={field} value="aws" onChange={(e) => { const x = p.data?.providers.find((y) => y.id === e.target.value); if (x?.home) navigate(x.home); }}>
+          {p.data!.providers.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      )}
       {ALL_ACCOUNTS.includes(pathname) ? (
         list.length > 0 && <span className="text-sm text-muted-foreground">All accounts ({list.length})</span>
       ) : list.length > 0 && account ? (
@@ -68,11 +64,6 @@ export function CloudBar() {
         </select>
       ) : null}
       {a.error ? <span className="text-sm text-status-warn">The account list couldn't be read.</span> : null}
-      {admin && (
-        <Button asChild size="sm" variant="outline" className="sm:ml-auto">
-          <Link to="/connect?kind=cloud_account"><Plus aria-hidden /> Add cloud provider</Link>
-        </Button>
-      )}
     </div>
   );
 }

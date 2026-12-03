@@ -30,4 +30,4 @@ This directory records significant OpsX technical/product architecture decisions
 - `ADR-0011` to `ADR-0015`: Splunk control, Search Studio, Admin Override, Configuration Explorer, Server File Explorer (Accepted)
 - `ADR-0016-server-recovery-packages.md` (Accepted, 1 Dec 2026)
 - `ADR-0017-username-sign-in.md` (Accepted, 2 Dec 2026; removes MFA)
-- `ADR-0018-universal-onboarding.md`, `ADR-0019-siem-adapters.md`, `ADR-0020-cloud-providers.md` (Accepted, 2 Dec 2026)
+- `ADR-0018-universal-onboarding.md`, `ADR-0019-siem-adapters.md`, `ADR-0020-cloud-providers.md`, `ADR-0021-one-connection-command.md` (Accepted, 2 Dec 2026)

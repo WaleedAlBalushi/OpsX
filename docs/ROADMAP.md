@@ -108,7 +108,7 @@ Targets are proposed; G1, G2 and G6 are now measured on the Assurance KPIs page 
 | 5 | AWS workspace and cloud cost | Implemented; acceptance open |
 | 6 | Recovery and export | Design approved, discovery built (P6.2), never run on the lab. Paused while 8 runs |
 | 7 | Functionality, usability, investigation exports and redaction | Planned, after 8 |
-| **8** | **Universal onboarding and integration** | **In progress.** M0–M3 and M6 built; M4, M5 and M7 partly; not run on the lab. Details: `docs/rebuild/PHASE8_ONBOARDING_PLAN.md` |
+| **8** | **Universal onboarding and integration** | **In progress.** One connection command for AWS and Linux servers built (ADR-0021); not run on the lab. Other providers not built. Details: `docs/rebuild/PHASE8_ONBOARDING_PLAN.md` |
 
 | Where it was asked | Requirement | Now in |
 |---|---|---|

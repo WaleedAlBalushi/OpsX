@@ -309,8 +309,8 @@ export const WORKSPACES: Workspace[] = [
     icon: Settings,
     bottom: true,
     items: [
-      // One way in for anything new (ADR-0018); Connections keeps what exists and the manual forms.
-      { label: "Connect environment", to: "/connect", roles: ["engineer", "soc_lead", "admin"] },
+      // What the one command connected (ADR-0021); Connections keeps every connection and the manual forms.
+      { label: "Add connection", to: "/connect", roles: ["engineer", "soc_lead", "admin"] },
       {
         label: "Connections",
         to: "/connections",

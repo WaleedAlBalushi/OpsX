@@ -50,7 +50,7 @@ export const splunkEnterprise: SiemAdapter = {
     const channel = (cap: string, ok: string): CapabilityState => {
       if (cloud) return { state: "not_supported", detail: "Splunk runs this server; nobody else can reach it." };
       const c = f.channels.find((x) => x.capability === cap);
-      return !c ? { state: "not_set_up", detail: "Enroll the server in Connect environment." } : c.enabled ? { state: "ready", detail: ok } : { state: "not_set_up", detail: "Switched off by an admin." };
+      return !c ? { state: "not_set_up", detail: "Connect the server with Add connection." } : c.enabled ? { state: "ready", detail: ok } : { state: "not_set_up", detail: "Switched off by an admin." };
     };
     const permission = check("Permission");
     const health: CapabilityState = permission && /list_health/.test(permission.detail) && permission.state !== "ok" ? { state: "denied", detail: permission.detail } : fromDoctor("Permission", "Health report and _internal.");

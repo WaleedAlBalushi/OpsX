@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AddConnection } from "./add-connection";
 import { allowed, locate, searchPages, WORKSPACES, type Counter } from "./nav";
 import { CrumbProvider, Crumbs } from "./crumbs";
 import { useEnter } from "./motion";
@@ -527,6 +528,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
       <Crumbs />
       <div className="ml-auto flex flex-wrap items-center gap-2">
+        <AddConnection variant="outline" short />
         {rows?.length ? (
           <CustomerPicker
             rows={rows}

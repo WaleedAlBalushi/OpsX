@@ -123,6 +123,14 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
   // A remembered customer that no longer exists falls back to All.
   const customer = rows?.find((r) => r.id === raw) ?? null;
   const scope = rows ? (customer?.id ?? null) : raw;
+  // ...and leaves the address too, since some pages read it there. Only when the list first loads: a customer created
+  // later can be chosen before the list knows it.
+  const checked = useRef(false);
+  useEffect(() => {
+    if (!rows || checked.current) return;
+    checked.current = true;
+    if (raw && !rows.some((r) => r.id === raw)) setScope(null);
+  }, [rows, raw, setScope]);
   return (
     <Ctx.Provider
       value={{ scope, customer, setScope, hours, setHours, tick, refresh }}

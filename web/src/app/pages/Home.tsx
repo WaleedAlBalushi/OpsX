@@ -13,6 +13,7 @@ import { SidePanel, PanelBlock } from "../panel";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, V3Page } from "../page";
+import { AddConnection } from "../add-connection";
 import { ago, agoText, pipOf, StatusPip, type PipState } from "../status";
 import { areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from "../ds";
 
@@ -96,6 +97,8 @@ export function HomePage() {
   const customers = (portfolio ?? []).filter((c) => !scope || c.id === scope);
   const envOf = (id: string) => (ov.data?.environments ?? []).find((e) => e.customerId === id) ?? null;
   const allowances = fleet.data?.allowances ?? [];
+  // No open problem means "clear" only when something was measured and found healthy. No data is not Healthy.
+  const blind = !portfolio ? "Customers not read yet" : !customers.length ? (account ? "No customer yet" : "Nothing is connected yet") : !customers.some((c) => c.checks.healthy > 0) ? "No check has a healthy result yet" : null;
 
   return (
     <V3Page className="gap-6">
@@ -109,6 +112,7 @@ export function HomePage() {
         portfolio={portfolio ?? []}
         awsCount={scope ? null : awsData ? awsQueue.length : null}
         unknownChecks={customers.reduce((n, c) => n + (c.checks.unknown ?? 0), 0)}
+        blind={blind}
         onOpen={openPanel}
       />
       <div className="grid grid-cols-12 gap-[22px]">
@@ -139,7 +143,7 @@ export function HomePage() {
         </Panel>
         <Panel className="col-span-12 xl:col-span-5" title="AWS" sub={awsData ? `${awsData.account.name} · ${awsData.account.regions.join(", ")}${awsData.scope?.shared || !awsData.scope?.owners.length ? " · shared account" : ""}` : "account posture"} right={awsData ? `read ${agoText(awsData.freshness.lastSuccess) ?? "never"}` : undefined} delay={0.3}>
           {accounts.data && !account ? (
-            <EmptyNote title="No AWS account connected" action={<Button asChild size="sm" variant="outline"><Link to="/aws/accounts?view=accounts">Connect AWS</Link></Button>}>OpsX reads exposure, backups, budgets and status checks once an account is connected. Read only.</EmptyNote>
+            <EmptyNote title="No AWS account connected" action={<AddConnection variant="outline" />}>OpsX reads exposure, backups, budgets and status checks once an account is connected. Read only.</EmptyNote>
           ) : aws.error ? <ErrorBlock error={aws.error} what="the AWS account" /> : aws.data && "notAttributed" in aws.data ? (
             <p className="text-sm text-muted-foreground">This AWS account belongs to other customers, so it is not shown for {customer?.name ?? "this customer"}.</p>
           ) : !awsData ? <LoadingBlock rows={4} /> : (
@@ -180,8 +184,8 @@ function Freshness({ problemsAt, awsAt, hasAws, licenceUnknown }: { problemsAt: 
 }
 
 // The answer: what is happening, why OpsX thinks so, and the one next step.
-function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, unknownChecks, onOpen }: {
-  loading: boolean; error: unknown; list: Problem[]; counted: Problem[]; scopeName: string | null; portfolio: PortfolioRow[]; awsCount: number | null; unknownChecks: number; onOpen: (k: string) => void;
+function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, unknownChecks, blind, onOpen }: {
+  loading: boolean; error: unknown; list: Problem[]; counted: Problem[]; scopeName: string | null; portfolio: PortfolioRow[]; awsCount: number | null; unknownChecks: number; blind: string | null; onOpen: (k: string) => void;
 }) {
   if (error) return <ErrorBlock error={error} what="open problems" />;
   if (loading) return <div className="h-[178px] animate-pulse rounded-[18px] border bg-sidebar" aria-label="Reading open problems" />;
@@ -198,7 +202,7 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
   if (awsCount) chips.push({ n: awsCount, text: "AWS conditions · counted apart", s: "degraded", title: "The AWS account is counted once, in the AWS panel, never as a customer's problem" });
   if (unknownChecks) chips.push({ n: unknownChecks, text: unknownChecks === 1 ? "check cannot be evaluated" : "checks cannot be evaluated", s: "unknown", title: "Evidence missing or stale for these checks" });
   const share = counted.length ? broken / counted.length : 0;
-  const tint = lead ? (lead.condition === "broken" ? "var(--bad)" : lead.condition === "degraded" ? "var(--warn)" : "var(--dim)") : "var(--ok)";
+  const tint = lead ? (lead.condition === "broken" ? "var(--bad)" : lead.condition === "degraded" ? "var(--warn)" : "var(--dim)") : blind ? "var(--dim)" : "var(--ok)";
   const mode = lead?.customerId ? portfolio.find((c) => c.id === lead.customerId)?.status : null;
   return (
     <section aria-label="What matters now" className="ox-rise relative grid grid-cols-1 items-center gap-x-7 gap-y-4 overflow-hidden rounded-[18px] border p-5 md:p-6 xl:grid-cols-[minmax(0,1fr)_auto]"
@@ -206,7 +210,7 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
       <div className="flex min-w-0 items-center gap-5">
         {/* 88 px so the word under the number fits inside the ring (it was clipped at 76 px). */}
         <div className="relative grid size-[88px] flex-none place-items-center" aria-hidden>
-          <svg viewBox="0 0 76 76" className="absolute inset-0"><circle cx="38" cy="38" r="33" fill="none" stroke="var(--muted)" strokeWidth="5" /><circle cx="38" cy="38" r="33" fill="none" stroke={broken ? "var(--bad)" : counted.length ? "var(--warn)" : "var(--ok)"} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(Math.max(counted.length ? share : 1, 0.08) * 207.3).toFixed(1)} 207.3`} transform="rotate(-90 38 38)" className="transition-[stroke-dasharray] duration-(--dur-3)" /></svg>
+          <svg viewBox="0 0 76 76" className="absolute inset-0"><circle cx="38" cy="38" r="33" fill="none" stroke="var(--muted)" strokeWidth="5" /><circle cx="38" cy="38" r="33" fill="none" stroke={broken ? "var(--bad)" : counted.length ? "var(--warn)" : blind ? "var(--dim)" : "var(--ok)"} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(Math.max(counted.length ? share : 1, 0.08) * 207.3).toFixed(1)} 207.3`} transform="rotate(-90 38 38)" className="transition-[stroke-dasharray] duration-(--dur-3)" /></svg>
           <span className="flex flex-col items-center"><span className="font-heading text-[30px] leading-none font-semibold">{counted.length}</span><span className="mt-1 text-[9px] tracking-[0.04em] text-muted-foreground uppercase">{counted.length === 1 ? "problem" : "problems"}</span></span>
         </div>
         <div className="min-w-0">
@@ -225,6 +229,12 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
                 </p>
               )}
             </>
+          ) : blind ? (
+            <>
+              <p className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-status-unknown uppercase">Unknown</p>
+              <h1 className="font-heading text-[21px] leading-tight font-medium md:text-[26px]">{blind}{scopeName ? ` for ${scopeName}` : ""}</h1>
+              <p className="mt-2 text-sm text-muted-foreground">OpsX can't say that all is well until it has read evidence.</p>
+            </>
           ) : (
             <>
               <p className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-status-ok uppercase">Clear</p>
@@ -236,6 +246,7 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
       </div>
       <div className="flex flex-wrap gap-2">
         {lead && <Button className="h-10 rounded-[11px] px-4" onClick={() => onOpen(lead.key)}>Open investigation <ArrowRight /></Button>}
+        {!lead && blind && <AddConnection size="default" className="h-10 rounded-[11px] px-4" />}
         <Button asChild variant="outline" className="h-10 rounded-[11px] px-4"><Link to="/issues">All problems</Link></Button>
       </div>
       <div className="col-span-full flex flex-wrap gap-2 border-t border-border/60 pt-3">

@@ -1,17 +1,10 @@
 import { awsAccount } from "./aws-account";
-import { linuxSsm } from "./linux-ssm";
+import { linuxSsh, linuxSsm } from "./servers";
+import { session } from "./session";
 import type { OnboardingAdapter } from "./types";
 
-// What OpsX can connect by itself. Anything not built is listed as "Not available yet", with the reason, and refused.
-const planned = (id: string, label: string, kind: OnboardingAdapter["kind"], what: string, why: string): OnboardingAdapter => ({ id, label, kind, what, why, available: false, capabilities: [], steps: () => [] });
-
-export const ADAPTERS: OnboardingAdapter[] = [
-  awsAccount,
-  linuxSsm,
-  planned("linux_ssh", "Linux server outside AWS", "server", "One command on the server.", "Not built yet. Today: Settings › Connections (SSH) and each feature's set-up."),
-  planned("splunk_cloud", "Splunk Cloud", "siem", "Through Splunk's APIs; no agent.", "Not built yet."),
-  planned("sentinel", "Microsoft Sentinel", "siem", "Through the Azure APIs; no agent.", "Not built yet."),
-  planned("azure", "Microsoft Azure", "cloud_account", "Subscription inventory and cost.", "Not built yet."),
-  planned("gcp", "Google Cloud", "cloud_account", "Project inventory and cost.", "Not built yet."),
-];
+// Environment adapters (ADR-0021). People never choose one: the connection script finds out where it runs and a session
+// starts the fitting ones. Azure, Google Cloud, Splunk Cloud and Microsoft Sentinel aren't built; the script and the page
+// say so instead of listing empty entries.
+export const ADAPTERS: OnboardingAdapter[] = [session, awsAccount, linuxSsm, linuxSsh];
 export const adapterOf = (id: string): OnboardingAdapter | null => ADAPTERS.find((a) => a.id === id) ?? null;

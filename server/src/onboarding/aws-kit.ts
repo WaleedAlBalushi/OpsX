@@ -1,273 +1,151 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { billingPolicy } from "../aws/billing";
 import { policyDocument } from "../aws/policy";
 import { config } from "../config";
-import { CONF_HELPER, CONF_READER, FS_HELPER, FS_INSTALLER, FS_READER, INSTALLER, REC_AGENT, REC_HELPER, REC_INSTALLER, SSM_DOCUMENTS, WRAPPER } from "../operations/splunkctl-bundle";
 import { proofPublicKey } from "../security/proof-signing";
+import { CONNECT_PAYLOAD } from "./connect-bundle";
 
-// What OpsX needs inside an AWS account, and the one script an administrator runs in AWS CloudShell to create it
-// (ADR-0018). Pure. OpsX never holds AWS admin rights: the script runs with the person's own sign-in.
+// The one connection command (ADR-0021), and the IAM roles its script creates in an AWS account (ADR-0018). Pure.
+// OpsX never holds administrator rights: the script (deploy/connect/connect.py) runs with the person's own sign-in.
 //
-// Agents are installed by SSM documents whose content is fixed when the administrator creates them: OpsX may only
-// start them, on instances tagged opsx-enroll=allowed, and has no right to change a document. So a person who takes
-// over OpsX can reinstall the official agents there, and nothing else.
+// Agents are installed by SSM documents whose content is fixed when the administrator creates them: OpsX may only start
+// them, on instances tagged opsx-enroll=allowed, and has no right to change a document.
 
 /** The same for this OpsX on every run, so running the script again updates instead of duplicating. */
 export const instanceTag = (): string => proofPublicKey().keyId.slice(0, 8);
-export const externalIdFor = (account: string): string =>
-  createHmac("sha256", Buffer.from(config.masterKey(), "base64")).update(`opsx-aws-external-id:${account}`).digest("hex").slice(0, 40);
+export const externalId = (): string => createHmac("sha256", Buffer.from(config.masterKey(), "base64")).update("opsx-aws-external-id").digest("hex").slice(0, 40);
 
 export const ENROLL_TAG = { key: "opsx-enroll", value: "allowed" };
-export const roleNames = (tag = instanceTag()) => ({ read: `OpsX-Read-${tag}`, servers: `OpsX-Servers-${tag}`, stack: `OpsX-Connect-${tag}` });
+export const roleNames = (tag = instanceTag()) => ({ read: `OpsX-Read-${tag}`, servers: `OpsX-Servers-${tag}`, cost: `OpsX-Cost-${tag}` });
+/** Where the script writes its progress: names and states, never a secret. */
+export const reportName = (tag = instanceTag()) => `/opsx/connect/${tag}`;
 
-export type ServerCapability = "files" | "discover" | "splunk_config_read" | "splunk_control";
+export type ServerCapability = "files" | "discover" | "splunk_config_read" | "splunk_control" | "splunk_config_apply";
 /** Per capability: the document OpsX talks to, and the one that installs what it needs. */
 export const SERVER_DOCS: Record<ServerCapability, { channel: string; installer: string }> = {
   files: { channel: "OpsX-FileRead", installer: "OpsX-Install-Files" },
   discover: { channel: "OpsX-RecoveryExport", installer: "OpsX-Install-Recovery" },
   splunk_config_read: { channel: "OpsX-SplunkConfig", installer: "OpsX-Install-Splunk" },
-  splunk_control: { channel: "OpsX-SplunkControl", installer: "OpsX-Install-Splunk" },
+  splunk_control: { channel: "OpsX-SplunkControl", installer: "OpsX-Install-SplunkChange" },
+  splunk_config_apply: { channel: "OpsX-SplunkConfigApply", installer: "OpsX-Install-SplunkChange" },
 };
+/** Read-only server capabilities, and the ones that can change Splunk (a separate yes in AWS and in OpsX). */
+export const READ_CAPS: ServerCapability[] = ["discover", "files", "splunk_config_read"];
+export const CHANGE_CAPS: ServerCapability[] = ["splunk_control", "splunk_config_apply"];
 
-const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
-const wrap = (b64: string) => b64.replace(/(.{1,200})/g, "$1\n").trimEnd();
-
-interface Bundle {
-  files: Array<[string, string]>;
-  /** Lines run inside the folder that holds the files, as root. */
-  run: string[];
-  /** A command that proves it's installed. */
-  present: string;
-}
-const BUNDLES: Record<string, Bundle> = {
-  "OpsX-Install-Files": {
-    files: [["opsx-fsread", FS_READER], ["fsread.py", FS_HELPER], ["install.sh", FS_INSTALLER]],
-    // The reader may read what these groups may, when they exist: logs, and Splunk's own files.
-    run: ['G=""', 'for g in adm splunk; do getent group "$g" >/dev/null && G="$G --group $g"; done', "bash ./install.sh $G"],
-    present: "/usr/local/bin/opsx-fsread",
-  },
-  "OpsX-Install-Recovery": {
-    files: [["opsx-recover", REC_AGENT], ["recover.py", REC_HELPER], ["install.sh", REC_INSTALLER]],
-    run: ["bash ./install.sh"],
-    present: "/usr/local/bin/opsx-recover",
-  },
-  "OpsX-Install-Splunk": {
-    files: [["opsx-splunkctl", WRAPPER], ["opsx-splunkconf", CONF_READER], ["splunkconf.py", CONF_HELPER], ["install.sh", INSTALLER]],
-    run: ["bash ./install.sh --config"],
-    present: "/usr/local/bin/opsx-splunkctl",
-  },
-};
-export const bundleSha = (installer: string): string => sha(BUNDLES[installer]!.files.map(([n, b]) => `${n}:${sha(b)}`).join("\n")).slice(0, 16);
-
-/** An installer document: fixed content, two allowed words. `check` says what is there; `install` is safe to repeat. */
-export function installerDocument(name: string): string {
-  const b = BUNDLES[name];
-  if (!b) throw new Error(`Unknown installer ${name}.`);
-  const version = bundleSha(name);
-  const mark = `/etc/opsx/installed-${name.toLowerCase()}`;
-  const lines = [
-    "#!/bin/bash",
-    "set -euo pipefail",
-    "umask 077",
-    "set -- {{ commandLine }}",
-    `have=$(cat ${mark} 2>/dev/null || true)`,
-    `[ -x ${b.present} ] || have=""`,
-    `if [ "$1" = check ]; then echo "OPSXINSTALL1 ${name} have=\${have:-none} want=${version}"; exit 0; fi`,
-    "D=$(mktemp -d /root/opsx-enroll.XXXXXX)",
-    "trap 'rm -rf \"$D\"' EXIT",
-    ...b.files.flatMap(([n, body]) => [`base64 -d <<'OPSXB64' | gzip -dc > "$D/${n}"`, ...wrap(gzipSync(body, { level: 9 }).toString("base64")).split("\n"), "OPSXB64"]),
-    `cd "$D"`,
-    ...b.files.map(([n, body]) => `echo '${sha(body)}  ${n}' | sha256sum -c --quiet -`),
-    ...b.run,
-    `install -d -m 0755 /etc/opsx && echo ${version} > ${mark}`,
-    `echo "OPSXINSTALL1 ${name} have=${version} want=${version}"`,
-  ];
-  return JSON.stringify({
-    schemaVersion: "2.2",
-    description: `OpsX onboarding (ADR-0018): installs the agent files embedded in this document (bundle ${version}) with OpsX's own installer. Accepts only 'check' or 'install'.`,
-    parameters: { commandLine: { type: "String", description: "check or install", allowedPattern: "^'(check|install)'$" } },
-    mainSteps: [{ action: "aws:runShellScript", name: "opsxInstall", inputs: { timeoutSeconds: "600", runCommand: lines } }],
-  });
-}
-
-export function parseInstall(stdout: string): { have: string | null; want: string } | null {
+export function parseInstall(stdout: string): { have: string | null; want: string; link: string | null } | null {
   const m = /^OPSXINSTALL1 \S+ have=(\S+) want=(\S+)$/m.exec(stdout);
-  return m ? { have: m[1] === "none" ? null : m[1]!, want: m[2]! } : null;
+  return m ? { have: m[1] === "none" ? null : m[1]!, want: m[2]!, link: /^OPSXLINK1\.\S+$/m.exec(stdout)?.[0] ?? null } : null;
 }
 
-/** Every document the chosen server capabilities need (name → content), installers last. */
-export function documentsFor(caps: ServerCapability[]): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const c of caps) out.set(SERVER_DOCS[c].channel, SSM_DOCUMENTS[SERVER_DOCS[c].channel as keyof typeof SSM_DOCUMENTS]);
-  for (const c of caps) out.set(SERVER_DOCS[c].installer, installerDocument(SERVER_DOCS[c].installer));
-  return out;
-}
-
-export interface ConnectPlan {
-  account: string;
-  regions: string[];
-  /** OpsX's own role, when OpsX has one; empty = the script asks which instance OpsX runs on. */
-  principal: string | null;
-  cost: boolean;
-  servers: ServerCapability[];
-}
-
-/** The IAM part as a CloudFormation template: reviewable, repeatable, removable. */
-export function iamTemplate(p: ConnectPlan): Record<string, unknown> {
+/** The IAM part as a CloudFormation template: reviewable, repeatable, removable. The same for every account. */
+export function iamTemplate(): Record<string, unknown> {
   const n = roleNames();
   const trust = {
     Version: "2012-10-17",
-    Statement: [{ Effect: "Allow", Principal: { AWS: { Ref: "Principal" } }, Action: "sts:AssumeRole", Condition: { StringEquals: { "sts:ExternalId": externalIdFor(p.account) } } }],
+    Statement: [{ Effect: "Allow", Principal: { AWS: { Ref: "Principal" } }, Action: "sts:AssumeRole", Condition: { StringEquals: { "sts:ExternalId": externalId() } } }],
   };
   const tags = [{ Key: "opsx:instance", Value: instanceTag() }];
-  const docs = [...documentsFor(p.servers).keys()].flatMap((d) => p.regions.map((r) => `arn:aws:ssm:${r}:${p.account}:document/${d}`));
-  const resources: Record<string, unknown> = {
-    ReadRole: {
-      Type: "AWS::IAM::Role",
-      Properties: {
-        RoleName: n.read, Description: "OpsX: read-only (inventory, security, cost)", AssumeRolePolicyDocument: trust, Tags: tags,
-        Policies: [
-          { PolicyName: "OpsXReadOnly", PolicyDocument: policyDocument([], null) },
-          ...(p.cost ? [{ PolicyName: "OpsXBillingReadOnly", PolicyDocument: billingPolicy() }] : []),
-        ],
-      },
-    },
-  };
-  if (p.servers.length)
-    resources.ServersRole = {
-      Type: "AWS::IAM::Role",
-      Properties: {
-        RoleName: n.servers, Description: "OpsX: starts OpsX's own SSM documents on instances tagged opsx-enroll=allowed", AssumeRolePolicyDocument: trust, Tags: tags,
-        Policies: [{
-          PolicyName: "OpsXServers",
-          PolicyDocument: {
-            Version: "2012-10-17",
-            Statement: [
-              { Sid: "OnlyOpsXDocuments", Effect: "Allow", Action: "ssm:SendCommand", Resource: docs },
-              { Sid: "OnlyAllowedInstances", Effect: "Allow", Action: "ssm:SendCommand", Resource: `arn:aws:ec2:*:${p.account}:instance/*`, Condition: { StringEquals: { [`ssm:resourceTag/${ENROLL_TAG.key}`]: ENROLL_TAG.value } } },
-              { Sid: "CheckTheDocuments", Effect: "Allow", Action: "ssm:GetDocument", Resource: docs },
-              { Sid: "ReadResultsAndAgents", Effect: "Allow", Action: ["ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation"], Resource: "*" },
-            ],
-          },
-        }],
-      },
-    };
+  const docs = (caps: ServerCapability[]) => [...new Set(caps.flatMap((c) => [SERVER_DOCS[c].channel, SERVER_DOCS[c].installer]))].map((d) => ({ "Fn::Sub": `arn:aws:ssm:*:\${AWS::AccountId}:document/${d}` }));
+  const role = (name: string, description: string, policies: unknown[]) => ({ Type: "AWS::IAM::Role", Properties: { RoleName: name, Description: description, AssumeRolePolicyDocument: trust, Tags: tags, Policies: policies } });
+  const policy = (name: string, statements: unknown[]) => ({ PolicyName: name, PolicyDocument: { Version: "2012-10-17", Statement: statements } });
   return {
     AWSTemplateFormatVersion: "2010-09-09",
     Description: `OpsX connection ${instanceTag()}: roles OpsX may assume. Delete this stack to disconnect.`,
-    Parameters: { Principal: { Type: "String", Description: "The IAM role OpsX runs as" } },
-    Resources: resources,
+    Parameters: { Principal: { Type: "String", Description: "The IAM role OpsX runs as" }, Cost: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Change: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] } },
+    Conditions: { Cost: { "Fn::Equals": [{ Ref: "Cost" }, "yes"] }, Change: { "Fn::Equals": [{ Ref: "Change" }, "yes"] } },
+    Resources: {
+      ReadRole: role(n.read, "OpsX: read-only (inventory, security)", [{ PolicyName: "OpsXReadOnly", PolicyDocument: policyDocument([], null) }]),
+      CostRole: { ...role(n.cost, "OpsX: read-only (cost)", [{ PolicyName: "OpsXBillingReadOnly", PolicyDocument: billingPolicy() }]), Condition: "Cost" },
+      ServersRole: role(n.servers, "OpsX: starts OpsX's own SSM documents on instances tagged opsx-enroll=allowed", [
+        policy("OpsXServers", [
+          { Sid: "OnlyOpsXDocuments", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(READ_CAPS) },
+          { Sid: "OnlyAllowedInstances", Effect: "Allow", Action: "ssm:SendCommand", Resource: { "Fn::Sub": "arn:aws:ec2:*:${AWS::AccountId}:instance/*" }, Condition: { StringEquals: { [`ssm:resourceTag/${ENROLL_TAG.key}`]: ENROLL_TAG.value } } },
+          { Sid: "ReadResultsAndAgents", Effect: "Allow", Action: ["ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation"], Resource: "*" },
+          { Sid: "ReadTheScriptsProgress", Effect: "Allow", Action: "ssm:GetParameter", Resource: { "Fn::Sub": `arn:aws:ssm:*:\${AWS::AccountId}:parameter${reportName()}` } },
+        ]),
+        { "Fn::If": ["Change", policy("OpsXSplunkChange", [{ Sid: "OnlyOpsXChangeDocuments", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(CHANGE_CAPS) }]), { Ref: "AWS::NoValue" }] },
+      ]),
+    },
   };
 }
 
-const heredoc = (target: string, body: string) => [`base64 -d <<'OPSXB64' | gzip -dc > "${target}"`, wrap(gzipSync(body, { level: 9 }).toString("base64")), "OPSXB64"].join("\n");
+/** AWS CloudShell takes at most 65,412 characters as one command (AWS's quotas page). */
+export const COMMAND_LIMIT = 65_412;
+export const COMMAND_HOURS = 24;
 
-/** The script for AWS CloudShell. Says what it will do, asks, and is safe to run again. `--remove` undoes it. */
-export function connectScript(p: ConnectPlan): string {
-  if (!/^\d{12}$/.test(p.account) || !p.regions.length || p.regions.some((r) => !/^[a-z]{2}(-[a-z]+)+-\d$/.test(r)))
-    throw new Error("The script needs a 12-digit account and at least one Region.");
-  if (p.principal && !/^arn:aws[\w-]*:iam::\d{12}:role\/[\w+=,.@/-]{1,128}$/.test(p.principal)) throw new Error("OpsX's role isn't a role ARN.");
-  const n = roleNames();
-  const docs = documentsFor(p.servers);
-  const names = [...docs.keys()];
-  return `#!/usr/bin/env bash
-# Connects AWS account ${p.account} to OpsX (${instanceTag()}). Run it in AWS CloudShell, signed in as an administrator.
-# It creates: role ${n.read} (read-only)${p.servers.length ? `, role ${n.servers} (starts OpsX's own SSM documents on servers you allow)` : ""},
-# as the CloudFormation stack ${n.stack}${names.length ? `, and the SSM documents ${names.join(", ")}` : ""}.
-# Safe to run again: it updates what it created. Undo everything: run it with --remove.
-# Read everything first: run it with --review (writes the template and the documents to ./opsx-review, changes nothing).
-set -euo pipefail
-ACCOUNT=${p.account}
-TAG=${instanceTag()}
-STACK=${n.stack}
-REGIONS="${p.regions.join(" ")}"
-HOME_REGION=${p.regions[0]}
-PRINCIPAL="${p.principal ?? ""}"
-DOCS="${names.join(" ")}"
-MODE=connect; YES=0; OPSX_INSTANCE=""
-while [ $# -gt 0 ]; do case "$1" in
-  --remove) MODE=remove ;; --review) MODE=review ;; --yes) YES=1 ;;
-  --opsx-instance) OPSX_INSTANCE="\${2:-}"; shift ;;
-  *) echo "Unknown option $1" >&2; exit 2 ;;
-esac; shift; done
-die() { echo "Stopped: $*" >&2; exit 1; }
-ask() { [ "$YES" = 1 ] && return 0; local a; read -r -p "$1 [y/N] " a </dev/tty || return 1; [ "$a" = y ] || [ "$a" = Y ]; }
-export AWS_PAGER=""
-D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
-${heredoc("$D/opsx-iam.json", JSON.stringify(iamTemplate(p), null, 1))}
-${names.map((d) => heredoc(`$D/${d}.json`, docs.get(d)!)).join("\n")}
-if [ "$MODE" = review ]; then mkdir -p opsx-review && cp "$D"/*.json opsx-review/ && echo "Written to ./opsx-review. Nothing was changed."; exit 0; fi
+export interface CommandInput {
+  session: string;
+  /** OpsX's own AWS role, when it has one. */
+  principal: string | null;
+  /** The EC2 instance OpsX runs on (opsxctl writes it), so the script needn't ask. */
+  host: { instance: string; region: string } | null;
+  /** AWS accounts OpsX reaches already: a server there needs no SSH route. */
+  known: string[];
+  /** The session's public keys: answers are encrypted for the first, SSH signs in with the second. */
+  publicPem: string;
+  sshPublic: string;
+}
 
-NOW=$(aws sts get-caller-identity --query Account --output text) || die "CloudShell has no AWS sign-in."
-[ "$NOW" = "$ACCOUNT" ] || die "this is account $NOW, but the script is for $ACCOUNT. Switch accounts, or make a new command in OpsX."
+/**
+ * The one command, for AWS CloudShell or a Linux server: it writes ~/opsx-connect (the script and the agents, readable)
+ * and starts the script. No secret in it. xz checks itself, so a paste that was cut off or changed starts nothing.
+ */
+export function connectCommand(c: CommandInput): string {
+  if (!/^[0-9a-f-]{36}$/.test(c.session)) throw new Error("Bad session id.");
+  const params = JSON.stringify({ tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, pub: Buffer.from(c.publicPem).toString("base64"), ssh: c.sshPublic, template: iamTemplate() });
+  return (
+    "python3 -c 'import base64,gzip,lzma,os,sys;d=os.path.expanduser(\"~/opsx-connect\");os.makedirs(d+\"/agents\",448,True);" +
+    'f=[x.split(b"\\n",1) for x in lzma.decompress(base64.b85decode(sys.argv[1])).split(b"\\0")]+[[b"params.json",gzip.decompress(base64.b64decode(sys.argv[2]))]];' +
+    `[open(os.path.join(d,n.decode()),"wb").write(t) for n,t in f];os.execv(sys.executable,[sys.executable,d+"/connect.py"])' '${CONNECT_PAYLOAD}' '${gzipSync(params, { level: 9 }).toString("base64")}'`
+  );
+}
 
-# A document is only changed when OpsX created it (tag opsx:instance) or its content is already the same.
-mine() { aws ssm list-tags-for-resource --region "$1" --resource-type Document --resource-id "$2" --query "TagList[?Key=='opsx:instance'].Value" --output text 2>/dev/null | grep -qx "$TAG"; }
-same() { aws ssm get-document --region "$1" --name "$2" --query Content --output text 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)==json.load(open(sys.argv[1])) else 1)' "$3" 2>/dev/null; }
+// ---- What the script reports ---------------------------------------------------------------------------------------------
 
-if [ "$MODE" = remove ]; then
-  ask "Remove OpsX's roles and documents from account $ACCOUNT?" || die "nothing was changed."
-  for r in $REGIONS; do for d in $DOCS; do mine "$r" "$d" && aws ssm delete-document --region "$r" --name "$d" && echo "  removed $d ($r)" || true; done; done
-  aws cloudformation delete-stack --region "$HOME_REGION" --stack-name "$STACK" && aws cloudformation wait stack-delete-complete --region "$HOME_REGION" --stack-name "$STACK" && echo "  removed the roles"
-  echo "Done. Agents already installed on servers stay there; each has its own --uninstall."; exit 0
-fi
+export interface ReportServer {
+  id: string;
+  region: string;
+  name: string;
+  ip: string | null;
+  state: "waiting" | "ready" | "skipped";
+  detail: string;
+}
+export interface Report {
+  session: string;
+  stage: "configuring" | "connecting" | "done" | "failed";
+  account: string;
+  regions: string[];
+  cost: boolean;
+  change: boolean;
+  environment: "production" | "staging" | "test" | "lab";
+  servers: ReportServer[];
+  message: string;
+}
 
-echo "This will create or update in account $ACCOUNT:"
-echo "  - CloudFormation stack $STACK in $HOME_REGION (IAM roles OpsX may use, with an external id)"
-for d in $DOCS; do echo "  - SSM document $d in: $REGIONS"; done
-[ -n "$PRINCIPAL" ] || echo "  - on the instance OpsX runs on: a role if it has none, and instance metadata set to IMDSv2 only, hop limit 2"
-ask "Continue?" || die "nothing was changed."
+const REGION = /^[a-z]{2}(-[a-z]+)+-\d$/;
+const IP = /^\d{1,3}(\.\d{1,3}){3}$/;
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
-if [ -z "$PRINCIPAL" ]; then
-  echo "OpsX has no AWS role yet. Which EC2 instance in this account does OpsX run on?"
-  [ -n "$OPSX_INSTANCE" ] || read -r -p "Instance id (i-…): " OPSX_INSTANCE </dev/tty
-  [[ "$OPSX_INSTANCE" =~ ^i-[0-9a-f]{8,17}$ ]] || die "that isn't an instance id."
-  PROFILE=$(aws ec2 describe-iam-instance-profile-associations --region "$HOME_REGION" --filters "Name=instance-id,Values=$OPSX_INSTANCE" "Name=state,Values=associated" --query 'IamInstanceProfileAssociations[0].IamInstanceProfile.Arn' --output text)
-  if [ "$PROFILE" = None ] || [ -z "$PROFILE" ]; then
-    R="OpsX-Server-$TAG"
-    ask "Create the role $R (no rights of its own) and attach it to $OPSX_INSTANCE?" || die "OpsX needs a role to connect."
-    aws iam get-role --role-name "$R" >/dev/null 2>&1 || aws iam create-role --role-name "$R" --tags "Key=opsx:instance,Value=$TAG" --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}' >/dev/null
-    aws iam get-instance-profile --instance-profile-name "$R" >/dev/null 2>&1 || { aws iam create-instance-profile --instance-profile-name "$R" >/dev/null; aws iam add-role-to-instance-profile --instance-profile-name "$R" --role-name "$R"; sleep 12; }
-    aws ec2 associate-iam-instance-profile --region "$HOME_REGION" --instance-id "$OPSX_INSTANCE" --iam-instance-profile "Name=$R" >/dev/null
-    PRINCIPAL=$(aws iam get-role --role-name "$R" --query Role.Arn --output text)
-  else
-    PRINCIPAL=$(aws iam get-instance-profile --instance-profile-name "\${PROFILE##*/}" --query 'InstanceProfile.Roles[0].Arn' --output text)
-  fi
-  # OpsX runs in containers, one network hop further away. IMDSv2 stays required.
-  aws ec2 modify-instance-metadata-options --region "$HOME_REGION" --instance-id "$OPSX_INSTANCE" --http-tokens required --http-put-response-hop-limit 2 >/dev/null
-fi
-echo "OpsX's role: $PRINCIPAL"
-
-for r in $REGIONS; do for d in $DOCS; do
-  f="$D/$d.json"
-  if ! aws ssm describe-document --region "$r" --name "$d" >/dev/null 2>&1; then
-    aws ssm create-document --region "$r" --name "$d" --document-type Command --document-format JSON --content "file://$f" --tags "Key=opsx:instance,Value=$TAG" >/dev/null && echo "  created $d ($r)"
-  elif same "$r" "$d" "$f"; then echo "  $d ($r) is already right"
-  elif mine "$r" "$d"; then
-    V=$(aws ssm update-document --region "$r" --name "$d" --document-format JSON --content "file://$f" --document-version '$LATEST' --query DocumentDescription.DocumentVersion --output text)
-    aws ssm update-document-default-version --region "$r" --name "$d" --document-version "$V" >/dev/null && echo "  updated $d ($r)"
-  else die "$d in $r exists with other content and OpsX didn't create it. Compare it with --review, then delete or rename it."; fi
-done; done
-
-aws cloudformation deploy --region "$HOME_REGION" --stack-name "$STACK" --template-file "$D/opsx-iam.json" --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset --parameter-overrides "Principal=$PRINCIPAL" --tags "opsx:instance=$TAG"
-P_ACCOUNT=$(echo "$PRINCIPAL" | cut -d: -f5)
-ROLES="arn:aws:iam::$ACCOUNT:role/OpsX-*-$TAG"
-if [ "$P_ACCOUNT" = "$ACCOUNT" ]; then
-  aws iam put-role-policy --role-name "\${PRINCIPAL##*/}" --policy-name "OpsXAssume-$TAG" --policy-document "{\\"Version\\":\\"2012-10-17\\",\\"Statement\\":[{\\"Effect\\":\\"Allow\\",\\"Action\\":\\"sts:AssumeRole\\",\\"Resource\\":\\"$ROLES\\"}]}"
-else
-  echo; echo "One more step in account $P_ACCOUNT, where OpsX runs: allow its role \${PRINCIPAL##*/} the action sts:AssumeRole on $ROLES"
-fi
-${p.servers.length ? `
-echo; echo "Servers OpsX may install its agents on (tag ${ENROLL_TAG.key}=${ENROLL_TAG.value}). SSM sees these:"
-[ "$YES" = 0 ] || echo "  --yes never allows servers. Run the script again without it, or set the tag yourself."
-[ "$YES" = 1 ] || for r in $REGIONS; do
-  aws ssm describe-instance-information --region "$r" --filters "Key=PlatformTypes,Values=Linux" --query "InstanceInformationList[?PingStatus=='Online'].InstanceId" --output text | tr '\\t' '\\n' | while read -r i; do
-    [[ "$i" =~ ^i- ]] || continue
-    N=$(aws ec2 describe-tags --region "$r" --filters "Name=resource-id,Values=$i" "Name=key,Values=Name" --query 'Tags[0].Value' --output text)
-    if ask "  Allow $i ($N, $r)?"; then aws ec2 create-tags --region "$r" --resources "$i" --tags "Key=${ENROLL_TAG.key},Value=${ENROLL_TAG.value}" && echo "    allowed"; fi
-  done
-done` : ""}
-echo; echo "Done. Go back to OpsX: it notices by itself within a minute."
-`;
+/** Reads the progress parameter. It comes from outside, so every field is checked; null = not a report of this script. */
+export function readReport(text: string): Report | null {
+  let v: Record<string, unknown>;
+  try {
+    v = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (v?.v !== 1 || !/^[0-9a-f-]{36}$/.test(str(v.s, 40)) || !/^\d{12}$/.test(str(v.account, 20))) return null;
+  const stage = (["configuring", "connecting", "done", "failed"] as const).find((s) => s === v.stage);
+  const regions = (Array.isArray(v.regions) ? v.regions : []).map((r) => str(r, 30)).filter((r) => REGION.test(r)).slice(0, 10);
+  if (!stage || !regions.length) return null;
+  const servers = (Array.isArray(v.servers) ? (v.servers as Array<Record<string, unknown>>) : []).slice(0, 25).flatMap((s): ReportServer[] => {
+    const state = (["waiting", "ready", "skipped"] as const).find((x) => x === s?.s);
+    return state && /^i-[0-9a-f]{8,17}$/.test(str(s.i, 30)) && REGION.test(str(s.r, 30)) ? [{ id: str(s.i, 30), region: str(s.r, 30), name: str(s.n, 40), ip: IP.test(str(s.ip, 20)) ? str(s.ip, 20) : null, state, detail: str(s.d, 120) }] : [];
+  });
+  return {
+    session: str(v.s, 40), stage, account: str(v.account, 20), regions, cost: v.cost === true, change: v.change === true,
+    environment: (["production", "staging", "test", "lab"] as const).find((x) => x === v.env) ?? "production", servers, message: str(v.msg, 300),
+  };
 }

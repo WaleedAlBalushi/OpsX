@@ -1,10 +1,10 @@
 import { Controller, Get } from "@nestjs/common";
 import { Roles } from "../auth/guard";
-import { query } from "../db";
+import { one, query } from "../db";
 
 // Infrastructure › Cloud (ADR-0020): which cloud providers OpsX can manage, what each supports, and their accounts.
-// AWS is the only one built. The others are named so the page can say "not available yet"; they have no accounts, no
-// pages and no numbers. A shared resource model waits for a second provider with real data.
+// AWS is the only one built. The page lists a provider once an account of it is connected, never an empty one (ADR-0021).
+// A shared resource model waits for a second provider with real data.
 
 export type CloudCapability = "inventory" | "topology" | "security" | "cost" | "identity" | "operations" | "recovery";
 export interface CloudProvider {
@@ -21,8 +21,6 @@ export const PROVIDERS: CloudProvider[] = [
     id: "aws", label: "Amazon Web Services", available: true, home: "/aws",
     capabilities: { inventory: "/aws/explore", topology: "/aws/explore?view=map", security: "/aws/security", cost: "/aws/cost", identity: "/aws/security?view=identities", operations: "/aws/operations", recovery: "/aws/recovery" },
   },
-  { id: "azure", label: "Microsoft Azure", available: false, home: null, capabilities: {} },
-  { id: "gcp", label: "Google Cloud", available: false, home: null, capabilities: {} },
 ];
 
 @Controller("cloud")
@@ -30,7 +28,8 @@ export const PROVIDERS: CloudProvider[] = [
 export class CloudController {
   @Get("providers")
   async providers() {
-    return { providers: PROVIDERS };
+    const aws = await one("SELECT 1 FROM aws_accounts LIMIT 1");
+    return { providers: PROVIDERS.filter((p) => p.id === "aws" && aws) };
   }
 
   @Get("accounts")

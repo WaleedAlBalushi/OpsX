@@ -1,64 +1,77 @@
-# Connect environment
+# Add connection
 
-Home: **Settings › Connect environment** (`/connect`). Admins start; engineers and SOC leads can follow.
+One button, one command (ADR-0021). Admins start; engineers and SOC leads can follow at **Settings › Add connection**.
 
-## 1. An AWS account (once per account)
+1. Click **Add connection** (top of every page). Pick the customer at the top first, if it belongs to one.
+2. Click **Copy the command**. Paste it where the environment is, and press Enter:
 
-1. Choose **AWS account**. Enter the 12-digit ID, the Regions, the customer, and what OpsX may do.
-2. Download `opsx-connect.sh`. In **AWS CloudShell** of that account: *Actions › Upload file*, then:
-
-   ```bash
-   bash opsx-connect.sh --review   # optional: writes everything it would create to ./opsx-review, changes nothing
-   bash opsx-connect.sh            # shows the list and asks first
-   ```
-
-3. It asks, server by server, where OpsX may install its agents (it sets the tag `opsx-enroll=allowed`). `--yes` skips the
-   other questions, never this one.
-4. Go back to OpsX. Within a minute it notices, connects, checks every read and starts reading.
-
-**If OpsX has no AWS role yet,** the script asks which EC2 instance OpsX runs on. It attaches a role with no rights of its
-own, and lets containers reach the instance metadata (IMDSv2, hop limit 2).
-
-**OpsX in another account:** the script prints one more permission to add there.
-
-**Undo:** `bash opsx-connect.sh --remove`. Agents on servers stay; each has its own `--uninstall`.
-
-## 2. Servers of that account
-
-Choose **Linux server in AWS**, tick servers, *Enroll*. No command on the server. OpsX reaches it through SSM, installs the
-agents you ticked, finds what runs there and checks each part. Splunk service control asks for your password; if the server or
-its AWS account is production, a second person approves too.
-
-| "Needs you" | What to do |
+| To connect | Run it in |
 |---|---|
-| The server isn't in SSM | Give the instance a role with `AmazonSSMManagedInstanceCore` |
-| AWS doesn't let OpsX reach it | Run the shown `create-tags` command |
-| Create OpsX's read-only Splunk user | §3 |
-| The Splunk port is blocked | Allow TCP 8089 from the OpsX server's security group only |
+| An AWS account, its servers and their Splunk | AWS **CloudShell** of that account, as an administrator |
+| Any other Linux server (and its Splunk) | A terminal on that server; it asks for sudo |
 
-## 3. A Splunk found on a server
+3. It shows what it found and everything it will change, and asks first. Watch the OpsX page: it follows by itself and opens
+   the new workspace.
 
-Copy the command and paste it in a terminal **on the Splunk server**. It asks for the Splunk admin sign-in there, says what it
-creates (role and user `opsx_reader`, a 90-day token) and prints one line. Paste that line into OpsX. If token sign-in is off in
-Splunk, it asks before switching it on.
+The command works for 24 hours, holds no secret, and is safe to run again: it goes on where it was.
 
-Then approve the proposed baseline under the customer. OpsX never does that by itself.
+## What it asks in AWS
 
-**The token ends after 90 days.** Open the enrollment and click *Check everything again*: when Splunk refuses the old token, the
-same command card comes back. It reuses the role and user and makes a new token. OpsX doesn't warn before the end yet.
+| Question | Advice |
+|---|---|
+| Which servers may OpsX use? | Numbers or `all`. OpsX installs read-only agents there. Enter = none |
+| Environment | `lab`, `test`, `staging`; Enter = production (the strictest approvals) |
+| Read costs too? | About $0.01 per Cost Explorer request, at most 20 a day |
+| Start, stop and reconfigure Splunk later? | Only a permission in AWS; see "Splunk changes" |
+| Continue? | Before this, nothing is changed |
+| Splunk admin sign-in, per Splunk server | Typed on that server through Session Manager; never sent to OpsX |
+| Allow TCP 8089 from the OpsX server? | Only when needed, and only from OpsX's security group |
 
-## 4. States
+**Read everything first:** answer `n` to *Continue?*, then:
+
+```bash
+python3 ~/opsx-connect/connect.py --review
+```
+
+It writes the IAM template and every document to `./opsx-review` and changes nothing. The script and the agents are readable in
+`~/opsx-connect`.
+
+**Undo in AWS:** `python3 ~/opsx-connect/connect.py --remove` in CloudShell. Agents on servers stay; each has its own `--uninstall`.
+
+## When the page says "Needs you"
+
+| It says | Do |
+|---|---|
+| Link Splunk with a read-only user | Run the short command it shows on that server; OpsX notices by itself |
+| The server isn't in Systems Manager | Give it a few minutes, or restart the server |
+| The Splunk port is blocked | Allow TCP 8089 only from the OpsX server |
+| Can't reach this server over SSH | Allow the SSH port only from the OpsX server |
+| The script stopped | Fix the reason and run the same command again |
+
+**A line starting with `OPSXHOST1`:** outside AWS (or when OpsX runs in another AWS account) OpsX can't look by itself. Paste that
+line into the page.
+
+## After connecting
+
+- **Baselines** are proposed, never approved, by OpsX. Approve them under the customer.
+- **Splunk changes:** open the server's connection (Settings › Add connection) and *Switch it on* with your password. In
+  production another SOC lead or admin approves. Every change still needs its own approval.
+- **The Splunk token ends after 90 days.** Then *Check everything again* on the server's connection brings the sign-in back. OpsX
+  doesn't warn before the end yet.
+- Connections made by hand keep working: Settings › Connections.
+
+## States
 
 | State | Meaning |
 |---|---|
 | Working | A step is running, or will be tried again |
 | Needs you | A person is needed. Checked every 30 seconds |
-| Connected | Every chosen part was verified |
-| Connected, 4 of 5 | One part isn't possible here; the step says why |
+| Connected | Every part was verified |
+| Connected, 4 of 5 | One part isn't possible there; the step says why |
 | Stopped | Five tries failed. Fix the reason, then *Retry* |
 
-Restarting OpsX in the middle is safe. Pausing operations (the kill switch) also pauses enrollments.
+Restarting OpsX in the middle is safe. Pausing operations (the kill switch) also pauses connections.
 
-## 5. Not available yet
+## Not available yet
 
-Servers outside AWS, Splunk Cloud, Microsoft Sentinel, Azure, Google Cloud. Connections made by hand keep working.
+Azure, Google Cloud, Splunk Cloud, Microsoft Sentinel, Windows servers. The command says so there and changes nothing.

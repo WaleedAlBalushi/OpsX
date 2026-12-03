@@ -1,6 +1,7 @@
 # ADR-0018: Universal onboarding (Connect environment)
 
-Status: accepted (2 Dec 2026; the owner told the developer to build the Phase 8 plan and decide).
+Status: accepted (2 Dec 2026; the owner told the developer to build the Phase 8 plan and decide). **ADR-0021 changed how a
+connection starts** (one command instead of a wizard, §4) and where the Splunk answer goes (§7); the engine is as below.
 Plan and background: `docs/rebuild/PHASE8_ONBOARDING_PLAN.md`. Use: `docs/runbooks/connect-environment.md`.
 
 ## Context
@@ -18,7 +19,8 @@ five times over. OpsX must not solve that by holding administrator rights, or by
    30 seconds and goes on by itself.
 4. **AWS administrators act for themselves.** OpsX generates one script for **AWS CloudShell**. It creates read-only roles as
    a CloudFormation stack (external id, only OpsX's own role may use them) and the SSM documents. Running it again updates
-   what it created; `--review` only shows it; `--remove` undoes it. It never touches a document it didn't create.
+   what it created. The page gives it as one command to paste (the script packed into it, because CloudShell can't reach
+   OpsX); `--review` only shows it; `--remove` undoes it. It never touches a document it didn't create.
 5. **Installers live inside SSM documents whose content the administrator fixed.** OpsX may only *start* them, only on
    instances tagged `opsx-enroll=allowed`, and has no right to create or change a document. **This replaces the plan's signed
    bundles (D2, D3):** the same protection, with no signing key for the owner to keep. Updating an agent means running the

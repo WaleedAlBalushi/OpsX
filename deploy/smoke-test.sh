@@ -317,33 +317,45 @@ check "an undeclared page is refused, not leaked" 'limited to some customers' "$
 check "the limit is lifted again" '"ok":true' "$(call "$JAR" PATCH "/users/$EID" '{"customers":null}')"
 check "and the page opens" 'HTTP200' "$(call "$JAR2" GET /situations)"
 
-echo "Connect environment (no AWS here: it must wait for a person, never pretend)"
-check "Azure is named as not available" '"id":"azure","label":"Microsoft Azure","kind":"cloud_account","what":"Subscription inventory and cost.","why":"Not built yet.","available":false' "$(call "$JAR" GET /enrollments/catalog)"
-check "and can't be started" "isn't available yet" "$(call "$JAR" POST /enrollments '{"provider":"azure","environment":"lab","capabilities":["inventory"]}')"
-check "engineer can't start one" 'HTTP403' "$(call "$JAR2" POST /enrollments '{"provider":"aws_account"}')"
-check "bad account refused" 'HTTP400' "$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"lab","capabilities":["inventory"],"account":"12","regions":["eu-north-1"]}')"
-check "a sensitive capability asks for the password" 'Enter your password' "$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"lab","capabilities":["inventory","servers","splunk_control"],"account":"210987654321","regions":["eu-north-1"]}')"
-PRODE=$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"production","capabilities":["inventory","servers","splunk_control"],"account":"210987654321","regions":["eu-north-1"],"password":"long-password-123"}')
-check "in production it waits for a second person" '"state":"awaiting_approval"' "$PRODE"
-PEID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$PRODE")
-check "nobody approves their own" 'approves their own' "$(call "$JAR" POST "/enrollments/$PEID/approve" '{"password":"long-password-123"}')"
-check "cancelled before anything ran" '"ok":true' "$(call "$JAR" POST "/enrollments/$PEID/cancel")"
-ENR=$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"lab","capabilities":["inventory","cost","servers"],"account":"210987654321","regions":["eu-north-1"]}')
-check "account enrollment starts" '"state":"running"' "$ENR"
-ENID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$ENR")
-check "the same account twice is refused" 'already enrolled' "$(call "$JAR" POST /enrollments '{"provider":"aws_account","environment":"lab","capabilities":["inventory"],"account":"210987654321","regions":["eu-north-1"]}')"
-for _ in $(seq 1 40); do ED=$(call "$JAR" GET "/enrollments/$ENID"); [[ "$ED" == *'"state":"needs_you"'* ]] && break; sleep 3; done
-check "without AWS it waits for the administrator, with the command" '"command":"bash opsx-connect.sh"' "$ED"
+echo "Add connection (one command; no AWS here: it must wait, never pretend)"
+check "engineer can't start one" 'HTTP403' "$(call "$JAR2" POST /enrollments/start '{}')"
+ENID=$(call "$JAR" POST /enrollments/start '{}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
+check "an unused command is reused, not doubled" "$ENID" "$(call "$JAR" POST /enrollments/start '{}')"
+for _ in $(seq 1 40); do ED=$(call "$JAR" GET "/enrollments/$ENID"); [[ "$ED" == *'"connect":true'* ]] && break; sleep 3; done
+check "it waits for the command" 'Waiting for the command to run' "$ED"
 check "an engineer sees progress but not the command" 'An admin has to do this step' "$(call "$JAR2" GET "/enrollments/$ENID")"
+check "an engineer gets no command" 'HTTP403' "$(call "$JAR2" POST "/enrollments/$ENID/command")"
+SCR=$(call "$JAR" POST "/enrollments/$ENID/command")
+check "one command, short enough for CloudShell" '"fitsCloudShell":true' "$SCR"
+# The command is packed: unpack it like a target would (this "place" is one OpsX can't connect) and look inside.
+CDIR=$(mktemp -d); python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["command"])' <<<"${SCR% HTTP*}" > "$CDIR/cmd"
+check "an unsupported place is told so" "OpsX can't connect that yet" "$(HOME=$CDIR ACC_CLOUD=1 AWS_EXECUTION_ENV='' bash "$CDIR/cmd" 2>&1)"
+# The agents' own patterns that hide private keys are in there as text, so look for a key with content.
+check "the secret check itself catches a planted key" yes "$(printf -- '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0B' | tr '\n' ' ' | grep -qE 'PRIVATE KEY----- [A-Za-z0-9+/]{20}' && echo yes)"
+if cat "$CDIR"/opsx-connect/*.* "$CDIR"/opsx-connect/agents/* | tr '\n' ' ' | grep -qE 'PRIVATE KEY----- [A-Za-z0-9+/]{20}' || grep -rqF "$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2- | tr -d "'")" "$CDIR"; then check "the command holds no secret" 'none' 'secret found'; else check "the command holds no secret" x x; fi
+check "a line of another connection is refused" 'another connection' "$(call "$JAR" POST "/enrollments/$ENID/answer" "{\"line\":\"$(python3 -c 'import base64,gzip,json;print("OPSXHOST1."+base64.urlsafe_b64encode(gzip.compress(json.dumps({"kind":"server","s":"x"}).encode())).decode().rstrip("="))')\"}")"
+LINE=$(python3 -c 'import base64,gzip,json,sys;print("OPSXHOST1."+base64.urlsafe_b64encode(gzip.compress(json.dumps({"kind":"server","s":sys.argv[1],"name":"smoke-host","os":"Test","ips":["192.0.2.1"],"port":22,"keys":[],"ec2":None,"splunk":None,"hasSplunk":False,"env":"lab"}).encode())).decode().rstrip("="))' "$ENID")
+check "a server's line is read" '"ok":true' "$(call "$JAR" POST "/enrollments/$ENID/answer" "{\"line\":\"$LINE\"}")"
+dc restart operator >/dev/null 2>&1
+for _ in $(seq 1 40); do ED=$(call "$JAR" GET "/enrollments/$ENID"); [[ "$ED" == *"can't reach this server over SSH"* ]] && break; sleep 3; done
+check "an unreachable server needs a person, and nothing is called connected" "can't reach this server over SSH" "$ED"
+check "a restart in the middle duplicates nothing" '1|1|6' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT count(*) FROM enrollments WHERE provider = 'session') || '|' || (SELECT count(*) FROM enrollments WHERE target = 'ssh:smoke-host:192.0.2.1') || '|' || (SELECT count(*) FROM enrollment_steps WHERE enrollment_id = '$ENID')")"
+KID=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id FROM enrollments WHERE target = 'ssh:smoke-host:192.0.2.1'")
+check "Splunk changes can't be switched on without the AWS administrator's yes" 'HTTP409' "$(call "$JAR" POST "/enrollments/$KID/allow-changes" '{"password":"long-password-123"}')"
 check "nothing is connected or invented meanwhile" '"accounts":[]' "$(call "$JAR" GET /cloud/accounts)"
-SCR=$(call "$JAR" POST "/enrollments/$ENID/script")
-check "the script is for that account" 'ACCOUNT=210987654321' "$SCR"
-if [[ "$SCR" == *"PRIVATE KEY"* || "$SCR" == *"$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2-)"* ]]; then check "the script holds no secret" 'none' 'secret found'; else check "the script holds no secret" x x; fi
-dc restart operator >/dev/null 2>&1; sleep 6; call "$JAR" POST "/enrollments/$ENID/check" >/dev/null; sleep 20
-check "a restart in the middle duplicates nothing" '1|7' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT count(*) FROM enrollments WHERE target = 'aws:210987654321' AND state <> 'cancelled') || '|' || (SELECT count(*) FROM enrollment_steps WHERE enrollment_id = '$ENID')")"
-check "cloud providers: AWS only" '"id":"azure","label":"Microsoft Azure","available":false' "$(call "$JAR" GET /cloud/providers)"
-check "every step is in the audit log" 'enrollment.script_issued' "$(call "$JAR" GET /audit)"
+check "no empty cloud provider is listed" '"providers":[]' "$(call "$JAR" GET /cloud/providers)"
+check "every step is in the audit log" 'enrollment.command_issued' "$(call "$JAR" GET /audit)"
+# Production, as if the AWS administrator had allowed Splunk changes: a second person decides, and no leaves it as it was.
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE enrollments SET provider = 'linux_ssm', state = 'active', environment = 'production', input = input || '{\"changeAllowed\":true}', facts = facts || '{\"splunk\":{\"name\":\"x\"}}' WHERE id = '$KID'" >/dev/null
+check "letting OpsX change Splunk needs the password" 'Enter your password' "$(call "$JAR" POST "/enrollments/$KID/allow-changes" '{}')"
+check "in production it waits for a second person" '"waits":true' "$(call "$JAR" POST "/enrollments/$KID/allow-changes" '{"password":"long-password-123"}')"
+check "nobody approves their own" 'approves their own' "$(call "$JAR" POST "/enrollments/$KID/approve" '{"password":"long-password-123"}')"
+check "declined: connected as before, no change rights" 'active|{discover,files,splunk_config_read}' "$(call "$JAR" POST "/enrollments/$KID/decline" >/dev/null; dc exec -T db psql -tA -U opsx -d opsx -c "SELECT state, capabilities FROM enrollments WHERE id = '$KID'")"
+call "$JAR" POST "/enrollments/$KID/cancel" >/dev/null
+check "the key stays while the session uses it" '1' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM secrets WHERE purpose = 'enrollment_key'")"
 call "$JAR" POST "/enrollments/$ENID/cancel" >/dev/null
+check "and goes with the last one" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM secrets WHERE purpose = 'enrollment_key'")"
+rm -rf "$CDIR"
 
 echo "AWS Account Intelligence (no AWS account: nothing invented)"
 check "aws collectors listed with their actions" '"actions":["ec2:DescribeSubnets"]' "$(call "$JAR" GET /aws/collectors)"

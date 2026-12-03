@@ -286,7 +286,7 @@ function Routed() {
         <Route path="/servers/files" element={<ServerFilesPage />} />
         <Route path="/servers/files/:view" element={<ServerFilesPage />} />
         {/* Environment recovery (ADR-0016, Phase 6): readiness of every server; one server's discovery and set-up. */}
-        {/* Connect environment (ADR-0018): the start and one enrollment, live. */}
+        {/* Add connection (ADR-0021): the list, and one connection live. */}
         <Route path="/connect" element={<ConnectPage />} />
         <Route path="/connect/:id" element={<ConnectPage />} />
         <Route path="/recovery" element={<RecoveryPage />} />

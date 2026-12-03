@@ -35,6 +35,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page, KpiStrip, ViewTabs } from "../page";
+import { AddConnection } from "../add-connection";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, HowTo, Panel, Ring, Stack, Switch, Tile, TileRow } from "../aws/kit";
 import { FindingGroups, groupFindings } from "../aws/findings";
@@ -103,7 +104,7 @@ function AwsV3({ tab }: { tab: string | undefined }) {
         <ErrorBlock error={accounts.error ?? resources.error} what="AWS" />
         {loading && <LoadingBlock rows={6} />}
         {!loading && accounts.data && list.length === 0 && (
-          <EmptyNote title="No AWS account connected" action={<Button asChild size="sm"><Link to="/connect?what=aws_account">Connect an AWS account</Link></Button>}>
+          <EmptyNote title="No cloud account connected" action={<AddConnection />}>
             OpsX shows no AWS numbers until it has read them from an authorized account. Splunk monitoring doesn't depend on this, and no customer is shown unhealthy because AWS isn't connected.
           </EmptyNote>
         )}

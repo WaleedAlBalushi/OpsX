@@ -25,14 +25,8 @@ fs.writeFileSync(
     "// Recovery agent (ADR-0016): deploy/recovery/{opsx-recover,recover.py,install.sh}.\n" +
     "export const REC_AGENT = " + r("../recovery/opsx-recover") + ";\n" +
     "export const REC_HELPER = " + r("../recovery/recover.py") + ";\n" +
-    "export const REC_INSTALLER = " + r("../recovery/install.sh") + ";\n" +
-    "// The SSM documents OpsX talks to; the AWS connect script creates them (onboarding/aws-kit.ts, ADR-0018).\n" +
-    "export const SSM_DOCUMENTS = " + JSON.stringify(Object.fromEntries([
-      ["OpsX-SplunkControl", "OpsX-SplunkControl.ssm.json"],
-      ["OpsX-SplunkConfig", "../splunk-config/OpsX-SplunkConfig.ssm.json"],
-      ["OpsX-FileRead", "../server-files/OpsX-FileRead.ssm.json"],
-      ["OpsX-RecoveryExport", "../recovery/OpsX-RecoveryExport.ssm.json"],
-    ].map(([n, f]) => [n, JSON.stringify(JSON.parse(fs.readFileSync(f, "utf8")))]))) + ";\n",
+    "export const REC_INSTALLER = " + r("../recovery/install.sh") + ";\n",
 );
 '
 echo "server/src/operations/splunkctl-bundle.ts updated"
+python3 ../connect/bundle.py

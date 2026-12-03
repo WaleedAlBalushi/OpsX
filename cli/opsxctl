@@ -45,7 +45,20 @@ cmd_init() {
   echo "Keep OPSX_MASTER_KEY safe — without it stored secrets cannot be decrypted. Next: opsxctl start"
 }
 
+# On EC2: remembers which instance this is, so "Add connection" needn't ask. The metadata answers on EC2 only.
+note_host() {
+  local at=http://169.254.169.254/latest token id region
+  token=$(curl -fsS -m 1 -X PUT "$at/api/token" -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null) || return 0
+  id=$(curl -fsS -m 1 -H "X-aws-ec2-metadata-token: $token" "$at/meta-data/instance-id" 2>/dev/null) || return 0
+  region=$(curl -fsS -m 1 -H "X-aws-ec2-metadata-token: $token" "$at/meta-data/placement/region" 2>/dev/null) || return 0
+  [[ "$id" =~ ^i-[0-9a-f]{8,17}$ && "$region" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || return 0
+  [ "$(env_value OPSX_HOST_INSTANCE)/$(env_value OPSX_HOST_REGION)" = "$id/$region" ] && return 0
+  sed -i '/^OPSX_HOST_INSTANCE=/d; /^OPSX_HOST_REGION=/d' "$ENV_FILE"
+  printf "OPSX_HOST_INSTANCE='%s'\nOPSX_HOST_REGION='%s'\n" "$id" "$region" >>"$ENV_FILE"
+}
+
 cmd_start() {
+  [ -f "$ENV_FILE" ] && note_host
   compose up -d --build
   echo "Waiting for OpsX to become healthy…"
   for _ in $(seq 1 60); do
