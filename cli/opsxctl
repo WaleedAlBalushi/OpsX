@@ -59,7 +59,14 @@ note_host() {
 
 cmd_start() {
   [ -f "$ENV_FILE" ] && note_host
-  compose up -d --build
+  # Building needs about 1 GB free. Without it Linux crawls instead of failing, so say it first.
+  local free_mb
+  free_mb=$(awk '/^(MemAvailable|SwapFree):/ {s += $2} END {print int(s / 1024)}' /proc/meminfo 2>/dev/null || echo 9999)
+  [ "${free_mb:-9999}" -ge 1500 ] || echo "Only ${free_mb} MB of memory and swap is free; building may be very slow. See docs/runbooks/small-server.md" >&2
+  # One image at a time: together they need twice the memory. What runs now keeps running until both are ready.
+  compose build migrate
+  compose build web
+  compose up -d
   echo "Waiting for OpsX to become healthy…"
   for _ in $(seq 1 60); do
     if curl -fsS "$(web_url)/api/health" >/dev/null 2>&1; then

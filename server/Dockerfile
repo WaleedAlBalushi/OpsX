@@ -2,9 +2,9 @@ FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY tsconfig.json ./
+COPY tsconfig.json build-image.js ./
 COPY src ./src
-RUN npm run build
+RUN node build-image.js
 
 FROM node:22-alpine
 WORKDIR /app
