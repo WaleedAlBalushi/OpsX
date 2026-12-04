@@ -3,7 +3,7 @@ import { audit } from "../audit";
 import { assumeRole, ATTEMPTS, HTTP } from "../aws/client";
 import { one, query } from "../db";
 import { ownRole, serversRole } from "./aws-account";
-import { COMMAND_HOURS, readReport, reportName, serverCaps, type Report } from "./aws-kit";
+import { COMMAND_HOURS, enrollToken, readReport, reportName, serverCaps, TOKEN_SECONDS, verified, type Report } from "./aws-kit";
 import { ensureSteps } from "./steps";
 import type { HostAnswer } from "./splunk-link";
 import { childPast, type EnrollmentState, type Stage, type StepResult, type StepState } from "./state";
@@ -34,6 +34,15 @@ export const childrenOf = (ids: string[]) =>
 
 // ---- Hearing from the script ----------------------------------------------------------------------------------------------
 
+/**
+ * The enrollment codes of the commands copied for this session (ADR-0024). Before the script was first heard from, only
+ * codes younger than an hour count (plus 10 minutes for slow clocks); after that, the session's lifetime decides.
+ */
+export function tokensOf(e: Pick<Enrollment, "id" | "facts">, started: boolean): string[] {
+  const now = Date.now() / 1000;
+  return (Array.isArray(e.facts.auth) ? e.facts.auth.map(Number) : []).filter((iat) => started || now < iat + TOKEN_SECONDS + 600).map((iat) => enrollToken(e.id, iat));
+}
+
 /** The Region the script reports in: where the OpsX server runs (opsxctl writes it), else what the metadata service says. */
 async function hostRegion(): Promise<string | null> {
   if (process.env.OPSX_HOST_REGION) return process.env.OPSX_HOST_REGION;
@@ -54,8 +63,11 @@ async function look(e: Enrollment): Promise<{ report: Report } | { why: string }
   if (!account || !region) return { why: "OpsX has no AWS identity yet. That's normal before the script ran." };
   const ssm = new SSMClient({ region, requestHandler: HTTP, maxAttempts: ATTEMPTS, credentials: assumeRole({ mode: "assume_role", ...serversRole(account) }, region, "opsx-connect") });
   try {
-    const r = readReport((await ssm.send(new GetParameterCommand({ Name: reportName() }))).Parameter?.Value ?? "");
-    if (!r || r.account !== account) return { why: "The script's progress isn't readable yet." };
+    const raw = (await ssm.send(new GetParameterCommand({ Name: reportName() }))).Parameter?.Value ?? "";
+    const text = verified(raw.slice(64), raw.slice(0, 64), tokensOf(e, !!e.facts.report));
+    const r = text === null ? null : readReport(text);
+    if (!r || r.account !== account)
+      return { why: text === null && raw ? "The progress there wasn't written by a command copied here in the last hour. Copy the command again and run it." : "The script's progress isn't readable yet." };
     return r.session === e.id ? { report: r } : { why: `Account ${account} is open to OpsX; waiting for this command to run.` };
   } catch (x) {
     return { why: (x as Error).message.slice(0, 200) };

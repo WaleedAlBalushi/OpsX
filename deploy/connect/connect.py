@@ -13,6 +13,7 @@ import concurrent.futures
 import glob
 import gzip
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -29,6 +30,17 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 P = json.loads((HERE / "params.json").read_text())
 TAG, SESSION = P["tag"], P["session"]
+# The session's public key for the Splunk link, as splunklink.py takes it: base64 of the PEM.
+PUB = base64.b64encode(("-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n" % "\n".join(P["der"][i:i + 64] for i in range(0, len(P["der"]), 64))).encode()).decode()
+
+
+def template():
+    return json.loads((HERE / "agents" / "iam-template.json").read_text().replace("@@TAG@@", TAG).replace("@@EXTERNAL_ID@@", P["ext"]))
+
+
+def signed(text):
+    """OpsX takes progress and answers only with the enrollment code of the command that was copied."""
+    return hmac.new(P["token"].encode(), text.encode(), "sha256").hexdigest()
 SERVER_DOCS = ["OpsX-FileRead", "OpsX-RecoveryExport", "OpsX-SplunkConfig"]
 CONTROL_DOCS = ["OpsX-SplunkControl"]
 CHANGE_DOCS = ["OpsX-SplunkConfigApply"]
@@ -156,10 +168,10 @@ class Aws:
                 say(msg)
         if self.report_region:
             text = json.dumps(self.state, separators=(",", ":"))
-            if len(text) > 4000:  # a standard parameter holds 4 KB
+            if len(text) > 3900:  # a standard parameter holds 4 KB, with the signature in front
                 text = json.dumps(dict(self.state, servers=[dict(s, n=s["n"][:12], d="") for s in self.state["servers"]]), separators=(",", ":"))
             try:
-                aws(["ssm", "put-parameter", "--name", REPORT, "--type", "String", "--overwrite", "--value", text], self.report_region)
+                aws(["ssm", "put-parameter", "--name", REPORT, "--type", "String", "--overwrite", "--value", signed(text) + text], self.report_region)
             except Stop:
                 pass
 
@@ -225,7 +237,7 @@ def pause(seconds):
 def deploy_stack(region, principal, **on):
     """Creates or updates the roles. A principal made seconds ago isn't known everywhere yet; AWS then rolls back, so it cleans up and tries again."""
     with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-        json.dump(P["template"], f)
+        json.dump(template(), f)
         f.flush()
         for n in range(4):
             try:
@@ -320,7 +332,7 @@ def link_splunk(a, i, row, plugin):
     if not plugin:
         return a.report(msg="%s: OpsX's page shows the one command for the Splunk sign-in." % label(i))
     say("\nSplunk on %s: sign in with a Splunk admin. It's typed on that server and never sent to OpsX." % (i["name"] or i["id"]))
-    cmd = "sudo python3 -I /usr/local/lib/opsx/splunklink.py %s %s" % (SESSION, P["pub"])
+    cmd = "sudo python3 -I /usr/local/lib/opsx/splunklink.py %s %s" % (SESSION, PUB)
     subprocess.call(["aws", "ssm", "start-session", "--region", i["region"], "--target", i["id"], "--document-name", "AWS-StartInteractiveCommand", "--parameters", json.dumps({"command": [cmd]})])
     row["d"] = "Splunk linked" if "OPSXLINK1." in send(i, "OpsX-Install-Splunk", "check")[1] else "Splunk found, not linked yet"
     return a.report()
@@ -499,7 +511,8 @@ def remove_aws():
 
 def code(v):
     """The one line to paste back, for places OpsX can't look into by itself. The Splunk part inside is encrypted for OpsX."""
-    return "OPSXHOST1." + base64.urlsafe_b64encode(gzip.compress(json.dumps(dict(v, s=SESSION)).encode())).decode().rstrip("=")
+    body = base64.urlsafe_b64encode(gzip.compress(json.dumps(dict(v, s=SESSION)).encode())).decode().rstrip("=")
+    return "OPSXHOST1.%s.%s" % (body, signed(body))
 
 
 def run(cmd):
@@ -589,7 +602,7 @@ def connect_server():
     link = None
     if splunk:
         say("\nSplunk: sign in with a Splunk admin. It's used here only and never sent to OpsX.")
-        if subprocess.call([sys.executable, "-I", "/usr/local/lib/opsx/splunklink.py", SESSION, P["pub"]]) == 0:
+        if subprocess.call([sys.executable, "-I", "/usr/local/lib/opsx/splunklink.py", SESSION, PUB]) == 0:
             link = pathlib.Path("/var/lib/opsx/splunk-link").read_text().strip()
     ips = run(["hostname", "-I"]).split()[:6]
     line = code({"kind": "server", "name": socket.gethostname()[:100], "os": osname[:80], "ips": ips, "port": int(port.group(1)) if port else 22, "keys": host_keys(), "ec2": ec2, "splunk": link, "hasSplunk": splunk, "control": bool(control and splunk), "env": env})
@@ -618,7 +631,7 @@ def where():
 def review():
     out = pathlib.Path("opsx-review")
     out.mkdir(exist_ok=True)
-    (out / "opsx-iam.json").write_text(json.dumps(P["template"], indent=1))
+    (out / "opsx-iam.json").write_text(json.dumps(template(), indent=1))
     for n, c in documents(True, True).items():
         (out / (n + ".json")).write_text(c)
     say("Written to ./opsx-review; this script and the agents are in %s. Nothing was changed." % HERE)
@@ -627,6 +640,9 @@ def review():
 def main():
     place = where()
     try:
+        # Removing and reviewing work any time: they only delete or show what OpsX made, with the person's own rights.
+        if time.time() > P["exp"] and not {"--review", "--remove"} & set(sys.argv):
+            raise Stop("This command expired; nothing was changed. Copy a new one on the OpsX page and run that.")
         if "--review" in sys.argv:
             review()
         elif place == "aws":

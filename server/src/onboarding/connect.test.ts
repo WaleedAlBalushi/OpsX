@@ -1,10 +1,10 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { inspectDocument } from "../execution/ssm-documents";
 
 // The one connection command (ADR-0021), pasted for real and run in a real terminal against a stand-in for the AWS CLI
@@ -18,13 +18,15 @@ type Link = typeof import("./splunk-link");
 let kit: Kit, link: Link;
 const ACCOUNT = "123456789012";
 const SESSION = "11111111-1111-4111-8111-111111111111";
+const IAT = Math.floor(Date.now() / 1000);
+const token = () => kit.enrollToken(SESSION, IAT);
 let keys: import("./splunk-link").SessionKeys;
 let command: (over?: Partial<import("./aws-kit").CommandInput>) => string;
 beforeAll(async () => {
   kit = await import("./aws-kit");
   link = await import("./splunk-link");
   keys = link.newSessionKeys();
-  command = (over = {}) => kit.connectCommand({ session: SESSION, principal: null, host: { instance: "i-0aaaaaaaaaaaaaaaa", region: "eu-north-1" }, known: ["999999999999"], linked: [S1], publicPem: link.publicOf(keys.pem), sshPublic: link.sshPublicOf(keys.ssh), ...over });
+  command = (over = {}) => kit.offlineCommand({ session: SESSION, principal: null, host: { instance: "i-0aaaaaaaaaaaaaaaa", region: "eu-north-1" }, known: ["999999999999"], linked: [S1], publicPem: link.publicOf(keys.pem), sshPublic: link.sshPublicOf(keys.ssh), ...over }, IAT);
 });
 
 /** A terminal that answers when a question appears: [[part of the question, answer], …]. */
@@ -104,7 +106,7 @@ describe("the one command", () => {
   it("starts nothing when the paste was cut off or changed", () => {
     const w = world();
     const c = command();
-    for (const bad of [c.slice(0, c.length - 500), c.slice(0, 30_000) + c.slice(30_040), c.replace(/(.{20000}.)./, "$1~")]) {
+    for (const bad of [c.slice(0, c.length - 500), c.slice(0, 30_000) + c.slice(30_040), c.slice(0, 20001) + (c[20001] === "~" ? "!" : "~") + c.slice(20002)]) {
       const r = w.paste(bad);
       expect(r.stdout).not.toContain("Azure");
       expect(r.status === 0 && existsSync(join(w.dir, "opsx-connect/connect.py"))).toBe(false);
@@ -127,7 +129,10 @@ describe("the script in an AWS account", () => {
     expect(Object.keys(s.docs).sort()).toEqual(["OpsX-FileRead", "OpsX-Install-Files", "OpsX-Install-Recovery", "OpsX-Install-Splunk", "OpsX-Install-SplunkChange", "OpsX-RecoveryExport", "OpsX-SplunkConfig", "OpsX-SplunkConfigApply", "OpsX-SplunkControl"]);
     expect(s.linked).toEqual([S1, S2]);
     expect(s.rules["sg-splunk-01"]).toEqual([{ IpProtocol: "tcp", FromPort: 8089, ToPort: 8089, UserIdGroupPairs: [{ GroupId: "sg-opsx", Description: "OpsX reads Splunk" }] }]);
-    const reports = (s.reports as string[]).map((x) => kit.readReport(x));
+    // Every report carries the command's enrollment code as a MAC; with another code OpsX doesn't read it.
+    expect((s.reports as string[]).every((x) => kit.verified(x.slice(64), x.slice(0, 64), [token()]) !== null)).toBe(true);
+    expect(kit.verified((s.reports as string[])[0]!.slice(64), (s.reports as string[])[0]!.slice(0, 64), [kit.enrollToken(SESSION, IAT - 1)])).toBeNull();
+    const reports = (s.reports as string[]).map((x) => kit.readReport(x.slice(64)));
     expect(reports.every(Boolean)).toBe(true);
     expect(reports.at(-1)).toMatchObject({ session: SESSION, stage: "done", account: ACCOUNT, regions: ["eu-north-1"], cost: false, change: true, environment: "lab", servers: [{ id: S1, name: "splunk-01", state: "ready" }, { id: S2, state: "ready" }] });
     // Every change was announced before the question.
@@ -149,7 +154,7 @@ describe("the script in an AWS account", () => {
     expect(w.calls().filter((c) => c.startsWith("cloudformation delete-stack"))).toHaveLength(1);
     expect(w.state().stack).toContain("Change=no");
     expect(w.state().linked).toBeUndefined();
-    expect(kit.readReport((w.state().reports as string[]).at(-1)!)).toMatchObject({ stage: "done", servers: [{ id: S2, state: "ready", detail: "not in Systems Manager yet" }] });
+    expect(kit.readReport((w.state().reports as string[]).at(-1)!.slice(64))).toMatchObject({ stage: "done", servers: [{ id: S2, state: "ready", detail: "not in Systems Manager yet" }] });
   });
   it("changes nothing before the yes", () => {
     const w = world();
@@ -165,7 +170,7 @@ describe("the script in an AWS account", () => {
     expect(w.run([["(Enter = none)", ""], ["the strictest)", ""], ["Read costs too", "n"], ["Continue?", "y"]]).code).toBe(0);
     const s = w.state();
     expect([s.docs, s.tagged, s.linked]).toEqual([{}, undefined, undefined]);
-    expect(kit.readReport((s.reports as string[]).at(-1)!)).toMatchObject({ stage: "done", environment: "production", servers: [] });
+    expect(kit.readReport((s.reports as string[]).at(-1)!.slice(64))).toMatchObject({ stage: "done", environment: "production", servers: [] });
   });
   it("never touches a document it didn't create, and tells OpsX why it stopped", () => {
     const w = world({ docs: { "OpsX-FileRead": { content: '{"someone":"else"}', tag: "other" } } });
@@ -173,7 +178,7 @@ describe("the script in an AWS account", () => {
     const r = w.run(YES);
     expect(r.code).toBe(1);
     expect(w.state().docs["OpsX-FileRead"].content).toBe('{"someone":"else"}');
-    expect(kit.readReport((w.state().reports as string[]).at(-1)!)).toMatchObject({ stage: "failed", message: expect.stringContaining("OpsX didn't create it") });
+    expect(kit.readReport((w.state().reports as string[]).at(-1)!.slice(64))).toMatchObject({ stage: "failed", message: expect.stringContaining("OpsX didn't create it") });
   });
   it("gives a line to paste when OpsX runs in another account", () => {
     const w = world();
@@ -181,7 +186,7 @@ describe("the script in an AWS account", () => {
     const r = w.run([["(Enter = none)", ""], ["the strictest)", "test"], ["Read costs too", "n"], ["Continue?", "y"]]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("sts:AssumeRole");
-    expect(link.readAnswer(/OPSXHOST1\.\S+/.exec(r.out)![0], SESSION)).toEqual({ kind: "aws", account: ACCOUNT, region: "eu-north-1" });
+    expect(link.readAnswer(/OPSXHOST1\.\S+/.exec(r.out)![0], SESSION, [token()])).toEqual({ kind: "aws", account: ACCOUNT, region: "eu-north-1" });
     expect(w.calls().some((c) => c.startsWith("iam put-role-policy"))).toBe(false);
   });
 });
@@ -261,12 +266,102 @@ describe("what comes back", () => {
     expect(kit.readReport(JSON.stringify(good))).toMatchObject({ regions: ["eu-north-1"], cost: true, change: false, environment: "production", servers: [{ id: S1 }] });
     for (const bad of ["x", "null", "{}", JSON.stringify({ ...good, stage: "hacked" }), JSON.stringify({ ...good, account: "1" })]) expect(kit.readReport(bad)).toBeNull();
   });
-  it("reads a server's line only for its own session", () => {
+  it("reads a server's line only for its own session, signed with a code copied in the last hour", () => {
     const body = { kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1", "$(id)"], port: 22, keys: ["SHA256:" + "A".repeat(43), "x"], ec2: null, splunk: "evil", hasSplunk: true, env: "lab", s: SESSION };
-    const line = execFileSync("python3", ["-c", "import base64,gzip,sys;print('OPSXHOST1.'+base64.urlsafe_b64encode(gzip.compress(sys.stdin.buffer.read())).decode().rstrip('='))"], { input: JSON.stringify(body), encoding: "utf8" });
-    expect(link.readAnswer(line, SESSION)).toEqual({ kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1"], port: 22, keys: ["SHA256:" + "A".repeat(43)], ec2: null, splunk: null, hasSplunk: true, control: false, environment: "lab" });
-    expect(() => link.readAnswer(line, "22222222-2222-4222-8222-222222222222")).toThrow(/another connection/);
-    expect(() => link.readAnswer(line.slice(0, 60), SESSION)).toThrow(/missing/);
-    expect(() => link.readAnswer("hello", SESSION)).toThrow(/OPSXHOST1/);
+    const raw = execFileSync("python3", ["-c", "import base64,gzip,sys;print(base64.urlsafe_b64encode(gzip.compress(sys.stdin.buffer.read())).decode().rstrip('='))"], { input: JSON.stringify(body), encoding: "utf8" }).trim();
+    const line = `OPSXHOST1.${raw}.${kit.macOf(token(), raw)}`;
+    expect(link.readAnswer(line, SESSION, [token()])).toEqual({ kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1"], port: 22, keys: ["SHA256:" + "A".repeat(43)], ec2: null, splunk: null, hasSplunk: true, control: false, environment: "lab" });
+    expect(() => link.readAnswer(line, SESSION, [kit.enrollToken(SESSION, IAT - 1)])).toThrow(/last hour/);
+    expect(() => link.readAnswer(line, SESSION, [])).toThrow(/last hour/);
+    expect(() => link.readAnswer(`OPSXHOST1.${raw}`, SESSION, [token()])).toThrow(/missing/);
+    expect(() => link.readAnswer(line.replace(raw.slice(10, 14), "AAAA"), SESSION, [token()])).toThrow(/changed/);
+    expect(() => link.readAnswer("hello", SESSION, [token()])).toThrow(/OPSXHOST1/);
+    const other = "22222222-2222-4222-8222-222222222222";
+    expect(() => link.readAnswer(`OPSXHOST1.${raw}.${kit.macOf(kit.enrollToken(other, IAT), raw)}`, other, [kit.enrollToken(other, IAT)])).toThrow(/another connection/);
+  });
+});
+
+describe("the short command (ADR-0024)", () => {
+  // A real release, signed with a throwaway key and served on this machine; only the address differs from GitHub.
+  const root = mkdtempSync(join(tmpdir(), "opsx-release-"));
+  let web: ChildProcess;
+  let release: import("./aws-kit").Release;
+  const input = () => ({ session: SESSION, principal: null, host: null, known: [], linked: [], publicPem: link.publicOf(keys.pem), sshPublic: link.sshPublicOf(keys.ssh) });
+  beforeAll(async () => {
+    const repo = join(root, "opsx-connect");
+    mkdirSync(repo);
+    execFileSync("git", ["init", "-q", repo]);
+    execFileSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/example/opsx-connect.git"]);
+    execFileSync("openssl", ["genrsa", "-out", join(root, "key.pem"), "3072"], { stdio: "ignore" });
+    execFileSync("openssl", ["genrsa", "-out", join(root, "other.pem"), "3072"], { stdio: "ignore" });
+    const publish = (key: string, out: string, into = repo) => execFileSync("python3", [resolve(__dirname, "../../../deploy/connect/publish.py"), into, key], { env: { ...process.env, OPSX_RELEASE_TS: out }, encoding: "utf8" });
+    expect(publish(join(root, "key.pem"), join(root, "release.ts"))).toContain("signed and checked");
+    const text = readFileSync(join(root, "release.ts"), "utf8");
+    release = JSON.parse(text.slice(text.indexOf("= {") + 2, text.lastIndexOf("}") + 1)) as typeof release;
+    expect(release.base).toBe("https://raw.githubusercontent.com/example/opsx-connect/main/");
+    const file = join(repo, release.file);
+    // Three bad copies next to the good one: a changed bundle, a changed signature, and one signed with another key.
+    for (const d of ["tampered", "bad-sig", "other-key"]) mkdirSync(join(root, d, release.file, ".."), { recursive: true });
+    const bin = readFileSync(file);
+    bin[bin.length >> 1] ^= 1;
+    writeFileSync(join(root, "tampered", release.file), bin);
+    copyFileSync(`${file}.sig`, join(root, "tampered", `${release.file}.sig`));
+    copyFileSync(file, join(root, "bad-sig", release.file));
+    const sig = JSON.parse(readFileSync(`${file}.sig`, "utf8")) as { n: string; sig: string };
+    writeFileSync(join(root, "bad-sig", `${release.file}.sig`), JSON.stringify({ ...sig, sig: sig.sig.replace(/^./, sig.sig[0] === "0" ? "1" : "0") }));
+    const otherRepo = join(root, "other-key");
+    execFileSync("git", ["init", "-q", otherRepo]);
+    execFileSync("git", ["-C", otherRepo, "remote", "add", "origin", "https://github.com/example/opsx-connect.git"]);
+    publish(join(root, "other.pem"), join(root, "other.ts"), otherRepo);
+    web = spawn("python3", ["-u", "-m", "http.server", "--bind", "127.0.0.1", "0"], { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
+    const port = await new Promise<number>((ok) => web.stdout!.on("data", (d: Buffer) => { const m = /port (\d+)/.exec(d.toString()); if (m) ok(Number(m[1])); }));
+    release = { ...release, base: `http://127.0.0.1:${port}/opsx-connect/` };
+  }, 90_000); // two RSA keys and two releases
+  afterAll(() => web?.kill());
+
+  it("is short, holds no file, and needs nothing but Python", () => {
+    const c = kit.shortCommand(input(), IAT, release)!;
+    expect(c.length).toBeLessThan(3_000);
+    expect(c).not.toContain("\n");
+    expect(c.split("'")).toHaveLength(5);
+    console.info(`The short command: ${c.length} characters.`);
+    expect(kit.shortCommand(input(), IAT, { ...release, content: "0".repeat(64) })).toBeNull(); // published bundle isn't this OpsX's
+  });
+  it("runs the published bundle after checking its SHA-256 and signature", () => {
+    const w = world();
+    const r = w.paste(kit.shortCommand(input(), IAT, release)!);
+    expect(r.stdout + r.stderr).toContain("This is Azure Cloud Shell. OpsX can't connect that yet; nothing was changed.");
+    const root2 = resolve(__dirname, "../../../deploy");
+    expect(readFileSync(join(w.dir, "opsx-connect/connect.py"), "utf8")).toBe(readFileSync(join(root2, "connect/connect.py"), "utf8"));
+    expect(JSON.parse(readFileSync(join(w.dir, "opsx-connect/params.json"), "utf8"))).toMatchObject({ session: SESSION, token: token(), exp: IAT + 3600 });
+    // It holds the enrollment code: this user only.
+    expect(statSync(join(w.dir, "opsx-connect/params.json")).mode & 0o077).toBe(0);
+    expect(statSync(join(w.dir, "opsx-connect")).mode & 0o077).toBe(0);
+  });
+  it("runs nothing from a changed bundle, a changed signature, another key, or after the hour", () => {
+    const bad = (r: typeof release, iat = IAT) => {
+      const w = world();
+      const out = w.paste(kit.shortCommand(input(), iat, r)!);
+      expect(existsSync(join(w.dir, "opsx-connect/connect.py"))).toBe(false);
+      return out.stdout + out.stderr;
+    };
+    const at = (d: string) => ({ ...release, base: release.base.replace("opsx-connect/", `${d}/`) });
+    for (const d of ["tampered", "bad-sig", "other-key"]) expect(bad(at(d)), d).toContain("not the signed bundle. Nothing was run.");
+    expect(bad(release, IAT - 3601)).toContain("this command expired");
+    // A command run after its hour changes nothing, but removing what OpsX made still works.
+    const w = world();
+    w.paste(command());
+    const f = join(w.dir, "opsx-connect/params.json");
+    writeFileSync(f, JSON.stringify({ ...(JSON.parse(readFileSync(f, "utf8")) as object), exp: IAT - 1, poll: 0 }));
+    expect(w.run([]).out).toContain("This command expired; nothing was changed.");
+    expect(w.calls()).toEqual([]);
+    expect(w.run([["Remove OpsX's roles", "n"]], "--remove").out).toContain("Nothing was changed.");
+  });
+  it("puts the IAM template in the bundle, and the script fills in this OpsX's values exactly", () => {
+    const w = world();
+    w.paste();
+    const py = "import json;g={'__file__':'connect.py','__name__':'t'};exec(open('connect.py').read(),g);print(json.dumps(g['template']()))";
+    const got = execFileSync("python3", ["-c", py], { cwd: join(w.dir, "opsx-connect"), encoding: "utf8" });
+    expect(JSON.parse(got)).toEqual(kit.iamTemplate());
   });
 });

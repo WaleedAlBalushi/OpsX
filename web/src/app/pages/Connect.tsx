@@ -297,37 +297,60 @@ function One({ x, busy, act, reload, error }: ViewProps) {
 // ---- What a person is asked ---------------------------------------------------------------------------------------------
 
 /** Copies text; where the browser gives no clipboard (plain http addresses), the text is shown to copy by hand. */
+/** Copies text; where the browser has no clipboard API (plain http addresses) through a hidden field. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.setAttribute("readonly", "");
+    t.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+    document.body.appendChild(t);
+    t.select();
+    const ok = document.execCommand("copy");
+    t.remove();
+    return ok;
+  }
+}
+
 function useCopy(): [boolean, (text: string) => Promise<void>] {
   const [copied, setCopied] = useState(false);
   return [copied, async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 4000);
-    } catch {
-      setCopied(false);
-    }
+    const ok = await copyText(text);
+    setCopied(ok);
+    if (ok) window.setTimeout(() => setCopied(false), 4000);
   }];
 }
 
+interface Commands { command: string | null; offline: string; at: number }
+
+/**
+ * The short command downloads the signed bundle (ADR-0024); the offline one carries it (about 64,000 characters). Neither
+ * is drawn whole: the page shows one line of it. Each copy holds an enrollment code for one hour, so it is fetched again
+ * after 50 minutes.
+ */
 function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy: boolean; onLine: (line: string) => Promise<boolean> }) {
-  const [cmd, setCmd] = useState<string | null>(null);
+  const [cmds, setCmds] = useState<Commands | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [line, setLine] = useState("");
-  const [copied, copy] = useCopy();
-  const get = async () => {
+  const [done, setDone] = useState<{ which: "short" | "offline"; ok: boolean; at: number } | null>(null);
+  const get = async (which: "short" | "offline") => {
     setErr(null);
     try {
-      const c = cmd ?? (await api.post<{ command: string }>(`/enrollments/${id}/command`)).command;
-      setCmd(c);
-      await copy(c);
+      const c = cmds && Date.now() - cmds.at < 50 * 60_000 ? cmds : { ...(await api.post<Omit<Commands, "at">>(`/enrollments/${id}/command`)), at: Date.now() };
+      setCmds(c);
+      const text = which === "short" && c.command ? c.command : c.offline;
+      setDone({ which: which === "short" && c.command ? "short" : "offline", ok: await copyText(text), at: Date.now() });
     } catch (e) {
       setErr(e);
     }
   };
+  const shown = done && cmds ? (done.which === "short" ? cmds.command! : cmds.offline) : null;
   const again = step.key !== "authorize:script";
   const take = (text: string) => {
-    const found = /OPSXHOST1\.[\w-]+(?:\r?\n[\w-]+(?=\r?\n|$))*/.exec(text)?.[0];
+    const found = /OPSXHOST1\.[\w.-]+(?:\r?\n[\w.-]+(?=\r?\n|$))*/.exec(text)?.[0];
     if (found) void onLine(found).then((ok) => ok && setLine(""));
     return !!found;
   };
@@ -354,20 +377,24 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
     <section role="status" className="space-y-4 rounded-2xl border border-primary/40 bg-primary/5 p-5">
       {again && <p className="flex items-start gap-2 text-sm"><CircleAlert className="mt-0.5 size-4 shrink-0 text-status-warn" aria-hidden /> {step.detail}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" size="default" onClick={() => void get()}>{copied ? <Check aria-hidden /> : <Copy aria-hidden />} {copied ? "Copied" : "Copy the command"}</Button>
+        <Button type="button" size="default" onClick={() => void get("short")}>{done?.ok && done.which === "short" ? <Check aria-hidden /> : <Copy aria-hidden />} {done?.ok && done.which === "short" ? "Copied" : "Copy the command"}</Button>
         <span className="text-sm text-muted-foreground">Paste it in a terminal and press Enter.</span>
       </div>
+      {shown && done && (
+        <div role="status" className="space-y-1 text-xs text-muted-foreground">
+          <p>{done.ok ? "Copied" : "Your browser didn't let OpsX copy it"}: {done.which === "short" ? "the short command" : "the offline command"}, {shown.length.toLocaleString("en")} characters, valid for one hour.{cmds?.command === null && done.which === "offline" ? " The short command isn't published for this OpsX version yet." : ""}</p>
+          {/* One line of it, never the whole: the offline one is about 64,000 characters. */}
+          <p className="truncate rounded-md border bg-card px-2 py-1 font-mono text-foreground" title="Only the beginning is shown">{shown.slice(0, 160)}</p>
+          {!done.ok && done.which === "short" && <textarea aria-label="The short command" readOnly rows={3} value={shown} onFocus={(e) => e.currentTarget.select()} spellCheck={false} className="w-full rounded-lg border bg-card p-2 font-mono break-all text-foreground" />}
+        </div>
+      )}
       <dl className="grid gap-2 text-sm sm:grid-cols-[11rem_1fr]">
         <dt className="font-medium">Anything in AWS</dt><dd className="text-muted-foreground">Once, in AWS CloudShell, signed in as an administrator. Not on the servers: it connects the account, its servers and their Splunk together, with nothing to copy back.</dd>
         <dt className="font-medium">A Linux server elsewhere</dt><dd className="text-muted-foreground">A terminal on that server. At the end it prints one line; press Ctrl+V on this page.</dd>
       </dl>
-      <p className="text-sm text-muted-foreground">It shows everything it will change and asks first. This page then follows by itself. The command works for 24 hours and holds no secret.</p>
+      <p className="text-sm text-muted-foreground">It downloads OpsX's connection files from GitHub, checks their signature, shows everything it will change and asks first. This page then follows by itself. Start it within an hour: it holds a one-time code for this connection.</p>
+      <p className="text-sm"><button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void get("offline")}>No internet there? Copy the offline command</button> <span className="text-muted-foreground">(it carries the files itself; slower to paste)</span></p>
       <ErrorBlock error={err} what="the command" />
-      {cmd && (
-        <label className="grid gap-1 text-xs text-muted-foreground">One line, {cmd.length.toLocaleString("en")} characters. If the button didn't copy it, click in the box and press Ctrl+C.
-          <textarea readOnly rows={3} value={cmd} onFocus={(e) => e.currentTarget.select()} spellCheck={false} className="w-full rounded-lg border bg-card p-3 font-mono text-xs break-all text-foreground" />
-        </label>
-      )}
       {!again && (
         <details className="border-t pt-3">
           <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">The command printed a line starting with OPSXHOST1</summary>

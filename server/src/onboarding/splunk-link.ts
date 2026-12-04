@@ -1,6 +1,7 @@
 import { constants, createPublicKey, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { utils } from "ssh2";
+import { verified } from "./aws-kit";
 
 // A session's keys, and reading what the connection script leaves for OpsX (ADR-0018, ADR-0021). Splunk's admin password
 // never reaches OpsX: deploy/splunk-control/splunklink.py uses it on the Splunk server and keeps the read-only user's
@@ -104,12 +105,15 @@ export interface HostAnswer {
 export type Answer = HostAnswer | { kind: "aws"; account: string; region: string };
 
 const REGION = /^[a-z]{2}(-[a-z]+)+-\d$/;
-export function readAnswer(line: string, session: string): Answer {
+export function readAnswer(line: string, session: string, tokens: string[]): Answer {
   const t = line.replace(/\s+/g, "");
   if (!t.startsWith(HOST_MARK) || t.length > 30_000) throw new Error("That isn't the line the script prints at the end (it starts with OPSXHOST1.).");
+  const [body = "", mac = ""] = t.slice(HOST_MARK.length).split(".");
+  if (!mac) throw new Error("Part of the line is missing. Copy the whole line.");
+  if (verified(body, mac, tokens) === null) throw new Error("This line isn't from a command copied here in the last hour, or it was changed. Copy the command again and run it.");
   let v: Record<string, any>;
   try {
-    v = JSON.parse(gunzipSync(Buffer.from(t.slice(HOST_MARK.length), "base64url"), { maxOutputLength: 200_000 }).toString("utf8")) as Record<string, any>;
+    v = JSON.parse(gunzipSync(Buffer.from(body, "base64url"), { maxOutputLength: 200_000 }).toString("utf8")) as Record<string, any>;
   } catch {
     throw new Error("Part of the line is missing. Copy the whole line.");
   }

@@ -328,13 +328,22 @@ check "an engineer gets no command" 'HTTP403' "$(call "$JAR2" POST "/enrollments
 SCR=$(call "$JAR" POST "/enrollments/$ENID/command")
 check "one command, short enough for CloudShell" '"fitsCloudShell":true' "$SCR"
 # The command is packed: unpack it like a target would (this "place" is one OpsX can't connect) and look inside.
-CDIR=$(mktemp -d); python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["command"])' <<<"${SCR% HTTP*}" > "$CDIR/cmd"
+# The offline one: the short one downloads from GitHub, and this check stays off the internet (connect.test.ts tests both).
+CDIR=$(mktemp -d); python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["offline"])' <<<"${SCR% HTTP*}" > "$CDIR/cmd"
 check "an unsupported place is told so" "OpsX can't connect that yet" "$(HOME=$CDIR ACC_CLOUD=1 AWS_EXECUTION_ENV='' bash "$CDIR/cmd" 2>&1)"
 # The agents' own patterns that hide private keys are in there as text, so look for a key with content.
 check "the secret check itself catches a planted key" yes "$(printf -- '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0B' | tr '\n' ' ' | grep -qE 'PRIVATE KEY----- [A-Za-z0-9+/]{20}' && echo yes)"
 if cat "$CDIR"/opsx-connect/*.* "$CDIR"/opsx-connect/agents/* | tr '\n' ' ' | grep -qE 'PRIVATE KEY----- [A-Za-z0-9+/]{20}' || grep -rqF "$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2- | tr -d "'")" "$CDIR"; then check "the command holds no secret" 'none' 'secret found'; else check "the command holds no secret" x x; fi
-check "a line of another connection is refused" 'another connection' "$(call "$JAR" POST "/enrollments/$ENID/answer" "{\"line\":\"$(python3 -c 'import base64,gzip,json;print("OPSXHOST1."+base64.urlsafe_b64encode(gzip.compress(json.dumps({"kind":"server","s":"x"}).encode())).decode().rstrip("="))')\"}")"
-LINE=$(python3 -c 'import base64,gzip,json,sys;print("OPSXHOST1."+base64.urlsafe_b64encode(gzip.compress(json.dumps({"kind":"server","s":sys.argv[1],"name":"smoke-host","os":"Test","ips":["192.0.2.1"],"port":22,"keys":[],"ec2":None,"splunk":None,"hasSplunk":False,"env":"lab"}).encode())).decode().rstrip("="))' "$ENID")
+# A line as the script writes it: signed with the enrollment code of the copied command (ADR-0024).
+IAT=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT facts->'auth'->>-1 FROM enrollments WHERE id = '$ENID'")
+hostline() { python3 -c 'import base64,gzip,hashlib,hmac,json,sys
+mk, s, iat, body = sys.argv[1:5]
+tok = base64.urlsafe_b64encode(hmac.new(base64.b64decode(mk), ("opsx-enroll:%s:%s" % (s, iat)).encode(), hashlib.sha256).digest()).decode().rstrip("=")
+b = base64.urlsafe_b64encode(gzip.compress(body.encode())).decode().rstrip("=")
+print("OPSXHOST1.%s.%s" % (b, hmac.new(tok.encode(), b.encode(), hashlib.sha256).hexdigest()))' "$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2- | tr -d "'")" "$ENID" "$IAT" "$1"; }
+check "an unsigned line is refused" 'missing' "$(call "$JAR" POST "/enrollments/$ENID/answer" '{"line":"OPSXHOST1.H4sIAAAAAAAAA6tWSs7PS8tMVbJSUkrLz1eqBQBp6xaKEgAAAA"}')"
+check "a line of another connection is refused" 'another connection' "$(call "$JAR" POST "/enrollments/$ENID/answer" "{\"line\":\"$(hostline '{"kind":"server","s":"x"}')\"}")"
+LINE=$(hostline "{\"kind\":\"server\",\"s\":\"$ENID\",\"name\":\"smoke-host\",\"os\":\"Test\",\"ips\":[\"192.0.2.1\"],\"port\":22,\"keys\":[],\"ec2\":null,\"splunk\":null,\"hasSplunk\":false,\"env\":\"lab\"}")
 check "a server's line is read" '"ok":true' "$(call "$JAR" POST "/enrollments/$ENID/answer" "{\"line\":\"$LINE\"}")"
 dc restart operator >/dev/null 2>&1
 for _ in $(seq 1 40); do ED=$(call "$JAR" GET "/enrollments/$ENID"); [[ "$ED" == *"can't reach this server over SSH"* ]] && break; sleep 3; done

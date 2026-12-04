@@ -29,4 +29,8 @@ fs.writeFileSync(
 );
 '
 echo "server/src/operations/splunkctl-bundle.ts updated"
+# The IAM template goes into the bundle with placeholders; the script fills in its OpsX's tag and external id.
+(cd ../../server && npx tsc -p tsconfig.json >/dev/null && node -e '
+const k = require("./dist/onboarding/aws-kit");
+process.stdout.write(JSON.stringify(k.iamTemplate(k.TEMPLATE_TAG, k.TEMPLATE_EXT), null, 1) + "\n");') > ../connect/iam-template.json
 python3 ../connect/bundle.py

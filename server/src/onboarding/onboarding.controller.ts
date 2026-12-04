@@ -8,7 +8,8 @@ import { uuid } from "../validate";
 import { ownRole } from "./aws-account";
 import { confirm } from "./confirm";
 import { closeSessions, disconnectNow, planHash, planOf } from "./disconnect";
-import { CHANGE_CAPS, COMMAND_HOURS, COMMAND_LIMIT, connectCommand } from "./aws-kit";
+import { tokensOf } from "./session";
+import { CHANGE_CAPS, COMMAND_HOURS, COMMAND_LIMIT, offlineCommand, shortCommand } from "./aws-kit";
 import { siemKinds } from "../siem/adapters";
 import { adapterOf } from "./registry";
 import { enrollmentOf } from "./runner";
@@ -123,11 +124,16 @@ export class OnboardingController {
     if (had.replaced) await audit({ system: "onboarding" }, "enrollment.ssh_key_replaced", { type: "enrollment", id: e.id }, { why: "unreadable when it was made; never used in a command" });
     const known = await query<{ target: string }>("SELECT target FROM enrollments WHERE provider = 'aws_account' AND state = 'active'");
     const [instance, region] = [process.env.OPSX_HOST_INSTANCE, process.env.OPSX_HOST_REGION];
-    const command = connectCommand({
+    const input = {
       session: e.id, principal: (await ownRole())?.arn ?? null, host: instance && region ? { instance, region } : null, known: known.map((k) => k.target.replace("aws:", "")), linked: await linkedInstances(), publicPem: publicOf(keys.pem), sshPublic: sshPublicOf(keys.ssh),
-    });
-    await audit(req.auth.user, "enrollment.command_issued", { type: "enrollment", id: e.id }, {}, clientIp(req));
-    return { command, fitsCloudShell: command.length <= COMMAND_LIMIT };
+    };
+    // A new enrollment code with every copy; the last few stay valid, so a second tab still works.
+    const iat = Math.floor(Date.now() / 1000);
+    await query("UPDATE enrollments SET facts = jsonb_set(facts, '{auth}', (SELECT COALESCE(jsonb_agg(x), '[]') FROM (SELECT x FROM jsonb_array_elements(COALESCE(facts->'auth', '[]')) x ORDER BY x DESC LIMIT 4) y) || to_jsonb($2::bigint)) WHERE id = $1", [e.id, iat]);
+    const command = shortCommand(input, iat);
+    const offline = offlineCommand(input, iat);
+    await audit(req.auth.user, "enrollment.command_issued", { type: "enrollment", id: e.id }, { short: !!command }, clientIp(req));
+    return { command, offline, fitsCloudShell: offline.length <= COMMAND_LIMIT };
   }
 
   /** The line the script prints where OpsX can't look by itself. */
@@ -138,7 +144,7 @@ export class OnboardingController {
     if (e.provider !== "session" || (await one("SELECT 1 FROM enrollment_steps WHERE enrollment_id = $1 AND key = 'authorize:script' AND state = 'done'", [e.id]))) throw new ConflictException("This connection isn't waiting for a line. Click Add connection for a new one.");
     let v;
     try {
-      v = readAnswer(typeof b?.line === "string" ? b.line : "", e.id);
+      v = readAnswer(typeof b?.line === "string" ? b.line : "", e.id, tokensOf(e, false));
     } catch (x) {
       throw new BadRequestException((x as Error).message);
     }

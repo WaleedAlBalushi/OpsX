@@ -13,7 +13,10 @@ One button, one command (ADR-0021). Admins start; engineers and SOC leads can fo
 3. It shows what it found and everything it will change, and asks first. Watch the OpsX page: it follows by itself and opens
    the new workspace.
 
-The command works for 24 hours, holds no secret, and is safe to run again: it goes on where it was.
+The command is short: it downloads OpsX's signed connection files from GitHub and checks them before anything runs. Start it
+within an hour of copying: it holds a one-time code for this connection, so don't share it. Copy it again for a new hour. It
+is safe to run again: it goes on where it was. **No internet there?** *Copy the offline command* carries the files itself
+(about 64,000 characters, slow to paste).
 
 ## What OpsX asks on its page
 

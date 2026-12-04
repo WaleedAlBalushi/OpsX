@@ -1,10 +1,11 @@
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { billingPolicy } from "../aws/billing";
 import { policyDocument } from "../aws/policy";
 import { config } from "../config";
 import { proofPublicKey } from "../security/proof-signing";
-import { CONNECT_PAYLOAD } from "./connect-bundle";
+import { CONNECT_CONTENT, CONNECT_PAYLOAD } from "./connect-bundle";
+import { CONNECT_RELEASE } from "./connect-release";
 
 // The one connection command (ADR-0021), and the IAM roles its script creates in an AWS account (ADR-0018). Pure.
 // OpsX never holds administrator rights: the script (deploy/connect/connect.py) runs with the person's own sign-in.
@@ -43,20 +44,24 @@ export function parseInstall(stdout: string): { have: string | null; want: strin
   return m ? { have: m[1] === "none" ? null : m[1]!, want: m[2]!, link: /^OPSXLINK1\.\S+$/m.exec(stdout)?.[0] ?? null } : null;
 }
 
+/** In the bundle the template carries these; the script fills in its own OpsX's values (deploy/connect/connect.py). */
+export const TEMPLATE_TAG = "@@TAG@@";
+export const TEMPLATE_EXT = "@@EXTERNAL_ID@@";
+
 /** The IAM part as a CloudFormation template: reviewable, repeatable, removable. The same for every account. */
-export function iamTemplate(): Record<string, unknown> {
-  const n = roleNames();
+export function iamTemplate(tag = instanceTag(), ext = externalId()): Record<string, unknown> {
+  const n = roleNames(tag);
   const trust = {
     Version: "2012-10-17",
-    Statement: [{ Effect: "Allow", Principal: { AWS: { Ref: "Principal" } }, Action: "sts:AssumeRole", Condition: { StringEquals: { "sts:ExternalId": externalId() } } }],
+    Statement: [{ Effect: "Allow", Principal: { AWS: { Ref: "Principal" } }, Action: "sts:AssumeRole", Condition: { StringEquals: { "sts:ExternalId": ext } } }],
   };
-  const tags = [{ Key: "opsx:instance", Value: instanceTag() }];
+  const tags = [{ Key: "opsx:instance", Value: tag }];
   const docs = (caps: ServerCapability[]) => [...new Set(caps.flatMap((c) => [SERVER_DOCS[c].channel, SERVER_DOCS[c].installer]))].map((d) => ({ "Fn::Sub": `arn:aws:ssm:*:\${AWS::AccountId}:document/${d}` }));
   const role = (name: string, description: string, policies: unknown[]) => ({ Type: "AWS::IAM::Role", Properties: { RoleName: name, Description: description, AssumeRolePolicyDocument: trust, Tags: tags, Policies: policies } });
   const policy = (name: string, statements: unknown[]) => ({ PolicyName: name, PolicyDocument: { Version: "2012-10-17", Statement: statements } });
   return {
     AWSTemplateFormatVersion: "2010-09-09",
-    Description: `OpsX connection ${instanceTag()}: roles OpsX may assume. Delete this stack to disconnect.`,
+    Description: `OpsX connection ${tag}: roles OpsX may assume. Delete this stack to disconnect.`,
     Parameters: { Principal: { Type: "String", Description: "The IAM role OpsX runs as" }, Cost: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Control: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Change: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] } },
     Conditions: { Control: { "Fn::Equals": [{ Ref: "Control" }, "yes"] }, Cost: { "Fn::Equals": [{ Ref: "Cost" }, "yes"] }, Change: { "Fn::Equals": [{ Ref: "Change" }, "yes"] } },
     Resources: {
@@ -67,7 +72,7 @@ export function iamTemplate(): Record<string, unknown> {
           { Sid: "OnlyOpsXDocuments", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(READ_CAPS) },
           { Sid: "OnlyAllowedInstances", Effect: "Allow", Action: "ssm:SendCommand", Resource: { "Fn::Sub": "arn:aws:ec2:*:${AWS::AccountId}:instance/*" }, Condition: { StringEquals: { [`ssm:resourceTag/${ENROLL_TAG.key}`]: ENROLL_TAG.value } } },
           { Sid: "ReadResultsAndAgents", Effect: "Allow", Action: ["ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation"], Resource: "*" },
-          { Sid: "ReadTheScriptsProgress", Effect: "Allow", Action: "ssm:GetParameter", Resource: { "Fn::Sub": `arn:aws:ssm:*:\${AWS::AccountId}:parameter${reportName()}` } },
+          { Sid: "ReadTheScriptsProgress", Effect: "Allow", Action: "ssm:GetParameter", Resource: { "Fn::Sub": `arn:aws:ssm:*:\${AWS::AccountId}:parameter${reportName(tag)}` } },
         ]),
         { "Fn::If": ["Control", policy("OpsXSplunkControl", [{ Sid: "OnlyOpsXControlDocument", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(["splunk_control"]).slice(0, 1) }]), { Ref: "AWS::NoValue" }] },
         { "Fn::If": ["Change", policy("OpsXSplunkChange", [{ Sid: "OnlyOpsXChangeDocuments", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(CHANGE_CAPS) }]), { Ref: "AWS::NoValue" }] },
@@ -96,17 +101,62 @@ export interface CommandInput {
 }
 
 /**
- * The one command, for AWS CloudShell or a Linux server: it writes ~/opsx-connect (the script and the agents, readable)
- * and starts the script. No secret in it. xz checks itself, so a paste that was cut off or changed starts nothing.
+ * Who may report for a session (ADR-0024): a code derived from the master key, the session and the time the command was
+ * copied. It is in the command only; OpsX keeps the time and derives the code again. The script must start within an hour.
  */
-export function connectCommand(c: CommandInput): string {
+export const TOKEN_SECONDS = 3600;
+export const enrollToken = (session: string, iat: number): string =>
+  createHmac("sha256", Buffer.from(config.masterKey(), "base64")).update(`opsx-enroll:${session}:${iat}`).digest("base64url");
+export const macOf = (token: string, text: string): string => createHmac("sha256", token).update(text).digest("hex");
+/** The text if one of these codes signed it (hex MAC of the text), else null. */
+export function verified(text: string, mac: string, tokens: string[]): string | null {
+  if (!/^[0-9a-f]{64}$/.test(mac)) return null;
+  const got = Buffer.from(mac, "hex");
+  return tokens.some((t) => timingSafeEqual(Buffer.from(macOf(t, text), "hex"), got)) ? text : null;
+}
+
+/** What the script needs besides its files. No secret but the enrollment code, which ends with the session. */
+function paramsOf(c: CommandInput, iat: number) {
   if (!/^[0-9a-f-]{36}$/.test(c.session)) throw new Error("Bad session id.");
-  const params = JSON.stringify({ tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, pub: Buffer.from(c.publicPem).toString("base64"), ssh: c.sshPublic, template: iamTemplate() });
+  const der = c.publicPem.replace(/-----[^-]+-----|\s/g, "");
+  return { tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, der, ssh: c.sshPublic, ext: externalId(), token: enrollToken(c.session, iat), exp: iat + TOKEN_SECONDS };
+}
+
+/** The whole bundle inside the command (about 62,000 characters), for places without internet. xz checks itself. */
+export function offlineCommand(c: CommandInput, iat: number): string {
   return (
-    "python3 -c 'import base64,gzip,lzma,os,sys;d=os.path.expanduser(\"~/opsx-connect\");os.makedirs(d+\"/agents\",448,True);" +
+    "python3 -c 'import base64,gzip,lzma,os,sys;os.umask(63);d=os.path.expanduser(\"~/opsx-connect\");os.makedirs(d+\"/agents\",448,True);" +
     'f=[x.split(b"\\n",1) for x in lzma.decompress(base64.b85decode(sys.argv[1])).split(b"\\0")]+[[b"params.json",gzip.decompress(base64.b64decode(sys.argv[2]))]];' +
-    `[open(os.path.join(d,n.decode()),"wb").write(t) for n,t in f];os.execv(sys.executable,[sys.executable,d+"/connect.py"])' '${CONNECT_PAYLOAD}' '${gzipSync(params, { level: 9 }).toString("base64")}'`
+    `[open(os.path.join(d,n.decode()),"wb").write(t) for n,t in f];os.execv(sys.executable,[sys.executable,d+"/connect.py"])' '${CONNECT_PAYLOAD}' '${gzipSync(JSON.stringify(paramsOf(c, iat)), { level: 9 }).toString("base64")}'`
   );
+}
+
+/** Whether the published bundle is this OpsX's bundle. Until it is published, only the offline command exists. */
+export type Release = { base: string; file: string; sha256: string; key: string; content: string };
+export const releaseReady = (r: Release | null = CONNECT_RELEASE): r is Release => r?.content === CONNECT_CONTENT;
+
+/**
+ * The short command (ADR-0024): downloads the bundle published for this OpsX version, checks its SHA-256 and its RSA
+ * signature (key pinned here by its SHA-256) before anything of it runs, then unpacks it like the offline command.
+ * Python's standard library only: CloudShell lists no openssl or xz.
+ */
+export function shortCommand(c: CommandInput, iat: number, r: Release | null = CONNECT_RELEASE): string | null {
+  if (!releaseReady(r)) return null;
+  const data = JSON.stringify({ ...paramsOf(c, iat), url: r.base, file: r.file, sha256: r.sha256, key: r.key });
+  if (data.includes("'")) throw new Error("Bad command data.");
+  // shortcut: a network error ends with Python's own message, not ours; enough while the bundle sits on GitHub.
+  const starter = [
+    "import hashlib as H,json,lzma,os,sys,time,urllib.request as U",
+    "p=json.loads(sys.argv[1]);os.umask(63)", // 0o077: params.json holds the enrollment code
+    'time.time()<p["exp"] or sys.exit("OpsX: this command expired. Copy a new one on the OpsX page.")',
+    'g=lambda n:U.urlopen(p["url"]+n,timeout=60).read()',
+    'b=g(p["file"]);s=json.loads(g(p["file"]+".sig"));n=bytes.fromhex(s["n"]);h=H.sha256(b)',
+    'h.hexdigest()==p["sha256"] and H.sha256(n).hexdigest()==p["key"] and pow(int(s["sig"],16),65537,int.from_bytes(n,"big")).to_bytes(len(n),"big")==b"\\0\\1"+b"\\xff"*(len(n)-54)+bytes.fromhex("003031300d060960864801650304020105000420")+h.digest() or sys.exit("OpsX: the download is not the signed bundle. Nothing was run.")',
+    'd=os.path.expanduser("~/opsx-connect");os.makedirs(d+"/agents",448,True)',
+    '[open(os.path.join(d,x.decode()),"wb").write(t) for x,t in (y.split(b"\\n",1) for y in lzma.decompress(b).split(b"\\0"))]',
+    'open(d+"/params.json","w").write(json.dumps(p));os.execv(sys.executable,[sys.executable,d+"/connect.py"])',
+  ].join(";");
+  return `python3 -c '${starter}' '${data}'`;
 }
 
 // ---- What the script reports ---------------------------------------------------------------------------------------------

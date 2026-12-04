@@ -32,3 +32,4 @@ This directory records significant OpsX technical/product architecture decisions
 - `ADR-0017-username-sign-in.md` (Accepted, 2 Dec 2026; removes MFA)
 - `ADR-0018-universal-onboarding.md`, `ADR-0019-siem-adapters.md`, `ADR-0020-cloud-providers.md`, `ADR-0021-one-connection-command.md` (Accepted, 2 Dec 2026)
 - `ADR-0022-disconnect-environment.md`, `ADR-0023-environments-and-service-control.md` (Accepted, 3 Dec 2026)
+- `ADR-0024-short-signed-command.md` (Accepted, 4 Dec 2026)
