@@ -16,6 +16,8 @@ import { useCrumb } from "../crumbs";
 import { sizeOfBytes } from "../../console/deck";
 import { categoryOf, everyText, RHYTHM } from "../logtype-words";
 import { factText, type HostProfile, type ProfileFact } from "./Telemetry";
+import { LevelSheet, type LevelItem } from "./LevelSheet";
+import { useAuth } from "../../auth";
 
 // Telemetry · Source detail (V3). Question: "Is this source delivering everything OpsX expects from it, and since when not?"
 // A source is a host, an index or a sourcetype of one customer, with every expectation OpsX holds about it.
@@ -127,6 +129,21 @@ const wordOf = (s: string) => (s === "proposed" ? "Proposed" : (STATE_WORD[s] ??
 const after = (subject: string) => subject.slice(subject.indexOf("/") + 1);
 const typeOfLog = (subject: string) => after(subject).split("|")[1] ?? subject;
 const labelOf = (i: Item) => (i.kind === "telemetry_logtype" ? typeOfLog(i.subject) : (KIND_WORD[i.kind] ?? i.kind));
+// What a level means for this check, in one line: its silence limit (the level's, or longer for a periodic log type).
+const LEVEL_MEANS = (i: Item) =>
+  i.sensitivity === "not_watched"
+    ? "not checked (customer request), listed as Not watched"
+    : i.value != null
+      ? `Not reporting after ${i.value >= 120 ? `${Math.round(i.value / 6) / 10} h` : `${i.value} min`} of silence`
+      : "";
+const levelItemOf = (i: Item, customer: string): LevelItem => ({
+  id: i.id,
+  name: i.kind === "telemetry_logtype" ? after(i.subject).replace("|", " · ") : after(i.subject),
+  customer,
+  sensitivity: i.sensitivity,
+  value: i.value ?? 0,
+  role: i.kind === "telemetry_logtype" ? ((i.log_role as "security" | "health" | null) ?? "security") : null,
+});
 const clock = (iso: string, tz: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: tz });
 const dur = (ms: number) => {
   const m = Math.max(1, Math.round(ms / 60_000));
@@ -166,6 +183,13 @@ export function SourceDetailPage() {
   const shown = TABS.filter(([k]) => k !== "logtypes" || type === "host");
   const watched = d?.items.filter((i) => i.status === "approved") ?? [];
   const worst = ORDER.find((o) => watched.some((i) => stateOf(i) === o)) ?? "unknown";
+  // Levels are changed with the shared level editor (POST /baseline/:id/level: engineer and up, reason required,
+  // versioned and audited). Viewers see the level, not the button.
+  const role = useAuth().me?.user.role;
+  const canLevel = !!role && role !== "viewer";
+  const [levelFor, setLevelFor] = useState<LevelItem | null>(null);
+  const editLevel = canLevel && d ? (i: Item) => setLevelFor(levelItemOf(i, d.customer.name)) : null;
+  const main = watched.find((i) => i.kind === `telemetry_${type}`) ?? null;
   return (
     <V3Page>
       <div className="flex flex-wrap items-start gap-4">
@@ -180,6 +204,20 @@ export function SourceDetailPage() {
             <span className="min-w-0 font-mono break-all">{name}</span>
             {d && <StatusBadge tone={watched.length ? toneOfState(worst) : "unk"} label={watched.length ? wordOf(worst) : "Not checked"} />}
           </h1>
+          {d && (type === "host" || type === "sourcetype") && (
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Reporting level</span>
+              {main ? (
+                <>
+                  <span className="rounded-md border px-2 py-0.5 font-medium text-foreground" title={LEVEL_MEANS(main)}>{levelLabel(main.sensitivity)}</span>
+                  <span className="text-xs text-muted-foreground">{LEVEL_MEANS(main)}</span>
+                  {editLevel && <Button size="xs" variant="outline" onClick={() => editLevel(main)}>Edit level</Button>}
+                </>
+              ) : (
+                <span className="text-muted-foreground">none: no approved {TYPE_WORD[type as SourceType].toLowerCase()} check{d.items.some((i) => i.kind === `telemetry_${type}` && i.status === "proposed") ? " (one is proposed, waiting for approval)" : ""}</span>
+              )}
+            </p>
+          )}
           {d && (
             <p className="text-sm text-muted-foreground">
               {TYPE_WORD[d.type]} · <Link to={`/customers/${d.customer.id}?tab=telemetry`} className="text-foreground hover:underline">{d.customer.name}</Link> ·{" "}
@@ -204,8 +242,8 @@ export function SourceDetailPage() {
             <StatusIcon tone={watched.length ? toneOfState(worst) : "unk"} className="mt-1" />
             {meaning(d, watched)}
           </p>
-          {tab === "overview" && <Overview d={d} watched={watched} base={base} />}
-          {tab === "logtypes" && <LogTypes d={d} />}
+          {tab === "overview" && <Overview d={d} watched={watched} base={base} onLevel={editLevel} />}
+          {tab === "logtypes" && <LogTypes d={d} onLevel={editLevel} />}
           {tab === "history" && <History d={d} watched={watched} />}
           {tab === "volume" && <Volume d={d} />}
           {tab === "delivery" && <Delivery d={d} onDone={reload} />}
@@ -213,11 +251,12 @@ export function SourceDetailPage() {
           {tab === "related" && <Related d={d} />}
         </>
       )}
+      <LevelSheet item={levelFor} onClose={() => setLevelFor(null)} onSaved={() => { setLevelFor(null); reload(); }} />
     </V3Page>
   );
 }
 
-function Overview({ d, watched, base }: { d: Detail; watched: Item[]; base: string }) {
+function Overview({ d, watched, base, onLevel }: { d: Detail; watched: Item[]; base: string; onLevel: ((i: Item) => void) | null }) {
   const main = watched.find((i) => i.kind === `telemetry_${d.type}`) ?? watched[0] ?? null;
   const newest = watched.map((i) => i.evaluated_at).filter((x): x is string => !!x).sort().pop() ?? null;
   const stale = watched.filter((i) => i.stale).length;
@@ -251,7 +290,7 @@ function Overview({ d, watched, base }: { d: Detail; watched: Item[]; base: stri
       {d.type === "host" && <Profile d={d} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Section title="What OpsX expects from this source" description={`${watched.length} approved`} flush>
-          <ExpectList d={d} items={d.items} />
+          <ExpectList d={d} items={d.items} onLevel={onLevel} />
         </Section>
         <Section title="Events received" description="5-minute counts, up to 24 h" action={<MoreLink to={`${base}?tab=volume`}>Volume & quality</MoreLink>}>
           <VolumeChart d={d} />
@@ -264,7 +303,7 @@ function Overview({ d, watched, base }: { d: Detail; watched: Item[]; base: stri
   );
 }
 
-function ExpectList({ d, items }: { d: Detail; items: Item[] }) {
+function ExpectList({ d, items, onLevel }: { d: Detail; items: Item[]; onLevel?: ((i: Item) => void) | null }) {
   if (items.length === 0) return <div className="px-5"><EmptyNote title="No expectation yet">Discovery proposes them in the customer's Setup.</EmptyNote></div>;
   const sorted = [...items].sort((a, b) => ORDER.indexOf(stateOf(a)) - ORDER.indexOf(stateOf(b)) || a.subject.localeCompare(b.subject));
   return (
@@ -278,9 +317,13 @@ function ExpectList({ d, items }: { d: Detail; items: Item[] }) {
               <span className="block text-sm font-medium text-foreground">{labelOf(i)}</span>
               <span className="block text-xs text-muted-foreground">
                 {i.kind === "telemetry_logtype" ? `${i.log_role === "health" ? "health" : "security"} log · ` : ""}
+                {i.status === "approved" && SILENCE.includes(i.kind) && i.sensitivity ? `level ${levelLabel(i.sensitivity)} · ` : ""}
                 {i.explanation ?? i.actual ?? (st === "proposed" ? "waiting for approval, not judged" : "no result yet")}
               </span>
             </span>
+            {onLevel && i.status === "approved" && SILENCE.includes(i.kind) && (
+              <Button size="xs" variant="ghost" onClick={() => onLevel(i)} aria-label={`Edit level of ${labelOf(i)}`}>Level</Button>
+            )}
             {i.issue_id ? (
               <Button asChild size="xs" variant="outline"><Link to={`/issues/${i.issue_id}`}>Alarm</Link></Button>
             ) : i.evaluated_at ? (
@@ -336,7 +379,7 @@ function Profile({ d }: { d: Detail }) {
 }
 
 // Every log type discovery learned on this host, with its rhythm and evidence, and whether OpsX checks it.
-function LogTypes({ d }: { d: Detail }) {
+function LogTypes({ d, onLevel }: { d: Detail; onLevel: ((i: Item) => void) | null }) {
   const logs = d.items.filter((i) => i.kind === "telemetry_logtype");
   const ok = logs.filter((i) => stateOf(i) === "healthy").length;
   const lost = logs.filter((i) => ["broken", "degraded"].includes(stateOf(i))).length;
@@ -372,7 +415,8 @@ function LogTypes({ d }: { d: Detail }) {
                 <TableHead>First · last event</TableHead>
                 <TableHead className="text-right">Events 24 h</TableHead>
                 <TableHead className="text-right">Volume 24 h</TableHead>
-                <TableHead className="pr-5">Status</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="pr-5">Level</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -398,7 +442,20 @@ function LogTypes({ d }: { d: Detail }) {
                     </TableCell>
                     <TableCell className="text-right align-top tabular-nums">{v.events24h != null ? v.events24h.toLocaleString("en-US") : "—"}</TableCell>
                     <TableCell className="text-right align-top tabular-nums" title={v.bytes24h == null ? "No licence-log line for this host and log type (Splunk may have combined small values)" : undefined}>{v.bytes24h != null ? sizeOfBytes(v.bytes24h) : "—"}</TableCell>
-                    <TableCell className="pr-5 align-top"><StatusBadge tone={st.tone} label={st.word} /></TableCell>
+                    <TableCell className="align-top"><StatusBadge tone={st.tone} label={st.word} /></TableCell>
+                    <TableCell className="pr-5 align-top text-sm">
+                      {(() => {
+                        const i = itemOf.get(subject);
+                        // Only an approved expectation has a level of its own; the others are not checked on their own.
+                        if (!i || i.status !== "approved") return <span className="text-xs text-muted-foreground">—</span>;
+                        return (
+                          <span className="flex flex-col items-start gap-1">
+                            <span title={LEVEL_MEANS(i)}>{levelLabel(i.sensitivity)}</span>
+                            {onLevel && <Button size="xs" variant="outline" onClick={() => onLevel(i)}>Edit level</Button>}
+                          </span>
+                        );
+                      })()}
+                    </TableCell>
                   </TableRow>
                 );
               })}
