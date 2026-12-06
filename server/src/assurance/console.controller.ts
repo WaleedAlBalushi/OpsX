@@ -229,7 +229,7 @@ export class ConsoleController {
         splunk: envs.map((e) => e.name).join(", ") || null,
         telemetry: cell(TELEMETRY, "/telemetry"),
         siem,
-        ingestion: cell(["ingestion_allowance"], "/telemetry/licence"),
+        ingestion: cell(["customer_allowance", "ingestion_allowance"], "/telemetry/licence"),
         infrastructure: infra,
         active: new Set(issues.map((i) => i.situation_id ?? i.id)).size,
       };

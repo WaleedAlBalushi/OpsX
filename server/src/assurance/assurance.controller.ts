@@ -27,6 +27,7 @@ import {
   splitSource,
 } from "./baseline";
 import { runDiscovery } from "./discovery";
+import { OWNS_INDEX } from "./customer-resources";
 import { RECOVERY_NEEDED_SQL } from "./runner";
 import { STALE_MINUTES } from "./states";
 
@@ -624,7 +625,7 @@ export class AssuranceController {
     );
     const indexes = await query<{ index: string }>(
       `SELECT DISTINCT f.subject AS index FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-       WHERE k.customer_id = $1 AND f.kind IN ('index_activity', 'index_config') ORDER BY 1`,
+       WHERE ${OWNS_INDEX("f.subject", "$1")} AND f.kind IN ('index_activity', 'index_config') AND f.subject !~ '^_' ORDER BY 1`,
       [customer.id],
     );
     return {
@@ -653,7 +654,9 @@ export class AssuranceController {
     const source = splitSource(subject);
     const shape = BASELINE_KINDS[kind].subject;
     const valid =
-      shape === "index"
+      shape === "customer"
+        ? subject === "customer"
+        : shape === "index"
         ? isIndexName(subject)
         : shape === "forwarder"
           ? isSourceValue(subject) && !subject.includes("/")
@@ -664,7 +667,9 @@ export class AssuranceController {
               /^[^|]+\|[^|]+$/.test(source.value));
     if (!valid)
       throw new BadRequestException(
-        shape === "index"
+        shape === "customer"
+          ? 'subject must be "customer".'
+          : shape === "index"
           ? "subject must be an index name (letters, digits, _ and -)."
           : shape === "forwarder"
             ? "subject must be the forwarder's host name."

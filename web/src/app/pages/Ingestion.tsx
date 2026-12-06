@@ -14,14 +14,17 @@ import { cn } from "@/lib/utils";
 import { Legend, LineChart, Runway } from "../charts";
 import { DayBars, EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { CustomerAllowancePanel } from "./CustomerAllowance";
 
-// Ingestion & licensing (V3). Two different limits stay apart: the allowance approved for the customer, and the
-// capacity of the Splunk licence. Neither is derived from the other. Reads only: GET /api/ingestion/fleet,
+// Ingestion & licensing (V3). Three limits stay apart (ADR-0025): the customer allowance (all of a customer's data), the
+// capacity of each Splunk licence, and optional index allowances. None is derived from another. Reads: GET /api/ingestion/fleet,
 // /api/telemetry/licence?customerId= (today's contributors and hours, from Splunk's licence log),
 // /api/infrastructure/:id?hours=168 (disk history, for the capacity warning).
 
 export interface Allowance {
   id: string;
+  // "customer": the customer allowance over all its data; "index": an optional limit for one index.
+  scope: "customer" | "index";
   customerId: string;
   customer: string;
   index: string;
@@ -118,9 +121,9 @@ export function IngestionPage() {
     >
       <ErrorBlock error={error} what="ingestion" />
       {!data && !error && <LoadingBlock rows={6} />}
-      {data && rows.length === 0 && (
-        <EmptyNote title="No allowance approved yet" action={<Button asChild size="sm" variant="outline"><Link to="/ingestion/detail">Add an allowance</Link></Button>}>
-          OpsX can only compare usage once a daily allowance is approved.
+      {data && rows.length === 0 && !scope && (
+        <EmptyNote title="No allowance approved yet" action={<Button asChild size="sm" variant="outline"><Link to="/connections">Set it in onboarding</Link></Button>}>
+          OpsX can only compare usage once a customer's daily allowance is set. Pick a customer to see its usage history.
         </EmptyNote>
       )}
       {data && focus && !scope && rows.length > 1 && (
@@ -134,7 +137,7 @@ export function IngestionPage() {
                 <li key={r.id} className="grid grid-cols-1 items-center gap-3 px-5 py-3 md:grid-cols-[180px_1fr_110px_130px_110px_auto]">
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-foreground">{r.customer}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{r.index} · {SIGNAL[r.signal]}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{whatOf(r)} · {SIGNAL[r.signal]}</span>
                   </span>
                   <Runway used={r.usedMib} estimate={r.projection?.value ?? null} allowance={r.allowedMib} licence={null} format={size} legend={false} />
                   <span>
@@ -156,15 +159,31 @@ export function IngestionPage() {
           </div>
         </Section>
       )}
-      {data && focus && (scope || rows.length === 1) && (
+      {data && (scope || rows.length === 1) && (scope ?? focus?.customerId) && (
         <>
-          {rows.length > 1 && <AllowancePicker rows={rows} value={focus.id} onChange={setSel} />}
-          <AllowanceFocus key={focus.id} r={focus} licenceMib={licenceOf(data, focus)} />
-          {rows.length > 1 && <AllowanceTable rows={rows} selected={focus.id} onSelect={setSel} />}
+          <CustomerAllowancePanel customerId={(scope ?? focus?.customerId)!} />
+          <IndexAllowances rows={rows} fleet={data} sel={sel} setSel={setSel} />
         </>
       )}
       {data && rows.length > 0 && <CapacityTable capacity={data.capacity} />}
     </IngestionFrame>
+  );
+}
+
+const whatOf = (r: Allowance) => (r.scope === "customer" ? "All data (customer allowance)" : `index ${r.index}`);
+
+// Optional limits for single indexes, inside the customer allowance (never added to it).
+function IndexAllowances({ rows: all, fleet, sel, setSel, compact }: { rows: Allowance[]; fleet: Fleet; sel: string | null; setSel: (id: string) => void; compact?: boolean }) {
+  const rows = all.filter((r) => r.scope === "index");
+  const focus = rows.find((r) => r.id === sel) ?? rows[0];
+  if (!focus) return null;
+  return (
+    <>
+      <h2 className="pt-2 font-heading text-base font-semibold">Index allowances <span className="text-sm font-normal text-muted-foreground">· optional, inside the customer allowance</span></h2>
+      {rows.length > 1 && <AllowancePicker rows={rows} value={focus.id} onChange={setSel} />}
+      <AllowanceFocus key={focus.id} r={focus} licenceMib={licenceOf(fleet, focus)} compact={compact} />
+      {rows.length > 1 && !compact && <AllowanceTable rows={rows} selected={focus.id} onSelect={setSel} />}
+    </>
   );
 }
 
@@ -480,17 +499,10 @@ export function CustomerIngestion({ customerId }: { customerId: string }) {
   if (error) return <ErrorBlock error={error} what="ingestion" />;
   if (!data) return <LoadingBlock rows={5} />;
   const rows = [...data.allowances].sort((a, b) => riskOf(b) - riskOf(a) || (b.percent ?? -1) - (a.percent ?? -1));
-  const focus = rows.find((r) => r.id === sel) ?? rows[0];
-  if (!focus)
-    return (
-      <EmptyNote title="No allowance approved for this customer" action={<Button asChild size="sm" variant="outline"><Link to="/ingestion/detail">Add an allowance</Link></Button>}>
-        OpsX can only compare usage once a daily allowance is approved.
-      </EmptyNote>
-    );
   return (
     <div className="flex flex-col gap-5">
-      {rows.length > 1 && <AllowancePicker rows={rows} value={focus.id} onChange={setSel} />}
-      <AllowanceFocus key={focus.id} r={focus} licenceMib={licenceOf(data, focus)} compact />
+      <CustomerAllowancePanel customerId={customerId} compact />
+      <IndexAllowances rows={rows} fleet={data} sel={sel} setSel={setSel} compact />
     </div>
   );
 }
@@ -579,7 +591,7 @@ export function CapacityPage() {
                 <ul className="space-y-3">
                   {passing.map((r) => (
                     <li key={r.id} className="text-sm">
-                      At the current measured pace, <span className="font-medium text-foreground">{r.customer}</span> may exceed today's approved allowance for <span className="font-mono text-xs">{r.index}</span>.
+                      At the current measured pace, <span className="font-medium text-foreground">{r.customer}</span> may exceed today's approved allowance for {r.scope === "customer" ? "all its data" : <span className="font-mono text-xs">{r.index}</span>}.
                       <span className="block text-xs text-muted-foreground">
                         Estimate {size(r.projection!.value)} against {size(r.allowedMib)}, {r.projection!.confidence} confidence, from {Math.floor(r.hoursElapsed)} hours of today. Based on the pace so far, not on history.
                       </span>

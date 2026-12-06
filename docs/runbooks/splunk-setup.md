@@ -7,7 +7,7 @@ It only sends `GET` requests and searches. It never writes to Splunk.
 | Item | Setting |
 |---|---|
 | Role | Dedicated, e.g. `opsx_reader`. Inherit **`user`** only — never `admin`, `sc_admin` or `power` |
-| Capabilities | `search` (from `user`), **`list_health`** |
+| Capabilities | `search` (from `user`), **`list_health`**, **`license_read`** (licensed volume, ADR-0025) |
 | Searchable indexes | The customer index(es), **`_internal`**, `_introspection` |
 | User | `opsx_reader`, with only that role |
 | Token | Settings → Tokens, user `opsx_reader`, audience `OpsX`, expiry 90 days. One token per Splunk server, not shared with other tools |
@@ -23,7 +23,7 @@ token in *Password / token*, TLS on. Customer = the customer this Splunk belongs
 | DNS, Network | Resolve, open TCP | Name or port unreachable |
 | TLS | Reads the certificate (validity, trust, SHA-256 fingerprint) | Expired; not trusted and not pinned (warn); pinned but changed (fail) |
 | Login | `GET /services/authentication/current-context` | Token rejected; token belongs to another user (warn) |
-| Permission | Capabilities from the login answer; `| tstats count where index=_internal` (last 15 min) | No `search` (fail); no `list_health`, `_internal` not readable, or admin-level access (warn) |
+| Permission | Capabilities from the login answer; `| tstats count where index=_internal` (last 15 min) | No `search` (fail); no `list_health` or `license_read`, `_internal` not readable, or admin-level access (warn). For OpsX's own role the Doctor shows the one-line fix command |
 | Test query | `| tstats count max(_time) as last_time where index=* by index` (last 24 h) | No events visible (warn) |
 
 ## Certificates

@@ -81,7 +81,8 @@ const KIND_WORD: Record<string, string> = {
   telemetry_volume: "Normal volume",
   telemetry_quality: "On time and well-formed",
   index_retention: "Retention",
-  ingestion_allowance: "Daily allowance",
+  ingestion_allowance: "Index allowance",
+  customer_allowance: "Customer allowance",
 };
 const TABS = [
   ["overview", "Overview"],

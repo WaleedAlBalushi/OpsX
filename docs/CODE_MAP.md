@@ -59,7 +59,7 @@ Paths: server files are under `server/src/`, web files under `web/src/` unless w
 | `/telemetry/volume` | `VolumeQuality.tsx` | `assurance/console.controller.ts` (`console/volume-quality`) |
 | `/telemetry/delivery` | `Delivery.tsx` | `assurance/delivery.ts`, `delivery.controller.ts` |
 | `/telemetry/sources/...` (source detail) | `SourceDetail.tsx` | `assurance/charts.controller.ts` |
-| `/ingestion`, `/ingestion/detail`, `/ingestion/capacity` | `Ingestion.tsx`, `Telemetry.tsx` (`TelemetryLicence`), `LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx`, `ingestion-tabs.ts` | `assurance/investigate.ts`, `connectors/splunk-reads.ts` |
+| `/ingestion`, `/ingestion/detail`, `/ingestion/capacity` | `Ingestion.tsx`, `CustomerAllowance.tsx` (customer allowance panel + sheet, ADR-0025), `Telemetry.tsx` (`TelemetryLicence`), `LicenceView.tsx`, `AllowanceEditor.tsx`, `Why.tsx`, `ingestion-tabs.ts` | `assurance/investigate.ts`, `connectors/splunk-reads.ts` (`readScopeUsage`, `readScopeHourly`), `assurance/customer-ingestion.controller.ts` (`/api/customers/:id/ingestion`, `/ingestion-scope`), `customer-usage.ts` (pure), `customer-resources.ts` (`OWNS_INDEX`); migration `202612221000_customer_indexes.sql` |
 | `/splunk` | `Environments.tsx` | `setup/connections.controller.ts`, `assurance/views.controller.ts` |
 | `/splunk/performance`, `/infrastructure/:id` | `Infrastructure.tsx` (`ServerWhy`), helpers `web/src/facts.ts`, `web/src/forecast.ts` (estimates) | `assurance/views.controller.ts` |
 | `/splunk/diagnostics` | `SplunkLogs.tsx` | `assurance/logs.controller.ts`, `splunkd-patterns.ts`, `connectors/splunkd-log.ts` |

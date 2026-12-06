@@ -19,6 +19,7 @@ import {
 // Read-only views for the area pages. Each page answers one question from data OpsX already stores.
 
 const TELEMETRY_KINDS = [
+  "customer_allowance",
   "ingestion_allowance",
   "telemetry_index",
   "telemetry_host",

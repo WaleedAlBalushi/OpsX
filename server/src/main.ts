@@ -61,6 +61,7 @@ import { KpisController } from "./assurance/kpis.controller";
 import { ConsoleController } from "./assurance/console.controller";
 import { TopologyController } from "./assurance/topology.controller";
 import { WorkspacesController } from "./assurance/workspaces.controller";
+import { CustomerIngestionController } from "./assurance/customer-ingestion.controller";
 
 @Module({
   controllers: [
@@ -112,6 +113,7 @@ import { WorkspacesController } from "./assurance/workspaces.controller";
     ConsoleController,
     TopologyController,
     WorkspacesController,
+    CustomerIngestionController,
     ReportsController,
     SearchController,
     LogsController,

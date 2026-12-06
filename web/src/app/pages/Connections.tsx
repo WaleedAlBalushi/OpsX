@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 import { DisconnectButton } from "../disconnect";
 import { allowed, WORKSPACES } from "../nav";
 import { OwnerForm } from "../owner";
+import { CopyButton } from "./SplunkConfig";
+import { CustomerAllowanceSheet } from "./CustomerAllowance";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 
@@ -25,6 +27,7 @@ interface DocCheck {
   state: "ok" | "warn" | "fail" | "skip";
   detail: string;
   fix?: string;
+  command?: string;
   fingerprint?: string;
 }
 interface Conn {
@@ -53,7 +56,7 @@ interface Customer {
 }
 interface OnboardingData {
   customer: { id: string; name: string; status: string; updated_at: string };
-  steps: Array<{ name: string; state: DocCheck["state"]; detail: string }>;
+  steps: Array<{ name: string; state: DocCheck["state"]; detail: string; action?: "allowance" }>;
   ready: boolean;
 }
 
@@ -119,6 +122,12 @@ function DoctorChecks({ checks, onTrust }: { checks: DocCheck[]; onTrust?: (fing
         .map((c) => (
           <div key={c.name} className={cn("rounded-lg border px-3 py-2 text-sm", c.state === "fail" ? "border-status-bad/40 bg-status-bad/8" : "border-status-warn/40 bg-status-warn/8")}>
             <span className="font-medium">{c.name}:</span> {c.fix}
+            {c.command && (
+              <div className="mt-2 flex items-start gap-1 rounded-md border bg-background px-2 py-1.5">
+                <code className="min-w-0 flex-1 font-mono text-xs break-all">{c.command}</code>
+                <CopyButton text={c.command} label="Copy the command" />
+              </div>
+            )}
             {c.fingerprint && (
               <div className="mt-2 space-y-2">
                 <code className="block font-mono text-xs break-all">SHA-256 {c.fingerprint}</code>
@@ -143,6 +152,7 @@ export function OnboardingPage() {
   const [doc, setDoc] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [allowance, setAllowance] = useState(false);
   const list = customers.data ?? [];
   const notLive = list.filter((c) => c.status !== "live");
   const customer = list.find((c) => c.id === pick) ?? notLive[0] ?? list[0];
@@ -219,10 +229,13 @@ export function OnboardingPage() {
                       {ob.data.steps.map((s) => (
                         <li key={s.name} className="flex items-start gap-2.5">
                           <StatusIcon tone={CHECK_TONE[s.state]} className="mt-0.5" />
-                          <span>
+                          <span className="min-w-0 flex-1">
                             <span className="block text-sm">{s.name}</span>
                             <span className="block text-xs text-muted-foreground">{s.detail}</span>
                           </span>
+                          {s.action === "allowance" && role !== "viewer" && (
+                            <Button size="sm" variant="outline" onClick={() => setAllowance(true)}>{s.state === "ok" ? "Change" : "Set"}</Button>
+                          )}
                         </li>
                       ))}
                     </ol>
@@ -238,6 +251,7 @@ export function OnboardingPage() {
             ) : (
               <EmptyNote title="No customer yet">Onboard a customer first; its checklist appears here.</EmptyNote>
             )}
+            {customer && <CustomerAllowanceSheet open={allowance} customerId={customer.id} onClose={() => setAllowance(false)} onSaved={() => ob.reload()} />}
             <div className="space-y-4">
               {doctorConn && (
                 <Section

@@ -97,6 +97,25 @@ ISS=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id || ' ' || baseline_it
 check "open issue follows the new limit, still open" "$NEWID true" "$ISS"
 check "issue timeline records the limit change" 'issue.expectation_changed' "$(call "$JAR" GET "/issues/${ISS%% *}")"
 dc exec -T db psql -q -U opsx -d opsx -c "DELETE FROM issues WHERE title = 'smoke allowance issue'" >/dev/null
+
+echo "Customer allowance (ADR-0025)"
+check "customer allowance is about the customer, not an index" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"customer_allowance","subject":"cedar_idx","value":2048,"note":"contract"}')"
+check "customer allowance saved" '"id"' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"customer_allowance","subject":"customer","value":2048,"note":"Contract 2026, schedule B"}')"
+ING=$(call "$JAR" GET "/customers/$CID/ingestion")
+check "customer allowance shown with its version" '"mib":2048,"version":1' "$ING"
+check "nothing counts before a Splunk is the customer's" '"resources":[]' "$ING"
+check "pipeline shows the allowance step" '"name":"Ingestion allowance","state":"ok"' "$(call "$JAR" GET "/onboarding/$CID")"
+check "an internal index can't be assigned" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/ingestion-scope" "{\"connectionId\":\"$SID\",\"index\":\"_internal\",\"assigned\":true}")"
+check "only a Splunk's indexes are assigned" 'HTTP404' "$(call "$JAR" POST "/customers/$CID/ingestion-scope" "{\"connectionId\":\"$KID\",\"index\":\"cedar_idx\",\"assigned\":true}")"
+check "shared Splunk index assigned" '"ok":true' "$(call "$JAR" POST "/customers/$CID/ingestion-scope" "{\"connectionId\":\"$SID\",\"index\":\"cedar_idx\",\"assigned\":true}")"
+ING=$(call "$JAR" GET "/customers/$CID/ingestion")
+check "the assigned index counts, only that one" '"shared":true,"indexes":["cedar_idx"]' "$ING"
+check "an unreadable Splunk leaves today unknown, not 0" '"usedMib":null' "$ING"
+OTHER=$(dc exec -T db psql -tA -U opsx -d opsx -c "INSERT INTO customers (name, code) VALUES ('Smoke Other', 'smoke-other') RETURNING id" | head -1)
+check "an index belongs to one customer only" 'HTTP409' "$(call "$JAR" POST "/customers/$OTHER/ingestion-scope" "{\"connectionId\":\"$SID\",\"index\":\"cedar_idx\",\"assigned\":true}")"
+check "assignment audited" 'customer.index_assigned' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT action FROM audit_log WHERE action = 'customer.index_assigned' LIMIT 1")"
+check "shared index unassigned" '"resources":[]' "$(call "$JAR" POST "/customers/$CID/ingestion-scope" "{\"connectionId\":\"$SID\",\"index\":\"cedar_idx\",\"assigned\":false}" >/dev/null; call "$JAR" GET "/customers/$CID/ingestion")"
+dc exec -T db psql -q -U opsx -d opsx -c "DELETE FROM customers WHERE id = '$OTHER'; DELETE FROM baseline_items WHERE kind = 'customer_allowance'" >/dev/null
 check "manual source expectation needs index/value" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx","value":30,"note":"runbook"}')"
 HOSTITEM=$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx/PCERF-L","value":30,"note":"runbook"}')
 check "manual host expectation accepted" '"id"' "$HOSTITEM"

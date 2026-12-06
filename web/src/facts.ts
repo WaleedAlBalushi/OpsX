@@ -297,7 +297,8 @@ export function readResult(r: ResultLike): Reading {
       };
     }
 
-    case "ingestion_allowance": {
+    case "ingestion_allowance":
+    case "customer_allowance": {
       const used = n(d.usedMib);
       const allowed = n(d.approvedMib) ?? r.value ?? null;
       const percent = n(d.percent);

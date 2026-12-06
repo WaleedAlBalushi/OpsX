@@ -218,7 +218,7 @@ interface Kind {
   label: string;
   unit: string;
   evaluated: boolean;
-  subject: "index" | "source" | "forwarder" | "search";
+  subject: "index" | "source" | "forwarder" | "search" | "customer";
 }
 interface Item {
   id: string;
@@ -519,7 +519,8 @@ function ManualForm({ customerId, kinds, onDone }: { customerId: string; kinds: 
     setBusy(true);
     setError(null);
     try {
-      await api.post(`/customers/${customerId}/baseline`, { ...f, value: Number(f.value) });
+      // The customer allowance is about the customer as a whole (ADR-0025): its subject is always "customer".
+      await api.post(`/customers/${customerId}/baseline`, { ...f, subject: subject === "customer" ? "customer" : f.subject, value: Number(f.value) });
       onDone();
     } catch (err) {
       setError(err);
@@ -540,7 +541,11 @@ function ManualForm({ customerId, kinds, onDone }: { customerId: string; kinds: 
         </label>
         <label className="grid gap-1.5 text-sm">
           <span className="font-medium text-foreground">{subjectLabel}</span>
-          <Input placeholder={placeholder} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} required />
+          {subject === "customer" ? (
+            <Input value="All of the customer's data" disabled />
+          ) : (
+            <Input placeholder={placeholder} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} required />
+          )}
         </label>
         <label className="grid gap-1.5 text-sm">
           <span className="font-medium text-foreground">Value <span className="font-normal text-muted-foreground">· {kinds[f.kind]?.unit}</span></span>

@@ -463,6 +463,82 @@ export async function readLicenceUsage(
   };
 }
 
+// --- A customer's part of one Splunk (ADR-0025): the whole Splunk (null) or the indexes assigned on a shared one ----
+
+const scopeOk = (indexes: string[] | null) =>
+  indexes === null || (indexes.length > 0 && indexes.every(isIndexName));
+const scopeTerm = (indexes: string[] | null) =>
+  indexes === null ? "" : ` (${indexes.map((i) => `idx="${i}"`).join(" OR ")})`;
+
+// Bytes counted against the licence for the scope, plus the newest log entry for any index (as licenceUsageSpl).
+export function scopeUsageSpl(indexes: string[] | null): string {
+  const bytes =
+    indexes === null
+      ? "sum(b)"
+      : `sum(eval(if(${indexes.map((i) => `idx="${i}"`).join(" OR ")}, b, 0)))`;
+  return (
+    "search index=_internal source=*license_usage.log* type=Usage" +
+    ` | stats ${bytes} as bytes max(_time) as last_time`
+  );
+}
+
+export async function readScopeUsage(
+  t: SplunkTarget,
+  indexes: string[] | null,
+  from: Date,
+  to: Date,
+): Promise<Result<LicenceUsage>> {
+  if (!scopeOk(indexes))
+    return { ok: false, kind: "bad_response", detail: "Invalid index name." };
+  const r = rowsOf(
+    await search(
+      t,
+      scopeUsageSpl(indexes),
+      String(Math.floor(from.getTime() / 1000)),
+      String(Math.ceil(to.getTime() / 1000)),
+    ),
+  );
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: {
+      mib: (num(r.value[0]?.bytes) ?? 0) / 1024 / 1024,
+      lastEntry: epoch(r.value[0]?.last_time),
+    },
+  };
+}
+
+// MiB per hour and index for the scope. Hours without entries are absent (gaps, never 0).
+// shortcut: one row per hour and index (30 days × 24 × indexes); fine for tens of indexes, aggregate in SPL past that.
+export async function readScopeHourly(
+  t: SplunkTarget,
+  indexes: string[] | null,
+  from: Date,
+  to: Date,
+): Promise<Result<Array<{ start: Date; index: string; mib: number }>>> {
+  if (!scopeOk(indexes))
+    return { ok: false, kind: "bad_response", detail: "Invalid index name." };
+  const r = rowsOf(
+    await search(
+      t,
+      `search index=_internal source=*license_usage.log* type=Usage${scopeTerm(indexes)} | bin _time span=1h | stats sum(b) as bytes by _time idx`,
+      String(Math.floor(from.getTime() / 1000)),
+      String(Math.ceil(to.getTime() / 1000)),
+    ),
+  );
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.flatMap((row) => {
+      const start = epoch(row._time) ?? date(row._time);
+      const index = str(row.idx);
+      return start && index
+        ? [{ start, index, mib: (num(row.bytes) ?? 0) / 1024 / 1024 }]
+        : [];
+    }),
+  };
+}
+
 // --- Newest event per host and sourcetype in one index (all silence checks, one search) ---------
 
 export interface Latest {

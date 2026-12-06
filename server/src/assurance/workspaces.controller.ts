@@ -176,6 +176,7 @@ export class WorkspacesController {
     const only = customerRaw ? uuid(customerRaw) : null;
     const allowances = await query<{
       id: string;
+      kind: string;
       customer_id: string;
       customer: string;
       timezone: string;
@@ -183,11 +184,12 @@ export class WorkspacesController {
       allowed: number;
       hours_elapsed: number;
     }>(
-      `SELECT b.id, b.customer_id, c.name AS customer, c.timezone, b.subject, b.expected_value::float8 AS allowed,
+      `SELECT b.id, b.kind, b.customer_id, c.name AS customer, c.timezone, b.subject, b.expected_value::float8 AS allowed,
          extract(epoch FROM (NOW() AT TIME ZONE c.timezone) - date_trunc('day', NOW() AT TIME ZONE c.timezone)) / 3600 AS hours_elapsed
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id
-       WHERE b.kind = 'ingestion_allowance' AND b.status = 'approved' AND ($1::uuid IS NULL OR b.customer_id = $1)
-       ORDER BY lower(c.name), b.subject`,
+       WHERE b.kind IN ('customer_allowance', 'ingestion_allowance') AND b.status = 'approved'
+         AND ($1::uuid IS NULL OR b.customer_id = $1)
+       ORDER BY lower(c.name), b.kind DESC, b.subject`,
       [only],
     );
     const ids = allowances.map((a) => a.id);
@@ -243,6 +245,8 @@ export class WorkspacesController {
             STALE_MINUTES * 60_000;
         return {
           id: a.id,
+          // "customer": the customer allowance (all its data, ADR-0025); "index": an optional index allowance.
+          scope: a.kind === "customer_allowance" ? "customer" : "index",
           customerId: a.customer_id,
           customer: a.customer,
           index: a.subject,

@@ -25,6 +25,7 @@ import { Condition, dayStart, overall } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludeHealth, DATA_PATH } from "./playbooks";
 import { explainUsage } from "./investigate";
+import { OWNS_INDEX } from "./customer-resources";
 import { RECOVERY_NEEDED_SQL } from "./runner";
 import { problemSummary } from "./problems";
 
@@ -40,11 +41,11 @@ const TELEMETRY = [
   "telemetry_quality",
   "telemetry_forwarder",
 ];
-const SERVICE = ["ingestion_allowance", "index_retention"];
+const SERVICE = ["customer_allowance", "ingestion_allowance", "index_retention"];
 
 // Live Splunk reads for charts are cached briefly so a page refresh does not search again.
 const cache = new Map<string, { at: number; value: unknown }>();
-async function cached<T>(
+export async function cached<T>(
   key: string,
   ms: number,
   load: () => Promise<T>,
@@ -62,7 +63,7 @@ async function ownConnectionId(
 ): Promise<string | null> {
   const row = await one<{ id: string }>(
     `SELECT f.connection_id AS id FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-     WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND k.customer_id = $2
+     WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND ${OWNS_INDEX("$1", "$2")}
      ORDER BY f.observed_at DESC LIMIT 1`,
     [index, customerId],
   );
@@ -95,7 +96,7 @@ async function latestResults(): Promise<Latest[]> {
 }
 
 function data_note(i: Record<string, unknown>): string {
-  return i.kind === "ingestion_allowance"
+  return i.kind === "ingestion_allowance" || i.kind === "customer_allowance"
     ? "over its daily allowance"
     : i.kind
       ? "source checks failing"
@@ -780,6 +781,7 @@ export class ChartsController {
     );
     const licence = await query<{
       customer_id: string;
+      kind: string;
       subject: string;
       approved: number;
       condition: string | null;
@@ -788,13 +790,13 @@ export class ChartsController {
       evaluated_at: string | null;
       stale: boolean | null;
     }>(
-      `SELECT b.customer_id, b.subject, b.expected_value::float8 AS approved, r.condition::text AS condition,
+      `SELECT b.customer_id, b.kind, b.subject, b.expected_value::float8 AS approved, r.condition::text AS condition,
          (r.detail->>'usedMib')::float8 AS used, (r.detail->>'percent')::float8 AS percent, r.evaluated_at,
          r.evaluated_at < NOW() - make_interval(mins => $1) AS stale
        FROM baseline_items b
        LEFT JOIN LATERAL (SELECT condition, detail, evaluated_at FROM assurance_results
                           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
-       WHERE b.status = 'approved' AND b.kind = 'ingestion_allowance'`,
+       WHERE b.status = 'approved' AND b.kind IN ('customer_allowance', 'ingestion_allowance')`,
       [STALE_MINUTES],
     );
     const issues = await query<{
@@ -844,10 +846,16 @@ export class ChartsController {
       const known = Object.values(areas).filter(
         (x): x is Condition => x !== null,
       );
-      // The allowance closest to (or furthest over) its limit; a stale result is not today's answer.
+      // The customer allowance (ADR-0025) when set, otherwise the index allowance closest to (or furthest over) its
+      // limit; a stale result is not today's answer.
       const lic = licence
         .filter((l) => l.customer_id === c.id)
-        .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1))[0];
+        .sort(
+          (a, b) =>
+            Number(b.kind === "customer_allowance") -
+              Number(a.kind === "customer_allowance") ||
+            (b.percent ?? -1) - (a.percent ?? -1),
+        )[0];
       const issue = issues.find((i) => i.customer_id === c.id);
       const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: c.timezone });
       const strip = Array.from({ length: 14 }, (_, n) => {
@@ -886,7 +894,8 @@ export class ChartsController {
         },
         licence: lic
           ? {
-              index: lic.subject,
+              index:
+                lic.kind === "customer_allowance" ? "all data" : lic.subject,
               approvedMib: lic.approved,
               usedMib: lic.stale ? null : lic.used,
               percent: lic.stale ? null : lic.percent,

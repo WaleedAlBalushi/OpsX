@@ -64,7 +64,7 @@ const sharedName = (area: string, connection: string | null) =>
   area === AWS_AREA ? "AWS account" : connection ? `Shared · ${connection}` : "Shared Splunk";
 
 export const areaOf = (k: string | null | undefined) =>
-  k === "aws" ? "AWS Operations" : k?.startsWith("telemetry") || k === "ingestion_allowance" ? "Telemetry" : "Splunk Operations";
+  k === "aws" ? "AWS Operations" : k?.startsWith("telemetry") || k === "ingestion_allowance" || k === "customer_allowance" ? "Telemetry" : "Splunk Operations";
 
 /** Situations plus the alarms no situation holds, as problems. Same rows as the Open alarms page. */
 export function buildProblems(

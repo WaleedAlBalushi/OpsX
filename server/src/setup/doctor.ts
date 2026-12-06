@@ -10,6 +10,8 @@ export interface Check {
   state: CheckState;
   detail: string;
   fix?: string;
+  // A command for the fix, run by a person on that server; the page shows it with a copy button.
+  command?: string;
   // Evidence: where and how the step looked (shown under the step), e.g. "Splunk 01 · | tstats …".
   query?: string;
   // TLS step only: SHA-256 fingerprint of the presented certificate, so an admin can pin it.

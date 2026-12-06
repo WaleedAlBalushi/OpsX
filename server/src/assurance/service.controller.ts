@@ -229,7 +229,9 @@ export class ServiceController {
         area: "Service",
         cell: (c) => {
           const a = latest.filter(
-            (l) => l.customer_id === c.id && l.kind === "ingestion_allowance",
+            (l) =>
+              l.customer_id === c.id &&
+              (l.kind === "ingestion_allowance" || l.kind === "customer_allowance"),
           );
           if (!a.length)
             return {
@@ -506,6 +508,11 @@ export class ServiceController {
          (SELECT count(*) FROM assurance_results WHERE customer_id = $1 AND evaluated_at > NOW() - interval '7 days')::int AS total`,
       [c.id],
     );
+    const allowance = await one<{ value: number }>(
+      `SELECT expected_value::float8 AS value FROM baseline_items
+       WHERE customer_id = $1 AND kind = 'customer_allowance' AND status = 'approved'`,
+      [c.id],
+    );
     const doctor = conns.map((k) => ({
       ok: (k.last_test_result ?? []).filter((x) => x.state === "ok").length,
       of: (k.last_test_result ?? []).length,
@@ -552,6 +559,15 @@ export class ServiceController {
           ? `${counts.facts} sources found · ${counts.approved} approved · ${counts.proposed} waiting`
           : "not run yet",
       },
+      // ADR-0025: the contract's daily total. Shown in the pipeline but not required: some contracts have no cap.
+      {
+        name: "Ingestion allowance",
+        state: allowance ? "ok" : "warn",
+        detail: allowance
+          ? `${allowance.value >= 1024 ? `${Math.round((allowance.value / 1024) * 100) / 100} GiB` : `${allowance.value} MiB`} per day for the whole customer`
+          : "not set · the daily total from the contract",
+        action: "allowance",
+      },
       {
         name: "Shadow observation",
         state:
@@ -576,7 +592,10 @@ export class ServiceController {
             : "one click · alerts and notifications start",
       },
     ];
-    const ready = steps.slice(0, 6).every((x) => x.state === "ok");
+    const optional = ["Ingestion allowance", "Go live"];
+    const ready = steps
+      .filter((x) => !optional.includes(x.name))
+      .every((x) => x.state === "ok");
     return {
       customer: c,
       steps,

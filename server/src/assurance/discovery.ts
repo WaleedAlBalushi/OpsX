@@ -50,6 +50,7 @@ import {
   searchLateSeconds,
 } from "./baseline";
 import { cronIntervalMinutes } from "./cron";
+import { OWNS_INDEX } from "./customer-resources";
 import { viaOf } from "../execution/tunnel";
 
 // Discovery: read what a Splunk connection reports, keep it as facts, and turn facts into proposals.
@@ -1058,7 +1059,7 @@ export async function itemConnectionId(
   const row = index
     ? await one<{ id: string }>(
         `SELECT f.connection_id AS id FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-         WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND k.customer_id = $2
+         WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND ${OWNS_INDEX("$1", "$2")}
          ORDER BY f.observed_at DESC LIMIT 1`,
         [index, customerId],
       )

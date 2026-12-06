@@ -2,6 +2,7 @@
 
 export type Area = "service" | "telemetry" | "infrastructure";
 export type BaselineKind =
+  | "customer_allowance"
   | "ingestion_allowance"
   | "telemetry_index"
   | "telemetry_host"
@@ -24,13 +25,24 @@ export const BASELINE_KINDS: Record<
     // A later discovery that finds a different value proposes a change.
     tracksChanges: boolean;
     // Subject format: an index name, "index/value" for a host or sourcetype in that index,
-    // a forwarder's host name, or "app/name" for a scheduled search.
-    subject: "index" | "source" | "forwarder" | "search";
+    // a forwarder's host name, "app/name" for a scheduled search, or "customer" for the customer as a whole.
+    subject: "index" | "source" | "forwarder" | "search" | "customer";
   }
 > = {
+  // ADR-0025: the contract's daily total across everything the customer owns (its own Splunk, its indexes on a shared one).
+  // Subject is always "customer". Never learned: only a person enters it.
+  customer_allowance: {
+    area: "service",
+    label: "Customer ingestion allowance",
+    unit: "MiB/day",
+    evaluated: true,
+    tracksChanges: true,
+    subject: "customer",
+  },
+  // Optional limit for one index, inside the customer allowance (never added to it).
   ingestion_allowance: {
     area: "service",
-    label: "Daily ingestion allowance",
+    label: "Index ingestion allowance",
     unit: "MiB/day",
     evaluated: true,
     tracksChanges: true,
@@ -126,7 +138,8 @@ export function splitSource(subject: string): { index: string; value: string } {
 // The index a check is about (null for a forwarder check, which is about a whole Splunk server).
 export function indexOfItem(kind: string, subject: string): string | null {
   const k = BASELINE_KINDS[kind as BaselineKind];
-  if (!k || k.subject === "forwarder" || k.subject === "search") return null;
+  if (!k || k.subject === "forwarder" || k.subject === "search" || k.subject === "customer")
+    return null;
   return k.subject === "source" ? splitSource(subject).index : subject;
 }
 

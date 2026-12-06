@@ -9,6 +9,7 @@ import {
   readLatest,
   readLicenceCapacity,
   readLicenceUsage,
+  readScopeUsage,
   readSavedSearches,
   readSchedulerRuns,
   readUsageBreakdown,
@@ -53,6 +54,8 @@ import {
   saveFact,
 } from "./discovery";
 import { explainUsage } from "./investigate";
+import { customerResources, OWNS_INDEX } from "./customer-resources";
+import { Part, sumParts } from "./customer-usage";
 import { cronIntervalMinutes } from "./cron";
 import { runPlaybook } from "./playbooks";
 
@@ -160,7 +163,7 @@ async function ownConnection(
 ): Promise<ConnectionTarget | null> {
   const row = await one<{ id: string }>(
     `SELECT f.connection_id AS id FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-     WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND k.customer_id = $2
+     WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND ${OWNS_INDEX("$1", "$2")}
      ORDER BY f.observed_at DESC LIMIT 1`,
     [index, item.customer_id],
   );
@@ -203,6 +206,60 @@ async function evaluateAllowanceItem(
     ...result,
     explanation: `${result.explanation} ${why.summary}`,
     detail: { ...result.detail, why },
+  };
+}
+
+// ADR-0025: today's total over everything the customer owns, against the contract's daily allowance. Each Splunk is
+// searched once; any part that can't be read makes the total Unknown.
+async function evaluateCustomerAllowanceItem(
+  item: Item,
+  now: Date,
+  cache: RunCache,
+): Promise<CheckResult> {
+  const resources = await customerResources(item.customer_id);
+  if (!resources.length)
+    return notConfigured(
+      item.kind,
+      "This customer has no Splunk of its own and no index assigned on a shared Splunk, so nothing can be counted.",
+    );
+  const { start } = dayStart(now, item.time_zone);
+  const parts: Part[] = [];
+  for (const res of resources) {
+    if (!cache.targets.has(res.connectionId))
+      cache.targets.set(res.connectionId, loadSplunkTarget(res.connectionId));
+    const conn = answering(await cache.targets.get(res.connectionId)!);
+    if (!conn) {
+      parts.push({ name: res.name, error: "connection removed" });
+      continue;
+    }
+    const r = await readScopeUsage(conn.target, res.indexes, start, now);
+    parts.push(
+      r.ok
+        ? { name: res.name, ...r.value }
+        : { name: res.name, error: failure(r, conn) },
+    );
+  }
+  const result = evaluateAllowance({
+    approvedMib: item.value,
+    timeZone: item.time_zone,
+    usage: sumParts(parts),
+    now,
+  });
+  return {
+    ...result,
+    detail: {
+      ...result.detail,
+      parts: parts.map((p) =>
+        "error" in p
+          ? { name: p.name, error: p.error }
+          : { name: p.name, mib: Math.round(p.mib * 10000) / 10000 },
+      ),
+      scope: resources.map((r) => ({
+        name: r.name,
+        shared: r.shared,
+        indexes: r.indexes,
+      })),
+    },
   };
 }
 
@@ -635,6 +692,8 @@ export async function runChecks(
       result =
         item.kind === "ingestion_allowance"
           ? await evaluateAllowanceItem(item, now, cache)
+          : item.kind === "customer_allowance"
+            ? await evaluateCustomerAllowanceItem(item, now, cache)
           : item.kind === "telemetry_volume"
             ? await evaluateVolumeItem(item, now, cache)
             : item.kind === "telemetry_quality"
@@ -711,7 +770,9 @@ export async function runChecks(
         title:
           item.kind === "telemetry_logtype"
             ? `${titleLabel(item.kind, result.condition)} · ${item.subject.replace("|", " · ")}`
-            : `${titleLabel(item.kind, result.condition)} · ${item.subject}`,
+            : item.kind === "customer_allowance"
+              ? `${titleLabel(item.kind, result.condition)} · all data`
+              : `${titleLabel(item.kind, result.condition)} · ${item.subject}`,
         problemStartedAt: isSilenceKind(item.kind) ? result.sourceTime : null,
       },
       result,
@@ -905,7 +966,8 @@ const FAILING_LABEL: Partial<Record<BaselineKind, string>> = {
   telemetry_quality: "Late or malformed data",
   telemetry_forwarder: "Forwarder disconnected",
   scheduled_search: "Scheduled search not running as approved",
-  ingestion_allowance: "Ingestion over allowance",
+  ingestion_allowance: "Index over its allowance",
+  customer_allowance: "Customer over its ingestion allowance",
 };
 export function titleLabel(kind: BaselineKind, condition: string): string {
   const failing = condition === "broken" || condition === "degraded";

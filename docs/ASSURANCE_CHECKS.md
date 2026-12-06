@@ -85,7 +85,11 @@ something expected. Settings not checked on a schedule (retention) are counted a
 - **Silence allowed** (`telemetry_index`, `telemetry_host`, `telemetry_sourcetype`): the reporting level's limit
   (see *Reporting levels* above), with the Late threshold from the source's rhythm. Proposed once; after approval it
   is owned by people (no automatic change proposals).
-- **Allowance** (`ingestion_allowance`): the central monitor's configured `plan_mib`. The customer is matched by the
+- **Customer allowance** (`customer_allowance`, ADR-0025): never learned; a person enters the contract's daily total.
+  Usage = the customer's dedicated Splunks whole plus its assigned indexes on shared Splunks, from each Splunk's
+  `license_usage.log`, summed. Same thresholds as the index allowance (80 % / 100 %). One unreadable part → Unknown
+  (integration failed); the oldest newest-entry decides Stale. Tests: `customer-usage.test.ts`.
+- **Allowance** (`ingestion_allowance`, an optional index allowance): the central monitor's configured `plan_mib`. The customer is matched by the
   index found on that customer's own Splunk, otherwise by exact customer name; ambiguous matches stay unmatched.
   The monitor's own daily usage (UTC day) is no longer used for the check: the customer's day is local.
 
