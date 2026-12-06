@@ -189,7 +189,7 @@ export class WorkspacesController {
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id
        WHERE b.kind IN ('customer_allowance', 'ingestion_allowance') AND b.status = 'approved'
          AND ($1::uuid IS NULL OR b.customer_id = $1)
-       ORDER BY lower(c.name), b.kind DESC, b.subject`,
+       ORDER BY lower(c.name), b.kind = 'customer_allowance' DESC, b.subject`,
       [only],
     );
     const ids = allowances.map((a) => a.id);
@@ -249,6 +249,8 @@ export class WorkspacesController {
           scope: a.kind === "customer_allowance" ? "customer" : "index",
           customerId: a.customer_id,
           customer: a.customer,
+          // The days below are this customer's days (midnight in this time zone), not UTC days.
+          timezone: a.timezone,
           index: a.subject,
           allowedMib: a.allowed,
           usedMib: today,

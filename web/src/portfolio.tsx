@@ -23,6 +23,8 @@ export interface PortfolioRow {
   areas: Record<"telemetry" | "service" | "infrastructure", string | null>;
   checks: { total: number; healthy: number; unknown: number };
   licence: {
+    // "customer": the customer allowance over all its data (ADR-0025); "index": an optional index allowance.
+    scope: "customer" | "index";
     index: string;
     approvedMib: number;
     usedMib: number | null;

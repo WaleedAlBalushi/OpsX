@@ -894,6 +894,7 @@ export class ChartsController {
         },
         licence: lic
           ? {
+              scope: lic.kind === "customer_allowance" ? "customer" : "index",
               index:
                 lic.kind === "customer_allowance" ? "all data" : lic.subject,
               approvedMib: lic.approved,

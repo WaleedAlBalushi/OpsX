@@ -13,13 +13,15 @@ import { cn } from "@/lib/utils";
 import { Legend } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, Section, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { size } from "../../console/deck";
 import { AllowanceSheet, type AllowanceTarget } from "./AllowanceSheet";
+import { CustomerAllowancePanel, CustomerAllowanceSheet } from "./CustomerAllowance";
 import { IngestionFrame } from "./Ingestion";
 
-// Ingestion & licensing · Customer detail (V3). Without a customer: every customer's use today against its
-// allowance, and the ones with no allowance. With a customer (header select): each allowance over 7 or 30 days,
-// any day's hours (pick a day), and what makes up today's use. Reads GET /api/portfolio and
-// /api/telemetry/licence?customerId=; changes go through AllowanceSheet (role rules there).
+// Ingestion & licensing · Customer detail (V3). Without a customer: every customer's use today against its customer
+// allowance, and the ones without one. With a customer (header select): the customer allowance (CustomerAllowancePanel,
+// GET /api/customers/:id/ingestion), then each optional index allowance over 7 or 30 days with any day's hours, from
+// /api/telemetry/licence?customerId=. Changes go through CustomerAllowanceSheet and AllowanceSheet (role rules there).
 
 interface Licence {
   customer: { id: string; name: string; timezone: string };
@@ -27,7 +29,7 @@ interface Licence {
 }
 
 const HOUR = 3_600_000;
-const mibText = (v: number | null) => (v === null ? "—" : v >= 1024 ? `${Math.round((v / 1024) * 100) / 100} GB` : `${Math.round(v * 100) / 100} MiB`);
+const mibText = size;
 const condTone = (c: string | null | undefined): Tone => (c === "broken" ? "bad" : c === "degraded" ? "warn" : c === "healthy" ? "ok" : "unk");
 const longDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
@@ -39,12 +41,12 @@ export function IngestionDetailPage() {
 function Summary() {
   const { rows, error, reload } = usePortfolio();
   const { setScope } = useScope();
-  const [editing, setEditing] = useState<AllowanceTarget | null>(null);
   const list = [...(rows ?? [])].sort((a, b) => (b.licence?.percent ?? -1) - (a.licence?.percent ?? -1) || a.name.localeCompare(b.name));
   const measured = list.filter((r) => r.licence?.percent != null);
   const over = measured.filter((r) => r.licence!.condition === "broken").length;
   const near = measured.filter((r) => r.licence!.condition === "degraded").length;
-  const none = list.filter((r) => !r.licence).length;
+  const none = list.filter((r) => r.licence?.scope !== "customer").length;
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
   return (
     <IngestionFrame
       title={!rows ? "Customer detail" : !measured.length ? "Today's use isn't known yet" : over ? `${over} customer${over > 1 ? "s" : ""} over the allowance` : near ? `${near} close to the limit` : "Every customer inside the allowance"}
@@ -59,7 +61,7 @@ function Summary() {
           <KpiStrip>
             <Kpi label="Over the allowance" value={over} tone={over ? "bad" : "ok"} note={`${measured.length} of ${rows.length} measured now`} />
             <Kpi label="Close to the limit" value={near} tone={near ? "warn" : undefined} note="80% or more" />
-            <Kpi label="No allowance approved" value={none} tone={none ? "unk" : undefined} note="can't be judged" />
+            <Kpi label="No customer allowance" value={none} tone={none ? "unk" : undefined} note="all data can't be judged" />
           </KpiStrip>
           <Section title="Every customer today" description="Closest to the limit first · from each customer's own Splunk licence log." flush>
             <Table>
@@ -78,7 +80,7 @@ function Summary() {
                     <TableRow key={r.id}>
                       <TableCell className="pl-5">
                         <span className="block font-medium text-foreground">{r.name}</span>
-                        <span className="block font-mono text-xs text-muted-foreground">{l?.index ?? "no allowance"}</span>
+                        <span className="block text-xs text-muted-foreground">{!l ? "no allowance" : l.scope === "customer" ? "all data · customer allowance" : `index ${l.index} · no customer allowance`}</span>
                       </TableCell>
                       <TableCell>
                         {l?.usedMib != null ? (
@@ -93,8 +95,8 @@ function Summary() {
                       <TableCell>{l ? <StatusBadge condition={l.condition} /> : <StatusBadge tone="unk" label="Can't be judged" />}</TableCell>
                       <TableCell className="pr-5 text-right">
                         <div className="flex justify-end gap-2">
-                          <Button size="sm" variant={l ? "outline" : "default"} onClick={() => setEditing({ customerId: r.id, index: l?.index, used: l?.usedMib })}>
-                            {l ? "Edit limit" : "Add allowance"}
+                          <Button size="sm" variant={l?.scope === "customer" ? "outline" : "default"} onClick={() => setSheetFor(r.id)}>
+                            {l?.scope === "customer" ? "Change allowance" : "Set allowance"}
                           </Button>
                           {l && <Button size="sm" variant="ghost" onClick={() => setScope(r.id, "push")}>Days & hours →</Button>}
                         </div>
@@ -107,37 +109,44 @@ function Summary() {
           </Section>
         </>
       )}
-      <AllowanceSheet target={editing} onClose={() => setEditing(null)} onSaved={reload} />
+      <CustomerAllowanceSheet open={sheetFor !== null} customerId={sheetFor ?? ""} onClose={() => setSheetFor(null)} onSaved={reload} />
     </IngestionFrame>
   );
 }
 
+// The customer allowance (all the customer's data, ADR-0025) first; optional index allowances, by day and hour, below it.
 function CustomerDetail({ customerId }: { customerId: string }) {
   const { data, error, reload } = useLoad(() => api.get<Licence>(`/telemetry/licence?customerId=${customerId}`), [customerId]);
-  const { reload: reloadPortfolio } = usePortfolio();
+  const { rows, reload: reloadPortfolio } = usePortfolio();
   const [editing, setEditing] = useState<AllowanceTarget | null>(null);
-  const worst = data?.allowances.map((a) => a.latest?.condition ?? "unknown").sort((a, b) => rank(b) - rank(a))[0];
+  const me = rows?.find((r) => r.id === customerId);
+  const l = me?.licence?.scope === "customer" ? me.licence : null;
   return (
     <IngestionFrame
-      title={data ? `${data.customer.name} · ingestion by day and hour` : "Customer detail"}
-      tone={data && worst ? condTone(worst) : undefined}
-      sub={data ? `The day resets at 00:00 ${data.customer.timezone}. Each allowance is approved in OpsX; Splunk's licence is a separate limit.` : "Loading the customer's licence log…"}
+      title={me ? `${me.name} · ingestion against the allowance` : "Customer detail"}
+      tone={l ? condTone(l.condition) : me ? "unk" : undefined}
+      sub={data ? `The day resets at 00:00 ${data.customer.timezone}. The customer allowance covers all its data; index allowances are optional limits inside it. Splunk's licence is a separate limit.` : "Loading the customer's licence log…"}
     >
-      <ErrorBlock error={error} what="the licence log" />
-      {!data && !error && <LoadingBlock rows={6} />}
+      <CustomerAllowancePanel customerId={customerId} />
+      <h2 className="pt-2 font-heading text-base font-semibold">
+        Index allowances <span className="text-sm font-normal text-muted-foreground">· optional, inside the customer allowance, never added to it</span>
+      </h2>
+      <ErrorBlock error={error} what="the index allowances" />
+      {!data && !error && <LoadingBlock rows={3} />}
       {data && data.allowances.length === 0 && (
-        <EmptyNote title="No allowance approved for this customer" action={<Button size="sm" onClick={() => setEditing({ customerId })}>Add allowance</Button>}>
-          OpsX can only compare usage once a daily allowance is approved.
-        </EmptyNote>
+        <p className="text-sm text-muted-foreground">
+          None set. Add one only when the contract limits a single index.{" "}
+          <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setEditing({ customerId })}>Add an index allowance</button>
+        </p>
       )}
       {data?.allowances.map((a) => (
         <AllowanceDetail key={a.itemId} a={a} customer={data.customer.name} onEdit={(used) => setEditing({ customerId, index: a.index, used })} />
       ))}
       {data && data.allowances.length > 0 && (
         <p className="text-sm text-muted-foreground">
-          Another index to watch?{" "}
+          Another index to limit?{" "}
           <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setEditing({ customerId })}>
-            Add an allowance
+            Add an index allowance
           </button>
           {" · "}
           <Link to={`/ingestion?customer=${customerId}`} className="text-foreground underline-offset-2 hover:underline">Today's analysis</Link>
@@ -147,7 +156,6 @@ function CustomerDetail({ customerId }: { customerId: string }) {
     </IngestionFrame>
   );
 }
-const rank = (c: string) => ({ broken: 3, degraded: 2, unknown: 1 })[c] ?? 0;
 
 function AllowanceDetail({ a, customer, onEdit }: { a: LicenceAllowance; customer: string; onEdit: (used: number | null) => void }) {
   const [span, setSpan] = useState<7 | 30>(30);

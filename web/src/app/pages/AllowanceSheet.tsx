@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
+import { size } from "../../console/deck";
 import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { ErrorBlock, LoadingBlock } from "../page";
 import { StatusIcon } from "../status";
 
-// A customer's daily licence allowance (V3). Admin and SOC lead save a new version directly (old one kept, audited);
+// An optional index allowance (V3): a limit for one index, inside the customer allowance (CustomerAllowance.tsx). Admin and SOC lead save a new version directly (old one kept, audited);
 // engineers request a change through change management. Owner APIs: GET /api/customers/:id/allowances,
 // POST /api/customers/:id/baseline (kind ingestion_allowance). Non-modal sheet: CSP-safe (no injected <style>).
 
@@ -37,7 +38,7 @@ export interface AllowanceTarget {
   used?: number | null;
 }
 
-const mibText = (v: number) => (v >= 1024 ? `${Math.round((v / 1024) * 100) / 100} GB` : `${Math.round(v * 100) / 100} MiB`);
+const mibText = size;
 
 export function AllowanceSheet({ target, onClose, onSaved }: { target: AllowanceTarget | null; onClose: () => void; onSaved: () => void }) {
   return (
@@ -55,7 +56,7 @@ function Editor({ target, onSaved }: { target: AllowanceTarget; onSaved: () => v
   const { data, error, reload } = useLoad(() => api.get<Data>(`/customers/${target.customerId}/allowances`), [target.customerId]);
   const [index, setIndex] = useState(target.index ?? "");
   const [amount, setAmount] = useState("");
-  const [unit, setUnit] = useState<"MiB" | "GB">("MiB");
+  const [unit, setUnit] = useState<"MiB" | "GiB">("MiB");
   const [note, setNote] = useState("");
   const [saveError, setSaveError] = useState<unknown>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -69,10 +70,10 @@ function Editor({ target, onSaved }: { target: AllowanceTarget; onSaved: () => v
   useEffect(() => {
     if (!current) return setAmount("");
     const gb = current.value >= 1024 && current.value % 1024 === 0;
-    setUnit(gb ? "GB" : "MiB");
+    setUnit(gb ? "GiB" : "MiB");
     setAmount(String(gb ? current.value / 1024 : current.value));
   }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const value = Number(amount) * (unit === "GB" ? 1024 : 1);
+  const value = Number(amount) * (unit === "GiB" ? 1024 : 1);
   const valid = Number.isFinite(value) && value > 0 && value <= 1e9 && !!index;
   const changed = !current || Math.abs(current.value - value) > 1e-9;
   const indexes = [...new Set([...(data?.current.map((v) => v.index) ?? []), ...(data?.indexes ?? [])])];
@@ -95,14 +96,14 @@ function Editor({ target, onSaved }: { target: AllowanceTarget; onSaved: () => v
     }
   };
   const request = `/changes/new?${new URLSearchParams({
-    title: `Change the daily licence allowance of ${data?.customer.name ?? "customer"} (${index}) to ${valid ? mibText(value) : "…"}`,
+    title: `Change the index allowance of ${data?.customer.name ?? "customer"} (${index}) to ${valid ? mibText(value) : "…"}`,
   })}`;
   return (
     <>
       <SheetHeader>
-        <SheetTitle>Daily licence allowance</SheetTitle>
+        <SheetTitle>Index allowance</SheetTitle>
         <SheetDescription>
-          {data?.customer.name ?? "…"} · the day resets at 00:00 {data?.customer.timezone ?? ""}. The allowance is approved in OpsX; it is not Splunk's licence.
+          {data?.customer.name ?? "…"} · the day resets at 00:00 {data?.customer.timezone ?? ""}. An optional limit for one index, inside the customer allowance. It is not Splunk's licence.
         </SheetDescription>
       </SheetHeader>
       <div className="space-y-4 px-4 pb-6">
@@ -130,9 +131,9 @@ function Editor({ target, onSaved }: { target: AllowanceTarget; onSaved: () => v
                 </span>
                 <span className="flex gap-2">
                   <Input type="number" min={0} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Daily limit" className="flex-1" />
-                  <select className="h-9 rounded-md border bg-transparent px-2 text-sm" value={unit} onChange={(e) => setUnit(e.target.value as "MiB" | "GB")} aria-label="Unit">
+                  <select className="h-9 rounded-md border bg-transparent px-2 text-sm" value={unit} onChange={(e) => setUnit(e.target.value as "MiB" | "GiB")} aria-label="Unit">
                     <option>MiB</option>
-                    <option>GB</option>
+                    <option>GiB</option>
                   </select>
                 </span>
               </label>

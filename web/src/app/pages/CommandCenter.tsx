@@ -88,6 +88,7 @@ interface States {
 interface Allowance {
   id: string;
   customer: string;
+  scope: "customer" | "index";
   index: string;
   allowedMib: number;
   usedMib: number | null;
@@ -495,7 +496,7 @@ export function CommandCenter() {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         <Section
           className="xl:col-span-2"
-          title={focus ? `Ingestion · ${focus.customer} · ${focus.index}` : "Ingestion"}
+          title={focus ? `Ingestion · ${focus.customer} · ${focus.scope === "customer" ? "all data" : focus.index}` : "Ingestion"}
           description={focus ? ingestionSentence(focus) : undefined}
           action={<MoreLink to="/ingestion">{allowances.length > 1 ? `All ${allowances.length} allowances` : "Ingestion & licensing"}</MoreLink>}
         >
@@ -504,7 +505,7 @@ export function CommandCenter() {
           ) : !fleet.data ? (
             <LoadingBlock rows={3} />
           ) : !focus ? (
-            <EmptyNote title="No allowance to compare with">Approve a daily allowance for a customer index to see usage against it here.</EmptyNote>
+            <EmptyNote title="No allowance to compare with">Set a customer allowance in Onboarding & doctor to see usage against it here.</EmptyNote>
           ) : (
             <div className="grid gap-4 lg:grid-cols-[1fr_220px]">
               <div className="space-y-2">

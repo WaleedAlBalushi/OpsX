@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
 import { daysToFloor } from "../../forecast";
-import { crossingTime, size } from "../../console/deck";
+import { crossingTime, licencePercent, size, sizeOfBytes } from "../../console/deck";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import type { UsageWhy } from "../../pages/Why";
@@ -61,7 +61,6 @@ interface LicenceRead {
 }
 
 const SIGNAL: Record<Allowance["signal"], string> = { learning: "Learning", normal: "Normal", high: "Unusually high", low: "Unusually low" };
-const gib = (b: number) => `${(b / 1024 ** 3).toFixed(1)} GiB`;
 export const riskOf = (r: Allowance) =>
   (r.percent ?? 0) >= 100 ? 3 : r.projection && r.projection.value > r.allowedMib ? 2 : (r.percent ?? 0) >= 80 || r.signal === "high" || r.signal === "low" ? 1 : 0;
 const riskTone = (risk: number): Tone => (risk >= 3 ? "bad" : risk ? "warn" : "ok");
@@ -466,7 +465,7 @@ function CapacityTable({ capacity }: { capacity: Capacity[] }) {
                 <TableHead className="pl-5">Splunk</TableHead>
                 <TableHead>Customer</TableHead>
                 <TableHead>Licensed per day</TableHead>
-                <TableHead>Used today</TableHead>
+                <TableHead>Used, licence day</TableHead>
                 <TableHead className="pr-5">Read</TableHead>
               </TableRow>
             </TableHeader>
@@ -475,10 +474,10 @@ function CapacityTable({ capacity }: { capacity: Capacity[] }) {
                 <TableRow key={k.id}>
                   <TableCell className="pl-5">{k.name}</TableCell>
                   <TableCell>{k.customer ?? "Shared"}</TableCell>
-                  <TableCell>{k.quotaBytes !== null ? gib(k.quotaBytes) : <span className="text-muted-foreground">Not available</span>}</TableCell>
+                  <TableCell>{k.quotaBytes !== null ? sizeOfBytes(k.quotaBytes) : <span className="text-muted-foreground">Not available</span>}</TableCell>
                   <TableCell>
-                    {k.usedBytes !== null ? gib(k.usedBytes) : <span className="text-muted-foreground">Not available</span>}
-                    {k.usedBytes !== null && k.quotaBytes ? ` · ${Math.round((k.usedBytes / k.quotaBytes) * 100)}%` : ""}
+                    {k.usedBytes !== null ? sizeOfBytes(k.usedBytes) : <span className="text-muted-foreground">Not available</span>}
+                    {k.usedBytes !== null && k.quotaBytes ? ` · ${licencePercent(k.usedBytes, k.quotaBytes)}` : ""}
                   </TableCell>
                   <TableCell className="max-w-80 pr-5 text-xs whitespace-normal text-muted-foreground">{k.error ?? (k.observedAt ? `${agoText(k.observedAt)}` : "—")}</TableCell>
                 </TableRow>
@@ -610,8 +609,8 @@ export function CapacityPage() {
                 <ul className="space-y-3">
                   {licence.map((k) => (
                     <li key={k.id} className="text-sm">
-                      <span className="font-medium text-foreground">{k.name}</span> has used {Math.round((k.usedBytes! / k.quotaBytes!) * 100)}% of its licensed daily volume.
-                      <span className="block text-xs text-muted-foreground">{gib(k.usedBytes!)} of {gib(k.quotaBytes!)} today, read from Splunk's licenser.</span>
+                      <span className="font-medium text-foreground">{k.name}</span> has used {licencePercent(k.usedBytes!, k.quotaBytes!)} of its licensed daily volume.
+                      <span className="block text-xs text-muted-foreground">{sizeOfBytes(k.usedBytes!)} of {sizeOfBytes(k.quotaBytes!)} on Splunk's licence day (the licence server's midnight), read from Splunk's licenser.</span>
                     </li>
                   ))}
                 </ul>

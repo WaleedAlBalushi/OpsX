@@ -6,7 +6,18 @@ import contextAdmin from "../../test/fixtures/splunk/current-context-admin.json"
 import byIndex from "../../test/fixtures/splunk/search-by-index.json";
 import empty from "../../test/fixtures/splunk/search-empty.json";
 import internalCount from "../../test/fixtures/splunk/search-internal-count.json";
-import { ago, parseContext, parseIndexActivity, parseResults, splunkChecks } from "./splunk";
+import { summarize } from "../setup/doctor";
+import { ago, licenceDeniedCheck, parseContext, parseIndexActivity, parseResults, splunkChecks } from "./splunk";
+
+describe("licence permission seen by the health check", () => {
+  it("turns a passed Doctor result into Partly, never healthy", () => {
+    const passed = [{ name: "Login", state: "ok" as const, detail: "" }];
+    expect(summarize(passed)).toBe("ok");
+    const check = licenceDeniedCheck("HTTP 403");
+    expect(summarize([...passed, check])).toBe("partial");
+    expect(check.detail).toContain("HTTP 403");
+  });
+});
 
 // A fake splunkd answering from fixtures. Each test sets what it answers.
 let server: Server;

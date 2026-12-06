@@ -862,6 +862,7 @@ interface Env {
 }
 interface Allowance {
   id: string;
+  scope: "customer" | "index";
   index: string;
   allowedMib: number;
   usedMib: number | null;
@@ -910,7 +911,8 @@ function Overview({ customerId }: { customerId: string }) {
     (a, b) =>
       (b.projection?.value ?? b.usedMib ?? 0) / b.allowedMib - (a.projection?.value ?? a.usedMib ?? 0) / a.allowedMib,
   );
-  const top = allowances[0];
+  // The customer allowance (all data, ADR-0025) when set; else the index allowance nearest its limit.
+  const top = allowances.find((a) => a.scope === "customer") ?? allowances[0];
   const licenceMib = (fleet.data?.capacity.find((k) => k.quotaBytes)?.quotaBytes ?? null) as number | null;
   const t = data.areas.telemetry;
   const sources = items.filter((i) => i.area === "telemetry");
@@ -996,7 +998,7 @@ function Overview({ customerId }: { customerId: string }) {
           value={estPct !== null ? `${estPct}%` : "—"}
           unit={estPct !== null ? "of allowance" : top ? "too early" : "no allowance"}
           tone={estTone}
-          note={top ? `${size(top.usedMib)} of ${size(top.allowedMib)} so far · ${top.index}` : "Approve an allowance to compare"}
+          note={top ? `${size(top.usedMib)} of ${size(top.allowedMib)} so far · ${top.scope === "customer" ? "all data" : `index ${top.index}`}` : "Set the customer allowance to compare"}
         />
         <Kpi
           label="Splunk health"
@@ -1074,7 +1076,7 @@ function Overview({ customerId }: { customerId: string }) {
           ) : !fleet.data ? (
             <LoadingBlock rows={2} />
           ) : !top ? (
-            <p className="text-sm text-muted-foreground">No daily allowance is approved for this customer, so usage isn't compared with anything.</p>
+            <p className="text-sm text-muted-foreground">No customer allowance is set, so usage isn't compared with anything. Set it in Onboarding & doctor or Ingestion & licensing.</p>
           ) : (
             <div className="space-y-3">
               <div className="font-heading text-3xl font-medium tabular-nums text-foreground">

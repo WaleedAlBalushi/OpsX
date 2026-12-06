@@ -26,6 +26,10 @@ token in *Password / token*, TLS on. Customer = the customer this Splunk belongs
 | Permission | Capabilities from the login answer; `| tstats count where index=_internal` (last 15 min) | No `search` (fail); no `list_health` or `license_read`, `_internal` not readable, or admin-level access (warn). For OpsX's own role the Doctor shows the one-line fix command |
 | Test query | `| tstats count max(_time) as last_time where index=* by index` (last 24 h) | No events visible (warn) |
 
+Between Doctor runs, the 5-minute health check also reads the licence. If Splunk refuses it (403), a connection the
+Doctor passed turns **Partly** with the step "Licence permission"; it goes back to OK only when the Doctor runs again
+and passes.
+
 ## Certificates
 Splunk's management port uses a self-signed certificate by default. OpsX **never sends the token to a certificate it
 does not trust.** For a self-signed certificate an admin pins it once:

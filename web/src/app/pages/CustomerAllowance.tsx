@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
-import { size } from "../../console/deck";
+import { licencePercent, size, sizeOfBytes } from "../../console/deck";
 import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,7 +34,6 @@ interface Ingestion {
 }
 interface ScopeData { shared: Array<{ connectionId: string; name: string; indexes: Array<{ index: string; owner: "this" | null }>; taken: number }> }
 
-const gib = (b: number) => `${(b / 1024 ** 3).toFixed(1)} GiB`;
 const whatCounts = (r: Resource) => (r.indexes === null ? "the whole Splunk (dedicated to this customer)" : `shared · ${r.indexes.join(", ")}`);
 
 export function CustomerAllowancePanel({ customerId, compact }: { customerId: string; compact?: boolean }) {
@@ -147,7 +146,7 @@ export function CustomerAllowancePanel({ customerId, compact }: { customerId: st
                   <span className="text-muted-foreground">{k.shared ? " · shared" : " · dedicated"}</span>
                   <span className="block text-xs text-muted-foreground">
                     {k.quotaBytes !== null
-                      ? `${gib(k.quotaBytes)} licensed per day${k.usedBytes !== null ? ` · ${gib(k.usedBytes)} used today (${Math.round((k.usedBytes / k.quotaBytes) * 100)}%)` : ""} · read ${k.observedAt ? agoText(k.observedAt) : "—"}`
+                      ? `${sizeOfBytes(k.quotaBytes)} licensed per day${k.usedBytes !== null ? ` · ${sizeOfBytes(k.usedBytes)} used (${licencePercent(k.usedBytes, k.quotaBytes)})` : ""} · read ${k.observedAt ? agoText(k.observedAt) : "—"}`
                       : k.error?.includes("license_read")
                         ? "Not readable: OpsX's Splunk account lacks license_read. Onboarding & doctor shows a one-line fix for the Splunk server."
                         : (k.error ?? "Not available")}
@@ -155,7 +154,10 @@ export function CustomerAllowancePanel({ customerId, compact }: { customerId: st
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-muted-foreground">What counts for this customer: {data.resources.map((r) => `${r.name} (${whatCounts(r)})`).join("; ")}.</p>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Splunk's licence day ends at midnight on the licence server's clock, so its "used" can differ from the customer's day above. On a shared Splunk it includes other customers.
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">What counts for this customer: {data.resources.map((r) => `${r.name} (${whatCounts(r)})`).join("; ")}.</p>
           </Section>
         </div>
       )}
@@ -174,7 +176,7 @@ function Fig({ label, value, sub, tone }: { label: string; value: string; sub?: 
   );
 }
 
-const mibText = (v: number) => (v >= 1024 ? `${Math.round((v / 1024) * 100) / 100} GB` : `${Math.round(v * 100) / 100} MiB`);
+const mibText = size;
 
 /** Set the customer allowance and choose what counts (indexes on a shared Splunk). Admin and SOC lead save; others request. */
 export function CustomerAllowanceSheet({ open, customerId, onClose, onSaved }: { open: boolean; customerId: string; onClose: () => void; onSaved: () => void }) {
@@ -192,7 +194,7 @@ function Editor({ customerId, onSaved }: { customerId: string; onSaved: () => vo
   const scope = useLoad(() => api.get<ScopeData>(`/customers/${customerId}/ingestion-scope`), [customerId]);
   const current = ing.data?.allowance ?? null;
   const [amount, setAmount] = useState("");
-  const [unit, setUnit] = useState<"MiB" | "GB">("GB");
+  const [unit, setUnit] = useState<"MiB" | "GiB">("GiB");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
@@ -200,10 +202,10 @@ function Editor({ customerId, onSaved }: { customerId: string; onSaved: () => vo
   useEffect(() => {
     if (!current) return;
     const gb = current.mib >= 1024 && current.mib % 1024 === 0;
-    setUnit(gb ? "GB" : "MiB");
+    setUnit(gb ? "GiB" : "MiB");
     setAmount(String(gb ? current.mib / 1024 : current.mib));
   }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const value = Number(amount) * (unit === "GB" ? 1024 : 1);
+  const value = Number(amount) * (unit === "GiB" ? 1024 : 1);
   const valid = amount.trim() !== "" && Number.isFinite(value) && value > 0 && value <= 1e9;
   const changed = !current || Math.abs(current.mib - value) > 1e-9;
   const run = async (fn: () => Promise<unknown>, done?: string) => {
@@ -244,8 +246,8 @@ function Editor({ customerId, onSaved }: { customerId: string; onSaved: () => vo
               <span className="font-medium text-foreground">Daily total <span className="font-normal text-muted-foreground">· {current ? `now ${mibText(current.mib)} (v${current.version})` : "none set yet"}</span></span>
               <span className="flex gap-2">
                 <Input type="number" min={0} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Daily total" className="flex-1" disabled={!lead} />
-                <select className="h-9 rounded-md border bg-transparent px-2 text-sm" value={unit} onChange={(e) => setUnit(e.target.value as "MiB" | "GB")} aria-label="Unit" disabled={!lead}>
-                  <option>GB</option>
+                <select className="h-9 rounded-md border bg-transparent px-2 text-sm" value={unit} onChange={(e) => setUnit(e.target.value as "MiB" | "GiB")} aria-label="Unit" disabled={!lead}>
+                  <option>GiB</option>
                   <option>MiB</option>
                 </select>
               </span>

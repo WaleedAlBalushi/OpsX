@@ -35,6 +35,13 @@ export const roleFixCommand = (port: number): string =>
   Object.keys(RECOMMENDED_CAPABILITIES)
     .map((c) => `-d capabilities=${c}`)
     .join(" ");
+// The health check's finding, added to the Doctor's last result (runner.ts) when Splunk refuses the licence read.
+export const licenceDeniedCheck = (detail: string): Check => ({
+  name: "Licence permission",
+  state: "warn",
+  detail: `Seen by the health check: Splunk refused the licence read (${detail}).`,
+  fix: "Run the Doctor again: it names the missing capability and, for OpsX's own role, shows a one-line fix.",
+});
 // Any of these means the account can change Splunk — more than OpsX needs.
 const POWERFUL_ROLES = ["admin", "sc_admin"];
 const POWERFUL_CAPABILITIES = [

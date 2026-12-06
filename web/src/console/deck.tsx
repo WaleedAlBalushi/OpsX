@@ -34,6 +34,14 @@ export function sizeParts(mib: number | null | undefined): [string, string] {
 }
 export const size = (mib: number | null | undefined) =>
   sizeParts(mib).join(" ").trim();
+// The same from bytes (Splunk's licenser answers in bytes), so a small value never shows as "0.0 GiB".
+export const sizeOfBytes = (b: number | null | undefined) =>
+  size(b === null || b === undefined ? b : b / 1024 / 1024);
+// Share of a licence, with a decimal below 10% so a small use isn't rounded to 0%.
+export const licencePercent = (used: number, quota: number) => {
+  const p = (used / quota) * 100;
+  return p > 0 && p < 0.1 ? "<0.1%" : `${p < 10 ? p.toFixed(1).replace(/\.0$/, "") : Math.round(p)}%`;
+};
 
 // What each state means, shown on hover of every tag: the first level is the word, this is the next.
 const MEANS: Record<DeckTone, string> = {

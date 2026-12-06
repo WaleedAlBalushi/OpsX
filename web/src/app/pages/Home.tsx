@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronRight, Waves } from "lucide-react";
 import { api } from "../../api";
+import { size } from "../../console/deck";
 import type { QueueItem } from "../../console/ops";
 import { usePortfolio, type PortfolioRow } from "../../portfolio";
 import { useScope } from "../../scope";
@@ -44,6 +45,8 @@ interface Allowance {
   id: string;
   customerId: string;
   customer: string;
+  timezone: string;
+  scope: "customer" | "index";
   index: string;
   allowedMib: number;
   usedMib: number | null;
@@ -133,8 +136,8 @@ export function HomePage() {
             <PathView rows={ov.data.matrix.filter((m) => !scope || m.id === scope)} envOf={envOf} portfolio={portfolio} problems={split.own} />
           )}
         </Panel>
-        <Panel className="col-span-12 xl:col-span-5" title="Ingestion vs allowance" sub="MiB per day, last 14 days" right={allowances.length > 3 ? <Link to="/ingestion" className="hover:text-foreground">all {allowances.length}</Link> : undefined} delay={0.2}>
-          {fleet.error ? <ErrorBlock error={fleet.error} what="ingestion" /> : !fleet.data ? <LoadingBlock rows={4} /> : allowances.length === 0 ? <EmptyNote title="No allowance approved">Approve a daily allowance on the customer's Setup to compare ingestion against it.</EmptyNote> : (
+        <Panel className="col-span-12 xl:col-span-5" title="Ingestion vs allowance" sub="Per customer day, last 14 days" right={allowances.length > 3 ? <Link to="/ingestion" className="hover:text-foreground">all {allowances.length}</Link> : undefined} delay={0.2}>
+          {fleet.error ? <ErrorBlock error={fleet.error} what="ingestion" /> : !fleet.data ? <LoadingBlock rows={4} /> : allowances.length === 0 ? <EmptyNote title="No allowance set">Set the customer allowance in Onboarding & doctor to compare ingestion against it.</EmptyNote> : (
             <div className="flex flex-col gap-5">{allowances.slice(0, 3).map((a) => <IngestChart key={a.id} a={a} />)}</div>
           )}
         </Panel>
@@ -338,10 +341,11 @@ function LinkLine({ s, label }: { s: "ok" | "suspect" | "unknown" | "none"; labe
 export function IngestChart({ a }: { a: Allowance }) {
   const [hover, setHover] = useState<number | null>(null);
   const days = useMemo(() => {
-    const today = new Date(a.evaluatedAt ?? Date.now());
+    // The customer's days, as the server counts them; a UTC day would shift the bars near midnight.
+    const key = new Intl.DateTimeFormat("en-CA", { timeZone: a.timezone });
     const out: Array<{ day: string; mib: number | null; today: boolean }> = [];
     for (let i = 13; i >= 0; i--) {
-      const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i)).toISOString().slice(0, 10);
+      const d = key.format(new Date(Date.now() - i * 86_400_000));
       const hit = a.days.find((x) => x.day === d);
       out.push({ day: d, mib: i === 0 ? a.usedMib : (hit?.mib ?? null), today: i === 0 });
     }
@@ -352,23 +356,23 @@ export function IngestChart({ a }: { a: Allowance }) {
   const over = measured.filter((d) => (d.mib ?? 0) > a.allowedMib).length;
   const fmt = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const h = hover !== null ? days[hover] : null;
-  const todayNote = a.usedMib === null ? "Today not known yet: no licence-log entry" : `${a.usedMib.toFixed(1)} MiB so far today (${Math.round(a.percent ?? 0)}%)`;
+  const todayNote = a.usedMib === null ? "Today not known yet: no licence-log entry" : `${size(a.usedMib)} so far today (${Math.round(a.percent ?? 0)}%)`;
   return (
     <div className="ox-rise">
-      <div className="flex flex-wrap items-baseline gap-2"><b className="font-semibold">{a.customer}</b><span className="font-mono text-xs text-muted-foreground">{a.index}</span><span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className="w-4 border-t-[1.5px] border-dashed border-foreground/55" aria-hidden />{a.allowedMib} MiB allowance</span><span className="ml-auto text-xs text-muted-foreground">{measured.length ? `above the allowance on ${over} of ${measured.length} measured days` : "no measured day yet"}</span></div>
-      <div className="group/ing relative flex h-24 items-end gap-1 pt-1.5" aria-label={`${a.customer}: daily ingestion against an allowance of ${a.allowedMib} MiB`} onMouseLeave={() => setHover(null)}>
+      <div className="flex flex-wrap items-baseline gap-2"><b className="font-semibold">{a.customer}</b><span className="text-xs text-muted-foreground">{a.scope === "customer" ? "all data" : <span className="font-mono">index {a.index}</span>}</span><span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className="w-4 border-t-[1.5px] border-dashed border-foreground/55" aria-hidden />{a.allowedMib} MiB allowance</span><span className="ml-auto text-xs text-muted-foreground">{measured.length ? `above the allowance on ${over} of ${measured.length} measured days` : "no measured day yet"}</span></div>
+      <div className="group/ing relative flex h-24 items-end gap-1 pt-1.5" aria-label={`${a.customer}: daily ingestion against an allowance of ${size(a.allowedMib)}`} onMouseLeave={() => setHover(null)}>
         {days.map((d, i) => (
-          <span key={d.day} onMouseEnter={() => setHover(i)} title={`${fmt(d.day)}: ${d.mib === null ? (d.today ? "not known yet" : "no licence-log entry") : `${d.mib.toFixed(1)} MiB${d.today ? " so far" : ""}`}`}
+          <span key={d.day} onMouseEnter={() => setHover(i)} title={`${fmt(d.day)}: ${d.mib === null ? (d.today ? "not known yet" : "no licence-log entry") : `${size(d.mib)}${d.today ? " so far" : ""}`}`}
             className={cn("ox-grow min-w-[5px] flex-1 rounded-t rounded-b-[1px] transition-opacity duration-(--dur-1) group-hover/ing:opacity-50 hover:!opacity-100",
               d.mib === null ? "border-[1.5px] border-b-0 border-dashed border-input" : d.today ? "ox-hatch" : d.mib > a.allowedMib ? "bg-status-warn/85" : "bg-primary/70")}
             style={{ height: `${d.mib === null ? 28 : Math.max(4, (d.mib / top) * 100)}%`, animationDelay: `${i * 0.03}s` }} />
         ))}
-        <span className="pointer-events-none absolute right-0 left-0 border-t-[1.5px] border-dashed border-foreground/55" title={`Allowance ${a.allowedMib} MiB per day`} style={{ bottom: `${(a.allowedMib / top) * 100}%` }} />
+        <span className="pointer-events-none absolute right-0 left-0 border-t-[1.5px] border-dashed border-foreground/55" title={`Allowance ${size(a.allowedMib)} per day`} style={{ bottom: `${(a.allowedMib / top) * 100}%` }} />
         {a.projection && <span className="pointer-events-none absolute right-0 w-[6%] border-t-2 border-status-warn" title="Projected end of day" style={{ bottom: `${(a.projection.value / top) * 100}%` }} />}
       </div>
       <div className="mt-1.5 flex justify-between gap-2 text-[11.5px] text-muted-foreground">
         <span>{h ? fmt(h.day) : todayNote}</span>
-        <b className="font-medium text-foreground">{h ? (h.mib === null ? (h.today ? "not known yet" : "no licence-log entry that day") : `${h.mib.toFixed(1)} MiB · ${Math.round((h.mib / a.allowedMib) * 100)}% of allowance`) : a.projection ? `projected ~${Math.round(a.projection.value)} MiB · ${a.projection.confidence} confidence` : `allowance ${a.allowedMib} MiB / day`}</b>
+        <b className="font-medium text-foreground">{h ? (h.mib === null ? (h.today ? "not known yet" : "no licence-log entry that day") : `${size(h.mib)} · ${Math.round((h.mib / a.allowedMib) * 100)}% of allowance`) : a.projection ? `projected ~${size(a.projection.value)} · ${a.projection.confidence} confidence` : `allowance ${size(a.allowedMib)} / day`}</b>
       </div>
     </div>
   );

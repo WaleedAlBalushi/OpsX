@@ -1,6 +1,7 @@
 import { siemKinds } from "../siem/adapters";
 import { one, query } from "../db";
 import { Result } from "../connectors/http";
+import { licenceDeniedCheck } from "../connectors/splunk";
 import {
   Latest,
   readHealth,
@@ -872,6 +873,15 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
       "GET /services/licenser/groups, stacks, pools",
       null,
     );
+    // Fresh evidence that the Doctor's "ok" no longer holds (licence permission missing or taken away): the connection
+    // shows Partly with the reason, never healthy. Back to ok only when the Doctor runs again and passes.
+    if (!capacity.ok && capacity.kind === "permission_denied")
+      await query(
+        `UPDATE connections SET status = 'partial', updated_at = NOW(),
+           last_test_result = COALESCE(last_test_result, '[]'::jsonb) || $2::jsonb
+         WHERE id = $1 AND status = 'ok'`,
+        [id, JSON.stringify([licenceDeniedCheck(capacity.detail)])],
+      );
     await trackIssue(
       `health:${id}`,
       {
