@@ -183,26 +183,25 @@ export async function readHostTypes(
 }
 
 // --- Host + log type pairs (expected log types) ---------------------------------------------------
-// Only hosts that send at least 2 log types: with one, the host check already covers it. Both searches run at most
-// once a day per connection (discovery), never in the check loop, and use tstats (index-time fields only).
+// Every host's log types are learned and shown; host_types says how many the host sends, because a host with only one
+// is already covered by its host check and gets no second proposal (discovery.ts). Both searches run at most once a
+// day per connection (discovery), never in the check loop, and use tstats (index-time fields only).
 
-const MULTI_TYPE =
-  " | eventstats dc(sourcetype) as types by index host | where types>=2";
+const TYPES_ON_HOST = " | eventstats dc(sourcetype) as host_types by index host";
 
 // 14 days of hourly counts per pair → pattern (steady, regular batch, event-driven).
 export const PAIR_HISTORY_SPL =
   "| tstats count where index=* by index host sourcetype _time span=1h" +
-  MULTI_TYPE +
+  TYPES_ON_HOST +
   gapSpl("index host sourcetype") +
   " | eval day=floor(_time/86400)" +
-  " | stats dc(_time) as active_hours dc(day) as active_days min(_time) as first_hour" +
-  " max(gap) as max_gap_s median(gap) as p50_gap_s count(gap) as gaps by index host sourcetype" +
-  " | head 5000";
+  " | stats dc(_time) as active_hours dc(day) as active_days min(_time) as first_hour max(_time) as last_hour" +
+  " sum(count) as events14d max(gap) as max_gap_s median(gap) as p50_gap_s count(gap) as gaps max(host_types) as host_types" +
+  " by index host sourcetype | head 5000";
 
 // The last 24 h at 1-minute resolution per pair: the usual gap that sets Late for a steady log type.
 export const PAIR_RHYTHM_SPL =
   "| tstats count where index=* by index host sourcetype _time span=1m" +
-  MULTI_TYPE +
   gapSpl("index host sourcetype") +
   ` | stats sum(count) as events max(_time) as last_bucket ${gapStats} by index host sourcetype | head 5000`;
 
@@ -244,9 +243,12 @@ export async function readPairHistory(
           "active_hours",
           "active_days",
           "first_hour",
+          "last_hour",
+          "events14d",
           "max_gap_s",
           "p50_gap_s",
           "gaps",
+          "host_types",
         ]),
       }
     : r;
@@ -269,6 +271,81 @@ export async function readPairRhythm(
         ]),
       }
     : r;
+}
+
+// Licensed volume per host + log type over 24 h, from Splunk's licence log. Splunk leaves h and st empty ("squashing")
+// when a pool has too many distinct values: those pairs get no volume, never a guessed one.
+export const PAIR_VOLUME_SPL =
+  "search index=_internal source=*license_usage.log* type=Usage" +
+  " | stats sum(b) as bytes by idx h st | rename idx as index h as host st as sourcetype | head 5000";
+
+export async function readPairVolume(
+  t: SplunkTarget,
+): Promise<Result<PairRow[]>> {
+  const r = rowsOf(await search(t, PAIR_VOLUME_SPL, "-24h"));
+  return r.ok ? { ok: true, value: parsePairs(r.value, ["bytes"]) } : r;
+}
+
+// What a host reports about itself, for its operating system and address:
+// - its forwarder's connection to Splunk (metrics.log, group=tcpin_connections), last 24 h;
+// - Windows host monitoring (sourcetype WinHostMon, Type=OperatingSystem: OS and Version fields), last 3 days.
+export const FORWARDER_INFO_SPL =
+  "search index=_internal source=*metrics.log* group=tcpin_connections" +
+  " | stats latest(os) as os latest(arch) as arch latest(version) as fwd_version latest(fwdType) as fwd_type" +
+  " latest(sourceIp) as ip max(_time) as last by hostname | head 2000";
+export const WIN_OS_SPL =
+  "search index=* sourcetype=WinHostMon Type=OperatingSystem" +
+  " | stats latest(OS) as os latest(Version) as version max(_time) as last by host | head 2000";
+
+export interface HostReport {
+  host: string;
+  os: string | null;
+  version: string | null;
+  forwarderVersion: string | null;
+  arch: string | null;
+  ip: string | null;
+  fwdType: string | null;
+  last: Date | null;
+}
+const text = (v: unknown): string | null => (isSourceValue(v) ? v.trim() : null);
+
+export function parseHostReports(
+  rows: Array<Record<string, unknown>>,
+  hostField: "hostname" | "host",
+): HostReport[] {
+  return rows.flatMap((r) => {
+    const host = text(r[hostField]);
+    if (!host) return [];
+    const ip = text(r.ip);
+    return [
+      {
+        host,
+        os: text(r.os),
+        // The OS version (WinHostMon); a forwarder's own version is kept apart, it says nothing about the OS.
+        version: text(r.version),
+        forwarderVersion: text(r.fwd_version),
+        arch: text(r.arch),
+        // Only a real IPv4/IPv6 address is kept.
+        ip: ip && /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : null,
+        fwdType: text(r.fwd_type),
+        last: epoch(r.last),
+      },
+    ];
+  });
+}
+
+export async function readForwarderReports(
+  t: SplunkTarget,
+): Promise<Result<HostReport[]>> {
+  const r = rowsOf(await search(t, FORWARDER_INFO_SPL, "-24h"));
+  return r.ok ? { ok: true, value: parseHostReports(r.value, "hostname") } : r;
+}
+
+export async function readWindowsOs(
+  t: SplunkTarget,
+): Promise<Result<HostReport[]>> {
+  const r = rowsOf(await search(t, WIN_OS_SPL, "-3d"));
+  return r.ok ? { ok: true, value: parseHostReports(r.value, "host") } : r;
 }
 
 // Log types of one host in 24 h with their first and last event: a log type that first appeared after another one

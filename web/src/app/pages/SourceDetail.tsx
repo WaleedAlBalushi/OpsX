@@ -13,6 +13,9 @@ import { Legend, LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, MoreLink, Section, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { sizeOfBytes } from "../../console/deck";
+import { categoryOf, everyText, RHYTHM } from "../logtype-words";
+import { factText, type HostProfile, type ProfileFact } from "./Telemetry";
 
 // Telemetry · Source detail (V3). Question: "Is this source delivering everything OpsX expects from it, and since when not?"
 // A source is a host, an index or a sourcetype of one customer, with every expectation OpsX holds about it.
@@ -67,8 +70,29 @@ interface Detail {
   proofs: Proof[];
   deliverable: string[];
   seen: Array<{ subject: string; pattern: string | null }>;
+  // Host only (older servers send neither).
+  profile?: { value: HostProfile; observed_at: string; connection: string } | null;
+  logTypes?: Array<{ subject: string; value: LearnedType; observed_at: string; connection: string }>;
   related: Array<{ kind: string; subject: string; condition: string | null }>;
   volume: { points: Array<{ start: string; count: number }> | null; band?: { low: number; high: number }; source?: string; error?: string };
+}
+
+// What discovery learned about one host + log type (server discovery.ts, fact logtype_pattern). Older facts lack the
+// newer fields, so every one is optional.
+interface LearnedType {
+  pattern?: string;
+  provisional?: boolean;
+  why?: string;
+  role?: string;
+  hostTypes?: number | null;
+  firstEvent?: string | null;
+  lastEvent?: string | null;
+  lastBucket?: string | null;
+  events24h?: number;
+  events14d?: number | null;
+  bytes24h?: number | null;
+  typicalGapSeconds?: number | null;
+  limitMinutes?: number | null;
 }
 
 const TYPE_WORD = { host: "Host", index: "Index", sourcetype: "Sourcetype" } as const;
@@ -121,6 +145,10 @@ function meaning(d: Detail, watched: Item[]): string {
     return `The host still sends logs, but ${lost.length === 1 ? `${lost[0]} has` : `${lost.length} expected log types have`} stopped arriving. Visibility is partial.`;
   if (bad.length) return `${bad.length} of ${watched.length} checks on this ${word} are failing: ${bad.map((i) => KIND_WORD[i.kind] ?? i.kind).join(", ").toLowerCase()}.`;
   if (unk.length) return `OpsX can't evaluate ${unk.length} of ${watched.length} checks right now. That is not the same as healthy.`;
+  const types = d.logTypes?.length ?? d.seen.length;
+  // The host check only says "something arrives": with several log types and none expected, say what isn't checked.
+  if (d.type === "host" && types > 1 && !watched.some((i) => i.kind === "telemetry_logtype"))
+    return `The host is sending, but none of its ${types} log types is checked on its own yet, so one could stop unnoticed.`;
   return `Everything OpsX expects from this ${word} is arriving (${watched.length} check${watched.length === 1 ? "" : "s"}).`;
 }
 
@@ -205,17 +233,22 @@ function Overview({ d, watched, base }: { d: Detail; watched: Item[]; base: stri
           value={main?.value != null ? (/^min/.test(main.unit ?? "min") ? `${main.value} min` : `${main.value} ${main.unit}`) : "—"}
           note={main ? `${KIND_WORD[main.kind] ?? main.kind}${main.sensitivity ? ` · level ${levelLabel(main.sensitivity)}` : ""}` : "none approved"}
         />
-        {d.type === "host" && (
-          <Kpi
-            label="Log types arriving"
-            value={`${logs.filter((i) => stateOf(i) === "healthy").length}/${logs.length}`}
-            tone={logs.some((i) => ["broken", "degraded"].includes(stateOf(i))) ? "bad" : undefined}
-            note={`${d.seen.length} more seen, not expected`}
-          />
-        )}
+        {d.type === "host" &&
+          (logs.length ? (
+            <Kpi
+              label="Expected log types arriving"
+              value={`${logs.filter((i) => stateOf(i) === "healthy").length}/${logs.length}`}
+              tone={logs.some((i) => ["broken", "degraded"].includes(stateOf(i))) ? "bad" : undefined}
+              note={`${(d.logTypes?.length ?? d.seen.length) - logs.length} more discovered, not checked`}
+            />
+          ) : (
+            // Nothing expected is not "0 of 0 arriving": the host check may be fine while no log type is watched.
+            <Kpi label="Log-type monitoring" value="Not set up" tone="unk" note={`${d.logTypes?.length ?? d.seen.length} log types discovered · ${d.items.filter((i) => i.kind === "telemetry_logtype" && i.status === "proposed").length} proposed`} />
+          ))}
         <Kpi label="Evidence" value={newest ? `${agoText(newest)}` : "none"} tone={stale ? "warn" : undefined} note={stale ? `${stale} check${stale === 1 ? "" : "s"} stale` : "last check result"} />
         <Kpi label="Open alarms" value={open.length} tone={open.length ? "bad" : undefined} note={`${d.issues.length - open.length} closed`} />
       </KpiStrip>
+      {d.type === "host" && <Profile d={d} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Section title="What OpsX expects from this source" description={`${watched.length} approved`} flush>
           <ExpectList d={d} items={d.items} />
@@ -263,31 +296,114 @@ function ExpectList({ d, items }: { d: Detail; items: Item[] }) {
   );
 }
 
+// What the host is. Each answer says whether the host reported it or OpsX inferred it, and from what.
+function Profile({ d }: { d: Detail }) {
+  const p = d.profile?.value;
+  const row = (label: string, f: ProfileFact | null | undefined) => (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd>
+        <span className={cn(!f && "text-muted-foreground")}>{factText(f)}</span>
+        {f && <span className="block text-xs text-muted-foreground">{f.basis === "reported" ? "Reported by" : "Inferred from"} {f.evidence}</span>}
+      </dd>
+    </>
+  );
+  return (
+    <Section title="Host profile" description={d.profile ? `From discovery on ${d.profile.connection}, ${agoText(d.profile.observed_at)}` : undefined}>
+      {!p ? (
+        <p className="text-sm text-muted-foreground">Not learned yet: the next discovery (at most once a day) reads it. Until then the operating system, address and role are Unknown.</p>
+      ) : (
+        <dl className="grid grid-cols-[120px_1fr] gap-x-4 gap-y-2 text-sm md:grid-cols-[120px_1fr_120px_1fr]">
+          {row("Operating system", p.os)}
+          {row("Version", p.version)}
+          {row("Address", p.ip)}
+          {row("Type", p.type)}
+          <dt className="text-muted-foreground">Role</dt>
+          <dd>{p.roles.length ? p.roles.map((r) => r.value).join(", ") : <span className="text-muted-foreground">Unknown</span>}{p.roles.length > 0 && <span className="block text-xs text-muted-foreground">Inferred from its log types</span>}</dd>
+          <dt className="text-muted-foreground">Seen</dt>
+          <dd>
+            {p.firstSeen ? clock(p.firstSeen, d.customer.timezone) : "—"} → {p.lastSeen ? clock(p.lastSeen, d.customer.timezone) : "—"}
+            <span className="block text-xs text-muted-foreground">first and last event in the last 14 days</span>
+          </dd>
+          <dt className="text-muted-foreground">Customer · Splunk</dt>
+          <dd>{d.customer.name} · {d.profile!.connection}</dd>
+          <dt className="text-muted-foreground">Indexes</dt>
+          <dd className="font-mono text-xs">{p.indexes.join(", ") || "—"}</dd>
+        </dl>
+      )}
+    </Section>
+  );
+}
+
+// Every log type discovery learned on this host, with its rhythm and evidence, and whether OpsX checks it.
 function LogTypes({ d }: { d: Detail }) {
   const logs = d.items.filter((i) => i.kind === "telemetry_logtype");
   const ok = logs.filter((i) => stateOf(i) === "healthy").length;
   const lost = logs.filter((i) => ["broken", "degraded"].includes(stateOf(i))).length;
+  const learned = d.logTypes ?? d.seen.map((s) => ({ subject: s.subject, value: { pattern: s.pattern ?? undefined } as LearnedType, observed_at: "", connection: "" }));
+  const itemOf = new Map(logs.map((i) => [i.subject, i]));
+  const statusOf = (subject: string, v: LearnedType): { tone: Tone; word: string } => {
+    const i = itemOf.get(subject);
+    if (i) return { tone: toneOfState(stateOf(i)), word: i.status === "proposed" ? "Proposed, waiting for approval" : wordOf(stateOf(i)) };
+    if (v.hostTypes === 1) return { tone: "info", word: "Watched by the host check" };
+    if (v.pattern === "learning") return { tone: "unk", word: "Still learning · not checked" };
+    if (v.pattern === "event_driven") return { tone: "unk", word: "Not checked · silence proves nothing" };
+    return { tone: "unk", word: "Not checked · not proposed" };
+  };
+  const proposed = logs.filter((i) => i.status === "proposed").length;
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-      <Section title="Expected log types" action={<StatusBadge tone={lost ? "bad" : logs.length ? "ok" : "unk"} label={logs.length ? `${ok} of ${logs.length} arriving` : "None expected"} />} flush>
-        {logs.length ? (
-          <ExpectList d={d} items={logs} />
+    <div className="flex flex-col gap-5">
+      <p className="text-sm text-muted-foreground">
+        {logs.length - proposed ? `${ok} of ${logs.length - proposed} expected log types arriving${lost ? ` · ${lost} missing` : ""}.` : "No log type of this host is expected yet, so none is checked."}{" "}
+        {proposed ? `${proposed} proposed, waiting for approval. ` : ""}A host that still sends one log type isn't proof the others arrive: each expected one is checked on its own.
+      </p>
+      {proposed > 0 && (
+        <div><Button asChild size="sm"><Link to={`/customers/${d.customer.id}/telemetry?mode=baselines`}>Review proposals (approve one or all)</Link></Button></div>
+      )}
+      <Section title={`Log types on this host (${learned.length})`} description="Learned from 14 days of hourly counts and the last 24 h. Each rhythm gets its own silence limit; event-driven ones are never judged by silence." flush>
+        {learned.length === 0 ? (
+          <div className="px-5"><EmptyNote title="No log type learned yet">Discovery reads them at most once a day.</EmptyNote></div>
         ) : (
-          <div className="px-5"><EmptyNote title="No log type is expected from this host">Only hosts with two or more steady log types get them proposed.</EmptyNote></div>
-        )}
-      </Section>
-      <Section title="Seen, not expected" description="Event-driven or still-learning log types are listed, never judged by silence.">
-        {d.seen.length ? (
-          <ul className="space-y-1.5">
-            {d.seen.map((s) => (
-              <li key={s.subject} className="flex items-center gap-2 text-sm">
-                <StatusBadge tone="info" label={(s.pattern ?? "seen").replace("_", " ")} />
-                <span className="font-mono text-xs">{typeOfLog(s.subject)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">Every log type discovery saw on this host is expected or ignored.</p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-5">Log type</TableHead>
+                <TableHead>Rhythm</TableHead>
+                <TableHead>First · last event</TableHead>
+                <TableHead className="text-right">Events 24 h</TableHead>
+                <TableHead className="text-right">Volume 24 h</TableHead>
+                <TableHead className="pr-5">Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {[...learned].sort((a, b) => typeOfLog(a.subject).localeCompare(typeOfLog(b.subject))).map(({ subject, value: v }) => {
+                const st = statusOf(subject, v);
+                const t = typeOfLog(subject);
+                return (
+                  <TableRow key={subject}>
+                    <TableCell className="pl-5 align-top">
+                      <span className="block font-medium text-foreground">{categoryOf(t)}</span>
+                      <span className="block font-mono text-xs text-muted-foreground">{t}</span>
+                      <span className="block text-xs text-muted-foreground">{v.role === "health" ? "health log" : "security log"}</span>
+                    </TableCell>
+                    <TableCell className="max-w-64 align-top text-sm whitespace-normal">
+                      {RHYTHM[v.pattern ?? ""] ?? "Not learned yet"}
+                      {v.provisional && <span className="text-xs text-status-warn"> · provisional</span>}
+                      <span className="block text-xs text-muted-foreground">{[everyText(v.typicalGapSeconds), v.limitMinutes ? `not reporting after ${v.limitMinutes} min` : null].filter(Boolean).join(" · ") || "—"}</span>
+                      {v.why && <span className="block text-xs text-muted-foreground" title="Evidence">{v.why}</span>}
+                    </TableCell>
+                    <TableCell className="align-top text-xs whitespace-nowrap">
+                      {v.firstEvent ? clock(v.firstEvent, d.customer.timezone) : "—"}
+                      <span className="block">{v.lastEvent ?? v.lastBucket ? clock((v.lastEvent ?? v.lastBucket)!, d.customer.timezone) : "—"}</span>
+                    </TableCell>
+                    <TableCell className="text-right align-top tabular-nums">{v.events24h != null ? v.events24h.toLocaleString("en-US") : "—"}</TableCell>
+                    <TableCell className="text-right align-top tabular-nums" title={v.bytes24h == null ? "No licence-log line for this host and log type (Splunk may have combined small values)" : undefined}>{v.bytes24h != null ? sizeOfBytes(v.bytes24h) : "—"}</TableCell>
+                    <TableCell className="pr-5 align-top"><StatusBadge tone={st.tone} label={st.word} /></TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         )}
       </Section>
     </div>

@@ -51,16 +51,22 @@ export type CellState =
   | "cannot_evaluate"
   | "no_check"
   | "waiting_approval"
+  | "host_check"
+  | "learning"
   | "seen";
 
 // One host and log type. Unknown never reads as reporting. An event-driven log type is judged by its own check, so a
-// quiet one stays Reporting and is marked as allowed to be quiet.
+// quiet one stays Reporting and is marked as allowed to be quiet. Without any expectation: the only log type of a host
+// is watched by the host check; a pair still learning has no proposal yet; anything else is seen, not expected.
 export function matrixCell(c: {
   status: string | null;
   condition: string | null;
   stale: boolean;
+  pattern?: string | null;
+  hostTypes?: number | null;
 }): CellState {
-  if (!c.status) return "seen";
+  if (!c.status)
+    return c.hostTypes === 1 ? "host_check" : c.pattern === "learning" ? "learning" : "seen";
   if (c.status === "proposed") return "waiting_approval";
   if (!c.condition) return "no_check";
   if (c.stale || c.condition === "unknown") return "cannot_evaluate";

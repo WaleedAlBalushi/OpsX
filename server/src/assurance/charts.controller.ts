@@ -441,6 +441,28 @@ export class ChartsController {
             [customer.id, name],
           )
         : [];
+    // Host only: what it is (host profile) and every log type discovery learned on it, with its evidence.
+    const profile =
+      type === "host"
+        ? ((
+            await one<{ value: Record<string, unknown>; observed_at: string; connection: string }>(
+              `SELECT f.value, f.observed_at, k.name AS connection FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+               WHERE k.customer_id = $1 AND f.kind = 'host_profile' AND f.subject = $2 ORDER BY f.observed_at DESC LIMIT 1`,
+              [customer.id, name],
+            )
+          ) ?? null)
+        : null;
+    const logTypes =
+      type === "host"
+        ? await query<{ subject: string; value: Record<string, unknown>; observed_at: string; connection: string }>(
+            `SELECT DISTINCT ON (f.subject) f.subject, f.value, f.observed_at, k.name AS connection
+             FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+             WHERE k.customer_id = $1 AND f.kind = 'logtype_pattern'
+               AND split_part(substring(f.subject from position('/' in f.subject) + 1), '|', 1) = $2
+             ORDER BY f.subject, f.observed_at DESC LIMIT 200`,
+            [customer.id, name],
+          )
+        : [];
     // Related sources: the other side of the host / index / sourcetype relationship, as OpsX's expectations record it.
     const indexes = [
       ...new Set(
@@ -499,6 +521,8 @@ export class ChartsController {
       proofs,
       deliverable: deliverable.map((d) => d.subject),
       seen,
+      profile,
+      logTypes,
       related,
       volume: chart,
     };

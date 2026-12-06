@@ -92,7 +92,7 @@ Routes are declared in `web/src/main.tsx`; the menu in `web/src/Shell.tsx`.
 | Feature | Server | Web | Tests / migrations / docs |
 |---|---|---|---|
 | Check results, status rules | `assurance/checks.ts` (rules), `runner.ts` (runs them), `states.ts`, `assurance.controller.ts` | — | `checks.test.ts`, `states.test.ts`; `docs/ASSURANCE_CHECKS.md` |
-| Expected baseline, log-type learning | `assurance/baseline.ts`, `discovery.ts` | `Baselines.tsx`, `Baseline.tsx`, `LevelEditor.tsx` | `baseline.test.ts`, `logtypes.test.ts` |
+| Expected baseline, log-type learning, host profiles | `assurance/baseline.ts`, `discovery.ts` (`learnLogTypes`, `settledLimit`), `host-profile.ts` (pure: OS, address, type, role with reported/inferred), reads in `connectors/splunk-reads.ts` (`PAIR_*`, `readPairVolume`, `readForwarderReports`, `readWindowsOs`); matrix `workspaces.controller.ts`, host detail `charts.controller.ts` (`profile`, `logTypes`) | `Baselines.tsx`, `Baseline.tsx`, `LevelEditor.tsx`, `app/pages/Telemetry.tsx` (`MatrixPage`), `app/pages/SourceDetail.tsx` (`Profile`, `LogTypes`), `app/logtype-words.ts` | `baseline.test.ts`, `logtypes.test.ts`, `host-profile.test.ts`, `workspaces.test.ts`, `web/src/app/logtype-words.test.ts` |
 | Splunk reads (SPL), client | `connectors/splunk-reads.ts`, `connectors/splunk.ts`, shared HTTP + failure kinds `connectors/http.ts` | — | `docs/runbooks/splunk-setup.md` |
 | Blind spots, data path, splunkd log | `connectors/blindspots.ts`, `assurance/pipeline.ts`, `connectors/splunkd-log.ts`, `assurance/splunkd-patterns.ts` | `SplunkLogs.tsx`, `TelemetryViews.tsx` | `blindspots.test.ts`, `splunkd-patterns.test.ts` |
 | Known problems | `assurance/known.ts` | `Known.tsx` | `known.test.ts` |

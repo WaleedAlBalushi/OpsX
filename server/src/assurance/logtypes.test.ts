@@ -9,6 +9,7 @@ import { evaluateLogType, LogTypeExpectation } from "./checks";
 import { analyse, isLateOnly, Member, nodeOf, placeIssues } from "./situations";
 import { computeKpis } from "./kpis";
 import { judgeRun, SCENARIOS } from "./lab";
+import { settledLimit } from "./discovery";
 
 // Advanced Telemetry Assurance (R1): a host keeps reporting while an expected log type has stopped.
 
@@ -16,17 +17,35 @@ const H = 3600;
 const day = 24;
 
 describe("learning a log type's pattern", () => {
-  it("needs 7 days before proposing anything", () => {
+  it("needs 2 days before proposing anything", () => {
     const c = classifyPair({
-      hoursObserved: 5 * day,
-      activeHours: 5 * day,
-      daysObserved: 5,
-      activeDays: 5,
+      hoursObserved: 2 * day - 1,
+      activeHours: 2 * day - 1,
+      daysObserved: 2,
+      activeDays: 2,
       maxGapSeconds: H,
       medianGapSeconds: H,
-      gaps: 119,
+      gaps: 46,
     });
     expect(c.pattern).toBe("learning");
+    expect(c.provisional).toBe(false);
+  });
+
+  it("proposes provisionally from 2 days, finally from 7", () => {
+    const steady = (d: number) =>
+      classifyPair({
+        hoursObserved: d * day,
+        activeHours: d * day,
+        daysObserved: d,
+        activeDays: d,
+        maxGapSeconds: H,
+        medianGapSeconds: H,
+        gaps: d * day - 1,
+      });
+    expect(steady(3).pattern).toBe("steady");
+    expect(steady(3).provisional).toBe(true);
+    expect(steady(3).why).toMatch(/provisional: 3 of 7 days/);
+    expect(steady(7).provisional).toBe(false);
   });
 
   it("calls a log type in nearly every hour steady", () => {
@@ -147,6 +166,15 @@ describe("learning a log type's pattern", () => {
       });
       expect(c.pattern).toBe("event_driven");
     });
+  });
+
+  it("proposes a provisional limit again only when the final one differs", () => {
+    const approved = { value: 30, note: "Learned … Provisional: fewer than 7 days seen; …" };
+    const c = { kind: "telemetry_logtype", value: 45, provisional: false };
+    expect(settledLimit(c, approved)).toBe(true);
+    expect(settledLimit({ ...c, value: 30 }, approved)).toBe(false);
+    expect(settledLimit({ ...c, provisional: true }, approved)).toBe(false);
+    expect(settledLimit(c, { value: 30, note: "Learned over 14 days" })).toBe(false);
   });
 
   it("tells health logs from security logs by name", () => {

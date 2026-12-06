@@ -38,6 +38,8 @@ export class WorkspacesController {
       pattern: string | null;
       role: string | null;
       events: number | null;
+      host_types: number | null;
+      provisional: boolean | null;
       item_id: string | null;
       status: string | null;
       condition: string | null;
@@ -46,7 +48,8 @@ export class WorkspacesController {
     }>(
       `WITH seen AS (
          SELECT DISTINCT ON (f.subject) f.subject, f.value->>'pattern' AS pattern, f.value->>'role' AS role,
-           (f.value->>'events24h')::float8 AS events
+           (f.value->>'events24h')::float8 AS events, (f.value->>'hostTypes')::int AS host_types,
+           (f.value->>'provisional')::boolean AS provisional
          FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
          WHERE k.customer_id = $1 AND f.kind = 'logtype_pattern' ORDER BY f.subject, f.observed_at DESC),
        items AS (
@@ -54,7 +57,7 @@ export class WorkspacesController {
          FROM baseline_items b WHERE b.customer_id = $1 AND b.kind = 'telemetry_logtype' AND b.status IN ('approved', 'proposed')
          ORDER BY b.subject, (b.status = 'approved') DESC)
        SELECT COALESCE(s.subject, i.subject) AS subject, COALESCE(i.log_pattern, s.pattern) AS pattern,
-         COALESCE(i.log_role, s.role) AS role, s.events, i.id AS item_id, i.status,
+         COALESCE(i.log_role, s.role) AS role, s.events, s.host_types, s.provisional, i.id AS item_id, i.status,
          r.condition::text AS condition, r.actual,
          COALESCE(r.evaluated_at < NOW() - make_interval(mins => $2), false) AS stale
        FROM seen s FULL JOIN items i ON i.subject = s.subject
@@ -69,8 +72,9 @@ export class WorkspacesController {
         index,
         host: value.slice(0, bar),
         type: value.slice(bar + 1),
-        state: matrixCell(r),
+        state: matrixCell({ ...r, hostTypes: r.host_types }),
         pattern: r.pattern,
+        provisional: r.provisional === true,
         role: r.role,
         actual: r.actual,
         itemId: r.item_id,
@@ -90,12 +94,50 @@ export class WorkspacesController {
     const types = order(typeScore);
     const shownHosts = new Set(hosts.slice(0, MATRIX_HOSTS));
     const shownTypes = new Set(types.slice(0, MATRIX_TYPES));
+    // What each host is (host profiles from discovery), and every host OpsX knows of with its host check, so hosts
+    // that stopped (no log type in 14 days) still show as missing instead of disappearing.
+    const profiles = await query<{ host: string; value: Record<string, unknown> }>(
+      `SELECT DISTINCT ON (f.subject) f.subject AS host, f.value FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+       WHERE k.customer_id = $1 AND f.kind = 'host_profile' ORDER BY f.subject, f.observed_at DESC`,
+      [customerId],
+    );
+    const watched = await query<{ host: string; condition: string | null; stale: boolean | null; status: string }>(
+      `SELECT DISTINCT ON (host) host, condition, stale, status FROM (
+         SELECT substring(b.subject from position('/' in b.subject) + 1) AS host, b.status::text AS status,
+           r.condition::text AS condition, r.evaluated_at < NOW() - make_interval(mins => $2) AS stale
+         FROM baseline_items b LEFT JOIN LATERAL (SELECT condition, evaluated_at FROM assurance_results
+           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+         WHERE b.customer_id = $1 AND b.kind = 'telemetry_host' AND b.status IN ('approved', 'proposed')
+         UNION ALL
+         SELECT substring(f.subject from position('/' in f.subject) + 1), 'none', NULL, NULL
+         FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+         WHERE k.customer_id = $1 AND f.kind = 'host_activity') x
+       ORDER BY host, (status = 'approved') DESC, (status = 'proposed') DESC`,
+      [customerId, STALE_MINUTES],
+    );
+    const hostState = (w: (typeof watched)[number]) =>
+      w.status !== "approved" ? "not_watched" : !w.condition || w.stale || w.condition === "unknown" ? "unknown" : w.condition === "healthy" ? "reporting" : "missing";
+    const states = watched.map((w) => ({ host: w.host, state: hostState(w) }));
+    const count = (s: string) => states.filter((x) => x.state === s).length;
+    const items = cells.filter((c) => c.itemId);
     return {
       totalHosts: hosts.length,
       totalTypes: types.length,
       hosts: hosts.slice(0, MATRIX_HOSTS),
       types: types.slice(0, MATRIX_TYPES),
       cells: cells.filter((c) => shownHosts.has(c.host) && shownTypes.has(c.type)),
+      profiles: Object.fromEntries(profiles.map((p) => [p.host, p.value])),
+      // Every host OpsX has discovered for this customer, by its host check.
+      hostStates: states,
+      hostSummary: { known: states.length, reporting: count("reporting"), missing: count("missing"), unknown: count("unknown"), notWatched: count("not_watched") },
+      // Whether log-type monitoring is set up at all: without approved log types, "nothing lost" means nothing.
+      monitoring: {
+        approved: items.filter((c) => c.state !== "waiting_approval").length,
+        proposed: items.filter((c) => c.state === "waiting_approval").length,
+        learning: cells.filter((c) => c.state === "learning").length,
+        hostCheck: cells.filter((c) => c.state === "host_check").length,
+        provisional: cells.filter((c) => c.provisional).length,
+      },
     };
   }
 

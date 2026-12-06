@@ -81,18 +81,26 @@ interface Cell {
   index: string;
   host: string;
   type: string;
-  state: "reporting" | "lost" | "cannot_evaluate" | "no_check" | "waiting_approval" | "seen";
+  state: "reporting" | "lost" | "cannot_evaluate" | "no_check" | "waiting_approval" | "host_check" | "learning" | "seen";
   pattern: string | null;
+  provisional?: boolean;
   role: string | null;
   actual: string | null;
   itemId: string | null;
 }
+export interface ProfileFact { value: string; basis: "reported" | "inferred"; evidence: string }
+export interface HostProfile { os: ProfileFact | null; version: ProfileFact | null; ip: ProfileFact | null; type: ProfileFact | null; roles: ProfileFact[]; indexes: string[]; types: string[]; firstSeen: string | null; lastSeen: string | null }
 interface Matrix {
   totalHosts: number;
   totalTypes: number;
   hosts: string[];
   types: string[];
   cells: Cell[];
+  // Older servers don't send these: each is optional.
+  profiles?: Record<string, HostProfile>;
+  hostStates?: Array<{ host: string; state: "reporting" | "missing" | "unknown" | "not_watched" }>;
+  hostSummary?: { known: number; reporting: number; missing: number; unknown: number; notWatched: number };
+  monitoring?: { approved: number; proposed: number; learning: number; hostCheck: number; provisional: number };
 }
 const CELL: Record<Cell["state"], { word: string; means: string; cls: string; mark: string }> = {
   lost: { word: "Not reporting", means: "Expected and approved, and it stopped.", cls: "bg-status-bad text-white", mark: "✕" },
@@ -100,9 +108,15 @@ const CELL: Record<Cell["state"], { word: string; means: string; cls: string; ma
   reporting: { word: "Reporting", means: "Expected, approved and arriving.", cls: "bg-status-ok/70 text-white", mark: "" },
   no_check: { word: "Approved, no result yet", means: "Expected, but no check has run yet.", cls: "border border-status-ok/60 bg-transparent", mark: "" },
   waiting_approval: { word: "Waiting for approval", means: "Discovery proposed it. Not checked until approved.", cls: "border border-dashed border-status-info bg-transparent", mark: "" },
-  seen: { word: "Seen, not expected", means: "This host sends it, but nobody decided it is expected.", cls: "bg-muted", mark: "" },
+  host_check: { word: "Watched by the host check", means: "The host's only log type: its host check already says if it stops.", cls: "border border-muted-foreground/50 bg-transparent", mark: "H" },
+  learning: { word: "Still learning", means: "Fewer than 2 days seen: no rhythm to judge it by yet. Not checked.", cls: "bg-muted text-muted-foreground", mark: "…" },
+  seen: { word: "Seen, not expected", means: "This host sends it, but nobody decided it is expected (event-driven log types stay here: silence proves nothing).", cls: "bg-muted", mark: "" },
 };
+// "Windows (inferred)": the basis is always visible, so a guess never reads as a fact.
+export const factText = (f: ProfileFact | null | undefined) => (f ? `${f.value}${f.basis === "inferred" ? " (inferred)" : ""}` : "Unknown");
 const PROBLEM = new Set(["lost", "cannot_evaluate"]);
+// Sent by the host, but nothing judges it yet (the host check covers a host's only log type, so that one is checked).
+const UNCHECKED = new Set(["no_check", "waiting_approval", "seen", "learning"]);
 
 export function MatrixPage() {
   const [id, set] = useCustomer();
@@ -129,24 +143,51 @@ export function MatrixPage() {
     if (!mine.length || !h.toLowerCase().includes(term.trim().toLowerCase())) return false;
     if (focus === "lost") return mine.some((c) => c.state === "lost");
     if (focus === "unknown") return mine.some((c) => c.state === "cannot_evaluate");
-    if (focus === "unchecked") return mine.some((c) => !PROBLEM.has(c.state) && c.state !== "reporting");
+    if (focus === "unchecked") return mine.some((c) => UNCHECKED.has(c.state));
     return true;
   });
   const types = (data?.types ?? []).filter((t) => cells.some((c) => c.type === t && hosts.includes(c.host)));
   const indexes = [...new Set((data?.cells ?? []).map((c) => c.index))].sort();
   const lostHosts = new Set(cells.filter((c) => c.state === "lost").map((c) => c.host));
   const unknownHosts = new Set(cells.filter((c) => c.state === "cannot_evaluate").map((c) => c.host));
-  const unchecked = new Set(cells.filter((c) => ["no_check", "waiting_approval", "seen"].includes(c.state)).map((c) => c.host));
+  const unchecked = new Set(cells.filter((c) => UNCHECKED.has(c.state)).map((c) => c.host));
   const column = col ? cells.filter((c) => c.type === col) : [];
+  const mon = data?.monitoring;
+  // No approved log type: "nothing lost" would claim something OpsX never checked.
+  const notSetUp = !!data && (mon ? mon.approved === 0 : !(data.cells ?? []).some((c) => c.itemId && c.state !== "waiting_approval"));
+  const missingHosts = (data?.hostStates ?? []).filter((h) => h.state === "missing");
+  const title = !data
+    ? "Host and log type matrix"
+    : notSetUp
+      ? "Log-type monitoring isn't set up for this customer"
+      : lostHosts.size
+        ? `${lostHosts.size} host${lostHosts.size > 1 ? "s" : ""} lost an expected log type`
+        : `No host lost an expected log type (${mon?.approved ?? ""} watched)`;
   return (
     <TelemetryFrame
-      title={data ? (lostHosts.size ? `${lostHosts.size} host${lostHosts.size > 1 ? "s" : ""} lost a required log type` : "No host lost a required log type") : "Host and log type matrix"}
-      tone={data ? (lostHosts.size ? "bad" : "ok") : undefined}
-      sub="Rows are hosts, columns are log types. A blank square means the host doesn't send that log type, which isn't a failure."
+      title={title}
+      tone={data ? (lostHosts.size ? "bad" : notSetUp ? "unk" : "ok") : undefined}
+      sub={
+        notSetUp
+          ? `No log type is approved yet, so OpsX can't say whether any host lost one. ${mon ? `${mon.proposed} proposed, waiting for approval · ${mon.learning} still learning · ${mon.hostCheck} watched by their host check.` : ""}`
+          : "Rows are hosts, columns are log types. A blank square means the host doesn't send that log type, which isn't a failure."
+      }
     >
       <ErrorBlock error={error} what="the matrix" />
       {!id && <NeedCustomer onPick={set} />}
       {id && !data && !error && <LoadingBlock rows={8} />}
+      {data && notSetUp && mon && mon.proposed > 0 && (
+        <EmptyNote title={`${mon.proposed} log type${mon.proposed > 1 ? "s" : ""} proposed`} action={<Button asChild size="sm"><Link to={`/customers/${id}/telemetry?mode=baselines`}>Review and approve</Link></Button>}>
+          Discovery learned their rhythm{mon.provisional ? ` (${mon.provisional} from fewer than 7 days, marked provisional)` : ""}. Approve them, one by one or all at once, to start checking.
+        </EmptyNote>
+      )}
+      {data?.hostSummary && (
+        <p className="text-sm text-muted-foreground">
+          Hosts OpsX knows for this customer: <span className="font-medium text-foreground">{data.hostSummary.known}</span> · reporting {data.hostSummary.reporting} · missing{" "}
+          <span className={cn(data.hostSummary.missing && "font-medium text-status-bad")}>{data.hostSummary.missing}</span> · can't evaluate {data.hostSummary.unknown} · not watched {data.hostSummary.notWatched}.
+          {" "}The matrix lists hosts with log types in the last 14 days.
+        </p>
+      )}
       {data && data.cells.length === 0 && <EmptyNote title="No log types learned yet">They appear after discovery has run on this customer's Splunk.</EmptyNote>}
       {data && data.cells.length > 0 && (
         <>
@@ -179,6 +220,7 @@ export function MatrixPage() {
             <span className="text-xs text-muted-foreground">
               {hosts.length} hosts · {types.length} log types
               {data.totalHosts > data.hosts.length ? ` · the ${data.hosts.length} needing attention first, of ${data.totalHosts}` : ""}
+              {data.totalTypes > data.types.length ? ` · ${data.types.length} of ${data.totalTypes} log types shown (the ones needing attention first); each host's page lists all` : ""}
             </span>
           </div>
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -204,11 +246,18 @@ export function MatrixPage() {
                 </thead>
                 <tbody>
                   {hosts.map((h) => {
-                    const lost = hostCells(h).filter((x) => x.state === "lost").length;
+                    const mine = hostCells(h);
+                    const lost = mine.filter((x) => x.state === "lost").length;
+                    const expected = mine.filter((x) => ["reporting", "lost", "cannot_evaluate", "no_check"].includes(x.state)).length;
+                    const ok = mine.filter((x) => x.state === "reporting").length;
+                    const p = data.profiles?.[h];
                     return (
                       <tr key={h} className={cn(lost > 0 && "bg-status-bad/5")}>
                         <td className="sticky left-0 z-10 max-w-56 border-b bg-card px-3 py-1" title={h}>
                           <Link to={sourcePath(id!, "host", h)} className="block truncate text-foreground hover:underline">{h}</Link>
+                          <span className="block truncate text-[11px] text-muted-foreground" title={p?.os ? `${p.os.basis === "inferred" ? "Inferred from" : "Reported by"} ${p.os.evidence}` : "No evidence of the operating system"}>
+                            {factText(p?.os)} · {expected ? `${ok}/${expected} expected reporting` : "no log type expected"}
+                          </span>
                           {lost > 0 && <span className="text-[11px] text-status-bad">{lost} missing</span>}
                         </td>
                         {types.map((t) => {
@@ -243,7 +292,7 @@ export function MatrixPage() {
             </div>
               <div aria-label="What each square means" className="flex flex-wrap gap-x-5 gap-y-2 rounded-xl border bg-sidebar px-4 py-3">
                 <ul className="contents text-xs">
-                  {(["lost", "reporting", "cannot_evaluate", "no_check", "waiting_approval", "seen"] as const).map((k) => (
+                  {(["lost", "reporting", "cannot_evaluate", "no_check", "waiting_approval", "host_check", "learning", "seen"] as const).map((k) => (
                     <li key={k} className="flex items-center gap-2 text-xs" title={CELL[k].means}>
                       <span aria-hidden className={cn("flex size-4 shrink-0 items-center justify-center rounded text-[9px] font-bold", CELL[k].cls)}>{CELL[k].mark}</span>
                       <span>
@@ -264,7 +313,16 @@ export function MatrixPage() {
               </div>
             </div>
             <div className="flex flex-col gap-4">
-              <Inspector sel={sel} col={col} column={column} id={id!} />
+              <Inspector sel={sel} col={col} column={column} id={id!} profile={sel ? data.profiles?.[sel.host] : undefined} />
+              {missingHosts.length > 0 && (
+                <Section title="Hosts missing" description="Their host check says they stopped sending. Hosts silent for over 14 days have no row in the matrix.">
+                  <ul className="space-y-1 text-sm">
+                    {missingHosts.map((h) => (
+                      <li key={h.host}><Link to={sourcePath(id!, "host", h.host)} className="truncate text-foreground hover:underline">{h.host}</Link></li>
+                    ))}
+                  </ul>
+                </Section>
+              )}
             </div>
           </div>
         </>
@@ -273,7 +331,7 @@ export function MatrixPage() {
   );
 }
 
-function Inspector({ sel, col, column, id }: { sel: Cell | null; col: string | null; column: Cell[]; id: string }) {
+function Inspector({ sel, col, column, id, profile }: { sel: Cell | null; col: string | null; column: Cell[]; id: string; profile?: HostProfile }) {
   if (sel)
     return (
       <Section title={`${sel.host} · ${sel.type}`} className={sel.state === "lost" ? "border-status-bad/40" : undefined} action={<MoreLink to={`${sourcePath(id, "host", sel.host)}?tab=logtypes`}>Source</MoreLink>}>
@@ -281,8 +339,9 @@ function Inspector({ sel, col, column, id }: { sel: Cell | null; col: string | n
         <dl className="mt-3 grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">Latest result</dt><dd>{sel.actual ?? "—"}</dd>
           <dt className="text-muted-foreground">Index</dt><dd className="font-mono text-xs">{sel.index}</dd>
+          <dt className="text-muted-foreground">Host OS</dt><dd>{factText(profile?.os)}</dd>
           <dt className="text-muted-foreground">Role</dt><dd>{sel.role === "health" ? "Health log (device alive)" : sel.role === "security" ? "Security log" : "not set"}</dd>
-          <dt className="text-muted-foreground">Pattern</dt><dd>{(sel.pattern ?? "not learned yet").replace("_", " ")}</dd>
+          <dt className="text-muted-foreground">Pattern</dt><dd>{(sel.pattern ?? "not learned yet").replace("_", " ")}{sel.provisional ? " · provisional (under 7 days)" : ""}</dd>
         </dl>
         {sel.pattern === "event_driven" && <p className="mt-2 text-xs text-muted-foreground">{TERMS.eventDriven}</p>}
       </Section>

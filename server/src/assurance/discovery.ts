@@ -8,6 +8,11 @@ import {
   readHostTypes,
   readPairHistory,
   readPairRhythm,
+  readPairVolume,
+  readForwarderReports,
+  readWindowsOs,
+  FORWARDER_INFO_SPL,
+  WIN_OS_SPL,
   readSavedSearches,
   readSchedulerRuns,
   schedulerRunsSpl,
@@ -51,6 +56,7 @@ import {
 } from "./baseline";
 import { cronIntervalMinutes } from "./cron";
 import { OWNS_INDEX } from "./customer-resources";
+import { profileHost } from "./host-profile";
 import { viaOf } from "../execution/tunnel";
 
 // Discovery: read what a Splunk connection reports, keep it as facts, and turn facts into proposals.
@@ -382,11 +388,12 @@ const LEARN_EVERY_MS = 20 * 3_600_000;
 
 async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
   const name = "Expected log types";
-  const last = await one<{ at: Date }>(
-    "SELECT observed_at AS at FROM discovered_facts WHERE connection_id = $1 AND kind = 'logtype_run' AND subject = 'all'",
+  const last = await one<{ at: Date; hosts: string | null }>(
+    "SELECT observed_at AS at, value->>'hosts' AS hosts FROM discovered_facts WHERE connection_id = $1 AND kind = 'logtype_run' AND subject = 'all'",
     [conn.id],
   );
-  if (last && Date.now() - new Date(last.at).getTime() < LEARN_EVERY_MS)
+  // A run from before host profiles (no "hosts" in it) is learned again at once.
+  if (last && last.hosts !== null && Date.now() - new Date(last.at).getTime() < LEARN_EVERY_MS)
     return {
       name,
       state: "ok",
@@ -396,10 +403,14 @@ async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
   const hist = await readPairHistory(conn.target);
   if (!hist.ok) return failedStep(name, hist);
   const rhythm = await readPairRhythm(conn.target);
+  const volume = await readPairVolume(conn.target);
   const key = (r: { index: string; host: string; sourcetype: string }) =>
     logtypeSubject(r.index, r.host, r.sourcetype);
   const byPair = new Map(
     rhythm.ok ? rhythm.value.map((r) => [key(r), r.values]) : [],
+  );
+  const bytesOf = new Map(
+    volume.ok ? volume.value.map((r) => [key(r), r.values.bytes]) : [],
   );
   const nowHour = Math.floor(Date.now() / 3_600_000) * 3600;
   const counts = {
@@ -409,6 +420,8 @@ async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
     event_driven: 0,
     learning: 0,
   };
+  let provisional = 0;
+  const hosts = new Map<string, { types: string[]; indexes: string[]; first: number | null; last: number | null }>();
   for (const p of hist.value) {
     const v = p.values;
     const hoursObserved =
@@ -432,8 +445,17 @@ async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
     };
     const c = classifyPair(h);
     counts[c.pattern]++;
+    if (c.provisional) provisional++;
     const r = byPair.get(key(p));
     const lastBucket = r?.last_bucket ? new Date(r.last_bucket * 1000) : null;
+    const hostKey = `${p.host}`;
+    const seen = hosts.get(hostKey) ?? { types: [], indexes: [], first: null, last: null };
+    seen.types.push(p.sourcetype);
+    seen.indexes.push(p.index);
+    if (v.first_hour !== null) seen.first = Math.min(seen.first ?? Infinity, v.first_hour);
+    const lastHour = Math.max(v.last_hour ?? 0, r?.last_bucket ?? 0) || null;
+    if (lastHour !== null) seen.last = Math.max(seen.last ?? 0, lastHour);
+    hosts.set(hostKey, seen);
     await saveFact(
       conn.id,
       "logtype_pattern",
@@ -441,10 +463,18 @@ async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
       {
         ...h,
         pattern: c.pattern,
+        provisional: c.provisional,
         limitMinutes: c.limitMinutes,
         lateMinutes: c.lateMinutes,
         why: c.why,
         role: roleForType(p.sourcetype),
+        // How many log types this host sends: with one, the host check covers it and no pair is proposed.
+        hostTypes: v.host_types ?? null,
+        firstEvent: v.first_hour !== null ? new Date(v.first_hour * 1000).toISOString() : null,
+        lastEvent: lastHour !== null ? new Date(lastHour * 1000).toISOString() : null,
+        events14d: v.events14d ?? null,
+        // Licensed bytes in 24 h; null when the licence log has no line for this pair (squashed or not readable).
+        bytes24h: bytesOf.get(key(p)) ?? null,
         events24h: r?.events ?? 0,
         maxGapSeconds24h: r?.max_gap_s ?? null,
         pauseSeconds24h: r?.pause_s ?? null,
@@ -456,27 +486,54 @@ async function learnLogTypes(conn: ConnectionTarget): Promise<Check> {
       lastBucket,
     );
   }
-  // Pairs not seen in 14 days are no longer known.
+  // Host profiles: operating system, address, type and role, from what each host reports and the log types it sends.
+  const [fwd, win] = await Promise.all([readForwarderReports(conn.target), readWindowsOs(conn.target)]);
+  const fwdOf = new Map(fwd.ok ? fwd.value.map((x) => [x.host.toLowerCase(), x]) : []);
+  const winOf = new Map(win.ok ? win.value.map((x) => [x.host.toLowerCase(), x]) : []);
+  for (const [host, s] of hosts)
+    await saveFact(
+      conn.id,
+      "host_profile",
+      host,
+      {...profileHost({
+        host,
+        types: s.types,
+        indexes: s.indexes,
+        firstSeen: s.first !== null ? new Date(s.first * 1000) : null,
+        lastSeen: s.last !== null ? new Date(s.last * 1000) : null,
+        forwarder: fwdOf.get(host.toLowerCase()) ?? null,
+        windows: winOf.get(host.toLowerCase()) ?? null,
+      })},
+      `${PAIR_HISTORY_SPL}; ${FORWARDER_INFO_SPL}; ${WIN_OS_SPL}`,
+      s.last !== null ? new Date(s.last * 1000) : null,
+    );
+  // Pairs and hosts not seen in 14 days are no longer known.
   await query(
-    "DELETE FROM discovered_facts WHERE connection_id = $1 AND kind = 'logtype_pattern' AND observed_at < $2",
+    "DELETE FROM discovered_facts WHERE connection_id = $1 AND kind IN ('logtype_pattern', 'host_profile') AND observed_at < $2",
     [conn.id, started],
   );
   await saveFact(
     conn.id,
     "logtype_run",
     "all",
-    { pairs: hist.value.length, ...counts },
+    { pairs: hist.value.length, hosts: hosts.size, provisional, ...counts },
     PAIR_HISTORY_SPL,
     null,
   );
+  const unread = [
+    !rhythm.ok && `usual gaps (${rhythm.detail})`,
+    !volume.ok && `volume per log type (${volume.detail})`,
+    !fwd.ok && `forwarder reports (${fwd.detail})`,
+    !win.ok && `Windows host monitoring (${win.detail})`,
+  ].filter(Boolean);
   return {
     name,
     state: rhythm.ok ? "ok" : "warn",
     detail:
-      `${hist.value.length} host + log type pair(s) on hosts with 2 or more log types (14 days, hourly): ` +
+      `${hist.value.length} host + log type pair(s) on ${hosts.size} host(s) (14 days, hourly): ` +
       `${counts.steady} steady, ${counts.regular} regular batch, ${counts.mostly_steady} mostly steady, ${counts.event_driven} event-driven (never judged by silence), ` +
-      `${counts.learning} still learning.` +
-      (rhythm.ok ? "" : ` Usual gaps not read (${rhythm.detail}).`),
+      `${counts.learning} still learning; ${provisional} provisional (fewer than 7 days seen).` +
+      (unread.length ? ` Not read: ${unread.join("; ")}.` : ""),
   };
 }
 
@@ -585,6 +642,22 @@ interface Candidate {
   // Expected log types only.
   logRole?: LogRole;
   logPattern?: "steady" | "regular";
+  // Learned from fewer than 7 days: an approved provisional limit gets a new proposal once the final one differs.
+  provisional?: boolean;
+}
+
+// An approved provisional log-type limit whose final (7-day) limit differs is proposed again; a person decides.
+export function settledLimit(
+  c: { kind: string; value: number; provisional?: boolean },
+  approved?: { value: number; note: string | null },
+): boolean {
+  return (
+    c.kind === "telemetry_logtype" &&
+    !!approved &&
+    !c.provisional &&
+    /Provisional:/.test(approved.note ?? "") &&
+    approved.value !== c.value
+  );
 }
 
 const num = (v: unknown): number | null =>
@@ -760,16 +833,22 @@ async function candidates(): Promise<{
     }
     // Expected log types: only a reliable pattern gets an absence limit. Event-driven and still-learning pairs are
     // shown, never proposed.
+    // A host with only one log type is covered by its host check: no second check for the same silence.
     if (
       f.kind === "logtype_pattern" &&
       f.customer_id &&
+      f.value.hostTypes !== 1 &&
       (f.value.pattern === "steady" ||
         f.value.pattern === "regular" ||
         f.value.pattern === "mostly_steady")
     ) {
       const { sourcetype } = splitLogtype(f.subject);
       const role: LogRole = f.value.role === "health" ? "health" : "security";
-      const roleText = `Role: ${role === "security" ? "security data" : "health (the device is alive)"}, from the log type name. `;
+      const roleText =
+        `Role: ${role === "security" ? "security data" : "health (the device is alive)"}, from the log type name. ` +
+        (f.value.provisional === true
+          ? "Provisional: fewer than 7 days seen; once 7 days are seen OpsX proposes a different limit if the rhythm differs. "
+          : "");
       if (f.value.pattern === "steady") {
         const p = reportingProposal({
           types: [sourcetype],
@@ -788,6 +867,7 @@ async function candidates(): Promise<{
           exceptionLevel: p.exceptionLevel,
           logRole: role,
           logPattern: "steady",
+          provisional: f.value.provisional === true,
           factId: f.id,
           note: `Learned on ${f.connection_name} (up to 14 days of history): steady, ${f.value.why}. ${roleText}${p.note}`,
         });
@@ -806,6 +886,7 @@ async function candidates(): Promise<{
           exceptionLevel: null,
           logRole: role,
           logPattern: "regular",
+          provisional: f.value.provisional === true,
           factId: f.id,
           note:
             f.value.pattern === "mostly_steady"
@@ -948,10 +1029,11 @@ async function applyCandidate(
     // Silence checks approved before reporting levels existed, or with a level lowered automatically, get one
     // levelled proposal.
     const upgrade =
-      isSilenceKind(c.kind) &&
-      !!approved &&
-      (approved.sensitivity === null ||
-        loweredWithoutDecision(approved, c.sensitivity));
+      (isSilenceKind(c.kind) &&
+        !!approved &&
+        (approved.sensitivity === null ||
+          loweredWithoutDecision(approved, c.sensitivity))) ||
+      settledLimit(c, approved);
     let d = decide(
       c.kind,
       c.value,
