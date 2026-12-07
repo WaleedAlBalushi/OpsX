@@ -88,11 +88,17 @@ describe("recovery agent channel and install", () => {
     expect(REC_INSTALLER).toBe(deploy("install.sh"));
   });
 
-  it("writes three files, checks two hashes, passes options single-quoted", () => {
+  it("passes OpsX's signing key and the allowed stores to the installer", () => {
+    const c = recInstallCommand({ signingKey: "MCowBQYDK2VwAyEAabcdefghijklmnopqrstuvwxyz0123456789ABCDEFG=", stores: ["http://10.0.1.5:15180", "folder:/mnt/backup"] });
+    expect(c.trim().split("\n").pop()).toMatch(/'--signing-key' 'MCow[A-Za-z0-9+\/=]+' '--store' 'http:\/\/10\.0\.1\.5:15180' '--store' 'folder:\/mnt\/backup'$/);
+    expect(() => recInstallCommand({ stores: ["http://x/; rm -rf /"] })).toThrow(/isn't a store address/);
+  });
+
+  it("writes four files, checks three hashes, passes options single-quoted", () => {
     const c = recInstallCommand({ roots: ["/opt", "/etc"], deny: ["/srv/private"], sshKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample opsx" });
     expect(c).toContain("<<'OPSX_RECAGENT_EOF'\n#!/usr/bin/env bash\n# OpsX recovery agent");
     const last = c.trim().split("\n").pop()!;
-    expect(last.match(/[0-9a-f]{64} {2}\/root\/opsx-recover-setup\//g)).toHaveLength(2);
+    expect(last.match(/[0-9a-f]{64} {2}\/root\/opsx-recover-setup\//g)).toHaveLength(3);
     expect(last).toMatch(/install\.sh '--root' '\/opt' '--root' '\/etc' '--deny' '\/srv\/private' '--ssh-key' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample opsx'$/);
   });
 

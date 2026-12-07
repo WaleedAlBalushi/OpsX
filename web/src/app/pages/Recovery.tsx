@@ -11,11 +11,12 @@ import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Gauge, Panel, Tile, TileRow } from "../aws/kit";
 import { CopyButton, fieldCls } from "./SplunkConfig";
+import { evidence, ExportPanel, JobsPanel, KeysPanel, PackagesPanel, SchedulesPanel, type PackageRow } from "./RecoveryExport";
 
 // Infrastructure › Recovery (ADR-0016, Phase 6). One question: "Can each server be recovered, and from what?"
-// P6.2 builds the first part: the recovery agent's set-up and discovery: what is on a server, where, how big, what
-// couldn't be read and what won't move to another server. Nothing is exported yet, so no server is called
-// recoverable: that needs a package and a passed restore test. Owner API: /api/recovery.
+// Discovery (what a server holds), exports into encrypted packages, restores, schedules and restore evidence. A server
+// is called recoverable only when one of its packages passed a restore test with application checks (L4) and its files
+// still pass the integrity check (L1). Owner API: /api/recovery.
 
 interface AppBrief { name: string; adapter: string; support: string; version: string | null; bytes: number | null; partial: boolean }
 interface Brief {
@@ -89,6 +90,8 @@ export function RecoveryPage() {
 function Readiness() {
   const admin = useAuth().me?.user.role === "admin";
   const d = useLoad(() => api.get<{ servers: ServerRow[] }>("/recovery/servers"), []);
+  const pk = useLoad(() => api.get<PackageRow[]>("/recovery/packages"), []);
+  const proven = new Set((pk.data ?? []).filter((p) => !p.deleted_at && evidence(p)[1] === "ok").map((p) => p.server_id));
   const all = d.data?.servers ?? [];
   const linux = all.filter((s) => s.os === "linux");
   const setUp = linux.filter((s) => s.configured);
@@ -96,9 +99,9 @@ function Readiness() {
   return (
     <V3Page className="max-w-[1500px]">
       <PageHeader
-        title={!d.data ? "Recovery" : linux.length === 0 ? "No Linux servers registered" : "No server is proven recoverable yet"}
-        tone={d.data && linux.length ? "unk" : undefined}
-        sub="Can each server be recovered, and from what? A server counts as recoverable only after a restore test of one of its packages passes. Today OpsX discovers what each server holds; exports come next."
+        title={!d.data ? "Recovery" : linux.length === 0 ? "No Linux servers registered" : proven.size ? `${proven.size} of ${linux.length} server${linux.length === 1 ? "" : "s"} proven recoverable` : "No server is proven recoverable yet"}
+        tone={d.data && linux.length ? (proven.size === linux.length ? "ok" : proven.size ? "warn" : "unk") : undefined}
+        sub="Can each server be recovered, and from what? A server counts as recoverable only after a restore test of one of its packages passed with application checks, and the package is still intact."
       />
       <ErrorBlock error={d.error} what="the servers" />
       {!d.data && !d.error && <LoadingBlock rows={5} />}
@@ -117,13 +120,17 @@ function Readiness() {
               value={setUp.length ? `${discovered.length} of ${setUp.length}` : "—"}
               foot={!setUp.length ? "needs the agent first" : discovered.some((s) => stale(s.discovery.at)) ? `some older than ${STALE_DAYS} days` : "what each server holds"}
             />
-            <Tile label="Proven recoverable" value="0" tone="unk" foot="needs a package and a passed restore test" />
+            <Tile label="Proven recoverable" value={pk.data ? proven.size : "—"} tone={proven.size ? "ok" : "unk"} foot="a package with a passed restore test (L4), still intact" />
           </TileRow>
           <Panel title="Servers" note="Open a server to see what it holds and what a package would need to include.">
             <ul className="divide-y">
-              {linux.map((s) => <ServerLine key={s.id} s={s} admin={admin} />)}
+              {linux.map((s) => <ServerLine key={s.id} s={s} admin={admin} pkgs={(pk.data ?? []).filter((p) => p.server_id === s.id && !p.deleted_at)} />)}
             </ul>
           </Panel>
+          <JobsPanel />
+          <PackagesPanel servers={linux} />
+          <SchedulesPanel servers={linux} />
+          <KeysPanel />
           {admin && <InstallPanel />}
         </>
       )}
@@ -131,16 +138,18 @@ function Readiness() {
   );
 }
 
-function readiness(s: ServerRow): [string, Tone] {
+function readiness(s: ServerRow, pkgs: PackageRow[]): [string, Tone] {
   if (!s.configured) return ["Agent not set up", "unk"];
   if (!s.enabled) return ["Agent switched off", "unk"];
+  if (pkgs.some((p) => evidence(p)[1] === "ok")) return ["Recoverable (restore-tested)", "ok"];
+  if (pkgs.length) return [`Backed up, not proven: ${evidence(pkgs[0])[0]}`, "warn"];
   if (s.discovery.state === "running") return ["Discovering…", "info"];
   if (!s.brief) return s.discovery.state === "failed" || s.discovery.state === "interrupted" ? ["Discovery failed", "warn"] : ["Not discovered yet", "unk"];
   return ["Not protected: no package yet", "warn"];
 }
 
-function ServerLine({ s, admin }: { s: ServerRow; admin: boolean }) {
-  const [word, tone] = readiness(s);
+function ServerLine({ s, admin, pkgs }: { s: ServerRow; admin: boolean; pkgs: PackageRow[] }) {
+  const [word, tone] = readiness(s, pkgs);
   const b = s.brief;
   const open = s.canView || admin;
   const body = (
@@ -197,11 +206,11 @@ function ServerRecovery({ id }: { id: string }) {
     <V3Page className="max-w-[1500px]">
       <Link to="/recovery" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden /> All servers</Link>
       <PageHeader
-        title={!x ? "Server" : !x.configured ? `${x.name}: recovery agent not set up` : !s ? `${x.name}: not discovered yet` : `${x.name}: not protected yet`}
+        title={!x ? "Server" : !x.configured ? `${x.name}: recovery agent not set up` : !s ? `${x.name}: not discovered yet` : `${x.name}: recovery`}
         tone={tone}
         sub={
           s
-            ? `${[s.host.os.pretty, s.host.arch, s.host.provider.name !== "unknown" ? `on ${s.host.provider.name.toUpperCase()}` : null].filter(Boolean).join(" · ")} · discovered ${agoText(x?.discovery.at) ?? "—"}. No package exists yet, so nothing can be restored from OpsX today.`
+            ? `${[s.host.os.pretty, s.host.arch, s.host.provider.name !== "unknown" ? `on ${s.host.provider.name.toUpperCase()}` : null].filter(Boolean).join(" · ")} · discovered ${agoText(x?.discovery.at) ?? "—"}. Export it below; it counts as recoverable once a package of it passes a restore test.`
             : "What the server holds, where, how big, and what couldn't be read. Discovery reads only; it never sends file content."
         }
         actions={
@@ -245,6 +254,9 @@ function ServerRecovery({ id }: { id: string }) {
             <EmptyNote title="Not discovered yet">Discover lists what is installed and measures the data. It reads only and takes up to about four minutes.</EmptyNote>
           )}
           {s && <Discovery id={id} s={s} />}
+          {s && <ExportPanel serverId={id} apps={s.apps} candidates={s.candidates} secrets={s.secrets} />}
+          <JobsPanel serverId={id} />
+          <PackagesPanel serverId={id} />
         </>
       )}
       {x && admin && <SetupPanel x={x} onDone={d.reload} />}

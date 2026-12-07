@@ -15,8 +15,8 @@ One button, one command (ADR-0021). Admins start; engineers and SOC leads can fo
 
 The command is short: it downloads OpsX's signed connection files from GitHub and checks them before anything runs. Start it
 within an hour of copying: it holds a one-time code for this connection, so don't share it. Copy it again for a new hour. It
-is safe to run again: it goes on where it was. **No internet there?** *Copy the offline command* carries the files itself
-(about 64,000 characters, slow to paste).
+is safe to run again: it goes on where it was. **No internet there?** *Copy the offline command* carries the files itself,
+in **two pastes** (each within CloudShell's limit): part 1 saves half of the files, part 2 adds the rest and starts.
 
 ## What OpsX asks on its page
 

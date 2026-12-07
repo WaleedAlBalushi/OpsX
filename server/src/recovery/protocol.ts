@@ -5,7 +5,7 @@ import { inflateSync } from "node:zlib";
 // base64url JSON argument; one compressed JSON answer), how the paged full inventory is put back together and checked,
 // and the short view of a discovery that lists show.
 
-export const RC_VERBS = ["info", "discover", "inventory", "prepare", "start", "status", "cancel", "cleanup"] as const;
+export const RC_VERBS = ["info", "discover", "inventory", "prepare", "start", "status", "cancel", "cleanup", "seal", "restore_prepare", "restore_start"] as const;
 export type RcVerb = (typeof RC_VERBS)[number];
 export const RC_MARK = "OPSXRC1 ";
 export const MAX_INVENTORY_PAGES = 200; // 200 × 11,000 compressed bytes ≈ 2.2 MB, far above any server seen so far

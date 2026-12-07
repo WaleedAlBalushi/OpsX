@@ -324,7 +324,7 @@ function useCopy(): [boolean, (text: string) => Promise<void>] {
   }];
 }
 
-interface Commands { command: string | null; offline: string; at: number }
+interface Commands { command: string | null; offline: string; offlineParts?: string[]; at: number }
 
 /**
  * The short command downloads the signed bundle (ADR-0024); the offline one carries it (about 64,000 characters). Neither
@@ -335,19 +335,22 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
   const [cmds, setCmds] = useState<Commands | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [line, setLine] = useState("");
-  const [done, setDone] = useState<{ which: "short" | "offline"; ok: boolean; at: number } | null>(null);
-  const get = async (which: "short" | "offline") => {
+  const [done, setDone] = useState<{ which: "short" | "offline"; ok: boolean; at: number; part: number } | null>(null);
+  // The offline command is two pastes (each within CloudShell's limit): part 1 saves half of the files, part 2 starts.
+  const offlineOf = (c: Commands, part: number) => c.offlineParts?.[part - 1] ?? c.offline;
+  const get = async (which: "short" | "offline", part = 1) => {
     setErr(null);
     try {
       const c = cmds && Date.now() - cmds.at < 50 * 60_000 ? cmds : { ...(await api.post<Omit<Commands, "at">>(`/enrollments/${id}/command`)), at: Date.now() };
       setCmds(c);
-      const text = which === "short" && c.command ? c.command : c.offline;
-      setDone({ which: which === "short" && c.command ? "short" : "offline", ok: await copyText(text), at: Date.now() });
+      const short = which === "short" && !!c.command;
+      setDone({ which: short ? "short" : "offline", ok: await copyText(short ? c.command! : offlineOf(c, part)), at: Date.now(), part: short ? 1 : part });
     } catch (e) {
       setErr(e);
     }
   };
-  const shown = done && cmds ? (done.which === "short" ? cmds.command! : cmds.offline) : null;
+  const parts = cmds?.offlineParts?.length ?? 1;
+  const shown = done && cmds ? (done.which === "short" ? cmds.command! : offlineOf(cmds, done.part)) : null;
   const again = step.key !== "authorize:script";
   const take = (text: string) => {
     const found = /OPSXHOST1\.[\w.-]+(?:\r?\n[\w.-]+(?=\r?\n|$))*/.exec(text)?.[0];
@@ -382,7 +385,10 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
       </div>
       {shown && done && (
         <div role="status" className="space-y-1 text-xs text-muted-foreground">
-          <p>{done.ok ? "Copied" : "Your browser didn't let OpsX copy it"}: {done.which === "short" ? "the short command" : "the offline command"}, {shown.length.toLocaleString("en")} characters, valid for one hour.{cmds?.command === null && done.which === "offline" ? " The short command isn't published for this OpsX version yet." : ""}</p>
+          <p>{done.ok ? "Copied" : "Your browser didn't let OpsX copy it"}: {done.which === "short" ? "the short command" : parts > 1 ? `part ${done.part} of ${parts} of the offline command` : "the offline command"}, {shown.length.toLocaleString("en")} characters, valid for one hour.{cmds?.command === null && done.which === "offline" ? " The short command isn't published for this OpsX version yet." : ""}</p>
+          {done.which === "offline" && done.part < parts && (
+            <p className="text-sm text-foreground">Paste it and press Enter, then <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void get("offline", done.part + 1)}>copy part {done.part + 1}</button>.</p>
+          )}
           {/* One line of it, never the whole: the offline one is about 64,000 characters. */}
           <p className="truncate rounded-md border bg-card px-2 py-1 font-mono text-foreground" title="Only the beginning is shown">{shown.slice(0, 160)}</p>
           {!done.ok && done.which === "short" && <textarea aria-label="The short command" readOnly rows={3} value={shown} onFocus={(e) => e.currentTarget.select()} spellCheck={false} className="w-full rounded-lg border bg-card p-2 font-mono break-all text-foreground" />}
@@ -393,7 +399,7 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
         <dt className="font-medium">A Linux server elsewhere</dt><dd className="text-muted-foreground">A terminal on that server. At the end it prints one line; press Ctrl+V on this page.</dd>
       </dl>
       <p className="text-sm text-muted-foreground">It downloads OpsX's connection files from GitHub, checks their signature, shows everything it will change and asks first. This page then follows by itself. Start it within an hour: it holds a one-time code for this connection.</p>
-      <p className="text-sm"><button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void get("offline")}>No internet there? Copy the offline command</button> <span className="text-muted-foreground">(it carries the files itself; slower to paste)</span></p>
+      <p className="text-sm"><button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void get("offline")}>No internet there? Copy the offline command</button> <span className="text-muted-foreground">(it carries the files itself, in two pastes; slower)</span></p>
       <ErrorBlock error={err} what="the command" />
       {!again && (
         <details className="border-t pt-3">

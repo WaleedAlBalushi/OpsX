@@ -19,6 +19,7 @@ import { one, query } from "../db";
 import { uuid } from "../validate";
 import { agentConnectionProblem, agentOf, runAgent, type RecoveryAgent } from "./channel";
 import { recInstallCommand, recInstallProblem } from "./install";
+import { signingKeySpki, storeSpecs } from "./store";
 import { assembleInventory, briefOf, MAX_INVENTORY_PAGES, RecoveryError, type InventoryPage } from "./protocol";
 
 // Environment Recovery API (ADR-0016). Home: Infrastructure › Recovery (/recovery). P6.2: the recovery agent's set-up
@@ -108,9 +109,9 @@ export class EnvironmentRecoveryController {
   /** The one command to paste on a server (agent + installer, readable). Nothing runs from OpsX. */
   @Post("install-command")
   @Roles("admin")
-  installCommand(@Body() b: B) {
+  async installCommand(@Body() b: B) {
     const list = (k: string) => (Array.isArray(b?.[k]) ? (b![k] as unknown[]).map((x) => String(x).trim()).filter(Boolean) : []);
-    const o = { roots: list("roots"), deny: list("deny"), sshKey: b?.sshKey ? String(b.sshKey).trim() : undefined };
+    const o = { roots: list("roots"), deny: list("deny"), sshKey: b?.sshKey ? String(b.sshKey).trim() : undefined, signingKey: signingKeySpki(), stores: await storeSpecs() };
     const problem = recInstallProblem(o);
     if (problem) throw new BadRequestException(problem);
     return { command: recInstallCommand(o) };

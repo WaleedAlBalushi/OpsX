@@ -53,6 +53,9 @@ services:
       OPSX_SETUP_TOKEN: ${OPSX_SETUP_TOKEN:-}
       OPSX_COOKIE_SECURE: ${OPSX_COOKIE_SECURE:-false}
       OPSX_BIND: ${OPSX_BIND:-127.0.0.1}
+    # Recovery packages (ADR-0016): OpsX's own store. Not off-site: it lives with OpsX.
+    volumes:
+      - recovery_store:/var/lib/opsx/recovery
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -64,6 +67,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment: *server-env
+    volumes:
+      - recovery_store:/var/lib/opsx/recovery
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -132,3 +137,4 @@ services:
 
 volumes:
   db_data:
+  recovery_store:

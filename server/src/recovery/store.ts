@@ -1,0 +1,114 @@
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream, createWriteStream, promises as fs } from "node:fs";
+import { join, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { Transform, type Readable } from "node:stream";
+import { query } from "../db";
+import { proofPublicKey } from "../security/proof-signing";
+
+// Recovery package store on OpsX's own volume (ADR-0016, kind "opsx"): the agent PUTs finished, encrypted parts with a
+// one-job token; OpsX keeps them under <dir>/<package>/<name>. Only ciphertext and the plaintext index arrive here.
+// Labelled "not off-site": it lives with OpsX, so it is no disaster-recovery location for OpsX itself.
+
+export const STORE_DIR = process.env.OPSX_RECOVERY_DIR || "/var/lib/opsx/recovery";
+const PACKAGE = /^opsx-recovery-[A-Za-z0-9._-]{1,150}$/;
+// Every file a package may hold; anything else is refused before a byte is written.
+const FILE = /^(PACKAGE\.json(\.sig)?|manifest\.age|README-RESTORE\.md|restore\/(opsx-restore|opsx-signing-key\.pem)|parts\/[a-z0-9][a-z0-9._-]{0,60}\/[A-Za-z0-9._-]{1,120}\.[0-9]{4}\.age)$/;
+
+export const isPackageName = (n: string) => PACKAGE.test(n);
+export const isPackageFile = (n: string) => FILE.test(n) && !n.split("/").includes("..");
+
+export function packagePath(pkg: string, name?: string): string {
+  if (!isPackageName(pkg)) throw new Error("Not a package name.");
+  if (name !== undefined && !isPackageFile(name)) throw new Error("Not a package file name.");
+  const root = resolve(STORE_DIR, pkg);
+  const p = name === undefined ? root : resolve(root, name);
+  if (!p.startsWith(resolve(STORE_DIR) + "/")) throw new Error("Outside the store.");
+  return p;
+}
+
+/** A random token for the agent (shown to it once, in the signed plan) and the hash OpsX keeps. */
+export function newToken(): { token: string; hash: string } {
+  const token = randomBytes(32).toString("base64url");
+  return { token, hash: hashToken(token) };
+}
+export const hashToken = (t: string) => createHash("sha256").update(`opsx-recovery-token:${t}`).digest("hex");
+
+/** Stream a request body into the store; refuses above maxBytes and when the SHA-256 the agent sent doesn't match. */
+export async function receive(body: Readable, pkg: string, name: string, maxBytes: number, expectSha: string | null): Promise<{ bytes: number; sha256: string }> {
+  const dst = packagePath(pkg, name);
+  await fs.mkdir(join(dst, ".."), { recursive: true, mode: 0o700 });
+  const tmp = `${dst}.upload-${randomBytes(4).toString("hex")}`;
+  const h = createHash("sha256");
+  let n = 0;
+  const meter = new Transform({
+    transform(chunk: Buffer, _e, cb) {
+      n += chunk.length;
+      if (n > maxBytes) return cb(new Error(`more than ${maxBytes} bytes`));
+      h.update(chunk);
+      cb(null, chunk);
+    },
+  });
+  try {
+    await pipeline(body, meter, createWriteStream(tmp, { mode: 0o600 }));
+    const sha = h.digest("hex");
+    if (expectSha && sha !== expectSha) throw new Error("the SHA-256 doesn't match what the agent sent (damaged on the way)");
+    await fs.rename(tmp, dst);
+    return { bytes: n, sha256: sha };
+  } catch (e) {
+    await fs.rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+export const readStream = (pkg: string, name: string) => createReadStream(packagePath(pkg, name));
+
+export async function fileHash(path: string): Promise<{ bytes: number; sha256: string }> {
+  const h = createHash("sha256");
+  let n = 0;
+  for await (const chunk of createReadStream(path)) {
+    n += (chunk as Buffer).length;
+    h.update(chunk as Buffer);
+  }
+  return { bytes: n, sha256: h.digest("hex") };
+}
+
+/** L1 integrity: every file of the index present with its size and SHA-256. No key needed. */
+export async function checkIntegrity(pkg: string, index: { files?: Array<{ name: string; bytes: number; sha256: string }> }): Promise<{ ok: boolean; detail: string }> {
+  const bad: string[] = [];
+  for (const f of index.files ?? []) {
+    try {
+      const got = await fileHash(packagePath(pkg, f.name));
+      if (got.bytes !== f.bytes || got.sha256 !== f.sha256) bad.push(`${f.name}: changed`);
+    } catch {
+      bad.push(`${f.name}: missing`);
+    }
+  }
+  return { ok: bad.length === 0, detail: bad.length ? bad.slice(0, 10).join("; ") : `${index.files?.length ?? 0} files match` };
+}
+
+export async function removePackage(pkg: string): Promise<void> {
+  await fs.rm(packagePath(pkg), { recursive: true, force: true });
+}
+
+export async function storeUsage(): Promise<number> {
+  let total = 0;
+  const walk = async (d: string): Promise<void> => {
+    for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) await walk(p);
+      else total += (await fs.stat(p).catch(() => ({ size: 0 }))).size;
+    }
+  };
+  await walk(STORE_DIR);
+  return total;
+}
+
+/** OpsX's public signing key as the agent's recovery.conf wants it (base64 of the SPKI DER). */
+export const signingKeySpki = () => proofPublicKey().pem.replace(/-----[^-]+-----|\s/g, "");
+
+/** The stores every agent may send to (recovery.conf STORES), for install commands. */
+export async function storeSpecs(): Promise<string[]> {
+  const rows = await query<{ kind: string; agent_url: string | null; folder: string | null }>("SELECT kind, agent_url, folder FROM recovery_stores ORDER BY created_at");
+  return rows.map((r) => (r.kind === "opsx" ? r.agent_url!.replace(/\/+$/, "") : `folder:${r.folder}`));
+}

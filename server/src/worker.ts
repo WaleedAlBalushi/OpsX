@@ -8,6 +8,7 @@ import { runChecks, runHealthChecks, skipReason } from "./assurance/runner";
 import { correlate } from "./assurance/correlate";
 import { applyChangeRetention, verifyChanges } from "./assurance/change-verify";
 import { applyActivityRetention, ingestActivity } from "./activity/ingest";
+import { recoveryTick } from "./recovery/tick";
 import {
   recheckBlindPeriods,
   snapshotLastMonth,
@@ -151,6 +152,13 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
       if (due("activity-log", MINUTE - 5_000)) await ingestActivity();
       if (due("activity-retention", 1440 * MINUTE))
         await applyActivityRetention();
+    },
+  },
+  {
+    // Recovery exports and restores (ADR-0016): follow running jobs, run due schedules, re-check packages.
+    name: "recovery",
+    run: async () => {
+      if (due("recovery", 10_000)) await recoveryTick();
     },
   },
   // AWS reads moved to their own container (aws-collector.ts, docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §6).

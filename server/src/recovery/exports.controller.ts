@@ -1,0 +1,549 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  Headers,
+  NotFoundException,
+  Param,
+  Post,
+  Put,
+  Query,
+  Req,
+  Res,
+  UnauthorizedException,
+} from "@nestjs/common";
+import type { Response } from "express";
+import { audit, clientIp } from "../audit";
+import { checkPassword } from "../auth/credentials";
+import { Public, Roles, type AuthedRequest } from "../auth/guard";
+import { one, query } from "../db";
+import { normalizeEnv, overrideEnvironments } from "../operations/override";
+import { REC_RESTORE } from "../operations/splunkctl-bundle";
+import { proofPublicKey } from "../security/proof-signing";
+import { uuid } from "../validate";
+import { agentOf, runAgent } from "./channel";
+import { jobOf, recipients, setJob, startExport, startRestore, tokenJob } from "./jobs";
+import { evidenceLevel, outOfScope, planExport, type ExportOptions } from "./planner";
+import { isPackageFile, packagePath, readStream, receive, STORE_DIR, storeUsage } from "./store";
+
+// Recovery exports, packages, restores, keys, stores and schedules (ADR-0016, P6.3–P6.7). Home: Infrastructure ›
+// Recovery. Engineers request; a SOC lead or admin other than the requester approves (Admin Override only for an admin's
+// own low or medium export in a permitted non-production environment). Downloads and deletions need the password again.
+// The agent reaches the store with a one-job token (uploads/fetch below); everything else needs a signed-in user.
+
+type B = Record<string, unknown> | undefined;
+type Obj = Record<string, unknown>;
+const ENGINEERS = ["engineer", "soc_lead", "admin"] as const;
+const DECIDERS = ["soc_lead", "admin"] as const;
+const MAX_SMALL = 64 * 1024 * 1024;
+
+const reasonOf = (b: B) => {
+  const r = typeof b?.reason === "string" ? b.reason.trim() : "";
+  if (r.length < 5 || r.length > 500) throw new BadRequestException("Say why, in 5 to 500 characters.");
+  return r;
+};
+const strList = (v: unknown, max = 50) => (Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, max) : undefined);
+
+async function passwordOk(req: AuthedRequest, b: B): Promise<void> {
+  const pw = typeof b?.password === "string" ? b.password : "";
+  const u = await one<{ id: string; password_hash: string; locked_until: Date | null }>("SELECT id, password_hash, locked_until FROM users WHERE id = $1", [req.auth.user.id]);
+  if (!u || !pw) throw new UnauthorizedException("Enter your password to confirm.");
+  const r = await checkPassword(u, pw);
+  if (r.result !== "ok") throw new UnauthorizedException(r.result === "locked" ? "Account locked for a while after too many wrong passwords." : "Wrong password.");
+}
+
+const optionsOf = (b: B): ExportOptions => {
+  const o = (b?.options ?? {}) as Obj;
+  const mode = o.splunkMode;
+  return {
+    apps: strList(o.apps), folders: strList(o.folders), linux: o.linux !== false, exclude: strList(o.exclude, 200), secrets: strList(o.secrets),
+    splunkMode: mode === "two-pass" || mode === "live" ? mode : "live-no-hot",
+    partMiB: typeof o.partMiB === "number" ? o.partMiB : undefined, rateMiB: typeof o.rateMiB === "number" ? o.rateMiB : undefined,
+  };
+};
+
+@Controller("recovery")
+export class RecoveryExportsController {
+  // ---- What exports need: keys, stores, and whether a server can export ------------------------------------------
+
+  @Get("setup")
+  @Roles(...ENGINEERS)
+  async setup() {
+    const keys = await query("SELECT id, name, public_key, role, created_at, retired_at FROM recovery_keys ORDER BY retired_at NULLS FIRST, role, created_at");
+    const stores = await query("SELECT id, name, kind, agent_url, folder, off_site, quota_bytes, created_at FROM recovery_stores ORDER BY created_at");
+    const k = proofPublicKey();
+    return { keys, stores, signingKey: { pem: k.pem, keyId: k.keyId }, storeUsedBytes: await storeUsage(), storeDir: STORE_DIR };
+  }
+
+  /** The standalone restore tool, for packages written to a folder (OpsX adds it to packages in its own store). */
+  @Get("tool")
+  @Roles(...ENGINEERS)
+  tool(@Res() res: Response) {
+    res.setHeader("Content-Type", "text/x-python; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="opsx-restore"');
+    res.send(REC_RESTORE);
+  }
+
+  @Post("keys")
+  @Roles("admin")
+  async addKey(@Body() b: B, @Req() req: AuthedRequest) {
+    const name = String(b?.name ?? "").trim();
+    const pub = String(b?.publicKey ?? "").trim();
+    const role = b?.role === "break_glass" ? "break_glass" : "primary";
+    if (!name || name.length > 80) throw new BadRequestException("Give the key a name (who holds it, where it is kept).");
+    if (/^AGE-SECRET-KEY-/i.test(pub)) throw new BadRequestException("That is a PRIVATE key: never paste it into OpsX. Paste the public key (age1…) only, and keep the private one offline.");
+    if (!/^age1[0-9a-z]{58}$/.test(pub)) throw new BadRequestException("Paste an age public key: it starts with age1 and has 62 characters (age-keygen prints it).");
+    const r = await one<{ id: string }>("INSERT INTO recovery_keys (name, public_key, role, created_by) VALUES ($1, $2, $3, $4) ON CONFLICT (public_key) DO NOTHING RETURNING id", [name, pub, role, req.auth.user.id]);
+    if (!r) throw new ConflictException("This key is registered already.");
+    await audit(req.auth.user, "recovery.key.added", { type: "recovery_key", id: r.id }, { name, role, fingerprint: pub.slice(0, 16) }, clientIp(req));
+    return r;
+  }
+
+  @Delete("keys/:id")
+  @Roles("admin")
+  async retireKey(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const k = await one<{ name: string; public_key: string }>("UPDATE recovery_keys SET retired_at = NOW() WHERE id = $1 AND retired_at IS NULL RETURNING name, public_key", [uuid(id)]);
+    if (!k) throw new NotFoundException();
+    await audit(req.auth.user, "recovery.key.retired", { type: "recovery_key", id }, { name: k.name, note: "older packages still need this key's private part" }, clientIp(req));
+    return { retired: true };
+  }
+
+  @Post("stores")
+  @Roles("admin")
+  async addStore(@Body() b: B, @Req() req: AuthedRequest) {
+    const name = String(b?.name ?? "").trim();
+    const kind = b?.kind === "folder" ? "folder" : "opsx";
+    const url = kind === "opsx" ? String(b?.agentUrl ?? "").trim().replace(/\/+$/, "") : null;
+    const folder = kind === "folder" ? String(b?.folder ?? "").trim() : null;
+    const pin = typeof b?.tlsPin === "string" && b.tlsPin ? b.tlsPin.replace(/:/g, "").toLowerCase() : null;
+    if (!name || name.length > 80) throw new BadRequestException("Name the store.");
+    if (url !== null && !/^https?:\/\/[A-Za-z0-9.\-:[\]]+$/.test(url)) throw new BadRequestException("The address agents use to reach OpsX: http(s)://host:port, no path (e.g. http://10.0.1.5:15180).");
+    if (folder !== null && !/^\/[A-Za-z0-9_./@+-]{1,200}$/.test(folder)) throw new BadRequestException("An absolute folder on the servers, e.g. /mnt/opsx-backup.");
+    if (pin && !/^[0-9a-f]{64}$/.test(pin)) throw new BadRequestException("The TLS pin is the certificate's SHA-256 (64 hex characters).");
+    const r = await one<{ id: string }>("INSERT INTO recovery_stores (name, kind, agent_url, folder, tls_pin, off_site, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+      [name, kind, url, folder, pin, b?.offSite === true, req.auth.user.id]);
+    await audit(req.auth.user, "recovery.store.added", { type: "recovery_store", id: r!.id }, { name, kind, agentUrl: url, folder }, clientIp(req));
+    return { ...r, note: "Agents may send only to stores in their recovery.conf: run the agent install again on each server (it adds this store)." };
+  }
+
+  @Delete("stores/:id")
+  @Roles("admin")
+  async removeStore(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const used = await one<{ n: number }>("SELECT count(*)::int AS n FROM recovery_packages WHERE store_id = $1 AND deleted_at IS NULL", [uuid(id)]);
+    if (used?.n) throw new ConflictException(`${used.n} package(s) are in this store: delete or move them first.`);
+    const s = await one<{ name: string }>("DELETE FROM recovery_stores WHERE id = $1 RETURNING name", [uuid(id)]);
+    if (!s) throw new NotFoundException();
+    await audit(req.auth.user, "recovery.store.removed", { type: "recovery_store", id }, { name: s.name }, clientIp(req));
+    return { removed: true };
+  }
+
+  // ---- Exports ---------------------------------------------------------------------------------------------------------
+
+  /** What an export with these choices would do: parts, sizes, exclusions, secrets, downtime, risk, compatibility. */
+  @Post("servers/:id/preview")
+  @Roles(...ENGINEERS)
+  async preview(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    return (await this.previewOf(id, b, req)).view;
+  }
+
+  private async previewOf(id: string, b: B, req: AuthedRequest) {
+    const a = await agentOf(uuid(id));
+    if (!a) throw new NotFoundException("The recovery agent isn't set up for this server.");
+    if (!a.viewRoles.includes(req.auth.user.role)) throw new ForbiddenException(`Your role can't see recovery details of ${a.serverName}.`);
+    const r = await one<{ inventory: Obj | null; agent_info: Obj | null; discovered_at: string | null }>("SELECT inventory, agent_info, discovered_at FROM recovery_agents WHERE server_id = $1", [a.serverId]);
+    if (!r?.inventory) throw new ConflictException("Discover this server first: the plan is built from what discovery found.");
+    const p = planExport(r.inventory, optionsOf(b));
+    const info = r.agent_info ?? {};
+    const blockers: string[] = [];
+    const scope = outOfScope(p, { roots: info.roots as string[] | undefined, deny: info.deny as string[] | undefined });
+    if (scope.length) blockers.push(`Outside what this server's recovery.conf allows: ${scope.slice(0, 5).join(", ")}.`);
+    if (!info.exports) blockers.push("Exports aren't enabled on this server yet: run the agent install again with the command OpsX shows (it adds OpsX's signing key).");
+    const tools = (info.tools ?? {}) as Record<string, boolean>;
+    const missing = ["age", "zstd", "openssl"].filter((t) => tools[t] === false);
+    if (missing.length) blockers.push(`Missing on the server: ${missing.join(", ")} (the installer adds them from the system repositories).`);
+    const keys = await recipients();
+    if (keys.problem) blockers.push(keys.problem);
+    const days = r.discovered_at ? (Date.now() - new Date(r.discovered_at).getTime()) / 86_400_000 : null;
+    const warnings = [...p.warnings, ...(keys.warning ? [keys.warning] : []), ...(days !== null && days > 7 ? [`The discovery is ${Math.floor(days)} days old: discover again for current sizes.`] : [])];
+    return { agent: a, preview: p, view: { ...p, warnings, blockers, discoveredAt: r.discovered_at, recipients: keys.labels } };
+  }
+
+  @Post("exports")
+  @Roles(...ENGINEERS)
+  async requestExport(@Body() b: B, @Req() req: AuthedRequest) {
+    const reason = reasonOf(b);
+    const { agent, preview, view } = await this.previewOf(String(b?.serverId ?? ""), b, req);
+    if (view.blockers.length) throw new BadRequestException(view.blockers.join(" "));
+    if (!preview.components.length) throw new BadRequestException("Nothing is selected.");
+    const store = await one<{ id: string; name: string }>("SELECT id, name FROM recovery_stores WHERE id = $1", [uuid(String(b?.storeId ?? ""))]);
+    if (!store) throw new BadRequestException("Choose where the package goes (a store).");
+    const j = await one<{ id: string }>(
+      `INSERT INTO recovery_jobs (kind, server_id, server_name, store_id, options, preview, risk, reason, requested_by)
+       VALUES ('export', $1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [agent.serverId, agent.serverName, store.id, JSON.stringify(optionsOf(b)), JSON.stringify(preview), preview.risk, reason, req.auth.user.id],
+    );
+    await audit(req.auth.user, "recovery.export.requested", { type: "recovery_job", id: j!.id },
+      { server: agent.serverName, store: store.name, risk: preview.risk, components: preview.components.map((c) => c.name), secrets: preview.secrets.filter((s) => s.included).map((s) => s.path), reason }, clientIp(req));
+    return { id: j!.id, risk: preview.risk };
+  }
+
+  @Post("restores")
+  @Roles(...ENGINEERS)
+  async requestRestore(@Body() b: B, @Req() req: AuthedRequest) {
+    const reason = reasonOf(b);
+    const pkg = await one<{ id: string; name: string; state: string; deleted_at: string | null; integrity_ok: boolean | null }>(
+      "SELECT id, name, state, deleted_at, integrity_ok FROM recovery_packages WHERE id = $1", [uuid(String(b?.packageId ?? ""))]);
+    if (!pkg || pkg.deleted_at) throw new NotFoundException("No such package.");
+    if (pkg.integrity_ok === false) throw new ConflictException("This package failed its integrity check: it can't be restored.");
+    const a = await agentOf(uuid(String(b?.serverId ?? "")));
+    if (!a) throw new BadRequestException("The destination needs the recovery agent (Add connection installs it).");
+    if (!a.viewRoles.includes(req.auth.user.role)) throw new ForbiddenException(`Your role can't use ${a.serverName} for recovery.`);
+    const options = { only: strList(b?.only) ?? null, moveAside: b?.moveAside === true, start: b?.start === true, pull: b?.pull === true };
+    const preview = { package: pkg.name, destination: a.serverName, ...options,
+      notes: ["Nothing is overwritten: an existing, non-empty target stops that part unless 'move aside' is chosen.", "The destination needs the recovery key in /etc/opsx/recovery-keys (OpsX never holds it)."] };
+    const j = await one<{ id: string }>(
+      `INSERT INTO recovery_jobs (kind, server_id, server_name, package_id, options, preview, risk, reason, requested_by)
+       VALUES ('restore', $1, $2, $3, $4, $5, 'high', $6, $7) RETURNING id`,
+      [a.serverId, a.serverName, pkg.id, JSON.stringify(options), JSON.stringify(preview), reason, req.auth.user.id],
+    );
+    await audit(req.auth.user, "recovery.restore.requested", { type: "recovery_job", id: j!.id }, { package: pkg.name, destination: a.serverName, ...options, reason }, clientIp(req));
+    return { id: j!.id, risk: "high" };
+  }
+
+  @Get("jobs")
+  @Roles(...ENGINEERS)
+  async jobs(@Query("serverId") serverId?: string) {
+    return query(
+      `SELECT j.id, j.kind, j.server_id, j.server_name, j.package_id, j.state, j.risk, j.reason, j.progress, j.error, j.requested_at, j.decided_at,
+         j.started_at, j.finished_at, j.admin_override, j.schedule_id, ru.name AS requested_by, du.name AS decided_by, s.name AS store,
+         j.preview->'components' AS components, j.preview->>'estimateBytes' AS estimate_bytes, j.preview->>'downtime' AS downtime
+       FROM recovery_jobs j LEFT JOIN users ru ON ru.id = j.requested_by LEFT JOIN users du ON du.id = j.decided_by LEFT JOIN recovery_stores s ON s.id = j.store_id
+       WHERE ($1::uuid IS NULL OR j.server_id = $1) ORDER BY j.requested_at DESC LIMIT 200`,
+      [serverId ? uuid(serverId) : null],
+    );
+  }
+
+  @Get("jobs/:id")
+  @Roles(...ENGINEERS)
+  async job(@Param("id") id: string) {
+    const j = await one(
+      `SELECT j.*, ru.name AS requested_by_name, du.name AS decided_by_name, s.name AS store_name, s.kind AS store_kind
+       FROM recovery_jobs j LEFT JOIN users ru ON ru.id = j.requested_by LEFT JOIN users du ON du.id = j.decided_by LEFT JOIN recovery_stores s ON s.id = j.store_id
+       WHERE j.id = $1`, [uuid(id)]);
+    if (!j) throw new NotFoundException();
+    delete (j as Obj).token_hash;
+    return j;
+  }
+
+  /** A SOC lead or admin other than the requester approves; high risk needs the password again. */
+  @Post("jobs/:id/approve")
+  @Roles(...DECIDERS)
+  async approve(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const j = await jobOf(uuid(id));
+    if (!j) throw new NotFoundException();
+    if (j.state !== "pending_approval") throw new ConflictException("This request isn't waiting for a decision.");
+    let override = false;
+    if (j.requested_by === req.auth.user.id) {
+      const env = normalizeEnv((await one<{ environment: string }>("SELECT environment FROM servers WHERE id = $1", [j.server_id]))?.environment);
+      const allowed = await overrideEnvironments();
+      const why = req.auth.user.role !== "admin" ? "Nobody approves their own request: another SOC lead or admin decides."
+        : j.risk === "high" ? "High-risk requests (secrets, downtime, restores) always need an independent approver."
+        : !env || env === "production" || !allowed.includes(env) ? `Admin Override is only for permitted non-production environments; this server is ${env ?? "of unknown environment"}.`
+        : null;
+      if (why) throw new ForbiddenException(why);
+      override = true;
+    }
+    if (j.risk === "high" || override) await passwordOk(req, b);
+    const note = typeof b?.note === "string" ? b.note.trim().slice(0, 500) : null;
+    const done = await one("UPDATE recovery_jobs SET state = 'approved', decided_by = $2, decided_at = NOW(), decision_note = $3, admin_override = $4 WHERE id = $1 AND state = 'pending_approval' RETURNING id",
+      [j.id, req.auth.user.id, note, override]);
+    if (!done) throw new ConflictException("Someone decided meanwhile.");
+    await audit(req.auth.user, `recovery.${j.kind}.${override ? "admin_override" : "approved"}`, { type: "recovery_job", id: j.id }, { server: j.server_name, risk: j.risk, note }, clientIp(req));
+    void (j.kind === "export" ? startExport(j.id) : startRestore(j.id));
+    return { approved: true, override };
+  }
+
+  @Post("jobs/:id/reject")
+  @Roles(...DECIDERS)
+  async reject(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const note = reasonOf({ reason: b?.note });
+    const j = await one<{ id: string; kind: string; server_name: string }>(
+      "UPDATE recovery_jobs SET state = 'rejected', decided_by = $2, decided_at = NOW(), decision_note = $3, finished_at = NOW() WHERE id = $1 AND state = 'pending_approval' RETURNING id, kind, server_name",
+      [uuid(id), req.auth.user.id, note]);
+    if (!j) throw new ConflictException("This request isn't waiting for a decision.");
+    await audit(req.auth.user, `recovery.${j.kind}.rejected`, { type: "recovery_job", id: j.id }, { server: j.server_name, note }, clientIp(req));
+    return { rejected: true };
+  }
+
+  @Post("jobs/:id/cancel")
+  @Roles(...ENGINEERS)
+  async cancel(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const j = await jobOf(uuid(id));
+    if (!j) throw new NotFoundException();
+    if (j.state === "pending_approval" || j.state === "approved") {
+      await setJob(j.id, { state: "cancelled", finished_at: new Date(), token_hash: null });
+    } else if (["preparing", "running", "waiting", "interrupted"].includes(j.state)) {
+      const a = j.server_id ? await agentOf(j.server_id) : null;
+      if (a) await runAgent(a, "cancel", { job: j.id }).catch(() => undefined);
+      await setJob(j.id, { state: "cancelled", finished_at: new Date(), token_hash: null });
+    } else throw new ConflictException("This job has already ended.");
+    await audit(req.auth.user, `recovery.${j.kind}.cancelled`, { type: "recovery_job", id: j.id }, { server: j.server_name }, clientIp(req));
+    return { cancelled: true };
+  }
+
+  /** Two-pass Splunk exports: after Splunk was stopped (Splunk › Control, approved there), copy what changed. Also resumes an interrupted job. */
+  @Post("jobs/:id/continue")
+  @Roles(...ENGINEERS)
+  async continueJob(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const j = await jobOf(uuid(id));
+    if (!j || !["waiting", "interrupted"].includes(j.state) || !j.server_id) throw new ConflictException("Only a waiting or interrupted job continues.");
+    const a = await agentOf(j.server_id);
+    if (!a) throw new ConflictException("The recovery agent isn't set up any more.");
+    await runAgent(a, j.kind === "export" ? "start" : "restore_start", { job: j.id, ...(j.state === "waiting" ? { phase: 2 } : {}) });
+    await setJob(j.id, { state: "running", error: null });
+    await audit(req.auth.user, `recovery.${j.kind}.continued`, { type: "recovery_job", id: j.id }, { server: j.server_name, from: j.state }, clientIp(req));
+    return { continued: true };
+  }
+
+  // ---- Packages --------------------------------------------------------------------------------------------------------
+
+  @Get("packages")
+  @Roles(...ENGINEERS)
+  async packages(@Query("serverId") serverId?: string) {
+    return query(
+      `SELECT p.id, p.name, p.server_id, p.server_name, p.state, p.bytes, p.files, p.components, p.created_at, p.integrity_at, p.integrity_ok,
+         p.integrity_detail, p.held, p.deleted_at, p.key_fingerprints, s.name AS store, s.kind AS store_kind, s.off_site, s.folder,
+         (SELECT max(level) FROM recovery_tests t WHERE t.package_id = p.id AND t.summary <> 'failed') AS level,
+         (SELECT json_build_object('level', t.level, 'summary', t.summary, 'at', t.created_at, 'via', t.via, 'destination', t.destination)
+            FROM recovery_tests t WHERE t.package_id = p.id ORDER BY t.created_at DESC LIMIT 1) AS last_test
+       FROM recovery_packages p LEFT JOIN recovery_stores s ON s.id = p.store_id
+       WHERE ($1::uuid IS NULL OR p.server_id = $1) ORDER BY p.created_at DESC LIMIT 300`,
+      [serverId ? uuid(serverId) : null],
+    );
+  }
+
+  @Get("packages/:id")
+  @Roles(...ENGINEERS)
+  async pkg(@Param("id") id: string) {
+    const p = await one<Obj>(
+      `SELECT p.*, s.name AS store, s.kind AS store_kind, s.off_site, s.folder FROM recovery_packages p LEFT JOIN recovery_stores s ON s.id = p.store_id WHERE p.id = $1`, [uuid(id)]);
+    if (!p) throw new NotFoundException();
+    const tests = await query(
+      `SELECT t.id, t.level, t.summary, t.destination, t.via, t.created_at, u.name AS imported_by, t.report FROM recovery_tests t LEFT JOIN users u ON u.id = t.imported_by
+       WHERE t.package_id = $1 ORDER BY t.created_at DESC`, [p.id]);
+    return { ...p, tests, signingKey: proofPublicKey() };
+  }
+
+  @Post("packages/:id/verify")
+  @Roles(...ENGINEERS)
+  async verifyPkg(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const p = await one<{ id: string; name: string; index: Obj; store_kind: string }>(
+      "SELECT p.id, p.name, p.index, s.kind AS store_kind FROM recovery_packages p JOIN recovery_stores s ON s.id = p.store_id WHERE p.id = $1 AND p.deleted_at IS NULL", [uuid(id)]);
+    if (!p) throw new NotFoundException();
+    if (p.store_kind !== "opsx") throw new ConflictException("This package is in a folder on the server: check it there with opsx-restore verify.");
+    const { checkIntegrity } = await import("./store");
+    const r = await checkIntegrity(p.name, p.index as { files?: Array<{ name: string; bytes: number; sha256: string }> });
+    await query("UPDATE recovery_packages SET integrity_at = NOW(), integrity_ok = $2, integrity_detail = $3 WHERE id = $1", [p.id, r.ok, r.detail]);
+    await audit(req.auth.user, "recovery.package.verified", { type: "recovery_package", id: p.id }, { package: p.name, ok: r.ok, detail: r.detail }, clientIp(req));
+    return r;
+  }
+
+  @Post("packages/:id/hold")
+  @Roles(...DECIDERS)
+  async hold(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const held = b?.held !== false;
+    const p = await one<{ name: string }>("UPDATE recovery_packages SET held = $2 WHERE id = $1 RETURNING name", [uuid(id), held]);
+    if (!p) throw new NotFoundException();
+    await audit(req.auth.user, held ? "recovery.package.held" : "recovery.package.released", { type: "recovery_package", id }, { package: p.name }, clientIp(req));
+    return { held };
+  }
+
+  /** A download link valid for 10 minutes, after the password again (SOC lead or admin, and the server's download roles). */
+  @Post("packages/:id/download")
+  @Roles(...DECIDERS)
+  async download(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const p = await one<{ id: string; name: string; server_id: string | null; store_kind: string; deleted_at: string | null }>(
+      "SELECT p.id, p.name, p.server_id, s.kind AS store_kind, p.deleted_at FROM recovery_packages p JOIN recovery_stores s ON s.id = p.store_id WHERE p.id = $1", [uuid(id)]);
+    if (!p || p.deleted_at) throw new NotFoundException();
+    if (p.store_kind !== "opsx") throw new ConflictException("This package is in a folder on its server, not in OpsX: copy it from there.");
+    const a = p.server_id ? await agentOf(p.server_id) : null;
+    if (a && !a.downloadRoles.includes(req.auth.user.role)) throw new ForbiddenException("Your role may not download this server's packages.");
+    await passwordOk(req, b);
+    const token = randomBytes(24).toString("base64url");
+    DOWNLOADS.set(token, { pkg: p.name, id: p.id, user: req.auth.user.id, until: Date.now() + 10 * 60_000 });
+    await audit(req.auth.user, "recovery.package.download_link", { type: "recovery_package", id: p.id }, { package: p.name, expires: "10 minutes" }, clientIp(req));
+    return { url: `/api/recovery/downloads/${token}`, expiresInSeconds: 600, file: `${p.name}.tar` };
+  }
+
+  @Post("packages/:id/delete")
+  @Roles("admin")
+  async deletePkg(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const p = await one<{ id: string; name: string; held: boolean; store_kind: string; deleted_at: string | null }>(
+      "SELECT p.id, p.name, p.held, s.kind AS store_kind, p.deleted_at FROM recovery_packages p JOIN recovery_stores s ON s.id = p.store_id WHERE p.id = $1", [uuid(id)]);
+    if (!p || p.deleted_at) throw new NotFoundException();
+    if (p.held) throw new ConflictException("This package is on hold (kept for a test or an incident): release it first.");
+    await passwordOk(req, b);
+    if (p.store_kind === "opsx") {
+      const { removePackage } = await import("./store");
+      await removePackage(p.name);
+    }
+    await query("UPDATE recovery_packages SET deleted_at = NOW(), deleted_by = $2 WHERE id = $1", [p.id, req.auth.user.id]);
+    await audit(req.auth.user, "recovery.package.deleted", { type: "recovery_package", id: p.id }, { package: p.name, files: p.store_kind === "opsx" ? "removed" : "still in the server's folder" }, clientIp(req));
+    return { deleted: true };
+  }
+
+  /** A restore report from opsx-restore, run anywhere: engineer-submitted evidence (L2–L4). */
+  @Post("packages/:id/tests")
+  @Roles(...ENGINEERS)
+  async importTest(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const p = await one<{ id: string; name: string }>("SELECT id, name FROM recovery_packages WHERE id = $1", [uuid(id)]);
+    if (!p) throw new NotFoundException();
+    const rep = (b?.report ?? null) as Obj | null;
+    if (!rep || rep.format !== "opsx-restore-report/1") throw new BadRequestException("Paste the JSON from: opsx-restore report <package> --json");
+    if (rep.id !== p.id && rep.package !== p.name) throw new BadRequestException("This report is for another package.");
+    const ev = evidenceLevel(rep);
+    const dest = String((rep.destination as Obj | undefined)?.hostname ?? "").slice(0, 120) || null;
+    const t = await one<{ id: string }>("INSERT INTO recovery_tests (package_id, level, summary, destination, report, via, imported_by) VALUES ($1, $2, $3, $4, $5, 'import', $6) RETURNING id",
+      [p.id, ev.level, ev.summary, dest, JSON.stringify(rep), req.auth.user.id]);
+    await audit(req.auth.user, "recovery.test.imported", { type: "recovery_package", id: p.id }, { package: p.name, level: ev.level, summary: ev.summary, destination: dest }, clientIp(req));
+    return { id: t!.id, ...ev };
+  }
+
+  // ---- Schedules (a standing approval per schedule, A7) --------------------------------------------------------------
+
+  @Get("schedules")
+  @Roles(...ENGINEERS)
+  async schedules() {
+    return query(
+      `SELECT sc.id, sc.server_id, s.name AS server, st.name AS store, sc.options, sc.interval_hours, sc.keep_last, sc.enabled, sc.approved_at,
+         au.name AS approved_by, cu.name AS created_by, sc.created_at, sc.last_run_at, sc.next_run_at
+       FROM recovery_schedules sc JOIN servers s ON s.id = sc.server_id JOIN recovery_stores st ON st.id = sc.store_id
+       LEFT JOIN users au ON au.id = sc.approved_by LEFT JOIN users cu ON cu.id = sc.created_by ORDER BY s.name`);
+  }
+
+  @Post("schedules")
+  @Roles("admin")
+  async addSchedule(@Body() b: B, @Req() req: AuthedRequest) {
+    const { agent, preview, view } = await this.previewOf(String(b?.serverId ?? ""), b, req);
+    if (view.blockers.length) throw new BadRequestException(view.blockers.join(" "));
+    if (preview.risk === "high" && preview.downtime) throw new BadRequestException("A schedule can't stop services: choose a method without downtime.");
+    const store = await one<{ id: string }>("SELECT id FROM recovery_stores WHERE id = $1", [uuid(String(b?.storeId ?? ""))]);
+    if (!store) throw new BadRequestException("Choose a store.");
+    const every = Number(b?.intervalHours ?? 24);
+    const keep = Number(b?.keepLast ?? 7);
+    if (!Number.isInteger(every) || every < 1 || every > 720 || !Number.isInteger(keep) || keep < 1 || keep > 365) throw new BadRequestException("Every 1–720 hours, keeping 1–365 packages.");
+    const r = await one<{ id: string }>(
+      "INSERT INTO recovery_schedules (server_id, store_id, options, interval_hours, keep_last, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+      [agent.serverId, store.id, JSON.stringify(optionsOf(b)), every, keep, req.auth.user.id]);
+    await audit(req.auth.user, "recovery.schedule.created", { type: "recovery_schedule", id: r!.id }, { server: agent.serverName, every, keep, risk: preview.risk }, clientIp(req));
+    return { id: r!.id, note: "It runs once another SOC lead or admin approves it." };
+  }
+
+  @Post("schedules/:id/approve")
+  @Roles(...DECIDERS)
+  async approveSchedule(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const s = await one<{ id: string; created_by: string | null; interval_hours: number }>("SELECT id, created_by, interval_hours FROM recovery_schedules WHERE id = $1", [uuid(id)]);
+    if (!s) throw new NotFoundException();
+    if (s.created_by === req.auth.user.id) throw new ForbiddenException("Another SOC lead or admin approves a schedule (a standing approval for every run).");
+    await passwordOk(req, b);
+    await query("UPDATE recovery_schedules SET approved_by = $2, approved_at = NOW(), enabled = true, next_run_at = NOW() + make_interval(hours => $3) WHERE id = $1", [s.id, req.auth.user.id, s.interval_hours]);
+    await audit(req.auth.user, "recovery.schedule.approved", { type: "recovery_schedule", id: s.id }, {}, clientIp(req));
+    return { approved: true };
+  }
+
+  @Post("schedules/:id/enabled")
+  @Roles("admin")
+  async enableSchedule(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const on = b?.enabled === true;
+    const s = await one<{ approved_at: string | null }>("SELECT approved_at FROM recovery_schedules WHERE id = $1", [uuid(id)]);
+    if (!s) throw new NotFoundException();
+    if (on && !s.approved_at) throw new ConflictException("Not approved yet.");
+    await query("UPDATE recovery_schedules SET enabled = $2 WHERE id = $1", [uuid(id), on]);
+    await audit(req.auth.user, on ? "recovery.schedule.enabled" : "recovery.schedule.paused", { type: "recovery_schedule", id }, {}, clientIp(req));
+    return { enabled: on };
+  }
+
+  @Delete("schedules/:id")
+  @Roles("admin")
+  async removeSchedule(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const s = await one("DELETE FROM recovery_schedules WHERE id = $1 RETURNING id", [uuid(id)]);
+    if (!s) throw new NotFoundException();
+    await audit(req.auth.user, "recovery.schedule.removed", { type: "recovery_schedule", id }, {}, clientIp(req));
+    return { removed: true };
+  }
+}
+
+const DOWNLOADS = new Map<string, { pkg: string; id: string; user: string; until: number }>();
+
+// The agent's side: a one-job token instead of a session. Only finished, encrypted parts and the index come in;
+// restores read the same files back. Nothing else is reachable with a token.
+@Controller("recovery")
+export class RecoveryTransferController {
+  @Put("uploads/:job")
+  @Public()
+  async upload(
+    @Param("job") jobId: string,
+    @Query("name") name: string,
+    @Headers("authorization") auth: string | undefined,
+    @Headers("x-content-sha256") sha: string | undefined,
+    @Headers("content-length") len: string | undefined,
+    @Req() req: AuthedRequest,
+  ) {
+    const token = (auth ?? "").replace(/^Bearer\s+/i, "");
+    const j = await tokenJob(jobId, token, "export");
+    if (!j) throw new UnauthorizedException("This upload token isn't valid (wrong, expired, or the job ended).");
+    const pkg = String((j.progress as Obj | null)?.package ?? "");
+    if (!isPackageFile(String(name ?? ""))) throw new BadRequestException("Not a file a package may hold.");
+    const part = String(name).startsWith("parts/");
+    const partBytes = Number((j.preview as Obj).partBytes ?? 0);
+    const max = part ? Math.ceil(partBytes * 1.001) + 1024 * 1024 : MAX_SMALL;
+    if (Number(len ?? 0) > max) throw new BadRequestException("Too large.");
+    if (sha && !/^[0-9a-f]{64}$/.test(sha)) throw new BadRequestException("X-Content-Sha256 isn't a SHA-256.");
+    try {
+      const r = await receive(req as unknown as import("node:stream").Readable, pkg, String(name), max, sha ?? null);
+      return { stored: true, ...r };
+    } catch (e) {
+      throw new BadRequestException(`Not stored: ${(e as Error).message}`);
+    }
+  }
+
+  @Get("fetch/:job")
+  @Public()
+  async fetch(@Param("job") jobId: string, @Query("name") name: string, @Headers("authorization") auth: string | undefined, @Res() res: Response) {
+    const token = (auth ?? "").replace(/^Bearer\s+/i, "");
+    const j = await tokenJob(jobId, token, "restore");
+    if (!j) throw new UnauthorizedException("This token isn't valid (wrong, expired, or the restore ended).");
+    const p = await one<{ name: string }>("SELECT name FROM recovery_packages WHERE id = $1 AND deleted_at IS NULL", [j.package_id]);
+    if (!p || !isPackageFile(String(name ?? ""))) throw new NotFoundException();
+    const s = readStream(p.name, String(name));
+    s.on("error", () => (res.headersSent ? res.destroy() : res.status(404).json({ message: "Not in the store." })));
+    res.setHeader("Content-Type", "application/octet-stream");
+    s.pipe(res);
+  }
+
+  /** The package as one tar file (its encrypted parts, index, README and the restore tool). */
+  @Get("downloads/:token")
+  @Public()
+  async downloadFile(@Param("token") token: string, @Res() res: Response) {
+    const d = DOWNLOADS.get(token);
+    if (!d || d.until < Date.now()) {
+      DOWNLOADS.delete(token);
+      throw new NotFoundException("This download link expired: ask for a new one in OpsX.");
+    }
+    DOWNLOADS.delete(token); // one use
+    packagePath(d.pkg);
+    res.setHeader("Content-Type", "application/x-tar");
+    res.setHeader("Content-Disposition", `attachment; filename="${d.pkg}.tar"`);
+    const tar = spawn("tar", ["-cf", "-", "-C", STORE_DIR, d.pkg], { stdio: ["ignore", "pipe", "ignore"] });
+    tar.stdout.pipe(res);
+    tar.on("close", (code) => {
+      void audit({ system: "recovery" }, code === 0 ? "recovery.package.downloaded" : "recovery.package.download_failed", { type: "recovery_package", id: d.id }, { package: d.pkg, by: d.user });
+    });
+  }
+}

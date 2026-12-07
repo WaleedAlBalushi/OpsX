@@ -82,12 +82,23 @@ const CHANGES = /create-|update-|delete-|put-|deploy|associate-|attach-|add-|mod
 const YES: Array<[string, string]> = [["(Enter = none)", "2,3"], ["the strictest)", "lab"], ["Read costs too", "n"], ["start, stop or restart it?", "y"], ["configuration files later", "y"], ["Continue?", "y"], ["Allow TCP 8089 to splunk-01", "y"], ["Allow TCP 8089 to splunk-02", "y"]];
 
 describe("the one command", () => {
-  it("is one line that fits in what CloudShell takes", () => {
-    const c = command({ principal: `arn:aws:iam::${ACCOUNT}:role/${"a-long-role-name-".repeat(3)}`, known: Array(5).fill(ACCOUNT) as string[] });
-    expect(c).not.toContain("\n");
-    expect(c.split("'")).toHaveLength(7); // three quoted parts, nothing that ends them early
-    expect(c.length).toBeLessThan(kit.COMMAND_LIMIT);
-    console.info(`The connection command: ${c.length} of ${kit.COMMAND_LIMIT} characters.`);
+  it("is two lines, each within what CloudShell takes, and only the second carries the enrollment code", () => {
+    const over = { principal: `arn:aws:iam::${ACCOUNT}:role/${"a-long-role-name-".repeat(3)}`, known: Array(5).fill(ACCOUNT) as string[] };
+    const [a, b] = kit.offlineParts({ session: SESSION, principal: null, host: null, known: [], linked: [S1], publicPem: link.publicOf(keys.pem), sshPublic: link.sshPublicOf(keys.ssh), ...over }, IAT);
+    for (const p of [a, b]) {
+      expect(p).not.toContain("\n");
+      expect(p.length).toBeLessThan(kit.COMMAND_LIMIT);
+    }
+    expect(a.split("'")).toHaveLength(3); // one quoted part, nothing that ends it early
+    expect(b.split("'")).toHaveLength(7);
+    expect(a).not.toContain(kit.enrollToken(SESSION, IAT));
+    console.info(`The offline command: ${a.length} + ${b.length} characters, each of ${kit.COMMAND_LIMIT} at most.`);
+  });
+  it("starts nothing when part 2 comes without part 1", () => {
+    const w = world();
+    const r = w.paste(command().split("\n")[1]);
+    expect(r.stdout + r.stderr).toContain("paste part 1 first");
+    expect(existsSync(join(w.dir, "opsx-connect/connect.py"))).toBe(false);
   });
   it("carries exactly the repository's script and agents, and no secret", () => {
     const w = world();

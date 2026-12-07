@@ -98,6 +98,9 @@ export interface CommandInput {
   /** The session's public keys: answers are encrypted for the first, SSH signs in with the second. */
   publicPem: string;
   sshPublic: string;
+  /** Where the recovery agent may send packages (recovery.conf STORES), and OpsX's signing key for its plans. */
+  recoveryStores?: string[];
+  signingKey?: string;
 }
 
 /**
@@ -119,17 +122,26 @@ export function verified(text: string, mac: string, tokens: string[]): string | 
 function paramsOf(c: CommandInput, iat: number) {
   if (!/^[0-9a-f-]{36}$/.test(c.session)) throw new Error("Bad session id.");
   const der = c.publicPem.replace(/-----[^-]+-----|\s/g, "");
-  return { tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, der, ssh: c.sshPublic, ext: externalId(), token: enrollToken(c.session, iat), exp: iat + TOKEN_SECONDS };
+  return { tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, der, ssh: c.sshPublic, ext: externalId(), token: enrollToken(c.session, iat), exp: iat + TOKEN_SECONDS, sign: c.signingKey ?? "", stores: c.recoveryStores ?? [] };
 }
 
-/** The whole bundle inside the command (about 62,000 characters), for places without internet. xz checks itself. */
-export function offlineCommand(c: CommandInput, iat: number): string {
-  return (
+/**
+ * The whole bundle inside the commands, for places without internet. Too large for one paste, so two lines, each within
+ * CloudShell's limit: the first saves half of the (public) bundle, the second adds the rest, which xz checks as a whole,
+ * and starts the script. Only the second carries the enrollment code. Pasted out of order or cut, nothing starts.
+ */
+export function offlineParts(c: CommandInput, iat: number): [string, string] {
+  const half = Math.ceil(CONNECT_PAYLOAD.length / 2);
+  const first = `mkdir -p ~/opsx-connect && printf %s '${CONNECT_PAYLOAD.slice(0, half)}' > ~/opsx-connect/.bundle-part1 && echo "OpsX: part 1 of 2 saved. Now paste part 2."`;
+  const second =
     "python3 -c 'import base64,gzip,lzma,os,sys;os.umask(63);d=os.path.expanduser(\"~/opsx-connect\");os.makedirs(d+\"/agents\",448,True);" +
-    'f=[x.split(b"\\n",1) for x in lzma.decompress(base64.b85decode(sys.argv[1])).split(b"\\0")]+[[b"params.json",gzip.decompress(base64.b64decode(sys.argv[2]))]];' +
-    `[open(os.path.join(d,n.decode()),"wb").write(t) for n,t in f];os.execv(sys.executable,[sys.executable,d+"/connect.py"])' '${CONNECT_PAYLOAD}' '${gzipSync(JSON.stringify(paramsOf(c, iat)), { level: 9 }).toString("base64")}'`
-  );
+    'q=d+"/.bundle-part1";os.path.exists(q) or sys.exit("OpsX: paste part 1 first.");p=open(q).read()+sys.argv[1];' +
+    'f=[x.split(b"\\n",1) for x in lzma.decompress(base64.b85decode(p)).split(b"\\0")]+[[b"params.json",gzip.decompress(base64.b64decode(sys.argv[2]))]];os.remove(q);' +
+    `[open(os.path.join(d,n.decode()),"wb").write(t) for n,t in f];os.execv(sys.executable,[sys.executable,d+"/connect.py"])' '${CONNECT_PAYLOAD.slice(half)}' '${gzipSync(JSON.stringify(paramsOf(c, iat)), { level: 9 }).toString("base64")}'`;
+  return [first, second];
 }
+/** Both parts, one per line (pasting this whole text in a terminal runs them in order). */
+export const offlineCommand = (c: CommandInput, iat: number): string => offlineParts(c, iat).join("\n");
 
 /** Whether the published bundle is this OpsX's bundle. Until it is published, only the offline command exists. */
 export type Release = { base: string; file: string; sha256: string; key: string; content: string };

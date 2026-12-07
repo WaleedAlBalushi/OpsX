@@ -69,3 +69,27 @@ secrets on purpose, so it can't be a backup engine. Today's control channels (SS
   for the file reader.
 - **A privileged agent is the largest new trust in OpsX**; it is limited as in rule 1, not removed.
 - **Losing every recovery key loses the packages.** That is the price of OpsX never holding them.
+
+## Amendment (7 Dec 2026, P6.3–P6.7 built)
+
+The owner asked for the rest of Phase 6 on 7 Dec 2026 and approved these changes to the decisions above:
+
+1. **Downloads need the password again**, not an MFA step-up: MFA was removed (ADR-0017). SOC lead or admin, the
+   server's download roles, a one-use link valid 10 minutes, audited.
+2. **Restore through OpsX** to a connected server (new): the destination's agent gets `restore_prepare` and
+   `restore_start`, accepts only a plan signed by OpsX after an approval (high risk, another SOC lead or admin, password),
+   fetches the package with a one-job token, checks OpsX's signature and every file, and runs the package's own restore
+   tool. **The recovery key is placed on the destination by an engineer** (`/etc/opsx/recovery-keys`): OpsX still never
+   holds a private key.
+3. **The restore tool is not installed on servers.** OpsX adds it to every package in its store, covered by the signed
+   index; folder packages get it from OpsX or the public `opsx-connect` repository. This keeps the agent's SSM installer
+   document under AWS's 64 KB limit.
+4. **Wazuh** is a new adapter, **partly supported**: configuration, rules, agent keys and alert logs, overlaid on the
+   same Wazuh version installed first; the indexer's data needs its own snapshot.
+5. **Stores in this phase**: OpsX's volume (agents send to an address the owner makes reachable inside the VPC) and a
+   folder on the servers. An S3-compatible off-site store is not built yet (it costs money; the owner chooses it).
+6. **Plans arrive in chunks** (the channel carries 6,000 characters per call); the agent assembles them and checks the
+   signature over the whole plan before anything runs.
+
+Open: the offline connection command (for places without internet) no longer fits one paste with the larger agent
+(about 79,600 of 65,412 characters); the owner decides between two pastes and leaving the recovery agent out of it.

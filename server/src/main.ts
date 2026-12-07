@@ -36,6 +36,7 @@ import { SplunkConfigController } from "./splunk-config/config.controller";
 import { SplunkConfigChangeController } from "./splunk-config/config-change.controller";
 import { ServerFilesController } from "./server-files/server-files.controller";
 import { EnvironmentRecoveryController } from "./recovery/recovery.controller";
+import { RecoveryExportsController, RecoveryTransferController } from "./recovery/exports.controller";
 import { EnvironmentsController } from "./onboarding/environments.controller";
 import { OnboardingController } from "./onboarding/onboarding.controller";
 import { CloudController } from "./cloud/cloud.controller";
@@ -93,6 +94,8 @@ import { CustomerIngestionController } from "./assurance/customer-ingestion.cont
     SplunkConfigChangeController,
     ServerFilesController,
     EnvironmentRecoveryController,
+    RecoveryExportsController,
+    RecoveryTransferController,
     OnboardingController,
     EnvironmentsController,
     CloudController,

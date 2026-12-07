@@ -1,4 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Req } from "@nestjs/common";
+import { signingKeySpki, storeSpecs } from "../recovery/store";
 import { audit, clientIp } from "../audit";
 import { allowedCustomers, CustomerScope } from "../auth/customer-scope";
 import { Roles, type AuthedRequest } from "../auth/guard";
@@ -9,7 +10,7 @@ import { ownRole } from "./aws-account";
 import { confirm } from "./confirm";
 import { closeSessions, disconnectNow, planHash, planOf } from "./disconnect";
 import { tokensOf } from "./session";
-import { CHANGE_CAPS, COMMAND_HOURS, COMMAND_LIMIT, offlineCommand, shortCommand } from "./aws-kit";
+import { CHANGE_CAPS, COMMAND_HOURS, COMMAND_LIMIT, offlineParts, shortCommand } from "./aws-kit";
 import { siemKinds } from "../siem/adapters";
 import { adapterOf } from "./registry";
 import { enrollmentOf } from "./runner";
@@ -125,15 +126,16 @@ export class OnboardingController {
     const known = await query<{ target: string }>("SELECT target FROM enrollments WHERE provider = 'aws_account' AND state = 'active'");
     const [instance, region] = [process.env.OPSX_HOST_INSTANCE, process.env.OPSX_HOST_REGION];
     const input = {
-      session: e.id, principal: (await ownRole())?.arn ?? null, host: instance && region ? { instance, region } : null, known: known.map((k) => k.target.replace("aws:", "")), linked: await linkedInstances(), publicPem: publicOf(keys.pem), sshPublic: sshPublicOf(keys.ssh),
+      session: e.id, principal: (await ownRole())?.arn ?? null, host: instance && region ? { instance, region } : null, known: known.map((k) => k.target.replace("aws:", "")), linked: await linkedInstances(), publicPem: publicOf(keys.pem), sshPublic: sshPublicOf(keys.ssh), signingKey: signingKeySpki(), recoveryStores: await storeSpecs(),
     };
     // A new enrollment code with every copy; the last few stay valid, so a second tab still works.
     const iat = Math.floor(Date.now() / 1000);
     await query("UPDATE enrollments SET facts = jsonb_set(facts, '{auth}', (SELECT COALESCE(jsonb_agg(x), '[]') FROM (SELECT x FROM jsonb_array_elements(COALESCE(facts->'auth', '[]')) x ORDER BY x DESC LIMIT 4) y) || to_jsonb($2::bigint)) WHERE id = $1", [e.id, iat]);
     const command = shortCommand(input, iat);
-    const offline = offlineCommand(input, iat);
+    const offlineSteps = offlineParts(input, iat);
     await audit(req.auth.user, "enrollment.command_issued", { type: "enrollment", id: e.id }, { short: !!command }, clientIp(req));
-    return { command, offline, fitsCloudShell: offline.length <= COMMAND_LIMIT };
+    // The short command is one paste; the offline one is two (each within the limit).
+    return { command, offline: offlineSteps.join("\n"), offlineParts: offlineSteps, fitsCloudShell: (command ?? "").length <= COMMAND_LIMIT && offlineSteps.every((p) => p.length <= COMMAND_LIMIT) };
   }
 
   /** The line the script prints where OpsX can't look by itself. */

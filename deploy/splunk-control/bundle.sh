@@ -25,7 +25,9 @@ fs.writeFileSync(
     "// Recovery agent (ADR-0016): deploy/recovery/{opsx-recover,recover.py,install.sh}.\n" +
     "export const REC_AGENT = " + r("../recovery/opsx-recover") + ";\n" +
     "export const REC_HELPER = " + r("../recovery/recover.py") + ";\n" +
-    "export const REC_INSTALLER = " + r("../recovery/install.sh") + ";\n",
+    "export const REC_INSTALLER = " + r("../recovery/install.sh") + ";\n" +
+    "export const REC_RESTORE = " + r("../recovery/opsx-restore") + ";\n" +
+    "export const REC_README = " + r("../recovery/README-RESTORE.md") + ";\n",
 );
 '
 echo "server/src/operations/splunkctl-bundle.ts updated"
