@@ -396,6 +396,87 @@ print("INSTALLS " + json.dumps(installs))
   });
 });
 
+describe("backup storage on S3 in the same command (ADR-0016 amendment 4)", () => {
+  const B = "opsx-backups-lab-2026";
+  const RULES = [
+    { ID: "opsx-exports-expire", Status: "Enabled", Filter: { Prefix: "exports/" }, Expiration: { Days: 7 } },
+    { ID: "opsx-abort-unfinished-uploads", Status: "Enabled", Filter: { Prefix: "" }, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } },
+  ];
+  const ASK = "Number (Enter = no backup storage now)";
+  const report = (w: ReturnType<typeof world>) => kit.readReport((w.state().reports as string[]).at(-1)!.slice(64))!;
+
+  it("lists the account's buckets, sets up the chosen one after the one yes, proves deletion protection, and tells OpsX", () => {
+    const w = world({ buckets: { [B]: "eu-north-1", "someone-elses-logs": "us-east-1" } });
+    w.paste();
+    const r = w.run([...YES, [ASK, "1"]]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(`1) ${B} (eu-north-1)`);
+    const plan = r.out.slice(r.out.indexOf("This will create or update"), r.out.indexOf("Continue?"));
+    expect(plan).toContain(`Backup storage in bucket ${B} (eu-north-1), stack OpsX-Backup-Storage (new): roles OpsXBackupWriter`);
+    expect(plan).toContain(`Bucket ${B}: lifecycle rules exports/ deleted after 7 days`);
+    const s = w.state();
+    expect(s.bstack).toEqual(["Bucket=" + B, expect.stringMatching(/^Principal=arn:aws:iam::123456789012:role\/OpsX-Server-/), expect.stringMatching(/^PrincipalRoleName=OpsX-Server-/)]);
+    expect(s.btemplate).toBe(readFileSync(resolve(__dirname, "../../../deploy/aws/backup-storage.yaml"), "utf8"));
+    expect(s.lifecycle[B]).toEqual(RULES);
+    expect(s.objects).toEqual([`${B}/probe/connect-deletion-check.txt`]); // AWS refused to delete it
+    expect(r.out).toContain("AWS refused to delete backup data with your own sign-in");
+    expect(report(w)).toMatchObject({ stage: "done", storage: { bucket: B, region: "eu-north-1", ok: true } });
+  });
+
+  it("changes nothing before the yes, and Enter means no backup storage", () => {
+    const w = world({ buckets: { [B]: "eu-north-1" } });
+    w.paste();
+    const no = w.run([...YES.filter(([q]) => q !== "Continue?"), [ASK, "1"], ["Continue?", "n"]]);
+    expect(no.code).toBe(1);
+    expect(w.calls().filter((c) => CHANGES.test(c))).toEqual([]);
+    const none = w.run([...YES, [ASK, ""]]);
+    expect(none.code, none.out).toBe(0);
+    expect([w.state().bstack, w.state().lifecycle, report(w).storage]).toEqual([undefined, undefined, null]);
+  });
+
+  it("never replaces a bucket policy it didn't make, and keeps the bucket's own lifecycle rules", () => {
+    const theirs = '{"Statement":[{"Sid":"TheirOwn"}]}';
+    const w = world({ buckets: { [B]: "eu-north-1", b2: "eu-north-1" }, bpolicy: { [B]: theirs }, lifecycle: { b2: [{ ID: "keep-logs", Status: "Enabled", Filter: { Prefix: "logs/" }, Expiration: { Days: 30 } }] } });
+    w.paste();
+    const r = w.run([...YES, [ASK, "1"]]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(`Backup storage skipped: bucket ${B} has a bucket policy OpsX didn't make`);
+    expect([w.state().bpolicy[B], w.state().bstack]).toEqual([theirs, undefined]);
+    expect(report(w).storage).toMatchObject({ bucket: B, ok: false });
+    const other = w.run([...YES, ["Make a new Splunk token for OpsX? [y/N]", ""], ["Make a new Splunk token for OpsX? [Y/n]", ""], [ASK, "2"]], "--change");
+    expect(other.code, other.out).toBe(0);
+    expect(other.out).toContain("(its own 1 rule(s) kept)");
+    expect(w.state().lifecycle.b2.map((x: { ID: string }) => x.ID)).toEqual(["keep-logs", "opsx-exports-expire", "opsx-abort-unfinished-uploads"]);
+  });
+
+  it("run again: doesn't ask for the bucket OpsX uses, changes nothing when it's current, and updates an older stack", () => {
+    const w = world({ buckets: { [B]: "eu-north-1" } });
+    w.paste();
+    expect(w.run([...YES, [ASK, "1"]]).code).toBe(0);
+    const principal = `arn:aws:iam::${ACCOUNT}:role/OpsX-Server-${kit.instanceTag()}`;
+    w.paste(command({ principal, envs: { [ACCOUNT]: "lab" }, servers: [[S1, [], "l", 1 | 2 | 8, null], [S2, [], "l", 1 | 2 | 8, null]], storage: { bucket: B, region: "eu-north-1" } }));
+    w.clear();
+    const r = w.run([["Apply these changes?", "y"]]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain(ASK);
+    expect(r.out).toContain(`backup storage in bucket ${B}`);
+    expect(w.calls().filter((c) => /OpsX-Backup-Storage.*deploy|cloudformation deploy.*OpsX-Backup-Storage|s3api put-/.test(c))).toEqual([]);
+    expect(report(w).storage).toMatchObject({ bucket: B, ok: true, detail: "unchanged" });
+    writeFileSync(join(w.dir, "world.json"), JSON.stringify({ ...w.state(), btemplate: "old template" }));
+    w.clear();
+    const u = w.run([["Apply these changes?", "y"]]);
+    expect(u.out).toContain("stack OpsX-Backup-Storage (update)");
+    expect(w.calls().filter((c) => c.startsWith("cloudformation deploy --stack-name OpsX-Backup-Storage"))).toHaveLength(1);
+  });
+
+  it("OpsX reads the bucket from the report only when it is well formed", () => {
+    const base = { v: 1, s: SESSION, stage: "done", account: ACCOUNT, regions: ["eu-north-1"], servers: [], msg: "" };
+    expect(kit.readReport(JSON.stringify({ ...base, storage: { b: B, r: "eu-north-1", s: "ok", d: "x" } }))!.storage).toEqual({ bucket: B, region: "eu-north-1", ok: true, detail: "x" });
+    for (const bad of [{ b: "Bad_Name", r: "eu-north-1", s: "ok" }, { b: B, r: "mars", s: "ok" }, { b: B, r: "eu-north-1", s: "maybe" }, "x"])
+      expect(kit.readReport(JSON.stringify({ ...base, storage: bad }))!.storage).toBeNull();
+  });
+});
+
 describe("what it would create", () => {
   it("--review writes documents OpsX recognises, within AWS's 64 KB, that accept two words and unpack to OpsX's files", () => {
     const w = world();

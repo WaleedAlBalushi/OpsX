@@ -43,6 +43,46 @@ def out(v):
 op, region = " ".join(a[:2]), arg("--region")
 name = arg("--name") or arg("--role-name") or arg("--instance-profile-name")
 docs = W["docs"] if "docs" in W else W.setdefault("docs", {})
+# The backup storage stack (OpsX-Backup-Storage) and S3: buckets = {name: region}, bpolicy / lifecycle per bucket.
+if arg("--stack-name") == "OpsX-Backup-Storage":
+    if op == "cloudformation describe-stacks":
+        fail("ValidationError: does not exist") if "bstack" not in W else out({"Stacks": [{"StackStatus": "UPDATE_COMPLETE", "Parameters": [dict(zip(("ParameterKey", "ParameterValue"), p.split("=", 1))) for p in W["bstack"]]}]})
+    if op == "cloudformation get-template":
+        out({"TemplateBody": W.get("btemplate")})
+    if op == "cloudformation deploy":
+        W["bstack"] = arg("--parameter-overrides", True)
+        W["btemplate"] = pathlib.Path(arg("--template-file")).read_text()
+        bucket = dict(p.split("=", 1) for p in W["bstack"])["Bucket"]
+        W.setdefault("bpolicy", {})[bucket] = '{"Statement":[{"Sid":"OpsXBackupTlsOnly"},{"Sid":"OpsXBackupOnlyMaintainerDeletes"}]}'
+        out({})
+    if op == "cloudformation delete-stack":
+        W.pop("bstack", None)
+        out({})
+bucket = arg("--bucket")
+if op == "s3api list-buckets":
+    out({"Buckets": [{"Name": n} for n in W.get("buckets", {})]})
+if op == "s3api get-bucket-location":
+    r = W.get("buckets", {}).get(bucket) or fail("NoSuchBucket")
+    out({"LocationConstraint": None if r == "us-east-1" else r})
+if op == "s3api get-bucket-policy":
+    p = W.get("bpolicy", {}).get(bucket)
+    out({"Policy": p}) if p else fail("NoSuchBucketPolicy")
+if op == "s3api get-bucket-lifecycle-configuration":
+    lc = W.get("lifecycle", {}).get(bucket)
+    out({"Rules": lc}) if lc else fail("NoSuchLifecycleConfiguration")
+if op == "s3api put-bucket-lifecycle-configuration":
+    W.setdefault("lifecycle", {})[bucket] = json.loads(arg("--lifecycle-configuration"))["Rules"]
+    out({})
+if op == "s3api get-public-access-block":
+    out({"PublicAccessBlockConfiguration": {k: True for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")}})
+if op == "s3api put-object":
+    W.setdefault("objects", []).append(bucket + "/" + arg("--key"))
+    out({"ETag": "x"})
+if op == "s3api delete-object":
+    if "OpsXBackup" in W.get("bpolicy", {}).get(bucket, ""):
+        fail("AccessDenied")
+    W["objects"].remove(bucket + "/" + arg("--key"))
+    out({})
 if op == "sts get-caller-identity":
     out({"Account": W["account"]})
 if op == "ec2 describe-regions":

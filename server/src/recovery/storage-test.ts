@@ -101,7 +101,7 @@ async function testSteps(st: Storage, checks: Check[]): Promise<TestResult> {
     m = await assume(st, "Maintainer", null, null);
     add("OpsX upkeep role (OpsXBackupMaintainer)", true, "Assumed for one hour.");
   } catch (e) {
-    add("OpsX upkeep role (OpsXBackupMaintainer)", false, `${errText(e)}. Run deploy/aws/backup-storage.sh in CloudShell first.`);
+    add("OpsX upkeep role (OpsXBackupMaintainer)", false, `${errText(e)}. Run OpsX's connection command (Add connection) in CloudShell and choose this bucket.`);
     return { checks };
   }
   const mc = s3(st, m);

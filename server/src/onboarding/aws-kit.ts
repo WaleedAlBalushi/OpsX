@@ -107,6 +107,8 @@ export interface CommandInput {
   envs?: Record<string, string>;
   /** Where agents upload recovery packages (OPSX_AGENT_URL), so the script can allow servers to reach it. */
   uploadUrl?: string | null;
+  /** The backup bucket OpsX uses (ADR-0016 amendment 4), so a run again doesn't ask for it. */
+  storage?: { bucket: string; region: string } | null;
 }
 
 /**
@@ -138,7 +140,8 @@ function paramsOf(c: CommandInput, iat: number) {
   if (!/^[0-9a-f-]{36}$/.test(c.session)) throw new Error("Bad session id.");
   const der = c.publicPem.replace(/-----[^-]+-----|\s/g, "");
   return { tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, der, ssh: c.sshPublic, ext: externalId(), token: enrollToken(c.session, iat), exp: iat + TOKEN_SECONDS, sign: c.signingKey ?? "", stores: c.recoveryStores ?? [],
-    servers: (c.servers ?? []).slice(0, KNOWN_SERVERS), envs: c.envs ?? {}, uploadUrl: c.uploadUrl ?? null, upload: c.uploadUrl ? Number(/:(\d+)$/.exec(c.uploadUrl)?.[1] ?? 0) || null : null };
+    servers: (c.servers ?? []).slice(0, KNOWN_SERVERS), envs: c.envs ?? {}, uploadUrl: c.uploadUrl ?? null, upload: c.uploadUrl ? Number(/:(\d+)$/.exec(c.uploadUrl)?.[1] ?? 0) || null : null,
+    storage: c.storage ?? null };
 }
 
 /**
@@ -208,6 +211,8 @@ export interface Report {
   environment: "production" | "staging" | "test" | "lab";
   servers: ReportServer[];
   message: string;
+  /** The backup bucket the script set up (ok: deletion protection proven with the person's own sign-in), if any. */
+  storage: { bucket: string; region: string; ok: boolean; detail: string } | null;
 }
 
 const REGION = /^[a-z]{2}(-[a-z]+)+-\d$/;
@@ -233,5 +238,13 @@ export function readReport(text: string): Report | null {
   return {
     session: str(v.s, 40), stage, account: str(v.account, 20), regions, cost: v.cost === true, control: v.control === true, change: v.change === true,
     environment: (["production", "staging", "test", "lab"] as const).find((x) => x === v.env) ?? "production", servers, message: str(v.msg, 300),
+    storage: storageOf(v.storage),
   };
+}
+
+const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+function storageOf(v: unknown): Report["storage"] {
+  const s = (v ?? {}) as Record<string, unknown>;
+  const bucket = str(s.b, 63), region = str(s.r, 30);
+  return BUCKET.test(bucket) && REGION.test(region) && (s.s === "ok" || s.s === "failed") ? { bucket, region, ok: s.s === "ok", detail: str(s.d, 200) } : null;
 }

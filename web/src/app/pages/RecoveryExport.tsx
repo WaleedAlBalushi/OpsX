@@ -509,7 +509,7 @@ export function StoragePanel() {
       {msg && <Note>{msg}</Note>}
       {s && !s.configured && (
         <EmptyNote title="No backup storage connected">
-          First run the one-time set-up in AWS CloudShell (runbook: Recovery, "Backup storage on S3"). Then enter the bucket name here; OpsX finds the account, region and roles itself and tests them.
+          Run the connection command (Add connection) in AWS CloudShell and choose the bucket when it lists them. OpsX then registers and tests it by itself. If the roles exist already, an admin can also enter the bucket's name here.
         </EmptyNote>
       )}
       {s && admin && (

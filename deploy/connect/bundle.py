@@ -20,7 +20,7 @@ FILES = {
     "agents/OpsX-SplunkControl.json": "splunk-control/OpsX-SplunkControl.ssm.json", "agents/OpsX-SplunkConfig.json": "splunk-config/OpsX-SplunkConfig.ssm.json",
     "agents/OpsX-SplunkConfigApply.json": "splunk-config/OpsX-SplunkConfigApply.ssm.json",
     "agents/OpsX-FileRead.json": "server-files/OpsX-FileRead.ssm.json", "agents/OpsX-RecoveryExport.json": "recovery/OpsX-RecoveryExport.ssm.json",
-    "agents/iam-template.json": "connect/iam-template.json",
+    "agents/iam-template.json": "connect/iam-template.json", "agents/backup-storage.yaml": "aws/backup-storage.yaml",
 }
 TIGHT = [{"id": lzma.FILTER_LZMA2, "dict_size": 1 << 20, "lc": 3, "lp": 0, "pb": 0, "mode": lzma.MODE_NORMAL, "nice_len": 273, "mf": lzma.MF_BT4, "depth": 4000}]
 

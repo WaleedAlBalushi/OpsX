@@ -141,8 +141,10 @@ Assessment: [`docs/rebuild/PHASE6_S3_RESTIC_ASSESSMENT.md`](../rebuild/PHASE6_S3
    application: `repos/<customerId>/<serverId>/<appKey>/`. Temporary exports: `exports/<customerId>/<serverId>/…`
    (deleted by a lifecycle rule after 7 days). Each repository password is escrowed to the owner's age recovery keys
    under `escrow/`, so backups stay readable without OpsX.
-3. **No permanent keys.** OpsX's instance role assumes three roles, made once by `deploy/aws/backup-storage.sh` (a
-   CloudFormation stack the owner reviews and runs in CloudShell):
+3. **No permanent keys.** OpsX's instance role assumes three roles, made by the connection command (ADR-0021)
+   after its one yes: it lists the account's buckets, the owner chooses one, and stack `OpsX-Backup-Storage`
+   (`deploy/aws/backup-storage.yaml`) is applied. The command proves deletion protection with the owner's own sign-in and
+   reports the bucket. OpsX then registers it and tests it by itself:
    - `OpsXBackupWriter`: for a source server's job;
    - `OpsXBackupReader`: for a retrieval command or download link;
    - `OpsXBackupMaintainer`: for OpsX's own init, prune, check, usage and escrow.

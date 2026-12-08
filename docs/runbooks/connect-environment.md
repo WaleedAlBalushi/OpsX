@@ -32,6 +32,7 @@ tick says whether engineers may *request* start, stop and restart of that Splunk
 | Read costs too? | About $0.01 per Cost Explorer request, at most 20 a day |
 | Read the Splunk service's status and logs, and start, stop or restart it? | Enter = yes. Each start, stop or restart still needs approval in OpsX |
 | Change Splunk's configuration files later? | Only a permission in AWS; see "Splunk changes" |
+| Where should OpsX keep application backups? | A bucket of this account, by number; Enter = none for now. Asked only while OpsX has no backup bucket. OpsX's roles and bucket policy go there, plus two lifecycle rules next to the bucket's own. A bucket policy OpsX didn't make is never replaced. See runbooks/recovery.md "Backup storage on S3" |
 | Continue? | Before this, nothing is changed |
 | Splunk admin sign-in, per Splunk server | Typed on that server through Session Manager; never sent to OpsX |
 | Allow TCP 8089 from the OpsX server? | Only when needed, and only from OpsX's security group |
@@ -46,6 +47,8 @@ It writes the IAM template and every document to `./opsx-review` and changes not
 `~/opsx-connect`.
 
 **Undo in AWS:** `python3 ~/opsx-connect/connect.py --remove` in CloudShell. Agents on servers stay; each has its own `--uninstall`.
+The backup storage roles are removed only if you answer yes to that separate question. The bucket and its backups always
+stay.
 
 ## When the page says "Needs you"
 

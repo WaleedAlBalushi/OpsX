@@ -2,6 +2,7 @@ import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { audit } from "../audit";
 import { assumeRole, ATTEMPTS, HTTP } from "../aws/client";
 import { one, query } from "../db";
+import { registerStorage } from "../recovery/storage.controller";
 import { ownRole, serversRole } from "./aws-account";
 import { COMMAND_HOURS, enrollToken, readReport, reportName, serverCaps, TOKEN_SECONDS, verified, type Report } from "./aws-kit";
 import { ensureSteps } from "./steps";
@@ -209,9 +210,15 @@ async function configure(e: Enrollment): Promise<StepResult> {
     if (report.stage === "failed")
       return { state: "needs_you", ms: 8_000, detail: `The script stopped: ${report.message || "no reason given"}`, facts, help: { why: "The script in CloudShell didn't finish. What it did so far is kept.", where: "AWS CloudShell", connect: true, instructions: ["Fix the reason, then run the same command again. It goes on where it was."] } };
     if (report.stage !== "done") return { state: "wait", ms: 4_000, detail: report.message || "The script is preparing the servers.", facts };
+    // The backup bucket it set up: registered and tested once per run (this step repeats while servers finish).
+    const s = report.storage;
+    if (s?.ok && e.facts.storageNote === undefined) {
+      facts.storageNote = await registerStorage(s.bucket, s.region, `connection ${e.id}`).catch((err: unknown) => `Backup storage ${s.bucket} not registered: ${err instanceof Error ? err.message : String(err)}`);
+    } else if (s && !s.ok) facts.storageNote = `Backup storage ${s.bucket} not set up: ${s.detail}`;
   }
   const f = await follow({ ...e, facts: { ...e.facts, ...facts } }, ["discover", "install", "authorize", "identify"]);
-  return f ? { ...f, facts } as StepResult : { state: "done", detail: "The agents are installed where they're wanted.", facts };
+  const note = (facts?.storageNote ?? e.facts.storageNote) as string | undefined;
+  return f ? { ...f, facts } as StepResult : { state: "done", detail: `The agents are installed where they're wanted.${note ? ` ${note}` : ""}`.slice(0, 400), facts };
 }
 
 async function connect(e: Enrollment): Promise<StepResult> {

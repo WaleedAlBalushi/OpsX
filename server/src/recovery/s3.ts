@@ -3,7 +3,7 @@ import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from "@aws-sdk
 import { HTTP } from "../aws/client";
 
 // Backup storage on S3 (ADR-0016 amendment 4). OpsX never holds permanent keys: its own role (the default chain, on
-// EC2 the instance role) assumes one of three roles made by deploy/aws/backup-storage.sh, for at most one hour
+// EC2 the instance role) assumes one of three roles that the connection command makes (stack OpsX-Backup-Storage, deploy/aws/backup-storage.yaml), for at most one hour
 // (role chaining). Writer and reader sessions carry customer + server tags (the role allows only that folder) and a
 // session policy that narrows them to one application. The maintainer is OpsX's own upkeep: init, prune, check, usage.
 

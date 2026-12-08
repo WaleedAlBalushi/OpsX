@@ -26,8 +26,37 @@ async function findRegion(bucket: string, accountId: string): Promise<string> {
   return (await c.send(new GetBucketLocationCommand({ Bucket: bucket }))).LocationConstraint || "us-east-1";
 }
 
+/** The bucket OpsX uses, for the connection command (it then doesn't ask again). */
+export async function storageParam(): Promise<{ bucket: string; region: string } | null> {
+  const r = await one<{ bucket: string; region: string }>("SELECT bucket, region FROM backup_storage");
+  return r ?? null;
+}
+
+/**
+ * The connection command set up a backup bucket (ADR-0016 amendment 4): OpsX registers it and tests it. Only a bucket in
+ * OpsX's own account (its roles live there). Nothing happens when that bucket is registered already and its test passed
+ * or runs; a failed or never-run test runs again.
+ */
+export async function registerStorage(bucket: string, region: string, by: string): Promise<string> {
+  if (!BUCKET.test(bucket) || !REGION.test(region)) return "The script reported no valid bucket.";
+  const accountId = (await whoAmI(region)).account;
+  const before = await storageRow();
+  const stale = before?.test_state === "running" && Date.now() - new Date(before.updated_at).getTime() > 10 * 60_000;
+  if (before?.bucket === bucket && before.region === region && (before.test_state === "passed" || (before.test_state === "running" && !stale)))
+    return `Backup storage ${bucket} was registered before; its test ${before.test_state === "passed" ? "passed" : "runs"}.`;
+  if (before?.test_state === "running" && !stale) return `A storage test of ${before.bucket} runs; ${bucket} isn't registered now. Run the command again later.`;
+  await query(
+    `INSERT INTO backup_storage (id, bucket, region, account_id) VALUES (true, $1, $2, $3)
+     ON CONFLICT (id) DO UPDATE SET bucket = $1, region = $2, account_id = $3, test_state = 'never', test_result = NULL, tested_at = NULL, updated_at = NOW()`,
+    [bucket, region, accountId],
+  );
+  await audit({ system: "connection" }, "backup.storage.saved", { type: "backup_storage", id: bucket }, { region, accountId, before: before?.bucket ?? null, by });
+  await startTest(by);
+  return `Backup storage ${bucket} (${region}) registered; OpsX tests it now (Recovery › Backup storage).`;
+}
+
 /** Runs the test in the background; one at a time (a run older than 10 minutes counts as failed). */
-async function startTest(req: AuthedRequest): Promise<void> {
+async function startTest(by: string): Promise<void> {
   const claimed = await one("UPDATE backup_storage SET test_state = 'running', updated_at = NOW() WHERE test_state <> 'running' OR (" + STALE_RUN + ") RETURNING bucket");
   if (!claimed) throw new ConflictException("A test is running already.");
   const s = (await storageRow())!;
@@ -43,7 +72,7 @@ async function startTest(req: AuthedRequest): Promise<void> {
     await query("UPDATE backup_storage SET test_state = $1, test_result = $2, tested_at = NOW(), test_data = $3, updated_at = NOW()",
       [passed ? "passed" : "failed", JSON.stringify(result), !!result.recovery]);
     await audit({ system: "backup-storage" }, "backup.storage.tested", { type: "backup_storage", id: s.bucket },
-      { passed, failed: result.checks.filter((c) => c.state === "fail").map((c) => c.name), by: req.auth.user.username });
+      { passed, failed: result.checks.filter((c) => c.state === "fail").map((c) => c.name), by });
   })().catch((e) => console.error("backup storage test: could not record the result", e instanceof Error ? e.message : e));
 }
 
@@ -72,7 +101,7 @@ export class BackupStorageController {
       region = await findRegion(bucket, accountId);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      throw new BadRequestException(`OpsX could not reach the bucket as OpsXBackupMaintainer: ${msg}. Run deploy/aws/backup-storage.sh in CloudShell first.`);
+      throw new BadRequestException(`OpsX could not reach the bucket as OpsXBackupMaintainer: ${msg}. Run OpsX's connection command (Add connection) in CloudShell and choose this bucket.`);
     }
     if (!REGION.test(region)) throw new BadRequestException(`Unexpected region ${region}.`);
     const before = await storageRow();
@@ -83,7 +112,7 @@ export class BackupStorageController {
       [bucket, region, accountId, req.auth.user.id],
     );
     await audit(req.auth.user, "backup.storage.saved", { type: "backup_storage", id: bucket }, { region, accountId, before: before?.bucket ?? null }, clientIp(req));
-    await startTest(req);
+    await startTest(req.auth.user.username);
     return { bucket, region, accountId, testState: "running" };
   }
 
@@ -91,7 +120,7 @@ export class BackupStorageController {
   @Roles("admin")
   async test(@Req() req: AuthedRequest) {
     if (!(await storageRow())) throw new NotFoundException("Save the bucket first.");
-    await startTest(req);
+    await startTest(req.auth.user.username);
     return { testState: "running" };
   }
 

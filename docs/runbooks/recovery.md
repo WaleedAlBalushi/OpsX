@@ -19,22 +19,24 @@ completeness record and show *completeness not recorded*.
 ## Backup storage on S3 (ADR-0016 amendment 4, being built)
 
 Backups move to one S3 bucket with Restic: each server sends straight to S3, and OpsX holds no permanent keys.
-The set-up happens once.
+The set-up is part of the connection command (ADR-0021), so there is no separate script.
 
-1. **AWS CloudShell** (the account that owns the bucket and runs OpsX): *Actions › Upload file* →
-   `deploy/aws/backup-storage.sh`, then
-
-   ```bash
-   bash backup-storage.sh opsx-backups-lab-2026            # add --review first to only read the plan and template
-   ```
-
-   It finds OpsX's role itself (from the stack the OpsX connection command made) and shows what it will make: three
-   roles, one permission on OpsX's role, a bucket policy and two lifecycle rules. It asks once, applies, and then proves
-   deletion protection with your own sign-in: AWS must refuse to delete `probe/cloudshell-deletion-check.txt`.
-2. **OpsX server**: `cd ~/OpsX; git pull; sg docker -c "cli/opsxctl start"` (adds Restic to the image, migration
+1. **OpsX server**: `cd ~/OpsX; git pull; sg docker -c "cli/opsxctl start"` (adds Restic to the image, migration
    `202612251000`).
-3. **OpsX › Recovery › Backup storage (S3)**: enter the bucket name, then *Save and test*. OpsX finds the account and
-   region, then tests these against AWS:
+2. **OpsX › Add connection › copy the command › AWS CloudShell** (the account that runs OpsX and owns the bucket).
+   - **Account connected before:** it changes nothing else and asks nothing answered before.
+   - **Lists the buckets:** it lists the account's buckets with their Regions. Choose one by number; Enter = none for now.
+   - **One plan, one yes:** next to any other changes, the plan shows
+     - stack `OpsX-Backup-Storage`: three roles, OpsX's right to use them, and a bucket policy;
+     - two lifecycle rules, added next to the bucket's own.
+   - **After the yes:** it applies the plan and proves deletion protection with your own sign-in. AWS must refuse to
+     delete `probe/connect-deletion-check.txt`. Then it reports the bucket to OpsX.
+   - **Never touched:** a bucket policy OpsX didn't make. The command says so and skips the storage.
+   - **Run again:** it doesn't ask for the bucket and changes nothing when it's current. Use `--change` to choose another
+     bucket, and `--review` to read the template without changing anything.
+3. **OpsX registers the bucket and tests it by itself.** It finds the account and region. The connection page says
+   "Backup storage … registered", and **Recovery › Backup storage (S3)** shows each check. An admin can also enter a
+   bucket there and click *Save and test*, or *Test again*. What OpsX tests against AWS:
 
    | Area | What is tested |
    |---|---|
