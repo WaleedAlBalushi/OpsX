@@ -6,13 +6,12 @@ import { REC_RESTORE } from "../operations/splunkctl-bundle";
 import { one, query } from "../db";
 import { proofPublicKey, signProof } from "../security/proof-signing";
 import { agentOf, runAgent, type RecoveryAgent } from "./channel";
-import { evidenceLevel } from "./planner";
 import { RecoveryError } from "./protocol";
 import { checkIntegrity, hashToken, newToken, packagePath, removePackage } from "./store";
 
 // Recovery jobs (ADR-0016): after an approval, OpsX signs a plan, hands it to the agent in chunks and starts it; the
-// worker then polls the agent's status every 15 s and records the result. Exports end in a recorded, signed package;
-// restores end in restore evidence (L3/L4). Every state change is audited.
+// worker then polls the agent's status every 15 s and records the result. Exports end in a recorded, signed package.
+// Restoring is the engineer's, with the package alone (D1): OpsX starts no restores. Every state change is audited.
 
 type Obj = Record<string, unknown>;
 const SYSTEM = { system: "recovery" } as const;
@@ -104,9 +103,10 @@ export async function startExport(jobId: string): Promise<void> {
     const r = await recipients();
     if (r.problem) throw new RecoveryError("failed", r.problem);
     const now = new Date();
-    const pkg = `opsx-recovery-${slug(j.server_name)}-${iso(now).replace(/[-:]/g, "")}-${j.id.slice(0, 8)}`;
-    const { token, hash } = newToken();
     const p = j.preview as Obj;
+    const app = (p.application ?? null) as { key: string; name: string; adapter: string; version: string | null } | null;
+    const pkg = `opsx-recovery-${slug(j.server_name)}${app ? `-${slug(app.name).slice(0, 30)}` : ""}-${iso(now).replace(/[-:]/g, "")}-${j.id.slice(0, 8)}`;
+    const { token, hash } = newToken();
     const key = proofPublicKey();
     const plan: Obj = {
       format: "opsx-plan/1", kind: "export", job: j.id, host: await hostOf(a), serverName: j.server_name,
@@ -117,7 +117,7 @@ export async function startExport(jobId: string): Promise<void> {
       partBytes: p.partBytes, rateLimit: p.rateBytes, estimateBytes: p.estimateBytes,
       exclude: (p.exclusions as Array<{ path: string; why: string }>).filter((e) => !e.why.startsWith("not portable")).map((e) => e.path),
       exclusions: p.exclusions, secrets: p.secrets, notPortable: p.notPortable,
-      components: p.components,
+      components: p.components, application: app,
     };
     await setJob(j.id, { state: "preparing", token_hash: hash, token_expires_at: new Date(now.getTime() + EXPORT_TOKEN_DAYS * 86_400_000), progress: { package: pkg, stage: "preparing" } });
     const ans = await sendPlan(a, "prepare", j.id, plan);
@@ -130,41 +130,6 @@ export async function startExport(jobId: string): Promise<void> {
     const msg = (e as Error).message.slice(0, 600);
     await setJob(jobId, { state: "failed", error: msg, finished_at: new Date(), token_hash: null });
     await audit(SYSTEM, "recovery.export.failed", { type: "recovery_job", id: jobId }, { server: j.server_name, error: msg });
-  }
-}
-
-/** Called once a restore was approved: a signed restore plan for the destination's agent. */
-export async function startRestore(jobId: string): Promise<void> {
-  const j = await jobOf(jobId);
-  if (!j || j.kind !== "restore" || j.state !== "approved") return;
-  try {
-    const a = j.server_id ? await agentOf(j.server_id) : null;
-    if (!a) throw new RecoveryError("failed", "The destination's recovery agent isn't set up.");
-    const pkg = await one<{ id: string; name: string; store_id: string; bytes: string; deleted_at: string | null }>("SELECT id, name, store_id, bytes, deleted_at FROM recovery_packages WHERE id = $1", [j.package_id]);
-    if (!pkg || pkg.deleted_at) throw new RecoveryError("failed", "The package was deleted.");
-    const store = await storeOf(pkg.store_id);
-    if (!store) throw new RecoveryError("failed", "The package's store was removed.");
-    const now = new Date();
-    const { token, hash } = newToken();
-    const o = j.options as Obj;
-    const plan: Obj = {
-      format: "opsx-plan/1", kind: "restore", job: j.id, host: await hostOf(a), createdAt: iso(now),
-      expiresAt: iso(new Date(now.getTime() + PLAN_HOURS * 3_600_000)), package: pkg.name, estimateBytes: Number(pkg.bytes),
-      source: store.kind === "opsx" ? { kind: "opsx", url: `${store.agent_url!.replace(/\/+$/, "")}/api/recovery/fetch/${j.id}`, token, ...(store.tls_pin ? { tlsPin: store.tls_pin } : {}) }
-        : { kind: "folder", path: store.folder },
-      only: o.only ?? null, moveAside: !!o.moveAside, start: !!o.start, pull: !!o.pull,
-    };
-    await setJob(j.id, { state: "preparing", token_hash: hash, token_expires_at: new Date(now.getTime() + PLAN_HOURS * 3_600_000), progress: { stage: "preparing" } });
-    const ans = await sendPlan(a, "restore_prepare", j.id, plan);
-    const bad = failedChecks(ans);
-    if (bad.length) throw new RecoveryError("refused", `The destination isn't ready: ${bad.map((c) => `${c.name} (${c.detail})`).join("; ")}`);
-    await runAgent(a, "restore_start", { job: j.id });
-    await setJob(j.id, { state: "running", started_at: new Date(), progress: { stage: "downloading", checks: ans.checks } });
-    await audit(SYSTEM, "recovery.restore.started", { type: "recovery_job", id: j.id }, { server: j.server_name, package: pkg.name });
-  } catch (e) {
-    const msg = (e as Error).message.slice(0, 600);
-    await setJob(jobId, { state: "failed", error: msg, finished_at: new Date(), token_hash: null });
-    await audit(SYSTEM, "recovery.restore.failed", { type: "recovery_job", id: jobId }, { server: j.server_name, error: msg });
   }
 }
 
@@ -194,7 +159,11 @@ export async function pollJob(jobId: string): Promise<void> {
     if (j.state !== "waiting") await audit(SYSTEM, "recovery.export.waiting", { type: "recovery_job", id: j.id }, { server: j.server_name, note: st.note });
     return setJob(j.id, { state: "waiting", polled_at: new Date(), progress });
   }
-  if (state === "done") return j.kind === "export" ? finishExport(j, a, st, progress) : finishRestore(j, st, progress);
+  if (state === "done") {
+    if (j.kind === "export") return finishExport(j, a, st, progress);
+    // Restores through OpsX were removed (D1); one started before the upgrade ends here, its report on the server.
+    return setJob(j.id, { state: "done", finished_at: new Date(), token_hash: null, polled_at: new Date(), progress: { ...progress, note: "restore report kept on the destination server" } });
+  }
   const final = state === "cancelled" ? "cancelled" : state === "interrupted" ? "interrupted" : "failed";
   await setJob(j.id, { state: final, error: (st.error as string | undefined) ?? null, polled_at: new Date(), progress, ...(final === "interrupted" ? {} : { finished_at: new Date(), token_hash: null }) });
   await audit(SYSTEM, `recovery.${j.kind}.${final}`, { type: "recovery_job", id: j.id }, { server: j.server_name, error: st.error ?? null });
@@ -244,18 +213,6 @@ async function finishExport(j: JobRow, a: RecoveryAgent, st: Obj, progress: Obj)
   await runAgent(a, "cleanup", { job: j.id }).catch(() => undefined);
 }
 
-async function finishRestore(j: JobRow, st: Obj, progress: Obj): Promise<void> {
-  const report = st.reportZ ? inflate(st.reportZ) : null;
-  if (!report) return setJob(j.id, { state: "failed", error: String(st.error ?? "The restore finished without a report."), finished_at: new Date(), token_hash: null, progress });
-  const ev = evidenceLevel(report);
-  await query(
-    `INSERT INTO recovery_tests (package_id, job_id, level, summary, destination, report, via) VALUES ($1, $2, $3, $4, $5, $6, 'opsx')`,
-    [j.package_id, j.id, ev.level, ev.summary, j.server_name, JSON.stringify(report)],
-  );
-  await setJob(j.id, { state: "done", finished_at: new Date(), token_hash: null, polled_at: new Date(), progress: { ...progress, summary: ev.summary, level: ev.level } });
-  await audit(SYSTEM, "recovery.restore.done", { type: "recovery_job", id: j.id }, { server: j.server_name, summary: ev.summary, level: ev.level });
-}
-
 /** A schedule keeps its newest `keep_last` packages; older ones in OpsX's store are deleted (held ones never). */
 export async function applyRetention(scheduleId: string): Promise<void> {
   const s = await one<{ keep_last: number }>("SELECT keep_last FROM recovery_schedules WHERE id = $1", [scheduleId]);
@@ -289,7 +246,7 @@ export async function recheckIntegrity(limit = 20): Promise<void> {
 }
 
 /** Is this token valid for this job and purpose right now? (Hash compare; tokens end with their job.) */
-export async function tokenJob(jobId: string, token: string, kind: "export" | "restore"): Promise<JobRow | null> {
+export async function tokenJob(jobId: string, token: string, kind: "export"): Promise<JobRow | null> {
   if (!/^[0-9a-f-]{36}$/.test(jobId) || !token) return null;
   const j = await one<JobRow & { token_hash: string | null; token_expires_at: Date | null }>("SELECT * FROM recovery_jobs WHERE id = $1", [jobId]);
   if (!j || j.kind !== kind || !j.token_hash || j.token_hash !== hashToken(token)) return null;

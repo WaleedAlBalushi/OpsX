@@ -10,10 +10,10 @@ import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Panel } from "../aws/kit";
 import { CopyButton, fieldCls } from "./SplunkConfig";
 
-// Recovery exports, packages, restores, schedules and keys (ADR-0016, P6.3–P6.7). Owner API: /api/recovery/*.
-// One flow per server: choose what goes in → preview (size, risks, downtime, compatibility) → request → a SOC lead or
-// admin other than you approves → live progress → package (integrity L1) → restore test (L3/L4). "Recoverable" needs
-// L4 on a package whose files still pass L1. Nothing here decrypts a package: OpsX never holds a private key.
+// Application backups (ADR-0016, P6.3–P6.7). Owner API: /api/recovery/*. One card per application: Back up now,
+// a backup policy (schedule + retention, approved once), history and download. A backup is "verified" when every
+// completeness check passed on the server and OpsX re-read every file against the signed index. OpsX restores nothing:
+// the package works without OpsX (its README and encrypted APPLICATION.md). OpsX never holds a private key.
 
 type Obj = Record<string, unknown>;
 export interface PackageRow {
@@ -21,8 +21,10 @@ export interface PackageRow {
   integrity_at: string | null; integrity_ok: boolean | null; integrity_detail: string | null; held: boolean; deleted_at: string | null;
   store: string; store_kind: string; off_site: boolean; folder: string | null; level: number | null;
   last_test: { level: number; summary: string; at: string; via: string; destination: string | null } | null;
-  components: Array<{ name: string; adapter: string; bytes: number }>;
+  components: Array<{ name: string; adapter: string; bytes: number; complete?: boolean | null; checks?: number; checksPassed?: number }>;
+  app_key: string | null; status: PackageStatus;
 }
+type PackageStatus = "verified" | "complete" | "incomplete" | "damaged" | "unchecked";
 interface JobRow {
   id: string; kind: "export" | "restore"; server_id: string | null; server_name: string; package_id: string | null; state: string; risk: string; reason: string;
   progress: Obj | null; error: string | null; requested_at: string; decided_at: string | null; started_at: string | null; finished_at: string | null;
@@ -63,15 +65,15 @@ const STATE: Record<string, [string, Tone]> = {
 };
 const SUPPORT: Record<string, string> = { supported: "Supported, not yet restore-tested", partial: "Partly supported", generic: "Files only: restore not verified", verified: "Restore verified" };
 
-/** Evidence of one package, in words: L4 recoverable … L0 stored. */
-export function evidence(p: Pick<PackageRow, "integrity_ok" | "level" | "store_kind" | "state">): [string, Tone] {
-  if (p.integrity_ok === false) return ["Damaged: failed its integrity check", "bad"];
-  if (p.state !== "complete") return ["Incomplete package", "warn"];
-  if (p.level === 4 && (p.integrity_ok || p.store_kind !== "opsx")) return ["L4 · restore and application checks passed", "ok"];
-  if (p.level === 3) return ["L3 · restored, application checks not all passed", "warn"];
-  if (p.level === 2) return ["L2 · decrypted, nothing restored yet", "warn"];
-  if (p.integrity_ok) return ["L1 · intact, never restore-tested", "info"];
-  return ["L0 · stored, not checked yet", "unk"];
+/** A backup's state, in words. Verified = complete on the server and every file intact in OpsX's store. */
+export function evidence(p: { status: PackageStatus; store_kind: string }): [string, Tone] {
+  switch (p.status) {
+    case "verified": return ["Verified: complete, every file intact", "ok"];
+    case "damaged": return ["Damaged: a file failed its integrity check", "bad"];
+    case "incomplete": return ["Incomplete: a completeness check failed", "warn"];
+    case "complete": return p.store_kind === "opsx" ? ["Complete; integrity check pending", "info"] : ["Complete; in a server folder (check it there)", "info"];
+    default: return ["Stored; completeness not recorded (older agent)", "unk"];
+  }
 }
 
 function useAct(reload: () => void) {
@@ -259,11 +261,11 @@ export function JobsPanel({ serverId }: { serverId?: string }) {
   const decider = me?.role === "soc_lead" || me?.role === "admin";
   const rows = d.data ?? [];
   return (
-    <Panel title="Exports and restores" note="Requests, approvals and live progress. The page follows a running job by itself.">
+    <Panel title="Backup requests" note="Approvals and live progress. The page follows a running backup by itself.">
       <ErrorBlock error={d.error} what="the jobs" />
       <ErrorBlock error={err} what="the action" />
       {!d.data && !d.error && <LoadingBlock rows={3} />}
-      {d.data && rows.length === 0 && <p className="text-sm text-muted-foreground">No export or restore yet.</p>}
+      {d.data && rows.length === 0 && <p className="text-sm text-muted-foreground">No backup requested yet.</p>}
       <ul className="divide-y">
         {rows.slice(0, 30).map((j) => {
           const [word, tone] = STATE[j.state] ?? [j.state, "unk"];
@@ -272,7 +274,7 @@ export function JobsPanel({ serverId }: { serverId?: string }) {
             <li key={j.id} className="space-y-1 py-3 text-sm">
               <p className="flex flex-wrap items-center gap-2">
                 <StatusBadge tone={tone} label={word} />
-                <span className="font-medium">{j.kind === "export" ? "Export" : "Restore"} · {j.server_name}</span>
+                <span className="font-medium">{j.kind === "export" ? "Backup" : "Restore (before OpsX stopped restoring)"} · {j.server_name}</span>
                 <StatusBadge tone={RISK[j.risk] ?? "unk"} label={`${j.risk} risk`} />
                 <span className="text-muted-foreground">by {j.requested_by ?? "a schedule"} {agoText(j.requested_at)}{j.decided_by ? ` · ${j.state === "rejected" ? "rejected" : "approved"} by ${j.decided_by}${j.admin_override ? " (Admin Override)" : ""}` : ""}</span>
               </p>
@@ -295,7 +297,7 @@ export function JobsPanel({ serverId }: { serverId?: string }) {
                     <Button size="sm" variant="outline" disabled={busy || note.trim().length < 5} onClick={() => void act(() => api.post(`/recovery/jobs/${j.id}/reject`, { note }))}>Reject</Button>
                   </>
                 )}
-                {["waiting", "interrupted"].includes(j.state) && <Button size="sm" disabled={busy} onClick={() => void act(() => api.post(`/recovery/jobs/${j.id}/continue`))}>Continue</Button>}
+                {j.kind === "export" && ["waiting", "interrupted"].includes(j.state) && <Button size="sm" disabled={busy} onClick={() => void act(() => api.post(`/recovery/jobs/${j.id}/continue`))}>Continue</Button>}
                 {["pending_approval", "approved", "preparing", "running", "waiting", "interrupted"].includes(j.state) && (
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => api.post(`/recovery/jobs/${j.id}/cancel`))}>Cancel</Button>
                 )}
@@ -310,21 +312,19 @@ export function JobsPanel({ serverId }: { serverId?: string }) {
 
 // ---- Packages: evidence, download, restore, tests --------------------------------------------------------------------
 
-export function PackagesPanel({ serverId, servers: given }: { serverId?: string; servers?: Array<{ id: string; name: string; configured: boolean }> }) {
+export function PackagesPanel({ serverId, appKey: app, bare }: { serverId?: string; appKey?: string; bare?: boolean }) {
   const me = useAuth().me?.user;
-  const sv = useLoad(() => (given ? Promise.resolve(null) : api.get<{ servers: Array<{ id: string; name: string; configured: boolean }> }>("/recovery/servers")), [given]);
-  const servers = given ?? sv.data?.servers ?? [];
   const d = useLoad(() => api.get<PackageRow[]>(`/recovery/packages${serverId ? `?serverId=${serverId}` : ""}`), [serverId]);
   const { busy, err, msg, act } = useAct(d.reload);
   const [open, setOpen] = useState<string | null>(null);
-  const rows = (d.data ?? []).filter((p) => !p.deleted_at);
-  return (
-    <Panel title="Packages" note="Each package: where it is, whether its files are intact (L1), and what restore tests proved (L2–L4).">
+  const rows = (d.data ?? []).filter((p) => !p.deleted_at && (!app || p.app_key === app));
+  const body = (
+    <>
       <ErrorBlock error={d.error} what="the packages" />
       <ErrorBlock error={err} what="the action" />
       {msg && <Note>{msg}</Note>}
       {!d.data && !d.error && <LoadingBlock rows={3} />}
-      {d.data && rows.length === 0 && <EmptyNote title="No package yet">Export a server to create the first one.</EmptyNote>}
+      {d.data && rows.length === 0 && <EmptyNote title="No backup yet">Back up an application to create the first one.</EmptyNote>}
       <ul className="divide-y">
         {rows.map((p) => {
           const [word, tone] = evidence(p);
@@ -335,31 +335,31 @@ export function PackagesPanel({ serverId, servers: given }: { serverId?: string;
                 <span className="font-medium">{p.server_name}</span>
                 <span className="text-muted-foreground">{when(p.created_at)} · {bytes(p.bytes)} · {p.store}{p.store_kind === "opsx" && !p.off_site ? " (not off-site)" : ""}{p.held ? " · on hold" : ""}</span>
               </button>
-              {open === p.id && <PackageActions p={p} servers={servers} busy={busy} act={act} role={me?.role ?? "viewer"} />}
+              {open === p.id && <PackageActions p={p} busy={busy} act={act} role={me?.role ?? "viewer"} />}
             </li>
           );
         })}
       </ul>
-    </Panel>
+    </>
+  );
+  return bare ? <div className="space-y-2">{body}</div> : (
+    <Panel title="Backups" note="Each backup: where it is, whether every completeness check passed, and whether its files are intact.">{body}</Panel>
   );
 }
 
-function PackageActions({ p, servers, busy, act, role }: { p: PackageRow; servers: Array<{ id: string; name: string; configured: boolean }>; busy: boolean; act: (f: () => Promise<unknown>, done?: string) => Promise<void>; role: string }) {
+function PackageActions({ p, busy, act, role }: { p: PackageRow; busy: boolean; act: (f: () => Promise<unknown>, done?: string) => Promise<void>; role: string }) {
   const [pw, setPw] = useState("");
-  const [dest, setDest] = useState("");
-  const [reason, setReason] = useState("");
-  const [moveAside, setMoveAside] = useState(false);
-  const [start, setStart] = useState(false);
   const [report, setReport] = useState("");
   const decider = role === "soc_lead" || role === "admin";
   return (
     <div className="mt-2 space-y-3 rounded-xl border bg-card p-3">
       <p className="text-xs text-muted-foreground">
-        <span className="font-mono">{p.name}</span> · {p.files} files · {p.components.map((c) => `${c.name} ${bytes(c.bytes)}`).join(", ")}
+        <span className="font-mono">{p.name}</span> · {p.files} files · {p.components.map((c) => `${c.name} ${bytes(c.bytes)}${c.checks ? ` (${c.checksPassed}/${c.checks} checks)` : ""}`).join(", ")}
         {p.integrity_detail ? ` · integrity: ${p.integrity_detail} (${agoText(p.integrity_at) ?? "—"})` : ""}
         {p.last_test ? ` · last test: ${p.last_test.summary.replace("_", " ")} on ${p.last_test.destination ?? "?"} (${p.last_test.via === "opsx" ? "run by OpsX" : "report imported"}) ${agoText(p.last_test.at)}` : " · never restore-tested"}
       </p>
-      {p.store_kind !== "opsx" && <Note>This package is in {p.folder} on {p.server_name}. Copy that folder anywhere; restore with the tool from Keys and stores (Download opsx-restore).</Note>}
+      {p.store_kind !== "opsx" && <Note>This package is in {p.folder} on {p.server_name}. Copy that folder anywhere; it needs no OpsX.</Note>}
+      <p className="text-xs text-muted-foreground">Using it without OpsX: README-RESTORE.md (plain) and APPLICATION.md.age (decrypt with your recovery key: contents, versions, compatibility and the commands for Linux and Windows).</p>
       <div className="flex flex-wrap items-center gap-2">
         {p.store_kind === "opsx" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/verify`), "Integrity checked.")}>Check integrity now</Button>}
         {decider && p.store_kind === "opsx" && (
@@ -375,24 +375,6 @@ function PackageActions({ p, servers, busy, act, role }: { p: PackageRow; server
         {decider && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/hold`, { held: !p.held }))}>{p.held ? "Release hold" : "Hold"}</Button>}
         {role === "admin" && !p.held && <Button size="sm" variant="ghost" className="text-status-bad" disabled={busy || !pw} onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/delete`, { password: pw }), "Deleted.")}>Delete (password)</Button>}
       </div>
-      {role !== "viewer" && (
-        <Disclose title="Restore to a connected server">
-          <div className="space-y-2 p-3 text-sm">
-            <p className="text-muted-foreground">The destination's agent fetches the package, checks its signature and every file, and restores with the package's own tool. Nothing existing is overwritten. The recovery key must be on the destination in /etc/opsx/recovery-keys/ (OpsX never holds it).</p>
-            <div className="flex flex-wrap items-end gap-2">
-              <select className={fieldCls} value={dest} onChange={(e) => setDest(e.target.value)} aria-label="Destination">
-                <option value="">Destination…</option>
-                {servers.filter((s) => s.configured).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-              <label className="flex items-center gap-1"><input type="checkbox" checked={moveAside} onChange={(e) => setMoveAside(e.target.checked)} /> move existing folders aside</label>
-              <label className="flex items-center gap-1"><input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} /> start services after</label>
-              <Input className="h-8 min-w-60 flex-1" placeholder="Why (e.g. restore test before the move)" value={reason} onChange={(e) => setReason(e.target.value)} />
-              <Button size="sm" disabled={busy || !dest || reason.trim().length < 5} onClick={() => void act(() => api.post("/recovery/restores", { packageId: p.id, serverId: dest, moveAside, start, reason }), "Restore requested: another SOC lead or admin approves it.")}>Request restore</Button>
-            </div>
-            <p className="text-xs text-muted-foreground">On the destination, once: <span className="font-mono">sudo install -d -m 700 /etc/opsx/recovery-keys && sudo install -m 600 /dev/stdin /etc/opsx/recovery-keys/primary.key</span> (paste the key, then Ctrl+D).</p>
-          </div>
-        </Disclose>
-      )}
       {role !== "viewer" && (
         <Disclose title="Import a restore report (a restore done outside OpsX)">
           <div className="space-y-2 p-3 text-sm">
@@ -486,17 +468,15 @@ export function KeysPanel() {
 
 // ---- Schedules ---------------------------------------------------------------------------------------------------------
 
-export function SchedulesPanel({ servers }: { servers: Array<{ id: string; name: string; configured: boolean }> }) {
+export function SchedulesPanel() {
   const me = useAuth().me?.user;
   const d = useLoad(() => api.get<Array<Obj & { id: string; server: string; store: string; interval_hours: number; keep_last: number; enabled: boolean; approved_by: string | null; created_by: string | null; next_run_at: string | null; last_run_at: string | null }>>("/recovery/schedules"), []);
-  const setup = useLoad(() => api.get<Setup>("/recovery/setup"), []);
   const { busy, err, msg, act } = useAct(d.reload);
-  const [f, setF] = useState({ serverId: "", storeId: "", intervalHours: 24, keepLast: 7 });
   const [pw, setPw] = useState("");
   const admin = me?.role === "admin";
   const decider = me?.role === "soc_lead" || admin;
   return (
-    <Panel title="Scheduled backups" note="Each schedule is approved once by a SOC lead or admin other than its creator; then every run goes ahead without a new approval. Scheduled exports never stop a service.">
+    <Panel title="Backup policies" note="Each policy is approved once by a SOC lead or admin other than its creator; then every routine run goes ahead without a new approval. Scheduled backups never stop a service. Add one from an application's card.">
       <ErrorBlock error={d.error} what="the schedules" />
       <ErrorBlock error={err} what="the change" />
       {msg && <Note>{msg}</Note>}
@@ -504,7 +484,7 @@ export function SchedulesPanel({ servers }: { servers: Array<{ id: string; name:
         {(d.data ?? []).map((s) => (
           <li key={s.id} className="flex flex-wrap items-center gap-2 py-2">
             <StatusBadge tone={s.enabled ? "ok" : s.approved_by ? "unk" : "info"} label={s.enabled ? "On" : s.approved_by ? "Paused" : "Waiting for approval"} />
-            <span className="font-medium">{s.server}</span>
+            <span className="font-medium">{s.server}{s.app ? ` · ${String(s.app)}` : " · whole server (older policy)"}</span>
             <span className="text-muted-foreground">every {s.interval_hours} h · keep {s.keep_last} · {s.store}{s.next_run_at ? ` · next ${when(s.next_run_at)}` : ""}{s.last_run_at ? ` · last ${agoText(s.last_run_at)}` : ""}</span>
             {!s.approved_by && decider && s.created_by !== me?.name && (
               <>
@@ -517,16 +497,117 @@ export function SchedulesPanel({ servers }: { servers: Array<{ id: string; name:
           </li>
         ))}
       </ul>
-      {d.data && !d.data.length && <p className="text-sm text-muted-foreground">No schedule yet.</p>}
-      {admin && (
-        <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
-          <select className={fieldCls} value={f.serverId} onChange={(e) => setF({ ...f, serverId: e.target.value })} aria-label="Server"><option value="">Server…</option>{servers.filter((s) => s.configured).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          <select className={fieldCls} value={f.storeId} onChange={(e) => setF({ ...f, storeId: e.target.value })} aria-label="Store"><option value="">Store…</option>{(setup.data?.stores ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          <label className="flex items-center gap-1">every <Input type="number" className="h-8 w-20" value={f.intervalHours} min={1} max={720} onChange={(e) => setF({ ...f, intervalHours: Number(e.target.value) })} /> h</label>
-          <label className="flex items-center gap-1">keep <Input type="number" className="h-8 w-20" value={f.keepLast} min={1} max={365} onChange={(e) => setF({ ...f, keepLast: Number(e.target.value) })} /></label>
-          <Button size="sm" disabled={busy || !f.serverId || !f.storeId} onClick={() => void act(() => api.post("/recovery/schedules", { ...f, options: {} }), "Schedule created: it runs once another SOC lead or admin approves it.")}>Add schedule</Button>
+      {d.data && !d.data.length && <p className="text-sm text-muted-foreground">No backup policy yet.</p>}
+    </Panel>
+  );
+}
+
+// ---- Applications: the dashboard ---------------------------------------------------------------------------------------
+
+interface AppRow {
+  key: string; name: string; adapter: string; support: string; version: string | null; bytes: number | null; packages: number; storageBytes: number;
+  lastBackup: { id: string; name: string; at: string; bytes: number; storeKind: string; integrityAt: string | null; status: PackageStatus } | null;
+  policy: { id: string; interval_hours: number; keep_last: number; enabled: boolean; approved_at: string | null; next_run_at: string | null; last_run_at: string | null; store: string } | null;
+  job: { id: string; state: string; risk: string; progress: Obj | null; requested_at: string } | null;
+}
+export interface AppServer { serverId: string; serverName: string; discoveredAt: string | null; exportsEnabled: boolean; busy: boolean; apps: AppRow[] }
+
+/** Is the last backup older than its policy allows (two intervals), or a week without a policy? */
+export const overdue = (a: AppRow) =>
+  !!a.lastBackup && Date.now() - new Date(a.lastBackup.at).getTime() > (a.policy?.approved_at ? 2 * a.policy.interval_hours * 3_600_000 : 7 * 864e5);
+
+export function AppsDashboard({ servers, reload }: { servers: AppServer[]; reload: () => void }) {
+  const live = servers.some((s) => s.apps.some((a) => a.job && ["approved", "preparing", "running"].includes(a.job.state)));
+  useEffect(() => {
+    if (!live) return;
+    const t = window.setInterval(reload, 5000);
+    return () => window.clearInterval(t);
+  }, [live, reload]);
+  const shown = servers.filter((s) => s.apps.length);
+  if (!shown.length)
+    return <EmptyNote title="No application discovered yet">Set up the recovery agent on a server and run Discover (Servers, below); each application it finds gets a card here.</EmptyNote>;
+  return (
+    <div className="space-y-5">
+      {shown.map((s) => (
+        <section key={s.serverId} aria-label={s.serverName} className="space-y-2">
+          <h2 className="flex flex-wrap items-baseline gap-2 font-heading text-base font-medium">
+            {s.serverName}
+            <span className="text-xs font-normal text-muted-foreground">discovered {agoText(s.discoveredAt) ?? "—"}{s.exportsEnabled ? "" : " · backups not enabled on this server yet (run the agent install again)"}</span>
+          </h2>
+          <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+            {s.apps.map((a) => <AppBackupCard key={a.key} s={s} a={a} reload={reload} />)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function AppBackupCard({ s, a, reload }: { s: AppServer; a: AppRow; reload: () => void }) {
+  const role = useAuth().me?.user.role ?? "viewer";
+  const setup = useLoad(() => api.get<Setup>("/recovery/setup"), []);
+  const { busy, err, msg, act } = useAct(reload);
+  const [view, setView] = useState<"none" | "schedule" | "history">("none");
+  const [note, setNote] = useState<string | null>(null);
+  const [f, setF] = useState({ storeId: "", intervalHours: 24, keepLast: 7 });
+  const last = a.lastBackup;
+  const [word, tone]: [string, Tone] = !last ? ["No backup yet", "unk"] : overdue(a) ? [`Last backup ${agoText(last.at)}: overdue`, "warn"] : evidence({ status: last.status, store_kind: last.storeKind });
+  const job = a.job;
+  const p = (job?.progress ?? {}) as Obj;
+  const stores = setup.data?.stores ?? [];
+  const engineer = role !== "viewer";
+  return (
+    <li className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-sm">
+      <div>
+        <p className="flex flex-wrap items-center gap-2 font-medium">{a.name}{a.version && <span className="text-xs font-normal text-muted-foreground">{a.version}</span>}</p>
+        <p className="text-xs text-muted-foreground">{SUPPORT[a.support] ?? a.support}{a.bytes != null ? ` · about ${bytes(a.bytes)}` : ""}</p>
+      </div>
+      <StatusBadge tone={tone} label={word} />
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        <dt className="text-muted-foreground">Last backup</dt><dd>{last ? `${when(last.at)} · ${bytes(last.bytes)}` : "—"}</dd>
+        <dt className="text-muted-foreground">Stored</dt><dd>{a.packages ? `${bytes(a.storageBytes)} in ${a.packages} backup${a.packages === 1 ? "" : "s"}` : "nothing"}</dd>
+        <dt className="text-muted-foreground">Schedule</dt>
+        <dd>{!a.policy ? "none" : !a.policy.approved_at ? "waiting for approval" : !a.policy.enabled ? "paused" : `every ${a.policy.interval_hours} h, keep ${a.policy.keep_last} · next ${when(a.policy.next_run_at)}`}</dd>
+      </dl>
+      {job && (
+        <p className="flex flex-wrap items-center gap-2 text-xs" role="status">
+          <StatusBadge tone={(STATE[job.state] ?? [job.state, "unk"])[1]} label={(STATE[job.state] ?? [job.state])[0]} />
+          {p.bytesIn != null && <span className="tabular-nums">{bytes(Number(p.bytesIn))} read{p.rate ? ` · ${bytes(Number(p.rate))}/s` : ""}</span>}
+          {job.state === "pending_approval" && <span className="text-muted-foreground">a SOC lead or admin approves it under Backup requests</span>}
+        </p>
+      )}
+      <ErrorBlock error={err} what="the backup" />
+      {msg && <Note>{msg}</Note>}
+      {note && <Note>{note}</Note>}
+      <div className="mt-auto flex flex-wrap gap-2">
+        {engineer && (
+          <Button size="sm" disabled={busy || !!job || s.busy || !s.exportsEnabled} title={s.busy ? "A backup is running on this server: one at a time." : undefined}
+            onClick={() => void act(async () => setNote((await api.post<{ note: string }>("/recovery/apps/backup", { serverId: s.serverId, appKey: a.key })).note))}>
+            Back up now
+          </Button>
+        )}
+        {role === "admin" && !a.policy && <Button size="sm" variant="outline" disabled={busy} onClick={() => setView(view === "schedule" ? "none" : "schedule")} aria-expanded={view === "schedule"}>Schedule</Button>}
+        <Button size="sm" variant="outline" disabled={!a.packages} onClick={() => setView(view === "history" ? "none" : "history")} aria-expanded={view === "history"}>History and download</Button>
+      </div>
+      {view === "schedule" && (
+        <div className="space-y-2 rounded-lg border p-3">
+          <p className="text-xs text-muted-foreground">A backup policy for {a.name}: another SOC lead or admin approves it once; then scheduled runs and Back up now need no further approval. It never stops a service; secrets still need an approval each time.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <select className={fieldCls} value={f.storeId} onChange={(e) => setF({ ...f, storeId: e.target.value })} aria-label="Store">
+              <option value="">Store…</option>
+              {stores.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+            <label className="flex items-center gap-1">every <Input type="number" className="h-8 w-20" value={f.intervalHours} min={1} max={720} onChange={(e) => setF({ ...f, intervalHours: Number(e.target.value) })} /> h</label>
+            <label className="flex items-center gap-1">keep <Input type="number" className="h-8 w-20" value={f.keepLast} min={1} max={365} onChange={(e) => setF({ ...f, keepLast: Number(e.target.value) })} /></label>
+            <Button size="sm" disabled={busy || !f.storeId} onClick={() => void act(async () => {
+              await api.post("/recovery/schedules", { serverId: s.serverId, appKey: a.key, ...f, options: {} });
+              setView("none");
+            }, "Policy created: it runs once another SOC lead or admin approves it (Backup policies, below).")}>Create policy</Button>
+          </div>
+          {setup.data && !stores.length && <p className="text-xs text-status-warn">No store yet: an admin adds one under Settings.</p>}
         </div>
       )}
-    </Panel>
+      {view === "history" && <PackagesPanel serverId={s.serverId} appKey={a.key} bare />}
+    </li>
   );
 }

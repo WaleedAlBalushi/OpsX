@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appKey, evidenceLevel, outOfScope, planExport } from "./planner";
+import { appKey, appsOf, evidenceLevel, outOfScope, planExport } from "./planner";
 
 // A discovered server like the lab's: Splunk with a hot bucket, PostgreSQL, Docker with a database container, OpsX,
 // Wazuh, an application folder, and secrets.
@@ -85,6 +85,17 @@ describe("export planner", () => {
     const p = planExport(inv, { apps: [appKey(inv.apps[1])], folders: ["/opt/app"], linux: false });
     expect(p.components.map((c) => [c.adapter, c.support])).toEqual([["postgresql", "supported"], ["files", "generic"]]);
     expect(p.estimateBytes).toBe(57e6 + 5e6);
+  });
+
+  it("lists each application once, with a key that plans exactly that application", () => {
+    const apps = appsOf(inv);
+    expect(apps.map((a) => a.key)).toEqual(["splunk:/opt/splunk", "postgresql:/var/lib/postgresql/16/main", "postgresql:shopdb", "opsx:deploy", "wazuh:Wazuh", "docker:docker"]);
+    for (const a of apps) {
+      const p = planExport(inv, { apps: [a.key], linux: false });
+      expect(p.components.map((c) => c.adapter)).toEqual([a.adapter]);
+      expect(p.application?.key).toBe(a.key);
+    }
+    expect(planExport(inv, {}).application).toBeNull();
   });
 
   it("lists the paths the agent's own scope wouldn't allow", () => {

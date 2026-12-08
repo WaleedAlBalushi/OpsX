@@ -42,6 +42,8 @@ export interface Preview {
   compatibility: { arch: string | null; os: string | null; family: string | null; needFreeBytes: number; notes: string[] };
   partBytes: number;
   rateBytes: number;
+  /** Set when the plan is one application's backup (apps = [its key]); names the package and the dashboard row. */
+  application: AppSummary | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -55,6 +57,19 @@ export const LINUX_PATHS = ["/etc/systemd/system", "/etc/cron.d", "/etc/crontab"
 export function appKey(a: Obj): string {
   const ad = String(a.adapter ?? "files");
   return `${ad}:${str(a.home) ?? str(a.dataDir) ?? str(a.container) ?? str(a.project) ?? str(a.name) ?? "?"}`;
+}
+
+export interface AppSummary { key: string; name: string; adapter: string; support: string; version: string | null; bytes: number | null }
+
+/** The applications a server can back up one by one: each discovered application (one in a container is part of the
+ *  Docker application) plus Docker itself when it is reachable. Same keys as appKey, so planExport({apps:[key]}) fits. */
+export function appsOf(inv: Obj): AppSummary[] {
+  const res: AppSummary[] = arr(inv.apps).filter((a) => a.adapter !== "docker").map((a) => ({
+    key: appKey(a), name: String(a.name ?? a.adapter), adapter: String(a.adapter), support: String(a.support ?? "generic"), version: str(a.version), bytes: num(a.bytes),
+  }));
+  const d = (inv.docker ?? null) as Obj | null;
+  if (d?.reachable) res.push({ key: "docker:docker", name: "Docker (compose projects, volumes, images)", adapter: "docker", support: "supported", version: str(d.version), bytes: null });
+  return res;
 }
 
 const isPath = (p: string) => /^\/[^\0]*$/.test(p) && !p.split("/").includes("..");
@@ -190,6 +205,7 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
     compatibility: { arch: str(host.arch), os: str(os.pretty), family: str(os.family), needFreeBytes: Math.ceil(estimateBytes * 1.1), notes },
     partBytes: Math.min(4096, Math.max(16, Math.round(o.partMiB ?? 1024))) * 1024 * 1024,
     rateBytes: Math.max(0, Math.round(o.rateMiB ?? 50)) * 1024 * 1024,
+    application: o.apps?.length === 1 && !o.folders?.length ? (appsOf(inv).find((a) => a.key === o.apps![0]) ?? null) : null,
   };
 }
 

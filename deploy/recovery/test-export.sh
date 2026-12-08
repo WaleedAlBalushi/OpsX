@@ -109,6 +109,31 @@ docker cp "opsx-rt-src:/backup/opsx-recovery-opsx-rt-src-test/PACKAGE.json.sig" 
 grep -q "secret=1" -r "$W/pkg" && bad "plaintext secret found in the package" || ok "no plaintext in the package (excluded secret and encrypted data)"
 grep -aq "orders" -r "$W/pkg/parts" && bad "plaintext table name in the parts" || ok "parts are ciphertext"
 
+echo "== completeness and the package's own documentation"
+python3 - "$W/pkg/PACKAGE.json" <<'PY' && ok "index: complete, every component's checks passed" || bad "index completeness"
+import json, sys
+i = json.load(open(sys.argv[1]))
+print("  ", [(c["name"], c["complete"], "%d/%d" % (c["checksPassed"], c["checks"])) for c in i["components"]])
+assert i["state"] == "complete" and not i["failed"]
+assert all(c["complete"] and c["checks"] == c["checksPassed"] > 0 for c in i["components"] if c["adapter"] != "linux")
+assert any(f["name"] == "APPLICATION.md.age" for f in i["files"])
+PY
+docker cp "$W/pkg" opsx-rt-dst:/root/raw
+docker cp "$W/primary.key" opsx-rt-dst:/root/primary.key
+sh_in opsx-rt-dst 'age -d -i /root/primary.key /root/raw/APPLICATION.md.age' > "$W/APPLICATION.md" || true
+[ -n "${KEEP_DOC:-}" ] && cp "$W/APPLICATION.md" "$KEEP_DOC"
+for want in "## files-opt-app (files)" "## postgresql (postgresql)" "every file captured" "database shop dumped" "Compatibility" "Dumped with: pg_dump" "On Windows (PowerShell)" "/opt/app/conf/app.env"; do
+  grep -qF "$want" "$W/APPLICATION.md" && ok "APPLICATION.md has: $want" || bad "APPLICATION.md lacks: $want"
+done
+grep -q "✗" "$W/APPLICATION.md" && bad "a failed check in APPLICATION.md" || ok "no failed check listed"
+# The engineer's way, with the commands APPLICATION.md gives: age + zstd + tar / pg_restore only, no OpsX tool.
+sh_in opsx-rt-dst 'set -euo pipefail; cd /root/raw; mkdir -p /root/manual
+for p in "parts/files-opt-app/tar".*.age; do age -d -i /root/primary.key "$p"; done | zstd -d | tar -x -p -C /root/manual
+for p in "parts/postgresql/db-shop".*.age; do age -d -i /root/primary.key "$p"; done > /root/shop.dump
+pg_restore --list /root/shop.dump | grep -c "TABLE DATA"' > "$W/manual.out" 2>&1 && ok "manual unpack with age, zstd, tar and pg_restore ($(tail -1 "$W/manual.out") tables with data)" || bad "manual unpack: $(tail -3 "$W/manual.out")"
+[ "$(docker exec opsx-rt-dst bash -c 'ls /root/manual/opt/app/data | wc -l')" = 200 ] && ok "manual unpack: all 200 files" || bad "manual unpack file count"
+docker exec opsx-rt-dst rm -rf /root/raw /root/manual /root/shop.dump
+
 echo "== disaster recovery on a clean server (no agent, no OpsX)"
 docker cp "$W/pkg" opsx-rt-dst:/root/pkg
 docker cp "$W/primary.key" opsx-rt-dst:/root/primary.key

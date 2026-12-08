@@ -91,5 +91,25 @@ The owner asked for the rest of Phase 6 on 7 Dec 2026 and approved these changes
 6. **Plans arrive in chunks** (the channel carries 6,000 characters per call); the agent assembles them and checks the
    signature over the whole plan before anything runs.
 
-Open: the offline connection command (for places without internet) no longer fits one paste with the larger agent
-(about 79,600 of 65,412 characters); the owner decides between two pastes and leaving the recovery agent out of it.
+Resolved: the offline connection command is two pastes.
+
+## Amendment 2 (8 Dec 2026, application backups; owner approved D1–D4)
+
+The owner narrowed Phase 6: OpsX's responsibility ends at a complete, verified, portable backup that an engineer can use
+independently.
+
+1. **D1: OpsX restores nothing.** `POST /recovery/restores` and the agent's fetch route are removed, and so is the
+   restore UI. The agent's `restore_prepare` and `restore_start` verbs stay in place but OpsX no longer sends them;
+   `opsx-restore` stays as an optional helper and isn't extended. No import, installation or destination management.
+2. **D2: one backup per application, a policy approved once.** A backup policy (schedule + retention) per application is
+   approved by a SOC lead or admin other than its creator. That standing approval covers its scheduled runs and
+   *Back up now*. Secrets or downtime still need an approval each time (a scheduled run with secrets waits for one).
+   A run without a policy waits for an approval as before.
+3. **D3: `APPLICATION.md` is encrypted in the package** (`APPLICATION.md.age`): contents, versions, formats, Linux and
+   Windows commands, dependencies, platform-specific files, compatibility, secrets left out, completeness results.
+4. **D4: PostgreSQL stays in `pg_dump` custom format**, documented (any OS, same or newer `pg_restore`).
+5. **Verified = complete + intact.** The agent (0.3.0) checks completeness on the server before encryption (paths,
+   each part read back, files on disk vs archive, Splunk indexes, databases, volumes); OpsX re-hashes every file (L1).
+   Restore-test levels L2–L4 are no longer the headline; imported restore reports are still kept.
+6. **No unneeded interruption:** scheduled backups never stop a service, one backup per server at a time, Splunk
+   live without hot buckets by default, the agent rate-limited.

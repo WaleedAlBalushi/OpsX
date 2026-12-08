@@ -13,7 +13,7 @@ import { proofPublicKey } from "../security/proof-signing";
 export const STORE_DIR = process.env.OPSX_RECOVERY_DIR || "/var/lib/opsx/recovery";
 const PACKAGE = /^opsx-recovery-[A-Za-z0-9._-]{1,150}$/;
 // Every file a package may hold; anything else is refused before a byte is written.
-const FILE = /^(PACKAGE\.json(\.sig)?|manifest\.age|README-RESTORE\.md|restore\/(opsx-restore|opsx-signing-key\.pem)|parts\/[a-z0-9][a-z0-9._-]{0,60}\/[A-Za-z0-9._-]{1,120}\.[0-9]{4}\.age)$/;
+const FILE = /^(PACKAGE\.json(\.sig)?|manifest\.age|APPLICATION\.md\.age|README-RESTORE\.md|restore\/(opsx-restore|opsx-signing-key\.pem)|parts\/[a-z0-9][a-z0-9._-]{0,60}\/[A-Za-z0-9._-]{1,120}\.[0-9]{4}\.age)$/;
 
 export const isPackageName = (n: string) => PACKAGE.test(n);
 export const isPackageFile = (n: string) => FILE.test(n) && !n.split("/").includes("..");

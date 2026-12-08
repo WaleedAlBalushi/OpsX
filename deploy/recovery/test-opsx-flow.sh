@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Phase 6 end to end THROUGH OpsX (ADR-0016), on a throwaway OpsX stack and two throwaway servers (containers with
-# sshd). Normal recovery: an engineer requests an export, a SOC lead approves, the agent streams encrypted parts to
-# OpsX's store, OpsX signs the package; then a restore to the second server, approved the same way, with automatic
-# checks recorded as evidence. Disaster recovery: the package downloaded as a tar and restored with no OpsX at all.
+# Application backups end to end THROUGH OpsX (ADR-0016), on a throwaway OpsX stack and throwaway servers (containers
+# with sshd). Back up now without a policy (a SOC lead approves), a backup policy approved once, then Back up now and a
+# scheduled run with no further approval; completeness and integrity make it "verified". Then the downloaded package
+# is used with no OpsX at all: signature, APPLICATION.md, and the database restored by hand. OpsX restores nothing.
 # Removes everything it created. Nothing else is touched.
 set -Eeuo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -86,20 +86,41 @@ call "$E" POST "/recovery/servers/${SID[src]}/discover" >/dev/null
 for _ in $(seq 1 60); do s=$(call "$E" GET "/recovery/servers/${SID[src]}" | json 'd["discovery"]["state"]'); [ "$s" = running ] || break; sleep 3; done
 check "discovery done" 'done' "$s"
 
-echo "Normal recovery: export through OpsX"
-OPTS='{"linux":true,"folders":["/srv/app"]}'
-PV=$(call "$E" POST "/recovery/servers/${SID[src]}/preview" "{\"options\":$OPTS}")
-check "preview: no blockers, PostgreSQL dumped, /srv/app as files" '"blockers":[]' "$PV"
-check "preview: risk is said" '"risk":"medium"' "$PV"
-check "a viewer-less reason is refused" 'HTTP400' "$(call "$E" POST /recovery/exports "{\"serverId\":\"${SID[src]}\",\"storeId\":\"$STORE\",\"options\":$OPTS,\"reason\":\"x\"}")"
-JOB=$(id_of "$(call "$E" POST /recovery/exports "{\"serverId\":\"${SID[src]}\",\"storeId\":\"$STORE\",\"options\":$OPTS,\"reason\":\"p6 end-to-end test\"}")")
+echo "Applications: one card each"
+APPS=$(call "$E" GET /recovery/apps)
+APP=$(echo "$APPS" | json '[a["key"] for s in d for a in s["apps"] if a["adapter"]=="postgresql"][0]')
+check "PostgreSQL found as an application" 'postgresql:' "$APP"
+check "restoring through OpsX is gone" 'HTTP404' "$(call "$E" POST /recovery/restores "{\"packageId\":\"x\"}")"
+wait_job() { for _ in $(seq 1 90); do st=$(call "$E" GET "/recovery/jobs/$1" | json 'd["state"]'); case "$st" in done|failed|cancelled|rejected) break ;; esac; sleep 3; done; echo "$st $(call "$E" GET "/recovery/jobs/$1" | json 'd.get("error")')"; }
+
+echo "Back up now, no policy yet: waits for an approval"
+R=$(call "$E" POST /recovery/apps/backup "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\"}")
+check "without a policy it waits" '"started":false' "$R"
+JOB=$(id_of "$R")
 check "an engineer can't approve" 'HTTP403' "$(call "$E" POST "/recovery/jobs/$JOB/approve" '{}')"
 check "the SOC lead approves" '"approved":true' "$(call "$L" POST "/recovery/jobs/$JOB/approve" '{"note":"test"}')"
-for _ in $(seq 1 90); do st=$(call "$E" GET "/recovery/jobs/$JOB" | json 'd["state"]'); case "$st" in done|failed|cancelled|rejected) break ;; esac; sleep 3; done
-check "export finished" 'done' "$st $(call "$E" GET "/recovery/jobs/$JOB" | json 'd.get("error")')"
+check "backup finished" 'done None' "$(wait_job "$JOB")"
 PK=$(call "$E" GET /recovery/packages)
-check "package recorded, complete and intact (L1)" '"integrity_ok":true' "$PK"
-PKG=$(echo "$PK" | json 'd[0]["id"]')
+check "verified: complete on the server, every file intact" '"status":"verified"' "$PK"
+check "one application per package (name)" "-postgresql-" "$(echo "$PK" | json 'd[0]["name"]')"
+check "the card shows it" '"status":"verified"' "$(call "$E" GET /recovery/apps)"
+
+echo "A backup policy for the application: approved once, then routine runs need no approval"
+check "only an admin creates a policy" 'HTTP403' "$(call "$E" POST /recovery/schedules "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\",\"storeId\":\"$STORE\",\"intervalHours\":24,\"keepLast\":2}")"
+POL=$(id_of "$(call "$A" POST /recovery/schedules "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\",\"storeId\":\"$STORE\",\"intervalHours\":24,\"keepLast\":2}")")
+check "one policy per application" 'HTTP409' "$(call "$A" POST /recovery/schedules "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\",\"storeId\":\"$STORE\"}")"
+check "its creator can't approve it" 'HTTP403' "$(call "$A" POST "/recovery/schedules/$POL/approve" '{"password":"long-password-123"}')"
+check "the SOC lead approves it" '"approved":true' "$(call "$L" POST "/recovery/schedules/$POL/approve" '{"password":"sam-own-password-1"}')"
+R=$(call "$E" POST /recovery/apps/backup "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\"}")
+check "Back up now starts at once under the policy" '"started":true' "$R"
+check "…and finishes" 'done None' "$(wait_job "$(id_of "$R")")"
+check "…decided by the standing approval" 'standing approval of the backup policy' "$(call "$E" GET "/recovery/jobs/$(id_of "$R")")"
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE recovery_schedules SET next_run_at = NOW() WHERE id = '$POL'" >/dev/null
+for _ in $(seq 1 30); do SJ=$(call "$E" GET /recovery/jobs | json 'next((j["id"] for j in d if j.get("schedule_id")), "")'); [ -n "$SJ" ] && break; sleep 2; done
+check "the schedule ran by itself" 'done None' "$(wait_job "$SJ")"
+
+echo "Download and use it with no OpsX"
+PKG=$(call "$E" GET /recovery/packages | json 'd[0]["id"]')
 check "an engineer can't download" 'HTTP403' "$(call "$E" POST "/recovery/packages/$PKG/download" '{"password":"eve-own-password-1"}')"
 check "download needs the password" 'HTTP401' "$(call "$L" POST "/recovery/packages/$PKG/download" '{"password":"wrong"}')"
 DL=$(call "$L" POST "/recovery/packages/$PKG/download" '{"password":"sam-own-password-1"}' | json 'd["url"]')
@@ -108,38 +129,22 @@ check "the link works once" 'HTTP404' "$(curl -sS -o /dev/null -w ' HTTP%{http_c
 mkdir -p "$W/dl" && tar -xf "$W/pkg.tar" -C "$W/dl"
 NAME=$(ls "$W/dl")
 grep -q "orders" -r "$W/dl/$NAME/parts" && check "parts are ciphertext" no yes || check "parts are ciphertext" ok ok
-
-echo "Normal recovery: restore through OpsX onto the second server"
-JOB2=$(id_of "$(call "$E" POST /recovery/restores "{\"packageId\":\"$PKG\",\"serverId\":\"${SID[dst]}\",\"reason\":\"p6 restore test\"}")")
-check "restore approval needs the password (high risk)" 'HTTP401' "$(call "$L" POST "/recovery/jobs/$JOB2/approve" '{}')"
-check "without the key on the server, OpsX says so" '"approved":true' "$(call "$L" POST "/recovery/jobs/$JOB2/approve" '{"password":"sam-own-password-1"}')"
-for _ in $(seq 1 30); do st=$(call "$E" GET "/recovery/jobs/$JOB2" | json 'd["state"]'); case "$st" in done|failed) break ;; esac; sleep 2; done
-check "…and the restore stops before anything changes" 'recovery key' "$(call "$E" GET "/recovery/jobs/$JOB2" | json 'd.get("error")')"
-docker exec -i opsx-p6-dst bash -c 'install -d -m 700 /etc/opsx/recovery-keys && install -m 600 /dev/stdin /etc/opsx/recovery-keys/primary.key' < "$W/primary.key"
-JOB3=$(id_of "$(call "$E" POST /recovery/restores "{\"packageId\":\"$PKG\",\"serverId\":\"${SID[dst]}\",\"reason\":\"p6 restore test, key in place\"}")")
-call "$L" POST "/recovery/jobs/$JOB3/approve" '{"password":"sam-own-password-1"}' >/dev/null
-for _ in $(seq 1 90); do st=$(call "$E" GET "/recovery/jobs/$JOB3" | json 'd["state"]'); case "$st" in done|failed) break ;; esac; sleep 3; done
-check "restore finished" 'done' "$st $(call "$E" GET "/recovery/jobs/$JOB3" | json 'd.get("error")')"
-check "evidence recorded: L4, recovered" '"level":4' "$(call "$E" GET "/recovery/packages/$PKG")"
-check "files restored" '50' "$(docker exec opsx-p6-dst bash -c 'ls /srv/app | wc -l')"
-check "database restored" '1234' "$(docker exec opsx-p6-dst su postgres -c 'psql -At -d shop -c "select count(*) from orders"')"
-check "readiness: recoverable" '"level":4' "$(call "$E" GET /recovery/packages)"
-
-echo "Disaster recovery: the downloaded package, no OpsX, a clean server"
 docker rm -f opsx-p6-dst >/dev/null
 docker run -d --name opsx-p6-dst --hostname dr-host ubuntu:24.04 sleep infinity >/dev/null
-docker exec opsx-p6-dst bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq python3 age zstd openssl postgresql acl >/dev/null; pg_ctlcluster 16 main start'
+docker exec opsx-p6-dst bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq python3 age zstd openssl postgresql >/dev/null; pg_ctlcluster 16 main start'
 docker cp "$W/dl/$NAME" opsx-p6-dst:/root/pkg
 docker cp "$W/glass.key" opsx-p6-dst:/root/glass.key
 docker cp "$W/signing.pem" opsx-p6-dst:/root/signing.pem
-check "verify with the signing key, no OpsX" 'Signature: valid' "$(docker exec opsx-p6-dst python3 /root/pkg/restore/opsx-restore verify /root/pkg --pubkey /root/signing.pem)"
-docker exec opsx-p6-dst python3 /root/pkg/restore/opsx-restore apply /root/pkg -i /root/glass.key --yes >/dev/null || true
-check "restored with the break-glass key: recovered" '"summary": "recovered"' "$(docker exec opsx-p6-dst python3 /root/pkg/restore/opsx-restore report /root/pkg --json)"
-check "database there too" '1234' "$(docker exec opsx-p6-dst su postgres -c 'psql -At -d shop -c "select count(*) from orders"')"
+check "signature and every file check out, no OpsX" 'Signature: valid' "$(docker exec opsx-p6-dst python3 /root/pkg/restore/opsx-restore verify /root/pkg --pubkey /root/signing.pem)"
+DOC=$(docker exec opsx-p6-dst age -d -i /root/glass.key /root/pkg/APPLICATION.md.age)
+check "APPLICATION.md opens with the break-glass key" 'Compatibility' "$DOC"
+check "…and lists the completeness checks" 'database shop dumped' "$DOC"
+docker exec opsx-p6-dst bash -c 'cd /root/pkg; for p in "parts/postgresql/db-shop".*.age; do age -d -i /root/glass.key "$p"; done > /tmp/shop.dump; chmod 644 /tmp/shop.dump; su postgres -c "createdb shop && pg_restore -d shop /tmp/shop.dump"' || true
+check "the database dump restores by hand (age + pg_restore)" '1234' "$(docker exec opsx-p6-dst su postgres -c 'psql -At -d shop -c "select count(*) from orders"')"
 
 echo "Audit"
-AUD=$(call "$A" GET "/audit?limit=200")
-for a in recovery.export.requested recovery.export.approved recovery.export.done recovery.package.download_link recovery.restore.requested recovery.restore.done; do check "audited: $a" "$a" "$AUD"; done
+AUD=$(call "$A" GET "/audit?limit=300")
+for a in recovery.export.requested recovery.export.approved recovery.export.done recovery.schedule.approved recovery.schedule.run recovery.package.download_link; do check "audited: $a" "$a" "$AUD"; done
 
 echo
 echo "$PASS passed, $FAIL failed"
