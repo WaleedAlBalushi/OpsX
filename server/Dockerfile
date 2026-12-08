@@ -21,6 +21,8 @@ RUN set -e; v=0.19.1; \
     echo "$h  /tmp/restic.bz2" | sha256sum -c -; \
     bunzip2 -c /tmp/restic.bz2 > /usr/local/bin/restic; rm /tmp/restic.bz2; chmod 755 /usr/local/bin/restic; \
     /usr/local/bin/restic version
+# age: each S3 repository's password is escrowed in the bucket, encrypted to the owner's recovery keys (public keys only).
+RUN apk add --no-cache age && age --version
 COPY package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/dist ./dist

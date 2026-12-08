@@ -154,6 +154,25 @@ Assessment: [`docs/rebuild/PHASE6_S3_RESTIC_ASSESSMENT.md`](../rebuild/PHASE6_S3
 4. **Deletion:** only the maintainer deletes backup data (bucket policy); writers delete only their Restic lock files.
    Prune and checks run on the OpsX server. In the lab, versioning stays off: an overwrite would be found by `check`,
    but not undone. Production: a separate backup account with versioning.
-5. **Retired once S3 works on Cedar:** the OpsX temporary store, upload port 5181, "keep on the server" and the
+5. **How an S3 backup is made (stages 6.3–6.8, 8 Dec 2026).**
+   - **Restic snapshots:** each stream (a folder's tar, a database dump) goes uncompressed into one Restic snapshot from
+     stdin, tagged with the job, the application and the backup type. The completeness checks read the same bytes;
+     `manifest.json`, `APPLICATION.md` and `PACKAGE.json` are snapshots too.
+   - **What OpsX keeps:** the package row lists the snapshots with sizes and SHA-256.
+   - **Verified:** complete on the server, and every file read back from S3 with a retrieval session, its SHA-256
+     matching.
+   - **Backup types:** configuration, data or complete. For Splunk these are `$SPLUNK_HOME/etc`, `$SPLUNK_HOME/var` and
+     everything; other applications get the complete backup.
+   - **Retention:** `forget` of whole backups, then `prune` by OpsX's upkeep.
+   - **Downloads:** streamed from S3 per file. Nothing is kept in OpsX.
+   - **Retrieval commands:** Linux or Windows, with a one-hour read-only session per application.
+   - **Agent:** 0.4.0 fetches the pinned Restic itself (SHA-256 in the signed plan) and allows only `s3:<bucket>` from
+     `recovery.conf` STORES.
+   - **Admin Override (ADR-0013):** an admin's own backup or policy on a permitted non-production server is approved as a
+     recorded Admin Override, never for high risk.
+   - **Known limit:** the writer session and the repository password travel inside the signed plan through the agent
+     channel (SSM command history). The session ends after one hour and is limited to one application's folder. The
+     password alone opens nothing without bucket access.
+6. **Retired once S3 works on Cedar:** the OpsX temporary store, upload port 5181, "keep on the server" and the
    unencrypted lab export (amendment 3, points 1–4). Old `opsx-recovery/1` packages stay readable with `opsx-restore`.
 

@@ -80,20 +80,26 @@ export async function assume(st: Storage, role: BackupRole, tags: { customer: st
 
 export interface ResticRun { code: number; out: string; err: string }
 
-/** Runs restic with only what it needs in its environment (never OpsX's own variables). Output is capped. */
+/** Only what restic needs in its environment (never OpsX's own variables). */
+const resticEnv = (repo: string, password: string, creds: Creds, region: string) => ({
+  PATH: "/usr/local/bin:/usr/bin:/bin",
+  HOME: "/tmp",
+  RESTIC_REPOSITORY: repo,
+  RESTIC_PASSWORD: password,
+  AWS_ACCESS_KEY_ID: creds.accessKeyId,
+  AWS_SECRET_ACCESS_KEY: creds.secretAccessKey,
+  AWS_SESSION_TOKEN: creds.sessionToken,
+  AWS_DEFAULT_REGION: region,
+});
+
+/** restic with its stdout as a stream (dump to a hash or a download). */
+export const resticStream = (args: string[], repo: string, password: string, creds: Creds, region: string) =>
+  spawn(RESTIC, [...args, "--no-cache"], { env: resticEnv(repo, password, creds, region), stdio: ["ignore", "pipe", "pipe"] });
+
+/** Runs restic and collects its output (capped). */
 export function restic(args: string[], repo: string, password: string, creds: Creds, region: string, timeoutMs = 120_000): Promise<ResticRun> {
-  const env = {
-    PATH: "/usr/local/bin:/usr/bin:/bin",
-    HOME: "/tmp",
-    RESTIC_REPOSITORY: repo,
-    RESTIC_PASSWORD: password,
-    AWS_ACCESS_KEY_ID: creds.accessKeyId,
-    AWS_SECRET_ACCESS_KEY: creds.secretAccessKey,
-    AWS_SESSION_TOKEN: creds.sessionToken,
-    AWS_DEFAULT_REGION: region,
-  };
   return new Promise((resolve) => {
-    const p = spawn(RESTIC, [...args, "--no-cache"], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const p = resticStream(args, repo, password, creds, region);
     let out = "";
     let err = "";
     const cap = (s: string, d: Buffer) => (s.length < 200_000 ? s + d.toString("utf8") : s);

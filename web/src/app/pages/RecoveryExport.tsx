@@ -24,6 +24,7 @@ export interface PackageRow {
   last_test: { level: number; summary: string; at: string; via: string; destination: string | null } | null;
   components: Array<{ name: string; adapter: string; bytes: number; complete?: boolean | null; checks?: number; checksPassed?: number }>;
   app_key: string | null; status: PackageStatus; encrypted: boolean; expires_at: string | null; downloaded_at: string | null;
+  repo_id?: string | null; data_added?: string | number | null; backup_type?: string | null; duration_seconds?: number | null;
 }
 type PackageStatus = "verified" | "complete" | "incomplete" | "damaged" | "unchecked";
 interface JobRow {
@@ -42,7 +43,11 @@ interface Setup {
   keys: Array<{ id: string; name: string; public_key: string; role: string; created_at: string; retired_at: string | null }>;
   stores: Array<{ id: string; name: string; kind: string; agent_url: string | null; folder: string | null; off_site: boolean; builtin: "opsx" | "server" | null }>;
   signingKey: { pem: string; keyId: string }; storeUsedBytes: number; uploadUrl: string | null; serverFolder: string;
+  s3: S3Usage | null;
 }
+interface S3Usage { storedBytes: number; logicalBytes: number; repositories: number; backups: number; priceGbMonth: number; monthlyCost: number }
+const TYPES: Array<[string, string]> = [["complete", "Complete application"], ["config", "Configuration only"], ["data", "Data only"]];
+const typeWord = (t: string | null | undefined) => (TYPES.find(([k]) => k === t)?.[1] ?? "Complete application").toLowerCase();
 interface AppLite { adapter: string; name: string; support: string; home?: string; dataDir?: string; container?: string; project?: string; bytes?: number | null }
 
 export const bytes = (n: number | string | null | undefined) => {
@@ -72,7 +77,7 @@ export function evidence(p: { status: PackageStatus; store_kind: string }): [str
     case "verified": return ["Verified: complete, every file intact", "ok"];
     case "damaged": return ["Damaged: a file failed its integrity check", "bad"];
     case "incomplete": return ["Incomplete: a completeness check failed", "warn"];
-    case "complete": return p.store_kind === "opsx" ? ["Complete; integrity check pending", "info"] : ["Complete; in a server folder (check it there)", "info"];
+    case "complete": return p.store_kind === "s3" ? ["Complete; being read back from S3", "info"] : p.store_kind === "opsx" ? ["Complete; integrity check pending", "info"] : ["Complete; in a server folder (check it there)", "info"];
     default: return ["Stored; completeness not recorded (older agent)", "unk"];
   }
 }
@@ -313,11 +318,15 @@ export function JobsPanel({ serverId }: { serverId?: string }) {
 
 // ---- Packages: evidence, download, restore, tests --------------------------------------------------------------------
 
-export function PackagesPanel({ serverId, appKey: app, bare }: { serverId?: string; appKey?: string; bare?: boolean }) {
+export function PackagesPanel({ serverId, appKey: app, bare, openFirst }: { serverId?: string; appKey?: string; bare?: boolean; openFirst?: boolean }) {
   const me = useAuth().me?.user;
   const d = useLoad(() => api.get<PackageRow[]>(`/recovery/packages${serverId ? `?serverId=${serverId}` : ""}`), [serverId]);
   const { busy, err, msg, act } = useAct(d.reload);
   const [open, setOpen] = useState<string | null>(null);
+  const first = (d.data ?? []).find((p) => !p.deleted_at && (!app || p.app_key === app));
+  useEffect(() => {
+    if (openFirst && first && open === null) setOpen(first.id);
+  }, [openFirst, first, open]);
   const rows = (d.data ?? []).filter((p) => !p.deleted_at && (!app || p.app_key === app));
   const body = (
     <>
@@ -334,10 +343,10 @@ export function PackagesPanel({ serverId, appKey: app, bare }: { serverId?: stri
               <button type="button" className="flex w-full flex-wrap items-center gap-2 text-left" onClick={() => setOpen(open === p.id ? null : p.id)} aria-expanded={open === p.id}>
                 <StatusBadge tone={tone} label={word} />
                 <span className="font-medium">{p.server_name}</span>
-                <span className="text-muted-foreground">{when(p.created_at)} · {bytes(p.bytes)} · {p.store}{p.held ? " · on hold" : p.expires_at ? ` · deleted ${when(p.expires_at)}` : ""}</span>
+                <span className="text-muted-foreground">{when(p.created_at)} · {p.store_kind === "s3" ? `${typeWord(p.backup_type)} · ${bytes(p.bytes)}, ${bytes(p.data_added ?? 0)} new` : bytes(p.bytes)} · {p.store}{p.held ? " · on hold" : p.expires_at ? ` · deleted ${when(p.expires_at)}` : ""}</span>
                 {!p.encrypted && <StatusBadge tone="bad" label="Not encrypted" />}
               </button>
-              {open === p.id && <PackageActions p={p} busy={busy} act={act} role={me?.role ?? "viewer"} />}
+              {open === p.id && (p.store_kind === "s3" ? <S3BackupActions p={p} busy={busy} act={act} role={me?.role ?? "viewer"} /> : <PackageActions p={p} busy={busy} act={act} role={me?.role ?? "viewer"} />)}
             </li>
           );
         })}
@@ -346,6 +355,64 @@ export function PackagesPanel({ serverId, appKey: app, bare }: { serverId?: stri
   );
   return bare ? <div className="space-y-2">{body}</div> : (
     <Panel title="Backups" note="Each backup: where it is, whether every completeness check passed, and whether its files are intact.">{body}</Panel>
+  );
+}
+
+function S3BackupActions({ p, busy, act, role }: { p: PackageRow; busy: boolean; act: (f: () => Promise<unknown>, done?: string) => Promise<void>; role: string }) {
+  const files = useLoad(() => api.get<Array<{ name: string; bytes: number; sha256: string; snapshot: string }>>(`/recovery/packages/${p.id}/files`), [p.id]);
+  const [pw, setPw] = useState("");
+  const [os, setOs] = useState<"linux" | "windows">("linux");
+  const [script, setScript] = useState<{ text: string; expires: string | null } | null>(null);
+  const decider = role === "soc_lead" || role === "admin";
+  return (
+    <div className="mt-2 space-y-3 rounded-xl border bg-card p-3">
+      <p className="text-xs text-muted-foreground">
+        <span className="font-mono">{p.name}</span> · {p.components.map((c) => `${c.name} ${bytes(c.bytes)}${c.checks ? ` (${c.checksPassed}/${c.checks} checks)` : ""}`).join(", ")}
+        {p.duration_seconds != null ? ` · took ${p.duration_seconds < 90 ? `${p.duration_seconds} s` : `${Math.round(p.duration_seconds / 60)} min`}` : ""}
+        {p.integrity_detail ? ` · ${p.integrity_detail} (${agoText(p.integrity_at) ?? "—"})` : ""}
+      </p>
+      <ErrorBlock error={files.error} what="the files" />
+      {files.data && (
+        <ul className="divide-y rounded-lg border text-xs">
+          {files.data.map((f) => (
+            <li key={f.name} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
+              <span className="min-w-48 font-mono">{f.name}</span>
+              <span className="text-muted-foreground tabular-nums">{bytes(f.bytes)} · snapshot {f.snapshot}</span>
+              {decider && <Button size="xs" variant="outline" className="ml-auto" disabled={busy || !pw} title={pw ? undefined : "Enter your password below first"} onClick={() => void act(async () => {
+                const r = await api.post<{ url: string }>(`/recovery/packages/${p.id}/download`, { password: pw, file: f.name });
+                window.location.assign(r.url);
+              })}>Download</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {decider && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="h-8 w-44" type="password" placeholder="Your password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />
+            <select className={fieldCls} value={os} onChange={(e) => setOs(e.target.value as "linux" | "windows")} aria-label="Operating system of the other machine">
+              <option value="linux">Linux</option><option value="windows">Windows (PowerShell)</option>
+            </select>
+            <Button size="sm" variant="outline" disabled={busy || !pw} onClick={() => void act(async () => {
+              const r = await api.post<{ script: string; expires: string | null }>(`/recovery/packages/${p.id}/retrieve`, { password: pw, os });
+              setScript({ text: r.script, expires: r.expires });
+            })}>Retrieval command</Button>
+          </div>
+          <p className="text-xs text-muted-foreground">Downloads come through OpsX from S3 (nothing is kept in OpsX). For large backups or another server, use the retrieval command: it fetches straight from S3 with a one-hour read-only session, checks every SHA-256, and installs nothing.</p>
+          {script && (
+            <div className="space-y-1">
+              <pre className="max-h-64 overflow-auto rounded-lg border bg-muted/40 p-2 font-mono text-[11px]">{script.text}</pre>
+              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><CopyButton text={script.text} label="Copy the command" /> Start it before {script.expires ? when(script.expires) : "one hour from now"}; it holds a password, so don't share it.</p>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => { await api.post(`/recovery/packages/${p.id}/verify`); }, "Reading every file back from S3; the result shows here when done.")}>Verify now</Button>
+        {decider && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/hold`, { held: !p.held }))}>{p.held ? "Release hold" : "Hold"}</Button>}
+        {role === "admin" && !p.held && <Button size="sm" variant="ghost" className="text-status-bad" disabled={busy || !pw} onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/delete`, { password: pw }), "Deleted: its snapshots are forgotten; OpsX's upkeep frees the space.")}>Delete (password)</Button>}
+      </div>
+    </div>
   );
 }
 
@@ -482,7 +549,7 @@ export function KeysPanel() {
 interface StorageCheck { name: string; state: "ok" | "fail" | "warn"; detail: string }
 interface StorageView {
   configured: boolean; bucket?: string; region?: string; accountId?: string; testState?: "never" | "running" | "passed" | "failed";
-  testedAt?: string | null; testData?: boolean; stale?: boolean;
+  testedAt?: string | null; testData?: boolean; stale?: boolean; usage?: S3Usage | null;
   testResult?: { checks: StorageCheck[]; recovery?: { command: string } } | null;
 }
 const CHECK_TONE: Record<StorageCheck["state"], Tone> = { ok: "ok", warn: "warn", fail: "bad" };
@@ -531,6 +598,15 @@ export function StoragePanel() {
             <span className="text-muted-foreground">{s.region} · account {s.accountId}{s.testedAt ? ` · tested ${agoText(s.testedAt)}` : ""}</span>
           </p>
           {s.stale && <Note tone="warn">The last test stopped without an answer (OpsX restarted?). Run it again.</Note>}
+          {s.usage && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-2 text-xs">
+              <span><span className="text-muted-foreground">Stored</span> <span className="font-medium tabular-nums">{bytes(s.usage.storedBytes)}</span></span>
+              <span><span className="text-muted-foreground">Backed-up data</span> <span className="tabular-nums">{bytes(s.usage.logicalBytes)}</span></span>
+              <span><span className="text-muted-foreground">Backups</span> <span className="tabular-nums">{s.usage.backups}</span> in {s.usage.repositories} repositor{s.usage.repositories === 1 ? "y" : "ies"}</span>
+              <span title={`S3 Standard at $${s.usage.priceGbMonth}/GB-month; requests and downloads not included`}><span className="text-muted-foreground">Estimated</span> <span className="tabular-nums">${s.usage.monthlyCost.toFixed(2)}</span>/month</span>
+              {admin && <Button size="xs" variant="ghost" className="ml-auto" disabled={busy} onClick={() => void act(() => api.post("/recovery/storage/maintain", {}), "Upkeep runs now: prune, check and statistics per repository.")}>Run upkeep now</Button>}
+            </div>
+          )}
           {checks.length > 0 && (
             <ul className="divide-y rounded-lg border">
               {checks.map((c) => (
@@ -575,8 +651,8 @@ export function SchedulesPanel() {
           <li key={s.id} className="flex flex-wrap items-center gap-2 py-2">
             <StatusBadge tone={s.enabled ? "ok" : s.approved_by ? "unk" : "info"} label={s.enabled ? "On" : s.approved_by ? "Paused" : "Waiting for approval"} />
             <span className="font-medium">{s.server}{s.app ? ` · ${String(s.app)}` : " · whole server (older policy)"}</span>
-            <span className="text-muted-foreground">every {s.interval_hours} h · keep {s.keep_last} · {s.store}{s.next_run_at ? ` · next ${when(s.next_run_at)}` : ""}{s.last_run_at ? ` · last ${agoText(s.last_run_at)}` : ""}</span>
-            {!s.approved_by && decider && s.created_by !== me?.name && (
+            <span className="text-muted-foreground">{typeWord((s.options as Obj | undefined)?.backupType as string | undefined)} · every {s.interval_hours} h · keep {s.keep_last} · {s.store}{s.next_run_at ? ` · next ${when(s.next_run_at)}` : ""}{s.last_run_at ? ` · last ${agoText(s.last_run_at)}` : ""}</span>
+            {!s.approved_by && decider && (s.created_by !== me?.name || admin) && (
               <>
                 <Input className="h-8 w-40" type="password" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />
                 <Button size="xs" disabled={busy || !pw} onClick={() => void act(() => api.post(`/recovery/schedules/${s.id}/approve`, { password: pw }))}>Approve</Button>
@@ -598,25 +674,28 @@ interface AppRow {
   key: string; name: string; adapter: string; support: string; version: string | null; bytes: number | null; packages: number; storageBytes: number;
   lastBackup: {
     id: string; name: string; at: string; bytes: number; storeKind: string; folder: string | null; integrityAt: string | null; status: PackageStatus;
-    encrypted: boolean; expiresAt: string | null; downloadedAt: string | null;
+    encrypted: boolean; expiresAt: string | null; downloadedAt: string | null; dataAdded?: number | null; backupType?: string | null; durationSeconds?: number | null;
   } | null;
+  repo?: { storedBytes: number | null; checkOk: boolean | null; checkedAt: string | null } | null;
   policy: { id: string; interval_hours: number; keep_last: number; enabled: boolean; approved_at: string | null; next_run_at: string | null; last_run_at: string | null; store: string } | null;
   job: { id: string; state: string; risk: string; progress: Obj | null; requested_at: string } | null;
 }
-export interface AppServer { serverId: string; serverName: string; environment: string | null; discoveredAt: string | null; exportsEnabled: boolean; busy: boolean; apps: AppRow[] }
+export interface AppServer { serverId: string; serverName: string; customer?: string | null; environment: string | null; discoveredAt: string | null; exportsEnabled: boolean; busy: boolean; apps: AppRow[] }
 
 /** Is the last backup older than its policy allows (two intervals), or a week without a policy? */
 export const overdue = (a: AppRow) =>
   !!a.lastBackup && Date.now() - new Date(a.lastBackup.at).getTime() > (a.policy?.approved_at ? 2 * a.policy.interval_hours * 3_600_000 : 7 * 864e5);
 
 export function AppsDashboard({ servers, reload }: { servers: AppServer[]; reload: () => void }) {
+  const setup = useLoad(() => api.get<Setup>("/recovery/setup"), []);
+  const s3 = setup.data?.s3 ?? null;
   const live = servers.some((s) => s.apps.some((a) => a.job && ["approved", "preparing", "running"].includes(a.job.state)));
   useEffect(() => {
     if (!live) return;
     const t = window.setInterval(reload, 5000);
     return () => window.clearInterval(t);
   }, [live, reload]);
-  const shown = servers.filter((s) => s.apps.length);
+  const shown = servers.filter((s) => s.apps.length).sort((a, b) => (a.customer ?? "~").localeCompare(b.customer ?? "~") || a.serverName.localeCompare(b.serverName));
   if (!shown.length)
     return <EmptyNote title="No application discovered yet">Set up the recovery agent on a server and run Discover (Servers, below); each application it finds gets a card here.</EmptyNote>;
   return (
@@ -624,15 +703,109 @@ export function AppsDashboard({ servers, reload }: { servers: AppServer[]; reloa
       {shown.map((s) => (
         <section key={s.serverId} aria-label={s.serverName} className="space-y-2">
           <h2 className="flex flex-wrap items-baseline gap-2 font-heading text-base font-medium">
-            {s.serverName}
+            {s.customer ? <span className="text-muted-foreground">{s.customer} ·</span> : null}{s.serverName}
             <span className="text-xs font-normal text-muted-foreground">discovered {agoText(s.discoveredAt) ?? "—"}{s.exportsEnabled ? "" : " · backups not enabled on this server yet (run the agent install again)"}</span>
           </h2>
           <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-            {s.apps.map((a) => <AppBackupCard key={a.key} s={s} a={a} reload={reload} />)}
+            {s.apps.map((a) => (s3 ? <S3AppCard key={a.key} s={s} a={a} reload={reload} /> : <AppBackupCard key={a.key} s={s} a={a} reload={reload} />))}
           </ul>
         </section>
       ))}
     </div>
+  );
+}
+
+/** One application with backups in S3 (ADR-0016 amendment 4): Back up now · Schedule · Export · History. */
+function S3AppCard({ s, a, reload }: { s: AppServer; a: AppRow; reload: () => void }) {
+  const role = useAuth().me?.user.role ?? "viewer";
+  const { busy, err, msg, act } = useAct(reload);
+  const [view, setView] = useState<"none" | "backup" | "schedule" | "export" | "history">("none");
+  const [type, setType] = useState("complete");
+  const [pw, setPw] = useState("");
+  const [f, setF] = useState({ intervalHours: 24, keepLast: 7 });
+  const last = a.lastBackup;
+  const job = a.job;
+  const p = (job?.progress ?? {}) as Obj;
+  const engineer = role !== "viewer";
+  const admin = role === "admin";
+  const [word, tone]: [string, Tone] = !last ? ["No backup yet", "unk"] : overdue(a) ? [`Last backup ${agoText(last.at)}: overdue`, "warn"] : evidence({ status: last.status, store_kind: last.storeKind });
+  const toggle = (v: typeof view) => setView(view === v ? "none" : v);
+  const blocked = s.busy ? "A backup is running on this server: one at a time." : !s.exportsEnabled ? "Backups aren't enabled on this server yet: run the connection command once." : undefined;
+  return (
+    <li className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-sm">
+      <div>
+        <p className="flex flex-wrap items-center gap-2 font-medium">{a.name}{a.version && <span className="text-xs font-normal text-muted-foreground">{a.version}</span>}</p>
+        <p className="text-xs text-muted-foreground">{SUPPORT[a.support] ?? a.support}{a.bytes != null ? ` · about ${bytes(a.bytes)}` : ""}</p>
+      </div>
+      <StatusBadge tone={tone} label={word} />
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        <dt className="text-muted-foreground">Last backup</dt>
+        <dd>{last ? `${when(last.at)} · ${typeWord(last.backupType)} · ${bytes(last.bytes)}${last.dataAdded != null ? `, ${bytes(last.dataAdded)} new` : ""}` : "—"}</dd>
+        <dt className="text-muted-foreground">In S3</dt>
+        <dd>{a.repo?.storedBytes != null ? `${bytes(a.repo.storedBytes)} for ${a.packages} backup${a.packages === 1 ? "" : "s"} (compressed, deduplicated)` : a.packages ? `${a.packages} backup${a.packages === 1 ? "" : "s"}; size measured at the next upkeep` : "nothing yet"}{a.repo?.checkOk === false ? " · repository check failed" : ""}</dd>
+        <dt className="text-muted-foreground">Schedule</dt>
+        <dd>{!a.policy ? "none" : !a.policy.approved_at ? "waiting for approval" : !a.policy.enabled ? "paused" : `every ${a.policy.interval_hours} h, keep ${a.policy.keep_last} · next ${when(a.policy.next_run_at)}`}</dd>
+      </dl>
+      {job && (
+        <p className="flex flex-wrap items-center gap-2 text-xs" role="status">
+          <StatusBadge tone={(STATE[job.state] ?? [job.state, "unk"])[1]} label={(STATE[job.state] ?? [job.state])[0]} />
+          {p.bytesIn != null && <span className="tabular-nums">{bytes(Number(p.bytesIn))} read{p.rate ? ` · ${bytes(Number(p.rate))}/s` : ""}{p.component ? ` · ${String(p.component)}` : ""}</span>}
+          {job.state === "pending_approval" && <span className="text-muted-foreground">a SOC lead or admin approves it under Backup requests</span>}
+        </p>
+      )}
+      <ErrorBlock error={err} what="the backup" />
+      {msg && <Note>{msg}</Note>}
+      <div className="mt-auto flex flex-wrap gap-2">
+        {engineer && <Button size="sm" disabled={busy || !!job || !!blocked} title={blocked} aria-expanded={view === "backup"} onClick={() => toggle("backup")}>Back up now</Button>}
+        {admin && !a.policy && <Button size="sm" variant="outline" disabled={busy} aria-expanded={view === "schedule"} onClick={() => toggle("schedule")}>Schedule</Button>}
+        <Button size="sm" variant="outline" disabled={!a.packages} aria-expanded={view === "export"} onClick={() => toggle("export")}>Export</Button>
+        <Button size="sm" variant="ghost" disabled={!a.packages} aria-expanded={view === "history"} onClick={() => toggle("history")}>History</Button>
+      </div>
+      {view === "backup" && (
+        <form className="flex flex-wrap items-end gap-2 rounded-lg border p-3" onSubmit={(e) => {
+          e.preventDefault();
+          void act(async () => {
+            const r = await api.post<{ note: string }>("/recovery/apps/backup", { serverId: s.serverId, appKey: a.key, backupType: type, ...(admin ? { password: pw } : {}) });
+            setPw("");
+            setView("none");
+            return r;
+          }, "Requested: the card shows the progress.");
+        }}>
+          <select className={fieldCls} value={type} onChange={(e) => setType(e.target.value)} aria-label="What to back up">
+            {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          {admin && <Input className="h-8 w-44" type="password" placeholder="Your password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />}
+          <Button size="sm" type="submit" disabled={busy || (admin && !pw)}>Back up to S3</Button>
+          <p className="w-full text-xs text-muted-foreground">Straight from {s.serverName} to S3, encrypted by Restic; only new data is uploaded. The service keeps running (Splunk's hot buckets are left out). {admin ? "On a lab or test server your own backup starts at once (Admin Override, recorded)." : "Without an approved policy a SOC lead or admin approves it."}</p>
+        </form>
+      )}
+      {view === "schedule" && (
+        <form className="flex flex-wrap items-end gap-2 rounded-lg border p-3" onSubmit={(e) => {
+          e.preventDefault();
+          void act(async () => {
+            const r = await api.post<{ id: string }>("/recovery/schedules", { serverId: s.serverId, appKey: a.key, ...f, options: { backupType: type } });
+            try {
+              await api.post(`/recovery/schedules/${r.id}/approve`, { password: pw });
+            } catch {
+              /* not the admin's own lab server: another SOC lead or admin approves it under Backup policies */
+            }
+            setPw("");
+            setView("none");
+          }, "Policy saved. On a lab or test server it is approved at once (Admin Override); otherwise it waits under Backup policies.");
+        }}>
+          <select className={fieldCls} value={type} onChange={(e) => setType(e.target.value)} aria-label="What to back up">
+            {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <label className="flex items-center gap-1 text-xs">every <Input type="number" className="h-8 w-20" value={f.intervalHours} min={1} max={720} onChange={(e) => setF({ ...f, intervalHours: Number(e.target.value) })} /> h</label>
+          <label className="flex items-center gap-1 text-xs">keep the last <Input type="number" className="h-8 w-20" value={f.keepLast} min={1} max={365} onChange={(e) => setF({ ...f, keepLast: Number(e.target.value) })} /></label>
+          <Input className="h-8 w-44" type="password" placeholder="Your password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />
+          <Button size="sm" type="submit" disabled={busy || !pw}>Save policy</Button>
+          <p className="w-full text-xs text-muted-foreground">Older backups beyond "keep the last" are forgotten in S3 and their space freed by OpsX's upkeep. Scheduled backups never stop a service.</p>
+        </form>
+      )}
+      {view === "export" && <PackagesPanel serverId={s.serverId} appKey={a.key} bare openFirst />}
+      {view === "history" && <PackagesPanel serverId={s.serverId} appKey={a.key} bare />}
+    </li>
   );
 }
 

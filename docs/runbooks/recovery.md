@@ -16,7 +16,41 @@ A package in a **folder on the server** can't be re-read by OpsX: it shows *Comp
 than two intervals of its policy (a week without one) shows **overdue**. Packages made by agent 0.2 have no
 completeness record and show *completeness not recorded*.
 
-## Backup storage on S3 (ADR-0016 amendment 4, being built)
+## Backups in S3: the daily work (ADR-0016 amendment 4)
+
+Once the backup storage passed its test, every application card works with S3. The old package flow only shows when
+there is no tested bucket.
+
+| Action | What happens |
+|---|---|
+| **Back up now** | Choose *Complete application*, *Configuration only* or *Data only*. The server sends straight to S3 with Restic (encrypted, compressed, only new data uploaded); OpsX never carries the data. For Splunk, configuration is `$SPLUNK_HOME/etc` and data is `$SPLUNK_HOME/var` (indexes, KV Store files, logs). Other applications always get the complete backup, and the plan says so. Hot buckets are left out (Splunk keeps running). Approval: an approved policy; or an admin's own backup on a lab or test server as a recorded Admin Override (password); otherwise a SOC lead or admin approves it. |
+| **Schedule** | Type, every N hours, keep the last N. Saved with your password; on a lab or test server an admin's own policy is approved at once (Admin Override, recorded), otherwise another SOC lead or admin approves it under *Backup policies*. Older backups beyond "keep" are forgotten in S3; OpsX's upkeep frees the space. |
+| **Export** | The newest backup, opened: download each file (streamed from S3 through OpsX, nothing kept in OpsX), or a **retrieval command** for Linux or Windows. The command fetches straight from S3 to any machine with a one-hour read-only session for that application only, checks every SHA-256, and installs nothing. Password needed; audited. |
+| **History** | Every backup: type, size, new data, time taken, verified or not. *Verify now* reads every file back from S3 with a retrieval session and compares its SHA-256. *Delete* (admin, password) forgets its snapshots. *Hold* keeps a backup from retention. |
+
+**Verified** for an S3 backup means two things. First, every completeness check passed on the server. Second, OpsX read
+every file back from S3 and its SHA-256 matched. OpsX does this after each backup and when you click *Verify now*.
+
+**Upkeep:** the worker handles one repository every 10 minutes at most. Daily it runs Restic's `check` and measures the
+stored size; after a forget it runs `prune`. A failed check marks that application's backups *Damaged*.
+*Recovery › Backup storage (S3) › Run upkeep now* runs it for every repository at once. The panel shows the stored size
+(after compression and deduplication), the backed-up data, and an estimated monthly cost (S3 Standard $0.023/GB-month;
+requests and downloads not included).
+
+**Without OpsX:** the password of each application's repository is in the bucket under `escrow/<customer>/<server>/<app>.age`,
+encrypted to your recovery keys. With your AWS access and a recovery key:
+
+```bash
+age -d -i primary.key escrow-file.age    # the repository password
+```
+
+Then run `restic` with that password (see the backup's APPLICATION.md).
+
+**Once per server: agent 0.4.0.** Run OpsX's connection command once more (Add connection › CloudShell). It updates the
+agent and allows the bucket on that server (`STORES … s3:<bucket>`). Then click Discover on the server. After that,
+everything is done in OpsX.
+
+## Backup storage on S3: set-up (ADR-0016 amendment 4)
 
 Backups move to one S3 bucket with Restic: each server sends straight to S3, and OpsX holds no permanent keys.
 The set-up is part of the connection command (ADR-0021), so there is no separate script.

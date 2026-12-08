@@ -29,7 +29,8 @@ import { proofPublicKey } from "../security/proof-signing";
 import { uuid } from "../validate";
 import { agentOf, runAgent } from "./channel";
 import { jobOf, recipients, setJob, startExport, tokenJob } from "./jobs";
-import { appsOf, evidenceLevel, outOfScope, planExport, type ExportOptions } from "./planner";
+import { backupStorage, dumpFile, forgetBackup, retrievalScript, usage, verifyInBackground } from "./backup";
+import { appsOf, BACKUP_TYPES, evidenceLevel, outOfScope, planExport, type BackupType, type ExportOptions } from "./planner";
 import { agentUploadUrl, ensureBuiltinStores, isPackageFile, packagePath, readStream, receive, SERVER_FOLDER, STORE_DIR, storeUsage } from "./store";
 
 // Application backups: exports, packages, keys, stores and backup policies (ADR-0016, P6.3–P6.7). Home: Infrastructure ›
@@ -81,8 +82,30 @@ const optionsOf = (b: B): ExportOptions => {
   return {
     apps: strList(o.apps), folders: strList(o.folders), linux: o.linux !== false, exclude: strList(o.exclude, 200), secrets: strList(o.secrets),
     splunkMode: mode === "two-pass" || mode === "live" ? mode : "live-no-hot",
+    backupType: BACKUP_TYPES.includes(o.backupType as BackupType) ? (o.backupType as BackupType) : undefined,
     partMiB: typeof o.partMiB === "number" ? o.partMiB : undefined, rateMiB: typeof o.rateMiB === "number" ? o.rateMiB : undefined,
   };
+};
+
+/** An admin's own request in a permitted non-production environment, not high risk (ADR-0013): Admin Override. */
+async function adminOverride(req: AuthedRequest, serverId: string, risk: string): Promise<boolean> {
+  if (req.auth.user.role !== "admin" || risk === "high") return false;
+  const env = normalizeEnv((await one<{ environment: string | null }>("SELECT environment FROM servers WHERE id = $1", [serverId]))?.environment);
+  return !!env && env !== "production" && (await overrideEnvironments()).includes(env);
+}
+
+/** The S3 store, once the backup storage passed its test (ADR-0016 amendment 4); else null. */
+async function s3Store(): Promise<{ id: string; name: string } | null> {
+  if (!(await backupStorage())) return null;
+  await ensureBuiltinStores();
+  return one<{ id: string; name: string }>("SELECT id, name FROM recovery_stores WHERE builtin = 's3'");
+}
+
+const AGENT_S3 = [0, 4, 0];
+const older = (v: unknown, min: number[]) => {
+  const p = String(v ?? "0").split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((p[i] ?? 0) !== min[i]) return (p[i] ?? 0) < min[i]!;
+  return false;
 };
 
 @Controller("recovery")
@@ -96,7 +119,8 @@ export class RecoveryExportsController {
     const keys = await query("SELECT id, name, public_key, role, created_at, retired_at FROM recovery_keys ORDER BY retired_at NULLS FIRST, role, created_at");
     const stores = await query("SELECT id, name, kind, agent_url, folder, off_site, quota_bytes, created_at, builtin FROM recovery_stores ORDER BY builtin NULLS LAST, created_at");
     const k = proofPublicKey();
-    return { keys, stores, signingKey: { pem: k.pem, keyId: k.keyId }, storeUsedBytes: await storeUsage(), storeDir: STORE_DIR, uploadUrl: agentUploadUrl(), serverFolder: SERVER_FOLDER };
+    return { keys, stores, signingKey: { pem: k.pem, keyId: k.keyId }, storeUsedBytes: await storeUsage(), storeDir: STORE_DIR, uploadUrl: agentUploadUrl(), serverFolder: SERVER_FOLDER,
+      s3: (await backupStorage()) ? await usage() : null };
   }
 
   /** The standalone restore tool, for packages written to a folder (OpsX adds it to packages in its own store). */
@@ -170,7 +194,7 @@ export class RecoveryExportsController {
     return (await this.previewOf(id, b, req)).view;
   }
 
-  private async previewOf(id: string, b: B, req: AuthedRequest, encrypted = true) {
+  private async previewOf(id: string, b: B, req: AuthedRequest, encrypted = true, s3 = false) {
     const a = await agentOf(uuid(id));
     if (!a) throw new NotFoundException("The recovery agent isn't set up for this server.");
     if (!a.viewRoles.includes(req.auth.user.role)) throw new ForbiddenException(`Your role can't see recovery details of ${a.serverName}.`);
@@ -183,10 +207,25 @@ export class RecoveryExportsController {
     if (scope.length) blockers.push(`Outside what this server's recovery.conf allows: ${scope.slice(0, 5).join(", ")}.`);
     if (!info.exports) blockers.push("Exports aren't enabled on this server yet: run the agent install again with the command OpsX shows (it adds OpsX's signing key).");
     const tools = (info.tools ?? {}) as Record<string, boolean>;
-    const missing = ["age", "zstd", "openssl"].filter((t) => tools[t] === false);
+    const missing = (s3 ? ["openssl"] : ["age", "zstd", "openssl"]).filter((t) => tools[t] === false);
     if (missing.length) blockers.push(`Missing on the server: ${missing.join(", ")} (the installer adds them from the system repositories).`);
     const keys = await recipients();
     if (keys.problem && encrypted) blockers.push(keys.problem);
+    if (s3) {
+      const st = await backupStorage();
+      // After the connection command updated the agent, OpsX's copy of its info may be old: ask the agent once more.
+      if (older(info.version, AGENT_S3) || (st && !(Array.isArray(info.stores) && (info.stores as string[]).includes(`s3:${st.bucket}`)))) {
+        const fresh = await runAgent(a, "info").catch(() => null);
+        if (fresh?.opsx_recover === 1) {
+          Object.assign(info, fresh);
+          await query("UPDATE recovery_agents SET agent_info = $2, agent_info_at = NOW() WHERE server_id = $1", [a.serverId, JSON.stringify(fresh)]);
+        }
+      }
+      if (older(info.version, AGENT_S3))
+        blockers.push(`This server's agent is ${String(info.version ?? "older")}; backups to S3 need 0.4.0: run OpsX's connection command once more (Add connection › CloudShell).`);
+      else if (st && !(Array.isArray(info.stores) && (info.stores as string[]).includes(`s3:${st.bucket}`)))
+        blockers.push(`This server's agent doesn't allow the bucket ${st.bucket} yet: run OpsX's connection command once more (Add connection › CloudShell).`);
+    }
     const days = r.discovered_at ? (Date.now() - new Date(r.discovered_at).getTime()) / 86_400_000 : null;
     const warnings = [...p.warnings, ...(keys.warning ? [keys.warning] : []), ...(days !== null && days > 7 ? [`The discovery is ${Math.floor(days)} days old: discover again for current sizes.`] : [])];
     return { agent: a, preview: p, view: { ...p, warnings, blockers, discoveredAt: r.discovered_at, recipients: keys.labels } };
@@ -217,36 +256,42 @@ export class RecoveryExportsController {
   @Get("apps")
   @Roles(...ENGINEERS)
   async apps(@Req() req: AuthedRequest) {
-    const servers = await query<{ server_id: string; server_name: string; environment: string | null; inventory: Obj | null; discovered_at: string | null; exports: unknown }>(
-      `SELECT a.server_id, s.name AS server_name, s.environment, a.inventory, a.discovered_at, a.agent_info->'exports' AS exports
-       FROM recovery_agents a JOIN servers s ON s.id = a.server_id AND s.deleted_at IS NULL WHERE $1 = ANY(a.view_roles) ORDER BY s.name`, [req.auth.user.role]);
+    const servers = await query<{ server_id: string; server_name: string; customer: string | null; environment: string | null; inventory: Obj | null; discovered_at: string | null; exports: unknown }>(
+      `SELECT a.server_id, s.name AS server_name, c.name AS customer, s.environment, a.inventory, a.discovered_at, a.agent_info->'exports' AS exports
+       FROM recovery_agents a JOIN servers s ON s.id = a.server_id AND s.deleted_at IS NULL LEFT JOIN customers c ON c.id = s.customer_id
+       WHERE $1 = ANY(a.view_roles) ORDER BY c.name NULLS LAST, s.name`, [req.auth.user.role]);
     const pkgs = await query<{ id: string; name: string; server_id: string; state: string; bytes: string; created_at: string; integrity_ok: boolean | null;
       integrity_at: string | null; components: Array<{ adapter?: string; complete?: boolean | null }>; store_kind: string; folder: string | null; app_key: string | null;
-      encrypted: boolean; expires_at: string | null; downloaded_at: string | null }>(
+      encrypted: boolean; expires_at: string | null; downloaded_at: string | null; data_added: string | null; backup_type: string | null; duration_seconds: number | null }>(
       `SELECT p.id, p.name, p.server_id, p.state, p.bytes, p.created_at, p.integrity_ok, p.integrity_at, p.components, st.kind AS store_kind, st.folder, ${ONE_APP("j")} AS app_key,
-         p.encrypted, p.expires_at, p.downloaded_at
+         p.encrypted, p.expires_at, p.downloaded_at, p.data_added, p.backup_type, p.duration_seconds
        FROM recovery_packages p JOIN recovery_jobs j ON j.id = p.job_id JOIN recovery_stores st ON st.id = p.store_id
        WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC`);
     const policies = await query<{ id: string; server_id: string; app_key: string | null; interval_hours: number; keep_last: number; enabled: boolean;
       approved_at: string | null; next_run_at: string | null; last_run_at: string | null; store: string }>(
       `SELECT sc.id, sc.server_id, ${ONE_APP("sc")} AS app_key, sc.interval_hours, sc.keep_last, sc.enabled, sc.approved_at, sc.next_run_at, sc.last_run_at, st.name AS store
        FROM recovery_schedules sc JOIN recovery_stores st ON st.id = sc.store_id`);
+    const repos = await query<{ server_id: string; app_key: string; stored_bytes: string | null; check_ok: boolean | null; checked_at: string | null }>(
+      "SELECT server_id, app_key, stored_bytes, check_ok, checked_at FROM backup_repos");
     const jobs = await query<{ id: string; server_id: string; app_key: string | null; state: string; risk: string; progress: Obj | null; requested_at: string }>(
       `SELECT j.id, j.server_id, ${ONE_APP("j")} AS app_key, j.state, j.risk, j.progress, j.requested_at FROM recovery_jobs j
        WHERE j.kind = 'export' AND j.state IN ('pending_approval', 'approved', 'preparing', 'running', 'waiting', 'interrupted') ORDER BY j.requested_at DESC`);
     return servers.map((s) => ({
-      serverId: s.server_id, serverName: s.server_name, environment: normalizeEnv(s.environment), discoveredAt: s.discovered_at, exportsEnabled: !!s.exports,
+      serverId: s.server_id, serverName: s.server_name, customer: s.customer, environment: normalizeEnv(s.environment), discoveredAt: s.discovered_at, exportsEnabled: !!s.exports,
       busy: jobs.some((j) => j.server_id === s.server_id && j.state !== "pending_approval"),
       apps: (s.inventory ? appsOf(s.inventory) : []).map((a) => {
         const mine = pkgs.filter((p) => p.server_id === s.server_id && p.app_key === a.key);
         const last = mine[0];
         const policy = policies.find((p) => p.server_id === s.server_id && p.app_key === a.key) ?? null;
         const job = jobs.find((j) => j.server_id === s.server_id && j.app_key === a.key) ?? null;
+        const repo = repos.find((r) => r.server_id === s.server_id && r.app_key === a.key) ?? null;
         return {
-          ...a, packages: mine.length, storageBytes: mine.reduce((m, p) => m + Number(p.bytes), 0), policy, job,
+          ...a, packages: mine.length, storageBytes: repo?.stored_bytes != null ? Number(repo.stored_bytes) : mine.reduce((m, p) => m + Number(p.bytes), 0), policy, job,
+          repo: repo ? { storedBytes: repo.stored_bytes != null ? Number(repo.stored_bytes) : null, checkOk: repo.check_ok, checkedAt: repo.checked_at } : null,
           lastBackup: last ? {
             id: last.id, name: last.name, at: last.created_at, bytes: Number(last.bytes), storeKind: last.store_kind, folder: last.folder, integrityAt: last.integrity_at, status: packageStatus(last),
             encrypted: last.encrypted, expiresAt: last.expires_at, downloadedAt: last.downloaded_at,
+            dataAdded: last.data_added != null ? Number(last.data_added) : null, backupType: last.backup_type, durationSeconds: last.duration_seconds,
           } : null,
         };
       }),
@@ -317,26 +362,32 @@ export class RecoveryExportsController {
     const key = String(b?.appKey ?? "");
     const policy = await one<{ id: string; store_id: string; options: Obj; approved_by: string }>(
       "SELECT id, store_id, options, approved_by FROM recovery_schedules WHERE server_id = $1 AND options->'apps' = $2::jsonb AND approved_by IS NOT NULL", [serverId, JSON.stringify([key])]);
-    const { agent, preview, view } = await this.previewOf(serverId, { options: policy?.options ?? { apps: [key], linux: false } }, req);
+    const s3 = await s3Store();
+    const type = BACKUP_TYPES.includes(b?.backupType as BackupType) ? (b!.backupType as BackupType) : ((policy?.options as Obj | undefined)?.backupType as BackupType | undefined) ?? "complete";
+    const opts = { ...(policy?.options ?? { apps: [key], linux: false }), backupType: type };
+    const store = s3 ?? (policy ? { id: policy.store_id } : await one<{ id: string }>("SELECT id FROM recovery_stores ORDER BY (kind = 'opsx') DESC, created_at LIMIT 1"));
+    const { agent, preview, view } = await this.previewOf(serverId, { options: opts }, req, true, !!s3);
     if (view.blockers.length) throw new BadRequestException(view.blockers.join(" "));
     if (!preview.application) throw new BadRequestException("This server has no such application: discover it again.");
     if (await one("SELECT 1 FROM recovery_jobs WHERE server_id = $1 AND state IN ('approved', 'preparing', 'running', 'waiting')", [serverId]))
       throw new ConflictException("A backup is already running on this server: one at a time, so services aren't slowed twice.");
-    const store = policy ? { id: policy.store_id } : await one<{ id: string }>("SELECT id FROM recovery_stores ORDER BY (kind = 'opsx') DESC, created_at LIMIT 1");
-    if (!store) throw new BadRequestException("Add a store first (Recovery › Settings).");
-    const standing = !!policy && preview.risk !== "high";
+    if (!store) throw new BadRequestException("Connect the backup storage first (Recovery › Backup storage).");
+    const override = !(policy && preview.risk !== "high") && (await adminOverride(req, serverId, preview.risk));
+    if (override) await passwordOk(req, b);
+    const standing = (!!policy && preview.risk !== "high") || override;
     const reason = typeof b?.reason === "string" && b.reason.trim() ? reasonOf(b) : `Back up now: ${preview.application.name}`.slice(0, 500);
     const j = await one<{ id: string }>(
       `INSERT INTO recovery_jobs (kind, server_id, server_name, store_id, options, preview, risk, reason, requested_by, state, decided_by, decided_at, decision_note)
        VALUES ('export', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-      [agent.serverId, agent.serverName, store.id, JSON.stringify(optionsOf({ options: policy?.options ?? { apps: [key], linux: false } })), JSON.stringify(preview), preview.risk, reason,
-        req.auth.user.id, standing ? "approved" : "pending_approval", standing ? policy!.approved_by : null, standing ? new Date() : null,
-        standing ? "standing approval of the backup policy" : null]);
+      [agent.serverId, agent.serverName, store.id, JSON.stringify(optionsOf({ options: opts })), JSON.stringify(preview), preview.risk, reason,
+        req.auth.user.id, standing ? "approved" : "pending_approval", override ? req.auth.user.id : standing ? policy!.approved_by : null, standing ? new Date() : null,
+        override ? "Admin Override: the admin's own backup in a permitted non-production environment" : standing ? "standing approval of the backup policy" : null]);
+    if (override) await query("UPDATE recovery_jobs SET admin_override = true WHERE id = $1", [j!.id]);
     await audit(req.auth.user, "recovery.export.requested", { type: "recovery_job", id: j!.id },
-      { server: agent.serverName, application: preview.application.name, risk: preview.risk, policy: policy?.id ?? null, standingApproval: standing, reason }, clientIp(req));
+      { server: agent.serverName, application: preview.application.name, backupType: type, store: s3 ? s3.name : null, risk: preview.risk, policy: policy?.id ?? null, standingApproval: standing && !override, adminOverride: override, reason }, clientIp(req));
     if (standing) void startExport(j!.id);
     return { id: j!.id, risk: preview.risk, started: standing,
-      note: standing ? "Started under the application's approved backup policy." : policy ? "This run includes secrets or downtime: a SOC lead or admin approves it." : "This application has no approved backup policy yet: a SOC lead or admin approves this backup." };
+      note: override ? "Started (Admin Override, recorded)." : standing ? "Started under the application's approved backup policy." : policy ? "This run includes secrets or downtime: a SOC lead or admin approves it." : "This application has no approved backup policy yet: a SOC lead or admin approves this backup." };
   }
 
   // ---- Jobs ------------------------------------------------------------------------------------------------------------
@@ -445,7 +496,7 @@ export class RecoveryExportsController {
     const rows = await query<Obj & { state: string; integrity_ok: boolean | null; components: Array<{ adapter?: string; complete?: boolean | null }> }>(
       `SELECT p.id, p.name, p.server_id, p.server_name, p.state, p.bytes, p.files, p.components, p.created_at, p.integrity_at, p.integrity_ok,
          p.integrity_detail, p.held, p.deleted_at, p.key_fingerprints, s.name AS store, s.kind AS store_kind, s.off_site, s.folder, ${ONE_APP("j")} AS app_key,
-         p.encrypted, p.expires_at, p.downloaded_at,
+         p.encrypted, p.expires_at, p.downloaded_at, p.repo_id, p.data_added, p.backup_type, p.duration_seconds,
          (SELECT max(level) FROM recovery_tests t WHERE t.package_id = p.id AND t.summary <> 'failed') AS level,
          (SELECT json_build_object('level', t.level, 'summary', t.summary, 'at', t.created_at, 'via', t.via, 'destination', t.destination)
             FROM recovery_tests t WHERE t.package_id = p.id ORDER BY t.created_at DESC LIMIT 1) AS last_test
@@ -468,12 +519,43 @@ export class RecoveryExportsController {
     return { ...p, tests, signingKey: proofPublicKey() };
   }
 
+  /** The files of a backup in S3 (each one Restic snapshot), for downloads one by one. */
+  @Get("packages/:id/files")
+  @Roles(...ENGINEERS)
+  async files(@Param("id") id: string) {
+    const p = await one<{ index: { files?: Array<{ name: string; bytes: number; sha256: string; snapshot?: string }> } }>("SELECT index FROM recovery_packages WHERE id = $1 AND deleted_at IS NULL", [uuid(id)]);
+    if (!p) throw new NotFoundException();
+    return (p.index.files ?? []).filter((f) => f.snapshot).map((f) => ({ name: f.name, bytes: f.bytes, sha256: f.sha256, snapshot: f.snapshot!.slice(0, 8) }));
+  }
+
+  /** A command that fetches the backup onto another machine straight from S3 (one-hour read-only session), after the password. */
+  @Post("packages/:id/retrieve")
+  @Roles(...DECIDERS)
+  async retrieve(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const p = await one<{ id: string; name: string; server_id: string | null; repo_id: string | null }>("SELECT id, name, server_id, repo_id FROM recovery_packages WHERE id = $1 AND deleted_at IS NULL", [uuid(id)]);
+    if (!p) throw new NotFoundException();
+    if (!p.repo_id) throw new ConflictException("Only a backup in S3 has a retrieval command; download this package instead.");
+    const a = p.server_id ? await agentOf(p.server_id) : null;
+    if (a && !a.downloadRoles.includes(req.auth.user.role)) throw new ForbiddenException("Your role may not retrieve this server's backups.");
+    await passwordOk(req, b);
+    const os = b?.os === "windows" ? "windows" : "linux";
+    const r = await retrievalScript(p.id, os);
+    if (!r) throw new ConflictException("The backup storage or this backup's repository isn't available.");
+    await audit(req.auth.user, "backup.retrieval_command", { type: "recovery_package", id: p.id }, { package: p.name, os, files: r.files, sessionUntil: r.expires ?? null }, clientIp(req));
+    return { script: r.script, expires: r.expires, os };
+  }
+
   @Post("packages/:id/verify")
   @Roles(...ENGINEERS)
   async verifyPkg(@Param("id") id: string, @Req() req: AuthedRequest) {
     const p = await one<{ id: string; name: string; index: Obj; store_kind: string }>(
       "SELECT p.id, p.name, p.index, s.kind AS store_kind FROM recovery_packages p JOIN recovery_stores s ON s.id = p.store_id WHERE p.id = $1 AND p.deleted_at IS NULL", [uuid(id)]);
     if (!p) throw new NotFoundException();
+    if (p.store_kind === "s3") {
+      const started = verifyInBackground(p.id, req.auth.user.username);
+      await audit(req.auth.user, "recovery.package.verify_requested", { type: "recovery_package", id: p.id }, { package: p.name }, clientIp(req));
+      return { ok: null, started, detail: started ? "Reading every file back from S3 and comparing its SHA-256; the result shows here when done." : "A check of this backup runs already." };
+    }
     if (p.store_kind !== "opsx") throw new ConflictException("This package is in a folder on the server: check it there with opsx-restore verify.");
     const { checkIntegrity } = await import("./store");
     const r = await checkIntegrity(p.name, p.index as { files?: Array<{ name: string; bytes: number; sha256: string }> });
@@ -499,11 +581,19 @@ export class RecoveryExportsController {
     const p = await one<{ id: string; name: string; server_id: string | null; store_kind: string; deleted_at: string | null }>(
       "SELECT p.id, p.name, p.server_id, s.kind AS store_kind, p.deleted_at FROM recovery_packages p JOIN recovery_stores s ON s.id = p.store_id WHERE p.id = $1", [uuid(id)]);
     if (!p || p.deleted_at) throw new NotFoundException();
-    if (p.store_kind !== "opsx") throw new ConflictException("This package is in a folder on its server, not in OpsX: copy it from there.");
+    if (p.store_kind !== "opsx" && p.store_kind !== "s3") throw new ConflictException("This package is in a folder on its server, not in OpsX: copy it from there.");
     const a = p.server_id ? await agentOf(p.server_id) : null;
     if (a && !a.downloadRoles.includes(req.auth.user.role)) throw new ForbiddenException("Your role may not download this server's packages.");
     await passwordOk(req, b);
     const token = randomBytes(24).toString("base64url");
+    if (p.store_kind === "s3") {
+      // One file of an S3 backup, streamed from S3 when the link is opened (nothing is kept in OpsX).
+      const file = String(b?.file ?? "");
+      if (!(await this.files(p.id)).some((f) => f.name === file)) throw new BadRequestException("Choose a file of this backup.");
+      DOWNLOADS.set(token, { pkg: p.name, id: p.id, user: req.auth.user.id, until: Date.now() + 10 * 60_000, file });
+      await audit(req.auth.user, "recovery.package.download_link", { type: "recovery_package", id: p.id }, { package: p.name, file, expires: "10 minutes" }, clientIp(req));
+      return { url: `/api/recovery/downloads/${token}`, expiresInSeconds: 600, file };
+    }
     DOWNLOADS.set(token, { pkg: p.name, id: p.id, user: req.auth.user.id, until: Date.now() + 10 * 60_000 });
     await audit(req.auth.user, "recovery.package.download_link", { type: "recovery_package", id: p.id }, { package: p.name, expires: "10 minutes" }, clientIp(req));
     return { url: `/api/recovery/downloads/${token}`, expiresInSeconds: 600, file: `${p.name}.tar` };
@@ -517,12 +607,17 @@ export class RecoveryExportsController {
     if (!p || p.deleted_at) throw new NotFoundException();
     if (p.held) throw new ConflictException("This package is on hold (kept for a test or an incident): release it first.");
     await passwordOk(req, b);
+    let forgotten: number | null = null;
     if (p.store_kind === "opsx") {
       const { removePackage } = await import("./store");
       await removePackage(p.name);
+    } else if (p.store_kind === "s3") {
+      const repo = await one<{ repo_id: string | null }>("SELECT repo_id FROM recovery_packages WHERE id = $1", [p.id]);
+      if (repo?.repo_id) forgotten = await forgetBackup(repo.repo_id, p.id).catch((e: unknown) => { throw new ConflictException(`Not deleted: ${(e as Error).message}`); });
     }
     await query("UPDATE recovery_packages SET deleted_at = NOW(), deleted_by = $2 WHERE id = $1", [p.id, req.auth.user.id]);
-    await audit(req.auth.user, "recovery.package.deleted", { type: "recovery_package", id: p.id }, { package: p.name, files: p.store_kind === "opsx" ? "removed" : "still in the server's folder" }, clientIp(req));
+    await audit(req.auth.user, "recovery.package.deleted", { type: "recovery_package", id: p.id },
+      { package: p.name, files: p.store_kind === "opsx" ? "removed" : p.store_kind === "s3" ? `${forgotten ?? 0} Restic snapshot(s) forgotten; the data goes at the next prune` : "still in the server's folder" }, clientIp(req));
     return { deleted: true };
   }
 
@@ -561,14 +656,14 @@ export class RecoveryExportsController {
     const key = String(b?.appKey ?? "");
     if (!key) throw new BadRequestException("Choose the application this backup policy is for.");
     const body = { ...b, options: { ...((b?.options ?? {}) as Obj), apps: [key], linux: false, folders: undefined } };
-    const { agent, preview, view } = await this.previewOf(String(b?.serverId ?? ""), body, req);
+    const { agent, preview, view } = await this.previewOf(String(b?.serverId ?? ""), body, req, true, !!(await backupStorage()));
     if (view.blockers.length) throw new BadRequestException(view.blockers.join(" "));
     if (!preview.application) throw new BadRequestException("This server has no such application: discover it again.");
     if (preview.downtime) throw new BadRequestException("A scheduled backup never stops services: choose a method without downtime.");
     if (await one("SELECT 1 FROM recovery_schedules WHERE server_id = $1 AND options->'apps' = $2::jsonb", [agent.serverId, JSON.stringify([key])]))
       throw new ConflictException("This application has a backup policy already: change or remove that one.");
-    const store = await one<{ id: string }>("SELECT id FROM recovery_stores WHERE id = $1", [uuid(String(b?.storeId ?? ""))]);
-    if (!store) throw new BadRequestException("Choose a store.");
+    const store = (await s3Store()) ?? (b?.storeId ? await one<{ id: string }>("SELECT id FROM recovery_stores WHERE id = $1", [uuid(String(b.storeId))]) : null);
+    if (!store) throw new BadRequestException("Connect the backup storage first (Recovery › Backup storage), or choose a store.");
     const every = Number(b?.intervalHours ?? 24);
     const keep = Number(b?.keepLast ?? 7);
     if (!Number.isInteger(every) || every < 1 || every > 720 || !Number.isInteger(keep) || keep < 1 || keep > 365) throw new BadRequestException("Every 1–720 hours, keeping 1–365 packages.");
@@ -582,13 +677,17 @@ export class RecoveryExportsController {
   @Post("schedules/:id/approve")
   @Roles(...DECIDERS)
   async approveSchedule(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
-    const s = await one<{ id: string; created_by: string | null; interval_hours: number }>("SELECT id, created_by, interval_hours FROM recovery_schedules WHERE id = $1", [uuid(id)]);
+    const s = await one<{ id: string; created_by: string | null; interval_hours: number; server_id: string }>("SELECT id, created_by, interval_hours, server_id FROM recovery_schedules WHERE id = $1", [uuid(id)]);
     if (!s) throw new NotFoundException();
-    if (s.created_by === req.auth.user.id) throw new ForbiddenException("Another SOC lead or admin approves a schedule (a standing approval for every run).");
+    // Another SOC lead or admin approves a policy (a standing approval for every run); an admin's own policy for a server in a
+    // permitted non-production environment may be approved as a recorded Admin Override (ADR-0013). Scheduled runs never
+    // include secrets or downtime without a separate approval (tick.ts).
+    const override = s.created_by === req.auth.user.id && (await adminOverride(req, s.server_id, "low"));
+    if (s.created_by === req.auth.user.id && !override) throw new ForbiddenException("Another SOC lead or admin approves a schedule (a standing approval for every run).");
     await passwordOk(req, b);
     await query("UPDATE recovery_schedules SET approved_by = $2, approved_at = NOW(), enabled = true, next_run_at = NOW() + make_interval(hours => $3) WHERE id = $1", [s.id, req.auth.user.id, s.interval_hours]);
-    await audit(req.auth.user, "recovery.schedule.approved", { type: "recovery_schedule", id: s.id }, {}, clientIp(req));
-    return { approved: true };
+    await audit(req.auth.user, override ? "recovery.schedule.admin_override" : "recovery.schedule.approved", { type: "recovery_schedule", id: s.id }, { adminOverride: override }, clientIp(req));
+    return { approved: true, override };
   }
 
   @Post("schedules/:id/enabled")
@@ -613,7 +712,7 @@ export class RecoveryExportsController {
   }
 }
 
-const DOWNLOADS = new Map<string, { pkg: string; id: string; user: string; until: number }>();
+const DOWNLOADS = new Map<string, { pkg: string; id: string; user: string; until: number; file?: string }>();
 
 // The agent's side: a one-job token instead of a session. Only finished, encrypted parts, the encrypted documentation
 // and the index come in. Nothing else is reachable with a token.
@@ -660,6 +759,18 @@ export class RecoveryTransferController {
       throw new NotFoundException("This download link expired: ask for a new one in OpsX.");
     }
     DOWNLOADS.delete(token); // one use
+    if (d.file) {
+      const got = await dumpFile(d.id, d.file);
+      if (!got) throw new NotFoundException("The backup or its storage is gone.");
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Length", String(got.file.bytes));
+      res.setHeader("Content-Disposition", `attachment; filename="${d.file.replace(/[^A-Za-z0-9._-]/g, "_")}"`);
+      got.proc.stdout.pipe(res);
+      got.proc.on("close", (code) => {
+        void audit({ system: "recovery" }, code === 0 ? "recovery.package.downloaded" : "recovery.package.download_failed", { type: "recovery_package", id: d.id }, { package: d.pkg, file: d.file, by: d.user });
+      });
+      return;
+    }
     packagePath(d.pkg);
     res.setHeader("Content-Type", "application/x-tar");
     res.setHeader("Content-Disposition", `attachment; filename="${d.pkg}.tar"`);

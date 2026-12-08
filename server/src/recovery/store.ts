@@ -3,7 +3,7 @@ import { createReadStream, createWriteStream, promises as fs } from "node:fs";
 import { join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform, type Readable } from "node:stream";
-import { query } from "../db";
+import { one, query } from "../db";
 import { proofPublicKey } from "../security/proof-signing";
 
 // Recovery package store on OpsX's own volume (ADR-0016, kind "opsx"): the agent PUTs finished, encrypted parts with a
@@ -119,6 +119,12 @@ export const agentUploadUrl = (): string | null => {
 /** The two stores a simple export uses, made by OpsX itself: each server's own disk, and OpsX's volume when it has an upload address. */
 export async function ensureBuiltinStores(): Promise<void> {
   await query("INSERT INTO recovery_stores (name, kind, folder, builtin) VALUES ('On the server', 'folder', $1, 'server') ON CONFLICT DO NOTHING", [SERVER_FOLDER]);
+  // The backup bucket (ADR-0016 amendment 4), once OpsX has one.
+  const b = await one<{ bucket: string }>("SELECT bucket FROM backup_storage");
+  if (b) {
+    await query("INSERT INTO recovery_stores (name, kind, builtin) VALUES ($1, 's3', 's3') ON CONFLICT DO NOTHING", [`S3 (${b.bucket})`]);
+    await query("UPDATE recovery_stores SET name = $1 WHERE builtin = 's3' AND name <> $1", [`S3 (${b.bucket})`]);
+  }
   const url = agentUploadUrl();
   if (!url) return;
   await query("INSERT INTO recovery_stores (name, kind, agent_url, builtin) VALUES ('OpsX (temporary)', 'opsx', $1, 'opsx') ON CONFLICT DO NOTHING", [url]);
@@ -128,6 +134,7 @@ export async function ensureBuiltinStores(): Promise<void> {
 /** The stores every agent may send to (recovery.conf STORES), for install commands. */
 export async function storeSpecs(): Promise<string[]> {
   await ensureBuiltinStores();
-  const rows = await query<{ kind: string; agent_url: string | null; folder: string | null }>("SELECT kind, agent_url, folder FROM recovery_stores ORDER BY created_at");
-  return rows.map((r) => (r.kind === "opsx" ? r.agent_url!.replace(/\/+$/, "") : `folder:${r.folder}`));
+  const rows = await query<{ kind: string; agent_url: string | null; folder: string | null }>("SELECT kind, agent_url, folder FROM recovery_stores WHERE kind <> 's3' ORDER BY created_at");
+  const b = await one<{ bucket: string }>("SELECT bucket FROM backup_storage");
+  return [...rows.map((r) => (r.kind === "opsx" ? r.agent_url!.replace(/\/+$/, "") : `folder:${r.folder}`)), ...(b ? [`s3:${b.bucket}`] : [])];
 }

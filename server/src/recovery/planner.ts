@@ -2,6 +2,8 @@
 // Deterministic and unit-tested; the agent runs exactly the components listed here. No AI anywhere in the decision.
 
 export type SplunkMode = "live-no-hot" | "two-pass" | "live";
+export type BackupType = "config" | "data" | "complete";
+export const BACKUP_TYPES: BackupType[] = ["config", "data", "complete"];
 export interface ExportOptions {
   /** Applications to include, by key (see appKey). Absent = every supported one found. */
   apps?: string[];
@@ -14,6 +16,8 @@ export interface ExportOptions {
   /** Secret paths approved for inclusion (each raises the risk to high). */
   secrets?: string[];
   splunkMode?: SplunkMode;
+  /** Configuration (settings, apps, rules), data (indexes, volumes) or the complete application. Default complete. */
+  backupType?: BackupType;
   partMiB?: number;
   rateMiB?: number;
 }
@@ -42,6 +46,7 @@ export interface Preview {
   compatibility: { arch: string | null; os: string | null; family: string | null; needFreeBytes: number; notes: string[] };
   partBytes: number;
   rateBytes: number;
+  backupType: BackupType;
   /** Set when the plan is one application's backup (apps = [its key]); names the package and the dashboard row. */
   application: AppSummary | null;
 }
@@ -93,6 +98,7 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
     return n;
   };
   let downtime: string | null = null;
+  const type: BackupType = o.backupType && BACKUP_TYPES.includes(o.backupType) ? o.backupType : "complete";
 
   if (o.linux !== false)
     comps.push({
@@ -109,6 +115,21 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
     const w = arr<string>(a.warnings).slice(0, 6);
     if (ad === "splunk") {
       const mode: SplunkMode = o.splunkMode ?? "live-no-hot";
+      // Configuration: $SPLUNK_HOME/etc (apps, searches, dashboards, rules, settings). Data: $SPLUNK_HOME/var (indexes,
+      // KV Store files, Splunk's own logs). Complete: all of it, Splunk's program files included.
+      const home = str(a.home);
+      if (type !== "complete" && home) {
+        const scoped = type === "config" ? [`${home}/etc`] : [`${home}/var`];
+        comps.push({
+          name: name("splunk"), adapter: "splunk", support: "supported", paths: scoped, bytes: null, mode, home: a.home, owner: a.owner, scope: type,
+          indexes: type === "data" ? arr(a.indexes).map((i) => ({ name: i.name, homePath: i.homePath, coldPath: i.coldPath, thawedPath: i.thawedPath, home: i.home, cold: i.cold })) : [],
+          restore: { version: a.version }, consistency: mode,
+          warnings: [...w, type === "config" ? "Configuration only: indexes and KV Store aren't in this backup." : "Data only: $SPLUNK_HOME/etc (configuration) and Splunk's program files aren't in this backup.",
+            ...(type === "data" && mode === "live-no-hot" && num(a.hotBuckets) ? [`${num(a.hotBuckets)} hot bucket(s) are left out: events since their last roll are missing.`] : []),
+            ...(type === "data" ? ["KV Store files are copied while Splunk runs (crash-consistent at best)."] : [])],
+        });
+        continue;
+      }
       if (a.clusterMode) warnings.push(`${a.name} is a clustered indexer (${a.clusterMode}): out of scope; it is captured as files only.`);
       const hot = num(a.hotBuckets) ?? 0;
       if (mode === "two-pass") downtime = `${a.name} stops for the second pass (hot buckets and changes since the first pass): a few minutes. You stop and start it through Splunk › Control, each with its own approval.`;
@@ -146,6 +167,7 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
     } else if (ad === "docker") {
       w.push("Captured through the Docker component below (its volumes).");
     }
+    if (type !== "complete" && ad !== "splunk") warnings.push(`${String(a.name)}: no separate ${type === "config" ? "configuration" : "data"} backup for this kind of application; the complete one is made.`);
   }
 
   // Docker: compose folders, named volumes (not those of databases dumped above, nor OpsX's), local images by save,
@@ -162,8 +184,8 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
         paths: projects.map((p) => str(p.workingDir)).filter((p): p is string => !!p && isPath(p)),
         bytes: vols.reduce((m, v) => m + (num(v.bytes) ?? 0), 0) + images.filter((i) => !arr(i.digests).length).reduce((m, i) => m + (num(i.sizeBytes) ?? 0), 0),
         projects: projects.map((p) => ({ name: p.name, workingDir: p.workingDir, configFiles: p.configFiles, services: p.services })),
-        volumes: vols.map((v) => ({ name: v.name, mountpoint: v.mountpoint })),
-        localImages: images.filter((i) => !arr(i.digests).length).map((i) => ({ id: i.id, tags: i.tags })),
+        volumes: type === "config" ? [] : vols.map((v) => ({ name: v.name, mountpoint: v.mountpoint })),
+        localImages: type === "config" ? [] : images.filter((i) => !arr(i.digests).length).map((i) => ({ id: i.id, tags: i.tags })),
         registryImages: images.filter((i) => arr(i.digests).length).map((i) => ({ id: i.id, tags: i.tags, digests: i.digests })),
         consistency: "live (volumes copied while containers run: crash-consistent at best)",
         warnings: skipVol.size ? [`${skipVol.size} volume(s) of databases are captured with the database's own dump instead.`] : [],
@@ -205,6 +227,7 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
     compatibility: { arch: str(host.arch), os: str(os.pretty), family: str(os.family), needFreeBytes: Math.ceil(estimateBytes * 1.1), notes },
     partBytes: Math.min(4096, Math.max(16, Math.round(o.partMiB ?? 1024))) * 1024 * 1024,
     rateBytes: Math.max(0, Math.round(o.rateMiB ?? 50)) * 1024 * 1024,
+    backupType: type,
     application: o.apps?.length === 1 && !o.folders?.length ? (appsOf(inv).find((a) => a.key === o.apps![0]) ?? null) : null,
   };
 }

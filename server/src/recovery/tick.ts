@@ -1,5 +1,6 @@
 import { audit } from "../audit";
 import { one, query } from "../db";
+import { maintainOne } from "./backup";
 import { applyRetention, expirePackages, pollJob, recheckIntegrity, startExport } from "./jobs";
 import { planExport, type ExportOptions } from "./planner";
 
@@ -22,7 +23,13 @@ export async function recoveryTick(): Promise<void> {
     lastIntegrity = Date.now();
     await recheckIntegrity();
   }
+  // S3 repositories: one per 10 minutes at most (statistics and a check daily, prune after a forget).
+  if (Date.now() - lastUpkeep > 600_000) {
+    lastUpkeep = Date.now();
+    await maintainOne().catch((e) => console.error(`backup upkeep: ${(e as Error).message}`));
+  }
 }
+let lastUpkeep = 0;
 
 async function runSchedules(): Promise<void> {
   const due = await query<{ id: string; server_id: string; store_id: string; options: ExportOptions; interval_hours: number; approved_by: string; created_by: string | null; server_name: string }>(

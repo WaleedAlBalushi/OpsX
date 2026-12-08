@@ -4,6 +4,7 @@ import { audit, clientIp } from "../audit";
 import { HTTP } from "../aws/client";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query } from "../db";
+import { backupStorage, maintainRepo, usage, type RepoRow } from "./backup";
 import { assume, BUCKET, REGION, whoAmI, type Storage } from "./s3";
 import { removeTestData, runStorageTest, type TestResult } from "./storage-test";
 
@@ -85,7 +86,22 @@ export class BackupStorageController {
     if (!r) return { configured: false };
     const stale = r.test_state === "running" && Date.now() - new Date(r.updated_at).getTime() > 10 * 60_000;
     const result = r.test_result && req.auth.user.role !== "admin" ? { checks: r.test_result.checks } : r.test_result; // the test password: admins only
-    return { configured: true, bucket: r.bucket, region: r.region, accountId: r.account_id, testState: stale ? "failed" : r.test_state, testResult: result, testedAt: r.tested_at, testData: r.test_data, stale };
+    return { configured: true, bucket: r.bucket, region: r.region, accountId: r.account_id, testState: stale ? "failed" : r.test_state, testResult: result, testedAt: r.tested_at, testData: r.test_data, stale,
+      usage: r.test_state === "passed" ? await usage() : null };
+  }
+
+  /** Upkeep of every repository now (prune what was forgotten, check, statistics), in the background. Admins. */
+  @Post("maintain")
+  @Roles("admin")
+  async maintain(@Req() req: AuthedRequest) {
+    const st = await backupStorage();
+    if (!st) throw new ConflictException("The backup storage isn't tested yet.");
+    const repos = await query<RepoRow>("SELECT * FROM backup_repos WHERE initialized_at IS NOT NULL AND bucket = $1", [st.bucket]);
+    await audit(req.auth.user, "backup.upkeep_requested", { type: "backup_storage", id: st.bucket }, { repositories: repos.length }, clientIp(req));
+    void (async () => {
+      for (const r of repos) await maintainRepo(r, st).catch((e: unknown) => console.error(`backup upkeep ${r.id}: ${e instanceof Error ? e.message : String(e)}`));
+    })();
+    return { repositories: repos.length, note: "Prune, check and statistics run now, one repository after the other." };
   }
 
   /** Save the bucket (account and region are found), then test it. */

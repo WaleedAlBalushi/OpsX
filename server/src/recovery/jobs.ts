@@ -7,6 +7,7 @@ import { one, query } from "../db";
 import { proofPublicKey, signProof } from "../security/proof-signing";
 import { agentOf, runAgent, type RecoveryAgent } from "./channel";
 import { RecoveryError } from "./protocol";
+import { agentStore, backupStorage, ensureRepo, forgetBackup, repoFor, resticFor, verifyInBackground } from "./backup";
 import { checkIntegrity, hashToken, newToken, packagePath, removePackage } from "./store";
 
 // Recovery jobs (ADR-0016): after an approval, OpsX signs a plan, hands it to the agent in chunks and starts it; the
@@ -37,7 +38,7 @@ export interface JobRow {
 export interface StoreRow {
   id: string;
   name: string;
-  kind: "opsx" | "folder";
+  kind: "opsx" | "folder" | "s3";
   agent_url: string | null;
   tls_pin: string | null;
   folder: string | null;
@@ -102,14 +103,28 @@ export async function startExport(jobId: string): Promise<void> {
     if (!store) throw new RecoveryError("failed", "The chosen store was removed.");
     const p = j.preview as Obj;
     // A lab package an admin authorized without encryption (exports.controller.ts) has no recipients; every other has keys.
+    // In S3, Restic encrypts; the repository's password is escrowed for the recovery keys instead (backup.ts).
     const plain = p.encryption === "none";
-    const r = plain ? { keys: [] as string[], labels: [] as string[], problem: null } : await recipients();
+    const s3 = store.kind === "s3";
+    const r = plain || s3 ? { keys: [] as string[], labels: [] as string[], problem: null } : await recipients();
     if (r.problem) throw new RecoveryError("failed", r.problem);
     const now = new Date();
     const app = (p.application ?? null) as { key: string; name: string; adapter: string; version: string | null } | null;
     const pkg = `opsx-recovery-${slug(j.server_name)}${app ? `-${slug(app.name).slice(0, 30)}` : ""}-${iso(now).replace(/[-:]/g, "")}-${j.id.slice(0, 8)}`;
     const { token, hash } = newToken();
     const key = proofPublicKey();
+    let s3Part: Obj = {};
+    let repoId: string | null = null;
+    if (s3) {
+      const st = await backupStorage();
+      if (!st) throw new RecoveryError("failed", "The backup storage isn't tested yet: Recovery › Backup storage (S3).");
+      if (!app) throw new RecoveryError("failed", "A backup to S3 is made per application.");
+      const repo = await repoFor(j.server_id!, app.key, st);
+      await ensureRepo(repo, st);
+      repoId = repo.id;
+      const arch = await one<{ arch: string | null }>("SELECT inventory->'host'->>'arch' AS arch FROM recovery_agents WHERE server_id = $1", [j.server_id]);
+      s3Part = { store: await agentStore(repo, st), restic: resticFor(arch?.arch ?? null), appSlug: repo.app_slug, backupType: p.backupType ?? "complete", encryption: "restic" };
+    }
     const plan: Obj = {
       format: "opsx-plan/1", kind: "export", job: j.id, host: await hostOf(a), serverName: j.server_name,
       createdAt: iso(now), expiresAt: iso(new Date(now.getTime() + PLAN_HOURS * 3_600_000)), package: pkg,
@@ -119,14 +134,15 @@ export async function startExport(jobId: string): Promise<void> {
       partBytes: p.partBytes, rateLimit: p.rateBytes, estimateBytes: p.estimateBytes,
       exclude: (p.exclusions as Array<{ path: string; why: string }>).filter((e) => !e.why.startsWith("not portable")).map((e) => e.path),
       exclusions: p.exclusions, secrets: p.secrets, notPortable: p.notPortable,
-      components: p.components, application: app, ...(plain ? { encryption: "none" } : {}),
+      components: p.components, application: app, ...(plain ? { encryption: "none" } : {}), ...s3Part,
     };
-    await setJob(j.id, { state: "preparing", token_hash: hash, token_expires_at: new Date(now.getTime() + EXPORT_TOKEN_DAYS * 86_400_000), progress: { package: pkg, stage: "preparing" } });
+    await setJob(j.id, { state: "preparing", token_hash: s3 ? null : hash, token_expires_at: s3 ? null : new Date(now.getTime() + EXPORT_TOKEN_DAYS * 86_400_000),
+      progress: { package: pkg, stage: "preparing", ...(repoId ? { repo: repoId } : {}) } });
     const ans = await sendPlan(a, "prepare", j.id, plan);
     const bad = failedChecks(ans);
     if (bad.length) throw new RecoveryError("refused", `The server isn't ready: ${bad.map((c) => `${c.name} (${c.detail})`).join("; ")}`);
     await runAgent(a, "start", { job: j.id });
-    await setJob(j.id, { state: "running", started_at: new Date(), progress: { package: pkg, stage: "running", checks: ans.checks } });
+    await setJob(j.id, { state: "running", started_at: new Date(), progress: { package: pkg, stage: "running", checks: ans.checks, ...(repoId ? { repo: repoId } : {}) } });
     await audit(SYSTEM, "recovery.export.started", { type: "recovery_job", id: j.id }, { server: j.server_name, package: pkg, store: store.name });
   } catch (e) {
     const msg = (e as Error).message.slice(0, 600);
@@ -195,25 +211,31 @@ async function finishExport(j: JobRow, a: RecoveryAgent, st: Obj, progress: Obj)
     }
     await fs.writeFile(packagePath(index.package, "PACKAGE.json.sig"), `${signProof(signed).signature}\n`, { mode: 0o600 });
     integrity = await checkIntegrity(index.package, index);
-  } else {
+  } else if (store?.kind === "folder") {
     await runAgent(a, "seal", { job: j.id, sig: signProof(raw).signature });
   }
   const signature = signProof(signed).signature;
   const indexSha = createHash("sha256").update(signed, "utf8").digest("hex");
   const bytes = index.files.reduce((m, f) => m + f.bytes, 0);
+  const repoId = typeof progress.repo === "string" ? progress.repo : null;
+  const added = (index.files as Array<{ dataAdded?: number }>).reduce((m, f) => m + (f.dataAdded ?? 0), 0);
+  const started = (await one<{ started_at: Date | null }>("SELECT started_at FROM recovery_jobs WHERE id = $1", [j.id]))?.started_at;
   await query(
     `INSERT INTO recovery_packages (id, job_id, server_id, server_name, store_id, schedule_id, name, state, bytes, files, index, index_sha256, signature,
-       key_fingerprints, components, integrity_at, integrity_ok, integrity_detail, encrypted, expires_at)
+       key_fingerprints, components, integrity_at, integrity_ok, integrity_detail, encrypted, expires_at, repo_id, data_added, duration_seconds, backup_type)
      VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-       CASE WHEN $19 THEN NOW() + INTERVAL '7 days' END) ON CONFLICT (id) DO NOTHING`,
+       CASE WHEN $19 THEN NOW() + INTERVAL '7 days' END, $20, $21, $22, $23) ON CONFLICT (id) DO NOTHING`,
     [j.id, j.server_id, j.server_name, j.store_id, j.schedule_id, index.package, index.state === "complete" ? "complete" : "incomplete", bytes, index.files.length,
       signed, indexSha, signature, (index.recipients as string[]) ?? [], JSON.stringify(index.components ?? []),
       integrity ? new Date() : null, integrity?.ok ?? null, integrity?.detail ?? null, index.encryption !== "none",
       // A simple export kept in OpsX's volume is temporary; scheduled backups keep their own retention.
-      (j.preview as Obj).temporary === true && store?.kind === "opsx"],
+      (j.preview as Obj).temporary === true && store?.kind === "opsx",
+      repoId, repoId ? added : null, started ? Math.round((Date.now() - new Date(started).getTime()) / 1000) : null,
+      repoId ? String(index.backupType ?? "complete") : null],
   );
   await setJob(j.id, { state: "done", finished_at: new Date(), token_hash: null, polled_at: new Date(), package_id: j.id, progress: { ...progress, package: index.package, bytes } });
   await audit(SYSTEM, "recovery.export.done", { type: "recovery_package", id: j.id }, { server: j.server_name, package: index.package, bytes, state: index.state, integrity: integrity?.ok ?? null });
+  if (repoId) verifyInBackground(j.id, "after the backup"); // read every file back from S3 and compare its SHA-256
   if (j.schedule_id) await applyRetention(j.schedule_id);
   await runAgent(a, "cleanup", { job: j.id }).catch(() => undefined);
 }
@@ -222,14 +244,17 @@ async function finishExport(j: JobRow, a: RecoveryAgent, st: Obj, progress: Obj)
 export async function applyRetention(scheduleId: string): Promise<void> {
   const s = await one<{ keep_last: number }>("SELECT keep_last FROM recovery_schedules WHERE id = $1", [scheduleId]);
   if (!s) return;
-  const old = await query<{ id: string; name: string; kind: string }>(
-    `SELECT p.id, p.name, st.kind FROM recovery_packages p JOIN recovery_stores st ON st.id = p.store_id
+  const old = await query<{ id: string; name: string; kind: string; repo_id: string | null }>(
+    `SELECT p.id, p.name, st.kind, p.repo_id FROM recovery_packages p JOIN recovery_stores st ON st.id = p.store_id
      WHERE p.schedule_id = $1 AND p.deleted_at IS NULL AND NOT p.held ORDER BY p.created_at DESC OFFSET $2`,
     [scheduleId, s.keep_last],
   );
   for (const p of old) {
-    if (p.kind !== "opsx") continue; // a folder on a server isn't OpsX's to delete; the package page says so
-    await removePackage(p.name);
+    if (p.kind === "s3" && p.repo_id) {
+      // Restic's forget: the snapshots go now, their data at the next prune (OpsX's upkeep).
+      if (!(await forgetBackup(p.repo_id, p.id).then(() => true).catch(() => false))) continue;
+    } else if (p.kind !== "opsx") continue; // a folder on a server isn't OpsX's to delete; the package page says so
+    else await removePackage(p.name);
     await query("UPDATE recovery_packages SET deleted_at = NOW() WHERE id = $1", [p.id]);
     await audit(SYSTEM, "recovery.package.expired", { type: "recovery_package", id: p.id }, { package: p.name, schedule: scheduleId });
   }
