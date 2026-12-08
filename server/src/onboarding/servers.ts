@@ -14,8 +14,8 @@ import { viaOf } from "../execution/tunnel";
 import { runDoctor, summarize, type Check } from "../setup/doctor";
 import { configAccessOf, READER_USER, runReader } from "../splunk-config/channel";
 import { accountOf, ensureChannel, serversRole } from "./aws-account";
-import { ENROLL_TAG, parseInstall, READ_CAPS, SERVER_DOCS, type ServerCapability } from "./aws-kit";
-import { linkCommand, newSshKey, publicOf, readLink, sshKeyOk, type HostAnswer, type SessionKeys, type SplunkLink } from "./splunk-link";
+import { ENROLL_TAG, KNOWN_SERVERS, parseInstall, READ_CAPS, SERVER_DOCS, type KnownServer, type ServerCapability } from "./aws-kit";
+import { linkCommand, newSshKey, publicOf, readLink, sshKeyOk, sshPublicOf, type HostAnswer, type SessionKeys, type SplunkLink } from "./splunk-link";
 import type { StepResult } from "./state";
 import type { Enrollment, OnboardingAdapter, StepSpec } from "./types";
 
@@ -282,6 +282,30 @@ export async function linkedInstances(): Promise<string[]> {
     `SELECT DISTINCT COALESCE(s.aws_instance_id, e.input #>> '{host,ec2,instance}') AS id FROM connections k
      JOIN enrollments e ON e.id = k.enrollment_id JOIN servers s ON s.id = e.server_id AND s.deleted_at IS NULL WHERE k.kind = 'splunk' LIMIT 25`);
   return r.flatMap((x) => (x.id ? [x.id] : []));
+}
+
+/** First 16 characters of an SSH public key's SHA-256 fingerprint (base64), as the script reads it from authorized_keys. */
+export const keyFp = (publicLine: string): string => createHash("sha256").update(Buffer.from(publicLine.split(" ")[1] ?? "", "base64")).digest("base64").slice(0, 16);
+
+/**
+ * The servers OpsX connected, for the connection command: a run of the script on one of them updates and repairs instead
+ * of asking again (connect.py update_server). Newest first.
+ */
+export async function knownServers(): Promise<KnownServer[]> {
+  const rows = await query<{ provider: string; environment: string; capabilities: string[]; instance: string | null; keys: string[] | null; key_secret_id: string | null; splunk: string | null }>(
+    `SELECT * FROM (SELECT DISTINCT ON (COALESCE(e.server_id::text, e.id::text)) e.updated_at, e.provider, e.environment, e.capabilities, COALESCE(e.input->>'instanceId', e.input #>> '{host,ec2,instance}', s.aws_instance_id) AS instance,
+       ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(e.input #> '{host,keys}') = 'array' THEN e.input #> '{host,keys}' ELSE '[]'::jsonb END)) AS keys, e.key_secret_id,
+       (SELECT k.status FROM connections k JOIN enrollments x ON x.id = k.enrollment_id WHERE k.kind = 'splunk' AND x.server_id = e.server_id ORDER BY k.created_at LIMIT 1) AS splunk
+     FROM enrollments e LEFT JOIN servers s ON s.id = e.server_id
+     WHERE e.provider IN ('linux_ssm', 'linux_ssh') AND e.state <> 'cancelled' AND s.deleted_at IS NULL
+     ORDER BY COALESCE(e.server_id::text, e.id::text), e.updated_at DESC) d ORDER BY d.updated_at DESC LIMIT $1`, [KNOWN_SERVERS]);
+  const out: KnownServer[] = [];
+  for (const r of rows) {
+    const keys = r.provider === "linux_ssh" ? await keysOf({ key_secret_id: r.key_secret_id } as Enrollment).catch(() => null) : null;
+    const flags = (r.capabilities.includes("splunk_control") ? 1 : 0) | (r.splunk === "ok" || r.splunk === "partial" ? 2 : 0) | (r.provider === "linux_ssh" ? 4 : 0) | (r.splunk ? 8 : 0);
+    out.push([r.instance, (r.keys ?? []).map((k) => k.slice(7, 23)), r.environment.slice(0, 1), flags, keys ? keyFp(sshPublicOf(keys.ssh)) : null]);
+  }
+  return out;
 }
 
 const hashOf = (line: string) => createHash("sha256").update(line).digest("hex").slice(0, 16);

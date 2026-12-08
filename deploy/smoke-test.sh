@@ -359,7 +359,7 @@ hostline() { python3 -c 'import base64,gzip,hashlib,hmac,json,sys
 mk, s, iat, body = sys.argv[1:5]
 tok = base64.urlsafe_b64encode(hmac.new(base64.b64decode(mk), ("opsx-enroll:%s:%s" % (s, iat)).encode(), hashlib.sha256).digest()).decode().rstrip("=")
 b = base64.urlsafe_b64encode(gzip.compress(body.encode())).decode().rstrip("=")
-print("OPSXHOST1.%s.%s" % (b, hmac.new(tok.encode(), b.encode(), hashlib.sha256).hexdigest()))' "$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2- | tr -d "'")" "$ENID" "$IAT" "$1"; }
+print("OPSXHOST1.%s.%s" % (b, hmac.new(tok.encode(), b.encode(), hashlib.sha256).hexdigest()))' "$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2- | tr -d "'")" "${HS:-$ENID}" "${HI:-$IAT}" "$1"; }
 check "an unsigned line is refused" 'missing' "$(call "$JAR" POST "/enrollments/$ENID/answer" '{"line":"OPSXHOST1.H4sIAAAAAAAAA6tWSs7PS8tMVbJSUkrLz1eqBQBp6xaKEgAAAA"}')"
 check "a line of another connection is refused" 'another connection' "$(call "$JAR" POST "/enrollments/$ENID/answer" "{\"line\":\"$(hostline '{"kind":"server","s":"x"}')\"}")"
 LINE=$(hostline "{\"kind\":\"server\",\"s\":\"$ENID\",\"name\":\"smoke-host\",\"os\":\"Test\",\"ips\":[\"192.0.2.1\"],\"port\":22,\"keys\":[],\"ec2\":null,\"splunk\":null,\"hasSplunk\":false,\"env\":\"lab\"}")
@@ -373,6 +373,24 @@ check "Splunk changes can't be switched on without the AWS administrator's yes" 
 check "nothing is connected or invented meanwhile" '"accounts":[]' "$(call "$JAR" GET /cloud/accounts)"
 check "no empty cloud provider is listed" '"providers":[]' "$(call "$JAR" GET /cloud/providers)"
 check "every step is in the audit log" 'enrollment.command_issued' "$(call "$JAR" GET /audit)"
+# The same command run again on that server (update and repair): no second server, and the SSH key OpsX holds stays when
+# the script left it on the server. Only when the script put a new key there does OpsX switch to the new command's key.
+KEY1=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT key_secret_id FROM enrollments WHERE id = '$KID'")
+again() { # sshKept -> the new session's id, once its line was read and the server's enrollment followed it
+  local s i
+  s=$(call "$JAR" POST /enrollments/start '{}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
+  call "$JAR" POST "/enrollments/$s/command" > "$CDIR/again-command"
+  i=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT facts->'auth'->>-1 FROM enrollments WHERE id = '$s'")
+  call "$JAR" POST "/enrollments/$s/answer" "{\"line\":\"$(HS=$s HI=$i hostline "{\"kind\":\"server\",\"s\":\"$s\",\"name\":\"smoke-host\",\"os\":\"Test\",\"ips\":[\"192.0.2.1\"],\"port\":22,\"keys\":[],\"ec2\":null,\"splunk\":null,\"hasSplunk\":false,\"env\":\"lab\",\"update\":true,\"sshKept\":$1}")\"}" >/dev/null
+  for _ in $(seq 1 40); do [ "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT input->>'session' FROM enrollments WHERE id = '$KID'")" = "$s" ] && break; sleep 2; done
+  echo "$s"
+}
+S2=$(again true)
+check "the command tells the script what OpsX connected: environment, flags, its SSH key's fingerprint; no name or address" '"l",4,' "$(python3 -c 'import base64,gzip,json,re,sys; o=json.loads(sys.stdin.read().rsplit(" HTTP",1)[0])["offline"]; p=json.loads(gzip.decompress(base64.b64decode(re.findall(r"'"'"'([A-Za-z0-9+/=]+)'"'"'", o)[-1]))); s=p["servers"]; print(json.dumps(s, separators=(",",":")) if all(len(x)==5 and len(x[4])==16 for x in s) and "smoke-host" not in json.dumps(p["servers"]) else "bad")' < "$CDIR/again-command")"
+check "run again with the key kept: the same server, the same key" "1|$KEY1" "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT count(*) FROM enrollments WHERE target LIKE 'ssh:smoke-host:%' AND state <> 'cancelled') || '|' || (SELECT key_secret_id FROM enrollments WHERE id = '$KID')")"
+check "and it checks everything again" 'pending' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT state FROM enrollment_steps WHERE enrollment_id = '$KID' AND key = 'monitor:start'")"
+S3=$(again false)
+check "run again with a new key on the server: OpsX switches to it" "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT key_secret_id FROM enrollments WHERE id = '$S3'")" "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT key_secret_id FROM enrollments WHERE id = '$KID'")"
 # Production, as if the AWS administrator had allowed Splunk changes: a second person decides, and no leaves it as it was.
 dc exec -T db psql -q -U opsx -d opsx -c "UPDATE enrollments SET provider = 'linux_ssm', state = 'active', environment = 'production', input = input || '{\"changeAllowed\":true}', facts = facts || '{\"splunk\":{\"name\":\"x\"}}' WHERE id = '$KID'" >/dev/null
 check "letting OpsX change Splunk needs the password" 'Enter your password' "$(call "$JAR" POST "/enrollments/$KID/allow-changes" '{}')"

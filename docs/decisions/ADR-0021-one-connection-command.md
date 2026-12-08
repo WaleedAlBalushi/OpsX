@@ -55,3 +55,24 @@ The first version asked what to connect, for the account, the Regions and the ca
 - Not automated, on purpose: the Splunk admin sign-in, the yes to changes in AWS, and baseline approval.
 - Not built: Azure, Google Cloud, Splunk Cloud, Sentinel, Windows servers, Splunk changes over SSH, and a direct callback for
   an OpsX that is reachable.
+
+## Amendment (8 Dec 2026): the same command updates and repairs
+
+The owner asked that running the command again on a connected server or account must not repeat what was answered. The one
+command now also updates, installs what is missing and repairs:
+
+1. **OpsX tells the script what it connected**, in the command: per server its EC2 instance, the first 16 characters of its
+   SSH host key fingerprints, its environment, flags (service control, Splunk connection works, over SSH, Splunk connection
+   exists) and the fingerprint of the SSH key OpsX signs in with; per AWS account its environment. At most 100 servers. No
+   name, address or secret. The offline command stays two pastes within CloudShell's limit.
+2. **The script compares, then asks once.** On a known server it compares the installed agent files byte for byte with the
+   bundle, the backup agent's signing key and stores, OpsX's SSH key, and the Splunk sign-in. In a known account (OpsX's
+   roles are there) it compares the roles' template and answers, OpsX's right to use them, the SSM documents, Systems
+   Manager, each tagged server's agent versions and Splunk's port. It shows only what differs and asks *Apply these
+   changes?* once; with nothing to change, nothing is asked. Then it checks again.
+3. **Nothing that works is replaced.** The SSH key on the server stays unless OpsX's key isn't there or a new Splunk sign-in
+   needs this run's key; the line then says `sshKept`, and OpsX keeps its key instead of the new session's. The Splunk token
+   stays unless OpsX's connection fails. Customer, baselines, allowances, history and rules are never touched; the same
+   enrollment, server and connections are reused, and every step is checked again.
+4. `--change` asks every question again (other answers, more servers). A server OpsX doesn't know gets the full questions.
+

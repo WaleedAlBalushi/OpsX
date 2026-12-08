@@ -101,7 +101,20 @@ export interface CommandInput {
   /** Where the recovery agent may send packages (recovery.conf STORES), and OpsX's signing key for its plans. */
   recoveryStores?: string[];
   signingKey?: string;
+  /** Servers OpsX connected before, so a run there updates instead of asking again (see KnownServer). */
+  servers?: KnownServer[];
+  /** The environment OpsX recorded for each connected AWS account. */
+  envs?: Record<string, string>;
 }
+
+/**
+ * One connected server, as compact as possible (the command has a size limit): its EC2 instance, the first 16 characters of
+ * its SSH host key fingerprints, its environment's first letter, flags (1 service control, 2 Splunk connection works,
+ * 4 reached over SSH, 8 a Splunk connection exists) and the first 16 characters of the SSH key fingerprint OpsX signs in
+ * with. No name, address or secret.
+ */
+export type KnownServer = [string | null, string[], string, number, string | null];
+export const KNOWN_SERVERS = 100;
 
 /**
  * Who may report for a session (ADR-0024): a code derived from the master key, the session and the time the command was
@@ -122,7 +135,8 @@ export function verified(text: string, mac: string, tokens: string[]): string | 
 function paramsOf(c: CommandInput, iat: number) {
   if (!/^[0-9a-f-]{36}$/.test(c.session)) throw new Error("Bad session id.");
   const der = c.publicPem.replace(/-----[^-]+-----|\s/g, "");
-  return { tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, der, ssh: c.sshPublic, ext: externalId(), token: enrollToken(c.session, iat), exp: iat + TOKEN_SECONDS, sign: c.signingKey ?? "", stores: c.recoveryStores ?? [] };
+  return { tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, der, ssh: c.sshPublic, ext: externalId(), token: enrollToken(c.session, iat), exp: iat + TOKEN_SECONDS, sign: c.signingKey ?? "", stores: c.recoveryStores ?? [],
+    servers: (c.servers ?? []).slice(0, KNOWN_SERVERS), envs: c.envs ?? {} };
 }
 
 /**

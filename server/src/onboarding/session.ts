@@ -123,8 +123,11 @@ async function ensureEnrollment(e: Enrollment, n: NewEnrollment): Promise<string
   return made.id;
 }
 
-/** Adds what a later run of the script allowed, and wakes an enrollment that has something new to do. Takes nothing away. */
-async function widen(id: string, e: Enrollment, caps: string[], input: Record<string, unknown>): Promise<void> {
+/**
+ * Adds what a later run of the script allowed, and wakes an enrollment that has something new to do. Takes nothing away.
+ * `keepKey`: that run left OpsX's SSH key on the server, so the enrollment keeps its key instead of the new session's.
+ */
+async function widen(id: string, e: Enrollment, caps: string[], input: Record<string, unknown>, keepKey = false): Promise<void> {
   const cur = await one<Enrollment>("SELECT * FROM enrollments WHERE id = $1", [id]);
   if (!cur || cur.state === "cancelled") return;
   // Started without a customer, and this run names one. For a server it's a suggestion (askOwner).
@@ -134,7 +137,7 @@ async function widen(id: string, e: Enrollment, caps: string[], input: Record<st
   for (const k of ["regions", "serverRegions"]) if (Array.isArray(input[k])) next[k] = [...new Set([...((cur.input[k] as string[] | undefined) ?? []), ...(input[k] as string[])])];
   const changed = capabilities.length !== cur.capabilities.length || JSON.stringify(next) !== JSON.stringify(cur.input);
   if (changed) {
-    await query("UPDATE enrollments SET capabilities = $2, input = $3, key_secret_id = $4, updated_at = NOW() WHERE id = $1", [id, capabilities, JSON.stringify(next), e.key_secret_id]);
+    await query("UPDATE enrollments SET capabilities = $2, input = $3, key_secret_id = $4, updated_at = NOW() WHERE id = $1", [id, capabilities, JSON.stringify(next), keepKey && cur.key_secret_id ? cur.key_secret_id : e.key_secret_id]);
     await ensureSteps({ ...cur, capabilities, input: next });
     if (cur.provider === "aws_account" && JSON.stringify(next.serverRegions) !== JSON.stringify(cur.input.serverRegions)) await query("UPDATE enrollment_steps SET state = 'pending', attempts = 0 WHERE enrollment_id = $1 AND key = 'verify:servers'", [id]);
     if (cur.provider !== "aws_account" && cur.input.session !== e.id) await query("UPDATE enrollment_steps SET state = 'pending', attempts = 0 WHERE enrollment_id = $1", [id]);
@@ -183,7 +186,8 @@ async function identify(e: Enrollment): Promise<StepResult> {
   const id = account
     ? await ensureEnrollment(e, { ...base, provider: "linux_ssm", target: `ec2:${h.ec2!.instance}`, input, parent: account.id })
     : await ensureEnrollment(e, { ...base, provider: "linux_ssh", target: `ssh:${h.name}:${h.ips[0]}`, input });
-  await widen(id, e, caps, input);
+  // A run that kept OpsX's SSH key there (and made no new Splunk sign-in) keeps the key OpsX holds: nothing is regenerated.
+  await widen(id, e, caps, input, h.sshKept && !h.splunk);
   return { state: "done", detail: account ? "Reached through the AWS account you connected before." : "Reached over SSH.", facts: { children: [id] } };
 }
 

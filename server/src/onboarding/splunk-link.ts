@@ -101,6 +101,10 @@ export interface HostAnswer {
   /** Service control was allowed in the script and its SSH user is set up. */
   control: boolean;
   environment: "production" | "staging" | "test" | "lab";
+  /** A run on a server OpsX connected before (update and repair). */
+  update: boolean;
+  /** That run left OpsX's SSH key on the server as it was: OpsX keeps using its key. */
+  sshKept: boolean;
 }
 export type Answer = HostAnswer | { kind: "aws"; account: string; region: string };
 
@@ -129,5 +133,6 @@ export function readAnswer(line: string, session: string, tokens: string[]): Ans
     ec2: e && /^i-[0-9a-f]{8,17}$/.test(e.instance) && REGION.test(e.region) && /^\d{12}$/.test(e.account) ? { instance: e.instance, region: e.region, account: e.account } : null,
     splunk: typeof v.splunk === "string" && v.splunk.startsWith(LINK_MARK) ? v.splunk : null, hasSplunk: v.hasSplunk === true, control: v.control === true,
     environment: (["production", "staging", "test", "lab"] as const).find((x) => x === v.env) ?? "production",
+    update: v.update === true, sshKept: v.sshKept === true,
   };
 }

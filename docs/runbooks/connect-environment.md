@@ -61,6 +61,37 @@ It writes the IAM template and every document to `./opsx-review` and changes not
 **A line starting with `OPSXHOST1`:** outside AWS (or when OpsX runs in another AWS account) OpsX can't look by itself. Press
 Ctrl+V on the page, or click *Paste the line*. Many terminals have it on the clipboard already.
 
+## Run it again: update and repair
+
+The same command updates and repairs what is connected; there is no second command. Click **Add connection**, copy the
+command and run it where you ran it first (CloudShell, or the server's terminal). OpsX puts in the command what it knows: each
+connected server's environment, whether service control is on, whether its Splunk connection works, and which SSH key OpsX
+signs in with (fingerprints only, no names, addresses or secrets).
+
+The script then:
+
+1. recognises the server (by its EC2 instance or SSH host key) or the account (by OpsX's roles there);
+2. compares what is installed with this OpsX version: every agent file, the backup agent's signing key and stores, OpsX's SSH
+   key on the server, the Splunk sign-in; in AWS also the roles, OpsX's right to use them, the SSM documents, Systems
+   Manager, each server's agents and Splunk's port;
+3. lists what is **up to date** in one line and **only what needs changing**, each with the reason;
+4. asks **once**: *Apply these changes?* (nothing to change: no question at all);
+5. applies it, and checks again;
+6. on a server, prints the line for OpsX; in AWS, OpsX reads the progress itself. Either way OpsX then checks the whole
+   connection again (every step), keeping the customer, baselines, allowances, history and rules.
+
+What stays unless it doesn't work:
+
+| Kept | Replaced only when |
+|---|---|
+| OpsX's SSH key on the server | it isn't there any more, or a new Splunk sign-in is needed (OpsX switches to the new command's key) |
+| The Splunk read-only user and token | OpsX's Splunk connection fails, or there is none |
+| Environment, service control, cost and change answers, the chosen servers | you run `python3 ~/opsx-connect/connect.py --change` (all questions again, more servers) |
+| IAM roles, documents, port rules, tags | they differ from this OpsX version (then updated in place, never duplicated) |
+
+A server in AWS that you update from its own terminal gets its agents updated there; AWS's documents (what OpsX itself
+installs from) are updated by running the command in CloudShell.
+
 ## Cancel and repeat
 
 Cancelling only stops the connection; nothing is removed. Running a new command on the same server reuses everything:

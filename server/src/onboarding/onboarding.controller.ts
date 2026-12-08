@@ -15,7 +15,7 @@ import { siemKinds } from "../siem/adapters";
 import { adapterOf } from "./registry";
 import { enrollmentOf } from "./runner";
 import { resolveOwner, setOwner } from "./owner";
-import { commandKeys, linkedInstances } from "./servers";
+import { commandKeys, knownServers, linkedInstances } from "./servers";
 import { newSessionKeys, publicOf, readAnswer, sshPublicOf } from "./splunk-link";
 import { summaryOf, type StepRow } from "./state";
 import { ensureSteps } from "./steps";
@@ -123,10 +123,12 @@ export class OnboardingController {
     if (!had) throw new ConflictException("This connection has no command. Click Add connection.");
     const keys = had.keys;
     if (had.replaced) await audit({ system: "onboarding" }, "enrollment.ssh_key_replaced", { type: "enrollment", id: e.id }, { why: "unreadable when it was made; never used in a command" });
-    const known = await query<{ target: string }>("SELECT target FROM enrollments WHERE provider = 'aws_account' AND state = 'active'");
+    const known = await query<{ target: string; environment: string }>("SELECT target, environment FROM enrollments WHERE provider = 'aws_account' AND state = 'active'");
     const [instance, region] = [process.env.OPSX_HOST_INSTANCE, process.env.OPSX_HOST_REGION];
     const input = {
       session: e.id, principal: (await ownRole())?.arn ?? null, host: instance && region ? { instance, region } : null, known: known.map((k) => k.target.replace("aws:", "")), linked: await linkedInstances(), publicPem: publicOf(keys.pem), sshPublic: sshPublicOf(keys.ssh), signingKey: signingKeySpki(), recoveryStores: await storeSpecs(),
+      // What OpsX connected before: there the script updates and repairs, and asks nothing that was answered then.
+      servers: await knownServers(), envs: Object.fromEntries(known.map((k) => [k.target.replace("aws:", ""), k.environment])),
     };
     // A new enrollment code with every copy; the last few stay valid, so a second tab still works.
     const iat = Math.floor(Date.now() / 1000);

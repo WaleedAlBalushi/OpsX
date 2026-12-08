@@ -48,7 +48,10 @@ if op == "sts get-caller-identity":
 if op == "ec2 describe-regions":
     out({"Regions": [{"RegionName": "eu-north-1"}, {"RegionName": "us-east-1"}]})
 if op == "ec2 describe-instances":
-    out({"Reservations": [{"Instances": [dict(i, IamInstanceProfile={"Arn": "arn:aws:iam::1:instance-profile/" + i["profile"]}) if i.get("profile") else i for i in W["instances"] if i["region"] == region]}]})
+    def shown(i):
+        i = dict(i, Tags=i.get("Tags", []) + ([{"Key": "opsx-enroll", "Value": "allowed"}] if i["InstanceId"] in W.get("tagged", []) else []))
+        return dict(i, IamInstanceProfile={"Arn": "arn:aws:iam::1:instance-profile/" + i["profile"]}) if i.get("profile") else i
+    out({"Reservations": [{"Instances": [shown(i) for i in W["instances"] if i["region"] == region]}]})
 if op == "ec2 associate-iam-instance-profile":
     i = next(x for x in W["instances"] if x["InstanceId"] == arg("--instance-id"))
     i["profile"] = arg("--iam-instance-profile").split("=")[1]
@@ -71,6 +74,14 @@ if op in ("iam get-role", "iam get-instance-profile"):
 if op in ("iam create-role", "iam create-instance-profile"):
     W["roles"].append(name)
     out({})
+if op == "iam put-role-policy":
+    W.setdefault("policies", {})[name + "/" + arg("--policy-name")] = json.loads(arg("--policy-document"))
+    out({})
+if op == "iam get-role-policy":
+    pol = W.get("policies", {}).get(name + "/" + arg("--policy-name"))
+    out({"PolicyDocument": pol}) if pol else fail("NoSuchEntity")
+if op == "cloudformation get-template":
+    out({"TemplateBody": W.get("template")})
 if op == "ssm get-document":
     out({"Content": docs[name]["content"]}) if name in docs else fail("InvalidDocument")
 if op in ("ssm create-document", "ssm update-document"):
@@ -85,7 +96,7 @@ if op == "ssm send-command":
     i, doc, word = arg("--instance-ids"), arg("--document-name"), json.loads(arg("--parameters"))["commandLine"][0].strip("'")
     if doc not in docs or i not in W.get("tagged", []):
         fail("InvalidDocument")
-    W["last"] = "OPSXINSTALL1 %s have=none want=x\nsplunk=%s\n%s" % (doc, "yes" if i in W["splunk"] else "no", "OPSXLINK1.abc" if i in W.get("linked", []) else "") if word == "check" else "ok"
+    W["last"] = "OPSXINSTALL1 %s have=%s want=x\nsplunk=%s\n%s" % (doc, W.get("have", {}).get(doc, "none"), "yes" if i in W["splunk"] else "no", "OPSXLINK1.abc" if i in W.get("linked", []) else "") if word == "check" else "ok"
     out({"Command": {"CommandId": "c-1"}})
 if op == "ssm get-command-invocation":
     out({"Status": "Success", "StandardOutputContent": W["last"], "StandardErrorContent": ""})
@@ -108,5 +119,6 @@ if op == "cloudformation deploy":
         save()
         fail("Failed to create/update the stack")
     W["stack"] = arg("--parameter-overrides", True)
+    W["template"] = json.loads(pathlib.Path(arg("--template-file")).read_text())
     out({})
 out({})

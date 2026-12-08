@@ -83,7 +83,10 @@ const YES: Array<[string, string]> = [["(Enter = none)", "2,3"], ["the strictest
 
 describe("the one command", () => {
   it("is two lines, each within what CloudShell takes, and only the second carries the enrollment code", () => {
-    const over = { principal: `arn:aws:iam::${ACCOUNT}:role/${"a-long-role-name-".repeat(3)}`, known: Array(5).fill(ACCOUNT) as string[] };
+    // The most OpsX ever puts in: 100 connected servers, each with two host keys (fingerprints don't compress).
+    const fp = (s: string) => createHash("sha256").update(s).digest("base64").slice(0, 16);
+    const servers = Array.from({ length: 100 }, (_, n): import("./aws-kit").KnownServer => [`i-0${String(n).padStart(16, "0")}`, [fp(`a${n}`), fp(`b${n}`)], "p", 15, fp(`k${n}`)]);
+    const over = { principal: `arn:aws:iam::${ACCOUNT}:role/${"a-long-role-name-".repeat(3)}`, known: Array(5).fill(ACCOUNT) as string[], servers, envs: { [ACCOUNT]: "production" } };
     const [a, b] = kit.offlineParts({ session: SESSION, principal: null, host: null, known: [], linked: [S1], publicPem: link.publicOf(keys.pem), sshPublic: link.sshPublicOf(keys.ssh), ...over }, IAT);
     for (const p of [a, b]) {
       expect(p).not.toContain("\n");
@@ -226,6 +229,161 @@ except c.Stop as e:
   });
 });
 
+describe("running it again where OpsX is connected (update and repair)", () => {
+  const principal = () => `arn:aws:iam::${ACCOUNT}:role/OpsX-Server-${kit.instanceTag()}`;
+  // splunk-01: OpsX's Splunk connection works; splunk-02: it exists but fails. Both with service control.
+  const again = (flags2 = 1 | 8) => command({ principal: principal(), envs: { [ACCOUNT]: "lab" }, servers: [[S1, [], "l", 1 | 2 | 8, null], [S2, [], "l", flags2, null]] });
+  const connected = () => {
+    const w = world();
+    w.paste();
+    expect(w.run(YES).code).toBe(0);
+    w.paste(again());
+    w.clear();
+    return w;
+  };
+  const versions = (dir: string) => JSON.parse(execFileSync("python3", ["-Bc", "import json,sys;sys.path.insert(0,sys.argv[1]);import connect as c;print(json.dumps({n: c.installer_version(n) for n in c.BUNDLES}))", join(dir, "opsx-connect")], { encoding: "utf8" })) as Record<string, string>;
+  const setWorld = (dir: string, over: Record<string, unknown>) => writeFileSync(join(dir, "world.json"), JSON.stringify({ ...(JSON.parse(readFileSync(join(dir, "world.json"), "utf8")) as object), ...over }));
+  const quiet = (calls: string[]) => calls.filter((c) => CHANGES.test(c) && !c.startsWith("ssm put-parameter") && !(c.startsWith("ssm send-command") && c.includes("'check'")));
+
+  it("in CloudShell: asks nothing answered before, shows only what differs, and keeps what works", () => {
+    const w = connected();
+    const r = w.run([["Apply these changes?", "y"]]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("OpsX knows this account already (environment lab)");
+    for (const q of ["(Enter = none)", "the strictest)", "Read costs too", "start, stop or restart it?", "configuration files later", "Make a new Splunk token"]) expect(r.out).not.toContain(q);
+    expect(r.out).toMatch(/Up to date: IAM roles, OpsX's right to use its roles, SSM documents/);
+    expect(r.out).toMatch(/splunk-02 .*: Splunk connection fails in OpsX → sign in once/);
+    expect(r.out).not.toMatch(/splunk-01 .*: Splunk/);
+    expect(r.out).toMatch(/not current → OpsX installs this version/);
+    // Nothing was redeployed or re-created; only splunk-02 got its Splunk tools checked in and a sign-in.
+    expect(quiet(w.calls())).toEqual([expect.stringMatching(new RegExp(`^ssm send-command --document-name OpsX-Install-Splunk --instance-ids ${S2} .*'install'`)), expect.stringMatching(new RegExp(`^ssm start-session .*--target ${S2}`))]);
+    expect(w.calls().filter((c) => c.includes("start-session"))).toEqual([expect.stringContaining(S2)]);
+    expect(kit.readReport((w.state().reports as string[]).at(-1)!.slice(64))).toMatchObject({ stage: "done", environment: "lab", control: true, change: true, servers: [{ id: S1, state: "ready" }, { id: S2, state: "ready" }] });
+  });
+
+  it("in CloudShell: when everything is current it changes nothing and asks nothing", () => {
+    const w = connected();
+    setWorld(w.dir, { have: versions(w.dir) });
+    w.paste(again(1 | 2 | 8));
+    w.clear();
+    const r = w.run([]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("Nothing needs changing");
+    expect(r.out).not.toContain("Apply these changes?");
+    expect(quiet(w.calls())).toEqual([]);
+    expect(kit.readReport((w.state().reports as string[]).at(-1)!.slice(64))).toMatchObject({ stage: "done" });
+  });
+
+  it("in CloudShell: updates an older document of its own, nothing else; --change asks everything again", () => {
+    const w = connected();
+    const docs = w.state().docs as Record<string, { content: string; tag: string }>;
+    setWorld(w.dir, { have: versions(w.dir), docs: { ...docs, "OpsX-FileRead": { ...docs["OpsX-FileRead"]!, content: '{"old":1}' } } });
+    w.paste(again(1 | 2 | 8));
+    w.clear();
+    const r = w.run([["Apply these changes?", "y"]]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("SSM documents in eu-north-1: OpsX-FileRead (newer version)");
+    expect(quiet(w.calls())).toEqual([expect.stringMatching(/^ssm update-document --name OpsX-FileRead /), expect.stringMatching(/^ssm update-document-default-version --name OpsX-FileRead /)]);
+    const c = w.run([["(Enter = none)", ""], ["the strictest)", ""], ["Read costs too", ""], ["Continue?", "n"]], "--change");
+    expect(c.out).toContain("Which Linux servers may OpsX use?");
+    expect(c.code).toBe(1);
+  });
+
+  // On a Linux server: the real decision code, with the installers, the Splunk sign-in and the disk replaced by stand-ins.
+  const ON_SERVER = String.raw`
+import json, pathlib, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+import connect as c
+case = sys.argv[2]
+t = pathlib.Path(tempfile.mkdtemp())
+c.INSTALLED = {n: {f: str(t / (n + f)) for f in files} for n, files in c.INSTALLED.items()}
+for n, files in c.INSTALLED.items():
+    for f, path in files.items():
+        pathlib.Path(path).write_bytes(c.agent(c.BUNDLES[n][0][f]))
+c.RECOVERY_CONF = str(t / "recovery.conf")
+pathlib.Path(c.RECOVERY_CONF).write_text("SIGNING_KEY=\nSTORES=\n")
+c.LINK_FILE = str(t / "link")
+pathlib.Path(c.LINK_FILE).write_text("OPSXLINK1.old")
+HELD = "HELDKEYFP0000000"
+on_server = set() if case == "lost-key" else {HELD}
+asked, installs = [], []
+c.os.geteuid = lambda: 0
+c.ec2_identity = lambda: None
+c.has_splunk = lambda: True
+c.host_keys = lambda: ["SHA256:" + "B" * 43]
+c.authorized_fps = lambda user: on_server
+c.ask = lambda q, default=False: asked.append(q) or True
+c.ask_environment = lambda: asked.append("environment") or "lab"
+def install(names, via_aws, key, control):
+    installs.append([names, key, control])
+    for n in names:
+        for f, path in c.INSTALLED.get(n, {}).items():
+            pathlib.Path(path).write_bytes(c.agent(c.BUNDLES[n][0][f]))
+    if key:
+        on_server.add(c.key_fp(c.P["ssh"].split()[1]))
+    return True
+c.install_local = install
+c.sign_in = lambda: "OPSXLINK1.new"
+c.run = lambda cmd: "port 22\n" if "sshd" in cmd[0] else "10.0.0.7"
+flags = 1 | 4 | 8 | (0 if case == "splunk-fails" else 2)
+c.P["servers"] = [] if case == "unknown" else [[None, ["B" * 16], "l", flags, HELD]]
+if case == "outdated":
+    with open(c.INSTALLED["OpsX-Install-Recovery"]["recover.py"], "ab") as f:
+        f.write(b"# older\n")
+try:
+    c.connect_server()
+except c.Stop as e:
+    print("STOP", e)
+print("ASKED " + json.dumps(asked))
+print("INSTALLS " + json.dumps(installs))
+`;
+  const onServer = (w: ReturnType<typeof world>, which: string) => {
+    const r = spawnSync("python3", ["-Bc", ON_SERVER, join(w.dir, "opsx-connect"), which], { encoding: "utf8", env: { ...process.env, HOME: w.dir } });
+    const out = r.stdout + r.stderr;
+    const line = /OPSXHOST1\.\S+/.exec(out)?.[0];
+    return { out, asked: JSON.parse(/^ASKED (.*)$/m.exec(out)![1]!) as string[], installs: JSON.parse(/^INSTALLS (.*)$/m.exec(out)![1]!) as unknown[], answer: line ? (link.readAnswer(line, SESSION, [token()]) as import("./splunk-link").HostAnswer) : null };
+  };
+
+  it("on a server: everything current, it asks nothing, installs nothing and keeps OpsX's SSH key and Splunk token", () => {
+    const w = world();
+    w.paste();
+    const r = onServer(w, "current");
+    expect(r.out).toContain("OpsX knows this server already (environment lab, service control on)");
+    expect(r.out).toContain("Nothing needs changing here.");
+    expect([r.asked, r.installs]).toEqual([[], []]);
+    expect(r.answer).toMatchObject({ update: true, sshKept: true, environment: "lab", control: true, splunk: null, hasSplunk: true });
+  });
+  it("on a server: an older agent is updated after one question, with the SSH keys left as they are", () => {
+    const w = world();
+    w.paste();
+    const r = onServer(w, "outdated");
+    expect(r.out).toContain("Discovery and backup agent: older files → this version");
+    expect(r.out).toContain("Up to date: File reader, Splunk tools, SSH access (OpsX's key stays), Splunk sign-in");
+    expect(r.asked).toEqual(["Apply these changes?"]);
+    expect(r.installs).toEqual([[["OpsX-Install-Recovery"], false, true]]);
+    expect(r.out).toContain("Checked: everything is current.");
+    expect(r.answer).toMatchObject({ update: true, sshKept: true });
+  });
+  it("on a server: a failing Splunk connection or a missing key is repaired, with this run's key everywhere", () => {
+    const w = world();
+    w.paste();
+    for (const which of ["splunk-fails", "lost-key"]) {
+      const r = onServer(w, which);
+      expect(r.asked, which).toEqual(["Apply these changes?"]);
+      expect(r.installs, which).toEqual([[["OpsX-Install-Recovery", "OpsX-Install-Files", "OpsX-Install-Splunk"], true, true]]);
+      expect(r.out).toContain(which === "lost-key" ? "OpsX's key isn't on this server" : "OpsX's connection to it fails → sign in once");
+      expect(r.answer, which).toMatchObject({ update: true, sshKept: false, splunk: which === "splunk-fails" ? "OPSXLINK1.new" : null });
+    }
+  });
+  it("on a server OpsX doesn't know: the full set of questions, as before", () => {
+    const w = world();
+    w.paste();
+    const r = onServer(w, "unknown");
+    expect(r.asked).toEqual(["Continue?", "environment", expect.stringContaining("start, stop or restart")]);
+    expect(r.answer).toMatchObject({ update: false, sshKept: false });
+  });
+});
+
 describe("what it would create", () => {
   it("--review writes documents OpsX recognises, within AWS's 64 KB, that accept two words and unpack to OpsX's files", () => {
     const w = world();
@@ -281,7 +439,7 @@ describe("what comes back", () => {
     const body = { kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1", "$(id)"], port: 22, keys: ["SHA256:" + "A".repeat(43), "x"], ec2: null, splunk: "evil", hasSplunk: true, env: "lab", s: SESSION };
     const raw = execFileSync("python3", ["-c", "import base64,gzip,sys;print(base64.urlsafe_b64encode(gzip.compress(sys.stdin.buffer.read())).decode().rstrip('='))"], { input: JSON.stringify(body), encoding: "utf8" }).trim();
     const line = `OPSXHOST1.${raw}.${kit.macOf(token(), raw)}`;
-    expect(link.readAnswer(line, SESSION, [token()])).toEqual({ kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1"], port: 22, keys: ["SHA256:" + "A".repeat(43)], ec2: null, splunk: null, hasSplunk: true, control: false, environment: "lab" });
+    expect(link.readAnswer(line, SESSION, [token()])).toEqual({ kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1"], port: 22, keys: ["SHA256:" + "A".repeat(43)], ec2: null, splunk: null, hasSplunk: true, control: false, environment: "lab", update: false, sshKept: false });
     expect(() => link.readAnswer(line, SESSION, [kit.enrollToken(SESSION, IAT - 1)])).toThrow(/last hour/);
     expect(() => link.readAnswer(line, SESSION, [])).toThrow(/last hour/);
     expect(() => link.readAnswer(`OPSXHOST1.${raw}`, SESSION, [token()])).toThrow(/missing/);
