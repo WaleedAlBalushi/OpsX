@@ -33,6 +33,9 @@ describe("recovery agent protocol", () => {
     expect(() => decodeAgent({ exitCode: 3, stdout: "", stderr: "not set up: helper missing" })).toThrow(/isn't set up/);
     expect(() => decodeAgent({ exitCode: 2, stdout: "", stderr: "refused: unknown request" })).toThrow(/refused/);
     expect(() => decodeAgent({ exitCode: 0, stdout: `${RC_MARK}not-zlib`, stderr: "" })).toThrow(/couldn't be decoded/);
+    // A stopped job's status is an answer (its state and why), not a failed call.
+    expect(decodeAgent({ exitCode: 0, stdout: answer({ state: "interrupted", error: "the job stopped" }), stderr: "" })).toMatchObject({ state: "interrupted" });
+    expect(() => decodeAgent({ exitCode: 4, stdout: answer({ error: "disk full", code: "failed" }), stderr: "" })).toThrow(/The agent failed: disk full/);
     expect(() => decodeAgent({ exitCode: 0, stdout: "hello", stderr: "" })).toThrow(/not as the OpsX recovery agent/);
     const e = (() => {
       try {
@@ -88,17 +91,17 @@ describe("recovery agent channel and install", () => {
     expect(REC_INSTALLER).toBe(deploy("install.sh"));
   });
 
-  it("passes OpsX's signing key and the allowed stores to the installer", () => {
-    const c = recInstallCommand({ signingKey: "MCowBQYDK2VwAyEAabcdefghijklmnopqrstuvwxyz0123456789ABCDEFG=", stores: ["http://10.0.1.5:15180", "folder:/mnt/backup"] });
-    expect(c.trim().split("\n").pop()).toMatch(/'--signing-key' 'MCow[A-Za-z0-9+\/=]+' '--store' 'http:\/\/10\.0\.1\.5:15180' '--store' 'folder:\/mnt\/backup'$/);
-    expect(() => recInstallCommand({ stores: ["http://x/; rm -rf /"] })).toThrow(/isn't a store address/);
+  it("passes OpsX's signing key and the backup bucket to the installer, nothing else as a store", () => {
+    const c = recInstallCommand({ signingKey: "MCowBQYDK2VwAyEAabcdefghijklmnopqrstuvwxyz0123456789ABCDEFG=", stores: ["s3:opsx-backups-lab-2026"] });
+    expect(c.trim().split("\n").pop()).toMatch(/'--signing-key' 'MCow[A-Za-z0-9+\/=]+' '--store' 's3:opsx-backups-lab-2026'$/);
+    for (const bad of ["http://10.0.1.5:15180", "folder:/mnt/backup", "s3:x; rm -rf /"]) expect(() => recInstallCommand({ stores: [bad] })).toThrow(/isn't an S3 bucket/);
   });
 
-  it("writes four files, checks three hashes, passes options single-quoted", () => {
+  it("writes three files, checks two hashes, passes options single-quoted", () => {
     const c = recInstallCommand({ roots: ["/opt", "/etc"], deny: ["/srv/private"], sshKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample opsx" });
     expect(c).toContain("<<'OPSX_RECAGENT_EOF'\n#!/usr/bin/env bash\n# OpsX recovery agent");
     const last = c.trim().split("\n").pop()!;
-    expect(last.match(/[0-9a-f]{64} {2}\/root\/opsx-recover-setup\//g)).toHaveLength(3);
+    expect(last.match(/[0-9a-f]{64} {2}\/root\/opsx-recover-setup\//g)).toHaveLength(2);
     expect(last).toMatch(/install\.sh '--root' '\/opt' '--root' '\/etc' '--deny' '\/srv\/private' '--ssh-key' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample opsx'$/);
   });
 

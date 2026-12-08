@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# Application backups end to end THROUGH OpsX (ADR-0016), on a throwaway OpsX stack and throwaway servers (containers
-# with sshd). Back up now without a policy (a SOC lead approves), a backup policy approved once, then Back up now and a
-# scheduled run with no further approval; completeness and integrity make it "verified". Then the downloaded package
-# is used with no OpsX at all: signature, APPLICATION.md, and the database restored by hand. OpsX restores nothing.
+# Application backups to S3 end to end THROUGH OpsX (ADR-0016 amendment 4), on a throwaway OpsX stack, a throwaway server
+# with sshd and the real agent, an S3 gateway (SeaweedFS) and a stand-in for AWS STS. OpsX's own code does everything:
+# repositories, sealed sessions, approvals, backups straight to S3, verification by reading back, downloads, retrieval
+# commands, policies with retention, renewal of long sessions, resuming an interrupted backup, deletion and upkeep.
+# AWS's roles, tags and isolation themselves are proven by OpsX's storage test against the real bucket.
 # Removes everything it created. Nothing else is touched.
 set -Eeuo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 P=opsx-p6-flow
-ENV=$(mktemp) A=$(mktemp) E=$(mktemp) W=$(mktemp -d /tmp/opsx-p6.XXXXXX)
+ENV=$(mktemp) A=$(mktemp) E=$(mktemp) L=$(mktemp) W=$(mktemp -d /tmp/opsx-p6.XXXXXX)
 BASE=http://127.0.0.1:5193/api
+BUCKET=opsx-flow-backups
 PASS=0 FAIL=0
-dc() { docker compose -p $P --env-file "$ENV" -f "$ROOT/deploy/docker-compose.yml" "$@"; }
-cleanup() { docker rm -f opsx-p6-src opsx-p6-dst >/dev/null 2>&1 || true; dc down -v >/dev/null 2>&1 || true; rm -rf "$ENV" "$A" "$E" "$W"; }
-trap cleanup EXIT
+dc() { docker compose -p $P --env-file "$ENV" -f "$ROOT/deploy/docker-compose.yml" -f "$W/override.yml" "$@"; }
+cleanup() { docker rm -f opsx-p6-src opsx-p6-dst opsx-p6-s3 opsx-p6-sts opsx-p6-keys >/dev/null 2>&1 || true; dc down -v >/dev/null 2>&1 || true; rm -rf "$ENV" "$A" "$E" "$L" "$W"; }
+trap 'rc=$?; cleanup; exit $rc' EXIT
 check() { if [[ "$3" == *"$2"* ]]; then PASS=$((PASS + 1)); printf '  ✓ %s\n' "$1"; else FAIL=$((FAIL + 1)); printf '  ✕ %s\n    expected: %s\n    got: %s\n' "$1" "$2" "${3:0:600}"; fi; }
 call() { curl -sS -b "$1" -c "$1" -X "$2" -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' ${4:+-d "$4"} -w ' HTTP%{http_code}' "$BASE$3"; }
 id_of() { sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$1"; }
 json() { python3 -c "import json,sys; d=json.loads(sys.stdin.read().rsplit(' HTTP',1)[0]); print($1)"; }
+sql() { dc exec -T db psql -tA -U opsx -d opsx -c "$1"; }
 
 cat >"$ENV" <<EOF
 OPSX_BIND=127.0.0.1
@@ -25,162 +28,192 @@ OPSX_DB_PORT=5453
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
 OPSX_MASTER_KEY=$(openssl rand -base64 32)
 OPSX_SETUP_TOKEN=$(openssl rand -hex 16)
-OPSX_AGENT_PORT=5194
-OPSX_AGENT_URL=http://web:8081
+EOF
+# OpsX talks to the S3 gateway and the STS stand-in instead of AWS (test only; never set in production).
+cat >"$W/override.yml" <<'EOF'
+x-test-aws: &test-aws
+  OPSX_S3_ENDPOINT: http://s3:8333
+  OPSX_STS_ENDPOINT: http://sts:8000
+  AWS_ACCESS_KEY_ID: opsx-flow-test
+  AWS_SECRET_ACCESS_KEY: opsx-flow-test-secret
+  AWS_REGION: eu-north-1
+services:
+  api:
+    environment: *test-aws
+  worker:
+    environment: *test-aws
+EOF
+cat >"$W/sts.py" <<'EOF'
+import datetime, http.server, json, secrets, urllib.parse
+n = [0]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+        g = lambda k: body.get(k, [""])[0]
+        ns = 'xmlns="https://sts.amazonaws.com/doc/2011-06-15/"'
+        if g("Action") == "GetCallerIdentity":
+            x = "<GetCallerIdentityResponse %s><GetCallerIdentityResult><Arn>arn:aws:sts::111122223333:assumed-role/OpsXServer/i-0flow</Arn><UserId>AROAFLOW:i-0flow</UserId><Account>111122223333</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>1</RequestId></ResponseMetadata></GetCallerIdentityResponse>" % ns
+        else:
+            n[0] += 1
+            tags = {g(k): g(k[:-4] + ".Value") for k in body if k.startswith("Tags.member.") and k.endswith(".Key")}
+            open("/sts.log", "a").write(json.dumps({"role": g("RoleArn").split("/")[-1], "tags": tags, "policy": g("Policy")}) + "\n")
+            exp = (datetime.datetime.utcnow() + datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            x = ("<AssumeRoleResponse %s><AssumeRoleResult><Credentials><AccessKeyId>ASIAFLOW%d</AccessKeyId><SecretAccessKey>fake-secret-%s</SecretAccessKey>"
+                 "<SessionToken>fake-token-%s</SessionToken><Expiration>%s</Expiration></Credentials><AssumedRoleUser><Arn>arn:aws:sts::111122223333:assumed-role/x/y</Arn>"
+                 "<AssumedRoleId>AROAFLOW:y</AssumedRoleId></AssumedRoleUser></AssumeRoleResult><ResponseMetadata><RequestId>1</RequestId></ResponseMetadata></AssumeRoleResponse>") % (ns, n[0], secrets.token_hex(8), secrets.token_hex(16), exp)
+        b = x.encode()
+        self.send_response(200); self.send_header("Content-Type", "text/xml"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("0.0.0.0", 8000), H).serve_forever()
 EOF
 echo "Starting a throwaway OpsX…"
 dc up -d --build >/dev/null 2>&1
 for _ in $(seq 1 90); do curl -fsS "$BASE/health" >/dev/null 2>&1 && break; sleep 2; done
 NET=${P}_default
+docker run -d --name opsx-p6-s3 --network "$NET" --network-alias s3 chrislusf/seaweedfs server -s3 -dir=/data >/dev/null
+docker run -d --name opsx-p6-sts --network "$NET" --network-alias sts python:3.12-alpine sleep infinity >/dev/null
+docker cp "$W/sts.py" opsx-p6-sts:/sts.py && docker exec -d opsx-p6-sts python3 /sts.py
+sts_log() { docker exec opsx-p6-sts cat /sts.log 2>/dev/null || true; }
 
 echo "People: an admin, a SOC lead, an engineer"
 call "$A" POST /auth/setup '{"name":"Ada Admin","username":"ada","password":"long-password-123"}' >/dev/null
 call "$A" POST /auth/login '{"username":"ada","password":"long-password-123"}' >/dev/null
 U=$(call "$A" POST /users '{"name":"Eve Engineer","username":"eve","role":"engineer"}'); T=$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$U")
 call "$E" POST /auth/login "{\"username\":\"eve\",\"password\":\"$T\"}" >/dev/null; call "$E" POST /auth/password "{\"current\":\"$T\",\"next\":\"eve-own-password-1\"}" >/dev/null
-L=$(mktemp); U=$(call "$A" POST /users '{"name":"Sam Lead","username":"sam","role":"soc_lead"}'); T=$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$U")
+U=$(call "$A" POST /users '{"name":"Sam Lead","username":"sam","role":"soc_lead"}'); T=$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$U")
 call "$L" POST /auth/login "{\"username\":\"sam\",\"password\":\"$T\"}" >/dev/null; call "$L" POST /auth/password "{\"current\":\"$T\",\"next\":\"sam-own-password-1\"}" >/dev/null
 
-echo "Recovery set-up in OpsX: a store and two recovery keys (public halves only)"
+echo "Storage (registered as tested), recovery keys (public halves only)"
+sql "INSERT INTO backup_storage (id, bucket, region, account_id, test_state, tested_at) VALUES (true, '$BUCKET', 'eu-north-1', '111122223333', 'passed', NOW())" >/dev/null
 docker run -d --name opsx-p6-keys ubuntu:24.04 sleep infinity >/dev/null
 docker exec opsx-p6-keys bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq age >/dev/null; age-keygen -o /k1 2>/dev/null; age-keygen -o /k2 2>/dev/null'
-docker cp opsx-p6-keys:/k1 "$W/primary.key"; docker cp opsx-p6-keys:/k2 "$W/glass.key"; docker rm -f opsx-p6-keys >/dev/null
+docker cp opsx-p6-keys:/k1 "$W/primary.key"; docker cp opsx-p6-keys:/k2 "$W/glass.key"
 PUB1=$(sed -n 's/^# public key: //p' "$W/primary.key"); PUB2=$(sed -n 's/^# public key: //p' "$W/glass.key")
 check "a private key is refused" 'PRIVATE key' "$(call "$A" POST /recovery/keys "{\"name\":\"oops\",\"publicKey\":\"$(grep AGE-SECRET "$W/primary.key")\"}")"
 check "primary key registered" '"id"' "$(call "$A" POST /recovery/keys "{\"name\":\"Primary (vault)\",\"publicKey\":\"$PUB1\",\"role\":\"primary\"}")"
 check "break-glass key registered" '"id"' "$(call "$A" POST /recovery/keys "{\"name\":\"Break-glass (safe)\",\"publicKey\":\"$PUB2\",\"role\":\"break_glass\"}")"
-check "engineer can't add a store" 'HTTP403' "$(call "$E" POST /recovery/stores '{"name":"x","kind":"opsx","agentUrl":"http://api:3100"}')"
-STORE=$(id_of "$(call "$A" POST /recovery/stores '{"name":"OpsX volume","kind":"opsx","agentUrl":"http://api:3100"}')")
-SETUP=$(call "$A" GET /recovery/setup)
-echo "$SETUP" | json 'd["signingKey"]["pem"]' > "$W/signing.pem"
-SPKI=$(openssl pkey -pubin -in "$W/signing.pem" -outform DER | base64 -w0)
+check "the old package routes are gone" 'HTTP404 HTTP404 HTTP404 HTTP404' "$(for r in 'POST /recovery/stores' 'POST /recovery/exports' 'POST /recovery/apps/export'; do call "$A" ${r% *} "${r#* }" '{}' | grep -o 'HTTP[0-9]*'; done | tr '\n' ' ')$(call "$A" PUT "/recovery/uploads/$(cat /proc/sys/kernel/random/uuid)" '{}' | grep -o 'HTTP[0-9]*')"
 
-echo "Two throwaway servers with sshd, the agent installed with OpsX's command"
+echo "A throwaway server with sshd, the agent installed with OpsX's command"
 ssh-keygen -q -t ed25519 -N '' -f "$W/opsx_recover" -C opsx-recover
 CMD=$(call "$A" POST /recovery/install-command "{\"sshKey\":\"$(cat "$W/opsx_recover.pub")\"}" | json 'd["command"]')
-check "install command carries the signing key and the store" "--store' 'http://api:3100'" "$CMD"
-for h in src dst; do
-  docker rm -f opsx-p6-$h >/dev/null 2>&1 || true
-  docker run -d --name opsx-p6-$h --hostname opsx-p6-$h --network "$NET" ubuntu:24.04 sleep infinity >/dev/null
-  docker exec opsx-p6-$h bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq openssh-server sudo python3 age zstd openssl postgresql acl curl >/dev/null && mkdir -p /run/sshd && /usr/sbin/sshd && echo "  $(hostname): ready"'
-  printf '%s\n' "$CMD" | docker exec -i opsx-p6-$h bash -c 'cat > /root/install.cmd && bash /root/install.cmd' | tail -2
-done
-docker exec opsx-p6-src bash -c 'set -e; pg_ctlcluster 16 main start; mkdir -p /srv/app; for i in $(seq 1 50); do head -c 20000 /dev/urandom > /srv/app/f$i; done
+check "the install command names the backup bucket, nothing else" "--store' 's3:$BUCKET'" "$CMD"
+# --init reaps killed processes, as systemd does on a real server (Restic then sees a killed backup's lock as stale).
+docker run -d --init --name opsx-p6-src --hostname opsx-p6-src --network "$NET" ubuntu:24.04 sleep infinity >/dev/null
+docker exec opsx-p6-src bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq openssh-server sudo python3 openssl postgresql curl ca-certificates procps >/dev/null && mkdir -p /run/sshd && /usr/sbin/sshd && echo "  $(hostname): ready"'
+printf '%s\n' "$CMD" | docker exec -i opsx-p6-src bash -c 'cat > /root/install.cmd && bash /root/install.cmd' | tail -2
+docker exec opsx-p6-src bash -c 'echo "S3_ENDPOINT=http://s3:8333" >> /etc/opsx/recovery.conf; pg_ctlcluster 16 main start
   su postgres -c "createdb shop; psql -q -d shop -c \"create table orders(id int); insert into orders select generate_series(1,1234)\""'
-docker exec opsx-p6-dst pg_ctlcluster 16 main start
-
-echo "Registering them in OpsX, trusting their host keys, binding the agent's SSH route"
-CR=$(call "$A" POST /connections "{\"name\":\"recovery ssh\",\"kind\":\"ssh\",\"port\":22,\"username\":\"opsx-recover\",\"secret\":$(python3 -c 'import json,sys; print(json.dumps(open(sys.argv[1]).read()))' "$W/opsx_recover")}")
-echo "    connection: ${CR:0:200}"
-CONN=$(id_of "$CR")
-echo "    doctor: $(call "$A" POST "/connections/$CONN/test" | head -c 300)"
-declare -A SID
-for h in src dst; do
-  SID[$h]=$(id_of "$(call "$A" POST /servers "{\"name\":\"opsx-p6-$h\",\"address\":\"opsx-p6-$h\",\"os\":\"linux\",\"environment\":\"lab\"}")")
-  echo "    binding: $(call "$A" POST /execution-bindings "{\"connectionId\":\"$CONN\",\"serverId\":\"${SID[$h]}\"}" | head -c 200)"
-  echo "    check: $(call "$A" POST "/servers/${SID[$h]}/check" "{\"connectionId\":\"$CONN\"}" | head -c 300)"
-  FP=$(docker exec opsx-p6-$h ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $2}')
-  echo "    trust $FP: $(call "$A" POST "/servers/${SID[$h]}/trust-host-key" "{\"connectionId\":\"$CONN\",\"fingerprint\":\"$FP\"}" | head -c 300)"
-  call "$A" PUT "/recovery/servers/${SID[$h]}/agent" "{\"connectionId\":\"$CONN\",\"viewRoles\":[\"engineer\",\"soc_lead\",\"admin\"]}" >/dev/null
-  check "agent on $h answers as root, exports enabled" '"exports":true' "$(call "$A" POST "/recovery/servers/${SID[$h]}/check")"
-done
-call "$E" POST "/recovery/servers/${SID[src]}/discover" >/dev/null
-for _ in $(seq 1 60); do s=$(call "$E" GET "/recovery/servers/${SID[src]}" | json 'd["discovery"]["state"]'); [ "$s" = running ] || break; sleep 3; done
+CONN=$(id_of "$(call "$A" POST /connections "{\"name\":\"recovery ssh\",\"kind\":\"ssh\",\"port\":22,\"username\":\"opsx-recover\",\"secret\":$(python3 -c 'import json,sys; print(json.dumps(open(sys.argv[1]).read()))' "$W/opsx_recover")}")")
+echo "    doctor: $(call "$A" POST "/connections/$CONN/test" | head -c 200)"
+SID=$(id_of "$(call "$A" POST /servers '{"name":"opsx-p6-src","address":"opsx-p6-src","os":"linux","environment":"lab"}')")
+echo "    binding: $(call "$A" POST /execution-bindings "{\"connectionId\":\"$CONN\",\"serverId\":\"$SID\"}" | head -c 200)"
+echo "    check: $(call "$A" POST "/servers/$SID/check" "{\"connectionId\":\"$CONN\"}" | head -c 300)"
+FP=$(docker exec opsx-p6-src ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $2}')
+echo "    trust $FP: $(call "$A" POST "/servers/$SID/trust-host-key" "{\"connectionId\":\"$CONN\",\"fingerprint\":\"$FP\"}" | head -c 300)"
+call "$A" PUT "/recovery/servers/$SID/agent" "{\"connectionId\":\"$CONN\",\"viewRoles\":[\"engineer\",\"soc_lead\",\"admin\"]}" >/dev/null
+INFO=$(call "$A" POST "/recovery/servers/$SID/check")
+check "agent 0.4.1 answers as root, backups on, its own key reported" '"sealKey":"MII' "$INFO"
+call "$E" POST "/recovery/servers/$SID/discover" >/dev/null
+for _ in $(seq 1 60); do s=$(call "$E" GET "/recovery/servers/$SID" | json 'd["discovery"]["state"]'); [ "$s" = running ] || break; sleep 3; done
 check "discovery done" 'done' "$s"
-
-echo "Applications: one card each"
-APPS=$(call "$E" GET /recovery/apps)
-APP=$(echo "$APPS" | json '[a["key"] for s in d for a in s["apps"] if a["adapter"]=="postgresql"][0]')
+APP=$(call "$E" GET /recovery/apps | json '[a["key"] for s in d for a in s["apps"] if a["adapter"]=="postgresql"][0]')
 check "PostgreSQL found as an application" 'postgresql:' "$APP"
-check "restoring through OpsX is gone" 'HTTP404' "$(call "$E" POST /recovery/restores "{\"packageId\":\"x\"}")"
-wait_job() { for _ in $(seq 1 90); do st=$(call "$E" GET "/recovery/jobs/$1" | json 'd["state"]'); case "$st" in done|failed|cancelled|rejected) break ;; esac; sleep 3; done; echo "$st $(call "$E" GET "/recovery/jobs/$1" | json 'd.get("error")')"; }
+wait_job() { for _ in $(seq 1 120); do st=$(call "$E" GET "/recovery/jobs/$1" | json 'd["state"]'); case "$st" in done|failed|cancelled|rejected|interrupted) break ;; esac; sleep 3; done; echo "$st $(call "$E" GET "/recovery/jobs/$1" | json 'd.get("error")')"; }
+wait_verified() { for _ in $(seq 1 40); do v=$(sql "SELECT COALESCE(integrity_ok::text, 'none') || ' ' || COALESCE(integrity_detail, '') FROM recovery_packages WHERE id = '$1'"); [[ "$v" == none* ]] || break; sleep 2; done; echo "$v"; }
 
-echo "The simple export: choose the application, Export, download (lab, an admin, no encryption)"
-SID_SRC=${SID[src]}
-xp() { call "$1" POST /recovery/apps/export "{\"serverId\":\"$SID_SRC\",\"appKey\":\"$APP\",$2}"; }
-check "an engineer can't export without encryption" 'HTTP403' "$(xp "$E" '"destination":"opsx","encrypted":false,"acknowledge":true')"
-check "the admin must tick the warning" 'Tick that you understand' "$(xp "$A" '"destination":"opsx","encrypted":false,"password":"long-password-123"')"
-check "and give the password" 'HTTP401' "$(xp "$A" '"destination":"opsx","encrypted":false,"acknowledge":true,"password":"wrong"')"
-dc exec -T db psql -q -U opsx -d opsx -c "UPDATE servers SET environment = 'production' WHERE id = '$SID_SRC'" >/dev/null
-check "never without encryption outside the lab" 'lab servers only' "$(xp "$A" '"destination":"opsx","encrypted":false,"acknowledge":true,"password":"long-password-123"')"
-dc exec -T db psql -q -U opsx -d opsx -c "UPDATE servers SET environment = 'lab' WHERE id = '$SID_SRC'" >/dev/null
-R=$(xp "$A" '"destination":"opsx","encrypted":false,"acknowledge":true,"password":"long-password-123"')
-check "the admin's own lab export starts at once" '"started":true' "$R"
-check "…through the upload-only port, and finishes" 'done None' "$(wait_job "$(id_of "$R")")"
-PK=$(call "$E" GET /recovery/packages | json 'json.dumps([p for p in d if not p["encrypted"]][0])')
-check "verified, marked not encrypted, deleted in 7 days" "verified False 6" "$(echo "$PK HTTP200" | json 'd["status"]+" "+str(d["encrypted"])+" "+str(__import__("datetime").datetime.fromisoformat(d["expires_at"].replace("Z","+00:00")).__sub__(__import__("datetime").datetime.now(__import__("datetime").timezone.utc)).days)')"
-check "audited as authorized without encryption" 'recovery.export.unencrypted_authorized' "$(call "$A" GET "/audit?limit=50")"
-PLAIN=$(echo "$PK HTTP200" | json 'd["id"]')
-DL=$(call "$A" POST "/recovery/packages/$PLAIN/download" '{"password":"long-password-123"}' | json 'd["url"]')
-curl -sS -o "$W/plain.tar" "http://127.0.0.1:5193$DL"
-mkdir -p "$W/plain" && tar -xf "$W/plain.tar" -C "$W/plain"
-PN=$(ls "$W/plain")
-check "downloaded: plain files, APPLICATION.md says it isn't encrypted" 'NOT ENCRYPTED' "$(cat "$W/plain/$PN/APPLICATION.md")"
-check "the database dump reads with pg_restore, no key" 'TABLE DATA public orders' "$(cat "$W/plain/$PN/parts/postgresql/db-shop".[0-9]* | docker run --rm -i postgres:17-alpine pg_restore --list 2>&1)"
-sleep 1
-check "after the download it goes within 24 hours" 'True' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT downloaded_at IS NOT NULL AND expires_at <= NOW() + INTERVAL '24 hours' FROM recovery_packages WHERE id = '$PLAIN'" | sed 's/t/True/')"
-dc exec -T db psql -q -U opsx -d opsx -c "UPDATE recovery_packages SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = '$PLAIN'" >/dev/null
-for _ in $(seq 1 20); do [ "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT deleted_at IS NOT NULL FROM recovery_packages WHERE id = '$PLAIN'")" = t ] && break; sleep 2; done
-check "expired: deleted from OpsX's volume" 'gone' "$(dc exec -T api sh -c "test -e /var/lib/opsx/recovery/$PN && echo there || echo gone")"
-R=$(xp "$A" '"destination":"server","encrypted":false,"acknowledge":true,"password":"long-password-123"')
-check "kept on the server instead: finishes" 'done None' "$(wait_job "$(id_of "$R")")"
-SP=$(call "$E" GET /recovery/packages | json '[p for p in d if p["store_kind"]=="folder"][0]["name"]')
-check "the package is on the server's own disk, root only" '700 APPLICATION.md' "$(docker exec opsx-p6-src sh -c "stat -c %a /var/lib/opsx-recover/exports/$SP; ls /var/lib/opsx-recover/exports/$SP | grep APPLICATION" | tr '\n' ' ')"
-check "the upload-only port answers nothing else" '404 404 401' "$(for u in / /api/health; do curl -s -o /dev/null -w '%{http_code} ' "http://127.0.0.1:5194$u"; done; curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'X-OpsX-Request: 1' "http://127.0.0.1:5194/api/recovery/uploads/$(cat /proc/sys/kernel/random/uuid)?name=PACKAGE.json")"
-dc exec -T db psql -q -U opsx -d opsx -c "DELETE FROM recovery_packages WHERE store_id IN (SELECT id FROM recovery_stores WHERE builtin IS NOT NULL)" >/dev/null
-
-echo "Back up now, no policy yet: waits for an approval"
-R=$(call "$E" POST /recovery/apps/backup "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\"}")
+echo "Back up now, no policy: an engineer asks, a SOC lead approves; straight to S3; verified by reading it back"
+R=$(call "$E" POST /recovery/apps/backup "{\"serverId\":\"$SID\",\"appKey\":\"$APP\",\"backupType\":\"complete\"}")
 check "without a policy it waits" '"started":false' "$R"
 JOB=$(id_of "$R")
 check "an engineer can't approve" 'HTTP403' "$(call "$E" POST "/recovery/jobs/$JOB/approve" '{}')"
 check "the SOC lead approves" '"approved":true' "$(call "$L" POST "/recovery/jobs/$JOB/approve" '{"note":"test"}')"
 check "backup finished" 'done None' "$(wait_job "$JOB")"
-PK=$(call "$E" GET /recovery/packages)
-check "verified: complete on the server, every file intact" '"status":"verified"' "$PK"
-check "one application per package (name)" "-postgresql-" "$(echo "$PK" | json 'd[0]["name"]')"
-check "the card shows it" '"status":"verified"' "$(call "$E" GET /recovery/apps)"
+check "verified: every file read back from S3, SHA-256 matching" 'true ' "$(wait_verified "$JOB")"
+check "the card shows it verified, with what it stored" '"status":"verified"' "$(call "$E" GET /recovery/apps)"
+SLUG=$(sql "SELECT app_slug FROM backup_repos WHERE server_id = '$SID'")
+check "the writer session was tagged with the customer and server, its policy one application" "\"server\": \"$SID\"" "$(sts_log | grep OpsXBackupWriter | head -1)"
+check "…and its session policy names that one repository" "repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG" "$(sts_log | grep OpsXBackupWriter | head -1)"
+check "the plan on the server held only sealed secrets" '0' "$(docker exec opsx-p6-src bash -c 'grep -rl "fake-secret-" /var/lib/opsx-recover 2>/dev/null | wc -l')"
+check "OpsX's logs hold no session secret" '0' "$(dc logs api worker 2>/dev/null | grep -c 'fake-secret-' || true)"
 
-echo "A backup policy for the application: approved once, then routine runs need no approval"
-check "only an admin creates a policy" 'HTTP403' "$(call "$E" POST /recovery/schedules "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\",\"storeId\":\"$STORE\",\"intervalHours\":24,\"keepLast\":2}")"
-POL=$(id_of "$(call "$A" POST /recovery/schedules "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\",\"storeId\":\"$STORE\",\"intervalHours\":24,\"keepLast\":2}")")
-check "one policy per application" 'HTTP409' "$(call "$A" POST /recovery/schedules "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\",\"storeId\":\"$STORE\"}")"
-check "its creator can't approve it" 'HTTP403' "$(call "$A" POST "/recovery/schedules/$POL/approve" '{"password":"long-password-123"}')"
-check "the SOC lead approves it" '"approved":true' "$(call "$L" POST "/recovery/schedules/$POL/approve" '{"password":"sam-own-password-1"}')"
-R=$(call "$E" POST /recovery/apps/backup "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\"}")
-check "Back up now starts at once under the policy" '"started":true' "$R"
-check "…and finishes" 'done None' "$(wait_job "$(id_of "$R")")"
-check "…decided by the standing approval" 'standing approval of the backup policy' "$(call "$E" GET "/recovery/jobs/$(id_of "$R")")"
-dc exec -T db psql -q -U opsx -d opsx -c "UPDATE recovery_schedules SET next_run_at = NOW() WHERE id = '$POL'" >/dev/null
-for _ in $(seq 1 30); do SJ=$(call "$E" GET /recovery/jobs | json 'next((j["id"] for j in d if j.get("schedule_id")), "")'); [ -n "$SJ" ] && break; sleep 2; done
-check "the schedule ran by itself" 'done None' "$(wait_job "$SJ")"
+echo "Without OpsX: the escrowed password, opened with the recovery key, opens the repository"
+docker exec opsx-p6-src curl -fsS -o /tmp/escrow.age "http://s3:8333/$BUCKET/escrow/00000000-0000-0000-0000-000000000000/$SID/$SLUG.age"
+docker cp opsx-p6-src:/tmp/escrow.age "$W/escrow.age"; docker cp "$W/escrow.age" opsx-p6-keys:/escrow.age; docker cp "$W/glass.key" opsx-p6-keys:/glass.key
+RPW=$(docker exec opsx-p6-keys age -d -i /glass.key /escrow.age | tr -d '\n')
+N=$(docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG RESTIC_PASSWORD='$RPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 snapshots --no-lock --no-cache --tag opsx-job=$JOB --json" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+check "break-glass key + bucket access = the backup's snapshots, no OpsX" 'ok' "$( [ "${N:-0}" -ge 4 ] && echo ok || echo "only ${N:-0}")"
 
-echo "Download and use it with no OpsX"
-PKG=$(call "$E" GET /recovery/packages | json 'd[0]["id"]')
-check "an engineer can't download" 'HTTP403' "$(call "$E" POST "/recovery/packages/$PKG/download" '{"password":"eve-own-password-1"}')"
-check "download needs the password" 'HTTP401' "$(call "$L" POST "/recovery/packages/$PKG/download" '{"password":"wrong"}')"
-DL=$(call "$L" POST "/recovery/packages/$PKG/download" '{"password":"sam-own-password-1"}' | json 'd["url"]')
-curl -sS -o "$W/pkg.tar" "http://127.0.0.1:5193$DL"
+echo "Export: a file downloaded through OpsX, and the retrieval command on another machine"
+F=postgresql.db-shop.dump
+check "an engineer can't download" 'HTTP403' "$(call "$E" POST "/recovery/packages/$JOB/download" "{\"password\":\"eve-own-password-1\",\"file\":\"$F\"}")"
+check "download needs the password" 'HTTP401' "$(call "$L" POST "/recovery/packages/$JOB/download" "{\"password\":\"wrong\",\"file\":\"$F\"}")"
+DL=$(call "$L" POST "/recovery/packages/$JOB/download" "{\"password\":\"sam-own-password-1\",\"file\":\"$F\"}" | json 'd["url"]')
+curl -sS -o "$W/$F" "http://127.0.0.1:5193$DL"
+WANT=$(sql "SELECT f->>'sha256' FROM recovery_packages, jsonb_array_elements(index->'files') f WHERE id = '$JOB' AND f->>'name' = '$F'")
+check "the downloaded file matches its SHA-256" "$WANT" "$(sha256sum "$W/$F" | cut -c1-64)"
 check "the link works once" 'HTTP404' "$(curl -sS -o /dev/null -w ' HTTP%{http_code}' "http://127.0.0.1:5193$DL")"
-mkdir -p "$W/dl" && tar -xf "$W/pkg.tar" -C "$W/dl"
-NAME=$(ls "$W/dl")
-grep -q "orders" -r "$W/dl/$NAME/parts" && check "parts are ciphertext" no yes || check "parts are ciphertext" ok ok
-docker rm -f opsx-p6-dst >/dev/null
-docker run -d --name opsx-p6-dst --hostname dr-host ubuntu:24.04 sleep infinity >/dev/null
-docker exec opsx-p6-dst bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq python3 age zstd openssl postgresql >/dev/null; pg_ctlcluster 16 main start'
-docker cp "$W/dl/$NAME" opsx-p6-dst:/root/pkg
-docker cp "$W/glass.key" opsx-p6-dst:/root/glass.key
-docker cp "$W/signing.pem" opsx-p6-dst:/root/signing.pem
-check "signature and every file check out, no OpsX" 'Signature: valid' "$(docker exec opsx-p6-dst python3 /root/pkg/restore/opsx-restore verify /root/pkg --pubkey /root/signing.pem)"
-DOC=$(docker exec opsx-p6-dst age -d -i /root/glass.key /root/pkg/APPLICATION.md.age)
-check "APPLICATION.md opens with the break-glass key" 'Compatibility' "$DOC"
-check "…and lists the completeness checks" 'database shop dumped' "$DOC"
-docker exec opsx-p6-dst bash -c 'cd /root/pkg; for p in "parts/postgresql/db-shop".*.age; do age -d -i /root/glass.key "$p"; done > /tmp/shop.dump; chmod 644 /tmp/shop.dump; su postgres -c "createdb shop && pg_restore -d shop /tmp/shop.dump"' || true
-check "the database dump restores by hand (age + pg_restore)" '1234' "$(docker exec opsx-p6-dst su postgres -c 'psql -At -d shop -c "select count(*) from orders"')"
+check "an engineer can't get a retrieval command" 'HTTP403' "$(call "$E" POST "/recovery/packages/$JOB/retrieve" '{"password":"eve-own-password-1","os":"linux"}')"
+call "$L" POST "/recovery/packages/$JOB/retrieve" '{"password":"sam-own-password-1","os":"linux"}' | json 'd["script"]' > "$W/retrieve.sh"
+docker run -d --name opsx-p6-dst --network "$NET" ubuntu:24.04 sleep infinity >/dev/null
+docker exec opsx-p6-dst bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq curl ca-certificates python3 >/dev/null'   # no bzip2 on purpose
+docker cp "$W/retrieve.sh" opsx-p6-dst:/root/retrieve.sh
+OUT=$(docker exec opsx-p6-dst bash -c 'command -v bunzip2 || echo "no bunzip2"; cd /root && bash retrieve.sh 2>&1 | tail -3')
+check "retrieved on a machine without bunzip2, every SHA-256 checked" 'Done: the files are in' "$OUT"
+check "…the dump is there" "$F" "$(docker exec opsx-p6-dst bash -c 'ls /root/opsx-recovery-*/')"
+check "a Windows command is offered too" 'Get-FileHash' "$(call "$L" POST "/recovery/packages/$JOB/retrieve" '{"password":"sam-own-password-1","os":"windows"}')"
+
+echo "A policy: the admin's own on a lab server is approved at once (Admin Override); runs alone; keeps the last one"
+POL=$(id_of "$(call "$A" POST /recovery/schedules "{\"serverId\":\"$SID\",\"appKey\":\"$APP\",\"intervalHours\":24,\"keepLast\":1,\"options\":{\"backupType\":\"complete\"}}")")
+check "only an admin creates a policy" 'HTTP403' "$(call "$E" POST /recovery/schedules "{\"serverId\":\"$SID\",\"appKey\":\"$APP\"}")"
+check "the admin approves their own lab policy as an Admin Override" '"override":true' "$(call "$A" POST "/recovery/schedules/$POL/approve" '{"password":"long-password-123"}')"
+run_schedule() { # previous-job-id -> the id of the new scheduled job (waits until the worker made it)
+  sql "UPDATE recovery_schedules SET next_run_at = NOW() WHERE id = '$POL'" >/dev/null
+  local SJ=""
+  for _ in $(seq 1 60); do SJ=$(sql "SELECT id FROM recovery_jobs WHERE schedule_id = '$POL' ORDER BY requested_at DESC LIMIT 1"); [ -n "$SJ" ] && [ "$SJ" != "$1" ] && break; SJ=""; sleep 2; done; echo "$SJ"; }
+S1=$(run_schedule none); check "the schedule ran by itself" 'done None' "$(wait_job "$S1")"
+S2=$(run_schedule "$S1"); check "and again" 'done None' "$(wait_job "$S2")"
+for _ in $(seq 1 10); do D=$(sql "SELECT deleted_at IS NOT NULL FROM recovery_packages WHERE id = '$S1'"); [ "$D" = t ] && break; sleep 2; done
+check "retention: the older scheduled backup was forgotten (keep 1)" 't' "$D"
+
+echo "A long backup: a new session while it runs; then the agent killed and the backup continued"
+docker exec opsx-p6-src bash -c 'su postgres -c "psql -q -d shop -c \"create table big as select g, md5(random()::text) || md5(random()::text) || md5(random()::text) as v from generate_series(1, 400000) g\""; echo "RATE_LIMIT=400000" >> /etc/opsx/recovery.conf'
+R=$(call "$A" POST /recovery/apps/backup "{\"serverId\":\"$SID\",\"appKey\":\"$APP\",\"backupType\":\"complete\",\"password\":\"long-password-123\"}")
+check "the admin's own lab backup starts at once (Admin Override)" '"started":true' "$R"
+LJ=$(id_of "$R")
+for _ in $(seq 1 40); do [ "$(call "$E" GET "/recovery/jobs/$LJ" | json 'd["state"]')" = running ] && break; sleep 2; done
+W0=$(sts_log | grep -c OpsXBackupWriter)
+sql "UPDATE recovery_jobs SET progress = jsonb_set(progress, '{credsAt}', to_jsonb((NOW() - INTERVAL '2 hours')::text)) WHERE id = '$LJ'" >/dev/null
+for _ in $(seq 1 20); do [ "$(sts_log | grep -c OpsXBackupWriter)" -gt "$W0" ] && break; sleep 2; done
+check "OpsX renewed the session of the running backup" 'renewed' "$( [ "$(sts_log | grep -c OpsXBackupWriter)" -gt "$W0" ] && echo renewed || echo "no new session")"
+# Each kill on its own: a shell whose own command line holds the pattern would be killed by it first.
+docker exec opsx-p6-src pkill -9 -f "recover.py _run" || true
+docker exec opsx-p6-src pkill -9 -f "restic-0.19.1 backup" || true
+docker exec opsx-p6-src pkill -9 -x pg_dump || true
+sleep 2
+echo "    left after the kill: $(docker exec opsx-p6-src ps -eo comm,args | grep -E 'recover.py _run|restic|pg_dump' | grep -v grep | cut -c1-80 | tr '\n' ';')"
+ST=$(wait_job "$LJ")
+[[ "$ST" == interrupted* ]] || echo "    agent says: $(docker exec opsx-p6-src bash -c "cat /var/lib/opsx-recover/jobs/$LJ/state.json" | head -c 300); OpsX: $(call "$E" GET "/recovery/jobs/$LJ" | json 'json.dumps(d.get("progress"))' | head -c 300)"
+check "OpsX sees the backup interrupted" 'interrupted' "$ST"
+docker exec opsx-p6-src sed -i '/^RATE_LIMIT=/d' /etc/opsx/recovery.conf
+check "an engineer continues it" '"continued":true' "$(call "$E" POST "/recovery/jobs/$LJ/continue")"
+check "…and it finishes" 'done None' "$(wait_job "$LJ")"
+check "…verified" 'true ' "$(wait_verified "$LJ")"
+
+echo "Delete (an admin, the password), then upkeep: prune, check, size"
+check "an engineer can't delete" 'HTTP403' "$(call "$E" POST "/recovery/packages/$JOB/delete" '{"password":"eve-own-password-1"}')"
+check "the admin deletes it" '"deleted":true' "$(call "$A" POST "/recovery/packages/$JOB/delete" '{"password":"long-password-123"}')"
+N=$(docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG RESTIC_PASSWORD='$RPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 snapshots --no-lock --no-cache --tag opsx-job=$JOB --json" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+check "its snapshots are forgotten in S3" '0' "$N"
+check "upkeep starts" '"repositories":1' "$(call "$A" POST /recovery/storage/maintain '{}')"
+for _ in $(seq 1 40); do U=$(sql "SELECT (pruned_at IS NOT NULL)::text || ' ' || COALESCE(check_ok::text, 'none') || ' ' || (COALESCE(stored_bytes, 0) > 0)::text FROM backup_repos WHERE server_id = '$SID'"); [ "$U" = "true true true" ] && break; sleep 3; done
+check "pruned, Restic's check passed, size measured" 'true true true' "$U"
+check "storage use and cost shown" '"storedBytes":' "$(call "$E" GET /recovery/storage)"
 
 echo "Audit"
-AUD=$(call "$A" GET "/audit?limit=300")
-for a in recovery.export.requested recovery.export.approved recovery.export.done recovery.schedule.approved recovery.schedule.run recovery.package.download_link; do check "audited: $a" "$a" "$AUD"; done
+AUD=$(call "$A" GET "/audit?limit=400")
+for a in recovery.export.requested recovery.export.approved recovery.export.done backup.repository.created backup.password.escrowed backup.verified backup.retrieval_command recovery.package.download_link recovery.schedule.admin_override recovery.export.continued recovery.package.deleted backup.repository.pruned; do check "audited: $a" "$a" "$AUD"; done
+check "no session secret anywhere in the audit log" '0' "$(grep -c 'fake-secret-' <<<"$AUD" || true)"
 
 echo
 echo "$PASS passed, $FAIL failed"

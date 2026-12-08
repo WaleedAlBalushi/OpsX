@@ -5,7 +5,7 @@ import { inflateSync } from "node:zlib";
 // base64url JSON argument; one compressed JSON answer), how the paged full inventory is put back together and checked,
 // and the short view of a discovery that lists show.
 
-export const RC_VERBS = ["info", "discover", "inventory", "prepare", "start", "status", "cancel", "cleanup", "seal", "restore_prepare", "restore_start"] as const;
+export const RC_VERBS = ["info", "discover", "inventory", "prepare", "start", "status", "cancel", "cleanup", "renew"] as const;
 export type RcVerb = (typeof RC_VERBS)[number];
 export const RC_MARK = "OPSXRC1 ";
 export const MAX_INVENTORY_PAGES = 200; // 200 × 11,000 compressed bytes ≈ 2.2 MB, far above any server seen so far
@@ -44,7 +44,8 @@ export function decodeAgent(r: { exitCode: number | null; stdout: string; stderr
   }
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new RecoveryError("bad_answer", "The agent's answer wasn't an object.");
   const o = v as Record<string, unknown>;
-  if (typeof o.error === "string") {
+  // A job's status carries its own error next to its state: that's an answer, not a failed call.
+  if (typeof o.error === "string" && o.state === undefined) {
     const code: RcErrorCode = o.code === "refused" ? "refused" : o.code === "not_set_up" ? "not_set_up" : "failed";
     throw new RecoveryError(code, code === "refused" ? `Refused on the server: ${o.error}.` : code === "not_set_up" ? `Not set up on the server: ${o.error}.` : `The agent failed: ${o.error}.`);
   }

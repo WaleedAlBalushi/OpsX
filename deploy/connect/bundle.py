@@ -14,7 +14,6 @@ FILES = {
     "connect.py": "connect/connect.py",
     "agents/opsx-fsread": "server-files/opsx-fsread", "agents/fsread.py": "server-files/fsread.py", "agents/files-install.sh": "server-files/install.sh",
     "agents/opsx-recover": "recovery/opsx-recover", "agents/recover.py": "recovery/recover.py", "agents/recovery-install.sh": "recovery/install.sh",
-    "agents/README-RESTORE.md": "recovery/README-RESTORE.md",
     "agents/opsx-splunkctl": "splunk-control/opsx-splunkctl", "agents/splunk-install.sh": "splunk-control/install.sh", "agents/splunklink.py": "splunk-control/splunklink.py",
     "agents/opsx-splunkconf": "splunk-config/opsx-splunkconf", "agents/splunkconf.py": "splunk-config/splunkconf.py", "agents/opsx-splunkconf-apply": "splunk-config/opsx-splunkconf-apply",
     "agents/OpsX-SplunkControl.json": "splunk-control/OpsX-SplunkControl.ssm.json", "agents/OpsX-SplunkConfig.json": "splunk-config/OpsX-SplunkConfig.ssm.json",

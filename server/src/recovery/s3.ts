@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { constants, createPublicKey, publicEncrypt } from "node:crypto";
+import { S3Client } from "@aws-sdk/client-s3";
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { HTTP } from "../aws/client";
 
@@ -28,6 +30,14 @@ export const REGION = /^[a-z]{2}(-[a-z]+)+-[0-9]$/;
 
 export const roleArn = (st: Storage, r: BackupRole) => `arn:aws:iam::${st.accountId}:role/OpsXBackup${r}`;
 
+// An S3-compatible endpoint and an STS endpoint instead of AWS's, for the integration test (never set in production).
+const S3_ENDPOINT = (process.env.OPSX_S3_ENDPOINT ?? "").replace(/\/+$/, "");
+const STS_ENDPOINT = (process.env.OPSX_STS_ENDPOINT ?? "").replace(/\/+$/, "");
+export const stsClient = (region: string, credentials?: Creds) =>
+  new STSClient({ region, requestHandler: HTTP, maxAttempts: 2, ...(STS_ENDPOINT ? { endpoint: STS_ENDPOINT } : {}), ...(credentials ? { credentials } : {}) });
+export const s3Client = (region: string, credentials?: Creds, followRegionRedirects = false) =>
+  new S3Client({ region, requestHandler: HTTP, maxAttempts: 2, ...(S3_ENDPOINT ? { endpoint: S3_ENDPOINT, forcePathStyle: true } : {}), ...(credentials ? { credentials } : {}), followRegionRedirects });
+
 function checkScope(s: Scope): void {
   if (!UUID.test(s.customer) || !UUID.test(s.server) || !APP.test(s.app)) throw new Error("Backup scope needs a customer id, a server id and an application key.");
 }
@@ -38,7 +48,22 @@ export function repoPrefix(s: Scope): string {
 }
 
 /** Restic's address of one application's repository. */
-export const repoUrl = (st: Storage, s: Scope) => `s3:s3.${st.region}.amazonaws.com/${st.bucket}/${repoPrefix(s)}`;
+export const repoUrl = (st: Storage, s: Scope) => `s3:${S3_ENDPOINT || `s3.${st.region}.amazonaws.com`}/${st.bucket}/${repoPrefix(s)}`;
+
+/**
+ * A secret for one agent only: JSON encrypted to the server's own RSA key (the agent made it and reported its public half
+ * in `info`), RSA-OAEP with SHA-256, in chunks the key can hold. The command channel (SSM history) sees ciphertext only.
+ */
+export function sealFor(spkiB64: string, value: unknown): string[] {
+  const key = `-----BEGIN PUBLIC KEY-----\n${spkiB64.match(/.{1,64}/g)!.join("\n")}\n-----END PUBLIC KEY-----\n`;
+  const data = Buffer.from(JSON.stringify(value), "utf8");
+  // OAEP with SHA-256 holds (key bytes − 66) bytes per block.
+  const room = (createPublicKey(key).asymmetricKeyDetails?.modulusLength ?? 3072) / 8 - 66;
+  const out: string[] = [];
+  for (let i = 0; i < data.length; i += room)
+    out.push(publicEncrypt({ key, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, data.subarray(i, i + room)).toString("base64"));
+  return out;
+}
 
 /** Narrows a writer or reader session to one application's repository plus its server's exports. */
 export function sessionPolicy(st: Storage, role: "Writer" | "Reader", s: Scope): string {
@@ -56,7 +81,7 @@ export function sessionPolicy(st: Storage, role: "Writer" | "Reader", s: Scope):
 
 /** OpsX's own AWS identity (default chain). */
 export async function whoAmI(region: string): Promise<{ account: string; arn: string }> {
-  const me = await new STSClient({ region, requestHandler: HTTP, maxAttempts: 2 }).send(new GetCallerIdentityCommand({}));
+  const me = await stsClient(region).send(new GetCallerIdentityCommand({}));
   if (!me.Account || !me.Arn) throw new Error("AWS returned no identity.");
   return { account: me.Account, arn: me.Arn };
 }
@@ -64,7 +89,7 @@ export async function whoAmI(region: string): Promise<{ account: string; arn: st
 /** One short session in a backup role. tags: the customer + server it may reach (writer and reader need them).
  *  policy: a session policy that narrows it further (null = the role's own limits). */
 export async function assume(st: Storage, role: BackupRole, tags: { customer: string; server: string } | null, policy: string | null): Promise<Creds> {
-  const out = await new STSClient({ region: st.region, requestHandler: HTTP, maxAttempts: 2 }).send(
+  const out = await stsClient(st.region).send(
     new AssumeRoleCommand({
       RoleArn: roleArn(st, role),
       RoleSessionName: `opsx-${role.toLowerCase()}-${Date.now()}`,

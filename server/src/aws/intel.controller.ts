@@ -1133,7 +1133,7 @@ export class AwsIntelController {
         of: String(cc.backup.volumes),
         sub: cc.backup.readable ? `${cc.backup.none} with no snapshot · ${cc.backup.untested} untested` : "snapshots can't be read",
         tone: !cc.backup.readable ? "unk" : cc.backup.none ? "warn" : cc.backup.untested ? "unk" : "ok",
-        link: "/aws/recovery",
+        link: "/aws/explore?view=storage",
       },
       {
         key: "visibility",

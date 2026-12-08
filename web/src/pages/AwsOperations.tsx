@@ -24,7 +24,7 @@ import { usePageControls } from "../scope";
 import { AwsRegionsView } from "./AwsRegions";
 import { OrgSuggestions, TagRulesCard } from "./AwsAccountsExtra";
 import { ControlCenterSetup, OperationsView } from "./AwsControl";
-import { BackupRecoveryWorkspace, TemplatesWorkspace } from "./AwsRecovery";
+import { TemplatesWorkspace } from "./AwsRecovery";
 import { AwsTopologyView } from "./AwsTopology";
 import { ActivityWorkspace } from "./AwsInvestigate";
 import { AwsCostView } from "./AwsCost";
@@ -42,7 +42,6 @@ export const AWS_TABS = [
   { label: "Explore", to: "/aws/explore" },
   { label: "Security", to: "/aws/security" },
   { label: "Cost", to: "/aws/cost" },
-  { label: "Recovery", to: "/aws/recovery" },
   { label: "Operations", to: "/aws/operations" },
   { label: "Accounts & Access", short: "Accounts", to: "/aws/accounts" },
 ];
@@ -56,6 +55,8 @@ export const MOVED: Record<string, string> = {
   topology: "/topology/aws",
   activity: "/aws/explore?view=changes",
   templates: "/aws/operations?area=templates",
+  // The AWS Backup & DR page was retired; recovery lives in one place.
+  recovery: "/recovery",
 };
 
 interface Step {
@@ -299,14 +300,6 @@ function AwsWorkspace({ tab }: { tab: string | undefined }) {
                 sub="Identities and policies, configured exposure, findings from AWS security services, logging and encryption. Each item names its AWS evidence."
               />
               <AwsSecurityView accounts={list} />
-            </>
-          ) : tab === "recovery" ? (
-            <>
-              <Heading
-                title="Recovery"
-                sub="What is protected, what isn't, and what can actually be recovered. Backed up and recovery verified are separate answers."
-              />
-              <BackupRecoveryWorkspace accounts={list} />
             </>
           ) : (
             <AwsCommandCenter list={list} />

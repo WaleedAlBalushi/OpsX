@@ -203,10 +203,8 @@ export const WORKSPACES: Workspace[] = [
           { label: "AWS network", to: "/topology/aws" },
         ],
       },
-      // Environment recovery (ADR-0016, Phase 6): provider-neutral export and restore of a whole server environment.
+      // Recovery (ADR-0016): every application's backups, straight to S3. The one recovery page.
       { label: "Recovery", to: "/recovery" },
-      // DR covers Splunk backup, restore rehearsal and migration too (parity 6.3–6.8), so not under AWS.
-      { label: "Backup & DR", to: "/aws/recovery" },
     ],
   },
   {

@@ -377,7 +377,7 @@ export function buildCommandCenter(i: CCInput) {
         })),
         limits:
           "AWS Backup recovery points stored in a vault are counted only if they appear as EBS snapshots.",
-        action: { label: "Protect these volumes", link: "/aws/recovery" },
+        action: { label: "Protect these volumes", link: "/aws/explore?view=storage" },
         next: none.map((v) => ({ label: `Snapshot the volume of ${instanceOf(v)}`, detail: `${v.config.sizeGiB ?? "?"} GiB · crash-consistent unless the instance is stopped`, action: "ebs.snapshot", row: v.id })),
         verify:
           "Each volume clears when a completed snapshot of it is read; recovery is proven only by a restore test.",
@@ -401,7 +401,7 @@ export function buildCommandCenter(i: CCInput) {
         ),
         causes: [],
         evidence: [],
-        action: { label: "Run a restore test", link: "/aws/recovery" },
+        action: { label: "Run a restore test", link: "/aws/explore?view=storage" },
         verify:
           "Clears when a restore test of a snapshot of the volume passes.",
       });

@@ -56,15 +56,6 @@ note_host() {
     sed -i '/^OPSX_HOST_INSTANCE=/d; /^OPSX_HOST_REGION=/d' "$ENV_FILE"
     printf "OPSX_HOST_INSTANCE='%s'\nOPSX_HOST_REGION='%s'\n" "$id" "$region" >>"$ENV_FILE"
   fi
-  # The upload-only port for recovery packages, on the private address (never a public one). Set once; an admin may
-  # change or empty OPSX_AGENT_BIND / OPSX_AGENT_URL in .env, and that stays.
-  local ip
-  ip=$(curl -fsS -m 1 -H "X-aws-ec2-metadata-token: $token" "$at/meta-data/local-ipv4" 2>/dev/null) || return 0
-  [[ "$ip" =~ ^(10|172|192)\.[0-9.]+$ ]] || return 0
-  if ! grep -q '^OPSX_AGENT_BIND=' "$ENV_FILE"; then
-    printf "OPSX_AGENT_BIND='%s'\nOPSX_AGENT_PORT='5181'\nOPSX_AGENT_URL='http://%s:5181'\n" "$ip" "$ip" >>"$ENV_FILE"
-    echo "Recovery packages: servers upload to http://$ip:5181 (upload-only, private address). The connection command allows connected servers in the security group."
-  fi
 }
 
 cmd_start() {

@@ -546,14 +546,6 @@ check "clone plan refuses a stack name outside opsx-*" 'HTTP400' "$(call "$JAR" 
 check "deployment preview needs a build connection" 'No change connection' "$(call "$JAR2" POST /aws/operations/preview "{\"action\":\"cfn.change_set\",\"stack\":{\"accountRef\":\"$ACC\",\"region\":\"eu-west-1\",\"name\":\"opsx-smoke\"},\"input\":{\"template_id\":\"$TID\",\"version\":1,\"parameters\":{},\"purpose\":\"deploy\"}}")"
 check "portability to Azure is never fully automated" '"automated":0' "$(call "$JAR2" GET "/aws/templates/portability?accountRef=$ACC&vpcId=vpc-0aaaa00000000001&to=azure")"
 check "portability refuses an unknown provider" 'HTTP400' "$(call "$JAR2" GET "/aws/templates/portability?accountRef=$ACC&vpcId=vpc-0aaaa00000000001&to=mars")"
-check "backups list volumes and instances" '"instances":[' "$(call "$JAR2" GET /aws/recovery/backups)"
-PLAN=$(call "$JAR2" POST /aws/recovery/plans "{\"accountRef\":\"$ACC\",\"name\":\"Smoke DR\",\"region\":\"eu-north-1\",\"drRegion\":\"eu-west-1\",\"rpoMinutes\":60,\"rtoMinutes\":120,\"stackName\":\"opsx-smoke-dr\",\"templateId\":\"$TID\",\"templateVersion\":1,\"instances\":[\"i-0aaaa00000000005\"]}")
-check "recovery plan created" '"id"' "$PLAN"
-PID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$PLAN")
-check "readiness: DR Region not read is unknown, never ready" '"state":"unknown"' "$(call "$JAR2" GET "/aws/recovery/plans/$PID")"
-check "drill can't finish before it starts" 'HTTP400' "$(call "$JAR2" POST "/aws/recovery/plans/$PID/drills" '{"kind":"drill","result":"succeeded","startedAt":"2026-11-16T10:00:00Z","finishedAt":"2026-11-16T09:00:00Z"}')"
-check "drill recorded with measured times" '"id"' "$(call "$JAR2" POST "/aws/recovery/plans/$PID/drills" '{"kind":"drill","result":"succeeded","startedAt":"2026-11-16T09:00:00Z","finishedAt":"2026-11-16T10:00:00Z","dataPoint":"2026-11-16T08:30:00Z"}')"
-check "engineer cannot delete a recovery plan" 'HTTP403' "$(call "$JAR2" DELETE "/aws/recovery/plans/$PID")"
 check "operator container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' operator)"
 
 echo "Activity Log"

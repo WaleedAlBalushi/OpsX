@@ -105,8 +105,6 @@ export interface CommandInput {
   servers?: KnownServer[];
   /** The environment OpsX recorded for each connected AWS account. */
   envs?: Record<string, string>;
-  /** Where agents upload recovery packages (OPSX_AGENT_URL), so the script can allow servers to reach it. */
-  uploadUrl?: string | null;
   /** The backup bucket OpsX uses (ADR-0016 amendment 4), so a run again doesn't ask for it. */
   storage?: { bucket: string; region: string } | null;
 }
@@ -140,7 +138,7 @@ function paramsOf(c: CommandInput, iat: number) {
   if (!/^[0-9a-f-]{36}$/.test(c.session)) throw new Error("Bad session id.");
   const der = c.publicPem.replace(/-----[^-]+-----|\s/g, "");
   return { tag: instanceTag(), session: c.session, principal: c.principal, host: c.host, known: c.known, linked: c.linked, der, ssh: c.sshPublic, ext: externalId(), token: enrollToken(c.session, iat), exp: iat + TOKEN_SECONDS, sign: c.signingKey ?? "", stores: c.recoveryStores ?? [],
-    servers: (c.servers ?? []).slice(0, KNOWN_SERVERS), envs: c.envs ?? {}, uploadUrl: c.uploadUrl ?? null, upload: c.uploadUrl ? Number(/:(\d+)$/.exec(c.uploadUrl)?.[1] ?? 0) || null : null,
+    servers: (c.servers ?? []).slice(0, KNOWN_SERVERS), envs: c.envs ?? {},
     storage: c.storage ?? null };
 }
 

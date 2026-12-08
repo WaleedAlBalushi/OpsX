@@ -404,7 +404,7 @@ export function AwsCommandCenter({
         <section className="sr-panel" aria-label="Recovery">
           <header>
             <h2>Recovery</h2>
-            <Link to="/aws/recovery">Recovery</Link>
+            <Link to="/aws/explore?view=storage">Volumes and snapshots</Link>
           </header>
           {!x.backup.readable ? (
             <p className="ox-muted">

@@ -11,7 +11,7 @@ import { Inventory } from "./AwsInventory";
 import { AwsTopologyView } from "../../pages/AwsTopology";
 import { ControlCenterSetup, NextSteps, OperationsView, type NextStep } from "../../pages/AwsControl";
 import { AwsCostV3 } from "./AwsCost";
-import { BackupRecoveryWorkspace, TemplatesWorkspace } from "../../pages/AwsRecovery";
+import { TemplatesWorkspace } from "../../pages/AwsRecovery";
 import { RegionsMap } from "./AwsRegions";
 import { OrgSuggestions, TagRulesCard } from "../../pages/AwsAccountsExtra";
 import {
@@ -71,15 +71,15 @@ function AwsFrame({ title, tone, sub, actions, children }: { title: ReactNode; t
   return (
     <V3Page>
       <PageHeader
-        eyebrow={pathname.startsWith("/aws/recovery") ? "Backup & Recovery · AWS" : pathname.startsWith("/aws/operations") ? "Operations" : "Infrastructure & Cloud · AWS"}
+        eyebrow={pathname.startsWith("/aws/operations") ? "Operations" : "Infrastructure & Cloud · AWS"}
         title={title}
         tone={tone}
         sub={sub}
         actions={actions}
       />
-      {/* The AWS views come from the registry (nav.ts); Backup & DR and AWS operations are their own sidebar entries,
-          so they show no AWS tab row and no cloud selectors. */}
-      {!/^\/aws\/(recovery|operations)/.test(pathname) && <CloudBar />}
+      {/* The AWS views come from the registry (nav.ts); AWS operations is its own sidebar entry, so it shows no AWS tab
+          row and no cloud selectors. */}
+      {!/^\/aws\/operations/.test(pathname) && <CloudBar />}
       <ViewTabs />
       {children}
     </V3Page>
@@ -117,10 +117,6 @@ function AwsV3({ tab }: { tab: string | undefined }) {
   ) : tab === "cost" ? (
     // Phase 5: Cloud Financial Intelligence, rebuilt in place (app/pages/AwsCost.tsx).
     <AwsCostV3 Frame={AwsFrame} />
-  ) : tab === "recovery" ? (
-    <AwsFrame title="Recovery" sub="What is protected, what isn't, and what can actually be recovered. Backed up and recovery verified are separate answers.">
-      <div className="legacy"><BackupRecoveryWorkspace accounts={list} /></div>
-    </AwsFrame>
   ) : tab === "operations" ? (
     <OperationsV3 list={list} />
   ) : (
@@ -921,7 +917,7 @@ function CommandCenter({ list }: { list: Account[] }) {
           </ul>
           {x.instances.length > 8 && <div className="px-5 pt-2"><MoreLink to="/aws/explore?view=compute">All {x.instances.length} instances</MoreLink></div>}
         </Section>
-        <Section title="Recovery" action={<MoreLink to="/aws/recovery">Recovery</MoreLink>}>
+        <Section title="Recoverability" action={<MoreLink to="/aws/explore?view=storage">Volumes and snapshots</MoreLink>}>
           {!x.backup.readable ? (
             <p className="text-sm text-muted-foreground">Snapshots can't be read, so recoverability is unknown.</p>
           ) : (

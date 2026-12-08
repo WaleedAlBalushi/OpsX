@@ -19,7 +19,7 @@ export interface CloudProvider {
 export const PROVIDERS: CloudProvider[] = [
   {
     id: "aws", label: "Amazon Web Services", available: true, home: "/aws",
-    capabilities: { inventory: "/aws/explore", topology: "/aws/explore?view=map", security: "/aws/security", cost: "/aws/cost", identity: "/aws/security?view=identities", operations: "/aws/operations", recovery: "/aws/recovery" },
+    capabilities: { inventory: "/aws/explore", topology: "/aws/explore?view=map", security: "/aws/security", cost: "/aws/cost", identity: "/aws/security?view=identities", operations: "/aws/operations" },
   },
 ];
 

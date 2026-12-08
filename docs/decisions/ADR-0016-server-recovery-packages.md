@@ -170,9 +170,35 @@ Assessment: [`docs/rebuild/PHASE6_S3_RESTIC_ASSESSMENT.md`](../rebuild/PHASE6_S3
      `recovery.conf` STORES.
    - **Admin Override (ADR-0013):** an admin's own backup or policy on a permitted non-production server is approved as a
      recorded Admin Override, never for high risk.
-   - **Known limit:** the writer session and the repository password travel inside the signed plan through the agent
-     channel (SSM command history). The session ends after one hour and is limited to one application's folder. The
-     password alone opens nothing without bucket access.
-6. **Retired once S3 works on Cedar:** the OpsX temporary store, upload port 5181, "keep on the server" and the
-   unencrypted lab export (amendment 3, points 1–4). Old `opsx-recovery/1` packages stay readable with `opsx-restore`.
+   - The plain-text secrets in the command channel that this point first recorded as a known limit are gone:
+     amendment 5.
+6. **Retired** (amendment 5): the OpsX temporary store, upload port 5181, "keep on the server", the unencrypted lab
+   export, whole-server exports and package restores. Old `opsx-recovery/1` packages stay readable with `opsx-restore`.
+
+## Amendment 5 (8 Dec 2026, Phase 6 finished: one backup system)
+
+1. **One path.** Every backup goes from the server straight to S3 with Restic.
+   - **Retired:** the package writer (age parts) in the agent, the stores OpsX's volume and the server's folder, upload
+     port 5181 (nginx listener, compose port, `opsxctl`, the connection command's security-group rule), the simple and
+     whole-server exports, the unencrypted lab export, store management, and the agent's `seal`, `restore_prepare` and
+     `restore_start` verbs.
+   - **Agent 0.4.1** is S3-only.
+   - **Older packages** stay listed, downloadable from OpsX's volume until they expire, and deletable.
+2. **Secrets sealed per server.** The agent makes its own RSA-3072 key (`/var/lib/opsx-recover/agent-key.pem`,
+   root-only) and reports the public half in `info`. OpsX encrypts the plan's secrets to it (RSA-OAEP, SHA-256), so the
+   SSM history and the agent's job folder hold ciphertext only. The decrypted copy is root-only, for that job, and
+   removed when the job ends.
+3. **Long backups.** Restic takes its S3 session from a token-protected endpoint on 127.0.0.1 that the agent serves for
+   the running job. It fetches the session again when it expires. While a backup runs, OpsX sends a new one (`renew`,
+   signed by OpsX, sealed to the server) every 40 minutes, so the one-hour limit of role chaining no longer ends a
+   backup. Verified with Restic 0.19.1.
+4. **Retry.** An interrupted backup continues with a fresh session; parts already in S3 are not sent again. A failed or
+   cancelled one is cleaned up on the server, and backing up again stores nothing twice. Upkeep runs `restic unlock`
+   (stale locks only) before prune and check.
+5. **Retrieval command** needs no `bunzip2`: Python's bz2 is used where it's missing.
+6. **Recovery keys from the browser** (age X25519, the private key only downloaded, confirmed, never sent).
+7. **One recovery page** (owner, 8 Dec). Recovery is the only recovery page. The AWS Backup & DR page (AWS snapshot
+   inventory, DR plans, drills) and its API `/api/aws/recovery` were retired; `/aws/recovery` redirects to `/recovery`,
+   and the AWS Command Center links to the volumes and snapshots view instead. Data already recorded (DR plans,
+   drills, restore tests) stays in the database. AWS templates and migration stay under AWS Operations.
 

@@ -1,5 +1,21 @@
+import { constants, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { backupSummary, isDenied, repoPrefix, repoUrl, roleArn, sessionPolicy } from "./s3";
+import { backupSummary, isDenied, repoPrefix, repoUrl, roleArn, sealFor, sessionPolicy } from "./s3";
+
+describe("secrets sealed for one agent", () => {
+  it("only the agent's private key opens them (RSA-OAEP, SHA-256), in chunks the key can hold", () => {
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
+    const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    const secret = { password: "p".repeat(40), aws: { accessKeyId: "ASIA", secretAccessKey: "s".repeat(40), sessionToken: "t".repeat(900), region: "eu-north-1" } };
+    const chunks = sealFor(spki, secret);
+    expect(chunks.length).toBeGreaterThan(3);
+    expect(chunks.join("")).not.toContain("ssss");
+    const opened = Buffer.concat(chunks.map((c) => privateDecrypt({ key: privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(c, "base64"))));
+    expect(JSON.parse(opened.toString("utf8"))).toEqual(secret);
+    const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+    expect(() => privateDecrypt({ key: other, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(chunks[0]!, "base64"))).toThrow();
+  });
+});
 import { recoveryCommand, TEST_A, TEST_B } from "./storage-test";
 
 const st = { bucket: "opsx-backups-lab-2026", region: "eu-north-1", accountId: "111122223333" };

@@ -11,8 +11,6 @@ x-server-env: &server-env
   # The EC2 instance OpsX runs on (opsxctl start finds it); empty anywhere else. Add connection uses it.
   OPSX_HOST_INSTANCE: ${OPSX_HOST_INSTANCE:-}
   OPSX_HOST_REGION: ${OPSX_HOST_REGION:-}
-  # Where servers' recovery agents upload package parts (the upload-only port below); empty: OpsX can't receive packages.
-  OPSX_AGENT_URL: ${OPSX_AGENT_URL:-}
 
 services:
   db:
@@ -133,8 +131,6 @@ services:
     image: opsx-web:${OPSX_VERSION:-2.0.0-dev}
     ports:
       - "${OPSX_BIND:-127.0.0.1}:${OPSX_WEB_PORT:-5180}:8080"
-      # Upload-only (package parts with a one-time token): on AWS opsxctl binds it to the private address, never public.
-      - "${OPSX_AGENT_BIND:-127.0.0.1}:${OPSX_AGENT_PORT:-5181}:8081"
     depends_on:
       - api
     restart: unless-stopped

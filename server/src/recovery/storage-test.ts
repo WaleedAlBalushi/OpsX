@@ -10,10 +10,8 @@ import {
   GetPublicAccessBlockCommand,
   ListObjectsV2Command,
   PutObjectCommand,
-  S3Client,
 } from "@aws-sdk/client-s3";
-import { HTTP } from "../aws/client";
-import { assume, backupSummary, isDenied, repoPrefix, repoUrl, restic, RESTIC_SHA256, RESTIC_VERSION, sessionPolicy, whoAmI, type Creds, type Scope, type Storage } from "./s3";
+import { assume, backupSummary, isDenied, repoPrefix, repoUrl, restic, RESTIC_SHA256, RESTIC_VERSION, s3Client, sessionPolicy, whoAmI, type Creds, type Scope, type Storage } from "./s3";
 
 // The real test of the backup storage: every check runs against AWS, and a check is "ok" only when AWS answered as
 // expected. "Denied" checks pass only on an AccessDenied answer, never on any other error. Test data lives under two
@@ -27,7 +25,7 @@ export const TEST_B: Scope = { customer: "00000000-0000-4000-8000-0000000000b1",
 const FOLDER = "/tmp/opsx-storage-test";
 const FILE = `${FOLDER}/hello.txt`;
 
-const s3 = (st: Storage, c: Creds) => new S3Client({ region: st.region, requestHandler: HTTP, maxAttempts: 2, credentials: c });
+const s3 = (st: Storage, c: Creds) => s3Client(st.region, c);
 const errText = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
 /** Deletes every object under a prefix (maintainer only). Returns how many. */
@@ -221,12 +219,16 @@ async function testSteps(st: Storage, checks: Check[]): Promise<TestResult> {
   return { checks, recovery: { repo, password, file: FILE, command: recoveryCommand(repo, password) } };
 }
 
+/** Unpacks restic's .bz2 with bunzip2, or with Python's own bz2 where bunzip2 isn't installed. */
+export const BUNZIP = (from: string, to: string) =>
+  `{ if command -v bunzip2 >/dev/null; then bunzip2 -c ${from} > ${to}; else python3 -c 'import bz2,shutil,sys;shutil.copyfileobj(bz2.open(sys.argv[1]),open(sys.argv[2],"wb"))' ${from} ${to}; fi; } && rm -f ${from}`;
+
 /** The owner's check without OpsX: in CloudShell, with their own AWS sign-in, read the test repository. */
 export function recoveryCommand(repo: string, password: string): string {
   const url = `https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_`;
   return [
     `A=amd64; H=${RESTIC_SHA256.linux_amd64}; [ "$(uname -m)" = aarch64 ] && A=arm64 && H=${RESTIC_SHA256.linux_arm64}`,
-    `curl -fsSLo /tmp/restic.bz2 ${url}$A.bz2 && echo "$H  /tmp/restic.bz2" | sha256sum -c - && bunzip2 -f /tmp/restic.bz2 && chmod +x /tmp/restic`,
+    `curl -fsSLo /tmp/restic.bz2 ${url}$A.bz2 && echo "$H  /tmp/restic.bz2" | sha256sum -c - && ${BUNZIP("/tmp/restic.bz2", "/tmp/restic")} && chmod +x /tmp/restic`,
     `eval "$(aws configure export-credentials --format env)"`,
     `export RESTIC_REPOSITORY='${repo}' RESTIC_PASSWORD='${password}'`,
     `/tmp/restic snapshots --no-cache --no-lock && /tmp/restic dump --no-cache --no-lock latest ${FILE} | head -c 60; echo`,

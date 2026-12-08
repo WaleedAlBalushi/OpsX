@@ -1,11 +1,10 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Post, Put, Req } from "@nestjs/common";
-import { GetBucketLocationCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetBucketLocationCommand } from "@aws-sdk/client-s3";
 import { audit, clientIp } from "../audit";
-import { HTTP } from "../aws/client";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query } from "../db";
 import { backupStorage, maintainRepo, usage, type RepoRow } from "./backup";
-import { assume, BUCKET, REGION, whoAmI, type Storage } from "./s3";
+import { assume, BUCKET, REGION, s3Client, whoAmI, type Storage } from "./s3";
 import { removeTestData, runStorageTest, type TestResult } from "./storage-test";
 
 // Backup storage (ADR-0016 amendment 4): the S3 bucket, found roles, and its real test. Home: Recovery › Advanced.
@@ -23,7 +22,7 @@ async function storageRow(): Promise<(Row & { st: Storage }) | null> {
 /** The bucket's region, asked as OpsX's upkeep role (needs the roles in place). */
 async function findRegion(bucket: string, accountId: string): Promise<string> {
   const m = await assume({ bucket, region: "us-east-1", accountId }, "Maintainer", null, null);
-  const c = new S3Client({ region: "us-east-1", requestHandler: HTTP, maxAttempts: 2, credentials: m, followRegionRedirects: true });
+  const c = s3Client("us-east-1", m, true);
   return (await c.send(new GetBucketLocationCommand({ Bucket: bucket }))).LocationConstraint || "us-east-1";
 }
 

@@ -43,7 +43,7 @@ import { OnboardingController } from "./onboarding/onboarding.controller";
 import { CloudController } from "./cloud/cloud.controller";
 import { SiemController } from "./siem/siem.controller";
 import { ConfigEvidenceController } from "./splunk-config/evidence.controller";
-import { RecoveryController, TemplatesController } from "./operations/cloud.controller";
+import { TemplatesController } from "./operations/cloud.controller";
 import { AwsTagRulesController } from "./aws/tag-rules.controller";
 import {
   ExecutionBindingsController,
@@ -104,7 +104,6 @@ import { CustomerIngestionController } from "./assurance/customer-ingestion.cont
     SiemController,
     ConfigEvidenceController,
     TemplatesController,
-    RecoveryController,
     AwsTagRulesController,
     ServersController,
     ExecutionBindingsController,

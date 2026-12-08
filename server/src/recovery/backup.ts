@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { audit } from "../audit";
-import { HTTP } from "../aws/client";
 import { one, query } from "../db";
 import { open, seal } from "../security/secretbox";
-import { assume, repoPrefix, repoUrl, restic, resticStream, RESTIC_SHA256, RESTIC_VERSION, sessionPolicy, type Creds, type Scope, type Storage } from "./s3";
+import { assume, repoPrefix, repoUrl, restic, resticStream, RESTIC_SHA256, RESTIC_VERSION, s3Client, sessionPolicy, type Creds, type Scope, type Storage } from "./s3";
+import { BUNZIP } from "./storage-test";
 
 // Backups in S3 (ADR-0016 amendment 4): one Restic repository per application. OpsX makes it (maintainer role), keeps its
 // password sealed and escrows it in the bucket for the recovery keys (escrow/<customer>/<server>/<app>.age), hands the
@@ -49,7 +49,7 @@ export async function repoFor(serverId: string, appKey: string, st: Storage): Pr
   return (await one<RepoRow>("SELECT * FROM backup_repos WHERE server_id = $1 AND app_key = $2", [serverId, appKey]))!;
 }
 
-const s3 = (st: Storage, c: Creds) => new S3Client({ region: st.region, requestHandler: HTTP, maxAttempts: 2, credentials: c });
+const s3 = (st: Storage, c: Creds) => s3Client(st.region, c);
 
 /** The password encrypted for every active recovery key, with the `age` tool (OpsX holds only the public keys). */
 function ageEncrypt(text: string, keys: string[]): Promise<Buffer> {
@@ -84,12 +84,14 @@ export async function ensureRepo(r: RepoRow, st: Storage): Promise<void> {
   await audit(SYSTEM, "backup.password.escrowed", { type: "backup_repo", id: r.id }, { keys: keys.map((k) => k.slice(0, 16)), object: `escrow/${r.customer_id}/${r.server_id}/${r.app_slug}.age` });
 }
 
-/** What the agent needs for one backup: a one-hour writer session for this application only, and the password. */
-export async function agentStore(r: RepoRow, st: Storage) {
+/** A one-hour writer session for this application only (the agent gets it sealed to its own key; renewed while it runs). */
+export async function writerSession(r: RepoRow, st: Storage) {
   const sc = scopeOf(r);
   const c = await assume(st, "Writer", { customer: sc.customer, server: sc.server }, sessionPolicy(st, "Writer", sc));
-  return { kind: "s3", repo: repoUrl(st, sc), password: open(r.password_sealed), aws: { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey, sessionToken: c.sessionToken, region: st.region } };
+  return { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey, sessionToken: c.sessionToken, region: st.region, expiration: c.expiration?.toISOString() ?? null };
 }
+export const repoPassword = (r: RepoRow) => open(r.password_sealed);
+export const repoOf = (id: string) => one<RepoRow>("SELECT * FROM backup_repos WHERE id = $1", [id]);
 
 /** The pinned Restic release for a server's architecture (the agent checks the SHA-256 before using it). */
 export function resticFor(arch: string | null) {
@@ -97,7 +99,6 @@ export function resticFor(arch: string | null) {
   return { version: RESTIC_VERSION, url: `https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${a}.bz2`, sha256: RESTIC_SHA256[`linux_${a}`] };
 }
 
-const repoOf = (id: string) => one<RepoRow>("SELECT * FROM backup_repos WHERE id = $1", [id]);
 async function readerOf(r: RepoRow, st: Storage): Promise<Creds> {
   const sc = scopeOf(r);
   return assume(st, "Reader", { customer: sc.customer, server: sc.server }, sessionPolicy(st, "Reader", sc));
@@ -115,6 +116,7 @@ export async function forgetBackup(repoId: string, jobId: string): Promise<numbe
   if (list.code !== 0) throw new Error(`Restic couldn't list the backup: ${list.err.trim().slice(-300)}`);
   const ids = (JSON.parse(list.out || "[]") as Array<{ id: string }>).map((x) => x.id);
   if (ids.length) {
+    await restic(["unlock"], url, pw, m, st.region); // only stale locks; a live backup's stays and forget waits for it
     const f = await restic(["forget", ...ids], url, pw, m, st.region);
     if (f.code !== 0) throw new Error(`Restic couldn't forget the backup: ${f.err.trim().slice(-300)}`);
     await query("UPDATE backup_repos SET forgotten_at = NOW() WHERE id = $1", [r.id]);
@@ -205,7 +207,7 @@ export function retrievalText(os: "linux" | "windows", name: string, indexFiles:
       `# OpsX: retrieve ${p.name} straight from S3 (session valid until ${c.expiration?.toISOString() ?? "one hour"}). Run it again to finish an interrupted one.`,
       `set -e; D=${sh(p.name)}; mkdir -p "$D"; cd "$D"`,
       `A=amd64; H=${RESTIC_SHA256.linux_amd64}; [ "$(uname -m)" = aarch64 ] && A=arm64 && H=${RESTIC_SHA256.linux_arm64}`,
-      `[ -x ./restic ] || { curl -fsSLo restic.bz2 ${base}linux_$A.bz2 && echo "$H  restic.bz2" | sha256sum -c - && bunzip2 -f restic.bz2 && chmod +x restic; }`,
+      `[ -x ./restic ] || { curl -fsSLo restic.bz2 ${base}linux_$A.bz2 && echo "$H  restic.bz2" | sha256sum -c - && ${BUNZIP("restic.bz2", "restic")} && chmod +x restic; }`,
       `export ${env.map(([k, v]) => `${k}=${sh(v)}`).join(" ")}`,
       ...files.map((f) => `echo ${sh(`${f.sha256}  ${f.file}`)} | sha256sum -c --status - 2>/dev/null || ./restic restore --no-lock --no-cache ${f.snapshot} --target .`),
       `printf '%s\\n' ${files.map((f) => sh(`${f.sha256}  ${f.file}`)).join(" ")} | sha256sum -c - && echo "Done: the files are in $PWD (see APPLICATION.md)."`,
@@ -238,6 +240,7 @@ export async function maintainRepo(r: RepoRow, st: Storage): Promise<{ stored: n
   const m = await assume(st, "Maintainer", null, null);
   const url = repoUrl(st, scopeOf(r));
   const pw = open(r.password_sealed);
+  await restic(["unlock"], url, pw, m, st.region); // only stale locks (a killed backup's); live ones stay
   if (r.forgotten_at && (!r.pruned_at || r.pruned_at < r.forgotten_at)) {
     const p = await restic(["prune"], url, pw, m, st.region, 30 * 60_000);
     if (p.code === 0) {

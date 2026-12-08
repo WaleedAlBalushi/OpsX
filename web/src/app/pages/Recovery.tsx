@@ -11,7 +11,7 @@ import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Gauge, Panel, Tile, TileRow } from "../aws/kit";
 import { CopyButton, fieldCls } from "./SplunkConfig";
-import { AppsDashboard, bytes, evidence, ExportPanel, JobsPanel, KeysPanel, overdue, PackagesPanel, SchedulesPanel, StoragePanel, type AppServer, type PackageRow } from "./RecoveryExport";
+import { AppsDashboard, bytes, evidence, JobsPanel, KeysPanel, overdue, PackagesPanel, SchedulesPanel, StoragePanel, type AppServer, type PackageRow } from "./RecoveryExport";
 
 // Infrastructure › Recovery (ADR-0016, Phase 6). One question: "Does every application have a complete, verified,
 // portable backup?" Discovery finds the applications; each gets a card: Back up now, a backup policy (schedule and
@@ -92,6 +92,9 @@ function Readiness() {
   const d = useLoad(() => api.get<{ servers: ServerRow[] }>("/recovery/servers"), []);
   const pk = useLoad(() => api.get<PackageRow[]>("/recovery/packages"), []);
   const ap = useLoad(() => api.get<AppServer[]>("/recovery/apps"), []);
+  const setup = useLoad(() => api.get<{ s3: { storedBytes: number; monthlyCost: number } | null; keys: Array<{ role: string; retired_at: string | null }> }>("/recovery/setup"), []);
+  const hasKey = !!setup.data?.keys.some((k) => k.role === "primary" && !k.retired_at);
+  const ready = !!setup.data?.s3 && hasKey;
   const all = d.data?.servers ?? [];
   const linux = all.filter((s) => s.os === "linux");
   const setUp = linux.filter((s) => s.configured);
@@ -103,7 +106,7 @@ function Readiness() {
       <PageHeader
         title={!d.data || !ap.data ? "Backups" : !apps.length ? "No application discovered yet" : `${good} of ${apps.length} application${apps.length === 1 ? "" : "s"} with a current, verified backup`}
         tone={ap.data && apps.length ? (good === apps.length ? "ok" : good ? "warn" : "unk") : undefined}
-        sub="Choose an application, Export, download the package. Verified means every completeness check passed on the server and every file is intact. The package works without OpsX."
+        sub="Each application is backed up straight from its server to S3 with Restic: encrypted, deduplicated, and verified by reading it back. Export or retrieve it anywhere, without OpsX."
       />
       <ErrorBlock error={ap.error} what="the applications" />
       <ErrorBlock error={d.error} what="the servers" />
@@ -119,24 +122,24 @@ function Readiness() {
             <Tile label="Applications" value={ap.data ? apps.length : "—"} foot={`on ${discovered.length} discovered server${discovered.length === 1 ? "" : "s"}`} />
             <Tile label="Verified backup" value={ap.data ? good : "—"} tone={ap.data && apps.length ? (good === apps.length ? "ok" : "warn") : "unk"} foot="complete, intact, not overdue" />
             <Tile label="On a schedule" value={ap.data ? apps.filter((a) => a.policy?.approved_at && a.policy.enabled).length : "—"} foot="an approved backup policy" />
-            <Tile label="Stored" value={ap.data ? bytes(apps.reduce((m, a) => m + a.storageBytes, 0)) : "—"} foot="all kept backups" />
+            <Tile label="In S3" value={setup.data?.s3 ? bytes(setup.data.s3.storedBytes) : "—"} foot={setup.data?.s3 ? `about $${setup.data.s3.monthlyCost.toFixed(2)} a month` : "no backup storage yet"} />
           </TileRow>
-          {ap.data && <AppsDashboard servers={ap.data} reload={ap.reload} />}
+          {setup.data && !ready && <StoragePanel />}
+          {ap.data && <AppsDashboard servers={ap.data} reload={ap.reload} ready={ready} />}
           <JobsPanel />
           <Panel title="Servers" note="Set up the agent and discover a server to find its applications. Open a server for its details and a custom backup.">
             <ul className="divide-y">
               {linux.map((s) => <ServerLine key={s.id} s={s} admin={admin} pkgs={(pk.data ?? []).filter((p) => p.server_id === s.id && !p.deleted_at)} />)}
             </ul>
           </Panel>
-          <StoragePanel />
-          {/* Advanced, apart from the simple Export: recovery keys, stores and backup policies (schedules and retention). */}
-          <Disclose title="Advanced: recovery keys, storage and backup policies">
+          {/* Settings, apart from the daily work: storage use and upkeep, recovery keys, backup policies. */}
+          <Disclose title="Settings: backup storage, recovery keys and backup policies">
             <div className="space-y-4 p-1">
+              {ready && <StoragePanel />}
               <KeysPanel />
               <SchedulesPanel />
             </div>
           </Disclose>
-          {admin && <InstallPanel />}
         </>
       )}
     </V3Page>
@@ -214,7 +217,7 @@ function ServerRecovery({ id }: { id: string }) {
         tone={tone}
         sub={
           s
-            ? `${[s.host.os.pretty, s.host.arch, s.host.provider.name !== "unknown" ? `on ${s.host.provider.name.toUpperCase()}` : null].filter(Boolean).join(" · ")} · discovered ${agoText(x?.discovery.at) ?? "—"}. Back up its applications from the Backups page; below, a custom backup of several parts.`
+            ? `${[s.host.os.pretty, s.host.arch, s.host.provider.name !== "unknown" ? `on ${s.host.provider.name.toUpperCase()}` : null].filter(Boolean).join(" · ")} · discovered ${agoText(x?.discovery.at) ?? "—"}. Back up its applications from the Backups page.`
             : "What the server holds, where, how big, and what couldn't be read. Discovery reads only; it never sends file content."
         }
         actions={
@@ -258,7 +261,6 @@ function ServerRecovery({ id }: { id: string }) {
             <EmptyNote title="Not discovered yet">Discover lists what is installed and measures the data. It reads only and takes up to about four minutes.</EmptyNote>
           )}
           {s && <Discovery id={id} s={s} />}
-          {s && <ExportPanel serverId={id} apps={s.apps} candidates={s.candidates} secrets={s.secrets} />}
           <JobsPanel serverId={id} />
           <PackagesPanel serverId={id} />
         </>
