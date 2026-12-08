@@ -25,6 +25,8 @@ OPSX_DB_PORT=5453
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
 OPSX_MASTER_KEY=$(openssl rand -base64 32)
 OPSX_SETUP_TOKEN=$(openssl rand -hex 16)
+OPSX_AGENT_PORT=5194
+OPSX_AGENT_URL=http://web:8081
 EOF
 echo "Starting a throwaway OpsX…"
 dc up -d --build >/dev/null 2>&1
@@ -92,6 +94,40 @@ APP=$(echo "$APPS" | json '[a["key"] for s in d for a in s["apps"] if a["adapter
 check "PostgreSQL found as an application" 'postgresql:' "$APP"
 check "restoring through OpsX is gone" 'HTTP404' "$(call "$E" POST /recovery/restores "{\"packageId\":\"x\"}")"
 wait_job() { for _ in $(seq 1 90); do st=$(call "$E" GET "/recovery/jobs/$1" | json 'd["state"]'); case "$st" in done|failed|cancelled|rejected) break ;; esac; sleep 3; done; echo "$st $(call "$E" GET "/recovery/jobs/$1" | json 'd.get("error")')"; }
+
+echo "The simple export: choose the application, Export, download (lab, an admin, no encryption)"
+SID_SRC=${SID[src]}
+xp() { call "$1" POST /recovery/apps/export "{\"serverId\":\"$SID_SRC\",\"appKey\":\"$APP\",$2}"; }
+check "an engineer can't export without encryption" 'HTTP403' "$(xp "$E" '"destination":"opsx","encrypted":false,"acknowledge":true')"
+check "the admin must tick the warning" 'Tick that you understand' "$(xp "$A" '"destination":"opsx","encrypted":false,"password":"long-password-123"')"
+check "and give the password" 'HTTP401' "$(xp "$A" '"destination":"opsx","encrypted":false,"acknowledge":true,"password":"wrong"')"
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE servers SET environment = 'production' WHERE id = '$SID_SRC'" >/dev/null
+check "never without encryption outside the lab" 'lab servers only' "$(xp "$A" '"destination":"opsx","encrypted":false,"acknowledge":true,"password":"long-password-123"')"
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE servers SET environment = 'lab' WHERE id = '$SID_SRC'" >/dev/null
+R=$(xp "$A" '"destination":"opsx","encrypted":false,"acknowledge":true,"password":"long-password-123"')
+check "the admin's own lab export starts at once" '"started":true' "$R"
+check "…through the upload-only port, and finishes" 'done None' "$(wait_job "$(id_of "$R")")"
+PK=$(call "$E" GET /recovery/packages | json 'json.dumps([p for p in d if not p["encrypted"]][0])')
+check "verified, marked not encrypted, deleted in 7 days" "verified False 6" "$(echo "$PK HTTP200" | json 'd["status"]+" "+str(d["encrypted"])+" "+str(__import__("datetime").datetime.fromisoformat(d["expires_at"].replace("Z","+00:00")).__sub__(__import__("datetime").datetime.now(__import__("datetime").timezone.utc)).days)')"
+check "audited as authorized without encryption" 'recovery.export.unencrypted_authorized' "$(call "$A" GET "/audit?limit=50")"
+PLAIN=$(echo "$PK HTTP200" | json 'd["id"]')
+DL=$(call "$A" POST "/recovery/packages/$PLAIN/download" '{"password":"long-password-123"}' | json 'd["url"]')
+curl -sS -o "$W/plain.tar" "http://127.0.0.1:5193$DL"
+mkdir -p "$W/plain" && tar -xf "$W/plain.tar" -C "$W/plain"
+PN=$(ls "$W/plain")
+check "downloaded: plain files, APPLICATION.md says it isn't encrypted" 'NOT ENCRYPTED' "$(cat "$W/plain/$PN/APPLICATION.md")"
+check "the database dump reads with pg_restore, no key" 'TABLE DATA public orders' "$(cat "$W/plain/$PN/parts/postgresql/db-shop".[0-9]* | docker run --rm -i postgres:17-alpine pg_restore --list 2>&1)"
+sleep 1
+check "after the download it goes within 24 hours" 'True' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT downloaded_at IS NOT NULL AND expires_at <= NOW() + INTERVAL '24 hours' FROM recovery_packages WHERE id = '$PLAIN'" | sed 's/t/True/')"
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE recovery_packages SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = '$PLAIN'" >/dev/null
+for _ in $(seq 1 20); do [ "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT deleted_at IS NOT NULL FROM recovery_packages WHERE id = '$PLAIN'")" = t ] && break; sleep 2; done
+check "expired: deleted from OpsX's volume" 'gone' "$(dc exec -T api sh -c "test -e /var/lib/opsx/recovery/$PN && echo there || echo gone")"
+R=$(xp "$A" '"destination":"server","encrypted":false,"acknowledge":true,"password":"long-password-123"')
+check "kept on the server instead: finishes" 'done None' "$(wait_job "$(id_of "$R")")"
+SP=$(call "$E" GET /recovery/packages | json '[p for p in d if p["store_kind"]=="folder"][0]["name"]')
+check "the package is on the server's own disk, root only" '700 APPLICATION.md' "$(docker exec opsx-p6-src sh -c "stat -c %a /var/lib/opsx-recover/exports/$SP; ls /var/lib/opsx-recover/exports/$SP | grep APPLICATION" | tr '\n' ' ')"
+check "the upload-only port answers nothing else" '404 404 401' "$(for u in / /api/health; do curl -s -o /dev/null -w '%{http_code} ' "http://127.0.0.1:5194$u"; done; curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'X-OpsX-Request: 1' "http://127.0.0.1:5194/api/recovery/uploads/$(cat /proc/sys/kernel/random/uuid)?name=PACKAGE.json")"
+dc exec -T db psql -q -U opsx -d opsx -c "DELETE FROM recovery_packages WHERE store_id IN (SELECT id FROM recovery_stores WHERE builtin IS NOT NULL)" >/dev/null
 
 echo "Back up now, no policy yet: waits for an approval"
 R=$(call "$E" POST /recovery/apps/backup "{\"serverId\":\"${SID[src]}\",\"appKey\":\"$APP\"}")

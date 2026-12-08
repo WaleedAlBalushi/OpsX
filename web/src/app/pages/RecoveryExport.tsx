@@ -10,7 +10,8 @@ import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Panel } from "../aws/kit";
 import { CopyButton, fieldCls } from "./SplunkConfig";
 
-// Application backups (ADR-0016, P6.3–P6.7). Owner API: /api/recovery/*. One card per application: Back up now,
+// Application backups (ADR-0016, P6.3–P6.8). Owner API: /api/recovery/*. One card per application: Export (choose where the
+// package goes and, on a lab server, whether it is encrypted), then download it. Advanced, apart: keys, stores, policies,
 // a backup policy (schedule + retention, approved once), history and download. A backup is "verified" when every
 // completeness check passed on the server and OpsX re-read every file against the signed index. OpsX restores nothing:
 // the package works without OpsX (its README and encrypted APPLICATION.md). OpsX never holds a private key.
@@ -22,7 +23,7 @@ export interface PackageRow {
   store: string; store_kind: string; off_site: boolean; folder: string | null; level: number | null;
   last_test: { level: number; summary: string; at: string; via: string; destination: string | null } | null;
   components: Array<{ name: string; adapter: string; bytes: number; complete?: boolean | null; checks?: number; checksPassed?: number }>;
-  app_key: string | null; status: PackageStatus;
+  app_key: string | null; status: PackageStatus; encrypted: boolean; expires_at: string | null; downloaded_at: string | null;
 }
 type PackageStatus = "verified" | "complete" | "incomplete" | "damaged" | "unchecked";
 interface JobRow {
@@ -39,8 +40,8 @@ interface Preview {
 }
 interface Setup {
   keys: Array<{ id: string; name: string; public_key: string; role: string; created_at: string; retired_at: string | null }>;
-  stores: Array<{ id: string; name: string; kind: string; agent_url: string | null; folder: string | null; off_site: boolean }>;
-  signingKey: { pem: string; keyId: string }; storeUsedBytes: number;
+  stores: Array<{ id: string; name: string; kind: string; agent_url: string | null; folder: string | null; off_site: boolean; builtin: "opsx" | "server" | null }>;
+  signingKey: { pem: string; keyId: string }; storeUsedBytes: number; uploadUrl: string | null; serverFolder: string;
 }
 interface AppLite { adapter: string; name: string; support: string; home?: string; dataDir?: string; container?: string; project?: string; bytes?: number | null }
 
@@ -333,7 +334,8 @@ export function PackagesPanel({ serverId, appKey: app, bare }: { serverId?: stri
               <button type="button" className="flex w-full flex-wrap items-center gap-2 text-left" onClick={() => setOpen(open === p.id ? null : p.id)} aria-expanded={open === p.id}>
                 <StatusBadge tone={tone} label={word} />
                 <span className="font-medium">{p.server_name}</span>
-                <span className="text-muted-foreground">{when(p.created_at)} · {bytes(p.bytes)} · {p.store}{p.store_kind === "opsx" && !p.off_site ? " (not off-site)" : ""}{p.held ? " · on hold" : ""}</span>
+                <span className="text-muted-foreground">{when(p.created_at)} · {bytes(p.bytes)} · {p.store}{p.held ? " · on hold" : p.expires_at ? ` · deleted ${when(p.expires_at)}` : ""}</span>
+                {!p.encrypted && <StatusBadge tone="bad" label="Not encrypted" />}
               </button>
               {open === p.id && <PackageActions p={p} busy={busy} act={act} role={me?.role ?? "viewer"} />}
             </li>
@@ -358,8 +360,14 @@ function PackageActions({ p, busy, act, role }: { p: PackageRow; busy: boolean; 
         {p.integrity_detail ? ` · integrity: ${p.integrity_detail} (${agoText(p.integrity_at) ?? "—"})` : ""}
         {p.last_test ? ` · last test: ${p.last_test.summary.replace("_", " ")} on ${p.last_test.destination ?? "?"} (${p.last_test.via === "opsx" ? "run by OpsX" : "report imported"}) ${agoText(p.last_test.at)}` : " · never restore-tested"}
       </p>
-      {p.store_kind !== "opsx" && <Note>This package is in {p.folder} on {p.server_name}. Copy that folder anywhere; it needs no OpsX.</Note>}
-      <p className="text-xs text-muted-foreground">Using it without OpsX: README-RESTORE.md (plain) and APPLICATION.md.age (decrypt with your recovery key: contents, versions, compatibility and the commands for Linux and Windows).</p>
+      {p.store_kind !== "opsx" && (
+        <Note>
+          On {p.server_name} in <span className="font-mono">{p.folder}/{p.name}</span> (root only). To copy it: <span className="font-mono">sudo tar -C {p.folder} -cf ~/{p.name}.tar {p.name} && sudo chown $USER ~/{p.name}.tar</span>, then scp or WinSCP. It needs no OpsX. Delete it there when you're done.
+        </Note>
+      )}
+      <p className="text-xs text-muted-foreground">{p.encrypted
+        ? "Using it without OpsX: README-RESTORE.md (plain) and APPLICATION.md.age (decrypt with your recovery key: contents, versions, compatibility and the commands for Linux and Windows)."
+        : "Using it without OpsX: APPLICATION.md (contents, versions, compatibility, and the commands for Linux and Windows: zstd and tar, no key)."}</p>
       <div className="flex flex-wrap items-center gap-2">
         {p.store_kind === "opsx" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/verify`), "Integrity checked.")}>Check integrity now</Button>}
         {decider && p.store_kind === "opsx" && (
@@ -441,6 +449,9 @@ export function KeysPanel() {
               ))}
             </ul>
             <p className="text-xs text-muted-foreground">OpsX's volume holds {bytes(d.data.storeUsedBytes)}. It lives with OpsX, so it is no disaster-recovery location for OpsX itself.</p>
+            <p className="text-xs text-muted-foreground">{d.data.uploadUrl
+              ? <>Servers upload packages to <span className="font-mono">{d.data.uploadUrl}</span> (upload only; the connection command in CloudShell lets connected servers reach it).</>
+              : <>OpsX has no upload address, so Export can only keep packages on the server. On AWS, <span className="font-mono">opsxctl start</span> sets one on the private address (OPSX_AGENT_URL in deploy/.env).</>}</p>
             {admin && (
               <div className="flex flex-wrap gap-2">
                 <Input className="h-8 w-36" placeholder="Name" value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} />
@@ -506,11 +517,14 @@ export function SchedulesPanel() {
 
 interface AppRow {
   key: string; name: string; adapter: string; support: string; version: string | null; bytes: number | null; packages: number; storageBytes: number;
-  lastBackup: { id: string; name: string; at: string; bytes: number; storeKind: string; integrityAt: string | null; status: PackageStatus } | null;
+  lastBackup: {
+    id: string; name: string; at: string; bytes: number; storeKind: string; folder: string | null; integrityAt: string | null; status: PackageStatus;
+    encrypted: boolean; expiresAt: string | null; downloadedAt: string | null;
+  } | null;
   policy: { id: string; interval_hours: number; keep_last: number; enabled: boolean; approved_at: string | null; next_run_at: string | null; last_run_at: string | null; store: string } | null;
   job: { id: string; state: string; risk: string; progress: Obj | null; requested_at: string } | null;
 }
-export interface AppServer { serverId: string; serverName: string; discoveredAt: string | null; exportsEnabled: boolean; busy: boolean; apps: AppRow[] }
+export interface AppServer { serverId: string; serverName: string; environment: string | null; discoveredAt: string | null; exportsEnabled: boolean; busy: boolean; apps: AppRow[] }
 
 /** Is the last backup older than its policy allows (two intervals), or a week without a policy? */
 export const overdue = (a: AppRow) =>
@@ -547,15 +561,24 @@ function AppBackupCard({ s, a, reload }: { s: AppServer; a: AppRow; reload: () =
   const role = useAuth().me?.user.role ?? "viewer";
   const setup = useLoad(() => api.get<Setup>("/recovery/setup"), []);
   const { busy, err, msg, act } = useAct(reload);
-  const [view, setView] = useState<"none" | "schedule" | "history">("none");
+  const [view, setView] = useState<"none" | "export" | "schedule" | "history">("none");
   const [note, setNote] = useState<string | null>(null);
   const [f, setF] = useState({ storeId: "", intervalHours: 24, keepLast: 7 });
+  const [x, setX] = useState({ destination: "opsx", encrypted: true, acknowledge: false, password: "" });
   const last = a.lastBackup;
   const [word, tone]: [string, Tone] = !last ? ["No backup yet", "unk"] : overdue(a) ? [`Last backup ${agoText(last.at)}: overdue`, "warn"] : evidence({ status: last.status, store_kind: last.storeKind });
   const job = a.job;
   const p = (job?.progress ?? {}) as Obj;
   const stores = setup.data?.stores ?? [];
   const engineer = role !== "viewer";
+  const admin = role === "admin";
+  const hasKeys = !!setup.data?.keys.some((k) => !k.retired_at && k.role === "primary");
+  const lab = s.environment === "lab";
+  const canReceive = !!setup.data?.uploadUrl;
+  // What the form offers: encryption needs a recovery key; without one only an admin's lab export can go ahead.
+  const plain = !x.encrypted;
+  const dest = canReceive ? x.destination : "server";
+  const ready = (plain ? admin && lab && x.acknowledge : hasKeys) && (!admin || !!x.password);
   return (
     <li className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-sm">
       <div>
@@ -579,19 +602,76 @@ function AppBackupCard({ s, a, reload }: { s: AppServer; a: AppRow; reload: () =
       <ErrorBlock error={err} what="the backup" />
       {msg && <Note>{msg}</Note>}
       {note && <Note>{note}</Note>}
+      {last && (
+        <p className="text-xs text-muted-foreground">
+          {!last.encrypted && <span className="font-medium text-status-bad">Not encrypted · </span>}
+          {last.storeKind === "opsx"
+            ? last.expiresAt ? `In OpsX until ${when(last.expiresAt)}${last.downloadedAt ? " (downloaded)" : ""}, then deleted.` : "In OpsX."
+            : <>On the server: <span className="font-mono">{last.folder}/{last.name}</span></>}
+        </p>
+      )}
       <div className="mt-auto flex flex-wrap gap-2">
         {engineer && (
-          <Button size="sm" disabled={busy || !!job || s.busy || !s.exportsEnabled} title={s.busy ? "A backup is running on this server: one at a time." : undefined}
-            onClick={() => void act(async () => setNote((await api.post<{ note: string }>("/recovery/apps/backup", { serverId: s.serverId, appKey: a.key })).note))}>
-            Back up now
+          <Button size="sm" disabled={busy || !!job || s.busy || !s.exportsEnabled} aria-expanded={view === "export"}
+            title={s.busy ? "A backup is running on this server: one at a time." : !s.exportsEnabled ? "Backups aren't enabled on this server yet: run the connection command there again." : undefined}
+            onClick={() => setView(view === "export" ? "none" : "export")}>
+            Export
           </Button>
         )}
-        {role === "admin" && !a.policy && <Button size="sm" variant="outline" disabled={busy} onClick={() => setView(view === "schedule" ? "none" : "schedule")} aria-expanded={view === "schedule"}>Schedule</Button>}
-        <Button size="sm" variant="outline" disabled={!a.packages} onClick={() => setView(view === "history" ? "none" : "history")} aria-expanded={view === "history"}>History and download</Button>
+        <Button size="sm" variant="outline" disabled={!a.packages} onClick={() => setView(view === "history" ? "none" : "history")} aria-expanded={view === "history"}>Download and history</Button>
+        {admin && !a.policy && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setView(view === "schedule" ? "none" : "schedule")} aria-expanded={view === "schedule"}>Schedule…</Button>}
       </div>
+      {view === "export" && (
+        <form className="space-y-3 rounded-lg border p-3" onSubmit={(e) => {
+          e.preventDefault();
+          void act(async () => {
+            setNote((await api.post<{ note: string }>("/recovery/apps/export", { serverId: s.serverId, appKey: a.key, ...x, destination: dest })).note);
+            setX({ ...x, password: "", acknowledge: false });
+            setView("none");
+          });
+        }}>
+          <fieldset className="space-y-1">
+            <legend className="text-xs font-medium">Where the package goes</legend>
+            <label className="flex items-start gap-2 text-xs">
+              <input type="radio" name={`dest-${a.key}`} className="mt-0.5" checked={dest === "opsx"} disabled={!canReceive} onChange={() => setX({ ...x, destination: "opsx" })} />
+              <span>Download it from OpsX. <span className="text-muted-foreground">{canReceive ? "Kept in OpsX until 24 hours after the download (7 days at most), then deleted." : "Not possible yet: OpsX has no upload address (Advanced › Storage)."}</span></span>
+            </label>
+            <label className="flex items-start gap-2 text-xs">
+              <input type="radio" name={`dest-${a.key}`} className="mt-0.5" checked={dest === "server"} onChange={() => setX({ ...x, destination: "server" })} />
+              <span>Keep it on the server. <span className="text-muted-foreground">In {setup.data?.serverFolder ?? "the agent's folder"} (root only); you copy it from there.</span></span>
+            </label>
+          </fieldset>
+          <fieldset className="space-y-1">
+            <legend className="text-xs font-medium">Encryption</legend>
+            <label className="flex items-start gap-2 text-xs">
+              <input type="radio" name={`enc-${a.key}`} className="mt-0.5" checked={x.encrypted} onChange={() => setX({ ...x, encrypted: true, acknowledge: false })} />
+              <span>Encrypted for your recovery keys. <span className="text-muted-foreground">{hasKeys ? "Only your private key opens it." : "No recovery key yet: add one in Advanced › Keys."}</span></span>
+            </label>
+            {lab && admin && (
+              <label className="flex items-start gap-2 text-xs">
+                <input type="radio" name={`enc-${a.key}`} className="mt-0.5" checked={!x.encrypted} onChange={() => setX({ ...x, encrypted: false })} />
+                <span>Not encrypted. <span className="text-muted-foreground">Lab servers only; secrets are never included.</span></span>
+              </label>
+            )}
+          </fieldset>
+          {plain && (
+            <div role="alert" className="space-y-2 rounded-md border border-status-bad/50 bg-status-bad/5 p-2 text-xs">
+              <p className="flex items-start gap-2 font-medium"><StatusIcon tone="bad" className="mt-0.5" /> This package won't be encrypted.</p>
+              <p>Anyone who gets its files can read everything in them: configuration, data and logs of {a.name}. Keep it off shared drives and delete it when you're done. Recorded in the audit log under your name.</p>
+              <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={x.acknowledge} onChange={(e) => setX({ ...x, acknowledge: e.target.checked })} /> I understand, and I authorize this export without encryption.</label>
+            </div>
+          )}
+          <div className="flex flex-wrap items-end gap-2">
+            {admin && <Input className="h-8 w-44" type="password" placeholder="Your password" autoComplete="current-password" value={x.password} onChange={(e) => setX({ ...x, password: e.target.value })} aria-label="Password" />}
+            <Button size="sm" type="submit" disabled={busy || !ready}>Export</Button>
+            <Button size="sm" type="button" variant="ghost" onClick={() => setView("none")}>Cancel</Button>
+          </div>
+          {!admin && <p className="text-xs text-muted-foreground">A SOC lead or admin approves it under Backup requests.</p>}
+        </form>
+      )}
       {view === "schedule" && (
         <div className="space-y-2 rounded-lg border p-3">
-          <p className="text-xs text-muted-foreground">A backup policy for {a.name}: another SOC lead or admin approves it once; then scheduled runs and Back up now need no further approval. It never stops a service; secrets still need an approval each time.</p>
+          <p className="text-xs text-muted-foreground">A backup policy for {a.name}: another SOC lead or admin approves it once; then its scheduled runs and Export need no further approval. It never stops a service; secrets still need an approval each time. Scheduled packages are always encrypted.</p>
           <div className="flex flex-wrap items-end gap-2">
             <select className={fieldCls} value={f.storeId} onChange={(e) => setF({ ...f, storeId: e.target.value })} aria-label="Store">
               <option value="">Store…</option>

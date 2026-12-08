@@ -176,6 +176,52 @@ sh_in opsx-rt-dst "$R verify /root/pkg --pubkey /root/opsx-signing.pem" | grep -
 sh_in opsx-rt-dst 'sed -i "s/opsx-rt-src/opsx-rt-evil/" /root/pkg/PACKAGE.json'
 sh_in opsx-rt-dst "$R verify /root/pkg --pubkey /root/opsx-signing.pem" | grep -q "signature doesn't match" && ok "an edited index is detected" || bad "edited index"
 
+echo "== a lab export without encryption, kept on the server (no store configured for it)"
+sign_send() { # plan-file job -> last answer of prepare
+  openssl pkeyutl -sign -inkey "$W/sign.pem" -rawin -in "$1" | base64 -w0 > "$1.sig"
+  local c; c=$(python3 -c "
+import base64,json
+d=open('$1','rb').read(); n=2500; parts=[d[i:i+n] for i in range(0,len(d),n)]
+for i,p in enumerate(parts):
+  a={'job':'$2','seq':i,'of':len(parts),'data':base64.b64encode(p).decode()}
+  if i==len(parts)-1: a['sig']=open('$1.sig').read().strip()
+  print(json.dumps(a))")
+  local ans; while IFS= read -r line; do ans=$(call prepare "$line" || true); done <<<"$c"; echo "$ans"
+}
+plain_plan() { # job secrets-json recipients-json -> plan file
+  python3 - "$W" "$1" "$2" "$3" <<'PY'
+import json, sys, time
+w, job, secrets, rec = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4])
+plan = {"format": "opsx-plan/1", "kind": "export", "job": job, "host": "opsx-rt-src", "serverName": "opsx-rt-src", "encryption": "none",
+        "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "expiresAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600)),
+        "package": "opsx-recovery-opsx-rt-src-plain-" + job[:8], "recipients": rec, "keyFingerprints": [], "store": {"kind": "folder", "path": "/var/lib/opsx-recover/exports"},
+        "partBytes": 1 << 20, "signingKeyPem": open(w + "/sign.pub.pem").read(), "signingKeyId": "test", "exclude": ["/opt/app/conf/app.env"], "secrets": secrets,
+        "components": [{"name": "files-opt-app", "adapter": "files", "support": "generic", "paths": ["/opt/app"]}]}
+open(w + "/plain-" + job + ".json", "w").write(json.dumps(plan, separators=(",", ":")))
+PY
+  echo "$W/plain-$1.json"
+}
+BAD=$(cat /proc/sys/kernel/random/uuid)
+ans=$(sign_send "$(plain_plan "$BAD" '[{"class":"application","path":"/opt/app/conf/app.env","included":true,"why":"x"}]' '[]')" "$BAD")
+echo "$ans" | grep -qi "no recipients and no secret" && ok "unencrypted with a secret: refused" || bad "secret in unencrypted plan: $ans"
+BAD=$(cat /proc/sys/kernel/random/uuid)
+ans=$(sign_send "$(plain_plan "$BAD" '[]' "[\"$(head -1 "$W/recipients")\"]")" "$BAD")
+echo "$ans" | grep -qi "no recipients and no secret" && ok "unencrypted with recipients: refused (it's one or the other)" || bad "mixed plan: $ans"
+PJOB=$(cat /proc/sys/kernel/random/uuid)
+ans=$(sign_send "$(plain_plan "$PJOB" '[]' '[]')" "$PJOB")
+echo "$ans" | grep -q '"prepared": *true\|"prepared":true' && ok "the server's own folder needs no store setting" || bad "plain plan: $ans"
+started=$(call start "{\"job\":\"$PJOB\"}" || true)
+for i in $(seq 1 60); do st=$(call status "{\"job\":\"$PJOB\"}"); s=$(echo "$st" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])'); [ "$s" = running ] || [ "$s" = prepared ] || break; sleep 2; done
+[ "$s" = done ] && ok "unencrypted export finished" || bad "plain export state $s: start said $started; status $st; $(docker exec opsx-rt-src tail -5 /var/lib/opsx-recover/jobs/$PJOB/job.log 2>&1)"
+P=/var/lib/opsx-recover/exports/opsx-recovery-opsx-rt-src-plain-${PJOB:0:8}
+sh_in opsx-rt-src "ls $P $P/parts/files-opt-app" > "$W/plain.ls"
+grep -q '^APPLICATION.md$' "$W/plain.ls" && grep -q '^manifest.json$' "$W/plain.ls" && ! grep -q '\.age$' "$W/plain.ls" && ok "plain files, no .age anywhere" || bad "files: $(tr '\n' ' ' < "$W/plain.ls")"
+sh_in opsx-rt-src "python3 -c 'import json;print(json.load(open(\"$P/PACKAGE.json\"))[\"encryption\"])'" | grep -qx none && ok "the index says: encryption none" || bad "index encryption"
+sh_in opsx-rt-src "grep -c 'NOT ENCRYPTED' $P/APPLICATION.md" | grep -qx 1 && ok "APPLICATION.md warns it isn't encrypted" || bad "no warning"
+sh_in opsx-rt-src "grep -q 'cat \"parts/files-opt-app/tar\"' $P/APPLICATION.md" && ok "and gives the commands without age" || bad "commands"
+sh_in opsx-rt-src "mkdir -p /root/plain && cd $P && cat \"parts/files-opt-app/tar\".[0-9]* | zstd -d | tar -x -C /root/plain && ls /root/plain/opt/app/data | wc -l" | grep -qx 200 && ok "unpacked with cat, zstd and tar: all 200 files" || bad "plain unpack"
+sh_in opsx-rt-src "stat -c %a /var/lib/opsx-recover/exports $P" | sort -u | grep -qx 700 && ok "root-only folders" || bad "permissions"
+
 echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

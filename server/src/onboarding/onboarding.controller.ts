@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Req } from "@nestjs/common";
-import { signingKeySpki, storeSpecs } from "../recovery/store";
+import { agentUploadUrl, signingKeySpki, storeSpecs } from "../recovery/store";
 import { audit, clientIp } from "../audit";
 import { allowedCustomers, CustomerScope } from "../auth/customer-scope";
 import { Roles, type AuthedRequest } from "../auth/guard";
@@ -129,6 +129,7 @@ export class OnboardingController {
       session: e.id, principal: (await ownRole())?.arn ?? null, host: instance && region ? { instance, region } : null, known: known.map((k) => k.target.replace("aws:", "")), linked: await linkedInstances(), publicPem: publicOf(keys.pem), sshPublic: sshPublicOf(keys.ssh), signingKey: signingKeySpki(), recoveryStores: await storeSpecs(),
       // What OpsX connected before: there the script updates and repairs, and asks nothing that was answered then.
       servers: await knownServers(), envs: Object.fromEntries(known.map((k) => [k.target.replace("aws:", ""), k.environment])),
+      uploadUrl: agentUploadUrl(),
     };
     // A new enrollment code with every copy; the last few stay valid, so a second tab still works.
     const iat = Math.floor(Date.now() / 1000);

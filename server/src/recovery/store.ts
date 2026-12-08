@@ -13,7 +13,8 @@ import { proofPublicKey } from "../security/proof-signing";
 export const STORE_DIR = process.env.OPSX_RECOVERY_DIR || "/var/lib/opsx/recovery";
 const PACKAGE = /^opsx-recovery-[A-Za-z0-9._-]{1,150}$/;
 // Every file a package may hold; anything else is refused before a byte is written.
-const FILE = /^(PACKAGE\.json(\.sig)?|manifest\.age|APPLICATION\.md\.age|README-RESTORE\.md|restore\/(opsx-restore|opsx-signing-key\.pem)|parts\/[a-z0-9][a-z0-9._-]{0,60}\/[A-Za-z0-9._-]{1,120}\.[0-9]{4}\.age)$/;
+// A lab package without encryption has manifest.json, APPLICATION.md and parts without .age.
+const FILE = /^(PACKAGE\.json(\.sig)?|manifest\.(age|json)|APPLICATION\.md(\.age)?|README-RESTORE\.md|restore\/(opsx-restore|opsx-signing-key\.pem)|parts\/[a-z0-9][a-z0-9._-]{0,60}\/[A-Za-z0-9._-]{1,120}\.[0-9]{4}(\.age)?)$/;
 
 export const isPackageName = (n: string) => PACKAGE.test(n);
 export const isPackageFile = (n: string) => FILE.test(n) && !n.split("/").includes("..");
@@ -107,8 +108,26 @@ export async function storeUsage(): Promise<number> {
 /** OpsX's public signing key as the agent's recovery.conf wants it (base64 of the SPKI DER). */
 export const signingKeySpki = () => proofPublicKey().pem.replace(/-----[^-]+-----|\s/g, "");
 
+/** The folder on each server where "Keep on the server" packages go: the agent always allows it, root-only. */
+export const SERVER_FOLDER = "/var/lib/opsx-recover/exports";
+/** The address agents upload to (opsxctl sets OPSX_AGENT_URL on AWS: the private address, upload-only port), or null. */
+export const agentUploadUrl = (): string | null => {
+  const u = (process.env.OPSX_AGENT_URL ?? "").trim().replace(/\/+$/, "");
+  return /^https?:\/\/[A-Za-z0-9.\-:[\]]+$/.test(u) ? u : null;
+};
+
+/** The two stores a simple export uses, made by OpsX itself: each server's own disk, and OpsX's volume when it has an upload address. */
+export async function ensureBuiltinStores(): Promise<void> {
+  await query("INSERT INTO recovery_stores (name, kind, folder, builtin) VALUES ('On the server', 'folder', $1, 'server') ON CONFLICT DO NOTHING", [SERVER_FOLDER]);
+  const url = agentUploadUrl();
+  if (!url) return;
+  await query("INSERT INTO recovery_stores (name, kind, agent_url, builtin) VALUES ('OpsX (temporary)', 'opsx', $1, 'opsx') ON CONFLICT DO NOTHING", [url]);
+  await query("UPDATE recovery_stores SET agent_url = $1 WHERE builtin = 'opsx' AND agent_url <> $1", [url]);
+}
+
 /** The stores every agent may send to (recovery.conf STORES), for install commands. */
 export async function storeSpecs(): Promise<string[]> {
+  await ensureBuiltinStores();
   const rows = await query<{ kind: string; agent_url: string | null; folder: string | null }>("SELECT kind, agent_url, folder FROM recovery_stores ORDER BY created_at");
   return rows.map((r) => (r.kind === "opsx" ? r.agent_url!.replace(/\/+$/, "") : `folder:${r.folder}`));
 }

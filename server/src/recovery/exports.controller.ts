@@ -30,7 +30,7 @@ import { uuid } from "../validate";
 import { agentOf, runAgent } from "./channel";
 import { jobOf, recipients, setJob, startExport, tokenJob } from "./jobs";
 import { appsOf, evidenceLevel, outOfScope, planExport, type ExportOptions } from "./planner";
-import { isPackageFile, packagePath, readStream, receive, STORE_DIR, storeUsage } from "./store";
+import { agentUploadUrl, ensureBuiltinStores, isPackageFile, packagePath, readStream, receive, SERVER_FOLDER, STORE_DIR, storeUsage } from "./store";
 
 // Application backups: exports, packages, keys, stores and backup policies (ADR-0016, P6.3–P6.7). Home: Infrastructure ›
 // Recovery. One backup = one application. Engineers request; a SOC lead or admin other than the requester approves
@@ -92,10 +92,11 @@ export class RecoveryExportsController {
   @Get("setup")
   @Roles(...ENGINEERS)
   async setup() {
+    await ensureBuiltinStores();
     const keys = await query("SELECT id, name, public_key, role, created_at, retired_at FROM recovery_keys ORDER BY retired_at NULLS FIRST, role, created_at");
-    const stores = await query("SELECT id, name, kind, agent_url, folder, off_site, quota_bytes, created_at FROM recovery_stores ORDER BY created_at");
+    const stores = await query("SELECT id, name, kind, agent_url, folder, off_site, quota_bytes, created_at, builtin FROM recovery_stores ORDER BY builtin NULLS LAST, created_at");
     const k = proofPublicKey();
-    return { keys, stores, signingKey: { pem: k.pem, keyId: k.keyId }, storeUsedBytes: await storeUsage(), storeDir: STORE_DIR };
+    return { keys, stores, signingKey: { pem: k.pem, keyId: k.keyId }, storeUsedBytes: await storeUsage(), storeDir: STORE_DIR, uploadUrl: agentUploadUrl(), serverFolder: SERVER_FOLDER };
   }
 
   /** The standalone restore tool, for packages written to a folder (OpsX adds it to packages in its own store). */
@@ -169,7 +170,7 @@ export class RecoveryExportsController {
     return (await this.previewOf(id, b, req)).view;
   }
 
-  private async previewOf(id: string, b: B, req: AuthedRequest) {
+  private async previewOf(id: string, b: B, req: AuthedRequest, encrypted = true) {
     const a = await agentOf(uuid(id));
     if (!a) throw new NotFoundException("The recovery agent isn't set up for this server.");
     if (!a.viewRoles.includes(req.auth.user.role)) throw new ForbiddenException(`Your role can't see recovery details of ${a.serverName}.`);
@@ -185,7 +186,7 @@ export class RecoveryExportsController {
     const missing = ["age", "zstd", "openssl"].filter((t) => tools[t] === false);
     if (missing.length) blockers.push(`Missing on the server: ${missing.join(", ")} (the installer adds them from the system repositories).`);
     const keys = await recipients();
-    if (keys.problem) blockers.push(keys.problem);
+    if (keys.problem && encrypted) blockers.push(keys.problem);
     const days = r.discovered_at ? (Date.now() - new Date(r.discovered_at).getTime()) / 86_400_000 : null;
     const warnings = [...p.warnings, ...(keys.warning ? [keys.warning] : []), ...(days !== null && days > 7 ? [`The discovery is ${Math.floor(days)} days old: discover again for current sizes.`] : [])];
     return { agent: a, preview: p, view: { ...p, warnings, blockers, discoveredAt: r.discovered_at, recipients: keys.labels } };
@@ -216,12 +217,14 @@ export class RecoveryExportsController {
   @Get("apps")
   @Roles(...ENGINEERS)
   async apps(@Req() req: AuthedRequest) {
-    const servers = await query<{ server_id: string; server_name: string; inventory: Obj | null; discovered_at: string | null; exports: unknown }>(
-      `SELECT a.server_id, s.name AS server_name, a.inventory, a.discovered_at, a.agent_info->'exports' AS exports
+    const servers = await query<{ server_id: string; server_name: string; environment: string | null; inventory: Obj | null; discovered_at: string | null; exports: unknown }>(
+      `SELECT a.server_id, s.name AS server_name, s.environment, a.inventory, a.discovered_at, a.agent_info->'exports' AS exports
        FROM recovery_agents a JOIN servers s ON s.id = a.server_id AND s.deleted_at IS NULL WHERE $1 = ANY(a.view_roles) ORDER BY s.name`, [req.auth.user.role]);
     const pkgs = await query<{ id: string; name: string; server_id: string; state: string; bytes: string; created_at: string; integrity_ok: boolean | null;
-      integrity_at: string | null; components: Array<{ adapter?: string; complete?: boolean | null }>; store_kind: string; app_key: string | null }>(
-      `SELECT p.id, p.name, p.server_id, p.state, p.bytes, p.created_at, p.integrity_ok, p.integrity_at, p.components, st.kind AS store_kind, ${ONE_APP("j")} AS app_key
+      integrity_at: string | null; components: Array<{ adapter?: string; complete?: boolean | null }>; store_kind: string; folder: string | null; app_key: string | null;
+      encrypted: boolean; expires_at: string | null; downloaded_at: string | null }>(
+      `SELECT p.id, p.name, p.server_id, p.state, p.bytes, p.created_at, p.integrity_ok, p.integrity_at, p.components, st.kind AS store_kind, st.folder, ${ONE_APP("j")} AS app_key,
+         p.encrypted, p.expires_at, p.downloaded_at
        FROM recovery_packages p JOIN recovery_jobs j ON j.id = p.job_id JOIN recovery_stores st ON st.id = p.store_id
        WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC`);
     const policies = await query<{ id: string; server_id: string; app_key: string | null; interval_hours: number; keep_last: number; enabled: boolean;
@@ -232,7 +235,7 @@ export class RecoveryExportsController {
       `SELECT j.id, j.server_id, ${ONE_APP("j")} AS app_key, j.state, j.risk, j.progress, j.requested_at FROM recovery_jobs j
        WHERE j.kind = 'export' AND j.state IN ('pending_approval', 'approved', 'preparing', 'running', 'waiting', 'interrupted') ORDER BY j.requested_at DESC`);
     return servers.map((s) => ({
-      serverId: s.server_id, serverName: s.server_name, discoveredAt: s.discovered_at, exportsEnabled: !!s.exports,
+      serverId: s.server_id, serverName: s.server_name, environment: normalizeEnv(s.environment), discoveredAt: s.discovered_at, exportsEnabled: !!s.exports,
       busy: jobs.some((j) => j.server_id === s.server_id && j.state !== "pending_approval"),
       apps: (s.inventory ? appsOf(s.inventory) : []).map((a) => {
         const mine = pkgs.filter((p) => p.server_id === s.server_id && p.app_key === a.key);
@@ -241,10 +244,68 @@ export class RecoveryExportsController {
         const job = jobs.find((j) => j.server_id === s.server_id && j.app_key === a.key) ?? null;
         return {
           ...a, packages: mine.length, storageBytes: mine.reduce((m, p) => m + Number(p.bytes), 0), policy, job,
-          lastBackup: last ? { id: last.id, name: last.name, at: last.created_at, bytes: Number(last.bytes), storeKind: last.store_kind, integrityAt: last.integrity_at, status: packageStatus(last) } : null,
+          lastBackup: last ? {
+            id: last.id, name: last.name, at: last.created_at, bytes: Number(last.bytes), storeKind: last.store_kind, folder: last.folder, integrityAt: last.integrity_at, status: packageStatus(last),
+            encrypted: last.encrypted, expiresAt: last.expires_at, downloadedAt: last.downloaded_at,
+          } : null,
         };
       }),
     }));
+  }
+
+  /**
+   * The simple export: one application, Export, a portable package. `destination` opsx: downloaded from OpsX, temporary
+   * (deleted 24 hours after the download, or after 7 days); server: kept on the server's own disk (SERVER_FOLDER).
+   * Encrypted for the recovery keys; on a lab server an admin may authorize it unencrypted (no secret goes in, the warning
+   * acknowledged, the password). An admin's own export in a permitted non-production environment starts at once (Admin
+   * Override, recorded), and so does one under the application's approved backup policy; otherwise a SOC lead or admin
+   * approves it under Backup requests.
+   */
+  @Post("apps/export")
+  @Roles(...ENGINEERS)
+  async exportApp(@Body() b: B, @Req() req: AuthedRequest) {
+    const serverId = uuid(String(b?.serverId ?? ""));
+    const key = String(b?.appKey ?? "");
+    const plain = b?.encrypted === false;
+    const admin = req.auth.user.role === "admin";
+    const env = normalizeEnv((await one<{ environment: string | null }>("SELECT environment FROM servers WHERE id = $1 AND deleted_at IS NULL", [serverId]))?.environment);
+    if (plain) {
+      if (!admin) throw new ForbiddenException("Only an admin may authorize an export without encryption.");
+      if (env !== "lab") throw new BadRequestException(`Exports without encryption are for lab servers only; this server is ${env ?? "of unknown environment"}. Add a recovery key (Advanced › Keys) to export it encrypted.`);
+      if (b?.acknowledge !== true) throw new BadRequestException("Tick that you understand the package won't be encrypted.");
+    }
+    if (admin) await passwordOk(req, b);
+    await ensureBuiltinStores();
+    const dest = b?.destination === "server" ? "server" : "opsx";
+    const store = await one<{ id: string; name: string }>("SELECT id, name FROM recovery_stores WHERE builtin = $1", [dest]);
+    if (!store)
+      throw new ConflictException("OpsX has no address its agents can upload to, so it can't receive a package yet. Choose Keep on the server, or see Recovery › Advanced › Storage.");
+    const { agent, preview, view } = await this.previewOf(serverId, { options: { apps: [key], linux: false } }, req, !plain);
+    if (view.blockers.length) throw new BadRequestException(view.blockers.join(" "));
+    if (!preview.application) throw new BadRequestException("This server has no such application: discover it again.");
+    if (plain && preview.secrets.some((x) => x.included)) throw new BadRequestException("A package with secrets is always encrypted.");
+    if (await one("SELECT 1 FROM recovery_jobs WHERE server_id = $1 AND state IN ('approved', 'preparing', 'running', 'waiting')", [serverId]))
+      throw new ConflictException("A backup is already running on this server: one at a time, so services aren't slowed twice.");
+    const policy = await one<{ approved_by: string }>(
+      "SELECT approved_by FROM recovery_schedules WHERE server_id = $1 AND options->'apps' = $2::jsonb AND approved_by IS NOT NULL", [serverId, JSON.stringify([key])]);
+    const override = admin && preview.risk !== "high" && !!env && env !== "production" && (await overrideEnvironments()).includes(env);
+    const standing = !override && !!policy && preview.risk !== "high" && !plain;
+    const p = { ...preview, temporary: dest === "opsx", ...(plain ? { encryption: "none", riskWhy: [...preview.riskWhy, "not encrypted (lab, authorized by an admin)"] } : {}) };
+    const reason = typeof b?.reason === "string" && b.reason.trim() ? reasonOf(b) : `Export: ${preview.application.name}`.slice(0, 500);
+    const j = await one<{ id: string }>(
+      `INSERT INTO recovery_jobs (kind, server_id, server_name, store_id, options, preview, risk, reason, requested_by, state, decided_by, decided_at, decision_note, admin_override)
+       VALUES ('export', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+      [agent.serverId, agent.serverName, store.id, JSON.stringify(optionsOf({ options: { apps: [key], linux: false } })), JSON.stringify(p), preview.risk, reason, req.auth.user.id,
+        override || standing ? "approved" : "pending_approval", override ? req.auth.user.id : standing ? policy!.approved_by : null, override || standing ? new Date() : null,
+        override ? "Admin Override: the admin's own export in a permitted non-production environment" : standing ? "standing approval of the backup policy" : null, override]);
+    await audit(req.auth.user, "recovery.export.requested", { type: "recovery_job", id: j!.id },
+      { server: agent.serverName, application: preview.application.name, destination: store.name, encrypted: !plain, risk: preview.risk, adminOverride: override, standingApproval: standing, reason }, clientIp(req));
+    if (plain)
+      await audit(req.auth.user, "recovery.export.unencrypted_authorized", { type: "recovery_job", id: j!.id },
+        { server: agent.serverName, environment: env, application: preview.application.name, acknowledged: "the package is not encrypted; anyone with its files can read them" }, clientIp(req));
+    if (override || standing) void startExport(j!.id);
+    return { id: j!.id, started: override || standing, destination: dest,
+      note: override || standing ? "Exporting. The card shows the progress; the package appears there when it's ready." : "Waiting for a SOC lead or admin to approve it (Backup requests)." };
   }
 
   /** Back up one application now. Under its approved backup policy a routine run starts at once (standing approval);
@@ -384,6 +445,7 @@ export class RecoveryExportsController {
     const rows = await query<Obj & { state: string; integrity_ok: boolean | null; components: Array<{ adapter?: string; complete?: boolean | null }> }>(
       `SELECT p.id, p.name, p.server_id, p.server_name, p.state, p.bytes, p.files, p.components, p.created_at, p.integrity_at, p.integrity_ok,
          p.integrity_detail, p.held, p.deleted_at, p.key_fingerprints, s.name AS store, s.kind AS store_kind, s.off_site, s.folder, ${ONE_APP("j")} AS app_key,
+         p.encrypted, p.expires_at, p.downloaded_at,
          (SELECT max(level) FROM recovery_tests t WHERE t.package_id = p.id AND t.summary <> 'failed') AS level,
          (SELECT json_build_object('level', t.level, 'summary', t.summary, 'at', t.created_at, 'via', t.via, 'destination', t.destination)
             FROM recovery_tests t WHERE t.package_id = p.id ORDER BY t.created_at DESC LIMIT 1) AS last_test
@@ -572,6 +634,9 @@ export class RecoveryTransferController {
     if (!j) throw new UnauthorizedException("This upload token isn't valid (wrong, expired, or the job ended).");
     const pkg = String((j.progress as Obj | null)?.package ?? "");
     if (!isPackageFile(String(name ?? ""))) throw new BadRequestException("Not a file a package may hold.");
+    // Plain files only for a package an admin authorized without encryption; every other one arrives encrypted.
+    if ((j.preview as Obj).encryption !== "none" && /^(manifest\.json|APPLICATION\.md|parts\/.*\.[0-9]{4})$/.test(String(name)))
+      throw new BadRequestException("This package is encrypted: an unencrypted file isn't accepted.");
     const part = String(name).startsWith("parts/");
     const partBytes = Number((j.preview as Obj).partBytes ?? 0);
     const max = part ? Math.ceil(partBytes * 1.001) + 1024 * 1024 : MAX_SMALL;
@@ -601,6 +666,8 @@ export class RecoveryTransferController {
     const tar = spawn("tar", ["-cf", "-", "-C", STORE_DIR, d.pkg], { stdio: ["ignore", "pipe", "ignore"] });
     tar.stdout.pipe(res);
     tar.on("close", (code) => {
+      if (code === 0)
+        void query("UPDATE recovery_packages SET downloaded_at = COALESCE(downloaded_at, NOW()), expires_at = LEAST(expires_at, NOW() + INTERVAL '24 hours') WHERE id = $1", [d.id]).catch(() => undefined);
       void audit({ system: "recovery" }, code === 0 ? "recovery.package.downloaded" : "recovery.package.download_failed", { type: "recovery_package", id: d.id }, { package: d.pkg, by: d.user });
     });
   }

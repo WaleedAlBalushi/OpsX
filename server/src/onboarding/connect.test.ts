@@ -159,6 +159,18 @@ describe("the script in an AWS account", () => {
     expect(w.calls().filter((c) => /create-document|update-document|create-role|associate-|authorize-/.test(c))).toEqual([]);
     expect(w.calls().filter((c) => c.includes("start-session"))).toEqual([expect.stringContaining(S2)]);
   });
+  it("lets the chosen servers send backup packages to OpsX's upload-only port, said before the yes, once", () => {
+    const w = world();
+    w.paste(command({ uploadUrl: "http://10.0.0.5:5181" }));
+    const r = w.run(YES);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("let splunk-01, splunk-02 send backup packages to OpsX: TCP 5181 on the OpsX server");
+    const rule = (sg: string) => ({ IpProtocol: "tcp", FromPort: 5181, ToPort: 5181, UserIdGroupPairs: [{ GroupId: sg, Description: "OpsX: recovery package uploads" }] });
+    expect(w.state().rules["sg-opsx"]).toEqual([rule("sg-splunk-01"), rule("sg-splunk-02")]);
+    w.clear();
+    expect(w.run([...YES, ["Make a new Splunk token for OpsX? [y/N]", ""], ["Make a new Splunk token for OpsX? [Y/n]", ""]]).code).toBe(0);
+    expect(w.calls().filter((c) => c.includes("authorize-security-group-ingress"))).toEqual([]);
+  });
   it("gets over an AWS that doesn't know the new role yet, and leaves a late server to OpsX", () => {
     const w = world({ failDeploy: true, online: [], splunk: [S2] });
     w.paste();

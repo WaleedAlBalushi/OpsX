@@ -113,3 +113,19 @@ independently.
    Restore-test levels L2–L4 are no longer the headline; imported restore reports are still kept.
 6. **No unneeded interruption:** scheduled backups never stop a service, one backup per server at a time, Splunk
    live without hot buckets by default, the agent rate-limited.
+
+## Amendment 3 (8 Dec 2026, the simple export; owner's choices)
+
+1. **Select, Export, download.** Each application card has Export: the package goes to OpsX (downloaded from there) or
+   stays on the server's own disk, chosen per export. OpsX makes both stores itself (`recovery_stores.builtin`).
+2. **Temporary storage.** A simple export in OpsX's volume is deleted 24 hours after its first download, or after 7 days
+   (`expires_at`); held packages never. Scheduled backups keep their own retention. A package kept on a server is never
+   deleted by OpsX.
+3. **Lab packages without encryption**, explicitly authorized: an admin, a lab server, the warning acknowledged, the
+   password, audited; no secret in it. The signed plan says `encryption: none`; the agent refuses such a plan with
+   recipients or a secret. Encryption stays mandatory for production, staging, test, secrets and schedules.
+4. **Upload-only port.** OpsX listens for package uploads on a second port (5181) that serves nothing else; `opsxctl`
+   binds it to the private address on AWS, never a public one. The connection command (CloudShell) allows only connected
+   servers' security groups to reach it, shown before the yes. No AWS cost.
+5. An admin's own export in a permitted non-production environment starts at once as Admin Override (the existing rule).
+

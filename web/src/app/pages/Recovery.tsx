@@ -103,7 +103,7 @@ function Readiness() {
       <PageHeader
         title={!d.data || !ap.data ? "Backups" : !apps.length ? "No application discovered yet" : `${good} of ${apps.length} application${apps.length === 1 ? "" : "s"} with a current, verified backup`}
         tone={ap.data && apps.length ? (good === apps.length ? "ok" : good ? "warn" : "unk") : undefined}
-        sub="Does every application have a complete, verified, portable backup? Verified means every completeness check passed on the server and every file is intact. The package works without OpsX."
+        sub="Choose an application, Export, download the package. Verified means every completeness check passed on the server and every file is intact. The package works without OpsX."
       />
       <ErrorBlock error={ap.error} what="the applications" />
       <ErrorBlock error={d.error} what="the servers" />
@@ -128,8 +128,13 @@ function Readiness() {
               {linux.map((s) => <ServerLine key={s.id} s={s} admin={admin} pkgs={(pk.data ?? []).filter((p) => p.server_id === s.id && !p.deleted_at)} />)}
             </ul>
           </Panel>
-          <SchedulesPanel />
-          <KeysPanel />
+          {/* Advanced, apart from the simple Export: recovery keys, stores and backup policies (schedules and retention). */}
+          <Disclose title="Advanced: recovery keys, storage and backup policies">
+            <div className="space-y-4 p-1">
+              <KeysPanel />
+              <SchedulesPanel />
+            </div>
+          </Disclose>
           {admin && <InstallPanel />}
         </>
       )}

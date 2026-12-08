@@ -1,6 +1,6 @@
 import { audit } from "../audit";
 import { one, query } from "../db";
-import { applyRetention, pollJob, recheckIntegrity, startExport } from "./jobs";
+import { applyRetention, expirePackages, pollJob, recheckIntegrity, startExport } from "./jobs";
 import { planExport, type ExportOptions } from "./planner";
 
 // The worker's part of recovery (ADR-0016): follow running jobs, start approved ones that weren't started (an API
@@ -17,6 +17,7 @@ export async function recoveryTick(): Promise<void> {
   // A job stuck in "preparing" (the API stopped mid-way) is marked interrupted, never left looking busy.
   await query("UPDATE recovery_jobs SET state = 'interrupted', error = 'stopped while preparing (OpsX restarted); continue or cancel it' WHERE state = 'preparing' AND started_at IS NULL AND decided_at < NOW() - INTERVAL '15 minutes'");
   await runSchedules();
+  await expirePackages();
   if (Date.now() - lastIntegrity > 3_600_000) {
     lastIntegrity = Date.now();
     await recheckIntegrity();

@@ -16,6 +16,42 @@ A package in a **folder on the server** can't be re-read by OpsX: it shows *Comp
 than two intervals of its policy (a week without one) shows **overdue**. Packages made by agent 0.2 have no
 completeness record and show *completeness not recorded*.
 
+## Export: the simple way
+
+Recovery › an application's card › **Export**:
+
+1. **Where the package goes.** *Download it from OpsX*: the agent sends the parts to OpsX's upload-only port; when it's
+   ready, *Download and history* › **Download** (password again) gives a `.tar`. The package stays in OpsX until **24
+   hours after the download, 7 days at most**, then it is deleted by itself (a held one never). *Keep it on the server*:
+   the package stays in `/var/lib/opsx-recover/exports/<package>` on that server (root only); the card shows the copy
+   command. OpsX never deletes it there.
+2. **Encryption.** *Encrypted for your recovery keys* (needs one key, Advanced › Keys). On a **lab** server an admin may
+   choose *Not encrypted*: a red warning says anyone with the files can read everything, the admin ticks *I understand*
+   and gives the password, and it is audited (`recovery.export.unencrypted_authorized`). Secrets are never in it.
+   Production, staging and test servers always need encryption; so does every package with a secret and every
+   scheduled backup.
+3. **Export.** An admin's own export on a permitted non-production server (lab by default) starts at once, recorded as
+   Admin Override. Under the application's approved backup policy it starts at once too. Otherwise a SOC lead or admin
+   approves it under *Backup requests*. One backup per server at a time.
+
+Nothing else to set up: OpsX makes both stores itself. *Download it from OpsX* needs the upload address:
+
+- On AWS, `opsxctl start` sets it once in `deploy/.env`: `OPSX_AGENT_BIND` = the server's **private** address,
+  `OPSX_AGENT_PORT=5181`, `OPSX_AGENT_URL=http://<private address>:5181`. Only package uploads with a one-job token answer
+  there (no page, no sign-in, no other API); the web UI and the database stay on `127.0.0.1`.
+- The servers must reach it: run the connection command in **CloudShell** again. It shows *may send backup packages to
+  OpsX (TCP 5181 … from its security group only)* among the changes and adds that rule to the OpsX server's security
+  group. Then run it once on each server too (or in CloudShell): the agent learns the new store.
+- Elsewhere set the three values by hand (empty `OPSX_AGENT_URL`: only *Keep it on the server*).
+
+An unencrypted package has `manifest.json`, `APPLICATION.md` and parts without `.age`: `cat "parts/<c>/<s>".[0-9]* | zstd -d |
+tar -x -C /target` (a `pg_dump` stream: `cat … > db.dump`). `APPLICATION.md` gives every command.
+
+## Advanced (Recovery › Advanced): keys, storage, backup policies
+
+Recovery keys, extra stores (a mounted disk on the servers), and backup policies (schedules with retention) are kept apart
+from the simple export, under *Advanced*.
+
 ## 1. Once: keys, a store, the agent
 
 1. **Recovery keys** (Recovery › Keys and stores). On a computer you trust: `age-keygen -o primary.key`. Keep the file

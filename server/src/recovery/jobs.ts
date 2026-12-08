@@ -100,10 +100,12 @@ export async function startExport(jobId: string): Promise<void> {
     if (!a) throw new RecoveryError("failed", "The server's recovery agent isn't set up any more.");
     const store = await storeOf(j.store_id);
     if (!store) throw new RecoveryError("failed", "The chosen store was removed.");
-    const r = await recipients();
+    const p = j.preview as Obj;
+    // A lab package an admin authorized without encryption (exports.controller.ts) has no recipients; every other has keys.
+    const plain = p.encryption === "none";
+    const r = plain ? { keys: [] as string[], labels: [] as string[], problem: null } : await recipients();
     if (r.problem) throw new RecoveryError("failed", r.problem);
     const now = new Date();
-    const p = j.preview as Obj;
     const app = (p.application ?? null) as { key: string; name: string; adapter: string; version: string | null } | null;
     const pkg = `opsx-recovery-${slug(j.server_name)}${app ? `-${slug(app.name).slice(0, 30)}` : ""}-${iso(now).replace(/[-:]/g, "")}-${j.id.slice(0, 8)}`;
     const { token, hash } = newToken();
@@ -117,7 +119,7 @@ export async function startExport(jobId: string): Promise<void> {
       partBytes: p.partBytes, rateLimit: p.rateBytes, estimateBytes: p.estimateBytes,
       exclude: (p.exclusions as Array<{ path: string; why: string }>).filter((e) => !e.why.startsWith("not portable")).map((e) => e.path),
       exclusions: p.exclusions, secrets: p.secrets, notPortable: p.notPortable,
-      components: p.components, application: app,
+      components: p.components, application: app, ...(plain ? { encryption: "none" } : {}),
     };
     await setJob(j.id, { state: "preparing", token_hash: hash, token_expires_at: new Date(now.getTime() + EXPORT_TOKEN_DAYS * 86_400_000), progress: { package: pkg, stage: "preparing" } });
     const ans = await sendPlan(a, "prepare", j.id, plan);
@@ -201,11 +203,14 @@ async function finishExport(j: JobRow, a: RecoveryAgent, st: Obj, progress: Obj)
   const bytes = index.files.reduce((m, f) => m + f.bytes, 0);
   await query(
     `INSERT INTO recovery_packages (id, job_id, server_id, server_name, store_id, schedule_id, name, state, bytes, files, index, index_sha256, signature,
-       key_fingerprints, components, integrity_at, integrity_ok, integrity_detail)
-     VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) ON CONFLICT (id) DO NOTHING`,
+       key_fingerprints, components, integrity_at, integrity_ok, integrity_detail, encrypted, expires_at)
+     VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+       CASE WHEN $19 THEN NOW() + INTERVAL '7 days' END) ON CONFLICT (id) DO NOTHING`,
     [j.id, j.server_id, j.server_name, j.store_id, j.schedule_id, index.package, index.state === "complete" ? "complete" : "incomplete", bytes, index.files.length,
       signed, indexSha, signature, (index.recipients as string[]) ?? [], JSON.stringify(index.components ?? []),
-      integrity ? new Date() : null, integrity?.ok ?? null, integrity?.detail ?? null],
+      integrity ? new Date() : null, integrity?.ok ?? null, integrity?.detail ?? null, index.encryption !== "none",
+      // A simple export kept in OpsX's volume is temporary; scheduled backups keep their own retention.
+      (j.preview as Obj).temporary === true && store?.kind === "opsx"],
   );
   await setJob(j.id, { state: "done", finished_at: new Date(), token_hash: null, polled_at: new Date(), package_id: j.id, progress: { ...progress, package: index.package, bytes } });
   await audit(SYSTEM, "recovery.export.done", { type: "recovery_package", id: j.id }, { server: j.server_name, package: index.package, bytes, state: index.state, integrity: integrity?.ok ?? null });
@@ -227,6 +232,18 @@ export async function applyRetention(scheduleId: string): Promise<void> {
     await removePackage(p.name);
     await query("UPDATE recovery_packages SET deleted_at = NOW() WHERE id = $1", [p.id]);
     await audit(SYSTEM, "recovery.package.expired", { type: "recovery_package", id: p.id }, { package: p.name, schedule: scheduleId });
+  }
+}
+
+/** Temporary packages (simple exports in OpsX's volume) are deleted once they expire. Held ones never. */
+export async function expirePackages(): Promise<void> {
+  const old = await query<{ id: string; name: string; downloaded: boolean }>(
+    `SELECT p.id, p.name, p.downloaded_at IS NOT NULL AS downloaded FROM recovery_packages p JOIN recovery_stores s ON s.id = p.store_id
+     WHERE s.kind = 'opsx' AND p.expires_at < NOW() AND p.deleted_at IS NULL AND NOT p.held LIMIT 20`);
+  for (const p of old) {
+    await removePackage(p.name);
+    await query("UPDATE recovery_packages SET deleted_at = NOW() WHERE id = $1", [p.id]);
+    await audit(SYSTEM, "recovery.package.expired", { type: "recovery_package", id: p.id }, { package: p.name, why: p.downloaded ? "24 hours after the download" : "7 days, never downloaded" });
   }
 }
 
