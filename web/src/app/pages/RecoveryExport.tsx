@@ -477,6 +477,85 @@ export function KeysPanel() {
   );
 }
 
+// ---- Backup storage (S3, ADR-0016 amendment 4) -------------------------------------------------------------------------
+
+interface StorageCheck { name: string; state: "ok" | "fail" | "warn"; detail: string }
+interface StorageView {
+  configured: boolean; bucket?: string; region?: string; accountId?: string; testState?: "never" | "running" | "passed" | "failed";
+  testedAt?: string | null; testData?: boolean; stale?: boolean;
+  testResult?: { checks: StorageCheck[]; recovery?: { command: string } } | null;
+}
+const CHECK_TONE: Record<StorageCheck["state"], Tone> = { ok: "ok", warn: "warn", fail: "bad" };
+
+export function StoragePanel() {
+  const admin = useAuth().me?.user.role === "admin";
+  const d = useLoad(() => api.get<StorageView>("/recovery/storage"), []);
+  const { busy, err, msg, act } = useAct(d.reload);
+  const [bucket, setBucket] = useState("");
+  const running = d.data?.testState === "running";
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(d.reload, 3000);
+    return () => clearInterval(t);
+  }, [running, d.reload]);
+  const s = d.data;
+  const checks = s?.testResult?.checks ?? [];
+  const failed = checks.filter((c) => c.state === "fail").length;
+  return (
+    <Panel id="storage" title="Backup storage (S3)" note="Backups go from each server straight to this bucket, encrypted by Restic. OpsX uses short sessions in three roles, never stored keys.">
+      {!s && !d.error && <LoadingBlock rows={2} />}
+      <ErrorBlock error={d.error} what="the backup storage" />
+      <ErrorBlock error={err} what="the change" />
+      {msg && <Note>{msg}</Note>}
+      {s && !s.configured && (
+        <EmptyNote title="No backup storage connected">
+          First run the one-time set-up in AWS CloudShell (runbook: Recovery, "Backup storage on S3"). Then enter the bucket name here; OpsX finds the account, region and roles itself and tests them.
+        </EmptyNote>
+      )}
+      {s && admin && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Input className="h-8 w-72 font-mono" placeholder={s.bucket ?? "bucket name"} aria-label="Bucket name" value={bucket} onChange={(e) => setBucket(e.target.value)} />
+          <Button size="sm" disabled={busy || running || !bucket.trim()} onClick={() => void act(() => api.put("/recovery/storage", { bucket: bucket.trim() }), "Saved. The test is running.")}>
+            {s.configured ? "Change and test" : "Save and test"}
+          </Button>
+          {s.configured && <Button size="sm" variant="outline" disabled={busy || running} onClick={() => void act(() => api.post("/recovery/storage/test", {}), "The test is running.")}>Test again</Button>}
+          {s.configured && s.testData && <Button size="sm" variant="ghost" disabled={busy || running} onClick={() => void act(() => api.del("/recovery/storage/test-data"), "Test data removed.")}>Remove test data</Button>}
+        </div>
+      )}
+      {s?.configured && (
+        <div className="mt-3 space-y-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2">
+            <StatusBadge tone={running ? "info" : s.testState === "passed" ? "ok" : s.testState === "failed" ? "bad" : "unk"}
+              label={running ? "Testing…" : s.testState === "passed" ? "Tested, all checks passed" : s.testState === "failed" ? `Test failed${failed ? ` (${failed} check${failed === 1 ? "" : "s"})` : ""}` : "Not tested"} />
+            <span className="font-mono">{s.bucket}</span>
+            <span className="text-muted-foreground">{s.region} · account {s.accountId}{s.testedAt ? ` · tested ${agoText(s.testedAt)}` : ""}</span>
+          </p>
+          {s.stale && <Note tone="warn">The last test stopped without an answer (OpsX restarted?). Run it again.</Note>}
+          {checks.length > 0 && (
+            <ul className="divide-y rounded-lg border">
+              {checks.map((c) => (
+                <li key={c.name} className="flex items-start gap-2 px-3 py-2">
+                  <StatusIcon tone={CHECK_TONE[c.state]} className="mt-0.5" />
+                  <span className="min-w-56 font-medium">{c.name}</span>
+                  <span className="text-muted-foreground">{c.detail}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {admin && s.testResult?.recovery && (
+            <div className="space-y-2">
+              <p className="font-medium">Check it without OpsX</p>
+              <p className="text-muted-foreground">Paste this in AWS CloudShell. It uses your own AWS sign-in, not OpsX's roles, and reads the test repository with Restic. The password only opens this test repository.</p>
+              <pre className="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs">{s.testResult.recovery.command}</pre>
+              <CopyButton text={s.testResult.recovery.command} label="Copy the command" />
+            </div>
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 // ---- Schedules ---------------------------------------------------------------------------------------------------------
 
 export function SchedulesPanel() {

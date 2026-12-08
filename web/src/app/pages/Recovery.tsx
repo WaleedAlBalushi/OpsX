@@ -11,7 +11,7 @@ import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Gauge, Panel, Tile, TileRow } from "../aws/kit";
 import { CopyButton, fieldCls } from "./SplunkConfig";
-import { AppsDashboard, bytes, evidence, ExportPanel, JobsPanel, KeysPanel, overdue, PackagesPanel, SchedulesPanel, type AppServer, type PackageRow } from "./RecoveryExport";
+import { AppsDashboard, bytes, evidence, ExportPanel, JobsPanel, KeysPanel, overdue, PackagesPanel, SchedulesPanel, StoragePanel, type AppServer, type PackageRow } from "./RecoveryExport";
 
 // Infrastructure › Recovery (ADR-0016, Phase 6). One question: "Does every application have a complete, verified,
 // portable backup?" Discovery finds the applications; each gets a card: Back up now, a backup policy (schedule and
@@ -128,6 +128,7 @@ function Readiness() {
               {linux.map((s) => <ServerLine key={s.id} s={s} admin={admin} pkgs={(pk.data ?? []).filter((p) => p.server_id === s.id && !p.deleted_at)} />)}
             </ul>
           </Panel>
+          <StoragePanel />
           {/* Advanced, apart from the simple Export: recovery keys, stores and backup policies (schedules and retention). */}
           <Disclose title="Advanced: recovery keys, storage and backup policies">
             <div className="space-y-4 p-1">

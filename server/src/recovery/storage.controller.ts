@@ -1,0 +1,110 @@
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Post, Put, Req } from "@nestjs/common";
+import { GetBucketLocationCommand, S3Client } from "@aws-sdk/client-s3";
+import { audit, clientIp } from "../audit";
+import { HTTP } from "../aws/client";
+import { Roles, type AuthedRequest } from "../auth/guard";
+import { one, query } from "../db";
+import { assume, BUCKET, REGION, whoAmI, type Storage } from "./s3";
+import { removeTestData, runStorageTest, type TestResult } from "./storage-test";
+
+// Backup storage (ADR-0016 amendment 4): the S3 bucket, found roles, and its real test. Home: Recovery › Advanced.
+// An admin sets it once (bucket name only; account and region are found) and tests it; everyone else reads the result.
+
+interface Row { bucket: string; region: string; account_id: string; test_state: string; test_result: TestResult | null; tested_at: Date | null; test_data: boolean; updated_at: Date }
+
+const STALE_RUN = "test_state = 'running' AND updated_at < NOW() - INTERVAL '10 minutes'";
+
+async function storageRow(): Promise<(Row & { st: Storage }) | null> {
+  const r = await one<Row>("SELECT bucket, region, account_id, test_state, test_result, tested_at, test_data, updated_at FROM backup_storage");
+  return r ? { ...r, st: { bucket: r.bucket, region: r.region, accountId: r.account_id } } : null;
+}
+
+/** The bucket's region, asked as OpsX's upkeep role (needs the roles in place). */
+async function findRegion(bucket: string, accountId: string): Promise<string> {
+  const m = await assume({ bucket, region: "us-east-1", accountId }, "Maintainer", null, null);
+  const c = new S3Client({ region: "us-east-1", requestHandler: HTTP, maxAttempts: 2, credentials: m, followRegionRedirects: true });
+  return (await c.send(new GetBucketLocationCommand({ Bucket: bucket }))).LocationConstraint || "us-east-1";
+}
+
+/** Runs the test in the background; one at a time (a run older than 10 minutes counts as failed). */
+async function startTest(req: AuthedRequest): Promise<void> {
+  const claimed = await one("UPDATE backup_storage SET test_state = 'running', updated_at = NOW() WHERE test_state <> 'running' OR (" + STALE_RUN + ") RETURNING bucket");
+  if (!claimed) throw new ConflictException("A test is running already.");
+  const s = (await storageRow())!;
+  void (async () => {
+    let result: TestResult;
+    // runStorageTest keeps its own errors as checks; this guards only the database writes below.
+    try {
+      result = await runStorageTest(s.st);
+    } catch (e) {
+      result = { checks: [{ name: "Test", state: "fail", detail: e instanceof Error ? e.message : String(e) }] };
+    }
+    const passed = result.checks.length > 0 && result.checks.every((c) => c.state !== "fail");
+    await query("UPDATE backup_storage SET test_state = $1, test_result = $2, tested_at = NOW(), test_data = $3, updated_at = NOW()",
+      [passed ? "passed" : "failed", JSON.stringify(result), !!result.recovery]);
+    await audit({ system: "backup-storage" }, "backup.storage.tested", { type: "backup_storage", id: s.bucket },
+      { passed, failed: result.checks.filter((c) => c.state === "fail").map((c) => c.name), by: req.auth.user.username });
+  })().catch((e) => console.error("backup storage test: could not record the result", e instanceof Error ? e.message : e));
+}
+
+@Controller("recovery/storage")
+export class BackupStorageController {
+  @Get()
+  @Roles("viewer", "engineer", "soc_lead", "admin")
+  async get(@Req() req: AuthedRequest) {
+    const r = await storageRow();
+    if (!r) return { configured: false };
+    const stale = r.test_state === "running" && Date.now() - new Date(r.updated_at).getTime() > 10 * 60_000;
+    const result = r.test_result && req.auth.user.role !== "admin" ? { checks: r.test_result.checks } : r.test_result; // the test password: admins only
+    return { configured: true, bucket: r.bucket, region: r.region, accountId: r.account_id, testState: stale ? "failed" : r.test_state, testResult: result, testedAt: r.tested_at, testData: r.test_data, stale };
+  }
+
+  /** Save the bucket (account and region are found), then test it. */
+  @Put()
+  @Roles("admin")
+  async save(@Body() b: Record<string, unknown> | undefined, @Req() req: AuthedRequest) {
+    const bucket = String(b?.bucket ?? "").trim();
+    if (!BUCKET.test(bucket)) throw new BadRequestException("Enter the bucket's name (3–63 lower-case letters, digits, dots or dashes).");
+    let accountId: string;
+    let region: string;
+    try {
+      accountId = (await whoAmI("us-east-1")).account;
+      region = await findRegion(bucket, accountId);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new BadRequestException(`OpsX could not reach the bucket as OpsXBackupMaintainer: ${msg}. Run deploy/aws/backup-storage.sh in CloudShell first.`);
+    }
+    if (!REGION.test(region)) throw new BadRequestException(`Unexpected region ${region}.`);
+    const before = await storageRow();
+    if (before?.test_state === "running") throw new ConflictException("A test is running; wait for it.");
+    await query(
+      `INSERT INTO backup_storage (id, bucket, region, account_id, updated_by) VALUES (true, $1, $2, $3, $4)
+       ON CONFLICT (id) DO UPDATE SET bucket = $1, region = $2, account_id = $3, updated_by = $4, test_state = 'never', test_result = NULL, tested_at = NULL, updated_at = NOW()`,
+      [bucket, region, accountId, req.auth.user.id],
+    );
+    await audit(req.auth.user, "backup.storage.saved", { type: "backup_storage", id: bucket }, { region, accountId, before: before?.bucket ?? null }, clientIp(req));
+    await startTest(req);
+    return { bucket, region, accountId, testState: "running" };
+  }
+
+  @Post("test")
+  @Roles("admin")
+  async test(@Req() req: AuthedRequest) {
+    if (!(await storageRow())) throw new NotFoundException("Save the bucket first.");
+    await startTest(req);
+    return { testState: "running" };
+  }
+
+  /** Removes the test's repositories and probe objects (OpsX's upkeep role; real customers' folders are never touched). */
+  @Delete("test-data")
+  @Roles("admin")
+  async removeTest(@Req() req: AuthedRequest) {
+    const r = await storageRow();
+    if (!r) throw new NotFoundException();
+    if (r.test_state === "running" && !(Date.now() - new Date(r.updated_at).getTime() > 10 * 60_000)) throw new ConflictException("A test is running; wait for it.");
+    const removed = await removeTestData(r.st);
+    await query("UPDATE backup_storage SET test_data = false, test_result = test_result - 'recovery', updated_at = NOW()");
+    await audit(req.auth.user, "backup.storage.test_data_removed", { type: "backup_storage", id: r.bucket }, { objects: removed }, clientIp(req));
+    return { removed };
+  }
+}

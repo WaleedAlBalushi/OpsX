@@ -129,3 +129,29 @@ independently.
    servers' security groups to reach it, shown before the yes. No AWS cost.
 5. An admin's own export in a permitted non-production environment starts at once as Admin Override (the existing rule).
 
+## Amendment 4 (8 Dec 2026, backups to S3 with Restic; owner's choices)
+
+Assessment: [`docs/rebuild/PHASE6_S3_RESTIC_ASSESSMENT.md`](../rebuild/PHASE6_S3_RESTIC_ASSESSMENT.md).
+
+1. **One engine: Restic** (pinned version, SHA-256 checked) does chunking, deduplication, compression, encryption,
+   retention and integrity checks. OpsX's adapters still decide what to back up and how to make it consistent; the
+   completeness rules stay in the agent. Our own part writer (zstd + split + age) is replaced.
+2. **One storage: an S3 bucket** in the owner's account (lab: `opsx-backups-lab-2026`, eu-north-1, in the same account as
+   the OpsX server). Data goes from the source server straight to S3, never through OpsX. One Restic repository per
+   application: `repos/<customerId>/<serverId>/<appKey>/`. Temporary exports: `exports/<customerId>/<serverId>/…`
+   (deleted by a lifecycle rule after 7 days). Each repository password is escrowed to the owner's age recovery keys
+   under `escrow/`, so backups stay readable without OpsX.
+3. **No permanent keys.** OpsX's instance role assumes three roles, made once by `deploy/aws/backup-storage.sh` (a
+   CloudFormation stack the owner reviews and runs in CloudShell):
+   - `OpsXBackupWriter`: for a source server's job;
+   - `OpsXBackupReader`: for a retrieval command or download link;
+   - `OpsXBackupMaintainer`: for OpsX's own init, prune, check, usage and escrow.
+   Writer and reader sessions must carry `customer` and `server` session tags, and their role policies allow only that
+   customer's and server's folder. OpsX's session policy narrows it further, to one application. Sessions last at most
+   1 hour (role chaining); a backup cut off by expiry resumes with a new session.
+4. **Deletion:** only the maintainer deletes backup data (bucket policy); writers delete only their Restic lock files.
+   Prune and checks run on the OpsX server. In the lab, versioning stays off: an overwrite would be found by `check`,
+   but not undone. Production: a separate backup account with versioning.
+5. **Retired once S3 works on Cedar:** the OpsX temporary store, upload port 5181, "keep on the server" and the
+   unencrypted lab export (amendment 3, points 1–4). Old `opsx-recovery/1` packages stay readable with `opsx-restore`.
+

@@ -16,6 +16,42 @@ A package in a **folder on the server** can't be re-read by OpsX: it shows *Comp
 than two intervals of its policy (a week without one) shows **overdue**. Packages made by agent 0.2 have no
 completeness record and show *completeness not recorded*.
 
+## Backup storage on S3 (ADR-0016 amendment 4, being built)
+
+Backups move to one S3 bucket with Restic: each server sends straight to S3, and OpsX holds no permanent keys.
+The set-up happens once.
+
+1. **AWS CloudShell** (the account that owns the bucket and runs OpsX): *Actions › Upload file* →
+   `deploy/aws/backup-storage.sh`, then
+
+   ```bash
+   bash backup-storage.sh opsx-backups-lab-2026            # add --review first to only read the plan and template
+   ```
+
+   It finds OpsX's role itself (from the stack the OpsX connection command made) and shows what it will make: three
+   roles, one permission on OpsX's role, a bucket policy and two lifecycle rules. It asks once, applies, and then proves
+   deletion protection with your own sign-in: AWS must refuse to delete `probe/cloudshell-deletion-check.txt`.
+2. **OpsX server**: `cd ~/OpsX; git pull; sg docker -c "cli/opsxctl start"` (adds Restic to the image, migration
+   `202612251000`).
+3. **OpsX › Recovery › Backup storage (S3)**: enter the bucket name, then *Save and test*. OpsX finds the account and
+   region, then tests these against AWS:
+
+   | Area | What is tested |
+   |---|---|
+   | Bucket | Region, Block Public Access, encryption, bucket policy, versioning |
+   | Sessions | A session without customer and server tags is refused |
+   | Restic | Init (OpsX), two backups (the second stores nothing new), restore (read-only session), integrity check, prune (OpsX) |
+   | Refusals | Writing or listing another customer's folder, another application, deleting backups, forget or prune by a backup job, writing from a retrieval session, opening the repository from another customer's session |
+
+   A refusal counts only when AWS answers *AccessDenied*.
+4. **Check without OpsX:** copy the command OpsX shows under the results into CloudShell. With your own sign-in it
+   downloads the pinned Restic, checks its SHA-256, and reads the test repository.
+5. Click *Remove test data*. The test uses two fixed test ids
+   (`00000000-0000-4000-8000-0000000000a1` / `…b1`), never a real customer.
+
+Deleting backup data in this bucket is refused for everyone, you included, except `OpsXBackupMaintainer`. To remove
+something by hand, edit the bucket policy first.
+
 ## Export: the simple way
 
 Recovery › an application's card › **Export**:
