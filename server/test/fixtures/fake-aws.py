@@ -76,6 +76,9 @@ if op == "s3api put-bucket-lifecycle-configuration":
 if op == "s3api get-public-access-block":
     out({"PublicAccessBlockConfiguration": {k: True for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")}})
 if op == "s3api put-object":
+    if arg("--body") and not os.path.isfile(arg("--body")):  # as the real CLI: a path to a regular file only
+        sys.stderr.write("\nError parsing parameter '--body': Blob values must be a path to a file.\n")
+        sys.exit(252)
     W.setdefault("objects", []).append(bucket + "/" + arg("--key"))
     out({"ETag": "x"})
 if op == "s3api delete-object":

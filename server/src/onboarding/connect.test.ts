@@ -469,6 +469,26 @@ describe("backup storage on S3 in the same command (ADR-0016 amendment 4)", () =
     expect(w.calls().filter((c) => c.startsWith("cloudformation deploy --stack-name OpsX-Backup-Storage"))).toHaveLength(1);
   });
 
+  it("a run that stopped after the stack and the rules resumes: nothing made twice, no question, the check and the report", () => {
+    // As in the lab on 8 Dec: the stack and lifecycle rules were made, then the deletion check stopped the script.
+    const w = world({ buckets: { [B]: "eu-north-1" } });
+    w.paste();
+    expect(w.run([...YES, [ASK, "1"]]).code).toBe(0);
+    const s = w.state();
+    writeFileSync(join(w.dir, "world.json"), JSON.stringify({ ...s, objects: [], lifecycle: { [B]: [{ ...RULES[1], Filter: {} }, RULES[0]] } })); // AWS's own shape
+    const principal = `arn:aws:iam::${ACCOUNT}:role/OpsX-Server-${kit.instanceTag()}`;
+    w.paste(command({ principal, envs: { [ACCOUNT]: "lab" }, servers: [[S1, [], "l", 1 | 2 | 8, null], [S2, [], "l", 1 | 2 | 8, null]] })); // OpsX hasn't registered it
+    w.clear();
+    const r = w.run([["Apply these changes?", "y"]]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain(ASK);
+    expect(r.out).toContain(`backup storage in bucket ${B}`); // "Up to date"
+    expect(w.calls().filter((c) => /cloudformation deploy --stack-name OpsX-Backup-Storage|put-bucket-lifecycle|delete-stack/.test(c))).toEqual([]);
+    expect(w.calls().filter((c) => c.startsWith("s3api put-object"))).toHaveLength(1);
+    expect(w.state().objects).toEqual([`${B}/probe/connect-deletion-check.txt`]);
+    expect(report(w).storage).toMatchObject({ bucket: B, ok: true, detail: expect.stringContaining("AWS refused to delete") });
+  });
+
   it("OpsX reads the bucket from the report only when it is well formed", () => {
     const base = { v: 1, s: SESSION, stage: "done", account: ACCOUNT, regions: ["eu-north-1"], servers: [], msg: "" };
     expect(kit.readReport(JSON.stringify({ ...base, storage: { b: B, r: "eu-north-1", s: "ok", d: "x" } }))!.storage).toEqual({ bucket: B, region: "eu-north-1", ok: true, detail: "x" });
