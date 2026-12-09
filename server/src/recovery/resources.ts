@@ -54,7 +54,7 @@ export interface TargetStatus {
 export interface ServerFacts { id: string; name: string; customer: string | null; discoveredAt: string | null; agentVersion: string | null }
 
 // Base operating-system daemons: rebuilt by installing the OS, their settings are in /etc (system settings target).
-const SYSTEM_DAEMON = /\/(systemd[^/]*|journald|rsyslogd|syslog-ng|cron|crond|atd|sshd|chronyd|ntpd|polkitd|udisksd|multipathd|irqbalance|unattended-upgrade[^/]*|snapd|packagekitd|networkd-dispatcher|dhclient|NetworkManager|ModemManager|accounts-daemon|agetty|auditd|lvmetad|dbus-daemon|dbus-broker|amazon-ssm-agent|ssm-agent-worker|ssm-session-worker|google_guest_agent|waagent|walinuxagent|cloud-init|containerd|containerd-shim[^/]*|dockerd|docker-proxy|runc|tuned|firewalld|fail2ban-server|qemu-ga|vmtoolsd|upowerd|thermald|rpcbind|gssproxy|sssd[^/]*)$/;
+const SYSTEM_DAEMON = /\/(systemd[^/]*|journald|rsyslogd|syslog-ng|cron|crond|atd|sshd|chronyd|ntpd|polkitd|udisksd|multipathd|irqbalance|unattended-upgrade[^/]*|snapd|packagekitd|networkd-dispatcher|dhclient|NetworkManager|ModemManager|accounts-daemon|agetty|auditd|lvmetad|dbus-daemon|dbus-broker|amazon-ssm-agent|ssm-agent-worker|ssm-session-worker|ssm-document-worker|fwupd|acpid|udevadm|systemd-udevd|networkd-dispatcher|google_guest_agent|waagent|walinuxagent|cloud-init|containerd|containerd-shim[^/]*|dockerd|docker-proxy|runc|tuned|firewalld|fail2ban-server|qemu-ga|vmtoolsd|upowerd|thermald|rpcbind|gssproxy|sssd[^/]*)$/;
 const STALE_FACTOR = 2;
 const DEFAULT_STALE_HOURS = 48;
 
@@ -72,12 +72,17 @@ export function protectionOf(st: TargetStatus | undefined, now: number, check?: 
   const lastAt = st.last ? Date.parse(st.last.at) : 0;
   if (st.lastFailure && Date.parse(st.lastFailure.at) > lastAt)
     return { ...base, state: "failed", why: `The last backup failed: ${short(st.lastFailure.error ?? "no reason recorded")}` };
+  // A part (an index, a database inside an application) is judged by its own checks: another part's gap doesn't make
+  // it unsaved.
+  let good = st.lastGood;
   if (st.last && check) {
     const mine = st.last.checks.filter(check);
     const bad = mine.find((c) => !c.ok);
     if (bad) return { ...base, state: "partial", why: `Not in the last backup: ${short(`${bad.name}: ${bad.detail}`, 200)}` };
+    if (mine.length && st.last.verified === true && (!good || Date.parse(st.last.at) > Date.parse(good.at))) good = { id: st.last.id, at: st.last.at };
   }
-  if (!st.lastGood) {
+  if (good && good !== st.lastGood) base.lastBackupAt = good.at;
+  if (!good) {
     if (st.last && !st.last.complete) {
       const bad = st.last.checks.find((c) => !c.ok);
       return { ...base, state: "partial", why: `The last backup is incomplete${bad ? `: ${short(`${bad.name}: ${bad.detail}`, 200)}` : "."}` };
@@ -85,7 +90,7 @@ export function protectionOf(st: TargetStatus | undefined, now: number, check?: 
     if (st.last && st.last.verified === false) return { ...base, state: "partial", why: "The last backup couldn't be read back intact from S3 (verification failed)." };
     return { ...base, state: "partial", why: "The last backup isn't verified yet." };
   }
-  const ageH = (now - Date.parse(st.lastGood.at)) / 3_600_000;
+  const ageH = (now - Date.parse(good.at)) / 3_600_000;
   const every = Math.min(...(st.policies.filter((p) => p.active).map((p) => p.everyHours ?? 24)), Infinity);
   const allowed = Number.isFinite(every) ? every * STALE_FACTOR : DEFAULT_STALE_HOURS;
   if (!policies.length) return { ...base, state: "at_risk", why: `One backup (${Math.round(ageH)} h old), but no active policy keeps it current.` };
@@ -251,8 +256,8 @@ export function resourcesOf(srv: ServerFacts, inv: Obj, sigs: Signature[], statu
   // Programs running directly on the host: recognised by signature, or listed as unrecognised. Never hidden.
   const appHomes = arr(inv.apps).flatMap((a) => [str(a.home), str(a.dataDir), ...arr<{ path: string }>(a.paths).map((p) => p.path)]).filter((x): x is string => !!x);
   for (const p of arr(inv.processes)) {
-    const exe = String(p.exe ?? "");
-    if (!exe || SYSTEM_DAEMON.test(exe) || appHomes.some((h) => under(exe, h)) || /\/(postgres|postmaster|mysqld|mariadbd|splunkd|wazuh-[a-z]+|ossec-[a-z]+)$/.test(exe)) continue;
+    const exe = String(p.exe ?? "").replace(/ \(deleted\)$/, "");
+    if (!exe || SYSTEM_DAEMON.test(exe) || /\/(timeout|nice|env)$/.test(exe) || /\/usr\/local\/lib\/opsx\/|opsx-recover/.test(`${exe} ${arr<string>(p.argv).join(" ")}`) || appHomes.some((h) => under(exe, h)) || /\/(postgres|postmaster|mysqld|mariadbd|splunkd|wazuh-[a-z]+|ossec-[a-z]+)$/.test(exe)) continue;
     const sig = recognise(sigs, { exe, unit: str(p.unit) });
     const cwd = str(p.cwd);
     const dirKey = cwd && targets.has(`dir:${cwd}`) ? `dir:${cwd}` : null;

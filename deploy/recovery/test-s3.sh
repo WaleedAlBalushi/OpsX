@@ -28,7 +28,8 @@ state_of() { python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])';
 echo "== containers: an S3 gateway and a source server"
 cleanup; docker network create $NET >/dev/null
 docker run -d --name opsx-s3t-s3 --network $NET chrislusf/seaweedfs server -s3 -dir=/data >/dev/null
-docker run -d --name opsx-s3t-src --hostname opsx-s3t-src --network $NET ubuntu:24.04 sleep infinity >/dev/null
+# --init: like systemd on a real server, PID 1 reaps killed processes (a zombie Restic would look like a live lock holder).
+docker run -d --init --name opsx-s3t-src --hostname opsx-s3t-src --network $NET ubuntu:24.04 sleep infinity >/dev/null
 sh_in 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq python3 openssl postgresql ca-certificates sudo procps >/dev/null && echo tools-ok'
 
 echo "== source data, the agent (backups on, store s3:$BUCKET, S3_ENDPOINT for the gateway)"
@@ -50,7 +51,7 @@ INFO=$(call info '{}')
 KEY=$(echo "$INFO" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("sealKey") or "")')
 [ -n "$KEY" ] && ok "the agent made its own key and reports only the public half" || bad "no sealKey: $INFO"
 sh_in 'stat -c %a /var/lib/opsx-recover/agent-key.pem' | grep -qx 600 && ok "its private key is root-only (600)" || bad "agent key mode"
-echo "$INFO" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["version"]=="0.5.0" and "seal" not in d["verbs"] and "renew" in d["verbs"] and "restore_start" not in d["verbs"] else 1)' && ok "agent 0.5.0: renew in, seal and restore out" || bad "verbs: $INFO"
+echo "$INFO" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["version"]=="0.6.0" and "seal" not in d["verbs"] and "renew" in d["verbs"] and "restore_start" not in d["verbs"] else 1)' && ok "agent 0.6.0: renew in, seal and restore out" || bad "verbs: $INFO"
 
 echo "== a stand-in session (OpsX gives the agent a one-hour AWS session)"
 EXP=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
@@ -131,36 +132,44 @@ echo "$st" | python3 -c '
 import json,sys,zlib,base64
 st=json.load(sys.stdin); ix=json.loads(json.loads(zlib.decompress(base64.b64decode(st["indexZ"])))["raw"])
 json.dump(ix, open(sys.argv[1], "w"))' "$W/index1.json"
-python3 - "$W/index1.json" <<'PY' && ok "index: complete, Restic-encrypted, every file a snapshot with its SHA-256" || bad "index"
+python3 - "$W/index1.json" <<'PY' && ok "index: complete; the folder as a native snapshot (300+ files), dumps and documents with their SHA-256" || bad "index"
 import json, sys
 i = json.load(open(sys.argv[1]))
-print("  ", i["state"], i["encryption"], [(f["name"], f["bytes"], f.get("snapshot", "")[:8]) for f in i["files"]])
+print("  ", i["state"], i["encryption"], [(f["name"], f["bytes"], f.get("files"), f.get("snapshot", "")[:8]) for f in i["files"]])
 assert i["format"] == "opsx-backup/1" and i["state"] == "complete" and i["encryption"] == "restic" and i["repository"].startswith("s3:")
 names = {f["name"] for f in i["files"]}
-assert {"files-opt-app.tar.tar", "postgresql.db-shop.dump", "postgresql.globals.sql", "manifest.json", "APPLICATION.md"} <= names, names
-assert all(f.get("snapshot") and len(f["sha256"]) == 64 for f in i["files"])
+assert {"files-opt-app.files", "postgresql.db-shop.dump", "postgresql.globals.sql", "manifest.json", "APPLICATION.md", "SERVER.md", "server.json"} <= names, names
+folder = next(f for f in i["files"] if f["name"] == "files-opt-app.files")
+assert folder["sha256"] is None and folder["kind"] == "files" and folder["files"] >= 301 and folder["paths"] == ["/opt/app"], folder
+assert all(f.get("snapshot") and len(f["sha256"]) == 64 for f in i["files"] if f["name"] != "files-opt-app.files")
 assert all(c["complete"] and c["checks"] == c["checksPassed"] > 0 for c in i["components"])
 PY
 docker exec opsx-s3t-src cat /var/lib/opsx-recover/jobs/$J1/job.log > "$W/job1.log" 2>/dev/null || true
 if grep -qF -e "$SECRET" -e "$PW" "$W/job1.log"; then bad "secret in job.log: $(grep -F -e "$SECRET" -e "$PW" "$W/job1.log" | head -2 | cut -c1-200)"; else ok "nothing secret in the job's log ($(wc -c < "$W/job1.log") bytes)"; fi
 
-echo "== retrieval without the agent: restic dump, SHA-256, tar and pg_restore"
-python3 -c "import json;[print(f['snapshot'], f['name'], f['sha256']) for f in json.load(open('$W/index1.json'))['files']]" > "$W/files1"
+echo "== retrieval without the agent: restic dump and SHA-256 for dumps, restic restore --verify for the folder, pg_restore"
+python3 -c "import json;[print(f['snapshot'], f['name'], f['sha256']) for f in json.load(open('$W/index1.json'))['files'] if f['sha256']]" > "$W/files1"
 while read -r snap name sha; do
   got=$(R "/var/lib/opsx-recover/bin/restic-$V dump --no-lock --no-cache $snap /$name | sha256sum | cut -c1-64" </dev/null)
   [ "$got" = "$sha" ] && ok "read back $name: SHA-256 matches" || bad "$name: $got vs $sha"
 done < "$W/files1"
-snap=$(awk '$2=="files-opt-app.tar.tar"{print $1}' "$W/files1")
-n=$(R "mkdir -p /tmp/r && cd /tmp/r && /var/lib/opsx-recover/bin/restic-$V restore --no-lock --no-cache $snap --target . >/dev/null && tar -xf files-opt-app.tar.tar && ls opt/app/data | wc -l")
-[ "$n" = 300 ] && ok "restored with restic restore + tar: all 300 files" || bad "restore count: $n"
+snap=$(python3 -c "import json;print(next(f['snapshot'] for f in json.load(open('$W/index1.json'))['files'] if f['name']=='files-opt-app.files'))")
+n=$(R "mkdir -p /tmp/r && cd /tmp/r && /var/lib/opsx-recover/bin/restic-$V restore --no-lock --no-cache $snap --target . --verify >/dev/null && ls opt/app/data | wc -l")
+[ "$n" = 300 ] && ok "restored with restic restore --verify: all 300 files, at their own paths" || bad "restore count: $n"
+sh_in 'stat -c "%a %U" /opt/app/conf/app.conf' > "$W/perm-src"; sh_in 'stat -c "%a %U" /tmp/r/opt/app/conf/app.conf' > "$W/perm-dst"
+cmp -s "$W/perm-src" "$W/perm-dst" && ok "owner and permissions kept" || bad "permissions differ: $(cat "$W/perm-src") vs $(cat "$W/perm-dst")"
 diff <(sh_in 'cd / && sha256sum opt/app/data/* | sort') <(sh_in 'cd /tmp/r && sha256sum opt/app/data/* | sort') >/dev/null && ok "files identical" || bad "files differ"
 snap=$(awk '$2=="postgresql.db-shop.dump"{print $1}' "$W/files1")
 R "/var/lib/opsx-recover/bin/restic-$V dump --no-lock --no-cache $snap /postgresql.db-shop.dump > /tmp/shop.dump && pg_restore --list /tmp/shop.dump | grep -q 'TABLE DATA public orders'" && ok "database dump readable by pg_restore" || bad "dump"
 R "/var/lib/opsx-recover/bin/restic-$V dump --no-lock --no-cache $(awk '$2=="APPLICATION.md"{print $1}' "$W/files1") /APPLICATION.md" > "$W/APPLICATION.md"
-for want in "Stored in S3 by Restic" "restic snapshots --tag opsx-job=$J1" "files-opt-app.tar.tar" "every file captured" "database shop dumped" "Compatibility"; do
+for want in "Stored in S3 by Restic" "restic snapshots --tag opsx-job=$J1" "restic restore" "files stored" "database shop dumped" "Compatibility" "SERVER.md"; do
   grep -qF "$want" "$W/APPLICATION.md" && ok "APPLICATION.md has: $want" || bad "APPLICATION.md lacks: $want"
 done
-R "/var/lib/opsx-recover/bin/restic-$V snapshots --no-lock --no-cache --tag opsx-job=$J1 --json" | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if len(s) >= 6 and all("opsx-type=complete" in x["tags"] for x in s) else 1)' && ok "snapshots tagged with the job, application and type" || bad "tags"
+R "/var/lib/opsx-recover/bin/restic-$V dump --no-lock --no-cache $(awk '$2=="SERVER.md"{print $1}' "$W/files1") /SERVER.md" > "$W/SERVER.md"
+for want in "# Server opsx-s3t-src" "## Installed by hand" "## Listening" "## Users" "## Not portable"; do
+  grep -qF "$want" "$W/SERVER.md" && ok "SERVER.md has: $want" || bad "SERVER.md lacks: $want"
+done
+R "/var/lib/opsx-recover/bin/restic-$V snapshots --no-lock --no-cache --tag opsx-job=$J1 --json" | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if len(s) >= 8 and all("opsx-type=complete" in x["tags"] for x in s) else 1)' && ok "snapshots tagged with the job, application and type" || bad "tags"
 call cleanup "{\"job\":\"$J1\"}" >/dev/null; sh_in "test ! -e /var/lib/opsx-recover/jobs/$J1" && ok "cleanup removes the job, its secret included" || bad "cleanup"
 
 echo "== second backup: only what changed is stored"
@@ -176,6 +185,15 @@ one = sum(f.get("dataAdded", 0) for f in json.load(open(sys.argv[1]))["files"])
 two = sum(f.get("dataAdded", 0) for f in ix["files"])
 print("   first %d bytes new, second %d" % (one, two))
 assert st["state"] == "done" and two < one * 0.1
+PY
+python3 - <<PY && ok "the second backup didn't read the unchanged files again (Restic's own file cache)" || bad "unchanged files were read again"
+import json, zlib, base64
+st = json.loads('''$st''')
+ix = json.loads(json.loads(zlib.decompress(base64.b64decode(st["indexZ"])))["raw"])
+c = next(x for x in ix["components"] if x["name"] == "files-opt-app")
+chk = next(k for k in c["completeness"]["checks"] if k["name"] == "files stored")
+print("   " + chk["detail"])
+assert "1 changed" in chk["detail"] and "300 unchanged" in chk["detail"], chk
 PY
 
 echo "== a long backup: a new session while it runs (renew), signed by OpsX"
@@ -204,7 +222,7 @@ renew "$J4" "$(cat "$W/sts.json")" | grep -q '"renewed": *true' && ok "a fresh s
 st=$(run_job "$J4")
 [ "$(echo "$st" | state_of)" = done ] && ok "resumed and finished" || bad "resume: $(echo "$st" | head -c 400)"
 sh_in 'sed -i "/^RATE_LIMIT=/d" /etc/opsx/recovery.conf; rm -f /opt/app/big.bin'
-R "/var/lib/opsx-recover/bin/restic-$V unlock --no-cache >/dev/null 2>&1; /var/lib/opsx-recover/bin/restic-$V check --no-cache" >/dev/null 2>&1 && ok "repository intact after the kill (restic check)" || bad "restic check after kill"
+R "/var/lib/opsx-recover/bin/restic-$V unlock --no-cache >/dev/null 2>&1; /var/lib/opsx-recover/bin/restic-$V check --no-cache" > "$W/check-kill.txt" 2>&1 && ok "repository intact after the kill (restic check)" || bad "restic check after kill: $(tail -6 "$W/check-kill.txt" | tr '\n' ' ' | cut -c1-500) PROCESSES: $(sh_in 'ps -eo pid,ppid,etimes,args | grep -E "restic|recover|tar|pg_dump" | grep -v grep' | cut -c1-220 | tr '\n' ';')"
 
 echo "== application-aware (ADR-0026): discovery facts, OpsX's planner, Splunk indexes, hot buckets, Splunk's PostgreSQL, MariaDB"
 sh_in 'set -e; export DEBIAN_FRONTEND=noninteractive; apt-get install -y -qq mariadb-server >/dev/null
@@ -218,9 +236,13 @@ printf "[main]\nhomePath = \\\$SPLUNK_DB/defaultdb/db\ncoldPath = /data/cold/mai
 EOF
 chmod 755 $H/bin/splunk
 cp /usr/lib/postgresql/16/bin/pg_dumpall /usr/lib/postgresql/16/bin/pg_dump /usr/lib/postgresql/16/bin/psql $H/lib/pg/bin/
-D=$H/var/packages/data/postgres; mkdir -p $D; chown -R splunk:splunk $H /data
-su splunk -s /bin/sh -c "/usr/lib/postgresql/16/bin/initdb -D $D -U splunk -A trust >/dev/null && /usr/lib/postgresql/16/bin/pg_ctl -D $D -o \"-k /tmp -p 5433 -c listen_addresses=\" -l /tmp/spg.log start >/dev/null"
-su splunk -s /bin/sh -c "psql -h /tmp -p 5433 -U splunk -d postgres -qc \"create table kv(k text primary key, v text); insert into kv values (1, 2)\""
+# Like Splunk 10: data in postgres/db, password logins only, the admin password in a .pgpass beside the data.
+P=$H/var/packages/data/postgres; D=$P/db; mkdir -p $D; PGPW=$(head -c 18 /dev/urandom | base64 | tr -dc A-Za-z0-9)
+printf "%s" "$PGPW" > /tmp/pgpw; printf "*:*:*:postgres_admin:%s\n" "$PGPW" > $P/.pgpass; chmod 600 $P/.pgpass /tmp/pgpw; chown -R splunk:splunk $H /data /tmp/pgpw
+su splunk -s /bin/sh -c "/usr/lib/postgresql/16/bin/initdb -D $D -U postgres_admin -A scram-sha-256 --pwfile=/tmp/pgpw >/dev/null && /usr/lib/postgresql/16/bin/pg_ctl -D $D -o \"-k /tmp -p 5433 -c listen_addresses=\" -l /tmp/spg.log start >/dev/null"
+rm -f /tmp/pgpw
+su splunk -s /bin/sh -c "PGPASSFILE=$P/.pgpass psql -w -h /tmp -p 5433 -U postgres_admin -d postgres -qc \"create table kv(k text primary key, v text); insert into kv values (1, 2)\""
+su splunk -s /bin/sh -c "psql -w -h /tmp -p 5433 -U splunk -d postgres -qc \"select 1\" 2>/dev/null" && echo "TRUST-LOGIN-WORKS" || true
 (mysqld_safe >/dev/null 2>&1 &); for i in $(seq 1 30); do mysql -e "select 1" >/dev/null 2>&1 && break; sleep 1; done
 mysql -e "create database inv; create table inv.items(id int primary key, n text) engine=innodb; insert into inv.items values (1, \"a\"), (2, \"b\")"
 mkdir -p /opt/acme/bin; cp /usr/bin/python3 /opt/acme/bin/acmed; cd /opt/acme && (setsid /opt/acme/bin/acmed -m http.server 9000 >/dev/null 2>&1 &)
@@ -276,7 +298,7 @@ grep -q "^OK index splunklogger (home) :: disabled in Splunk" "$W/checks5.txt" &
 grep -q "^NO index ghost (home) :: enabled in Splunk, but its folder /data/ghost/db doesn't exist" "$W/checks5.txt" && ok "an enabled index without its folder is reported missing, with the reason" || bad "ghost: $(grep ghost "$W/checks5.txt")"
 grep -q "^OK index main (cold)" "$W/checks5.txt" && ok "the cold folder outside SPLUNK_HOME is in the backup" || bad "cold: $(grep 'main (cold)' "$W/checks5.txt")"
 grep -q "^OK hot buckets (newest events) :: 1 hot bucket(s) copied while Splunk wrote them" "$W/checks5.txt" && ok "hot buckets included by default and labelled crash-consistent" || bad "hot: $(grep hot "$W/checks5.txt")"
-grep -q "^OK Splunk's PostgreSQL (/opt/splunk/var/packages/data/postgres) :: dumped with its own pg_dumpall as splunk" "$W/checks5.txt" && ok "Splunk's own PostgreSQL dumped with its own pg_dumpall" || bad "embedded pg: $(grep PostgreSQL "$W/checks5.txt"; sh_in "tail -5 /var/lib/opsx-recover/jobs/$J5/job.log")"
+grep -q "^OK Splunk's PostgreSQL (/opt/splunk/var/packages/data/postgres/db) :: dumped with its own pg_dumpall as postgres_admin" "$W/checks5.txt" && ok "Splunk's own PostgreSQL (password login only) dumped with its own pg_dumpall, via its .pgpass" || bad "embedded pg: $(grep PostgreSQL "$W/checks5.txt"; sh_in "tail -5 /var/lib/opsx-recover/jobs/$J5/job.log")"
 grep -q "^STATE incomplete" "$W/checks5.txt" && ok "with the missing index the backup is incomplete (never called complete)" || bad "state: $(grep STATE "$W/checks5.txt")"
 sh_in 'mkdir -p /data/ghost/db && chown -R splunk:splunk /data/ghost'
 discover_inv  # the plan comes from the newest discovery, as in OpsX

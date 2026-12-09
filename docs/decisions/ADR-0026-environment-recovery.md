@@ -62,3 +62,33 @@ The owner wants one system that covers the whole connected environment, grows wi
 - Old `recovery_schedules` become scoped policies (one target each); their approvals carry over.
 - Not in scope now: automatic restore or migration, other storage providers (the storage interface stays one module),
   application-aware methods beyond the ones listed (they can be added as signatures with a generic method meanwhile).
+
+## Amendment 1 (2026-12-09): one workspace, simpler rules
+
+Real AWS testing showed the design worked but was hard to use and left gaps (2 of 56 parts protected, an environment
+policy covering 4 targets, folders left out, OpsX's own backup never run, Splunk's PostgreSQL not dumped, verification
+reading 12 GB back through OpsX). Decisions:
+
+1. **One workspace, one tree:** Everything › customer / Internal / Shared / Unassigned › server › Applications,
+   Databases, Configuration, Containers and volumes, Files and directories. Checkboxes at every level; two actions, *Back
+   up now* and *Save schedule*; *Retrieve*. The six-section page, the resources/policies/manifest views and the
+   /recovery/environment, /recovery/policies*, /recovery/environment/manifest* and /recovery/apps/backup APIs are
+   removed. New: /recovery/workspace, /recovery/backup, /recovery/schedules*, /recovery/retrieve,
+   /recovery/servers/:id/paths.
+2. **Selection replaces scopes.** A schedule stores what was ticked ({all, groups, servers, targets, exclude, opsx});
+   a ticked parent stays live, so new servers and items are covered without a new approval. Groups come from the customer,
+   else the server's ownership/scope tag. Existing policies were converted (migration 202612281000). Folders are
+   always included; OpsX's agent folders and /opt/containerd never are. Users may add paths per server.
+3. **Routine work needs no approval.** Back up now and schedules by an engineer start at once. Secrets need a SOC lead or
+   admin and their password once; downtime is approved each time and never scheduled; retrieval, download and deletion
+   keep the password check. One status per item (Not saved, Scheduled, Saving, Saved, Being checked, Gaps, Failed, Out of
+   date).
+4. **Folders as native Restic snapshots** (agent 0.6.0) instead of tar inside a snapshot: unchanged files aren't read
+   again, paths and permissions are kept, unreadable files are named. Each backup stores SERVER.md/server.json (OS,
+   packages, services, users, network, firewall) as reference. Splunk's embedded PostgreSQL logs in with its .pgpass.
+5. **Checking without a bottleneck:** dumps up to 1 GiB are read back (SHA-256); folders and larger files are checked from
+   Restic's listing; upkeep's check re-reads a rotating 1/30 of the data.
+6. **Retrieval replaces the manifest and migration step:** one command for any selection, run on the destination; it
+   restores each item into <server>/<item>/ and writes RETRIEVAL.md. The environment description (ENVIRONMENT.md,
+   environment.json) is part of OpsX's own backup. No destination choice, no wizard.
+7. The environment_manifests table stays (history) but nothing writes to it.

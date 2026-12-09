@@ -29,7 +29,6 @@ import { agentOf, runAgent } from "./channel";
 import { continueJob as resumeJob, jobOf, recipients, setJob, startExport } from "./jobs";
 import { backupStorage, dumpFile, forgetBackup, retrievalScript, usage, verifyInBackground } from "./backup";
 import { BACKUP_TYPES, outOfScope, planExport, type BackupType, type ExportOptions } from "./planner";
-import { policyCovering } from "./policy-run";
 import { ensureS3Store, packagePath, STORE_DIR } from "./store";
 
 // Application backups to S3 (ADR-0016 amendment 4): backups, history, keys and backup policies. Home: Infrastructure ›
@@ -105,7 +104,7 @@ export function resultsOf(p: { state: string; files?: unknown; integrity_ok: boo
   };
 }
 
-async function passwordOk(req: AuthedRequest, b: B): Promise<void> {
+export async function passwordOk(req: AuthedRequest, b: B): Promise<void> {
   const pw = typeof b?.password === "string" ? b.password : "";
   const u = await one<{ id: string; password_hash: string; locked_until: Date | null }>("SELECT id, password_hash, locked_until FROM users WHERE id = $1", [req.auth.user.id]);
   if (!u || !pw) throw new UnauthorizedException("Enter your password to confirm.");
@@ -143,6 +142,39 @@ const older = (v: unknown, min: number[]) => {
   for (let i = 0; i < 3; i++) if ((p[i] ?? 0) !== min[i]) return (p[i] ?? 0) < min[i]!;
   return false;
 };
+
+
+/** What a backup of one target would do on a server (the plan) and what blocks it, for "Back up now" and schedules. */
+export async function planFor(serverId: string, options: ExportOptions, role: string) {
+  const a = await agentOf(serverId);
+  if (!a) throw new NotFoundException("The recovery agent isn't set up for this server.");
+  if (!a.viewRoles.includes(role)) throw new ForbiddenException(`Your role can't see recovery details of ${a.serverName}.`);
+  const r = await one<{ inventory: Obj | null; agent_info: Obj | null; discovered_at: string | null }>("SELECT inventory, agent_info, discovered_at FROM recovery_agents WHERE server_id = $1", [a.serverId]);
+  if (!r?.inventory) throw new ConflictException("Discover this server first: the plan is built from what discovery found.");
+  const p = planExport(r.inventory, options);
+  const info = r.agent_info ?? {};
+  const blockers: string[] = [];
+  const scope = outOfScope(p, { roots: info.roots as string[] | undefined, deny: info.deny as string[] | undefined });
+  if (scope.length) blockers.push(`Outside what this server's recovery.conf allows: ${scope.slice(0, 5).join(", ")}.`);
+  if (!info.exports) blockers.push("Backups aren't enabled on this server yet: run OpsX's connection command once.");
+  const keys = await recipients();
+  if (keys.problem) blockers.push(keys.problem);
+  const st = await backupStorage();
+  // After the connection command updated the agent, OpsX's copy of its info may be old: ask the agent once more.
+  if (older(info.version, AGENT_S3) || !info.sealKey || (st && !(Array.isArray(info.stores) && (info.stores as string[]).includes(`s3:${st.bucket}`)))) {
+    const fresh = await runAgent(a, "info").catch(() => null);
+    if (fresh?.opsx_recover === 1) {
+      Object.assign(info, fresh);
+      await query("UPDATE recovery_agents SET agent_info = $2, agent_info_at = NOW() WHERE server_id = $1", [a.serverId, JSON.stringify(fresh)]);
+    }
+  }
+  if (!st) blockers.push("The backup storage isn't connected and tested yet (Recovery › Settings).");
+  if (older(info.version, AGENT_S3) || !info.sealKey)
+    blockers.push(`This server's agent is ${String(info.version ?? "older")}: run OpsX's connection command once more.`);
+  else if (st && !(Array.isArray(info.stores) && (info.stores as string[]).includes(`s3:${st.bucket}`)))
+    blockers.push(`This server's agent doesn't allow the bucket ${st.bucket} yet: run OpsX's connection command once more.`);
+  return { agent: a, preview: p, blockers, warnings: [...p.warnings, ...(keys.warning ? [keys.warning] : [])] };
+}
 
 @Controller("recovery")
 export class RecoveryExportsController {
@@ -187,91 +219,6 @@ export class RecoveryExportsController {
     if (!k) throw new NotFoundException();
     await audit(req.auth.user, "recovery.key.retired", { type: "recovery_key", id }, { name: k.name, note: "older packages still need this key's private part" }, clientIp(req));
     return { retired: true };
-  }
-
-  // ---- What a backup of one application would do (the plan, and what blocks it) ----------------------------------------
-
-  private async previewOf(id: string, b: B, req: AuthedRequest) {
-    const a = await agentOf(uuid(id));
-    if (!a) throw new NotFoundException("The recovery agent isn't set up for this server.");
-    if (!a.viewRoles.includes(req.auth.user.role)) throw new ForbiddenException(`Your role can't see recovery details of ${a.serverName}.`);
-    const r = await one<{ inventory: Obj | null; agent_info: Obj | null; discovered_at: string | null }>("SELECT inventory, agent_info, discovered_at FROM recovery_agents WHERE server_id = $1", [a.serverId]);
-    if (!r?.inventory) throw new ConflictException("Discover this server first: the plan is built from what discovery found.");
-    const p = planExport(r.inventory, optionsOf(b));
-    const info = r.agent_info ?? {};
-    const blockers: string[] = [];
-    const scope = outOfScope(p, { roots: info.roots as string[] | undefined, deny: info.deny as string[] | undefined });
-    if (scope.length) blockers.push(`Outside what this server's recovery.conf allows: ${scope.slice(0, 5).join(", ")}.`);
-    if (!info.exports) blockers.push("Exports aren't enabled on this server yet: run the agent install again with the command OpsX shows (it adds OpsX's signing key).");
-    const tools = (info.tools ?? {}) as Record<string, boolean>;
-    const missing = ["openssl"].filter((t) => tools[t] === false);
-    if (missing.length) blockers.push(`Missing on the server: ${missing.join(", ")} (the installer adds them from the system repositories).`);
-    const keys = await recipients();
-    if (keys.problem) blockers.push(keys.problem);
-    {
-      const st = await backupStorage();
-      // After the connection command updated the agent, OpsX's copy of its info may be old: ask the agent once more.
-      if (older(info.version, AGENT_S3) || !info.sealKey || (st && !(Array.isArray(info.stores) && (info.stores as string[]).includes(`s3:${st.bucket}`)))) {
-        const fresh = await runAgent(a, "info").catch(() => null);
-        if (fresh?.opsx_recover === 1) {
-          Object.assign(info, fresh);
-          await query("UPDATE recovery_agents SET agent_info = $2, agent_info_at = NOW() WHERE server_id = $1", [a.serverId, JSON.stringify(fresh)]);
-        }
-      }
-      if (!st) blockers.push("The backup storage isn't connected and tested yet (Recovery › Backup storage).");
-      if (older(info.version, AGENT_S3) || !info.sealKey)
-        blockers.push(`This server's agent is ${String(info.version ?? "older")}; backups need 0.4.1: run OpsX's connection command once more (Add connection › CloudShell).`);
-      else if (st && !(Array.isArray(info.stores) && (info.stores as string[]).includes(`s3:${st.bucket}`)))
-        blockers.push(`This server's agent doesn't allow the bucket ${st.bucket} yet: run OpsX's connection command once more (Add connection › CloudShell).`);
-    }
-    const days = r.discovered_at ? (Date.now() - new Date(r.discovered_at).getTime()) / 86_400_000 : null;
-    const warnings = [...p.warnings, ...(keys.warning ? [keys.warning] : []), ...(days !== null && days > 7 ? [`The discovery is ${Math.floor(days)} days old: discover again for current sizes.`] : [])];
-    return { agent: a, preview: p, view: { ...p, warnings, blockers, discoveredAt: r.discovered_at, recipients: keys.labels } };
-  }
-
-  // ---- Back up one target now (an application, a compose project, a container, a folder, system settings) -----------
-
-  /** Back up one target now. Under an approved policy that covers it, a routine run starts at once (standing approval);
-   *  without one, or with secrets or downtime, it waits for a SOC lead or admin. */
-  @Post("apps/backup")
-  @Roles(...ENGINEERS)
-  async backupNow(@Body() b: B, @Req() req: AuthedRequest) {
-    const serverId = uuid(String(b?.serverId ?? ""));
-    const key = String(b?.appKey ?? b?.target ?? "");
-    if (!key || key.length > 600) throw new BadRequestException("Choose what to back up.");
-    if (req.auth.customers) {
-      const s = await one<{ customer_id: string | null }>("SELECT customer_id FROM servers WHERE id = $1", [serverId]);
-      if (!s?.customer_id || !req.auth.customers.has(s.customer_id)) throw new ForbiddenException("This server is outside your customers.");
-    }
-    const policy = await policyCovering(serverId, key);
-    const s3 = await s3Store();
-    const type = BACKUP_TYPES.includes(b?.backupType as BackupType) ? (b!.backupType as BackupType) : ((policy?.backup_type as BackupType | undefined) ?? "complete");
-    const mode = (b?.options as Obj | undefined)?.splunkMode;
-    const opts = { apps: [key], linux: false, backupType: type, ...(mode ? { splunkMode: mode } : {}), ...(policy?.rate_mib ? { rateMiB: policy.rate_mib } : {}) };
-    const store = s3;
-    const { agent, preview, view } = await this.previewOf(serverId, { options: opts }, req);
-    if (view.blockers.length) throw new BadRequestException(view.blockers.join(" "));
-    if (!preview.application) throw new BadRequestException("This server has no such target: discover it again.");
-    if (await one("SELECT 1 FROM recovery_jobs WHERE server_id = $1 AND state IN ('approved', 'preparing', 'running', 'waiting')", [serverId]))
-      throw new ConflictException("A backup is already running or queued on this server: one at a time, so services aren't slowed twice.");
-    if (!store) throw new BadRequestException("Connect the backup storage first (Recovery › Backup storage).");
-    const override = !(policy && preview.risk !== "high") && (await adminOverride(req, serverId, preview.risk));
-    if (override) await passwordOk(req, b);
-    const standing = (!!policy && preview.risk !== "high") || override;
-    const reason = typeof b?.reason === "string" && b.reason.trim() ? reasonOf(b) : `Back up now: ${preview.application.name}`.slice(0, 500);
-    const j = await one<{ id: string }>(
-      `INSERT INTO recovery_jobs (kind, server_id, server_name, store_id, options, preview, risk, reason, requested_by, state, decided_by, decided_at, decision_note, policy_id, target_key)
-       VALUES ('export', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-      [agent.serverId, agent.serverName, store.id, JSON.stringify(optionsOf({ options: opts })), JSON.stringify(preview), preview.risk, reason,
-        req.auth.user.id, standing ? "approved" : "pending_approval", override ? req.auth.user.id : standing ? policy!.approved_by : null, standing ? new Date() : null,
-        override ? "Admin Override: the admin's own backup in a permitted non-production environment" : standing ? `standing approval of the policy ${policy!.name}` : null,
-        standing && !override ? policy!.id : null, key]);
-    if (override) await query("UPDATE recovery_jobs SET admin_override = true WHERE id = $1", [j!.id]);
-    await audit(req.auth.user, "recovery.export.requested", { type: "recovery_job", id: j!.id },
-      { server: agent.serverName, target: key, name: preview.application.name, backupType: type, store: s3 ? s3.name : null, risk: preview.risk, policy: policy?.id ?? null, standingApproval: standing && !override, adminOverride: override, reason }, clientIp(req));
-    if (standing) void startExport(j!.id);
-    return { id: j!.id, risk: preview.risk, started: standing,
-      note: override ? "Started (Admin Override, recorded)." : standing ? `Started under the approved policy ${policy!.name}.` : policy ? "This run includes secrets or downtime: a SOC lead or admin approves it." : "No approved policy covers this yet: a SOC lead or admin approves this backup." };
   }
 
   // ---- Jobs ------------------------------------------------------------------------------------------------------------
@@ -436,9 +383,11 @@ export class RecoveryExportsController {
   @Get("packages/:id/files")
   @Roles(...ENGINEERS)
   async files(@Param("id") id: string) {
-    const p = await one<{ index: { files?: Array<{ name: string; bytes: number; sha256: string; snapshot?: string }> } }>("SELECT index FROM recovery_packages WHERE id = $1 AND deleted_at IS NULL", [uuid(id)]);
+    const p = await one<{ index: { files?: Array<{ name: string; bytes: number; sha256: string | null; snapshot?: string; files?: number; paths?: string[] }> } }>("SELECT index FROM recovery_packages WHERE id = $1 AND deleted_at IS NULL", [uuid(id)]);
     if (!p) throw new NotFoundException();
-    return (p.index.files ?? []).filter((f) => f.snapshot).map((f) => ({ name: f.name, bytes: f.bytes, sha256: f.sha256, snapshot: f.snapshot!.slice(0, 8) }));
+    // A folder snapshot downloads as one tar (up to 2 GiB; anything larger: the retrieval command, straight from S3).
+    return (p.index.files ?? []).filter((f) => f.snapshot).map((f) => ({ name: f.name, bytes: f.bytes, sha256: f.sha256, snapshot: f.snapshot!.slice(0, 8), folder: !f.sha256,
+      files: f.files ?? null, paths: f.paths ?? null, downloadable: !!f.sha256 || f.bytes <= DOWNLOAD_MAX }));
   }
 
   /** A command that fetches the backup onto another machine straight from S3 (one-hour read-only session), after the password. */
@@ -502,7 +451,9 @@ export class RecoveryExportsController {
     if (p.store_kind === "s3") {
       // One file of an S3 backup, streamed from S3 when the link is opened (nothing is kept in OpsX).
       const file = String(b?.file ?? "");
-      if (!(await this.files(p.id)).some((f) => f.name === file)) throw new BadRequestException("Choose a file of this backup.");
+      const pick = (await this.files(p.id)).find((f) => f.name === file);
+      if (!pick) throw new BadRequestException("Choose a file of this backup.");
+      if (!pick.downloadable) throw new BadRequestException("This part is larger than 2 GiB: use the retrieval command, which fetches it straight from S3 to the machine that needs it.");
       DOWNLOADS.set(token, { pkg: p.name, id: p.id, user: req.auth.user.id, until: Date.now() + 10 * 60_000, file });
       await audit(req.auth.user, "recovery.package.download_link", { type: "recovery_package", id: p.id }, { package: p.name, file, expires: "10 minutes" }, clientIp(req));
       return { url: `/api/recovery/downloads/${token}`, expiresInSeconds: 600, file };
@@ -535,6 +486,7 @@ export class RecoveryExportsController {
   }
 }
 
+const DOWNLOAD_MAX = 2 * 1024 ** 3;
 const DOWNLOADS = new Map<string, { pkg: string; id: string; user: string; until: number; file?: string }>();
 
 // Downloads by a one-use link (10 minutes): a file of a backup in S3, or an older package in OpsX's volume.
@@ -554,8 +506,8 @@ export class RecoveryTransferController {
       const got = await dumpFile(d.id, d.file);
       if (!got) throw new NotFoundException("The backup or its storage is gone.");
       res.setHeader("Content-Type", "application/octet-stream");
-      res.setHeader("Content-Length", String(got.file.bytes));
-      res.setHeader("Content-Disposition", `attachment; filename="${d.file.replace(/[^A-Za-z0-9._-]/g, "_")}"`);
+      if (!got.tar) res.setHeader("Content-Length", String(got.file.bytes));
+      res.setHeader("Content-Disposition", `attachment; filename="${d.file.replace(/[^A-Za-z0-9._-]/g, "_")}${got.tar ? ".tar" : ""}"`);
       got.proc.stdout.pipe(res);
       got.proc.on("close", (code) => {
         void audit({ system: "recovery" }, code === 0 ? "recovery.package.downloaded" : "recovery.package.download_failed", { type: "recovery_package", id: d.id }, { package: d.pkg, file: d.file, by: d.user });

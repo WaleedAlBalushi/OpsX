@@ -4,7 +4,7 @@ import { backupStorage } from "./backup";
 import { agentOf } from "./channel";
 import { applyPolicyRetention, continueJob, jobOf, notifyProblem, startExport } from "./jobs";
 import { planExport } from "./planner";
-import { expandScope, nextRun, parseSchedule, type PolicyScope, type Schedule, type ScopeServer } from "./policies";
+import { expandScope, expandSelection, groupOf, nextRun, parseSchedule, type PolicyScope, type Schedule, type ScopeServer } from "./policies";
 import { runSelfBackup } from "./self";
 import { ensureS3Store } from "./store";
 
@@ -19,34 +19,30 @@ const ACTIVE = "('approved', 'preparing', 'running', 'waiting')";
 
 export interface PolicyRow {
   id: string; name: string; scope: PolicyScope; backup_type: string; schedule: Schedule; keep_last: number; retries: number; rate_mib: number | null;
+  include_secrets?: boolean; secrets_authorized_by?: string | null;
   state: string; approved_by: string | null; approved_at: Date | null; created_by: string | null; next_run_at: Date | null; last_run_at: Date | null;
 }
 
 /** Servers a policy may reach (agents set up, not deleted), with their newest discovery. */
 export async function scopeServers(customers: ReadonlySet<string> | null = null): Promise<ScopeServer[]> {
-  const rows = await query<{ id: string; name: string; customer_id: string | null; inventory: Record<string, unknown> | null; exports: unknown; version: string | null }>(
-    `SELECT s.id, s.name, s.customer_id, a.inventory, a.agent_info->'exports' AS exports, a.agent_info->>'version' AS version
+  const rows = await query<{ id: string; name: string; customer_id: string | null; tags: Record<string, unknown> | null; inventory: Record<string, unknown> | null; exports: unknown; version: string | null; custom: string[] | null }>(
+    `SELECT s.id, s.name, s.customer_id, s.tags, a.inventory, a.agent_info->'exports' AS exports, a.agent_info->>'version' AS version,
+       (SELECT array_agg(c.path ORDER BY c.path) FROM recovery_custom_paths c WHERE c.server_id = s.id) AS custom
      FROM recovery_agents a JOIN servers s ON s.id = a.server_id AND s.deleted_at IS NULL WHERE a.enabled ORDER BY s.name`);
   return rows.filter((r) => !customers || (r.customer_id !== null && customers.has(r.customer_id)))
-    .map((r) => ({ id: r.id, name: r.name, customerId: r.customer_id, inventory: r.inventory, ready: !!r.exports && !!r.version }));
-}
-
-/** The active, approved policy whose scope covers this target now (its approval stands for "Back up now" too). */
-export async function policyCovering(serverId: string, key: string): Promise<PolicyRow | null> {
-  const servers = (await scopeServers()).filter((s) => s.id === serverId);
-  for (const p of await query<PolicyRow>("SELECT * FROM backup_policies WHERE state = 'active' AND approved_by IS NOT NULL ORDER BY created_at")) {
-    if (expandScope(p.scope, servers).targets.some((t) => t.serverId === serverId && t.key === key)) return p;
-  }
-  return null;
+    .map((r) => ({ id: r.id, name: r.name, customerId: r.customer_id, tags: r.tags, group: groupOf({ customerId: r.customer_id, tags: r.tags }), inventory: r.inventory,
+      ready: !!r.exports && !!r.version, customPaths: r.custom ?? [] }));
 }
 
 /** One run of a policy now: queue its targets. by = the user who asked, or "schedule". */
 export async function runPolicy(p: PolicyRow, by: { id: string | null; label: string }): Promise<{ queued: number; waiting: number; skipped: Array<{ server: string; key: string | null; why: string }> }> {
   const out = { queued: 0, waiting: 0, skipped: [] as Array<{ server: string; key: string | null; why: string }> };
-  if (p.scope.level === "opsx") {
+  const servers = await scopeServers();
+  const withOpsx = p.scope.level === "opsx" || (p.scope.level === "selection" && expandSelection(p.scope.selection ?? {}, servers).opsx);
+  if (withOpsx) {
     void runSelfBackup(p.id, by.label).catch((e: unknown) => notifyProblem(`:red_circle: OpsX's own backup failed (${p.name}): ${(e as Error).message}`));
-    out.queued = 1;
-    return out;
+    out.queued++;
+    if (p.scope.level === "opsx") return out;
   }
   const st = await backupStorage();
   if (!st) {
@@ -55,17 +51,19 @@ export async function runPolicy(p: PolicyRow, by: { id: string | null; label: st
   }
   const store = await ensureS3Store(st.bucket);
   if (!store) throw new Error("The S3 store record couldn't be made.");
-  const { targets, skipped } = expandScope(p.scope, await scopeServers());
+  const { targets, skipped } = expandScope(p.scope, servers);
   out.skipped.push(...skipped.map((s) => ({ server: s.serverName, key: s.key, why: s.why })));
-  const ready = new Set((await scopeServers()).filter((s) => s.ready).map((s) => s.id));
+  const ready = new Set(servers.filter((s) => s.ready).map((s) => s.id));
   for (const t of targets) {
     if (!ready.has(t.serverId)) continue; // listed in skipped already
-    if (await one(`SELECT 1 FROM recovery_jobs WHERE policy_id = $1 AND server_id = $2 AND target_key = $3 AND state IN ('pending_approval', ${ACTIVE.slice(1, -1)})`, [p.id, t.serverId, t.key])) {
-      out.skipped.push({ server: t.serverName, key: t.key, why: "the previous run of this policy is still queued or running" });
+    // Never twice at once: two schedules covering the same item, or a run still going, don't queue it again.
+    if (await one(`SELECT 1 FROM recovery_jobs WHERE server_id = $1 AND target_key = $2 AND state IN ('pending_approval', ${ACTIVE.slice(1, -1)})`, [t.serverId, t.key])) {
+      out.skipped.push({ server: t.serverName, key: t.key, why: "already queued or running" });
       continue;
     }
     const inv = await one<{ inventory: Record<string, unknown> }>("SELECT inventory FROM recovery_agents WHERE server_id = $1", [t.serverId]);
-    const plan = planExport(inv!.inventory, { apps: [t.key], linux: false, backupType: p.backup_type as "config" | "data" | "complete", rateMiB: p.rate_mib ?? undefined });
+    const secrets = p.include_secrets && p.secrets_authorized_by ? ((inv!.inventory.secrets as Array<{ path: string }> | undefined) ?? []).map((x) => x.path) : [];
+    const plan = planExport(inv!.inventory, { apps: [t.key], linux: false, backupType: p.backup_type as "config" | "data" | "complete", rateMiB: p.rate_mib ?? undefined, secrets });
     if (!plan.components.length || !plan.application) {
       out.skipped.push({ server: t.serverName, key: t.key, why: "nothing to back up for this target in the newest discovery" });
       continue;
@@ -74,11 +72,12 @@ export async function runPolicy(p: PolicyRow, by: { id: string | null; label: st
       out.skipped.push({ server: t.serverName, key: t.key, why: "needs downtime: a maintenance backup is approved separately each time" });
       continue;
     }
-    const standing = plan.risk !== "high";
+    // Routine runs go ahead under the schedule; secrets only when a SOC lead or admin authorised them for this schedule.
+    const standing = !plan.downtime && (plan.risk !== "high" || (!!p.secrets_authorized_by && plan.secrets.some((x) => x.included)));
     const j = await one<{ id: string }>(
       `INSERT INTO recovery_jobs (kind, server_id, server_name, store_id, options, preview, risk, reason, state, requested_by, decided_by, decided_at, decision_note, policy_id, target_key)
        VALUES ('export', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-      [t.serverId, t.serverName, store.id, JSON.stringify({ apps: [t.key], linux: false, backupType: p.backup_type, rateMiB: p.rate_mib ?? undefined }), JSON.stringify(plan), plan.risk,
+      [t.serverId, t.serverName, store.id, JSON.stringify({ apps: [t.key], linux: false, backupType: p.backup_type, rateMiB: p.rate_mib ?? undefined, secrets }), JSON.stringify(plan), plan.risk,
         `${by.label === "schedule" ? "Scheduled" : `Run now by ${by.label}`}: policy ${p.name}`.slice(0, 500), standing ? "approved" : "pending_approval",
         by.id ?? p.created_by, standing ? p.approved_by : null, standing ? new Date() : null,
         standing ? `standing approval of the policy ${p.name}` : null, p.id, t.key]);

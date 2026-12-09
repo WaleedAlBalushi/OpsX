@@ -39,6 +39,7 @@ import { EnvironmentRecoveryController } from "./recovery/recovery.controller";
 import { RecoveryExportsController, RecoveryTransferController } from "./recovery/exports.controller";
 import { BackupStorageController } from "./recovery/storage.controller";
 import { RecoveryEnvironmentController } from "./recovery/environment.controller";
+import { RecoveryWorkspaceController } from "./recovery/workspace.controller";
 import { EnvironmentsController } from "./onboarding/environments.controller";
 import { OnboardingController } from "./onboarding/onboarding.controller";
 import { CloudController } from "./cloud/cloud.controller";
@@ -97,6 +98,7 @@ import { CustomerIngestionController } from "./assurance/customer-ingestion.cont
     ServerFilesController,
     BackupStorageController,
     RecoveryEnvironmentController,
+    RecoveryWorkspaceController,
     EnvironmentRecoveryController,
     RecoveryExportsController,
     RecoveryTransferController,

@@ -176,7 +176,7 @@ export function resticFor(arch: string | null) {
   return { version: RESTIC_VERSION, url: `https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${a}.bz2`, sha256: RESTIC_SHA256[`linux_${a}`] };
 }
 
-async function readerOf(r: RepoRow, st: Storage): Promise<Creds> {
+export async function readerOf(r: RepoRow, st: Storage): Promise<Creds> {
   const sc = scopeOf(r);
   return assume(st, "Reader", { customer: sc.customer, server: sc.server }, sessionPolicy(st, "Reader", sc));
 }
@@ -201,10 +201,41 @@ export async function forgetBackup(repoId: string, jobId: string): Promise<numbe
   return ids.length;
 }
 
-interface IndexFile { name: string; bytes: number; sha256: string; snapshot?: string }
+interface IndexFile { name: string; bytes: number; sha256: string | null; snapshot?: string; kind?: string; files?: number; paths?: string[] }
+/** Dumps up to this size are read back in full and hashed; anything larger, and folders, are checked from S3's listing. */
+const READ_BACK_MAX = 1024 ** 3;
 
-/** Reads every file of a backup back from S3 with a retrieval (read-only) session and compares its SHA-256 with what the
- *  server recorded: proof the backup can be retrieved intact. The data goes through OpsX only to be hashed. */
+/** One snapshot's listing from S3 (metadata only): how many files, and how many bytes they hold. */
+async function listing(snapshot: string, url: string, pw: string, c: Creds, region: string): Promise<{ files: number; bytes: number; err: string; code: number }> {
+  return new Promise((resolve) => {
+    const proc = resticStream(["ls", "--json", "--no-lock", snapshot], url, pw, c, region);
+    let buf = "";
+    let files = 0;
+    let bytes = 0;
+    let err = "";
+    const take = (line: string) => {
+      try {
+        const j = JSON.parse(line) as { type?: string; struct_type?: string; size?: number };
+        if (j.type === "file") { files++; bytes += j.size ?? 0; }
+      } catch {
+        /* not a node line */
+      }
+    };
+    proc.stdout.on("data", (d: Buffer) => {
+      buf += d.toString();
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      lines.forEach(take);
+    });
+    proc.stderr.on("data", (d: Buffer) => (err += d.toString()));
+    proc.on("close", (code) => { if (buf) take(buf); resolve({ files, bytes, err, code: code ?? 1 }); });
+  });
+}
+
+/** Checks a backup in S3 with a retrieval (read-only) session: database dumps and documents up to 1 GiB are read back and
+ *  their SHA-256 compared; folders and larger files are listed from the snapshot and every file and byte counted against
+ *  what the server recorded. Nothing large passes through OpsX; the stored data itself is re-read in rotation by the
+ *  daily repository check (restic check --read-data-subset). */
 export async function verifyBackup(pkgId: string): Promise<{ ok: boolean; detail: string }> {
   const p = await one<{ repo_id: string | null; index: { files?: IndexFile[] } }>("SELECT repo_id, index FROM recovery_packages WHERE id = $1", [pkgId]);
   const st = await backupStorage();
@@ -215,7 +246,20 @@ export async function verifyBackup(pkgId: string): Promise<{ ok: boolean; detail
   const url = repoUrl(st, scopeOf(r));
   const pw = open(r.password_sealed);
   let total = 0;
+  let readBack = 0;
+  let listed = 0;
   for (const f of files) {
+    if (!f.sha256 || f.bytes > READ_BACK_MAX) {
+      const l = await listing(f.snapshot!, url, pw, c, st.region);
+      if (l.code !== 0) return { ok: false, detail: `${f.name}: Restic couldn't list it in S3: ${explainRestic(l.err).reason}` };
+      const wantFiles = f.sha256 ? 1 : f.files ?? null;
+      if ((wantFiles !== null && l.files < wantFiles) || l.bytes !== f.bytes)
+        return { ok: false, detail: `${f.name}: S3 holds ${l.files} file(s), ${l.bytes} bytes; the server recorded ${wantFiles ?? "?"} file(s), ${f.bytes} bytes.` };
+      listed++;
+      total += l.bytes;
+      continue;
+    }
+    readBack++;
     const got = await new Promise<{ sha: string; bytes: number; err: string; code: number }>((resolve) => {
       const h = createHash("sha256");
       let bytes = 0;
@@ -229,7 +273,8 @@ export async function verifyBackup(pkgId: string): Promise<{ ok: boolean; detail
     if (got.sha !== f.sha256 || got.bytes !== f.bytes) return { ok: false, detail: `${f.name}: read back ${got.bytes} bytes with another SHA-256 than the server recorded.` };
     total += got.bytes;
   }
-  return { ok: files.length > 0, detail: files.length ? `${files.length} file(s), ${total} bytes read back from S3 with a retrieval session; every SHA-256 matches.` : "No file to read back." };
+  return { ok: files.length > 0, detail: files.length ? [readBack ? `${readBack} dump(s) and document(s) read back, every SHA-256 matching` : null,
+    listed ? `${listed} folder or large-file snapshot(s) listed in S3 with every file and byte present` : null].filter(Boolean).join("; ") + ` (${total} bytes in all).` : "Nothing to check." };
 }
 
 /** Checks a backup now and records the result (background; one at a time per backup). */
@@ -256,7 +301,9 @@ export async function dumpFile(pkgId: string, name: string) {
   const r = p?.repo_id ? await repoOf(p.repo_id) : null;
   if (!f || !st || !r) return null;
   const c = await readerOf(r, st);
-  return { file: f, proc: resticStream(["dump", "--no-lock", f.snapshot!, `/${f.name.replace(/\//g, "__")}`], repoUrl(st, scopeOf(r)), open(r.password_sealed), c, st.region) };
+  // A dump or document is one file; a folder snapshot comes as one tar of everything in it.
+  const args = f.sha256 ? ["dump", "--no-lock", f.snapshot!, `/${f.name.replace(/\//g, "__")}`] : ["dump", "--no-lock", "--archive", "tar", f.snapshot!, "/"];
+  return { file: f, tar: !f.sha256, proc: resticStream(args, repoUrl(st, scopeOf(r)), open(r.password_sealed), c, st.region) };
 }
 
 const sh = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -289,16 +336,18 @@ export function retrievalText(os: "linux" | "windows", name: string, indexFiles:
       `A=amd64; H=${RESTIC_SHA256.linux_amd64}; [ "$(uname -m)" = aarch64 ] && A=arm64 && H=${RESTIC_SHA256.linux_arm64}`,
       `[ -x ./restic ] || { curl -fsSLo restic.bz2 ${base}linux_$A.bz2 && echo "$H  restic.bz2" | sha256sum -c - && ${BUNZIP("restic.bz2", "restic")} && chmod +x restic; }`,
       `export ${env.map(([k, v]) => `${k}=${sh(v)}`).join(" ")}`,
-      ...files.map((f) => `echo ${sh(`${f.sha256}  ${f.file}`)} | sha256sum -c --status - 2>/dev/null || ./restic restore --no-lock --no-cache ${f.snapshot} --target .`),
-      `printf '%s\\n' ${files.map((f) => sh(`${f.sha256}  ${f.file}`)).join(" ")} | sha256sum -c - && echo "Done: the files are in $PWD (see APPLICATION.md)."`,
+      ...files.map((f) => (f.sha256 ? `echo ${sh(`${f.sha256}  ${f.file}`)} | sha256sum -c --status - 2>/dev/null || ./restic restore --no-lock --no-cache ${f.snapshot} --target .`
+        : `./restic restore --no-lock --no-cache ${f.snapshot} --target . --overwrite if-changed --verify`)),
+      `printf '%s\\n' ${files.filter((f) => f.sha256).map((f) => sh(`${f.sha256}  ${f.file}`)).join(" ")} | sha256sum -c - && echo "Done: the files are in $PWD (see APPLICATION.md and SERVER.md)."`,
     ]
     : [
       `# OpsX: retrieve ${p.name} straight from S3 (PowerShell; session valid until ${c.expiration?.toISOString() ?? "one hour"}). Run it again to finish an interrupted one.`,
       `$ErrorActionPreference = "Stop"; $D = ${ps(p.name)}; New-Item -ItemType Directory -Force $D | Out-Null; Set-Location $D`,
       `if (-not (Test-Path restic.exe)) { Invoke-WebRequest -UseBasicParsing -Uri ${ps(`${base}windows_amd64.zip`)} -OutFile restic.zip; if ((Get-FileHash restic.zip -Algorithm SHA256).Hash.ToLower() -ne ${ps(RESTIC_SHA256.windows_amd64)}) { throw "The Restic download doesn't match its SHA-256." }; Expand-Archive restic.zip -DestinationPath rz -Force; Move-Item (Get-ChildItem rz -Filter *.exe -Recurse | Select-Object -First 1).FullName restic.exe; Remove-Item -Recurse rz, restic.zip }`,
       ...env.map(([k, v]) => `$env:${k} = ${ps(v)}`),
-      ...files.map((f) => `if (-not ((Test-Path ${ps(f.file)}) -and (Get-FileHash ${ps(f.file)} -Algorithm SHA256).Hash.ToLower() -eq ${ps(f.sha256)})) { .\\restic.exe restore --no-lock --no-cache ${f.snapshot} --target . }`),
-      ...files.map((f) => `if ((Get-FileHash ${ps(f.file)} -Algorithm SHA256).Hash.ToLower() -ne ${ps(f.sha256)}) { throw ${ps(`${f.file} doesn't match its SHA-256`)} }`),
+      ...files.map((f) => (f.sha256 ? `if (-not ((Test-Path ${ps(f.file)}) -and (Get-FileHash ${ps(f.file)} -Algorithm SHA256).Hash.ToLower() -eq ${ps(f.sha256)})) { .\\restic.exe restore --no-lock --no-cache ${f.snapshot} --target . }`
+        : `.\\restic.exe restore --no-lock --no-cache ${f.snapshot} --target . --overwrite if-changed --verify`)),
+      ...files.filter((f) => f.sha256).map((f) => `if ((Get-FileHash ${ps(f.file)} -Algorithm SHA256).Hash.ToLower() -ne ${ps(f.sha256!)}) { throw ${ps(`${f.file} doesn't match its SHA-256`)} }`),
       `Write-Host "Done: the files are in $PWD (see APPLICATION.md)."`,
     ];
   return lines.join("\n");
@@ -337,7 +386,9 @@ export async function maintainRepo(r: RepoRow, st: Storage): Promise<{ stored: n
     } else await audit(SYSTEM, "backup.repository.prune_failed", { type: "backup_repo", id: r.id }, explainRestic(p.err || p.out));
   }
   const measured = await measureRepo(r, st, m);
-  const c = await restic(["check"], url, pw, m, st.region, 30 * 60_000);
+  // Structure every day, and a different 1/30 of the stored data itself each day: all of it re-read within a month.
+  const slice = (Math.floor(Date.now() / 86_400_000) % 30) + 1;
+  const c = await restic(["check", "--read-data-subset", `${slice}/30`], url, pw, m, st.region, 60 * 60_000);
   const checkOk = c.code === 0;
   const why = checkOk ? null : explainRestic(`${c.err}\n${c.out}`);
   // A lock held by a backup that started meanwhile isn't a broken repository: try again later, record nothing as failed.

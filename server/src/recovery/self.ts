@@ -129,11 +129,16 @@ export async function runSelfBackup(policyId: string | null, by: string): Promis
     // 2. The deployment description and 3. the master key, escrowed (never in the repository itself).
     const dep = await deployment(inst);
     const depFile = await storeStream(bufferStream(Buffer.from(JSON.stringify(dep, null, 2))), "opsx-deployment.json", env, tags);
+    // 4. The environment it manages, described (servers, items, versions, where each backup is): reference for a rebuild.
+    const envDocs = await environmentDocs().catch((e: unknown) => ({ body: { error: (e as Error).message }, markdown: `Environment description not made: ${(e as Error).message}` }));
+    const envJson = await storeStream(bufferStream(Buffer.from(JSON.stringify(envDocs.body, null, 2))), "environment.json", env, tags);
+    const envMd = await storeStream(bufferStream(Buffer.from(envDocs.markdown)), "ENVIRONMENT.md", env, tags);
     await escrowText(st, `${scopeOf(repo).customer}/${inst}/opsx-master-key.age`, `${config.masterKey()}\n`);
-    const files = [dbFile, depFile].map((f) => ({ name: f.name, bytes: f.bytes, sha256: f.sha256, snapshot: f.snapshot, dataAdded: f.dataAdded }));
+    const files = [dbFile, depFile, envJson, envMd].map((f) => ({ name: f.name, bytes: f.bytes, sha256: f.sha256, snapshot: f.snapshot, dataAdded: f.dataAdded }));
     const checks = [
       { name: "database dumped (pg_dump)", ok: dbFile.checkOk === true && toc > 0, detail: dbFile.checkOk ? `${toc} table-of-contents entries read back with pg_restore` : "pg_restore couldn't read the dump back" },
       { name: "deployment description", ok: true, detail: `${(dep.migrations as string[]).length} migrations, version ${config.version}` },
+      { name: "environment description", ok: !("error" in envDocs.body), detail: "error" in envDocs.body ? String(envDocs.body.error) : "every server and item, with where each backup is" },
       { name: "master key escrowed for the recovery keys", ok: true, detail: `${keys.keys.length} recovery key(s)` },
     ];
     const complete = checks.every((c) => c.ok);
@@ -161,21 +166,38 @@ export async function runSelfBackup(policyId: string | null, by: string): Promis
   }
 }
 
-/** An environment manifest, stored in OpsX's own repository (encrypted by Restic; its password escrowed). */
-export async function storeManifest(id: string, body: Obj, markdown: string): Promise<{ snapshot: string | null; error: string | null }> {
-  try {
-    const st = await backupStorage();
-    if (!st) return { snapshot: null, error: "The backup storage isn't tested yet; the manifest is kept in OpsX only." };
-    const repo = await selfRepo(st);
-    await ensureRepo(repo, st);
-    const w = await writerSession(repo, st);
-    const env = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", RESTIC_REPOSITORY: repoUrl(st, scopeOf(repo)), RESTIC_PASSWORD: repoPassword(repo),
-      AWS_ACCESS_KEY_ID: w.accessKeyId, AWS_SECRET_ACCESS_KEY: w.secretAccessKey, AWS_SESSION_TOKEN: w.sessionToken, AWS_DEFAULT_REGION: st.region };
-    const tags = [`opsx-manifest=${id}`, "opsx-app=opsx-self", "opsx-type=manifest"];
-    const a = await storeStream(bufferStream(Buffer.from(JSON.stringify(body, null, 2))), `environment-manifest-${id.slice(0, 8)}.json`, env, tags);
-    await storeStream(bufferStream(Buffer.from(markdown)), `environment-manifest-${id.slice(0, 8)}.md`, env, tags);
-    return { snapshot: a.snapshot, error: null };
-  } catch (e) {
-    return { snapshot: null, error: (e as Error).message.slice(0, 300) };
-  }
+/** The whole environment, described for a rebuild elsewhere (servers, items, versions, where each item's backup is):
+ *  stored with every OpsX backup, so the bucket alone still says what existed if OpsX is gone. */
+async function environmentDocs(): Promise<{ body: Obj; markdown: string }> {
+  const { scopeServers } = await import("./policy-run");
+  const { itemStatuses, signatures, tkey } = await import("./status");
+  const { resourcesOf } = await import("./resources");
+  const { buildManifest } = await import("./manifest");
+  const { repoPrefix } = await import("./s3");
+  const servers = await scopeServers();
+  const policies = await query<import("./policy-run").PolicyRow>("SELECT * FROM backup_policies");
+  const statuses = await itemStatuses(policies, servers);
+  const sigs = await signatures();
+  const names = new Map((await query<{ id: string; name: string }>("SELECT s.id, c.name FROM servers s JOIN customers c ON c.id = s.customer_id")).map((r) => [r.id, r.name]));
+  const resources = servers.filter((s) => s.inventory).flatMap((s) =>
+    resourcesOf({ id: s.id, name: s.name, customer: names.get(s.id) ?? null, discoveredAt: null, agentVersion: null }, s.inventory!, sigs, (k) => statuses.get(tkey(s.id, k))));
+  const pk = await query<{ id: string; name: string; server_id: string | null; target_key: string; created_at: string; state: string; integrity_ok: boolean | null; repo_id: string | null;
+    index: { files?: Array<{ name: string; snapshot?: string; bytes: number; sha256: string | null }> }; components: Obj[] }>(
+    `SELECT DISTINCT ON (p.server_id, p.target_key) p.id, p.name, p.server_id, p.target_key, p.created_at, p.state, p.integrity_ok, p.repo_id, p.index, p.components
+     FROM recovery_packages p WHERE p.deleted_at IS NULL AND p.target_key IS NOT NULL AND p.repo_id IS NOT NULL
+     ORDER BY p.server_id, p.target_key, (p.state = 'complete' AND p.integrity_ok IS TRUE) DESC, p.created_at DESC`);
+  const repos = new Map((await query<import("./backup").RepoRow>("SELECT * FROM backup_repos")).map((r) => [r.id, r]));
+  const cloud = await query<{ type: string; id: string; name: string | null; region: string; state: string | null; config: Obj }>(
+    "SELECT type, resource_id AS id, name, region, state, config FROM aws_resources WHERE gone_at IS NULL ORDER BY type, resource_id LIMIT 2000").catch(() => []);
+  const st = await backupStorage();
+  return buildManifest({
+    at: new Date().toISOString(), destination: null, scopeLabel: "whole environment",
+    servers: servers.map((s) => ({ id: s.id, name: s.name, customer: names.get(s.id) ?? null, inventory: s.inventory, discoveredAt: null })),
+    resources, cloud,
+    backups: pk.map((p) => ({ serverId: p.server_id, target: p.target_key, packageId: p.id, name: p.name, at: p.created_at, complete: p.state === "complete", verified: p.integrity_ok,
+      repository: p.repo_id && repos.get(p.repo_id) ? repoPrefix(scopeOf(repos.get(p.repo_id)!)) : "?",
+      files: (p.index.files ?? []).filter((f) => f.snapshot).map((f) => ({ name: f.name, snapshot: f.snapshot!, bytes: f.bytes, sha256: f.sha256 ?? "" })), restore: p.components })),
+    opsx: { installationId: await installationId(), lastBackupAt: null, repository: null },
+    storage: st ? { bucket: st.bucket, region: st.region } : null,
+  });
 }

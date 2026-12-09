@@ -84,7 +84,7 @@ const SYSTEM_BIND = /^\/(proc|sys|dev|run|var\/run)(\/|$)|^\/etc\/(localtime|tim
 export const bindsOf = (containers: Obj[]) =>
   [...new Set(containers.flatMap((c) => arr(c.mounts).filter((m) => m.type === "bind").map((m) => String(m.source ?? ""))))].filter((p) => isPath(p) && p !== "/" && !SYSTEM_BIND.test(p)).sort();
 /** The recovery agent's own home, state and settings: OpsX's plumbing, never offered as data to back up. */
-export const OPSX_AGENT = /^\/(home\/opsx-recover|var\/lib\/opsx-recover|etc\/opsx)(\/|$)/;
+export const OPSX_AGENT = /^\/(home\/opsx-[^/]+|var\/lib\/opsx-recover|var\/lib\/opsx-restore|etc\/opsx|usr\/local\/lib\/opsx|opt\/containerd|var\/snap)(\/|$)|^\/usr\/local\/bin\/opsx-/;
 const sizeOf = (inv: Obj, path: string): number | null => num(arr(inv.sizes).find((s) => s.path === path)?.bytes);
 
 /**
@@ -92,7 +92,7 @@ const sizeOf = (inv: Obj, path: string): number | null => num(arr(inv.sizes).fin
  * whole, each compose project, each container outside a project, and folders (discovery's candidates, custom services'
  * folders, unrecognised programs' folders). Same keys planExport takes in `apps`.
  */
-export function targetsOf(inv: Obj): AppSummary[] {
+export function targetsOf(inv: Obj, custom: string[] = []): AppSummary[] {
   const res = appsOf(inv);
   res.push({ key: "system:settings", name: "System settings (systemd units, cron, sysctl, limits)", adapter: "linux", support: "supported", version: null, bytes: num((inv.system as Obj | undefined)?.["/etc"]) });
   const d = (inv.docker ?? null) as Obj | null;
@@ -118,6 +118,8 @@ export function targetsOf(inv: Obj): AppSummary[] {
     const cwd = str(p.cwd);
     if (cwd && isPath(cwd) && !["/", "/root"].includes(cwd) && !/^\/(proc|sys|dev|run|tmp)(\/|$)/.test(cwd) && !claimed.some((c) => under(cwd, c))) dirs.set(cwd, dirs.get(cwd) ?? `working folder of ${String(p.name)}`);
   }
+  // Folders and files an engineer added by hand (what discovery can't know about).
+  for (const p of custom) if (isPath(p) && !OPSX_AGENT.test(p)) dirs.set(p, dirs.has(p) ? `${dirs.get(p)!}, added by you` : "added by you");
   for (const [path, why] of dirs) if (!OPSX_AGENT.test(path)) res.push({ key: `dir:${path}`, name: `Folder ${path} (${why})`, adapter: "files", support: "generic", version: null, bytes: sizeOf(inv, path) ?? num(arr(inv.candidates).find((c) => c.path === path)?.bytes) });
   return res;
 }
@@ -293,9 +295,12 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
     partBytes: Math.min(4096, Math.max(16, Math.round(o.partMiB ?? 1024))) * 1024 * 1024,
     rateBytes: Math.max(0, Math.round(o.rateMiB ?? 50)) * 1024 * 1024,
     backupType: type,
-    application: o.apps?.length === 1 && !o.folders?.length ? (targetsOf(inv).find((a) => a.key === o.apps![0]) ?? null) : null,
+    application: o.apps?.length === 1 && !o.folders?.length ? (targetsOf(inv, customOf(o.apps[0]!)).find((a) => a.key === o.apps![0]) ?? null) : null,
   };
 }
+
+/** A folder or file an engineer added by hand is its own target (checked against the agent's scope like any other path). */
+const customOf = (key: string): string[] => (key.startsWith("dir:") && isPath(key.slice(4)) ? [key.slice(4)] : []);
 
 /** Paths in a plan that fall outside the agent's own scope (recovery.conf ROOTS/DENY as last reported by `info`). */
 export function outOfScope(p: Preview, scope: { roots?: string[]; deny?: string[] }): string[] {

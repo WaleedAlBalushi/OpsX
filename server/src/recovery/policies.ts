@@ -1,15 +1,79 @@
 // Backup policies (ADR-0026 §4, §6): when a policy runs (time zones, days, intervals), what its scope covers in the
 // newest discoveries, and which old backups retention may remove. Pure and unit-tested; the worker does the rest.
 
-import { targetsOf } from "./planner";
+import { targetsOf, type AppSummary } from "./planner";
 
 type Obj = Record<string, unknown>;
 const arr = <T = Obj>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 export type ScheduleKind = "interval" | "daily" | "weekly" | "monthly";
 export interface Schedule { kind: ScheduleKind; everyHours?: number; times?: string[]; weekdays?: number[]; monthDays?: number[]; tz: string }
-export type ScopeLevel = "target" | "server" | "servers" | "customer" | "unassigned" | "environment" | "opsx";
-export interface PolicyScope { level: ScopeLevel; serverIds?: string[]; customerId?: string; targets?: Array<{ serverId: string; key: string }>; includeFolders?: boolean; exclude?: string[] }
+export type ScopeLevel = "target" | "server" | "servers" | "customer" | "unassigned" | "environment" | "opsx" | "selection";
+export interface PolicyScope { level: ScopeLevel; serverIds?: string[]; customerId?: string; targets?: Array<{ serverId: string; key: string }>; includeFolders?: boolean; exclude?: string[];
+  selection?: Selection }
+
+/**
+ * What an engineer ticked in the environment tree. A ticked group or server stays live: what discovery finds there later
+ * is covered too. Single items are kept as they are; unticked items under a ticked parent are exclusions.
+ */
+export interface Selection {
+  all?: boolean;
+  /** "customer:<id>", "internal", "shared", "unassigned" */
+  groups?: string[];
+  servers?: string[];
+  targets?: Array<{ serverId: string; key: string }>;
+  exclude?: Array<{ serverId: string; key: string }>;
+  /** OpsX itself (also covered by `all` and by the "internal" group). */
+  opsx?: boolean;
+}
+
+/** The server's group in the tree: its customer, else what its tags say (internal, shared), else unassigned. */
+export function groupOf(s: { customerId: string | null; tags?: Record<string, unknown> | null }): string {
+  if (s.customerId) return `customer:${s.customerId}`;
+  const o = String((s.tags ?? {}).ownership ?? (s.tags ?? {}).scope ?? "").toLowerCase();
+  return o === "internal" || o === "shared" ? o : "unassigned";
+}
+
+/** Targets a whole server contributes when it is ticked: everything that can be saved, folders included. A database in
+ *  a container goes with its project; OpsX's own install is OpsX itself; "all of Docker" is its projects one by one. */
+export function eligibleTargets(inv: Obj, custom: string[] = []): AppSummary[] {
+  const inDb = new Set(arr(inv.apps).filter((a) => typeof a.container === "string").map((a) => `${String(a.adapter)}:${String(a.container)}`));
+  return targetsOf(inv, custom).filter((t) => t.key !== "docker:docker" && t.adapter !== "opsx" && !inDb.has(t.key) && (t.support !== "generic" || t.key.startsWith("dir:")));
+}
+
+/** What a selection covers now. */
+export function expandSelection(sel: Selection, servers: ScopeServer[]): { targets: ScopeTarget[]; opsx: boolean; skipped: Array<{ serverId: string | null; serverName: string; key: string | null; why: string }> } {
+  const targets: ScopeTarget[] = [];
+  const skipped: Array<{ serverId: string | null; serverName: string; key: string | null; why: string }> = [];
+  const ex = new Set((sel.exclude ?? []).map((e) => `${e.serverId}|${e.key}`));
+  const groups = new Set(sel.groups ?? []);
+  const whole = new Set(sel.servers ?? []);
+  const seen = new Set<string>();
+  const add = (s: ScopeServer, key: string, name: string) => {
+    const k = `${s.id}|${key}`;
+    if (ex.has(k) || seen.has(k)) return;
+    seen.add(k);
+    targets.push({ serverId: s.id, serverName: s.name, key, name });
+  };
+  for (const s of servers) {
+    const all = sel.all || groups.has(s.group ?? groupOf(s)) || whole.has(s.id);
+    if (all) {
+      if (!s.inventory) { skipped.push({ serverId: s.id, serverName: s.name, key: null, why: "not discovered yet" }); continue; }
+      if (!s.ready) skipped.push({ serverId: s.id, serverName: s.name, key: null, why: "its agent can't back up yet (run the connection command once)" });
+      for (const t of eligibleTargets(s.inventory, s.customPaths ?? [])) add(s, t.key, t.name);
+    }
+  }
+  for (const t of sel.targets ?? []) {
+    if (t.serverId === "opsx") continue;
+    const s = servers.find((x) => x.id === t.serverId);
+    if (!s) { skipped.push({ serverId: t.serverId, serverName: "?", key: t.key, why: "the server is gone or out of your scope" }); continue; }
+    const found = s.inventory ? targetsOf(s.inventory, s.customPaths ?? []).find((x) => x.key === t.key) : null;
+    if (!found) { skipped.push({ serverId: s.id, serverName: s.name, key: t.key, why: s.inventory ? "not found in the newest discovery" : "not discovered yet" }); continue; }
+    add(s, t.key, found.name);
+  }
+  const opsx = !ex.has("opsx|opsx:self") && (!!sel.all || !!sel.opsx || groups.has("internal") || (sel.targets ?? []).some((t) => t.serverId === "opsx"));
+  return { targets, opsx, skipped };
+}
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -100,7 +164,7 @@ export function nextRun(s: Schedule, after: Date, lastRun?: Date | null): Date {
   return new Date(start + 86_400_000);
 }
 
-export interface ScopeServer { id: string; name: string; customerId: string | null; inventory: Obj | null; ready: boolean }
+export interface ScopeServer { id: string; name: string; customerId: string | null; inventory: Obj | null; ready: boolean; group?: string; tags?: Obj | null; customPaths?: string[] }
 export interface ScopeTarget { serverId: string; serverName: string; key: string; name: string }
 
 /**
@@ -113,6 +177,10 @@ export function expandScope(scope: PolicyScope, servers: ScopeServer[]): { targe
   const skipped: Array<{ serverId: string | null; serverName: string; key: string | null; why: string }> = [];
   const exclude = new Set(scope.exclude ?? []);
   if (scope.level === "opsx") return { targets, skipped };
+  if (scope.level === "selection") {
+    const x = expandSelection(scope.selection ?? {}, servers);
+    return { targets: x.targets, skipped: x.skipped };
+  }
   if (scope.level === "target") {
     for (const t of scope.targets ?? []) {
       const s = servers.find((x) => x.id === t.serverId);
@@ -136,7 +204,7 @@ export function expandScope(scope: PolicyScope, servers: ScopeServer[]): { targe
       if (exclude.has(t.key) || exclude.has(`${s.id}|${t.key}`)) continue;
       if (t.key === "docker:docker") continue; // its projects and containers are covered one by one
       if (t.adapter === "opsx") continue; // an OpsX install is covered by OpsX's own backup (scope "opsx")
-      if (t.key.startsWith("dir:") && !scope.includeFolders) continue;
+      if (t.key.startsWith("dir:") && scope.includeFolders === false) continue; // folders are part of a server unless left out
       if (t.adapter !== "files" && t.key.split(":").length > 1 && inDb.has(t.key)) continue;
       if (t.support === "generic" && !t.key.startsWith("dir:")) continue;
       targets.push({ serverId: s.id, serverName: s.name, key: t.key, name: t.name });

@@ -174,7 +174,7 @@ export async function pollJob(jobId: string): Promise<void> {
     await setJob(j.id, { polled_at: new Date(), progress: { ...(j.progress ?? {}), lastPollError: (e as Error).message.slice(0, 300) } });
     return;
   }
-  const keep = ["component", "stream", "bytesIn", "rate", "note", "phase", "updatedAt", "checks"];
+  const keep = ["component", "stream", "bytesIn", "rate", "note", "phase", "updatedAt", "checks", "filesDone", "filesTotal", "bytesTotal"];
   const progress: Obj = { ...(j.progress ?? {}), lastPollError: null };
   for (const k of keep) if (st[k] !== undefined) progress[k] = st[k];
   progress.stage = st.state;

@@ -6,6 +6,7 @@ import { ExecError, sshExec, ssmExec, ssmInstance } from "../execution/adapters"
 import { commandLine } from "../execution/commands";
 import { controlOf, readService, requestFor, runWrapper, SPLUNK_ACTIONS, SPLUNK_RESOURCE } from "../operations/splunk-control";
 import { agentOf, REC_USER, runAgent } from "../recovery/channel";
+import { claimDiscovery, runDiscovery as discoverRecovery } from "../recovery/discovery";
 import { briefOf, RecoveryError } from "../recovery/protocol";
 import { open, seal } from "../security/secretbox";
 import { fileAccessOf, FS_USER, runFs } from "../server-files/channel";
@@ -247,11 +248,14 @@ async function identify(e: Enrollment): Promise<StepResult> {
     const info = await runAgent(a, "info");
     if (info.opsx_recover !== 1 || info.root !== true) return { state: "retry", detail: "The discovery agent answered, but not as expected." };
     await query("UPDATE recovery_agents SET agent_info = $2, agent_info_at = NOW() WHERE server_id = $1", [id, JSON.stringify(info)]);
-    const s = await runAgent(a, "discover", {}, 295_000);
-    const b = briefOf(s);
+    // The full discovery (summary and inventory together): storing only the summary once left an old inventory
+    // looking fresh, so the Recovery page kept showing what an older agent had found.
+    if (!(await claimDiscovery(id, null))) return { state: "retry", detail: "A discovery is already running on this server." };
+    await discoverRecovery(a, { system: "connection" });
+    const d = await one<{ discovery_state: string; discovery_error: string | null; summary: Record<string, unknown> | null }>("SELECT discovery_state, discovery_error, summary FROM recovery_agents WHERE server_id = $1", [id]);
+    if (d?.discovery_state !== "done") return { state: "retry", detail: d?.discovery_error ?? "Discovery didn't finish." };
+    const b = briefOf(d.summary);
     if (!b) return { state: "retry", detail: "Discovery returned nothing usable." };
-    // The summary is enough here; the full inventory is read when someone discovers from the Recovery page.
-    await query("UPDATE recovery_agents SET summary = $2, discovered_at = NOW(), discovery_state = 'done', discovery_error = NULL WHERE server_id = $1", [id, JSON.stringify(s)]);
     const splunk = b.apps.find((x) => /^Splunk Enterprise|^Splunk \(container/.test(x.name));
     return {
       state: "done",

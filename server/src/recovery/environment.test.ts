@@ -3,7 +3,10 @@ import { explainRestic } from "./backup";
 import { packageStatus, resultsOf } from "./exports.controller";
 import { buildManifest } from "./manifest";
 import { planExport, targetsOf } from "./planner";
-import { everyHoursOf, expandScope, nextRun, parseSchedule, retentionVictims, zonedTime, type Schedule } from "./policies";
+import { everyHoursOf, expandScope, expandSelection, groupOf, nextRun, parseSchedule, retentionVictims, zonedTime, type Schedule } from "./policies";
+import { retrievalDoc, retrievalScript } from "./retrieval";
+import { simpleStatus, type ItemStatus } from "./status";
+import { buildWorkspace, categoryOf } from "./workspace";
 import { protectionOf, resourcesOf, summarise, type TargetStatus } from "./resources";
 import { BUILTIN_SIGNATURES, customSignature, recognise } from "./signatures";
 
@@ -157,15 +160,15 @@ describe("scope expansion", () => {
     { id: srv.id, name: "cedar", customerId: null, inventory: inv, ready: true },
     { id: "22222222-2222-2222-2222-222222222222", name: "aster", customerId: "c1", inventory: null, ready: true },
   ];
-  it("environment: applications, projects, containers, settings; no docker-wide, no container db twice, folders only if asked", () => {
+  it("environment: applications, projects, containers, settings and folders; no docker-wide, no container db twice", () => {
     const x = expandScope({ level: "environment" }, servers);
     const keys = x.targets.map((t) => t.key);
-    expect(keys).toEqual(expect.arrayContaining(["splunk:/opt/splunk", "compose:shop", "container:aster-splunk", "system:settings"]));
+    expect(keys).toEqual(expect.arrayContaining(["splunk:/opt/splunk", "compose:shop", "container:aster-splunk", "system:settings", "dir:/opt/acme"]));
     expect(keys).not.toContain("docker:docker");
     expect(keys).not.toContain("postgresql:shop-db");
-    expect(keys.some((k) => k.startsWith("dir:"))).toBe(false);
+    expect(keys).not.toContain("dir:/home/opsx-recover");
     expect(x.skipped).toEqual([expect.objectContaining({ serverName: "aster", why: "not discovered yet" })]);
-    expect(expandScope({ level: "environment", includeFolders: true }, servers).targets.some((t) => t.key === "dir:/opt/acme")).toBe(true);
+    expect(expandScope({ level: "environment", includeFolders: false }, servers).targets.some((t) => t.key.startsWith("dir:"))).toBe(false);
   });
   it("unassigned, customer, exclusions", () => {
     expect(expandScope({ level: "unassigned" }, servers).targets.every((t) => t.serverId === srv.id)).toBe(true);
@@ -236,5 +239,97 @@ describe("manifest", () => {
     expect(body.requirements.join()).toMatch(/Network Security Groups/);
     expect(markdown).toMatch(/## cedar/);
     expect(body.servers[0]!.excluded.some((e) => String(e.what).includes("netplan"))).toBe(true);
+  });
+});
+
+describe("selection (amendment 1): parents stay live, exclusions win, OpsX is an item", () => {
+  const other = "22222222-2222-2222-2222-222222222222";
+  const servers = [
+    { id: srv.id, name: "cedar", customerId: null, inventory: inv, ready: true, tags: { ownership: "internal" }, customPaths: ["/var/custom/app.ini"] },
+    { id: other, name: "aster", customerId: "c1", inventory: null, ready: true },
+  ];
+  it("groups: customer first, then tags, else unassigned", () => {
+    expect(groupOf({ customerId: "c1", tags: { ownership: "internal" } })).toBe("customer:c1");
+    expect(groupOf({ customerId: null, tags: { scope: "Shared" } })).toBe("shared");
+    expect(groupOf({ customerId: null, tags: null })).toBe("unassigned");
+  });
+  it("a ticked group covers its servers, their folders and custom paths; not OpsX's own folders", () => {
+    const x = expandSelection({ groups: ["internal"] }, servers);
+    const keys = x.targets.map((t) => t.key);
+    expect(keys).toEqual(expect.arrayContaining(["system:settings", "dir:/opt/acme", "dir:/var/custom/app.ini"]));
+    expect(keys.some((k) => /opsx-/.test(k))).toBe(false);
+    expect(x.opsx).toBe(true);
+    expect(x.targets.every((t) => t.serverId === srv.id)).toBe(true);
+  });
+  it("everything: all servers, the undiscovered one named as skipped; exclusions remove items and OpsX", () => {
+    const x = expandSelection({ all: true, exclude: [{ serverId: srv.id, key: "compose:shop" }, { serverId: "opsx", key: "opsx:self" }] }, servers);
+    expect(x.targets.map((t) => t.key)).not.toContain("compose:shop");
+    expect(x.opsx).toBe(false);
+    expect(x.skipped).toEqual([expect.objectContaining({ serverName: "aster", why: "not discovered yet" })]);
+  });
+  it("single items, no duplicates, unknown ones explained", () => {
+    const x = expandSelection({ servers: [srv.id], targets: [{ serverId: srv.id, key: "system:settings" }, { serverId: srv.id, key: "dir:/gone" }] }, servers);
+    expect(x.targets.filter((t) => t.key === "system:settings")).toHaveLength(1);
+    expect(x.skipped).toEqual([expect.objectContaining({ key: "dir:/gone", why: "not found in the newest discovery" })]);
+    expect(expandSelection({ targets: [{ serverId: "opsx", key: "opsx:self" }] }, servers)).toEqual({ targets: [], opsx: true, skipped: [] });
+  });
+});
+
+describe("one plain status per item", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  const base = (p: Partial<ItemStatus>): ItemStatus => ({ policies: [], last: null, lastGood: null, lastFailure: null, running: false, nextRunAt: null, job: null, missing: [], ...p });
+  const good = { id: "p1", at: "2026-12-09T02:00:00Z", complete: true, verified: true, checks: [] };
+  it.each([
+    ["nothing", undefined, "not_saved"],
+    ["scheduled, not run yet", base({ policies: [{ id: "s", name: "n", everyHours: 24, active: true }] }), "scheduled"],
+    ["running", base({ running: true, job: { id: "j", state: "running", progress: { stage: "files" }, error: null, at: "" } }), "saving"],
+    ["failed after the last copy", base({ last: good, lastGood: good, lastFailure: { at: "2026-12-09T03:00:00Z", error: "disk full" } }), "failed"],
+    ["incomplete", base({ last: { ...good, complete: false }, missing: [{ name: "kvstore", detail: "no dump" }] }), "gaps"],
+    ["check failed", base({ last: { ...good, verified: false } }), "failed"],
+    ["being checked", base({ last: { ...good, verified: null } }), "checking"],
+    ["saved", base({ last: good, lastGood: good }), "saved"],
+    ["too old for its schedule", base({ last: { ...good, at: "2026-12-05T00:00:00Z" }, lastGood: { id: "p", at: "2026-12-05T00:00:00Z" }, policies: [{ id: "s", name: "n", everyHours: 24, active: true }] }), "stale"],
+  ] as Array<[string, ItemStatus | undefined, string]>)("%s", (_n, st, want) => {
+    expect(simpleStatus(st, now).state).toBe(want);
+  });
+  it("an older failure doesn't hide a newer good copy", () => {
+    expect(simpleStatus(base({ last: good, lastGood: good, lastFailure: { at: "2026-12-08T00:00:00Z", error: "x" } }), now).state).toBe("saved");
+  });
+});
+
+describe("workspace tree", () => {
+  const ws = buildWorkspace({
+    servers: [{ id: srv.id, name: "cedar", customerId: null, inventory: inv, ready: true, customPaths: ["/var/custom/app.ini"], customer: null, environment: null, agentVersion: "0.5.0",
+      discoveredAt: "2026-12-09T00:00:00Z", discovery: "done", discoveryError: null }],
+    statuses: new Map(), sigs: BUILTIN_SIGNATURES, stored: new Map(), customers: new Map(), latestAgent: "0.6.0", now: Date.parse("2026-12-09T12:00:00Z"),
+  });
+  it("items sorted into categories; custom paths marked; an old agent named as a problem", () => {
+    const by = (k: string) => ws.items.find((i) => i.key === k);
+    expect(by("system:settings")?.category).toBe("config");
+    expect(by("dir:/opt/acme")?.category).toBe("files");
+    expect(by("dir:/var/custom/app.ini")).toMatchObject({ category: "files", custom: true });
+    expect(by("compose:shop")?.category).toBe("containers");
+    expect(ws.items.every((i) => i.status.state === "not_saved")).toBe(true);
+    expect(ws.servers[0]!.problems.join()).toMatch(/0\.5\.0.*0\.6\.0/);
+    expect(categoryOf("postgresql:main", "postgresql")).toBe("databases");
+  });
+});
+
+describe("retrieval command and RETRIEVAL.md", () => {
+  const item = { server: "cedar", item: "PostgreSQL main", packageName: "p", at: "2026-12-09T02:00:00Z", complete: false, verified: true, missing: ["globals: not dumped"],
+    env: [["RESTIC_PASSWORD", "it's-secret"]] as Array<[string, string]>,
+    files: [{ name: "postgresql.db-shop.dump", bytes: 10, sha256: "a".repeat(64), snapshot: "abc123" }, { name: "files-etc.files", bytes: 5, sha256: null, snapshot: "def456", kind: "files" }] };
+  it("dumps checked by SHA-256, folders by restic --verify, values quoted, OS-specific", () => {
+    const sh = retrievalScript("linux", [item], "doc", null);
+    expect(sh).toContain("sha256sum -c");
+    expect(sh).toContain("restore --no-lock --no-cache def456 --target 'cedar/PostgreSQL-main' --overwrite if-changed --verify");
+    expect(sh).toContain(`RESTIC_PASSWORD='it'\\''s-secret'`);
+    expect(retrievalScript("windows", [item], "doc", null)).toContain("Get-FileHash");
+  });
+  it("names gaps and what wasn't retrieved, with the reason", () => {
+    const md = retrievalDoc([item], [{ server: "aster", item: "Splunk", why: "not saved yet" }], "2026-12-09", "bucket-x");
+    expect(md).toMatch(/with gaps/);
+    expect(md).toMatch(/globals: not dumped/);
+    expect(md).toMatch(/aster · Splunk: not saved yet/);
   });
 });
