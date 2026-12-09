@@ -570,6 +570,16 @@ check "activity: rows can't be deleted" 'append-only' "$(dc exec -T db psql -U o
 dc exec -T db psql -q -U opsx -d opsx -c "ALTER TABLE activity_events DISABLE TRIGGER activity_events_append_only; UPDATE activity_events SET actor = 'mallory' WHERE id = (SELECT min(id) FROM activity_events); ALTER TABLE activity_events ENABLE TRIGGER activity_events_append_only" >/dev/null 2>&1
 check "activity: chain check detects an edited record" '"ok":false' "$(call "$JAR" GET /activity/verify)"
 
+echo "Environment recovery (ADR-0026): honest empty state, validation, signatures"
+check "environment: nothing called protected without a backup" '"protected":0' "$(call "$JAR" GET /recovery/environment)"
+check "environment: OpsX itself listed and not protected" '"kind":"opsx"' "$(call "$JAR" GET /recovery/environment)"
+check "policies: none yet" '[] HTTP200' "$(call "$JAR" GET /recovery/policies)"
+check "policies: a bad schedule is refused" 'HTTP400' "$(call "$JAR" POST /recovery/policies '{"name":"bad","scope":{"level":"environment"},"schedule":{"kind":"daily","times":["25:00"]},"keepLast":3}')"
+check "policies: an unknown scope is refused" 'HTTP400' "$(call "$JAR" POST /recovery/policies '{"name":"bad","scope":{"level":"galaxy"},"schedule":{"kind":"interval","everyHours":6},"keepLast":3}')"
+check "signatures: built-in catalog" '"builtin:redis"' "$(call "$JAR" GET /recovery/signatures)"
+check "signatures: a bad pattern is refused" 'HTTP400' "$(call "$JAR" POST /recovery/signatures '{"name":"bad","match":{"exe":"("},"method":"files"}')"
+check "OpsX's own backup needs storage first" 'HTTP409' "$(call "$JAR" POST /recovery/opsx/backup '{}')"
+
 echo "Lockout"
 for _ in 1 2 3 4 5; do call "$JAR2" POST /auth/login '{"username":"eve","password":"wrong-password-x"}' >/dev/null; done
 check "account locks after 5 failures" 'locked' "$(call "$JAR2" POST /auth/login '{"username":"eve","password":"eve-own-password-1"}')"

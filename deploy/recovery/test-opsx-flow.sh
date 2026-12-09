@@ -113,12 +113,16 @@ FP=$(docker exec opsx-p6-src ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | 
 echo "    trust $FP: $(call "$A" POST "/servers/$SID/trust-host-key" "{\"connectionId\":\"$CONN\",\"fingerprint\":\"$FP\"}" | head -c 300)"
 call "$A" PUT "/recovery/servers/$SID/agent" "{\"connectionId\":\"$CONN\",\"viewRoles\":[\"engineer\",\"soc_lead\",\"admin\"]}" >/dev/null
 INFO=$(call "$A" POST "/recovery/servers/$SID/check")
-check "agent 0.4.1 answers as root, backups on, its own key reported" '"sealKey":"MII' "$INFO"
+check "agent 0.5.0 answers as root, backups on, its own key reported" '"sealKey":"MII' "$INFO"
 call "$E" POST "/recovery/servers/$SID/discover" >/dev/null
 for _ in $(seq 1 60); do s=$(call "$E" GET "/recovery/servers/$SID" | json 'd["discovery"]["state"]'); [ "$s" = running ] || break; sleep 3; done
 check "discovery done" 'done' "$s"
-APP=$(call "$E" GET /recovery/apps | json '[a["key"] for s in d for a in s["apps"] if a["adapter"]=="postgresql"][0]')
-check "PostgreSQL found as an application" 'postgresql:' "$APP"
+EV=$(call "$E" GET /recovery/environment)
+APP=$(json '[r["target"] for r in d["resources"] if r["kind"]=="database" and (r["target"] or "").startswith("postgresql:")][0]' <<<"$EV")
+check "PostgreSQL found as a resource with its own target" 'postgresql:' "$APP"
+check "nothing is called protected before any backup" '"protected":0' "$EV"
+check "system settings and the database 'shop' are listed too" 'database shop' "$(json '[r["name"] for r in d["resources"]]' <<<"$EV")"
+check "…each unprotected, with what to do" 'Back it up now, or add it to a policy' "$(json 'd["attention"]' <<<"$EV")"
 wait_job() { for _ in $(seq 1 120); do st=$(call "$E" GET "/recovery/jobs/$1" | json 'd["state"]'); case "$st" in done|failed|cancelled|rejected|interrupted) break ;; esac; sleep 3; done; echo "$st $(call "$E" GET "/recovery/jobs/$1" | json 'd.get("error")')"; }
 wait_verified() { for _ in $(seq 1 40); do v=$(sql "SELECT COALESCE(integrity_ok::text, 'none') || ' ' || COALESCE(integrity_detail, '') FROM recovery_packages WHERE id = '$1'"); [[ "$v" == none* ]] || break; sleep 2; done; echo "$v"; }
 
@@ -130,7 +134,11 @@ check "an engineer can't approve" 'HTTP403' "$(call "$E" POST "/recovery/jobs/$J
 check "the SOC lead approves" '"approved":true' "$(call "$L" POST "/recovery/jobs/$JOB/approve" '{"note":"test"}')"
 check "backup finished" 'done None' "$(wait_job "$JOB")"
 check "verified: every file read back from S3, SHA-256 matching" 'true ' "$(wait_verified "$JOB")"
-check "the card shows it verified, with what it stored" '"status":"verified"' "$(call "$E" GET /recovery/apps)"
+check "six separate results: run, stored, complete, verified passed; restore not tested yet" '"verified": {"state": "passed"' "$(call "$E" GET "/recovery/packages/$JOB" | json 'json.dumps(d["results"])')"
+check "…restore tested: not done yet" '"restoreTested": {"state": "not_done"' "$(call "$E" GET "/recovery/packages/$JOB" | json 'json.dumps(d["results"])')"
+check "one verified backup without a policy is 'at risk', not 'protected'" 'at_risk' "$(call "$E" GET /recovery/environment | json "[r['protection']['state'] for r in d['resources'] if r['target']=='$APP' and r['kind']=='database' and not r['parent'].endswith('$APP')][0]")"
+check "an engineer records a restore test done elsewhere" '"level":4' "$(call "$E" POST "/recovery/packages/$JOB/restore-tests" '{"summary":"recovered","destination":"test VM dst-1","evidence":"pg_restore into a new cluster, 1234 rows in orders","checks":[{"name":"rows","ok":true}]}')"
+check "…and the result says so" '"restoreTested": {"state": "passed"' "$(call "$E" GET "/recovery/packages/$JOB" | json 'json.dumps(d["results"])')"
 SLUG=$(sql "SELECT app_slug FROM backup_repos WHERE server_id = '$SID'")
 check "the writer session was tagged with the customer and server, its policy one application" "\"server\": \"$SID\"" "$(sts_log | grep OpsXBackupWriter | head -1)"
 check "…and its session policy names that one repository" "repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG" "$(sts_log | grep OpsXBackupWriter | head -1)"
@@ -163,18 +171,39 @@ check "retrieved on a machine without bunzip2, every SHA-256 checked" 'Done: the
 check "…the dump is there" "$F" "$(docker exec opsx-p6-dst bash -c 'ls /root/opsx-recovery-*/')"
 check "a Windows command is offered too" 'Get-FileHash' "$(call "$L" POST "/recovery/packages/$JOB/retrieve" '{"password":"sam-own-password-1","os":"windows"}')"
 
-echo "A policy: the admin's own on a lab server is approved at once (Admin Override); runs alone; keeps the last one"
-POL=$(id_of "$(call "$A" POST /recovery/schedules "{\"serverId\":\"$SID\",\"appKey\":\"$APP\",\"intervalHours\":24,\"keepLast\":1,\"options\":{\"backupType\":\"complete\"}}")")
-check "only an admin creates a policy" 'HTTP403' "$(call "$E" POST /recovery/schedules "{\"serverId\":\"$SID\",\"appKey\":\"$APP\"}")"
-check "the admin approves their own lab policy as an Admin Override" '"override":true' "$(call "$A" POST "/recovery/schedules/$POL/approve" '{"password":"long-password-123"}')"
-run_schedule() { # previous-job-id -> the id of the new scheduled job (waits until the worker made it)
-  sql "UPDATE recovery_schedules SET next_run_at = NOW() WHERE id = '$POL'" >/dev/null
+echo "Policies with a scope: a server policy approved by another person; runs on schedule; retention keeps the last usable one"
+PBODY="{\"name\":\"Nightly src\",\"scope\":{\"level\":\"server\",\"serverIds\":[\"$SID\"]},\"backupType\":\"complete\",\"schedule\":{\"kind\":\"daily\",\"times\":[\"02:00\"],\"tz\":\"Asia/Muscat\"},\"keepLast\":1,\"retries\":1}"
+check "an engineer can't create a policy" 'HTTP403' "$(call "$E" POST /recovery/policies "$PBODY")"
+POL=$(id_of "$(call "$A" POST /recovery/policies "$PBODY")")
+check "nobody approves their own policy" 'HTTP403' "$(call "$A" POST "/recovery/policies/$POL/approve" '{"password":"long-password-123"}')"
+check "a SOC lead approves it (password)" '"approved":true' "$(call "$L" POST "/recovery/policies/$POL/approve" '{"password":"sam-own-password-1"}')"
+check "it covers the database and the system settings of that server" 'system:settings' "$(call "$E" GET /recovery/policies | json "json.dumps([c['key'] for p in d if p['id']=='$POL' for c in p['covers']])")"
+check "its next run is 02:00 Muscat = 22:00 UTC" 'T22:00:00' "$(call "$E" GET /recovery/policies | json "[p['nextRunAt'] for p in d if p['id']=='$POL'][0]")"
+run_schedule() { # previous-job-id -> the id of the new scheduled job for the database (waits until the worker made it)
+  sql "UPDATE backup_policies SET next_run_at = NOW() WHERE id = '$POL'" >/dev/null
   local SJ=""
-  for _ in $(seq 1 60); do SJ=$(sql "SELECT id FROM recovery_jobs WHERE schedule_id = '$POL' ORDER BY requested_at DESC LIMIT 1"); [ -n "$SJ" ] && [ "$SJ" != "$1" ] && break; SJ=""; sleep 2; done; echo "$SJ"; }
-S1=$(run_schedule none); check "the schedule ran by itself" 'done None' "$(wait_job "$S1")"
+  for _ in $(seq 1 60); do SJ=$(sql "SELECT id FROM recovery_jobs WHERE policy_id = '$POL' AND target_key = '$APP' ORDER BY requested_at DESC LIMIT 1"); [ -n "$SJ" ] && [ "$SJ" != "$1" ] && break; SJ=""; sleep 2; done; echo "$SJ"; }
+S1=$(run_schedule none); check "the policy ran by itself" 'done None' "$(wait_job "$S1")"
+check "…verified" 'true ' "$(wait_verified "$S1")"
+SS=$(sql "SELECT id FROM recovery_jobs WHERE policy_id = '$POL' AND target_key = 'system:settings' ORDER BY requested_at DESC LIMIT 1")
+check "…and the system settings target was queued and ran after it (one per server)" 'done None' "$(wait_job "$SS")"
+check "Back up now on a covered target starts at once (the policy's approval stands)" '"started":true' "$(call "$E" POST /recovery/apps/backup "{\"serverId\":\"$SID\",\"target\":\"$APP\"}")"
+for _ in $(seq 1 60); do [ -z "$(sql "SELECT 1 FROM recovery_jobs WHERE server_id = '$SID' AND state IN ('approved','preparing','running')")" ] && break; sleep 2; done
 S2=$(run_schedule "$S1"); check "and again" 'done None' "$(wait_job "$S2")"
-for _ in $(seq 1 10); do D=$(sql "SELECT deleted_at IS NOT NULL FROM recovery_packages WHERE id = '$S1'"); [ "$D" = t ] && break; sleep 2; done
-check "retention: the older scheduled backup was forgotten (keep 1)" 't' "$D"
+check "…verified" 'true ' "$(wait_verified "$S2")"
+for _ in $(seq 1 15); do D=$(sql "SELECT deleted_at IS NOT NULL FROM recovery_packages WHERE id = '$S1'"); [ "$D" = t ] && break; sleep 2; done
+check "retention: the older backup was forgotten (keep 1 usable)" 't' "$D"
+check "the database is now protected" 'protected' "$(call "$E" GET /recovery/environment | json "[r['protection']['state'] for r in d['resources'] if r['target']=='$APP' and r['kind']=='database' and not r['parent'].endswith('$APP')][0]")"
+EBODY='{"name":"Everything, folders too","scope":{"level":"environment","includeFolders":true},"schedule":{"kind":"weekly","times":["03:00"],"weekdays":[7],"tz":"UTC"},"keepLast":3}'
+EP=$(id_of "$(call "$A" POST /recovery/policies "$EBODY")")
+call "$L" POST "/recovery/policies/$EP/approve" '{"password":"sam-own-password-1"}' >/dev/null
+check "an environment policy doesn't cover /srv/newsite yet" 'absent' "$(call "$E" GET /recovery/policies | json "'present' if any(c['key']=='dir:/srv/newsite' for p in d if p['id']=='$EP' for c in p['covers']) else 'absent'")"
+docker exec opsx-p6-src bash -c 'mkdir -p /srv/newsite && echo hello > /srv/newsite/index.html'
+call "$E" POST /recovery/environment/discover >/dev/null
+for _ in $(seq 1 60); do s=$(call "$E" GET "/recovery/servers/$SID" | json 'd["discovery"]["state"]'); [ "$s" = running ] || break; sleep 3; done
+check "after discovery a new folder appears and the approved policy covers it (no new approval)" 'present' "$(call "$E" GET /recovery/policies | json "'present' if any(c['key']=='dir:/srv/newsite' for p in d if p['id']=='$EP' and p['approvedBy'] for c in p['covers']) else 'absent'")"
+check "the change log names it" 'dir:/srv/newsite' "$(call "$E" GET /recovery/environment | json "json.dumps([s['changes'] for s in d['servers']])")"
+call "$A" POST "/recovery/policies/$EP/state" '{"state":"paused"}' >/dev/null
 
 echo "A long backup: a new session while it runs; then the agent killed and the backup continued"
 docker exec opsx-p6-src bash -c 'su postgres -c "psql -q -d shop -c \"create table big as select g, md5(random()::text) || md5(random()::text) || md5(random()::text) as v from generate_series(1, 400000) g\""; echo "RATE_LIMIT=400000" >> /etc/opsx/recovery.conf'
@@ -205,14 +234,51 @@ check "an engineer can't delete" 'HTTP403' "$(call "$E" POST "/recovery/packages
 check "the admin deletes it" '"deleted":true' "$(call "$A" POST "/recovery/packages/$JOB/delete" '{"password":"long-password-123"}')"
 N=$(docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG RESTIC_PASSWORD='$RPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 snapshots --no-lock --no-cache --tag opsx-job=$JOB --json" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
 check "its snapshots are forgotten in S3" '0' "$N"
-check "upkeep starts" '"repositories":1' "$(call "$A" POST /recovery/storage/maintain '{}')"
-for _ in $(seq 1 40); do U=$(sql "SELECT (pruned_at IS NOT NULL)::text || ' ' || COALESCE(check_ok::text, 'none') || ' ' || (COALESCE(stored_bytes, 0) > 0)::text FROM backup_repos WHERE server_id = '$SID'"); [ "$U" = "true true true" ] && break; sleep 3; done
-check "pruned, Restic's check passed, size measured" 'true true true' "$U"
-check "storage use and cost shown" '"storedBytes":' "$(call "$E" GET /recovery/storage)"
+check "upkeep starts" '"repositories":' "$(call "$A" POST /recovery/storage/maintain '{}')"
+for _ in $(seq 1 40); do U=$(sql "SELECT (pruned_at IS NOT NULL)::text || ' ' || COALESCE(check_ok::text, 'none') || ' ' || (COALESCE(s3_bytes, 0) > 0)::text FROM backup_repos WHERE server_id = '$SID' AND app_key = '$APP'"); [ "$U" = "true true true" ] && break; sleep 3; done
+check "pruned, Restic's check passed, size measured from S3's objects" 'true true true' "$U"
+check "storage: measured bytes and an estimated cost, apart" '"estimatedMonthlyCost":' "$(call "$E" GET /recovery/environment | json 'json.dumps(d["storage"])')"
+
+echo "OpsX itself: its database and settings to its own repository; master key escrowed; readable with the recovery key alone"
+check "an engineer can't start it" 'HTTP403' "$(call "$E" POST /recovery/opsx/backup '{}')"
+call "$A" POST /recovery/opsx/backup '{}' >/dev/null
+for _ in $(seq 1 60); do OJ=$(sql "SELECT id FROM recovery_packages WHERE target_key = 'opsx:self' ORDER BY created_at DESC LIMIT 1"); [ -n "$OJ" ] && break; sleep 2; done
+check "OpsX's own backup is complete" 'complete' "$(sql "SELECT state FROM recovery_packages WHERE id = '$OJ'")"
+check "…and verified by reading it back" 'true ' "$(wait_verified "$OJ")"
+INST=$(sql "SELECT installation_id FROM opsx_installation")
+docker exec opsx-p6-src curl -fsS -o /tmp/mk.age "http://s3:8333/$BUCKET/escrow/00000000-0000-0000-0000-000000000000/$INST/opsx-master-key.age"
+docker exec opsx-p6-src curl -fsS -o /tmp/self.age "http://s3:8333/$BUCKET/escrow/00000000-0000-0000-0000-000000000000/$INST/opsx-self.age"
+docker cp opsx-p6-src:/tmp/mk.age "$W/mk.age"; docker cp opsx-p6-src:/tmp/self.age "$W/self.age"; docker cp "$W/mk.age" opsx-p6-keys:/mk.age; docker cp "$W/self.age" opsx-p6-keys:/self.age
+check "the escrowed master key opens with the break-glass key and is OpsX's" "$(sed -n 's/^OPSX_MASTER_KEY=//p' "$ENV")" "$(docker exec opsx-p6-keys age -d -i /glass.key /mk.age)"
+SPW=$(docker exec opsx-p6-keys age -d -i /glass.key /self.age | tr -d '\n')
+TOC=$(docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$INST/opsx-self RESTIC_PASSWORD='$SPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 dump --no-lock --no-cache --path /opsx-db.dump latest /opsx-db.dump" | dc exec -T api pg_restore --list | grep -c 'TABLE DATA public recovery_jobs')
+check "OpsX's database dump, fetched with the recovery key only, holds its tables" '1' "$TOC"
+check "OpsX itself shows as protected once a policy covers it, else at risk" 'at_risk' "$(call "$A" GET /recovery/environment | json "[r['protection']['state'] for r in d['resources'] if r['kind']=='opsx'][0]")"
+
+echo "Migration preparation: an environment manifest, stored encrypted in OpsX's own repository"
+M=$(call "$L" POST /recovery/environment/manifest '{"scope":{"level":"environment"},"destination":"azure"}')
+check "manifest made and stored in S3" '"snapshot":"' "$M"
+MID=$(id_of "$M")
+check "…markdown names the server, its parts and Azure's requirements" 'Network Security Groups' "$(curl -sS -b "$L" "$BASE/recovery/environment/manifests/$MID/md")"
+check "…JSON references backups by snapshot" '"snapshots"' "$(curl -sS -b "$L" "$BASE/recovery/environment/manifests/$MID/json")"
+
+echo "Customer isolation: a user limited to another customer sees none of this"
+CU=$(id_of "$(call "$A" POST /customers '{"code":"other-co","name":"Other Co"}')")
+U=$(call "$A" POST /users '{"name":"Iso Lead","username":"iso","role":"soc_lead"}'); IID=$(id_of "$U"); T=$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$U")
+I=$(mktemp); call "$I" POST /auth/login "{\"username\":\"iso\",\"password\":\"$T\"}" >/dev/null; call "$I" POST /auth/password "{\"current\":\"$T\",\"next\":\"iso-own-password-1\"}" >/dev/null
+call "$A" PATCH "/users/$IID" "{\"customers\":[\"$CU\"]}" >/dev/null
+call "$I" POST /auth/login '{"username":"iso","password":"iso-own-password-1"}' >/dev/null
+# The platform's guard keeps limited accounts out of Recovery altogether; the per-customer filters are a second layer.
+for r in 'GET /recovery/environment' 'GET /recovery/packages' 'GET /recovery/jobs' 'GET /recovery/policies' 'GET /recovery/environment/manifests' "GET /recovery/environment/manifests/$MID/md"; do
+  check "limited account refused: $r" 'HTTP403' "$(call "$I" ${r% *} "${r#* }")"
+done
+check "limited account can't back up another customer's server" 'HTTP403' "$(call "$I" POST /recovery/apps/backup "{\"serverId\":\"$SID\",\"target\":\"$APP\"}")"
+check "limited account can't run the environment-wide policy" 'HTTP403' "$(call "$I" POST "/recovery/policies/$EP/run")"
+check "limited account can't make a policy" 'HTTP403' "$(call "$I" POST /recovery/policies "$PBODY")"
 
 echo "Audit"
 AUD=$(call "$A" GET "/audit?limit=400")
-for a in recovery.export.requested recovery.export.approved recovery.export.done backup.repository.created backup.password.escrowed backup.verified backup.retrieval_command recovery.package.download_link recovery.schedule.admin_override recovery.export.continued recovery.package.deleted backup.repository.pruned; do check "audited: $a" "$a" "$AUD"; done
+for a in recovery.export.requested recovery.export.approved recovery.export.done backup.repository.created backup.password.escrowed backup.verified backup.retrieval_command recovery.package.download_link backup.policy.approved backup.policy.queued backup.policy.run recovery.export.continued recovery.package.restore_tested backup.opsx.done recovery.manifest.created recovery.package.deleted backup.repository.pruned; do check "audited: $a" "$a" "$AUD"; done
 check "no session secret anywhere in the audit log" '0' "$(grep -c 'fake-secret-' <<<"$AUD" || true)"
 
 echo

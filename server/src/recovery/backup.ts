@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
 import { audit } from "../audit";
 import { one, query } from "../db";
 import { open, seal } from "../security/secretbox";
 import { assume, repoPrefix, repoUrl, restic, resticStream, RESTIC_SHA256, RESTIC_VERSION, s3Client, sessionPolicy, type Creds, type Scope, type Storage } from "./s3";
 import { BUNZIP } from "./storage-test";
 
-// Backups in S3 (ADR-0016 amendment 4): one Restic repository per application. OpsX makes it (maintainer role), keeps its
+// Backups in S3 (ADR-0016 amendment 4, ADR-0026): one Restic repository per target (or OpsX itself). OpsX makes it (maintainer role), keeps its
 // password sealed and escrows it in the bucket for the recovery keys (escrow/<customer>/<server>/<app>.age), hands the
 // agent a one-hour writer session for one backup, and does the upkeep itself: statistics, checks, forget and prune.
 // Backup data never passes through OpsX; reads for verification and downloads come from S3 on request.
@@ -18,15 +18,58 @@ export const NO_CUSTOMER = "00000000-0000-0000-0000-000000000000";
 export const PRICE_GB_MONTH = 0.023;
 
 export interface RepoRow {
-  id: string; server_id: string; app_key: string; customer_id: string; app_slug: string; bucket: string; region: string; password_sealed: string;
+  id: string; server_id: string | null; scope_server: string | null; app_key: string; customer_id: string; app_slug: string; bucket: string; region: string; password_sealed: string;
   escrow_keys: string[]; escrowed_at: Date | null; initialized_at: Date | null; stored_bytes: string | null; stats_at: Date | null;
   checked_at: Date | null; check_ok: boolean | null; check_detail: string | null; forgotten_at: Date | null; pruned_at: Date | null;
+  s3_bytes: string | null; s3_objects: string | null; measured_at: Date | null; measure_error: string | null;
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
 /** A stable folder name for an application key ("splunk:/opt/splunk" → "splunk-opt-splunk-1a2b3c4d"). */
 export const appSlug = (key: string) => `${slug(key).slice(0, 50)}-${createHash("sha256").update(key).digest("hex").slice(0, 8)}`;
-export const scopeOf = (r: RepoRow): Scope => ({ customer: r.customer_id, server: r.server_id, app: r.app_slug });
+/** The S3 folder of a repository: a server's (its id) or OpsX's own (its installation id). */
+export const scopeOf = (r: RepoRow): Scope => ({ customer: r.customer_id, server: r.server_id ?? r.scope_server!, app: r.app_slug });
+
+/** This OpsX installation's id (the folder of its own backups). */
+export async function installationId(): Promise<string> {
+  const r = await one<{ installation_id: string }>("SELECT installation_id FROM opsx_installation");
+  if (!r) throw new Error("This OpsX has no installation id (migration 202612271000 didn't run).");
+  return r.installation_id;
+}
+
+/** OpsX's own repository (database, deployment, manifests), made on first use. */
+export async function selfRepo(st: Storage): Promise<RepoRow> {
+  const inst = await installationId();
+  const have = await one<RepoRow>("SELECT * FROM backup_repos WHERE server_id IS NULL AND scope_server = $1 AND app_key = 'opsx:self'", [inst]);
+  if (have) {
+    if (have.bucket !== st.bucket) throw new Error(`OpsX's own backups are in bucket ${have.bucket}, not ${st.bucket}: OpsX doesn't move repositories.`);
+    return have;
+  }
+  await query(
+    `INSERT INTO backup_repos (server_id, scope_server, app_key, customer_id, app_slug, bucket, region, password_sealed) VALUES (NULL, $1, 'opsx:self', $2, 'opsx-self', $3, $4, $5)
+     ON CONFLICT DO NOTHING`, [inst, NO_CUSTOMER, st.bucket, st.region, seal(randomBytes(32).toString("base64url"))]);
+  return (await one<RepoRow>("SELECT * FROM backup_repos WHERE server_id IS NULL AND scope_server = $1 AND app_key = 'opsx:self'", [inst]))!;
+}
+
+/** Restic's errors in plain words, with what to do (ADR-0026 §10). The raw lines stay with it. */
+export function explainRestic(text: string): { reason: string; action: string; lines: string } {
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => /error|fatal|invalid|fail|missing|denied|locked|wrong|unable|timeout|damaged|ciphertext/i.test(l)).slice(-8).join("\n").slice(0, 900)
+    || text.trim().slice(-400);
+  const t = text.toLowerCase();
+  if (/already locked|unable to create lock/.test(t))
+    return { reason: "Another task held the repository (a backup writing to it, or a lock a stopped process left behind).", action: "Nothing to do: OpsX tries again when no backup runs. A lock older than 30 minutes is removed automatically.", lines };
+  if (/accessdenied|access denied|403|not authorized/.test(t))
+    return { reason: "S3 refused the request: the backup role isn't allowed to do this.", action: "Run the storage test (Recovery › Settings › Backup storage); if it fails, run OpsX's connection command again to update the roles.", lines };
+  if (/wrong password|no key found/.test(t))
+    return { reason: "The repository's password doesn't open it.", action: "Don't delete anything. Compare the escrowed password (recovery key) with the repository; contact support if they differ.", lines };
+  if (/ciphertext verification failed|contains errors|pack .* (missing|damaged)|tree .* (missing|could not be loaded)|blob .* not found|unreferenced/.test(t))
+    return { reason: "Restic found missing or damaged data in the repository.", action: "Keep the backups (don't prune). Run a new backup of the application (it writes missing data again), then check again; if it stays, run restic check --read-data from a retrieval session.", lines };
+  if (/timeout|deadline|context canceled|signal: terminated|killed/.test(t))
+    return { reason: "The task took longer than its time limit or was stopped.", action: "OpsX tries again later; a large repository can need a longer upkeep window.", lines };
+  if (/no such host|dial tcp|connection refused|connection reset|tls/.test(t))
+    return { reason: "OpsX couldn't reach S3 (network).", action: "Check the OpsX server's outbound HTTPS access to S3; it is retried automatically.", lines };
+  return { reason: "Restic reported an error.", action: "Read the lines below; OpsX checks again in 24 hours.", lines };
+}
 
 /** The backup bucket once its real test passed (else null: S3 backups wait for a working storage). */
 export async function backupStorage(): Promise<Storage | null> {
@@ -79,9 +122,43 @@ export async function ensureRepo(r: RepoRow, st: Storage): Promise<void> {
   if (!keys.length) throw new Error("No recovery key is registered (Recovery › Advanced › Keys): without one the backup's password couldn't be recovered without OpsX.");
   if (r.escrowed_at && [...r.escrow_keys].sort().join() === keys.join()) return;
   const body = await ageEncrypt(`${password}\n`, keys);
-  await s3(st, m).send(new PutObjectCommand({ Bucket: st.bucket, Key: `escrow/${r.customer_id}/${r.server_id}/${r.app_slug}.age`, Body: body }));
+  const sc = scopeOf(r);
+  await s3(st, m).send(new PutObjectCommand({ Bucket: st.bucket, Key: `escrow/${sc.customer}/${sc.server}/${sc.app}.age`, Body: body }));
   await query("UPDATE backup_repos SET escrow_keys = $2, escrowed_at = NOW() WHERE id = $1", [r.id, keys]);
-  await audit(SYSTEM, "backup.password.escrowed", { type: "backup_repo", id: r.id }, { keys: keys.map((k) => k.slice(0, 16)), object: `escrow/${r.customer_id}/${r.server_id}/${r.app_slug}.age` });
+  await audit(SYSTEM, "backup.password.escrowed", { type: "backup_repo", id: r.id }, { keys: keys.map((k) => k.slice(0, 16)), object: `escrow/${sc.customer}/${sc.server}/${sc.app}.age` });
+}
+
+/** Any secret text, encrypted to the active recovery keys and put under escrow/ (OpsX's master key, for example). */
+export async function escrowText(st: Storage, key: string, text: string): Promise<string[]> {
+  const keys = (await query<{ public_key: string }>("SELECT public_key FROM recovery_keys WHERE retired_at IS NULL ORDER BY public_key")).map((k) => k.public_key);
+  if (!keys.length) throw new Error("No recovery key is registered: generate one first (Recovery › Settings › Recovery keys).");
+  const m = await assume(st, "Maintainer", null, null);
+  await s3(st, m).send(new PutObjectCommand({ Bucket: st.bucket, Key: `escrow/${key}`, Body: await ageEncrypt(text, keys) }));
+  return keys;
+}
+
+/** The real size of a repository in S3: the sum of its objects (what is billed), not an estimate. */
+export async function measureRepo(r: RepoRow, st: Storage, m?: Creds): Promise<{ bytes: number; objects: number } | null> {
+  try {
+    const creds = m ?? (await assume(st, "Maintainer", null, null));
+    const prefix = `${repoPrefix(scopeOf(r))}/`;
+    let token: string | undefined;
+    let bytes = 0;
+    let objects = 0;
+    do {
+      const out = await s3(st, creds).send(new ListObjectsV2Command({ Bucket: st.bucket, Prefix: prefix, ContinuationToken: token, MaxKeys: 1000 }));
+      for (const o of out.Contents ?? []) {
+        bytes += o.Size ?? 0;
+        objects++;
+      }
+      token = out.IsTruncated ? out.NextContinuationToken : undefined;
+    } while (token);
+    await query("UPDATE backup_repos SET s3_bytes = $2, s3_objects = $3, measured_at = NOW(), measure_error = NULL WHERE id = $1", [r.id, bytes, objects]);
+    return { bytes, objects };
+  } catch (e) {
+    await query("UPDATE backup_repos SET measure_error = $2, measured_at = NOW() WHERE id = $1", [r.id, (e as Error).message.slice(0, 300)]);
+    return null;
+  }
 }
 
 /** A one-hour writer session for this application only (the agent gets it sealed to its own key; renewed while it runs). */
@@ -162,8 +239,11 @@ export function verifyInBackground(pkgId: string, by: string): boolean {
   VERIFYING.add(pkgId);
   void (async () => {
     const r = await verifyBackup(pkgId).catch((e: unknown) => ({ ok: false, detail: e instanceof Error ? e.message : String(e) }));
-    await query("UPDATE recovery_packages SET integrity_at = NOW(), integrity_ok = $2, integrity_detail = $3 WHERE id = $1", [pkgId, r.ok, r.detail.slice(0, 500)]);
+    const p = await one<{ policy_id: string | null; server_id: string | null; target_key: string | null }>(
+      "UPDATE recovery_packages SET integrity_at = NOW(), integrity_ok = $2, integrity_detail = $3 WHERE id = $1 RETURNING policy_id, server_id, target_key", [pkgId, r.ok, r.detail.slice(0, 500)]);
     await audit(SYSTEM, r.ok ? "backup.verified" : "backup.verify_failed", { type: "recovery_package", id: pkgId }, { detail: r.detail.slice(0, 300), by });
+    // A newly verified backup may make an older one surplus: retention now (it never removes the last usable one).
+    if (r.ok && p?.policy_id) await import("./jobs").then((m) => m.applyPolicyRetention(p.policy_id!, p.server_id, p.target_key)).catch(() => undefined);
   })().finally(() => VERIFYING.delete(pkgId));
   return true;
 }
@@ -224,19 +304,27 @@ export function retrievalText(os: "linux" | "windows", name: string, indexFiles:
   return lines.join("\n");
 }
 
-/** Upkeep, one repository per call (the worker calls it): statistics and a structure check daily, a prune after a forget. */
+/** A backup is writing to this repository now (upkeep waits: a check or prune then would only see half-written data). */
+const busyRepo = async (id: string) =>
+  !!(await one("SELECT 1 FROM recovery_jobs WHERE state IN ('preparing', 'running', 'waiting') AND progress->>'repo' = $1", [id]));
+
+/** Upkeep, one repository per call (the worker calls it): S3 size and a structure check daily, a prune after a forget.
+ *  Repositories with a backup running are skipped until it ends. */
 export async function maintainOne(): Promise<void> {
   const st = await backupStorage();
   if (!st) return;
   const r = await one<RepoRow>(
-    `SELECT * FROM backup_repos WHERE initialized_at IS NOT NULL AND bucket = $1 AND (stats_at IS NULL OR stats_at < NOW() - INTERVAL '24 hours'
-       OR (forgotten_at IS NOT NULL AND (pruned_at IS NULL OR pruned_at < forgotten_at) AND forgotten_at < NOW() - INTERVAL '10 minutes'))
+    `SELECT * FROM backup_repos r WHERE initialized_at IS NOT NULL AND bucket = $1
+       AND NOT EXISTS (SELECT 1 FROM recovery_jobs j WHERE j.state IN ('preparing', 'running', 'waiting') AND j.progress->>'repo' = r.id::text)
+       AND (stats_at IS NULL OR stats_at < NOW() - INTERVAL '24 hours'
+         OR (forgotten_at IS NOT NULL AND (pruned_at IS NULL OR pruned_at < forgotten_at) AND forgotten_at < NOW() - INTERVAL '10 minutes'))
      ORDER BY stats_at NULLS FIRST LIMIT 1`, [st.bucket]);
   if (r) await maintainRepo(r, st);
 }
 
-/** Prune (when something was forgotten), check and statistics for one repository, now. */
+/** Prune (when something was forgotten), check, S3 size and Restic statistics for one repository, now. */
 export async function maintainRepo(r: RepoRow, st: Storage): Promise<{ stored: number | null; check: string }> {
+  if (await busyRepo(r.id)) return { stored: r.s3_bytes != null ? Number(r.s3_bytes) : null, check: "Skipped: a backup is writing to this repository; checked after it ends." };
   const m = await assume(st, "Maintainer", null, null);
   const url = repoUrl(st, scopeOf(r));
   const pw = open(r.password_sealed);
@@ -246,12 +334,19 @@ export async function maintainRepo(r: RepoRow, st: Storage): Promise<{ stored: n
     if (p.code === 0) {
       await query("UPDATE backup_repos SET pruned_at = NOW() WHERE id = $1", [r.id]);
       await audit(SYSTEM, "backup.repository.pruned", { type: "backup_repo", id: r.id }, { folder: repoPrefix(scopeOf(r)) });
-    }
+    } else await audit(SYSTEM, "backup.repository.prune_failed", { type: "backup_repo", id: r.id }, explainRestic(p.err || p.out));
   }
+  const measured = await measureRepo(r, st, m);
   const c = await restic(["check"], url, pw, m, st.region, 30 * 60_000);
   const checkOk = c.code === 0;
-  const detail = checkOk ? "Restic's check found no errors." : c.err.trim().slice(-400) || c.out.trim().slice(-400);
-  const s = await restic(["stats", "--mode", "raw-data", "--json", "--no-lock"], url, pw, m, st.region);
+  const why = checkOk ? null : explainRestic(`${c.err}\n${c.out}`);
+  // A lock held by a backup that started meanwhile isn't a broken repository: try again later, record nothing as failed.
+  if (why && /Another task held the repository/.test(why.reason)) {
+    await query("UPDATE backup_repos SET check_detail = $2 WHERE id = $1", [r.id, `${why.reason} ${why.action}`]);
+    return { stored: measured?.bytes ?? null, check: why.reason };
+  }
+  const detail = checkOk ? "Restic's check found no errors." : `${why!.reason} ${why!.action}\n${why!.lines}`;
+  const s = await restic(["stats", "--mode", "raw-data", "--json", "--no-lock"], url, pw, m, st.region, 15 * 60_000);
   let stored: number | null = null;
   try {
     stored = s.code === 0 ? Number((JSON.parse(s.out) as { total_size?: number }).total_size ?? null) : null;
@@ -259,22 +354,32 @@ export async function maintainRepo(r: RepoRow, st: Storage): Promise<{ stored: n
     stored = null;
   }
   await query("UPDATE backup_repos SET checked_at = NOW(), check_ok = $2, check_detail = $3, stored_bytes = COALESCE($4, stored_bytes), stats_at = NOW() WHERE id = $1",
-    [r.id, checkOk, detail, stored]);
+    [r.id, checkOk, detail.slice(0, 1500), stored]);
   if (!checkOk) {
-    await query("UPDATE recovery_packages SET integrity_ok = false, integrity_at = NOW(), integrity_detail = $2 WHERE repo_id = $1 AND deleted_at IS NULL", [r.id, `Repository check failed: ${detail}`.slice(0, 500)]);
-    await audit(SYSTEM, "backup.repository.check_failed", { type: "backup_repo", id: r.id }, { detail: detail.slice(0, 300) });
+    await query("UPDATE recovery_packages SET integrity_ok = false, integrity_at = NOW(), integrity_detail = $2 WHERE repo_id = $1 AND deleted_at IS NULL", [r.id, `Repository check failed: ${why!.reason} ${why!.action}`.slice(0, 500)]);
+    await audit(SYSTEM, "backup.repository.check_failed", { type: "backup_repo", id: r.id }, { reason: why!.reason, action: why!.action, lines: why!.lines.slice(0, 600) });
   }
-  return { stored, check: detail };
+  return { stored: measured?.bytes ?? stored, check: detail };
 }
 
-/** Storage use and a monthly cost estimate (stored bytes as Restic counts them, after compression and deduplication). */
+/** Storage use. Measured: the bytes S3 holds for the repositories (object sizes, what is billed). Estimated: the monthly
+ *  storage price for those bytes (S3 Standard; requests and data transfer not included). */
 export async function usage() {
-  const rows = await query<{ stored: string | null; repos: number; logical: string | null; packages: number }>(
-    `SELECT (SELECT sum(stored_bytes) FROM backup_repos) AS stored, (SELECT count(*)::int FROM backup_repos WHERE initialized_at IS NOT NULL) AS repos,
+  const rows = await query<{ s3: string | null; measured: number; unmeasured: number; restic: string | null; repos: number; logical: string | null; packages: number; oldest: string | null; errors: number }>(
+    `SELECT (SELECT sum(s3_bytes) FROM backup_repos) AS s3, (SELECT count(*)::int FROM backup_repos WHERE s3_bytes IS NOT NULL) AS measured,
+       (SELECT count(*)::int FROM backup_repos WHERE initialized_at IS NOT NULL AND s3_bytes IS NULL) AS unmeasured,
+       (SELECT sum(stored_bytes) FROM backup_repos) AS restic, (SELECT count(*)::int FROM backup_repos WHERE initialized_at IS NOT NULL) AS repos,
        (SELECT sum(bytes) FROM recovery_packages WHERE repo_id IS NOT NULL AND deleted_at IS NULL) AS logical,
-       (SELECT count(*)::int FROM recovery_packages WHERE repo_id IS NOT NULL AND deleted_at IS NULL) AS packages`);
+       (SELECT count(*)::int FROM recovery_packages WHERE repo_id IS NOT NULL AND deleted_at IS NULL) AS packages,
+       (SELECT min(measured_at) FROM backup_repos WHERE s3_bytes IS NOT NULL) AS oldest,
+       (SELECT count(*)::int FROM backup_repos WHERE measure_error IS NOT NULL) AS errors`);
   const u = rows[0]!;
-  const stored = Number(u.stored ?? 0);
-  return { storedBytes: stored, logicalBytes: Number(u.logical ?? 0), repositories: u.repos, backups: u.packages, priceGbMonth: PRICE_GB_MONTH,
-    monthlyCost: Math.round((stored / 1024 ** 3) * PRICE_GB_MONTH * 100) / 100 };
+  const s3Bytes = Number(u.s3 ?? 0);
+  return {
+    s3Bytes, measuredRepositories: u.measured, unmeasuredRepositories: u.unmeasured, measureErrors: u.errors, oldestMeasurement: u.oldest,
+    resticBytes: u.restic != null ? Number(u.restic) : null, logicalBytes: Number(u.logical ?? 0), repositories: u.repos, backups: u.packages, priceGbMonth: PRICE_GB_MONTH,
+    estimatedMonthlyCost: Math.round((s3Bytes / 1024 ** 3) * PRICE_GB_MONTH * 100) / 100,
+    // kept for older pages
+    storedBytes: s3Bytes, monthlyCost: Math.round((s3Bytes / 1024 ** 3) * PRICE_GB_MONTH * 100) / 100,
+  };
 }

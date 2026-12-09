@@ -11,8 +11,8 @@ import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Panel } from "../aws/kit";
 import { CopyButton, fieldCls } from "./SplunkConfig";
 
-// Application backups to S3 with Restic (ADR-0016 amendment 4). Owner API: /api/recovery/*. One card per application:
-// Back up now · Schedule · Export · History. Data goes from the server straight to S3; OpsX plans, approves, verifies
+// Backups to S3 with Restic (ADR-0016 amendment 4, ADR-0026): requests and progress, history with the six results,
+// keys and storage. Owner API: /api/recovery/*. Data goes from the server straight to S3; OpsX plans, approves, verifies
 // (reads every file back from S3), keeps retention and storage use, and makes retrieval commands. Backups made before
 // S3 (packages, format opsx-recovery/1) stay listed and downloadable as they were. OpsX never holds a private key.
 
@@ -24,6 +24,48 @@ export interface PackageRow {
   components: Array<{ name: string; adapter: string; bytes: number; complete?: boolean | null; checks?: number; checksPassed?: number }>;
   app_key: string | null; status: PackageStatus; encrypted: boolean; expires_at: string | null; downloaded_at: string | null;
   repo_id?: string | null; data_added?: string | number | null; backup_type?: string | null; duration_seconds?: number | null;
+  policy?: string | null; results?: Record<ResultKey, { state: "passed" | "failed" | "pending" | "not_done"; detail: string }>;
+}
+type ResultKey = "executed" | "stored" | "complete" | "verified" | "restoreTested" | "migrationReady";
+const RESULTS: Array<[ResultKey, string]> = [["executed", "Run finished"], ["stored", "Data stored"], ["complete", "Complete"], ["verified", "Integrity verified"],
+  ["restoreTested", "Restore tested"], ["migrationReady", "Migration requirements"]];
+const RESULT_TONE: Record<string, Tone> = { passed: "ok", failed: "bad", pending: "info", not_done: "unk" };
+
+/** The six results of a backup, each on its own (ADR-0026 §5): none implies another. */
+function Results({ p }: { p: PackageRow }) {
+  if (!p.results) return null;
+  return (
+    <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+      {RESULTS.map(([k, label]) => (
+        <li key={k} className="flex items-start gap-2 text-xs">
+          <StatusIcon tone={RESULT_TONE[p.results![k].state] ?? "unk"} className="mt-0.5" />
+          <span><span className="font-medium">{label}:</span> <span className="text-muted-foreground">{p.results![k].detail}</span></span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** An engineer restored this backup on a separate machine: record the result (OpsX restores nothing itself). */
+function RestoreTest({ p, busy, act }: { p: PackageRow; busy: boolean; act: Act }) {
+  const [summary, setSummary] = useState("recovered");
+  const [destination, setDestination] = useState("");
+  const [evidenceText, setEvidence] = useState("");
+  return (
+    <Disclose title="Record a restore test">
+      <div className="flex flex-wrap items-end gap-2 p-1 text-sm">
+        <label className="flex flex-col gap-1">Result
+          <select className={fieldCls} value={summary} onChange={(e) => setSummary(e.target.value)}>
+            <option value="recovered">Restored, application works</option><option value="partially_recovered">Partly restored</option><option value="failed">Restore failed</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">Where (a separate test machine)<Input className="h-8 w-56" value={destination} onChange={(e) => setDestination(e.target.value)} /></label>
+        <label className="flex min-w-64 flex-1 flex-col gap-1">What you checked<Input className="h-8" value={evidenceText} onChange={(e) => setEvidence(e.target.value)} placeholder="e.g. Splunk started, searched index main, 3 dashboards open" /></label>
+        <Button size="sm" disabled={busy || destination.trim().length < 3 || evidenceText.trim().length < 10}
+          onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/restore-tests`, { summary, destination, evidence: evidenceText, checks: summary === "recovered" ? [{ name: evidenceText, ok: true }] : [] }), "Restore test recorded.")}>Record</Button>
+      </div>
+    </Disclose>
+  );
 }
 type PackageStatus = "verified" | "complete" | "incomplete" | "damaged" | "unchecked";
 interface JobRow {
@@ -189,12 +231,14 @@ export function PackagesPanel({ serverId, appKey: app, bare, openFirst }: { serv
             <li key={p.id} className="py-3 text-sm">
               <button type="button" className="flex w-full flex-wrap items-center gap-2 text-left" onClick={() => setOpen(open === p.id ? null : p.id)} aria-expanded={open === p.id}>
                 <StatusBadge tone={tone} label={word} />
-                <span className="font-medium">{p.server_name}</span>
+                <span className="font-medium">{p.server_name}{p.app_key ? ` · ${p.app_key}` : ""}</span>
                 <span className="text-muted-foreground">
                   {when(p.created_at)} · {p.store_kind === "s3" ? `${typeWord(p.backup_type)} · ${bytes(p.bytes)}, ${bytes(p.data_added ?? 0)} new` : `${bytes(p.bytes)} · older package (${p.store})`}{p.held ? " · on hold" : ""}
                 </span>
               </button>
+              {open === p.id && <Results p={p} />}
               {open === p.id && (p.store_kind === "s3" ? <S3BackupActions p={p} busy={busy} act={act} role={me?.role ?? "viewer"} /> : <OlderPackage p={p} busy={busy} act={act} role={me?.role ?? "viewer"} />)}
+              {open === p.id && <RestoreTest p={p} busy={busy} act={act} />}
             </li>
           );
         })}
@@ -490,182 +534,5 @@ export function StoragePanel() {
         </Disclose>
       )}
     </Panel>
-  );
-}
-
-// ---- Backup policies --------------------------------------------------------------------------------------------------
-
-export function SchedulesPanel() {
-  const me = useAuth().me?.user;
-  const d = useLoad(() => api.get<Array<Obj & { id: string; server: string; store: string; interval_hours: number; keep_last: number; enabled: boolean; approved_by: string | null; created_by: string | null; next_run_at: string | null; last_run_at: string | null }>>("/recovery/schedules"), []);
-  const { busy, err, msg, act } = useAct(d.reload);
-  const [pw, setPw] = useState("");
-  const admin = me?.role === "admin";
-  const decider = me?.role === "soc_lead" || admin;
-  return (
-    <Panel title="Backup policies" note="Each policy is approved once; then every routine run goes ahead without a new approval. Scheduled backups never stop a service. Add one from an application's card.">
-      <ErrorBlock error={d.error} what="the policies" />
-      <ErrorBlock error={err} what="the change" />
-      {msg && <Note>{msg}</Note>}
-      <ul className="divide-y text-sm">
-        {(d.data ?? []).map((s) => (
-          <li key={s.id} className="flex flex-wrap items-center gap-2 py-2">
-            <StatusBadge tone={s.enabled ? "ok" : s.approved_by ? "unk" : "info"} label={s.enabled ? "On" : s.approved_by ? "Paused" : "Waiting for approval"} />
-            <span className="font-medium">{s.server}{s.app ? ` · ${String(s.app)}` : ""}</span>
-            <span className="text-muted-foreground">{typeWord((s.options as Obj | undefined)?.backupType as string | undefined)} · every {s.interval_hours} h · keep {s.keep_last}{s.next_run_at ? ` · next ${when(s.next_run_at)}` : ""}{s.last_run_at ? ` · last ${agoText(s.last_run_at)}` : ""}</span>
-            {!s.approved_by && decider && (
-              <>
-                <Input className="h-8 w-40" type="password" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />
-                <Button size="xs" disabled={busy || !pw} onClick={() => void act(() => api.post(`/recovery/schedules/${s.id}/approve`, { password: pw }))}>Approve</Button>
-              </>
-            )}
-            {admin && s.approved_by && <Button size="xs" variant="ghost" disabled={busy} onClick={() => void act(() => api.post(`/recovery/schedules/${s.id}/enabled`, { enabled: !s.enabled }))}>{s.enabled ? "Pause" : "Resume"}</Button>}
-            {admin && <Button size="xs" variant="ghost" disabled={busy} onClick={() => void act(() => api.del(`/recovery/schedules/${s.id}`))}>Remove</Button>}
-          </li>
-        ))}
-      </ul>
-      {d.data && !d.data.length && <p className="text-sm text-muted-foreground">No backup policy yet.</p>}
-    </Panel>
-  );
-}
-
-// ---- Applications: the dashboard ---------------------------------------------------------------------------------------
-
-interface AppRow {
-  key: string; name: string; adapter: string; support: string; version: string | null; bytes: number | null; packages: number; storageBytes: number;
-  lastBackup: {
-    id: string; name: string; at: string; bytes: number; storeKind: string; folder: string | null; integrityAt: string | null; status: PackageStatus;
-    encrypted: boolean; expiresAt: string | null; downloadedAt: string | null; dataAdded?: number | null; backupType?: string | null; durationSeconds?: number | null;
-  } | null;
-  repo?: { storedBytes: number | null; checkOk: boolean | null; checkedAt: string | null } | null;
-  policy: { id: string; interval_hours: number; keep_last: number; enabled: boolean; approved_at: string | null; next_run_at: string | null; last_run_at: string | null; store: string } | null;
-  job: { id: string; state: string; risk: string; progress: Obj | null; requested_at: string } | null;
-  lastFailure?: { at: string; error: string | null; state: string } | null;
-}
-export interface AppServer { serverId: string; serverName: string; customer?: string | null; environment: string | null; discoveredAt: string | null; exportsEnabled: boolean; busy: boolean; apps: AppRow[] }
-
-/** Is the last backup older than its policy allows (two intervals), or a week without a policy? */
-export const overdue = (a: AppRow) =>
-  !!a.lastBackup && Date.now() - new Date(a.lastBackup.at).getTime() > (a.policy?.approved_at ? 2 * a.policy.interval_hours * 3_600_000 : 7 * 864e5);
-
-export function AppsDashboard({ servers, reload, ready }: { servers: AppServer[]; reload: () => void; ready: boolean }) {
-  const live = servers.some((s) => s.apps.some((a) => a.job && ["approved", "preparing", "running"].includes(a.job.state)));
-  useEffect(() => {
-    if (!live) return;
-    const t = window.setInterval(reload, 5000);
-    return () => window.clearInterval(t);
-  }, [live, reload]);
-  const shown = servers.filter((s) => s.apps.length).sort((a, b) => (a.customer ?? "~").localeCompare(b.customer ?? "~") || a.serverName.localeCompare(b.serverName));
-  if (!shown.length)
-    return <EmptyNote title="No application discovered yet">Connect a server (Add connection) and run Discover on it (Servers, below); each application it finds gets a card here.</EmptyNote>;
-  return (
-    <div className="space-y-5">
-      {shown.map((s) => (
-        <section key={s.serverId} aria-label={s.serverName} className="space-y-2">
-          <h2 className="flex flex-wrap items-baseline gap-2 font-heading text-base font-medium">
-            {s.customer ? <span className="text-muted-foreground">{s.customer} ·</span> : null}{s.serverName}
-            <span className="text-xs font-normal text-muted-foreground">discovered {agoText(s.discoveredAt) ?? "—"}{s.exportsEnabled ? "" : " · backups not enabled on this server yet (run the connection command once)"}</span>
-          </h2>
-          <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-            {s.apps.map((a) => <AppCard key={a.key} s={s} a={a} reload={reload} ready={ready} />)}
-          </ul>
-        </section>
-      ))}
-    </div>
-  );
-}
-
-/** One application: Back up now · Schedule · Export · History. */
-function AppCard({ s, a, reload, ready }: { s: AppServer; a: AppRow; reload: () => void; ready: boolean }) {
-  const role = useAuth().me?.user.role ?? "viewer";
-  const { busy, err, msg, act } = useAct(reload);
-  const [view, setView] = useState<"none" | "backup" | "schedule" | "export" | "history">("none");
-  const [type, setType] = useState(a.lastBackup?.backupType ?? "complete");
-  const [pw, setPw] = useState("");
-  const [f, setF] = useState({ intervalHours: 24, keepLast: 7 });
-  const last = a.lastBackup;
-  const job = a.job;
-  const p = (job?.progress ?? {}) as Obj;
-  const engineer = role !== "viewer";
-  const admin = role === "admin";
-  const [word, tone]: [string, Tone] = !last ? ["No backup yet", "unk"] : overdue(a) ? [`Last backup ${agoText(last.at)}: overdue`, "warn"] : evidence({ status: last.status, store_kind: last.storeKind });
-  const toggle = (v: typeof view) => setView(view === v ? "none" : v);
-  const blocked = !ready ? "Connect the backup storage and add a recovery key first (Backup storage, below)." : s.busy ? "A backup is running on this server: one at a time." : !s.exportsEnabled ? "Backups aren't enabled on this server yet: run the connection command once." : undefined;
-  const backup = (t: string) => act(async () => {
-    await api.post("/recovery/apps/backup", { serverId: s.serverId, appKey: a.key, backupType: t, ...(admin ? { password: pw } : {}) });
-    setPw("");
-    setView("none");
-  }, "Requested: the card shows the progress.");
-  return (
-    <li className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-sm">
-      <div>
-        <p className="flex flex-wrap items-center gap-2 font-medium">{a.name}{a.version && <span className="text-xs font-normal text-muted-foreground">{a.version}</span>}</p>
-        <p className="text-xs text-muted-foreground">{SUPPORT[a.support] ?? a.support}{a.bytes != null ? ` · about ${bytes(a.bytes)}` : ""}</p>
-      </div>
-      <StatusBadge tone={tone} label={word} />
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-muted-foreground">Last backup</dt>
-        <dd>{last ? `${when(last.at)} · ${last.storeKind === "s3" ? `${typeWord(last.backupType)} · ${bytes(last.bytes)}${last.dataAdded != null ? `, ${bytes(last.dataAdded)} new` : ""}` : `older package · ${bytes(last.bytes)}`}` : "—"}</dd>
-        <dt className="text-muted-foreground">In S3</dt>
-        <dd>{a.repo?.storedBytes != null ? `${bytes(a.repo.storedBytes)} (compressed, deduplicated)` : a.repo ? "measured at the next upkeep" : "nothing yet"}{a.repo?.checkOk === false ? " · repository check failed" : ""}</dd>
-        <dt className="text-muted-foreground">Schedule</dt>
-        <dd>{!a.policy ? "none" : !a.policy.approved_at ? "waiting for approval" : !a.policy.enabled ? "paused" : `every ${a.policy.interval_hours} h, keep ${a.policy.keep_last} · next ${when(a.policy.next_run_at)}`}</dd>
-      </dl>
-      {job && (
-        <p className="flex flex-wrap items-center gap-2 text-xs" role="status">
-          <StatusBadge tone={(STATE[job.state] ?? [job.state, "unk"])[1]} label={(STATE[job.state] ?? [job.state])[0]} />
-          {p.bytesIn != null && <span className="tabular-nums">{bytes(Number(p.bytesIn))} read{p.rate ? ` · ${bytes(Number(p.rate))}/s` : ""}{p.component ? ` · ${String(p.component)}` : ""}</span>}
-          {job.state === "pending_approval" && <span className="text-muted-foreground">a SOC lead or admin approves it under Backup requests</span>}
-          {job.state === "interrupted" && engineer && <Button size="xs" disabled={busy} onClick={() => void act(() => api.post(`/recovery/jobs/${job.id}/continue`), "Continuing: parts already in S3 aren't sent again.")}>Continue</Button>}
-        </p>
-      )}
-      {!job && a.lastFailure && (!last || new Date(a.lastFailure.at) > new Date(last.at)) && (
-        <Note tone="bad">The last backup {a.lastFailure.state === "cancelled" ? "was cancelled" : "failed"} {agoText(a.lastFailure.at)}{a.lastFailure.error ? `: ${a.lastFailure.error}` : ""}. Back up now again: what reached S3 already isn't sent twice.</Note>
-      )}
-      <ErrorBlock error={err} what="the backup" />
-      {msg && <Note>{msg}</Note>}
-      <div className="mt-auto flex flex-wrap gap-2">
-        {engineer && <Button size="sm" disabled={busy || !!job || !!blocked} title={blocked} aria-expanded={view === "backup"} onClick={() => toggle("backup")}>Back up now</Button>}
-        {admin && !a.policy && <Button size="sm" variant="outline" disabled={busy || !ready} title={!ready ? blocked : undefined} aria-expanded={view === "schedule"} onClick={() => toggle("schedule")}>Schedule</Button>}
-        <Button size="sm" variant="outline" disabled={!a.packages} aria-expanded={view === "export"} onClick={() => toggle("export")}>Export</Button>
-        <Button size="sm" variant="ghost" disabled={!a.packages} aria-expanded={view === "history"} onClick={() => toggle("history")}>History</Button>
-      </div>
-      {view === "backup" && (
-        <form className="flex flex-wrap items-end gap-2 rounded-lg border p-3" onSubmit={(e) => { e.preventDefault(); void backup(type); }}>
-          <select className={fieldCls} value={type} onChange={(e) => setType(e.target.value)} aria-label="What to back up">
-            {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-          {admin && <Input className="h-8 w-44" type="password" placeholder="Your password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />}
-          <Button size="sm" type="submit" disabled={busy || (admin && !pw)}>Back up to S3</Button>
-          <p className="w-full text-xs text-muted-foreground">Straight from {s.serverName} to S3, encrypted by Restic; only new data is uploaded. The service keeps running (Splunk's hot buckets are left out). {admin ? "On a lab or test server your own backup starts at once (Admin Override, recorded)." : "Without an approved policy a SOC lead or admin approves it."}</p>
-        </form>
-      )}
-      {view === "schedule" && (
-        <form className="flex flex-wrap items-end gap-2 rounded-lg border p-3" onSubmit={(e) => {
-          e.preventDefault();
-          void act(async () => {
-            const r = await api.post<{ id: string }>("/recovery/schedules", { serverId: s.serverId, appKey: a.key, ...f, options: { backupType: type } });
-            try {
-              await api.post(`/recovery/schedules/${r.id}/approve`, { password: pw });
-            } catch {
-              /* not the admin's own lab server: another SOC lead or admin approves it under Backup policies */
-            }
-            setPw("");
-            setView("none");
-          }, "Policy saved. On a lab or test server it is approved at once (Admin Override); otherwise it waits under Backup policies.");
-        }}>
-          <select className={fieldCls} value={type} onChange={(e) => setType(e.target.value)} aria-label="What to back up">
-            {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-          <label className="flex items-center gap-1 text-xs">every <Input type="number" className="h-8 w-20" value={f.intervalHours} min={1} max={720} onChange={(e) => setF({ ...f, intervalHours: Number(e.target.value) })} /> h</label>
-          <label className="flex items-center gap-1 text-xs">keep the last <Input type="number" className="h-8 w-20" value={f.keepLast} min={1} max={365} onChange={(e) => setF({ ...f, keepLast: Number(e.target.value) })} /></label>
-          <Input className="h-8 w-44" type="password" placeholder="Your password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />
-          <Button size="sm" type="submit" disabled={busy || !pw}>Save policy</Button>
-          <p className="w-full text-xs text-muted-foreground">Older backups beyond "keep the last" are forgotten in S3 and their space freed by OpsX's upkeep. Scheduled backups never stop a service.</p>
-        </form>
-      )}
-      {view === "export" && <PackagesPanel serverId={s.serverId} appKey={a.key} bare openFirst />}
-      {view === "history" && <PackagesPanel serverId={s.serverId} appKey={a.key} bare />}
-    </li>
   );
 }

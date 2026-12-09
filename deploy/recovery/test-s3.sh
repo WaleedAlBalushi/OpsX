@@ -50,7 +50,7 @@ INFO=$(call info '{}')
 KEY=$(echo "$INFO" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("sealKey") or "")')
 [ -n "$KEY" ] && ok "the agent made its own key and reports only the public half" || bad "no sealKey: $INFO"
 sh_in 'stat -c %a /var/lib/opsx-recover/agent-key.pem' | grep -qx 600 && ok "its private key is root-only (600)" || bad "agent key mode"
-echo "$INFO" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["version"]=="0.4.1" and "seal" not in d["verbs"] and "renew" in d["verbs"] and "restore_start" not in d["verbs"] else 1)' && ok "agent 0.4.1: renew in, seal and restore out" || bad "verbs: $INFO"
+echo "$INFO" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["version"]=="0.5.0" and "seal" not in d["verbs"] and "renew" in d["verbs"] and "restore_start" not in d["verbs"] else 1)' && ok "agent 0.5.0: renew in, seal and restore out" || bad "verbs: $INFO"
 
 echo "== a stand-in session (OpsX gives the agent a one-hour AWS session)"
 EXP=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
@@ -205,6 +205,95 @@ st=$(run_job "$J4")
 [ "$(echo "$st" | state_of)" = done ] && ok "resumed and finished" || bad "resume: $(echo "$st" | head -c 400)"
 sh_in 'sed -i "/^RATE_LIMIT=/d" /etc/opsx/recovery.conf; rm -f /opt/app/big.bin'
 R "/var/lib/opsx-recover/bin/restic-$V unlock --no-cache >/dev/null 2>&1; /var/lib/opsx-recover/bin/restic-$V check --no-cache" >/dev/null 2>&1 && ok "repository intact after the kill (restic check)" || bad "restic check after kill"
+
+echo "== application-aware (ADR-0026): discovery facts, OpsX's planner, Splunk indexes, hot buckets, Splunk's PostgreSQL, MariaDB"
+sh_in 'set -e; export DEBIAN_FRONTEND=noninteractive; apt-get install -y -qq mariadb-server >/dev/null
+useradd -r -m -d /home/splunk splunk 2>/dev/null || true
+H=/opt/splunk; mkdir -p $H/etc/apps $H/etc/system/local $H/bin $H/lib/pg/bin $H/var/lib/splunk/defaultdb/db/db_1_0_1 $H/var/lib/splunk/defaultdb/db/hot_v1_2 /data/cold/main/db_0_0_0
+printf "VERSION=10.0.1\nBUILD=test\nPRODUCT=splunk\nPLATFORM=Linux-x86_64\n" > $H/etc/splunk.version
+head -c 50000 /dev/urandom > $H/var/lib/splunk/defaultdb/db/db_1_0_1/rawdata; head -c 30000 /dev/urandom > $H/var/lib/splunk/defaultdb/db/hot_v1_2/journal; head -c 9000 /dev/urandom > /data/cold/main/db_0_0_0/rawdata
+cat > $H/bin/splunk <<EOF
+#!/bin/sh
+printf "[main]\nhomePath = \\\$SPLUNK_DB/defaultdb/db\ncoldPath = /data/cold/main\nthawedPath = \\\$SPLUNK_DB/defaultdb/thaweddb\n[splunklogger]\nhomePath = \\\$SPLUNK_DB/splunklogger/db\ndisabled = true\n[ghost]\nhomePath = /data/ghost/db\n"
+EOF
+chmod 755 $H/bin/splunk
+cp /usr/lib/postgresql/16/bin/pg_dumpall /usr/lib/postgresql/16/bin/pg_dump /usr/lib/postgresql/16/bin/psql $H/lib/pg/bin/
+D=$H/var/packages/data/postgres; mkdir -p $D; chown -R splunk:splunk $H /data
+su splunk -s /bin/sh -c "/usr/lib/postgresql/16/bin/initdb -D $D -U splunk -A trust >/dev/null && /usr/lib/postgresql/16/bin/pg_ctl -D $D -o \"-k /tmp -p 5433 -c listen_addresses=\" -l /tmp/spg.log start >/dev/null"
+su splunk -s /bin/sh -c "psql -h /tmp -p 5433 -U splunk -d postgres -qc \"create table kv(k text primary key, v text); insert into kv values (1, 2)\""
+(mysqld_safe >/dev/null 2>&1 &); for i in $(seq 1 30); do mysql -e "select 1" >/dev/null 2>&1 && break; sleep 1; done
+mysql -e "create database inv; create table inv.items(id int primary key, n text) engine=innodb; insert into inv.items values (1, \"a\"), (2, \"b\")"
+mkdir -p /opt/acme/bin; cp /usr/bin/python3 /opt/acme/bin/acmed; cd /opt/acme && (setsid /opt/acme/bin/acmed -m http.server 9000 >/dev/null 2>&1 &)
+sleep 2; echo app-setup-ok'
+discover_inv() { # a discovery, its paged inventory reassembled into $W/inv.json (what OpsX does)
+  call discover '{}' > "$W/disc.json"
+  python3 -c "import json; d=json.load(open('$W/disc.json')); print(d['inventory']['pages'], d['inventory']['sha256'])" > "$W/pages.txt"
+  read -r NP ISHA < "$W/pages.txt"
+  : > "$W/inv.b64"; for i in $(seq 0 $((NP - 1))); do call inventory "{\"page\":$i}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"])' >> "$W/inv.b64"; done
+  python3 -c "import base64,zlib,sys; b=b''.join(base64.b64decode(l) for l in open('$W/inv.b64').read().split()); open('$W/inv.json','wb').write(zlib.decompress(b))"
+}
+discover_inv
+python3 - "$W/inv.json" <<'PY' && ok "discovery: Splunk with its PostgreSQL (tools inside SPLUNK_HOME), MariaDB, an unrecognised program on port 9000" || bad "discovery facts: $(head -c 600 "$W/inv.json")"
+import json, sys
+inv = json.load(open(sys.argv[1]))
+sp = next(a for a in inv["apps"] if a["adapter"] == "splunk")
+b = sp["bundled"][0]
+assert b["binDir"] == "/opt/splunk/lib/pg/bin" and b["port"] == "5433" and b["socketDir"] == "/tmp", b
+assert any(a["adapter"] == "mysql" for a in inv["apps"]), [a["adapter"] for a in inv["apps"]]
+acme = [p for p in inv["processes"] if p["name"] == "acmed"]
+assert acme and "9000/tcp" in acme[0]["ports"] and acme[0]["cwd"] == "/opt/acme", inv["processes"]
+PY
+plan_from() { # job key -> plan file built with OpsX's own planner from the discovered inventory
+  local sealed; sealed=$(seal "$KEY" "{\"password\":\"$PW\",\"aws\":$(cat "$W/sts.json")}")
+  node -e '
+    const { planExport } = require(process.argv[1]); const fs = require("fs");
+    const [, , job, key, w, repo, v, sha, sealed] = process.argv;
+    const inv = JSON.parse(fs.readFileSync(w + "/inv.json", "utf8"));
+    const p = planExport(inv, { apps: [key], linux: false });
+    const now = new Date(); const iso = (d) => d.toISOString().replace(/\.\d+Z$/, "Z");
+    fs.writeFileSync(w + "/plan-" + job + ".json", JSON.stringify({ format: "opsx-plan/1", kind: "export", job, host: "opsx-s3t-src", serverName: "opsx-s3t-src", encryption: "restic",
+      createdAt: iso(now), expiresAt: iso(new Date(now.getTime() + 3600e3)), package: "opsx-recovery-opsx-s3t-src-app-" + job.slice(0, 8), recipients: [],
+      store: { kind: "s3", repo, sealed: JSON.parse(sealed) }, restic: { version: v, url: "https://github.com/restic/restic/releases/download/v" + v + "/restic_" + v + "_linux_amd64.bz2", sha256: sha },
+      appSlug: "files-opt-app-12345678", backupType: "complete", signingKeyId: "test", exclude: [], secrets: [], components: p.components }));
+  ' "$ROOT/server/dist/recovery/planner.js" "$1" "$2" "$W" "$REPO" "$V" "$SHA" "$sealed"
+  echo "$W/plan-$1.json"
+}
+checks_of() { python3 -c '
+import json,sys,zlib,base64
+st=json.load(sys.stdin); ix=json.loads(zlib.decompress(base64.b64decode(st["indexZ"])).decode()) if st.get("indexZ") else {}
+raw=json.loads(ix.get("raw","{}")) if "raw" in ix else ix
+for c in raw.get("components",[]):
+  for x in (c.get("completeness") or {}).get("checks",[]): print(("OK " if x["ok"] else "NO ")+x["name"]+" :: "+x["detail"])
+print("STATE "+str(raw.get("state")))'; }
+J5=$(cat /proc/sys/kernel/random/uuid)
+ans=$(send "$(plan_from "$J5" splunk:/opt/splunk)" "$J5")
+echo "    prepare: $(echo "$ans" | head -c 300)"
+st=$(run_job "$J5")
+echo "$st" | checks_of > "$W/checks5.txt" || true
+[ -s "$W/checks5.txt" ] && grep -q '^OK\|^NO' "$W/checks5.txt" || echo "    job: $(echo "$st" | head -c 400); log: $(sh_in "tail -5 /var/lib/opsx-recover/jobs/$J5/job.log" | tr '\n' ' ' | cut -c1-600)"
+grep '^NO' "$W/checks5.txt" | sed 's/^/    /' || true
+grep -q "^OK index splunklogger (home) :: disabled in Splunk" "$W/checks5.txt" && ok "a disabled index (splunklogger) is 'nothing on disk', not missing" || bad "splunklogger: $(grep splunklogger "$W/checks5.txt")"
+grep -q "^NO index ghost (home) :: enabled in Splunk, but its folder /data/ghost/db doesn't exist" "$W/checks5.txt" && ok "an enabled index without its folder is reported missing, with the reason" || bad "ghost: $(grep ghost "$W/checks5.txt")"
+grep -q "^OK index main (cold)" "$W/checks5.txt" && ok "the cold folder outside SPLUNK_HOME is in the backup" || bad "cold: $(grep 'main (cold)' "$W/checks5.txt")"
+grep -q "^OK hot buckets (newest events) :: 1 hot bucket(s) copied while Splunk wrote them" "$W/checks5.txt" && ok "hot buckets included by default and labelled crash-consistent" || bad "hot: $(grep hot "$W/checks5.txt")"
+grep -q "^OK Splunk's PostgreSQL (/opt/splunk/var/packages/data/postgres) :: dumped with its own pg_dumpall as splunk" "$W/checks5.txt" && ok "Splunk's own PostgreSQL dumped with its own pg_dumpall" || bad "embedded pg: $(grep PostgreSQL "$W/checks5.txt"; sh_in "tail -5 /var/lib/opsx-recover/jobs/$J5/job.log")"
+grep -q "^STATE incomplete" "$W/checks5.txt" && ok "with the missing index the backup is incomplete (never called complete)" || bad "state: $(grep STATE "$W/checks5.txt")"
+sh_in 'mkdir -p /data/ghost/db && chown -R splunk:splunk /data/ghost'
+discover_inv  # the plan comes from the newest discovery, as in OpsX
+J6=$(cat /proc/sys/kernel/random/uuid)
+send "$(plan_from "$J6" splunk:/opt/splunk)" "$J6" >/dev/null
+run_job "$J6" | checks_of > "$W/checks6.txt" || true
+grep -q "^STATE complete" "$W/checks6.txt" && ok "with the folder there, the same backup is complete" || bad "second state: $(cat "$W/checks6.txt" | tr '\n' ';' | cut -c1-900)"
+SNAP=$(R "/var/lib/opsx-recover/bin/restic-$V snapshots --no-lock --no-cache --tag opsx-job=$J6 --json" | python3 -c 'import json,sys; print(next(s["short_id"] for s in json.load(sys.stdin) if any("embedded-postgres" in p for p in s["paths"])))')
+R "/var/lib/opsx-recover/bin/restic-$V dump --no-lock --no-cache $SNAP /splunk.embedded-postgres.sql" | grep -q "COPY public.kv" && ok "the embedded dump holds Splunk's table (read back from S3)" || bad "embedded dump content"
+mk=$(node -e 'const {targetsOf}=require(process.argv[1]); console.log(targetsOf(JSON.parse(require("fs").readFileSync(process.argv[2],"utf8"))).find(t=>t.adapter==="mysql").key)' "$ROOT/server/dist/recovery/planner.js" "$W/inv.json")
+J7=$(cat /proc/sys/kernel/random/uuid)
+send "$(plan_from "$J7" "$mk")" "$J7" >/dev/null
+run_job "$J7" | checks_of > "$W/checks7.txt" || true
+grep -q "^OK databases dumped (mysqldump)" "$W/checks7.txt" && grep -q "^STATE complete" "$W/checks7.txt" && ok "MariaDB dumped with mysqldump (one transaction), complete" || bad "mysql: $(cat "$W/checks7.txt"; sh_in "tail -5 /var/lib/opsx-recover/jobs/$J7/job.log")"
+SNAP=$(R "/var/lib/opsx-recover/bin/restic-$V snapshots --no-lock --no-cache --tag opsx-job=$J7 --json" | python3 -c 'import json,sys; print(next(s["short_id"] for s in json.load(sys.stdin) if any(".dump.sql" in p for p in s["paths"])))')
+R "/var/lib/opsx-recover/bin/restic-$V dump --no-lock --no-cache $SNAP /mysql.dump.sql" > "$W/my.sql" 2>&1 || true
+grep -q 'INSERT INTO `items`' "$W/my.sql" && ok "the MariaDB dump holds the table's rows" || bad "mysql dump content (snapshot $SNAP): $(grep -m3 -iE 'items|error|insert' "$W/my.sql" | cut -c1-200 | tr '\n' ';')"
 
 echo
 echo "$PASS passed, $FAIL failed"

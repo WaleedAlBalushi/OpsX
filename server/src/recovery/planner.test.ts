@@ -75,10 +75,12 @@ describe("export planner", () => {
     expect(t.downtime).toMatch(/stops/);
   });
 
-  it("warns about hot buckets left out in the default live method", () => {
+  it("includes hot buckets by default (copied live) and says so; leaving them out is incomplete (ADR-0026 §7)", () => {
     const sp = planExport(inv, {}).components.find((c) => c.adapter === "splunk")!;
-    expect(sp.mode).toBe("live-no-hot");
-    expect(sp.warnings.join(" ")).toMatch(/3 hot bucket/);
+    expect(sp.mode).toBe("live");
+    expect(sp.warnings.join(" ")).toMatch(/3 hot bucket\(s\) are copied while Splunk writes them/);
+    const no = planExport(inv, { splunkMode: "live-no-hot" }).components.find((c) => c.adapter === "splunk")!;
+    expect(no.warnings.join(" ")).toMatch(/3 hot bucket\(s\) are left out.*incomplete/);
   });
 
   it("includes only what was chosen, plus extra folders as files only", () => {

@@ -26,7 +26,7 @@ describe("backup types", () => {
   it("data: Splunk's var (indexes, KV Store, logs), hot buckets named", () => {
     const p = planExport(inv, { apps: ["splunk:/opt/splunk"], linux: false, backupType: "data" });
     expect(p.components[0]).toMatchObject({ paths: ["/opt/splunk/var"], scope: "data" });
-    expect(p.components[0]!.warnings.join(" ")).toMatch(/3 hot bucket\(s\) are left out.*KV Store/s);
+    expect(p.components[0]!.warnings.join(" ")).toMatch(/3 hot bucket\(s\) are copied while Splunk writes them.*KV Store/s);
   });
   it("complete: the whole application, as before; unknown types fall back to complete", () => {
     for (const t of ["complete", "nonsense"]) {

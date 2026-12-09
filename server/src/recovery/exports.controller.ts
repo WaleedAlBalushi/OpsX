@@ -28,7 +28,8 @@ import { uuid } from "../validate";
 import { agentOf, runAgent } from "./channel";
 import { continueJob as resumeJob, jobOf, recipients, setJob, startExport } from "./jobs";
 import { backupStorage, dumpFile, forgetBackup, retrievalScript, usage, verifyInBackground } from "./backup";
-import { appsOf, BACKUP_TYPES, outOfScope, planExport, type BackupType, type ExportOptions } from "./planner";
+import { BACKUP_TYPES, outOfScope, planExport, type BackupType, type ExportOptions } from "./planner";
+import { policyCovering } from "./policy-run";
 import { ensureS3Store, packagePath, STORE_DIR } from "./store";
 
 // Application backups to S3 (ADR-0016 amendment 4): backups, history, keys and backup policies. Home: Infrastructure ›
@@ -66,6 +67,37 @@ export function packageStatus(p: { state: string; integrity_ok: boolean | null; 
   return p.integrity_ok === true ? "verified" : "complete";
 }
 
+/** Customer isolation: a user limited to some customers sees only their servers' jobs and backups (never OpsX's own). */
+export const SCOPE = (col: string, n: number) => `($${n}::uuid[] IS NULL OR ${col} IN (SELECT id FROM servers WHERE customer_id = ANY($${n}::uuid[])))`;
+export const scopeParam = (req: AuthedRequest): string[] | null => (req.auth.customers ? [...req.auth.customers] : null);
+
+type Result = { state: "passed" | "failed" | "pending" | "not_done"; detail: string };
+/**
+ * The six results of a backup (ADR-0026 §5), each on its own: the run finished; the data is stored (in S3); it is complete
+ * (every part the plan named, with the reason for each missing one); its integrity is verified (read back, SHA-256); a
+ * restore was tested (recorded by an engineer); migration requirements are known. None implies another.
+ */
+export function resultsOf(p: { state: string; files?: unknown; integrity_ok: boolean | null; integrity_detail?: unknown; components: Array<{ adapter?: string; complete?: boolean | null; name?: string; completeness?: { checks?: Array<{ name: string; ok: boolean; detail: string }> } }>;
+  level?: number | null; job_state?: string | null; compatibility?: unknown; repo_id?: unknown; store_kind?: unknown }): Record<"executed" | "stored" | "complete" | "verified" | "restoreTested" | "migrationReady", Result> {
+  const comps = (p.components ?? []).filter((c) => c.adapter !== "linux");
+  const missing = comps.flatMap((c) => (c.completeness?.checks ?? []).filter((x) => !x.ok).map((x) => `${c.name ?? c.adapter}: ${x.name} — ${x.detail}`));
+  const files = Number(p.files ?? 0);
+  const compat = (p.compatibility ?? null) as { arch?: string | null; os?: string | null; notes?: string[] } | null;
+  return {
+    executed: p.job_state === "done" || p.job_state == null ? { state: "passed", detail: "The backup run finished." } : { state: "failed", detail: `The run ended as ${p.job_state}.` },
+    stored: files > 0 ? { state: "passed", detail: `${files} file(s) stored${p.repo_id ? " in S3 (Restic snapshots)" : p.store_kind === "opsx" ? " in OpsX's volume (older package)" : ""}.` } : { state: "failed", detail: "No file was stored." },
+    complete: p.state === "complete" && !missing.length && comps.every((c) => c.complete !== false)
+      ? { state: "passed", detail: "Every part the plan named is in the backup." }
+      : { state: "failed", detail: missing.length ? missing.slice(0, 6).join("; ") : "The agent reported the backup incomplete." },
+    verified: p.integrity_ok === true ? { state: "passed", detail: String(p.integrity_detail ?? "Read back intact.") }
+      : p.integrity_ok === false ? { state: "failed", detail: String(p.integrity_detail ?? "Verification failed.") } : { state: "pending", detail: "Not verified yet (it runs after each backup)." },
+    restoreTested: (p.level ?? 0) >= 3 ? { state: "passed", detail: (p.level ?? 0) >= 4 ? "Restored on a test machine and the application checks passed." : "Restored on a test machine." }
+      : { state: "not_done", detail: "No restore test recorded: restore it on a separate machine and record the result." },
+    migrationReady: compat ? { state: "passed", detail: [compat.arch ? `needs ${compat.arch}` : null, compat.os ? `made on ${compat.os}` : null, ...(compat.notes ?? []).slice(0, 3)].filter(Boolean).join("; ") }
+      : { state: "not_done", detail: "Destination requirements weren't recorded with this backup (see the environment manifest)." },
+  };
+}
+
 async function passwordOk(req: AuthedRequest, b: B): Promise<void> {
   const pw = typeof b?.password === "string" ? b.password : "";
   const u = await one<{ id: string; password_hash: string; locked_until: Date | null }>("SELECT id, password_hash, locked_until FROM users WHERE id = $1", [req.auth.user.id]);
@@ -79,7 +111,7 @@ const optionsOf = (b: B): ExportOptions => {
   const mode = o.splunkMode;
   return {
     apps: strList(o.apps), folders: strList(o.folders), linux: o.linux !== false, exclude: strList(o.exclude, 200), secrets: strList(o.secrets),
-    splunkMode: mode === "two-pass" || mode === "live" ? mode : "live-no-hot",
+    splunkMode: mode === "two-pass" || mode === "live-no-hot" ? mode : "live",
     backupType: BACKUP_TYPES.includes(o.backupType as BackupType) ? (o.backupType as BackupType) : undefined,
     partMiB: typeof o.partMiB === "number" ? o.partMiB : undefined, rateMiB: typeof o.rateMiB === "number" ? o.rateMiB : undefined,
   };
@@ -190,117 +222,76 @@ export class RecoveryExportsController {
     return { agent: a, preview: p, view: { ...p, warnings, blockers, discoveredAt: r.discovered_at, recipients: keys.labels } };
   }
 
-  // ---- Applications: one backup per application (D2) -----------------------------------------------------------------
+  // ---- Back up one target now (an application, a compose project, a container, a folder, system settings) -----------
 
-  /** Every discovered application with its last backup, history, storage, backup policy and current job. */
-  @Get("apps")
-  @Roles(...ENGINEERS)
-  async apps(@Req() req: AuthedRequest) {
-    const servers = await query<{ server_id: string; server_name: string; customer: string | null; environment: string | null; inventory: Obj | null; discovered_at: string | null; exports: unknown }>(
-      `SELECT a.server_id, s.name AS server_name, c.name AS customer, s.environment, a.inventory, a.discovered_at, a.agent_info->'exports' AS exports
-       FROM recovery_agents a JOIN servers s ON s.id = a.server_id AND s.deleted_at IS NULL LEFT JOIN customers c ON c.id = s.customer_id
-       WHERE $1 = ANY(a.view_roles) ORDER BY c.name NULLS LAST, s.name`, [req.auth.user.role]);
-    const pkgs = await query<{ id: string; name: string; server_id: string; state: string; bytes: string; created_at: string; integrity_ok: boolean | null;
-      integrity_at: string | null; components: Array<{ adapter?: string; complete?: boolean | null }>; store_kind: string; folder: string | null; app_key: string | null;
-      encrypted: boolean; expires_at: string | null; downloaded_at: string | null; data_added: string | null; backup_type: string | null; duration_seconds: number | null }>(
-      `SELECT p.id, p.name, p.server_id, p.state, p.bytes, p.created_at, p.integrity_ok, p.integrity_at, p.components, st.kind AS store_kind, st.folder, ${ONE_APP("j")} AS app_key,
-         p.encrypted, p.expires_at, p.downloaded_at, p.data_added, p.backup_type, p.duration_seconds
-       FROM recovery_packages p JOIN recovery_jobs j ON j.id = p.job_id JOIN recovery_stores st ON st.id = p.store_id
-       WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC`);
-    const policies = await query<{ id: string; server_id: string; app_key: string | null; interval_hours: number; keep_last: number; enabled: boolean;
-      approved_at: string | null; next_run_at: string | null; last_run_at: string | null; store: string }>(
-      `SELECT sc.id, sc.server_id, ${ONE_APP("sc")} AS app_key, sc.interval_hours, sc.keep_last, sc.enabled, sc.approved_at, sc.next_run_at, sc.last_run_at, st.name AS store
-       FROM recovery_schedules sc JOIN recovery_stores st ON st.id = sc.store_id`);
-    const failures = await query<{ server_id: string; app_key: string | null; at: string; error: string | null; state: string }>(
-      `SELECT DISTINCT ON (j.server_id, ${ONE_APP("j")}) j.server_id, ${ONE_APP("j")} AS app_key, COALESCE(j.finished_at, j.requested_at) AS at, j.error, j.state
-       FROM recovery_jobs j WHERE j.kind = 'export' AND j.state IN ('failed', 'cancelled') ORDER BY j.server_id, ${ONE_APP("j")}, j.requested_at DESC`);
-    const repos = await query<{ server_id: string; app_key: string; stored_bytes: string | null; check_ok: boolean | null; checked_at: string | null }>(
-      "SELECT server_id, app_key, stored_bytes, check_ok, checked_at FROM backup_repos");
-    const jobs = await query<{ id: string; server_id: string; app_key: string | null; state: string; risk: string; progress: Obj | null; requested_at: string }>(
-      `SELECT j.id, j.server_id, ${ONE_APP("j")} AS app_key, j.state, j.risk, j.progress, j.requested_at FROM recovery_jobs j
-       WHERE j.kind = 'export' AND j.state IN ('pending_approval', 'approved', 'preparing', 'running', 'waiting', 'interrupted') ORDER BY j.requested_at DESC`);
-    return servers.map((s) => ({
-      serverId: s.server_id, serverName: s.server_name, customer: s.customer, environment: normalizeEnv(s.environment), discoveredAt: s.discovered_at, exportsEnabled: !!s.exports,
-      busy: jobs.some((j) => j.server_id === s.server_id && j.state !== "pending_approval"),
-      apps: (s.inventory ? appsOf(s.inventory) : []).map((a) => {
-        const mine = pkgs.filter((p) => p.server_id === s.server_id && p.app_key === a.key);
-        const last = mine[0];
-        const policy = policies.find((p) => p.server_id === s.server_id && p.app_key === a.key) ?? null;
-        const job = jobs.find((j) => j.server_id === s.server_id && j.app_key === a.key) ?? null;
-        const repo = repos.find((r) => r.server_id === s.server_id && r.app_key === a.key) ?? null;
-        return {
-          ...a, packages: mine.length, storageBytes: repo?.stored_bytes != null ? Number(repo.stored_bytes) : mine.reduce((m, p) => m + Number(p.bytes), 0), policy, job,
-          repo: repo ? { storedBytes: repo.stored_bytes != null ? Number(repo.stored_bytes) : null, checkOk: repo.check_ok, checkedAt: repo.checked_at } : null,
-          lastFailure: failures.find((f) => f.server_id === s.server_id && f.app_key === a.key) ?? null,
-          lastBackup: last ? {
-            id: last.id, name: last.name, at: last.created_at, bytes: Number(last.bytes), storeKind: last.store_kind, folder: last.folder, integrityAt: last.integrity_at, status: packageStatus(last),
-            encrypted: last.encrypted, expiresAt: last.expires_at, downloadedAt: last.downloaded_at,
-            dataAdded: last.data_added != null ? Number(last.data_added) : null, backupType: last.backup_type, durationSeconds: last.duration_seconds,
-          } : null,
-        };
-      }),
-    }));
-  }
-
-  /** Back up one application now. Under its approved backup policy a routine run starts at once (standing approval);
-   *  without a policy, or with secrets or downtime, it waits for a SOC lead or admin. */
+  /** Back up one target now. Under an approved policy that covers it, a routine run starts at once (standing approval);
+   *  without one, or with secrets or downtime, it waits for a SOC lead or admin. */
   @Post("apps/backup")
   @Roles(...ENGINEERS)
   async backupNow(@Body() b: B, @Req() req: AuthedRequest) {
     const serverId = uuid(String(b?.serverId ?? ""));
-    const key = String(b?.appKey ?? "");
-    const policy = await one<{ id: string; store_id: string; options: Obj; approved_by: string }>(
-      "SELECT id, store_id, options, approved_by FROM recovery_schedules WHERE server_id = $1 AND options->'apps' = $2::jsonb AND approved_by IS NOT NULL", [serverId, JSON.stringify([key])]);
+    const key = String(b?.appKey ?? b?.target ?? "");
+    if (!key || key.length > 600) throw new BadRequestException("Choose what to back up.");
+    if (req.auth.customers) {
+      const s = await one<{ customer_id: string | null }>("SELECT customer_id FROM servers WHERE id = $1", [serverId]);
+      if (!s?.customer_id || !req.auth.customers.has(s.customer_id)) throw new ForbiddenException("This server is outside your customers.");
+    }
+    const policy = await policyCovering(serverId, key);
     const s3 = await s3Store();
-    const type = BACKUP_TYPES.includes(b?.backupType as BackupType) ? (b!.backupType as BackupType) : ((policy?.options as Obj | undefined)?.backupType as BackupType | undefined) ?? "complete";
-    const opts = { ...(policy?.options ?? { apps: [key], linux: false }), backupType: type };
+    const type = BACKUP_TYPES.includes(b?.backupType as BackupType) ? (b!.backupType as BackupType) : ((policy?.backup_type as BackupType | undefined) ?? "complete");
+    const mode = (b?.options as Obj | undefined)?.splunkMode;
+    const opts = { apps: [key], linux: false, backupType: type, ...(mode ? { splunkMode: mode } : {}), ...(policy?.rate_mib ? { rateMiB: policy.rate_mib } : {}) };
     const store = s3;
     const { agent, preview, view } = await this.previewOf(serverId, { options: opts }, req);
     if (view.blockers.length) throw new BadRequestException(view.blockers.join(" "));
-    if (!preview.application) throw new BadRequestException("This server has no such application: discover it again.");
+    if (!preview.application) throw new BadRequestException("This server has no such target: discover it again.");
     if (await one("SELECT 1 FROM recovery_jobs WHERE server_id = $1 AND state IN ('approved', 'preparing', 'running', 'waiting')", [serverId]))
-      throw new ConflictException("A backup is already running on this server: one at a time, so services aren't slowed twice.");
+      throw new ConflictException("A backup is already running or queued on this server: one at a time, so services aren't slowed twice.");
     if (!store) throw new BadRequestException("Connect the backup storage first (Recovery › Backup storage).");
     const override = !(policy && preview.risk !== "high") && (await adminOverride(req, serverId, preview.risk));
     if (override) await passwordOk(req, b);
     const standing = (!!policy && preview.risk !== "high") || override;
     const reason = typeof b?.reason === "string" && b.reason.trim() ? reasonOf(b) : `Back up now: ${preview.application.name}`.slice(0, 500);
     const j = await one<{ id: string }>(
-      `INSERT INTO recovery_jobs (kind, server_id, server_name, store_id, options, preview, risk, reason, requested_by, state, decided_by, decided_at, decision_note)
-       VALUES ('export', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      `INSERT INTO recovery_jobs (kind, server_id, server_name, store_id, options, preview, risk, reason, requested_by, state, decided_by, decided_at, decision_note, policy_id, target_key)
+       VALUES ('export', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
       [agent.serverId, agent.serverName, store.id, JSON.stringify(optionsOf({ options: opts })), JSON.stringify(preview), preview.risk, reason,
         req.auth.user.id, standing ? "approved" : "pending_approval", override ? req.auth.user.id : standing ? policy!.approved_by : null, standing ? new Date() : null,
-        override ? "Admin Override: the admin's own backup in a permitted non-production environment" : standing ? "standing approval of the backup policy" : null]);
+        override ? "Admin Override: the admin's own backup in a permitted non-production environment" : standing ? `standing approval of the policy ${policy!.name}` : null,
+        standing && !override ? policy!.id : null, key]);
     if (override) await query("UPDATE recovery_jobs SET admin_override = true WHERE id = $1", [j!.id]);
     await audit(req.auth.user, "recovery.export.requested", { type: "recovery_job", id: j!.id },
-      { server: agent.serverName, application: preview.application.name, backupType: type, store: s3 ? s3.name : null, risk: preview.risk, policy: policy?.id ?? null, standingApproval: standing && !override, adminOverride: override, reason }, clientIp(req));
+      { server: agent.serverName, target: key, name: preview.application.name, backupType: type, store: s3 ? s3.name : null, risk: preview.risk, policy: policy?.id ?? null, standingApproval: standing && !override, adminOverride: override, reason }, clientIp(req));
     if (standing) void startExport(j!.id);
     return { id: j!.id, risk: preview.risk, started: standing,
-      note: override ? "Started (Admin Override, recorded)." : standing ? "Started under the application's approved backup policy." : policy ? "This run includes secrets or downtime: a SOC lead or admin approves it." : "This application has no approved backup policy yet: a SOC lead or admin approves this backup." };
+      note: override ? "Started (Admin Override, recorded)." : standing ? `Started under the approved policy ${policy!.name}.` : policy ? "This run includes secrets or downtime: a SOC lead or admin approves it." : "No approved policy covers this yet: a SOC lead or admin approves this backup." };
   }
 
   // ---- Jobs ------------------------------------------------------------------------------------------------------------
 
   @Get("jobs")
   @Roles(...ENGINEERS)
-  async jobs(@Query("serverId") serverId?: string) {
+  async jobs(@Req() req: AuthedRequest, @Query("serverId") serverId?: string, @Query("policyId") policyId?: string) {
     return query(
       `SELECT j.id, j.kind, j.server_id, j.server_name, j.package_id, j.state, j.risk, j.reason, j.progress, j.error, j.requested_at, j.decided_at,
-         j.started_at, j.finished_at, j.admin_override, j.schedule_id, ru.name AS requested_by, du.name AS decided_by, s.name AS store,
-         j.preview->'components' AS components, j.preview->>'estimateBytes' AS estimate_bytes, j.preview->>'downtime' AS downtime
+         j.started_at, j.finished_at, j.admin_override, j.schedule_id, j.policy_id, j.target_key, j.attempt, j.retry_of, bp.name AS policy,
+         ru.name AS requested_by, du.name AS decided_by, s.name AS store,
+         j.preview->'components' AS components, j.preview->>'estimateBytes' AS estimate_bytes, j.preview->>'downtime' AS downtime, j.preview->'application' AS target
        FROM recovery_jobs j LEFT JOIN users ru ON ru.id = j.requested_by LEFT JOIN users du ON du.id = j.decided_by LEFT JOIN recovery_stores s ON s.id = j.store_id
-       WHERE ($1::uuid IS NULL OR j.server_id = $1) ORDER BY j.requested_at DESC LIMIT 200`,
-      [serverId ? uuid(serverId) : null],
+         LEFT JOIN backup_policies bp ON bp.id = j.policy_id
+       WHERE ($1::uuid IS NULL OR j.server_id = $1) AND ($2::uuid IS NULL OR j.policy_id = $2) AND ${SCOPE("j.server_id", 3)} ORDER BY j.requested_at DESC LIMIT 300`,
+      [serverId ? uuid(serverId) : null, policyId ? uuid(policyId) : null, scopeParam(req)],
     );
   }
 
   @Get("jobs/:id")
   @Roles(...ENGINEERS)
-  async job(@Param("id") id: string) {
+  async job(@Param("id") id: string, @Req() req: AuthedRequest) {
     const j = await one(
-      `SELECT j.*, ru.name AS requested_by_name, du.name AS decided_by_name, s.name AS store_name, s.kind AS store_kind
+      `SELECT j.*, ru.name AS requested_by_name, du.name AS decided_by_name, s.name AS store_name, s.kind AS store_kind, bp.name AS policy
        FROM recovery_jobs j LEFT JOIN users ru ON ru.id = j.requested_by LEFT JOIN users du ON du.id = j.decided_by LEFT JOIN recovery_stores s ON s.id = j.store_id
-       WHERE j.id = $1`, [uuid(id)]);
+         LEFT JOIN backup_policies bp ON bp.id = j.policy_id
+       WHERE j.id = $1 AND ${SCOPE("j.server_id", 2)}`, [uuid(id), scopeParam(req)]);
     if (!j) throw new NotFoundException();
     delete (j as Obj).token_hash;
     return j;
@@ -384,31 +375,54 @@ export class RecoveryExportsController {
 
   @Get("packages")
   @Roles(...ENGINEERS)
-  async packages(@Query("serverId") serverId?: string) {
-    const rows = await query<Obj & { state: string; integrity_ok: boolean | null; components: Array<{ adapter?: string; complete?: boolean | null }> }>(
+  async packages(@Req() req: AuthedRequest, @Query("serverId") serverId?: string) {
+    const rows = await query<Obj & { state: string; integrity_ok: boolean | null; components: Array<{ adapter?: string; complete?: boolean | null }>; level: number | null; job_state: string | null }>(
       `SELECT p.id, p.name, p.server_id, p.server_name, p.state, p.bytes, p.files, p.components, p.created_at, p.integrity_at, p.integrity_ok,
-         p.integrity_detail, p.held, p.deleted_at, p.key_fingerprints, s.name AS store, s.kind AS store_kind, s.off_site, s.folder, ${ONE_APP("j")} AS app_key,
-         p.encrypted, p.expires_at, p.downloaded_at, p.repo_id, p.data_added, p.backup_type, p.duration_seconds,
+         p.integrity_detail, p.held, p.deleted_at, p.key_fingerprints, s.name AS store, s.kind AS store_kind, s.off_site, s.folder, COALESCE(p.target_key, ${ONE_APP("j")}) AS app_key,
+         p.encrypted, p.expires_at, p.downloaded_at, p.repo_id, p.data_added, p.backup_type, p.duration_seconds, p.policy_id, bp.name AS policy, j.state AS job_state,
+         j.preview->'compatibility' AS compatibility,
          (SELECT max(level) FROM recovery_tests t WHERE t.package_id = p.id AND t.summary <> 'failed') AS level,
          (SELECT json_build_object('level', t.level, 'summary', t.summary, 'at', t.created_at, 'via', t.via, 'destination', t.destination)
             FROM recovery_tests t WHERE t.package_id = p.id ORDER BY t.created_at DESC LIMIT 1) AS last_test
-       FROM recovery_packages p LEFT JOIN recovery_stores s ON s.id = p.store_id LEFT JOIN recovery_jobs j ON j.id = p.job_id
-       WHERE ($1::uuid IS NULL OR p.server_id = $1) ORDER BY p.created_at DESC LIMIT 300`,
-      [serverId ? uuid(serverId) : null],
+       FROM recovery_packages p LEFT JOIN recovery_stores s ON s.id = p.store_id LEFT JOIN recovery_jobs j ON j.id = p.job_id LEFT JOIN backup_policies bp ON bp.id = p.policy_id
+       WHERE ($1::uuid IS NULL OR p.server_id = $1) AND ${SCOPE("p.server_id", 2)} ORDER BY p.created_at DESC LIMIT 300`,
+      [serverId ? uuid(serverId) : null, scopeParam(req)],
     );
-    return rows.map((r) => ({ ...r, status: packageStatus(r) }));
+    return rows.map((r) => ({ ...r, status: packageStatus(r), results: resultsOf(r) }));
   }
 
   @Get("packages/:id")
   @Roles(...ENGINEERS)
-  async pkg(@Param("id") id: string) {
-    const p = await one<Obj>(
-      `SELECT p.*, s.name AS store, s.kind AS store_kind, s.off_site, s.folder FROM recovery_packages p LEFT JOIN recovery_stores s ON s.id = p.store_id WHERE p.id = $1`, [uuid(id)]);
+  async pkg(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const p = await one<Obj & { state: string; integrity_ok: boolean | null; components: Array<{ adapter?: string; complete?: boolean | null }>; level: number | null; job_state: string | null }>(
+      `SELECT p.*, s.name AS store, s.kind AS store_kind, s.off_site, s.folder, j.state AS job_state, j.preview->'compatibility' AS compatibility, j.error AS job_error,
+         (SELECT max(level) FROM recovery_tests t WHERE t.package_id = p.id AND t.summary <> 'failed') AS level
+       FROM recovery_packages p LEFT JOIN recovery_stores s ON s.id = p.store_id LEFT JOIN recovery_jobs j ON j.id = p.job_id
+       WHERE p.id = $1 AND ${SCOPE("p.server_id", 2)}`, [uuid(id), scopeParam(req)]);
     if (!p) throw new NotFoundException();
     const tests = await query(
       `SELECT t.id, t.level, t.summary, t.destination, t.via, t.created_at, u.name AS imported_by, t.report FROM recovery_tests t LEFT JOIN users u ON u.id = t.imported_by
        WHERE t.package_id = $1 ORDER BY t.created_at DESC`, [p.id]);
-    return { ...p, tests, signingKey: proofPublicKey() };
+    return { ...p, tests, results: resultsOf(p), signingKey: proofPublicKey() };
+  }
+
+  /** Records a restore test an engineer did on a separate machine (OpsX restores nothing itself): the "restore tested" result. */
+  @Post("packages/:id/restore-tests")
+  @Roles(...ENGINEERS)
+  async restoreTest(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    const p = await one<{ id: string; name: string }>(`SELECT id, name FROM recovery_packages p WHERE id = $1 AND deleted_at IS NULL AND ${SCOPE("p.server_id", 2)}`, [uuid(id), scopeParam(req)]);
+    if (!p) throw new NotFoundException();
+    const summary = ["recovered", "partially_recovered", "failed"].includes(String(b?.summary)) ? String(b!.summary) : null;
+    const destination = typeof b?.destination === "string" ? b.destination.trim().slice(0, 200) : "";
+    const evidence = typeof b?.evidence === "string" ? b.evidence.trim().slice(0, 4000) : "";
+    if (!summary || destination.length < 3 || evidence.length < 10) throw new BadRequestException("Say the result, where you restored (a separate test machine) and what you checked (at least 10 characters).");
+    const checks = Array.isArray(b?.checks) ? (b!.checks as Array<{ name?: unknown; ok?: unknown }>).slice(0, 50).map((c) => ({ name: String(c.name ?? "").slice(0, 200), ok: c.ok === true })) : [];
+    const level = summary === "recovered" && checks.length && checks.every((c) => c.ok) ? 4 : summary === "failed" ? 2 : 3;
+    const t = await one<{ id: string }>(
+      "INSERT INTO recovery_tests (package_id, level, summary, destination, report, via, imported_by) VALUES ($1, $2, $3, $4, $5, 'import', $6) RETURNING id",
+      [p.id, level, summary, destination, JSON.stringify({ summary, destination, evidence, checks, recordedBy: req.auth.user.username }), req.auth.user.id]);
+    await audit(req.auth.user, "recovery.package.restore_tested", { type: "recovery_package", id: p.id }, { package: p.name, summary, level, destination }, clientIp(req));
+    return { id: t!.id, level };
   }
 
   /** The files of a backup in S3 (each one Restic snapshot), for downloads one by one. */
@@ -511,79 +525,6 @@ export class RecoveryExportsController {
     await audit(req.auth.user, "recovery.package.deleted", { type: "recovery_package", id: p.id },
       { package: p.name, files: p.store_kind === "opsx" ? "removed" : p.store_kind === "s3" ? `${forgotten ?? 0} Restic snapshot(s) forgotten; the data goes at the next prune` : "still in the server's folder" }, clientIp(req));
     return { deleted: true };
-  }
-
-  // ---- Schedules (a standing approval per schedule, A7) --------------------------------------------------------------
-
-  @Get("schedules")
-  @Roles(...ENGINEERS)
-  async schedules() {
-    return query(
-      `SELECT sc.id, sc.server_id, s.name AS server, st.name AS store, sc.options, ${ONE_APP("sc")} AS app, sc.interval_hours, sc.keep_last, sc.enabled, sc.approved_at,
-         au.name AS approved_by, cu.name AS created_by, sc.created_at, sc.last_run_at, sc.next_run_at
-       FROM recovery_schedules sc JOIN servers s ON s.id = sc.server_id JOIN recovery_stores st ON st.id = sc.store_id
-       LEFT JOIN users au ON au.id = sc.approved_by LEFT JOIN users cu ON cu.id = sc.created_by ORDER BY s.name`);
-  }
-
-  @Post("schedules")
-  @Roles("admin")
-  async addSchedule(@Body() b: B, @Req() req: AuthedRequest) {
-    const key = String(b?.appKey ?? "");
-    if (!key) throw new BadRequestException("Choose the application this backup policy is for.");
-    const body = { ...b, options: { ...((b?.options ?? {}) as Obj), apps: [key], linux: false, folders: undefined } };
-    const { agent, preview, view } = await this.previewOf(String(b?.serverId ?? ""), body, req);
-    if (view.blockers.length) throw new BadRequestException(view.blockers.join(" "));
-    if (!preview.application) throw new BadRequestException("This server has no such application: discover it again.");
-    if (preview.downtime) throw new BadRequestException("A scheduled backup never stops services: choose a method without downtime.");
-    if (await one("SELECT 1 FROM recovery_schedules WHERE server_id = $1 AND options->'apps' = $2::jsonb", [agent.serverId, JSON.stringify([key])]))
-      throw new ConflictException("This application has a backup policy already: change or remove that one.");
-    const store = await s3Store();
-    if (!store) throw new BadRequestException("Connect the backup storage first (Recovery › Backup storage).");
-    const every = Number(b?.intervalHours ?? 24);
-    const keep = Number(b?.keepLast ?? 7);
-    if (!Number.isInteger(every) || every < 1 || every > 720 || !Number.isInteger(keep) || keep < 1 || keep > 365) throw new BadRequestException("Every 1–720 hours, keeping 1–365 packages.");
-    const r = await one<{ id: string }>(
-      "INSERT INTO recovery_schedules (server_id, store_id, options, interval_hours, keep_last, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-      [agent.serverId, store.id, JSON.stringify(optionsOf(body)), every, keep, req.auth.user.id]);
-    await audit(req.auth.user, "recovery.schedule.created", { type: "recovery_schedule", id: r!.id }, { server: agent.serverName, application: preview.application.name, every, keep, risk: preview.risk }, clientIp(req));
-    return { id: r!.id, note: "It runs once another SOC lead or admin approves it; that approval also covers Back up now for this application." };
-  }
-
-  @Post("schedules/:id/approve")
-  @Roles(...DECIDERS)
-  async approveSchedule(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
-    const s = await one<{ id: string; created_by: string | null; interval_hours: number; server_id: string }>("SELECT id, created_by, interval_hours, server_id FROM recovery_schedules WHERE id = $1", [uuid(id)]);
-    if (!s) throw new NotFoundException();
-    // Another SOC lead or admin approves a policy (a standing approval for every run); an admin's own policy for a server in a
-    // permitted non-production environment may be approved as a recorded Admin Override (ADR-0013). Scheduled runs never
-    // include secrets or downtime without a separate approval (tick.ts).
-    const override = s.created_by === req.auth.user.id && (await adminOverride(req, s.server_id, "low"));
-    if (s.created_by === req.auth.user.id && !override) throw new ForbiddenException("Another SOC lead or admin approves a schedule (a standing approval for every run).");
-    await passwordOk(req, b);
-    await query("UPDATE recovery_schedules SET approved_by = $2, approved_at = NOW(), enabled = true, next_run_at = NOW() + make_interval(hours => $3) WHERE id = $1", [s.id, req.auth.user.id, s.interval_hours]);
-    await audit(req.auth.user, override ? "recovery.schedule.admin_override" : "recovery.schedule.approved", { type: "recovery_schedule", id: s.id }, { adminOverride: override }, clientIp(req));
-    return { approved: true, override };
-  }
-
-  @Post("schedules/:id/enabled")
-  @Roles("admin")
-  async enableSchedule(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
-    const on = b?.enabled === true;
-    const s = await one<{ approved_at: string | null }>("SELECT approved_at FROM recovery_schedules WHERE id = $1", [uuid(id)]);
-    if (!s) throw new NotFoundException();
-    if (on && !s.approved_at) throw new ConflictException("Not approved yet.");
-    await query("UPDATE recovery_schedules SET enabled = $2 WHERE id = $1", [uuid(id), on]);
-    await audit(req.auth.user, on ? "recovery.schedule.enabled" : "recovery.schedule.paused", { type: "recovery_schedule", id }, {}, clientIp(req));
-    return { enabled: on };
-  }
-
-  @Delete("schedules/:id")
-  @Roles("admin")
-  async removeSchedule(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const s = await one("DELETE FROM recovery_schedules WHERE id = $1 RETURNING id", [uuid(id)]);
-    if (!s) throw new NotFoundException();
-    await audit(req.auth.user, "recovery.schedule.removed", { type: "recovery_schedule", id }, {}, clientIp(req));
-    return { removed: true };
   }
 }
 

@@ -20,7 +20,8 @@ import { uuid } from "../validate";
 import { agentConnectionProblem, agentOf, runAgent, type RecoveryAgent } from "./channel";
 import { recInstallCommand, recInstallProblem } from "./install";
 import { signingKeySpki, storeSpecs } from "./store";
-import { assembleInventory, briefOf, MAX_INVENTORY_PAGES, RecoveryError, type InventoryPage } from "./protocol";
+import { briefOf, RecoveryError } from "./protocol";
+import { claimDiscovery, runDiscovery } from "./discovery";
 
 // Environment Recovery API (ADR-0016). Home: Infrastructure › Recovery (/recovery). P6.2: the recovery agent's set-up
 // and discovery (what is on a server, where, how big, what couldn't be read). Read-only towards the server: discovery
@@ -195,43 +196,13 @@ export class EnvironmentRecoveryController {
   @Roles("engineer", "soc_lead", "admin")
   async discover(@Param("id") id: string, @Req() req: AuthedRequest) {
     const a = await this.mustView(req, id);
-    const claimed = await one<{ server_id: string }>(
-      `UPDATE recovery_agents SET discovery_state = 'running', discovery_started_at = NOW(), discovery_started_by = $2, discovery_error = NULL
-       WHERE server_id = $1 AND (discovery_state <> 'running' OR discovery_started_at < NOW() - INTERVAL '10 minutes') RETURNING server_id`,
-      [a.serverId, req.auth.user.id],
-    );
+    const claimed = await claimDiscovery(a.serverId, req.auth.user.id);
     if (!claimed) throw new ConflictException("A discovery is already running on this server.");
     const user = req.auth.user;
     const ip = clientIp(req);
     await audit(user, "recovery.discovery.start", { type: "server", id: a.serverId }, { server: a.serverName }, ip);
-    void this.runDiscovery(a, user, ip);
+    void runDiscovery(a, user, ip);
     return { started: true };
-  }
-
-  private async runDiscovery(a: RecoveryAgent, user: AuthedRequest["auth"]["user"], ip: string) {
-    const t0 = Date.now();
-    try {
-      const s = await runAgent(a, "discover", {}, 295_000);
-      if (s.opsx_recover !== 1) throw new RecoveryError("bad_answer", "The channel answered, but not as the OpsX recovery agent.");
-      const ref = s.inventory as { sha256?: string; pages?: number } | undefined;
-      const n = Number(ref?.pages ?? 0);
-      if (!ref?.sha256 || !Number.isInteger(n) || n < 1 || n > MAX_INVENTORY_PAGES) throw new RecoveryError("bad_answer", "The discovery reported no usable inventory.");
-      const pages: InventoryPage[] = [];
-      for (let i = 0; i < n; i++) pages.push((await runAgent(a, "inventory", { page: i, sha256: ref.sha256 }, 60_000)) as unknown as InventoryPage);
-      const inv = assembleInventory(pages, ref.sha256);
-      await query(
-        `UPDATE recovery_agents SET discovery_state = 'done', discovered_at = NOW(), discovery_error = NULL, summary = $2, inventory = $3, inventory_sha256 = $4
-         WHERE server_id = $1`,
-        [a.serverId, JSON.stringify(s), JSON.stringify(inv), ref.sha256],
-      );
-      const b = briefOf(s);
-      await audit(user, "recovery.discovery.done", { type: "server", id: a.serverId },
-        { server: a.serverName, seconds: Math.round((Date.now() - t0) / 1000), apps: b?.apps.map((x) => x.name), unreadable: b?.unreadable, pages: n }, ip);
-    } catch (e) {
-      const msg = (e as Error).message.slice(0, 500);
-      await query("UPDATE recovery_agents SET discovery_state = 'failed', discovery_error = $2 WHERE server_id = $1", [a.serverId, msg]).catch(() => undefined);
-      await audit(user, "recovery.discovery.failed", { type: "server", id: a.serverId }, { server: a.serverName, error: msg }, ip).catch(() => undefined);
-    }
   }
 
   private async mustView(req: AuthedRequest, id: string): Promise<RecoveryAgent> {

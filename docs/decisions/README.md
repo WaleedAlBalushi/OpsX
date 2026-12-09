@@ -34,3 +34,4 @@ This directory records significant OpsX technical/product architecture decisions
 - `ADR-0022-disconnect-environment.md`, `ADR-0023-environments-and-service-control.md` (Accepted, 3 Dec 2026)
 - `ADR-0024-short-signed-command.md` (Accepted, 4 Dec 2026)
 - `ADR-0025-customer-allowance.md` (Accepted, 6 Dec 2026)
+- `ADR-0026-environment-recovery.md` (Accepted, 9 Dec 2026)

@@ -24,7 +24,7 @@ export interface ExportOptions {
 
 export interface ComponentPlan {
   name: string;
-  adapter: "linux" | "files" | "postgresql" | "docker" | "splunk" | "opsx" | "wazuh";
+  adapter: "linux" | "files" | "postgresql" | "mysql" | "docker" | "splunk" | "opsx" | "wazuh";
   support: "supported" | "partial" | "generic";
   paths: string[];
   bytes: number | null;
@@ -79,6 +79,46 @@ export function appsOf(inv: Obj): AppSummary[] {
 
 const isPath = (p: string) => /^\/[^\0]*$/.test(p) && !p.split("/").includes("..");
 const under = (p: string, base: string) => base === "/" || p === base || p.startsWith(base.replace(/\/$/, "") + "/");
+/** Host paths mounted into containers that are system plumbing, not data (the Docker socket, the clock, kernel files). */
+const SYSTEM_BIND = /^\/(proc|sys|dev|run|var\/run)(\/|$)|^\/etc\/(localtime|timezone|hosts|resolv\.conf|hostname|machine-id)$/;
+export const bindsOf = (containers: Obj[]) =>
+  [...new Set(containers.flatMap((c) => arr(c.mounts).filter((m) => m.type === "bind").map((m) => String(m.source ?? ""))))].filter((p) => isPath(p) && p !== "/" && !SYSTEM_BIND.test(p)).sort();
+const sizeOf = (inv: Obj, path: string): number | null => num(arr(inv.sizes).find((s) => s.path === path)?.bytes);
+
+/**
+ * Everything on one server that can be backed up on its own (a backup target): recognised applications, Docker as a
+ * whole, each compose project, each container outside a project, and folders (discovery's candidates, custom services'
+ * folders, unrecognised programs' folders). Same keys planExport takes in `apps`.
+ */
+export function targetsOf(inv: Obj): AppSummary[] {
+  const res = appsOf(inv);
+  res.push({ key: "system:settings", name: "System settings (systemd units, cron, sysctl, limits)", adapter: "linux", support: "supported", version: null, bytes: num((inv.system as Obj | undefined)?.["/etc"]) });
+  const d = (inv.docker ?? null) as Obj | null;
+  if (d?.reachable) {
+    const containers = arr(d.containers);
+    const opsx = new Set(arr(inv.apps).filter((a) => a.adapter === "opsx").map((a) => String(a.project)));
+    const volBytes = (cs: Obj[]) => {
+      const names = new Set(cs.flatMap((c) => arr(c.mounts).filter((m) => m.type === "volume").map((m) => String(m.name))));
+      return arr(d.volumes).filter((v) => names.has(String(v.name))).reduce((m, v) => m + (num(v.bytes) ?? 0), 0);
+    };
+    for (const p of arr(d.projects).filter((p) => !opsx.has(String(p.name)))) {
+      const cs = containers.filter((c) => c.project === p.name);
+      res.push({ key: `compose:${String(p.name)}`, name: `Compose project ${String(p.name)} (${arr(p.services).length} service(s))`, adapter: "docker", support: "supported", version: null, bytes: volBytes(cs) });
+    }
+    for (const c of containers.filter((c) => !c.project))
+      res.push({ key: `container:${String(c.name)}`, name: `Container ${String(c.name)} (${String(c.image ?? "?")})`, adapter: "docker", support: "supported", version: null, bytes: volBytes([c]) });
+  }
+  const claimed = arr(inv.apps).flatMap((a) => arr<{ path: string }>(a.paths).map((p) => p.path));
+  const dirs = new Map<string, string>();
+  for (const c of arr(inv.candidates)) if (str(c.path)) dirs.set(String(c.path), String(c.why ?? "folder"));
+  for (const u of arr(inv.units)) if (str(u.workingDir) && isPath(String(u.workingDir))) dirs.set(String(u.workingDir), `folder of the service ${String(u.unit)}`);
+  for (const p of arr(inv.processes)) {
+    const cwd = str(p.cwd);
+    if (cwd && isPath(cwd) && !["/", "/root"].includes(cwd) && !/^\/(proc|sys|dev|run|tmp)(\/|$)/.test(cwd) && !claimed.some((c) => under(cwd, c))) dirs.set(cwd, dirs.get(cwd) ?? `working folder of ${String(p.name)}`);
+  }
+  for (const [path, why] of dirs) res.push({ key: `dir:${path}`, name: `Folder ${path} (${why})`, adapter: "files", support: "generic", version: null, bytes: sizeOf(inv, path) ?? num(arr(inv.candidates).find((c) => c.path === path)?.bytes) });
+  return res;
+}
 
 export function planExport(inv: Obj, o: ExportOptions): Preview {
   const apps = arr(inv.apps);
@@ -89,7 +129,13 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
   const warnings: string[] = [];
   const comps: ComponentPlan[] = [];
   const want = o.apps ? new Set(o.apps) : null;
-  const chosen = apps.filter((a) => (want ? want.has(appKey(a)) : a.support !== "generic"));
+  const folders = [...(o.folders ?? []), ...[...(want ?? [])].filter((k) => k.startsWith("dir:")).map((k) => k.slice(4))];
+  const wantCompose = new Set([...(want ?? [])].filter((k) => k.startsWith("compose:")).map((k) => k.slice(8)));
+  const wantContainer = new Set([...(want ?? [])].filter((k) => k.startsWith("container:")).map((k) => k.slice(10)));
+  // A compose project or a container brings its own databases (dumped, not copied) with it.
+  const dbIn = (c: Obj) => wantCompose.has(String(c.project)) || wantContainer.has(String(c.name));
+  const chosen = apps.filter((a) => (want ? want.has(appKey(a)) || (!!str(a.container) && ["postgresql", "mysql"].includes(String(a.adapter)) &&
+    arr(docker?.containers).some((c) => c.name === a.container && dbIn(c))) : a.support !== "generic"));
   const used = new Set<string>();
   const name = (base: string) => {
     let n = base;
@@ -100,7 +146,7 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
   let downtime: string | null = null;
   const type: BackupType = o.backupType && BACKUP_TYPES.includes(o.backupType) ? o.backupType : "complete";
 
-  if (o.linux !== false)
+  if (want ? want.has("system:settings") || o.linux === true : o.linux !== false)
     comps.push({
       name: name("linux"), adapter: "linux", support: "supported", paths: LINUX_PATHS, bytes: num((inv.system as Obj | undefined)?.["/etc"]) ?? null,
       consistency: "live (small, rarely written)", warnings: ["Merged on restore: only files missing on the new server are written; differences are listed."],
@@ -114,32 +160,39 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
     const paths = arr<{ path: string }>(a.paths).map((p) => p.path).filter(isPath);
     const w = arr<string>(a.warnings).slice(0, 6);
     if (ad === "splunk") {
-      const mode: SplunkMode = o.splunkMode ?? "live-no-hot";
-      // Configuration: $SPLUNK_HOME/etc (apps, searches, dashboards, rules, settings). Data: $SPLUNK_HOME/var (indexes,
-      // KV Store files, Splunk's own logs). Complete: all of it, Splunk's program files included.
+      // Routine backups include hot buckets (copied live; Splunk repairs a hot bucket at start). Leaving them out makes the
+      // backup incomplete; a stopped second pass (two-pass) is a separately approved maintenance option.
+      const mode: SplunkMode = o.splunkMode ?? "live";
+      const idx = arr(a.indexes).map((i) => ({ name: i.name, disabled: i.disabled === true, homePath: i.homePath, coldPath: i.coldPath, thawedPath: i.thawedPath, home: i.home, cold: i.cold }));
+      const hot = num(a.hotBuckets) ?? 0;
+      const hotNote = mode === "live-no-hot" && hot ? [`${hot} hot bucket(s) are left out: events since their last roll are missing, so this backup is incomplete.`]
+        : mode === "live" && hot ? [`${hot} hot bucket(s) are copied while Splunk writes them (crash-consistent: Splunk repairs them at start; the last seconds may be missing).`] : [];
+      // Configuration: $SPLUNK_HOME/etc (apps, searches, dashboards, rules, settings). Data: $SPLUNK_HOME/var plus every
+      // index folder outside it (indexes, KV Store files, Splunk's own logs). Complete: all of it, program files included.
       const home = str(a.home);
       if (type !== "complete" && home) {
-        const scoped = type === "config" ? [`${home}/etc`] : [`${home}/var`];
+        const outside = [...new Set(idx.flatMap((i) => [i.homePath, i.coldPath, i.thawedPath]).filter((p): p is string => typeof p === "string" && isPath(p) && !under(p, `${home}/var`)))];
+        const scoped = type === "config" ? [`${home}/etc`] : [`${home}/var`, ...outside];
         comps.push({
           name: name("splunk"), adapter: "splunk", support: "supported", paths: scoped, bytes: null, mode, home: a.home, owner: a.owner, scope: type,
-          indexes: type === "data" ? arr(a.indexes).map((i) => ({ name: i.name, homePath: i.homePath, coldPath: i.coldPath, thawedPath: i.thawedPath, home: i.home, cold: i.cold })) : [],
+          indexes: type === "data" ? idx : [], bundled: type === "data" ? arr(a.bundled) : [],
           restore: { version: a.version }, consistency: mode,
           warnings: [...w, type === "config" ? "Configuration only: indexes and KV Store aren't in this backup." : "Data only: $SPLUNK_HOME/etc (configuration) and Splunk's program files aren't in this backup.",
-            ...(type === "data" && mode === "live-no-hot" && num(a.hotBuckets) ? [`${num(a.hotBuckets)} hot bucket(s) are left out: events since their last roll are missing.`] : []),
-            ...(type === "data" ? ["KV Store files are copied while Splunk runs (crash-consistent at best)."] : [])],
+            ...(type === "data" ? [...hotNote, "KV Store files are copied while Splunk runs (crash-consistent at best)."] : [])],
         });
         continue;
       }
       if (a.clusterMode) warnings.push(`${a.name} is a clustered indexer (${a.clusterMode}): out of scope; it is captured as files only.`);
-      const hot = num(a.hotBuckets) ?? 0;
       if (mode === "two-pass") downtime = `${a.name} stops for the second pass (hot buckets and changes since the first pass): a few minutes. You stop and start it through Splunk › Control, each with its own approval.`;
-      if (mode === "live-no-hot" && hot) w.push(`${hot} hot bucket(s) are left out: events since their last roll are missing from this package (choose the two-pass method to include them).`);
-      if (mode === "live") w.push("Hot buckets are copied while Splunk writes them: crash-consistent at best.");
       comps.push({
         name: name("splunk"), adapter: "splunk", support: "supported", paths, bytes: num(a.bytes), mode, home: a.home, owner: a.owner,
-        indexes: arr(a.indexes).map((i) => ({ name: i.name, homePath: i.homePath, coldPath: i.coldPath, thawedPath: i.thawedPath, home: i.home, cold: i.cold })),
-        restore: { version: a.version }, consistency: mode, warnings: w,
+        indexes: idx, bundled: arr(a.bundled), restore: { version: a.version }, consistency: mode, warnings: [...w, ...hotNote],
       });
+    } else if (ad === "mysql") {
+      comps.push({ name: name(str(a.container) ? `mysql-${slug(String(a.container))}` : "mysql"), adapter: "mysql", support: "supported", paths: [], bytes: num(a.bytes),
+        container: a.container ?? null, socket: a.socket ?? null, version: a.version ?? null, dataDir: a.dataDir ?? null, consistency: "application (mysqldump)", warnings: w });
+      if (str(a.container)) pgContainers.add(String(a.container));
+      else if (!a.running) warnings.push(`${a.name} isn't running, so it can't be dumped: start it or leave it out.`);
     } else if (ad === "postgresql") {
       if (str(a.container)) {
         pgContainers.add(String(a.container));
@@ -172,31 +225,39 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
 
   // Docker: compose folders, named volumes (not those of databases dumped above, nor OpsX's), local images by save,
   // registry images by digest (pulled again on restore).
-  if (docker?.reachable && (!want || want.has("docker:docker"))) {
-    const containers = arr(docker.containers);
-    const projects = arr(docker.projects).filter((p) => !opsxProjects.has(String(p.name)));
+  const allDocker = !want || want.has("docker:docker");
+  if (docker?.reachable && (allDocker || wantCompose.size || wantContainer.size)) {
+    const containers = arr(docker.containers).filter((c) => allDocker || wantCompose.has(String(c.project)) || wantContainer.has(String(c.name)));
+    const projects = arr(docker.projects).filter((p) => !opsxProjects.has(String(p.name)) && (allDocker || wantCompose.has(String(p.name))));
     const skipVol = new Set(containers.filter((c) => pgContainers.has(String(c.name)) || opsxProjects.has(String(c.project))).flatMap((c) => arr(c.mounts).filter((m) => m.type === "volume").map((m) => String(m.name))));
-    const vols = arr(docker.volumes).filter((v) => str(v.mountpoint) && !skipVol.has(String(v.name)) && !opsxProjects.has(String(v.project)));
+    const used = new Set(containers.flatMap((c) => arr(c.mounts).filter((m) => m.type === "volume").map((m) => String(m.name))));
+    const vols = arr(docker.volumes).filter((v) => str(v.mountpoint) && !skipVol.has(String(v.name)) && !opsxProjects.has(String(v.project)) && (allDocker || used.has(String(v.name))));
     const images = arr(docker.images).filter((im) => containers.some((c) => c.imageId === im.id && !opsxProjects.has(String(c.project))));
-    if (projects.length || vols.length || images.length) {
+    const binds = type === "config" ? [] : bindsOf(containers.filter((c) => !opsxProjects.has(String(c.project)) && !pgContainers.has(String(c.name))));
+    if (projects.length || vols.length || images.length || binds.length) {
       comps.push({
-        name: name("docker"), adapter: "docker", support: "supported",
+        name: name(allDocker ? "docker" : `docker-${slug([...wantCompose, ...wantContainer].join("-"))}`), adapter: "docker", support: "supported",
         paths: projects.map((p) => str(p.workingDir)).filter((p): p is string => !!p && isPath(p)),
-        bytes: vols.reduce((m, v) => m + (num(v.bytes) ?? 0), 0) + images.filter((i) => !arr(i.digests).length).reduce((m, i) => m + (num(i.sizeBytes) ?? 0), 0),
+        bytes: vols.reduce((m, v) => m + (num(v.bytes) ?? 0), 0) + images.filter((i) => !arr(i.digests).length).reduce((m, i) => m + (num(i.sizeBytes) ?? 0), 0) +
+          binds.reduce((m, b) => m + (sizeOf(inv, b) ?? 0), 0),
         projects: projects.map((p) => ({ name: p.name, workingDir: p.workingDir, configFiles: p.configFiles, services: p.services })),
+        containers: containers.map((c) => ({ name: c.name, image: c.image, project: c.project ?? null, service: c.service ?? null, restart: c.restart ?? null,
+          mounts: arr(c.mounts).map((m) => ({ type: m.type, name: m.name ?? null, source: m.type === "bind" ? m.source : null, target: m.target })) })),
         volumes: type === "config" ? [] : vols.map((v) => ({ name: v.name, mountpoint: v.mountpoint })),
+        binds,
         localImages: type === "config" ? [] : images.filter((i) => !arr(i.digests).length).map((i) => ({ id: i.id, tags: i.tags })),
         registryImages: images.filter((i) => arr(i.digests).length).map((i) => ({ id: i.id, tags: i.tags, digests: i.digests })),
-        consistency: "live (volumes copied while containers run: crash-consistent at best)",
-        warnings: skipVol.size ? [`${skipVol.size} volume(s) of databases are captured with the database's own dump instead.`] : [],
+        consistency: "live (volumes and mounted folders copied while containers run: crash-consistent at best)",
+        warnings: [...(skipVol.size ? [`${skipVol.size} volume(s) of databases are captured with the database's own dump instead.`] : []),
+          ...(binds.length ? [`${binds.length} host folder(s) mounted into the containers are copied too.`] : [])],
       });
     }
   }
 
   const candidates = arr(inv.candidates);
-  for (const f of (o.folders ?? []).filter(isPath)) {
+  for (const f of folders.filter(isPath)) {
     const c = candidates.find((x) => x.path === f);
-    comps.push({ name: name(`files-${slug(f)}`), adapter: "files", support: "generic", paths: [f], bytes: num(c?.bytes), consistency: "live (crash-consistent at best)",
+    comps.push({ name: name(`files-${slug(f)}`), adapter: "files", support: "generic", paths: [f], bytes: num(c?.bytes) ?? sizeOf(inv, f), consistency: "live (crash-consistent at best)",
       warnings: ["Files only: restore not verified for the application inside."] });
   }
 
@@ -220,6 +281,8 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
   const notes = [`The new server needs ${String(host.arch ?? "the same architecture")} for application binaries (Splunk, Docker images).`];
   if (comps.some((c) => c.adapter === "splunk")) notes.push("Splunk: the same Splunk version is restored; check your licence terms for the new server.");
   if (comps.some((c) => c.adapter === "postgresql" && !c.container)) notes.push("PostgreSQL: the same or a newer major version must be installed first.");
+  if (comps.some((c) => c.adapter === "mysql")) notes.push("MySQL/MariaDB: install the same or a newer version of the same product first, then load the dump.");
+  if (comps.some((c) => c.adapter === "docker")) notes.push("Docker: install Docker and Compose; registry images are pulled again by digest, local images loaded from the backup.");
   if (comps.some((c) => c.adapter === "wazuh")) notes.push("Wazuh: install the same Wazuh version first; the indexer's data needs its own snapshot.");
   if (!comps.length) warnings.push("Nothing is selected.");
   return {
@@ -228,7 +291,7 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
     partBytes: Math.min(4096, Math.max(16, Math.round(o.partMiB ?? 1024))) * 1024 * 1024,
     rateBytes: Math.max(0, Math.round(o.rateMiB ?? 50)) * 1024 * 1024,
     backupType: type,
-    application: o.apps?.length === 1 && !o.folders?.length ? (appsOf(inv).find((a) => a.key === o.apps![0]) ?? null) : null,
+    application: o.apps?.length === 1 && !o.folders?.length ? (targetsOf(inv).find((a) => a.key === o.apps![0]) ?? null) : null,
   };
 }
 

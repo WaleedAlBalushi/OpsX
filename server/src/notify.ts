@@ -96,6 +96,13 @@ export function formatSituation(
   ].join("\n");
 }
 
+/** A plain message to every Slack connection (backup failures, for example). True when one took it. */
+export async function notifyText(text: string): Promise<boolean> {
+  let ok = false;
+  for (const w of await webhooks()) if ((await postSlack(w.url, text)).ok) ok = true;
+  return ok;
+}
+
 async function webhooks(): Promise<Array<{ name: string; url: URL }>> {
   const rows = await query<{ name: string; ciphertext: string }>(
     `SELECT k.name, s.ciphertext FROM connections k JOIN secrets s ON s.id = k.secret_id WHERE k.kind = 'slack'`,

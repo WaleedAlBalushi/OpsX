@@ -11,12 +11,13 @@ import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Gauge, Panel, Tile, TileRow } from "../aws/kit";
 import { CopyButton, fieldCls } from "./SplunkConfig";
-import { AppsDashboard, bytes, evidence, JobsPanel, KeysPanel, overdue, PackagesPanel, SchedulesPanel, StoragePanel, type AppServer, type PackageRow } from "./RecoveryExport";
+import { evidence, JobsPanel, KeysPanel, PackagesPanel, StoragePanel, type PackageRow } from "./RecoveryExport";
+import { AttentionPanel, DiscoverAllButton, EnvironmentEmpty, EnvironmentTiles, ManifestPanel, PoliciesPanel, ResourcesPanel, SignaturesPanel, useEnvironment } from "./RecoveryEnvironment";
 
-// Infrastructure › Recovery (ADR-0016, Phase 6). One question: "Does every application have a complete, verified,
-// portable backup?" Discovery finds the applications; each gets a card: Back up now, a backup policy (schedule and
-// retention), history and download. Verified = every completeness check passed on the server and every file is intact
-// in OpsX's store. OpsX restores nothing: an engineer uses the package on its own. Owner API: /api/recovery.
+// Infrastructure › Recovery (ADR-0016, ADR-0026). One question: "Is everything in the connected environment protected,
+// and if not, why and what next?" Discovery finds every resource (recognised or not), policies with a scope protect them,
+// each backup has six separate results, and a manifest prepares a move to another provider. OpsX restores nothing: an
+// engineer restores from S3 on their own. Owner API: /api/recovery.
 
 interface AppBrief { name: string; adapter: string; support: string; version: string | null; bytes: number | null; partial: boolean }
 interface Brief {
@@ -91,53 +92,55 @@ function Readiness() {
   const admin = useAuth().me?.user.role === "admin";
   const d = useLoad(() => api.get<{ servers: ServerRow[] }>("/recovery/servers"), []);
   const pk = useLoad(() => api.get<PackageRow[]>("/recovery/packages"), []);
-  const ap = useLoad(() => api.get<AppServer[]>("/recovery/apps"), []);
+  const env = useEnvironment();
   const setup = useLoad(() => api.get<{ s3: { storedBytes: number; monthlyCost: number } | null; keys: Array<{ role: string; retired_at: string | null }> }>("/recovery/setup"), []);
   const hasKey = !!setup.data?.keys.some((k) => k.role === "primary" && !k.retired_at);
   const ready = !!setup.data?.s3 && hasKey;
   const all = d.data?.servers ?? [];
   const linux = all.filter((s) => s.os === "linux");
-  const setUp = linux.filter((s) => s.configured);
-  const discovered = setUp.filter((s) => s.brief);
-  const apps = (ap.data ?? []).flatMap((s) => s.apps);
-  const good = apps.filter((a) => a.lastBackup?.status === "verified" && !overdue(a)).length;
+  const sum = env.data?.summary;
   return (
     <V3Page className="max-w-[1500px]">
       <PageHeader
-        title={!d.data || !ap.data ? "Backups" : !apps.length ? "No application discovered yet" : `${good} of ${apps.length} application${apps.length === 1 ? "" : "s"} with a current, verified backup`}
-        tone={ap.data && apps.length ? (good === apps.length ? "ok" : good ? "warn" : "unk") : undefined}
-        sub="Each application is backed up straight from its server to S3 with Restic: encrypted, deduplicated, and verified by reading it back. Export or retrieve it anywhere, without OpsX."
+        title={!env.data ? "Recovery" : !sum?.resources ? "Nothing discovered yet" : `${sum.protected} of ${sum.backupable} resources protected`}
+        tone={sum && sum.backupable ? (sum.protected === sum.backupable ? "ok" : sum.protected ? "warn" : "bad") : undefined}
+        sub="Everything OpsX discovers in the connected environment, whatever the customer: what it is, whether a complete, verified backup protects it, and what to do when not. Backups go from each server straight to S3 with Restic; a manifest prepares a move to another provider."
       />
-      <ErrorBlock error={ap.error} what="the applications" />
+      <ErrorBlock error={env.error} what="the environment" />
       <ErrorBlock error={d.error} what="the servers" />
-      {!d.data && !d.error && <LoadingBlock rows={5} />}
+      {!env.data && !env.error && <LoadingBlock rows={5} />}
       {d.data && linux.length === 0 && (
         <EmptyNote title="No Linux servers registered" action={<Button asChild variant="outline"><Link to="/workflows/servers">Servers & access</Link></Button>}>
           Register a server in Automation › Access › Servers & access first. The recovery agent works on Linux servers.
         </EmptyNote>
       )}
-      {d.data && linux.length > 0 && (
+      {env.data && (
         <>
-          <TileRow>
-            <Tile label="Applications" value={ap.data ? apps.length : "—"} foot={`on ${discovered.length} discovered server${discovered.length === 1 ? "" : "s"}`} />
-            <Tile label="Verified backup" value={ap.data ? good : "—"} tone={ap.data && apps.length ? (good === apps.length ? "ok" : "warn") : "unk"} foot="complete, intact, not overdue" />
-            <Tile label="On a schedule" value={ap.data ? apps.filter((a) => a.policy?.approved_at && a.policy.enabled).length : "—"} foot="an approved backup policy" />
-            <Tile label="In S3" value={setup.data?.s3 ? bytes(setup.data.s3.storedBytes) : "—"} foot={setup.data?.s3 ? `about $${setup.data.s3.monthlyCost.toFixed(2)} a month` : "no backup storage yet"} />
-          </TileRow>
+          <EnvironmentTiles env={env.data} />
+          <div className="flex flex-wrap gap-2"><DiscoverAllButton onDone={env.reload} /></div>
           {setup.data && !ready && <StoragePanel />}
-          {ap.data && <AppsDashboard servers={ap.data} reload={ap.reload} ready={ready} />}
+          {!env.data.resources.length ? <EnvironmentEmpty /> : <AttentionPanel env={env.data} reload={env.reload} ready={ready} />}
           <JobsPanel />
-          <Panel title="Servers" note="Set up the agent and discover a server to find its applications. Open a server for its details and a custom backup.">
+          <ResourcesPanel env={env.data} reload={env.reload} ready={ready} />
+          <PoliciesPanel env={env.data} />
+          <PackagesPanel />
+          <Panel title="Servers" note="Set up the agent and discover a server. Open a server for its discovery details.">
             <ul className="divide-y">
               {linux.map((s) => <ServerLine key={s.id} s={s} admin={admin} pkgs={(pk.data ?? []).filter((p) => p.server_id === s.id && !p.deleted_at)} />)}
             </ul>
           </Panel>
-          {/* Settings, apart from the daily work: storage use and upkeep, recovery keys, backup policies. */}
-          <Disclose title="Settings: backup storage, recovery keys and backup policies">
+          <ManifestPanel />
+          {/* Settings, apart from the daily work: storage use and upkeep, recovery keys, signatures. */}
+          <Disclose title="Settings: backup storage, recovery keys, program signatures">
             <div className="space-y-4 p-1">
               {ready && <StoragePanel />}
+              {env.data.storage.problems.length > 0 && (
+                <Panel title="Storage problems">
+                  <ul className="text-sm">{env.data.storage.problems.map((p) => <li key={p.repository} className="py-1"><span className="font-medium">{p.server}</span> · {p.check ?? p.measure}</li>)}</ul>
+                </Panel>
+              )}
               <KeysPanel />
-              <SchedulesPanel />
+              <SignaturesPanel />
             </div>
           </Disclose>
         </>

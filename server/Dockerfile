@@ -23,6 +23,8 @@ RUN set -e; v=0.19.1; \
     /usr/local/bin/restic version
 # age: each S3 repository's password is escrowed in the bucket, encrypted to the owner's recovery keys (public keys only).
 RUN apk add --no-cache age && age --version
+# pg_dump/pg_restore for OpsX's own backup (ADR-0026 §8), the same major version as the db service (postgres:17).
+RUN apk add --no-cache postgresql17-client && pg_dump --version
 COPY package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/dist ./dist

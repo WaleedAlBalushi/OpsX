@@ -3,7 +3,9 @@ import { inflateSync } from "node:zlib";
 import { audit } from "../audit";
 import { one, query } from "../db";
 import { proofPublicKey, signProof } from "../security/proof-signing";
-import { backupStorage, ensureRepo, forgetBackup, repoFor, repoOf, repoPassword, resticFor, scopeOf, verifyInBackground, writerSession } from "./backup";
+import { notifyText } from "../notify";
+import { backupStorage, ensureRepo, forgetBackup, measureRepo, repoFor, repoOf, repoPassword, resticFor, scopeOf, verifyInBackground, writerSession } from "./backup";
+import { retentionVictims } from "./policies";
 import { agentOf, runAgent, type RecoveryAgent } from "./channel";
 import { RecoveryError } from "./protocol";
 import { repoUrl, sealFor } from "./s3";
@@ -29,6 +31,9 @@ export interface JobRow {
   store_id: string | null;
   package_id: string | null;
   schedule_id: string | null;
+  policy_id: string | null;
+  target_key: string | null;
+  attempt: number;
   options: Obj;
   preview: Obj;
   risk: string;
@@ -90,8 +95,10 @@ export async function recipients(): Promise<{ keys: string[]; labels: string[]; 
 
 /** Called once a person (or a policy's standing approval) approved a backup: repository → sealed plan → agent → start. */
 export async function startExport(jobId: string): Promise<void> {
+  // Claim it first (the API and the worker's queue may both try): only one caller moves it out of "approved".
+  if (!(await one("UPDATE recovery_jobs SET state = 'preparing' WHERE id = $1 AND kind = 'export' AND state = 'approved' RETURNING id", [jobId]))) return;
   const j = await jobOf(jobId);
-  if (!j || j.kind !== "export" || j.state !== "approved") return;
+  if (!j) return;
   try {
     const a = j.server_id ? await agentOf(j.server_id) : null;
     if (!a) throw new RecoveryError("failed", "The server's recovery agent isn't set up any more.");
@@ -100,7 +107,7 @@ export async function startExport(jobId: string): Promise<void> {
     if (!st) throw new RecoveryError("failed", "The backup storage isn't tested yet: Recovery › Settings › Backup storage.");
     const p = j.preview as Obj;
     const app = (p.application ?? null) as { key: string; name: string; adapter: string; version: string | null } | null;
-    if (!app) throw new RecoveryError("failed", "A backup is made per application: discover the server again and choose one.");
+    if (!app) throw new RecoveryError("failed", "A backup is made per target (an application, project, container, folder or the system settings): discover the server again and choose one.");
     const sealKey = await sealKeyOf(a);
     const repo = await repoFor(j.server_id!, app.key, st);
     await ensureRepo(repo, st);
@@ -203,36 +210,46 @@ async function finishExport(j: JobRow, a: RecoveryAgent, st: Obj, progress: Obj)
   const started = (await one<{ started_at: Date | null }>("SELECT started_at FROM recovery_jobs WHERE id = $1", [j.id]))?.started_at;
   await query(
     `INSERT INTO recovery_packages (id, job_id, server_id, server_name, store_id, schedule_id, name, state, bytes, files, index, index_sha256, signature,
-       key_fingerprints, components, encrypted, repo_id, data_added, duration_seconds, backup_type)
-     VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '{}', $13, true, $14, $15, $16, $17) ON CONFLICT (id) DO NOTHING`,
+       key_fingerprints, components, encrypted, repo_id, data_added, duration_seconds, backup_type, policy_id, target_key)
+     VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '{}', $13, true, $14, $15, $16, $17, $18, $19) ON CONFLICT (id) DO NOTHING`,
     [j.id, j.server_id, j.server_name, j.store_id, j.schedule_id, index.package, index.state === "complete" ? "complete" : "incomplete", bytes, index.files.length,
       raw, indexSha, signature, JSON.stringify(index.components ?? []), repoId, added,
-      started ? Math.round((Date.now() - new Date(started).getTime()) / 1000) : null, String(index.backupType ?? "complete")],
+      started ? Math.round((Date.now() - new Date(started).getTime()) / 1000) : null, String(index.backupType ?? "complete"), j.policy_id, j.target_key],
   );
   await setJob(j.id, { state: "done", finished_at: new Date(), polled_at: new Date(), package_id: j.id, progress: { ...progress, package: index.package, bytes } });
   await audit(SYSTEM, "recovery.export.done", { type: "recovery_package", id: j.id }, { server: j.server_name, package: index.package, bytes, newBytes: added, state: index.state });
+  if (index.state !== "complete") {
+    const missing = (index.components as Array<{ name?: string; completeness?: { checks?: Array<{ name: string; ok: boolean; detail: string }> } }> | undefined ?? [])
+      .flatMap((c) => (c.completeness?.checks ?? []).filter((x) => !x.ok).map((x) => `${c.name}: ${x.name} (${x.detail})`));
+    await notifyProblem(`:large_orange_circle: Backup incomplete — ${j.server_name} · ${index.package}\n${missing.slice(0, 4).join("\n") || "see Recovery › History"}`);
+  }
   verifyInBackground(j.id, "after the backup"); // read every file back from S3 and compare its SHA-256
-  if (j.schedule_id) await applyRetention(j.schedule_id);
+  if (repoId) void (async () => { const st = await backupStorage(); const r = await repoOf(repoId); if (st && r) await measureRepo(r, st); })().catch(() => undefined);
   await runAgent(a, "cleanup", { job: j.id }).catch(() => undefined);
 }
 
-/** A policy keeps its newest `keep_last` backups: older ones in S3 are forgotten (their data goes at the next prune);
- *  older packages in OpsX's volume are deleted. Held ones never. */
-export async function applyRetention(scheduleId: string): Promise<void> {
-  const s = await one<{ keep_last: number }>("SELECT keep_last FROM recovery_schedules WHERE id = $1", [scheduleId]);
+/** Failure notices: the audit log always, Slack when a connection exists (never with secrets). */
+export async function notifyProblem(text: string): Promise<void> {
+  await notifyText(text.slice(0, 1500)).catch(() => false);
+}
+
+/** A policy keeps its newest `keep_last` usable backups (complete and verified); older ones in S3 are forgotten (their
+ *  data goes at the next prune). The last usable backup is never removed, whatever newer runs did. Held ones never. */
+export async function applyPolicyRetention(policyId: string, serverId: string | null, targetKey: string | null): Promise<void> {
+  const s = await one<{ keep_last: number }>("SELECT keep_last FROM backup_policies WHERE id = $1", [policyId]);
   if (!s) return;
-  const old = await query<{ id: string; name: string; kind: string; repo_id: string | null }>(
-    `SELECT p.id, p.name, st.kind, p.repo_id FROM recovery_packages p JOIN recovery_stores st ON st.id = p.store_id
-     WHERE p.schedule_id = $1 AND p.deleted_at IS NULL AND NOT p.held ORDER BY p.created_at DESC OFFSET $2`,
-    [scheduleId, s.keep_last],
-  );
-  for (const p of old) {
+  const pkgs = await query<{ id: string; name: string; kind: string; repo_id: string | null; state: string; integrity_ok: boolean | null; held: boolean }>(
+    `SELECT p.id, p.name, st.kind, p.repo_id, p.state, p.integrity_ok, p.held FROM recovery_packages p JOIN recovery_stores st ON st.id = p.store_id
+     WHERE p.policy_id = $1 AND p.server_id IS NOT DISTINCT FROM $2 AND p.target_key IS NOT DISTINCT FROM $3 AND p.deleted_at IS NULL ORDER BY p.created_at DESC`,
+    [policyId, serverId, targetKey]);
+  const victims = new Set(retentionVictims(pkgs.map((p) => ({ id: p.id, complete: p.state === "complete", verified: p.integrity_ok, held: p.held })), s.keep_last));
+  for (const p of pkgs.filter((x) => victims.has(x.id))) {
     if (p.kind === "s3" && p.repo_id) {
       if (!(await forgetBackup(p.repo_id, p.id).then(() => true).catch(() => false))) continue;
     } else if (p.kind === "opsx") await removePackage(p.name);
-    else continue; // a package in a server's folder isn't OpsX's to delete
+    else continue;
     await query("UPDATE recovery_packages SET deleted_at = NOW() WHERE id = $1", [p.id]);
-    await audit(SYSTEM, "recovery.package.expired", { type: "recovery_package", id: p.id }, { package: p.name, schedule: scheduleId });
+    await audit(SYSTEM, "recovery.package.expired", { type: "recovery_package", id: p.id }, { package: p.name, policy: policyId, rule: `keep the newest ${s.keep_last} usable backup(s)` });
   }
 }
 
