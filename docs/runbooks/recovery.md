@@ -6,7 +6,20 @@ resource is backed up **straight from its server to one S3 bucket** with Restic:
 OpsX verifies every backup by reading it back, keeps retention and storage use, and prepares a **manifest** for moving
 the environment to another provider. OpsX doesn't restore, install or migrate: engineers do, with what OpsX prepared.
 
-Home: Infrastructure › **Recovery** (`/recovery`), the one recovery page (`/aws/recovery` leads here).
+Home: Infrastructure › **Recovery & Portability** (`/recovery`), the one recovery page (`/aws/recovery` leads here).
+
+**Six sections, one environment selector.** The selector (top right) chooses what every section looks at: the whole
+environment, one customer, servers without a customer, or one environment label (lab, production…). It is kept in the
+address (`?scope=`), as is the section (`?tab=`), so a link shows the same view.
+
+| Section | What it holds |
+|---|---|
+| **Overview** | Protection numbers; priority actions (the worst few, grouped by reason; the rest one click away); one line per server; the set-up checklist (storage, keys, a policy, OpsX itself, discovery, agents) |
+| **Resources** | Everything discovered, grouped by server, resource type, protection, or customer and environment; groups closed by default. Show *needs attention*, *everything that can be backed up*, or *everything* (also servers, disks, secrets). Open a resource for its data, settings, method, what a move needs, dependencies and limits; *Back up now* where it applies |
+| **Policies** | The policies covering this environment: approve, run now, pause, resume, **edit**, remove; what each covers now and what it doesn't (with the reason); *New policy* starts with the selected environment as its scope |
+| **Backups** | *Requests and progress* (approvals, live progress, continue, cancel; finished ones folded) and *History* (filter problems or verified, search). Open a backup for its six results, each failed check with its reason, verification, download, retrieval command and restore tests |
+| **Migration** | Three steps: destination; readiness (how many parts have a usable backup, what blocks the rest by reason, what the destination needs); the manifest for the selected environment, and earlier manifests to download |
+| **Settings** | Storage (use, upkeep, problems), recovery keys, discovery (*Discover everything now*, every server's agent set-up and discovery), program signatures, the security rules in force |
 
 ## Once
 
@@ -22,13 +35,7 @@ Home: Infrastructure › **Recovery** (`/recovery`), the one recovery page (`/aw
 Discovery runs on its own: every server again after 24 hours (`OPSX_DISCOVERY_HOURS`), or now with **Discover everything
 now**. What appeared or disappeared since the last discovery is recorded and shown per server.
 
-## What the page answers
-
-- **Headline:** how many resources are protected, out of those that can be backed up.
-- **Needs attention:** worst first: last backup failed, partly protected, needs another method, not protected, at risk.
-  Each line says **why** and **what to do**, with *Back up now* where it applies.
-- **Everything discovered:** per server, every resource. What it is, its data and settings folders, size, method and
-  consistency, protection, what a move needs, and its limits. Filter by protection, kind or text.
+## Protection
 
 **Protection is decided from real backups only:**
 

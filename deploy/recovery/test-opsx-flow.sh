@@ -13,8 +13,13 @@ BASE=http://127.0.0.1:5193/api
 BUCKET=opsx-flow-backups
 PASS=0 FAIL=0
 dc() { docker compose -p $P --env-file "$ENV" -f "$ROOT/deploy/docker-compose.yml" -f "$W/override.yml" "$@"; }
-cleanup() { docker rm -f opsx-p6-src opsx-p6-dst opsx-p6-s3 opsx-p6-sts opsx-p6-keys >/dev/null 2>&1 || true; dc down -v >/dev/null 2>&1 || true; rm -rf "$ENV" "$A" "$E" "$L" "$W"; }
+# KEEP=1 leaves the throwaway stack running afterwards (to look at the pages); remove it with KEEP=0 on the next run.
+cleanup() { [ "${KEEP:-0}" = 1 ] && { echo "Kept: http://127.0.0.1:5193 (docker compose -p $P …); the next run removes it."; return; }; docker rm -f opsx-p6-src opsx-p6-dst opsx-p6-s3 opsx-p6-sts opsx-p6-keys >/dev/null 2>&1 || true; dc down -v >/dev/null 2>&1 || true; rm -rf "$ENV" "$A" "$E" "$L" "$W"; }
 trap 'rc=$?; cleanup; exit $rc' EXIT
+# A stack kept by an earlier KEEP=1 run (this test's own names and compose project only).
+docker rm -f opsx-p6-src opsx-p6-dst opsx-p6-s3 opsx-p6-sts opsx-p6-keys >/dev/null 2>&1 || true
+docker ps -aq --filter "label=com.docker.compose.project=$P" | xargs -r docker rm -f >/dev/null 2>&1 || true
+docker volume ls -q --filter "label=com.docker.compose.project=$P" | xargs -r docker volume rm >/dev/null 2>&1 || true
 check() { if [[ "$3" == *"$2"* ]]; then PASS=$((PASS + 1)); printf '  ✓ %s\n' "$1"; else FAIL=$((FAIL + 1)); printf '  ✕ %s\n    expected: %s\n    got: %s\n' "$1" "$2" "${3:0:600}"; fi; }
 call() { curl -sS -b "$1" -c "$1" -X "$2" -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' ${4:+-d "$4"} -w ' HTTP%{http_code}' "$BASE$3"; }
 id_of() { sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$1"; }
@@ -207,6 +212,8 @@ call "$A" POST "/recovery/policies/$EP/state" '{"state":"paused"}' >/dev/null
 
 echo "A long backup: a new session while it runs; then the agent killed and the backup continued"
 docker exec opsx-p6-src bash -c 'su postgres -c "psql -q -d shop -c \"create table big as select g, md5(random()::text) || md5(random()::text) || md5(random()::text) as v from generate_series(1, 400000) g\""; echo "RATE_LIMIT=400000" >> /etc/opsx/recovery.conf'
+# Policy runs queue more than one target per server: wait until this server is idle (one backup per server at a time).
+for _ in $(seq 1 90); do [ -z "$(sql "SELECT 1 FROM recovery_jobs WHERE server_id = '$SID' AND state IN ('approved','preparing','running','waiting') LIMIT 1")" ] && break; sleep 2; done
 R=$(call "$A" POST /recovery/apps/backup "{\"serverId\":\"$SID\",\"appKey\":\"$APP\",\"backupType\":\"complete\",\"password\":\"long-password-123\"}")
 check "the admin's own lab backup starts at once (Admin Override)" '"started":true' "$R"
 LJ=$(id_of "$R")

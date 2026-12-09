@@ -9,6 +9,7 @@ import { agentOf } from "./channel";
 import { claimDiscovery, runDiscovery } from "./discovery";
 import { backupStorage, installationId, scopeOf, usage, type RepoRow } from "./backup";
 import { repoPrefix } from "./s3";
+import { partsThatCount } from "./exports.controller";
 import { buildManifest } from "./manifest";
 import { BACKUP_TYPES } from "./planner";
 import { everyHoursOf, expandScope, nextRun, parseSchedule, type PolicyScope, type Schedule } from "./policies";
@@ -50,7 +51,7 @@ async function targetStatuses(policies: PolicyRow[], servers: Awaited<ReturnType
   for (const p of pkgs) {
     if (!p.target_key) continue;
     const t = get(p.server_id, p.target_key);
-    const complete = p.state === "complete" && p.components.filter((c) => c.adapter !== "linux").every((c) => c.complete !== false);
+    const complete = p.state === "complete" && partsThatCount(p.components).every((c) => c.complete !== false);
     if (!t.last) t.last = { id: p.id, at: p.created_at, complete, verified: p.integrity_ok,
       checks: p.components.flatMap((c) => ((c.completeness as { checks?: Array<{ name: string; ok: boolean; detail: string }> } | undefined)?.checks ?? [])) };
     if (!t.lastGood && complete && p.integrity_ok === true) t.lastGood = { id: p.id, at: p.created_at };

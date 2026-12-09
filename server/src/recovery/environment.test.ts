@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { explainRestic } from "./backup";
-import { resultsOf } from "./exports.controller";
+import { packageStatus, resultsOf } from "./exports.controller";
 import { buildManifest } from "./manifest";
 import { planExport, targetsOf } from "./planner";
 import { everyHoursOf, expandScope, nextRun, parseSchedule, retentionVictims, zonedTime, type Schedule } from "./policies";
@@ -36,7 +36,8 @@ const inv = {
     { exe: "/usr/bin/mongod", name: "mongod", user: "mongodb", cwd: "/" },
   ],
   units: [{ unit: "acme.service", file: "/etc/systemd/system/acme.service", program: "/opt/acme/bin/acmed", workingDir: "/opt/acme", environmentFiles: ["/etc/acme.env"] }],
-  candidates: [{ path: "/opt/acme", why: "application folder", bytes: 1234, contains: [] }, { path: "/root", why: "root's home", bytes: 10 }],
+  candidates: [{ path: "/opt/acme", why: "application folder", bytes: 1234, contains: [] }, { path: "/root", why: "root's home", bytes: 10 },
+    { path: "/home/opsx-recover", why: "user home", bytes: 4 }],
   secrets: [{ class: "credential", path: "/root/.aws/credentials", why: "AWS credentials" }],
   sizes: [{ path: "/var/lib/redis", bytes: 4096 }, { path: "/srv/shop/html", bytes: 500 }],
   notPortable: [{ path: "/etc/netplan", why: "network settings" }],
@@ -70,6 +71,10 @@ describe("targets: everything can be backed up on its own", () => {
     expect(data.components[0]!.paths).toEqual(["/opt/splunk/var", "/data/idx/main/colddb"]);
     expect((data.components[0]!.bundled as unknown[]).length).toBe(1);
     expect((planExport(inv, { apps: ["splunk:/opt/splunk"], linux: false, backupType: "config" }).components[0]!.bundled as unknown[]).length).toBe(0);
+  });
+  it("the recovery agent's own home is plumbing, never a target or a resource", () => {
+    expect(keys).not.toContain("dir:/home/opsx-recover");
+    expect(resourcesOf(srv, inv, BUILTIN_SIGNATURES, () => undefined).some((r) => r.name.includes("opsx-recover"))).toBe(false);
   });
   it("a folder target and system settings", () => {
     expect(planExport(inv, { apps: ["dir:/opt/acme"], linux: false }).components[0]!.paths).toEqual(["/opt/acme"]);
@@ -188,6 +193,13 @@ describe("signatures", () => {
     const mine = customSignature({ id: "s1", name: "Acme", match: { exe: "acmed$" }, category: "application", method: "files", data_paths: ["/var/acme"], config_paths: [], notes: null })!;
     expect(recognise([...BUILTIN_SIGNATURES, mine], { exe: "/opt/acme/bin/acmed" })?.name).toBe("Acme");
     expect(customSignature({ id: "s2", name: "Bad", match: { exe: "(" }, category: "other", method: "files", data_paths: [], config_paths: [], notes: null })).toBeNull();
+  });
+});
+
+describe("a system-settings backup is judged by its own part", () => {
+  it("is verified, not 'not recorded'", () => {
+    expect(packageStatus({ state: "complete", integrity_ok: true, components: [{ adapter: "linux", complete: true }] })).toBe("verified");
+    expect(packageStatus({ state: "complete", integrity_ok: true, components: [{ adapter: "linux", complete: true }, { adapter: "splunk", complete: false }] })).toBe("incomplete");
   });
 });
 

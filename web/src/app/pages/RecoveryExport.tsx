@@ -69,10 +69,10 @@ function RestoreTest({ p, busy, act }: { p: PackageRow; busy: boolean; act: Act 
 }
 type PackageStatus = "verified" | "complete" | "incomplete" | "damaged" | "unchecked";
 interface JobRow {
-  id: string; kind: "export" | "restore"; server_id: string | null; server_name: string; package_id: string | null; state: string; risk: string; reason: string;
+  id: string; kind: "export" | "restore" | "self"; server_id: string | null; server_name: string; package_id: string | null; state: string; risk: string; reason: string;
   progress: Obj | null; error: string | null; requested_at: string; decided_at: string | null; started_at: string | null; finished_at: string | null;
   requested_by: string | null; decided_by: string | null; store: string | null; admin_override: boolean; downtime: string | null; estimate_bytes: string | null;
-  components: Array<{ name: string }> | null;
+  components: Array<{ name: string }> | null; policy?: string | null; attempt: number; target?: { name?: string } | null;
 }
 interface Setup {
   keys: Array<{ id: string; name: string; public_key: string; role: string; created_at: string; retired_at: string | null }>;
@@ -143,7 +143,8 @@ const Note = ({ tone = "info", children }: { tone?: Tone; children: ReactNode })
 
 // ---- Requests and progress ----------------------------------------------------------------------------------------------
 
-export function JobsPanel({ serverId }: { serverId?: string }) {
+/** Requests and progress. `servers`: only these servers' jobs (the environment selector); null = all, OpsX's own included. */
+export function JobsPanel({ serverId, servers = null }: { serverId?: string; servers?: Set<string> | null }) {
   const me = useAuth().me?.user;
   const d = useLoad(() => api.get<JobRow[]>(`/recovery/jobs${serverId ? `?serverId=${serverId}` : ""}`), [serverId]);
   const live = (d.data ?? []).some((j) => ["approved", "preparing", "running"].includes(j.state));
@@ -156,13 +157,19 @@ export function JobsPanel({ serverId }: { serverId?: string }) {
   const [pw, setPw] = useState("");
   const [note, setNote] = useState("");
   const decider = me?.role === "soc_lead" || me?.role === "admin";
-  const rows = (d.data ?? []).filter((j) => j.kind === "export");
+  const [older, setOlder] = useState(false);
+  const all = (d.data ?? []).filter((j) => (j.kind === "export" || j.kind === "self") && (servers ? !!j.server_id && servers.has(j.server_id) : true));
+  // Open requests first (waiting, running, interrupted); finished ones fold away.
+  const OPEN = ["pending_approval", "approved", "preparing", "running", "waiting", "interrupted"];
+  const rows = [...all.filter((j) => OPEN.includes(j.state)), ...(older ? all.filter((j) => !OPEN.includes(j.state)) : [])];
+  const done = all.length - all.filter((j) => OPEN.includes(j.state)).length;
   return (
-    <Panel title="Backup requests" note="Approvals and live progress. The page follows a running backup by itself.">
+    <Panel title="Requests and progress" note="Approvals and live progress; the page follows a running backup by itself."
+      action={done > 0 ? <Button size="sm" variant="ghost" onClick={() => setOlder(!older)}>{older ? "Hide finished" : `Show ${done} finished`}</Button> : undefined}>
       <ErrorBlock error={d.error} what="the requests" />
       <ErrorBlock error={err} what="the action" />
       {!d.data && !d.error && <LoadingBlock rows={3} />}
-      {d.data && rows.length === 0 && <p className="text-sm text-muted-foreground">No backup requested yet.</p>}
+      {d.data && rows.length === 0 && <p className="text-sm text-muted-foreground">{all.length ? "Nothing waiting or running." : "No backup requested yet."}</p>}
       <ul className="divide-y">
         {rows.slice(0, 30).map((j) => {
           const [word, tone] = STATE[j.state] ?? [j.state, "unk"];
@@ -171,7 +178,8 @@ export function JobsPanel({ serverId }: { serverId?: string }) {
             <li key={j.id} className="space-y-1 py-3 text-sm">
               <p className="flex flex-wrap items-center gap-2">
                 <StatusBadge tone={tone} label={word} />
-                <span className="font-medium">Backup · {j.server_name}</span>
+                <span className="font-medium">{j.kind === "self" ? "OpsX's own backup" : `Backup · ${j.server_name}`}{j.target?.name ? ` · ${j.target.name}` : ""}</span>
+                {j.policy && <span className="text-xs text-muted-foreground">policy {j.policy}{j.attempt > 1 ? ` · attempt ${j.attempt}` : ""}</span>}
                 <StatusBadge tone={RISK[j.risk] ?? "unk"} label={`${j.risk} risk`} />
                 <span className="text-muted-foreground">by {j.requested_by ?? "a schedule"} {agoText(j.requested_at)}{j.decided_by ? ` · ${j.state === "rejected" ? "rejected" : "approved"} by ${j.decided_by}${j.admin_override ? " (Admin Override)" : ""}` : ""}</span>
               </p>
@@ -207,12 +215,18 @@ export function JobsPanel({ serverId }: { serverId?: string }) {
 
 // ---- History: verify, download, retrieve, delete ------------------------------------------------------------------------
 
-export function PackagesPanel({ serverId, appKey: app, bare, openFirst }: { serverId?: string; appKey?: string; bare?: boolean; openFirst?: boolean }) {
+/** Backup history. `servers`: only these servers' backups (the environment selector); null = all, OpsX's own included. */
+export function PackagesPanel({ serverId, appKey: app, bare, openFirst, servers = null }: { serverId?: string; appKey?: string; bare?: boolean; openFirst?: boolean; servers?: Set<string> | null }) {
   const me = useAuth().me?.user;
   const d = useLoad(() => api.get<PackageRow[]>(`/recovery/packages${serverId ? `?serverId=${serverId}` : ""}`), [serverId]);
   const { busy, err, msg, act } = useAct(d.reload);
   const [open, setOpen] = useState<string | null>(null);
-  const rows = (d.data ?? []).filter((p) => !p.deleted_at && (!app || p.app_key === app));
+  const [show, setShow] = useState<"all" | "problems" | "verified">("all");
+  const [text, setText] = useState("");
+  const [limit, setLimit] = useState(25);
+  const rows = (d.data ?? []).filter((p) => !p.deleted_at && (!app || p.app_key === app) && (servers ? !!p.server_id && servers.has(p.server_id) : true)
+    && (show === "all" || (show === "problems" ? ["incomplete", "damaged"].includes(p.status) || p.integrity_ok === false : p.status === "verified"))
+    && (!text || `${p.server_name} ${p.app_key ?? ""} ${p.name} ${p.policy ?? ""}`.toLowerCase().includes(text.toLowerCase())));
   const first = rows[0];
   useEffect(() => {
     if (openFirst && first && open === null) setOpen(first.id);
@@ -223,9 +237,18 @@ export function PackagesPanel({ serverId, appKey: app, bare, openFirst }: { serv
       <ErrorBlock error={err} what="the action" />
       {msg && <Note>{msg}</Note>}
       {!d.data && !d.error && <LoadingBlock rows={3} />}
-      {d.data && rows.length === 0 && <EmptyNote title="No backup yet">Back up an application to create the first one.</EmptyNote>}
+      {!bare && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+          <select className={fieldCls} value={show} onChange={(e) => setShow(e.target.value as typeof show)} aria-label="Which backups">
+            <option value="all">All backups</option><option value="problems">Incomplete, damaged or failing verification</option><option value="verified">Verified only</option>
+          </select>
+          <Input className="h-8 w-56" placeholder="Search server, target, policy" value={text} onChange={(e) => setText(e.target.value)} aria-label="Search backups" />
+          <span className="text-muted-foreground">{rows.length} backup(s)</span>
+        </div>
+      )}
+      {d.data && rows.length === 0 && <EmptyNote title={d.data.length ? "No backup matches" : "No backup yet"}>{d.data.length ? "Change the filter or the environment." : "Back up a resource (Resources) or run a policy (Policies) to create the first one."}</EmptyNote>}
       <ul className="divide-y">
-        {rows.map((p) => {
+        {rows.slice(0, limit).map((p) => {
           const [word, tone] = evidence(p);
           return (
             <li key={p.id} className="py-3 text-sm">
@@ -243,9 +266,10 @@ export function PackagesPanel({ serverId, appKey: app, bare, openFirst }: { serv
           );
         })}
       </ul>
+      {rows.length > limit && <Button size="xs" variant="ghost" onClick={() => setLimit(limit + 50)}>Show {Math.min(50, rows.length - limit)} more</Button>}
     </>
   );
-  return bare ? <div className="space-y-2">{body}</div> : <Panel title="Backups" note="Each backup: what it holds, whether every check passed, and whether it reads back intact.">{body}</Panel>;
+  return bare ? <div className="space-y-2">{body}</div> : <Panel title="History" note="Open a backup for its six results (each failed check with its reason), verification, export, retrieval and restore tests.">{body}</Panel>;
 }
 
 type Act = (f: () => Promise<unknown>, done?: string) => Promise<void>;

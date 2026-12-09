@@ -56,12 +56,19 @@ const strList = (v: unknown, max = 50) => (Array.isArray(v) ? v.map(String).filt
 const ONE_APP = (t: string) =>
   `CASE WHEN jsonb_typeof(${t}.options->'apps') = 'array' THEN CASE WHEN jsonb_array_length(${t}.options->'apps') = 1 THEN ${t}.options->'apps'->>0 END END`;
 
+/** The parts that decide a backup's status: the system settings next to an application are extra; a backup of the
+ *  system settings alone is decided by them. */
+export const partsThatCount = <T extends { adapter?: string }>(cs: T[] | null | undefined): T[] => {
+  const all = cs ?? [];
+  return all.some((c) => c.adapter !== "linux") ? all.filter((c) => c.adapter !== "linux") : all;
+};
+
 /** Verified = the agent's completeness checks all passed and OpsX re-read every file against the signed index (L1).
  *  A package in a server folder can't be re-read by OpsX: complete at most. Older packages have no completeness record. */
 export function packageStatus(p: { state: string; integrity_ok: boolean | null; components: Array<{ adapter?: string; complete?: boolean | null }> }):
   "verified" | "complete" | "incomplete" | "damaged" | "unchecked" {
   if (p.integrity_ok === false) return "damaged";
-  const comps = (p.components ?? []).filter((c) => c.adapter !== "linux");
+  const comps = partsThatCount(p.components);
   if (p.state !== "complete" || comps.some((c) => c.complete === false)) return "incomplete";
   if (!comps.length || comps.some((c) => c.complete !== true)) return "unchecked";
   return p.integrity_ok === true ? "verified" : "complete";
@@ -79,7 +86,7 @@ type Result = { state: "passed" | "failed" | "pending" | "not_done"; detail: str
  */
 export function resultsOf(p: { state: string; files?: unknown; integrity_ok: boolean | null; integrity_detail?: unknown; components: Array<{ adapter?: string; complete?: boolean | null; name?: string; completeness?: { checks?: Array<{ name: string; ok: boolean; detail: string }> } }>;
   level?: number | null; job_state?: string | null; compatibility?: unknown; repo_id?: unknown; store_kind?: unknown }): Record<"executed" | "stored" | "complete" | "verified" | "restoreTested" | "migrationReady", Result> {
-  const comps = (p.components ?? []).filter((c) => c.adapter !== "linux");
+  const comps = partsThatCount(p.components);
   const missing = comps.flatMap((c) => (c.completeness?.checks ?? []).filter((x) => !x.ok).map((x) => `${c.name ?? c.adapter}: ${x.name} — ${x.detail}`));
   const files = Number(p.files ?? 0);
   const compat = (p.compatibility ?? null) as { arch?: string | null; os?: string | null; notes?: string[] } | null;

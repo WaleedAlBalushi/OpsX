@@ -203,8 +203,8 @@ export const WORKSPACES: Workspace[] = [
           { label: "AWS network", to: "/topology/aws" },
         ],
       },
-      // Recovery (ADR-0016): every application's backups, straight to S3. The one recovery page.
-      { label: "Recovery", to: "/recovery" },
+      // Recovery & Portability (ADR-0016, ADR-0026): the whole environment's protection and migration preparation.
+      { label: "Recovery & Portability", to: "/recovery" },
     ],
   },
   {

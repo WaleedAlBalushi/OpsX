@@ -3,7 +3,7 @@
 // up, whether it is protected (from real backups only) and what a move needs. Pure and unit-tested; no AI. Anything not
 // recognised is still listed, with its limits. "Protected" needs a complete, verified backup under an active policy.
 
-import { appKey, bindsOf, targetsOf } from "./planner";
+import { appKey, bindsOf, OPSX_AGENT, targetsOf } from "./planner";
 import { recognise, type Signature } from "./signatures";
 
 type Obj = Record<string, unknown>;
@@ -298,6 +298,7 @@ export function resourcesOf(srv: ServerFacts, inv: Obj, sigs: Signature[], statu
   // Folders worth keeping (discovery's candidates): generic file backups.
   for (const c of arr(inv.candidates)) {
     const path = String(c.path);
+    if (OPSX_AGENT.test(path)) continue; // the recovery agent's own home: plumbing, not data
     const secretish = /^\/(root|home)(\/|$)/.test(path);
     res.push(base({
       id: id("directory", path), kind: "directory", name: `Folder ${path}`, parent: serverId, recognized: false, recognizedBy: null, category: String(c.why ?? ""),

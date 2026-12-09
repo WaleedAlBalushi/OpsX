@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
@@ -12,11 +12,13 @@ import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Gauge, Panel, Tile, TileRow } from "../aws/kit";
 import { CopyButton, fieldCls } from "./SplunkConfig";
 import { evidence, JobsPanel, KeysPanel, PackagesPanel, StoragePanel, type PackageRow } from "./RecoveryExport";
-import { AttentionPanel, DiscoverAllButton, EnvironmentEmpty, EnvironmentTiles, ManifestPanel, PoliciesPanel, ResourcesPanel, SignaturesPanel, useEnvironment } from "./RecoveryEnvironment";
+import { DiscoverAllButton, EnvironmentEmpty, InfrastructureOverview, MigrationSection, PoliciesSection, PriorityActions, ProtectionTiles, ReadinessChecklist, ResourcesSection,
+  ScopeSelect, SecurityPanel, SignaturesPanel, inScope, scopeLabel, serversIn, summarise, useEnvironment, useScope } from "./RecoveryEnvironment";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-// Infrastructure › Recovery (ADR-0016, ADR-0026). One question: "Is everything in the connected environment protected,
-// and if not, why and what next?" Discovery finds every resource (recognised or not), policies with a scope protect them,
-// each backup has six separate results, and a manifest prepares a move to another provider. OpsX restores nothing: an
+// Infrastructure › Recovery & Portability (ADR-0016, ADR-0026). One question: "Is everything in the connected environment
+// protected, and if not, why and what next?" Six sections share one environment selector (?scope=): Overview, Resources,
+// Policies, Backups, Migration, Settings (?tab=). Lists are grouped; details open on demand. OpsX restores nothing: an
 // engineer restores from S3 on their own. Owner API: /api/recovery.
 
 interface AppBrief { name: string; adapter: string; support: string; version: string | null; bytes: number | null; partial: boolean }
@@ -88,66 +90,106 @@ export function RecoveryPage() {
 
 // ---- Readiness: every server -------------------------------------------------------------------------------------
 
+const TABS = [["overview", "Overview"], ["resources", "Resources"], ["policies", "Policies"], ["backups", "Backups"], ["migration", "Migration"], ["settings", "Settings"]] as const;
+type Tab = (typeof TABS)[number][0];
+
 function Readiness() {
   const admin = useAuth().me?.user.role === "admin";
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = (TABS.map((t) => t[0]) as string[]).includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "overview";
+  const go = (t: string, extra: Record<string, string> = {}) => {
+    const p = new URLSearchParams(params);
+    p.set("tab", t);
+    for (const k of ["group", "show", "open"]) p.delete(k);
+    for (const [k, v] of Object.entries(extra)) p.set(k, v);
+    setParams(p);
+  };
+  const env = useEnvironment();
+  const [scope, setScope] = useScope();
   const d = useLoad(() => api.get<{ servers: ServerRow[] }>("/recovery/servers"), []);
   const pk = useLoad(() => api.get<PackageRow[]>("/recovery/packages"), []);
-  const env = useEnvironment();
   const setup = useLoad(() => api.get<{ s3: { storedBytes: number; monthlyCost: number } | null; keys: Array<{ role: string; retired_at: string | null }> }>("/recovery/setup"), []);
   const hasKey = !!setup.data?.keys.some((k) => k.role === "primary" && !k.retired_at);
+  const hasGlass = !!setup.data?.keys.some((k) => k.role === "break_glass" && !k.retired_at);
   const ready = !!setup.data?.s3 && hasKey;
-  const all = d.data?.servers ?? [];
-  const linux = all.filter((s) => s.os === "linux");
-  const sum = env.data?.summary;
+  const ids = serversIn(env.data ?? null, scope);
+  const inView = (env.data?.resources ?? []).filter((r) => (r.kind === "opsx" ? !ids : inScope(ids, r.serverId)));
+  const sum = summarise(inView);
+  const servers = (env.data?.servers ?? []).filter((s) => inScope(ids, s.id));
+  const attention = (env.data?.attention ?? []).filter((a) => (a.target === "opsx:self" ? !ids : inScope(ids, a.serverId)));
+  const linux = (d.data?.servers ?? []).filter((s) => s.os === "linux" && inScope(ids, s.id));
   return (
     <V3Page className="max-w-[1500px]">
       <PageHeader
-        title={!env.data ? "Recovery" : !sum?.resources ? "Nothing discovered yet" : `${sum.protected} of ${sum.backupable} resources protected`}
-        tone={sum && sum.backupable ? (sum.protected === sum.backupable ? "ok" : sum.protected ? "warn" : "bad") : undefined}
-        sub="Everything OpsX discovers in the connected environment, whatever the customer: what it is, whether a complete, verified backup protects it, and what to do when not. Backups go from each server straight to S3 with Restic; a manifest prepares a move to another provider."
+        title={!env.data ? "Recovery & Portability" : !sum.resources ? "Nothing discovered yet" : `${sum.protected} of ${sum.backupable} resources protected`}
+        tone={env.data && sum.backupable ? (sum.protected === sum.backupable ? "ok" : sum.protected ? "warn" : "bad") : undefined}
+        sub={`Everything OpsX discovers in ${scopeLabel(scope)}: what it is, whether a complete, verified backup protects it, and what to do when not. Backups go from each server straight to S3; a manifest prepares a move to another provider.`}
       />
       <ErrorBlock error={env.error} what="the environment" />
-      <ErrorBlock error={d.error} what="the servers" />
       {!env.data && !env.error && <LoadingBlock rows={5} />}
-      {d.data && linux.length === 0 && (
+      {d.data && d.data.servers.filter((s) => s.os === "linux").length === 0 && (
         <EmptyNote title="No Linux servers registered" action={<Button asChild variant="outline"><Link to="/workflows/servers">Servers & access</Link></Button>}>
           Register a server in Automation › Access › Servers & access first. The recovery agent works on Linux servers.
         </EmptyNote>
       )}
       {env.data && (
-        <>
-          <EnvironmentTiles env={env.data} />
-          <div className="flex flex-wrap gap-2"><DiscoverAllButton onDone={env.reload} /></div>
-          {setup.data && !ready && <StoragePanel />}
-          {!env.data.resources.length ? <EnvironmentEmpty /> : <AttentionPanel env={env.data} reload={env.reload} ready={ready} />}
-          <JobsPanel />
-          <ResourcesPanel env={env.data} reload={env.reload} ready={ready} />
-          <PoliciesPanel env={env.data} />
-          <PackagesPanel />
-          <Panel title="Servers" note="Set up the agent and discover a server. Open a server for its discovery details.">
-            <ul className="divide-y">
-              {linux.map((s) => <ServerLine key={s.id} s={s} admin={admin} pkgs={(pk.data ?? []).filter((p) => p.server_id === s.id && !p.deleted_at)} />)}
-            </ul>
-          </Panel>
-          <ManifestPanel />
-          {/* Settings, apart from the daily work: storage use and upkeep, recovery keys, signatures. */}
-          <Disclose title="Settings: backup storage, recovery keys, program signatures">
-            <div className="space-y-4 p-1">
-              {ready && <StoragePanel />}
-              {env.data.storage.problems.length > 0 && (
-                <Panel title="Storage problems">
-                  <ul className="text-sm">{env.data.storage.problems.map((p) => <li key={p.repository} className="py-1"><span className="font-medium">{p.server}</span> · {p.check ?? p.measure}</li>)}</ul>
-                </Panel>
-              )}
-              <KeysPanel />
-              <SignaturesPanel />
-            </div>
-          </Disclose>
-        </>
+        <Tabs value={tab} onValueChange={(v) => go(v)} className="gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <TabsList aria-label="Recovery sections">
+              {TABS.map(([k, label]) => <TabsTrigger key={k} value={k}>{label}{k === "resources" && attention.length ? ` (${attention.length})` : ""}</TabsTrigger>)}
+            </TabsList>
+            <ScopeSelect env={env.data} scope={scope} onChange={setScope} />
+          </div>
+
+          <TabsContent value="overview" className="space-y-4">
+            <ProtectionTiles s={sum} env={env.data} servers={servers.length} attention={attention} />
+            {setup.data && !ready && <Note tone="warn">Backups can't run yet: {!setup.data.s3 ? "the backup storage isn't connected and tested" : "there is no primary recovery key"}. <button type="button" className="underline" onClick={() => go("settings")}>Settings</button></Note>}
+            {!env.data.resources.length ? <EnvironmentEmpty /> : <PriorityActions items={attention} reload={env.reload} ready={ready} onShowAll={() => go("resources", { show: "attention", group: "protection" })} />}
+            <InfrastructureOverview env={env.data} servers={servers} go={go} />
+            <ReadinessChecklist env={env.data} ready={{ storage: !!setup.data?.s3, key: hasKey }} hasBreakGlass={hasGlass} go={go} />
+          </TabsContent>
+
+          <TabsContent value="resources">
+            {env.data.resources.length ? <ResourcesSection env={env.data} ids={ids} reload={env.reload} ready={ready} /> : <EnvironmentEmpty />}
+          </TabsContent>
+
+          <TabsContent value="policies">
+            <PoliciesSection env={env.data} ids={ids} scope={scope} />
+          </TabsContent>
+
+          <TabsContent value="backups" className="space-y-4">
+            <JobsPanel servers={ids} />
+            <PackagesPanel servers={ids} />
+          </TabsContent>
+
+          <TabsContent value="migration">
+            <MigrationSection env={env.data} ids={ids} scope={scope} />
+          </TabsContent>
+
+          <TabsContent value="settings" className="space-y-4">
+            <StoragePanel />
+            {env.data.storage.problems.length > 0 && (
+              <Note tone="warn">Storage problems: {env.data.storage.problems.map((p) => `${p.server}: ${p.check ?? p.measure}`).join(" · ")}</Note>
+            )}
+            <KeysPanel />
+            <Panel title="Discovery" note="Every server with an agent is discovered again daily on its own. Set up an agent or open a server for its full discovery." action={<DiscoverAllButton onDone={env.reload} />}>
+              <ul className="divide-y">
+                {linux.map((s) => <ServerLine key={s.id} s={s} admin={admin} pkgs={(pk.data ?? []).filter((p) => p.server_id === s.id && !p.deleted_at)} />)}
+              </ul>
+              {d.data && !linux.length && <p className="text-sm text-muted-foreground">No Linux server in {scopeLabel(scope)}.</p>}
+            </Panel>
+            <SignaturesPanel />
+            <SecurityPanel />
+          </TabsContent>
+        </Tabs>
       )}
     </V3Page>
   );
 }
+
+const Note = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
+  <p className="flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"><StatusIcon tone={tone} className="mt-0.5" /> <span>{children}</span></p>
+);
 
 function readiness(s: ServerRow, pkgs: PackageRow[]): [string, Tone] {
   if (!s.configured) return ["Agent not set up", "unk"];
