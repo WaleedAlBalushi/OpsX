@@ -17,16 +17,18 @@
   --surface-2: rgb(var(--line) / 3%);
   --k: 1;
   --line: 255 255 255;
-  --bg: rgb(19 26 44);
-  --canvas: rgb(24 32 53);
-  --card: rgb(32 42 68);
-  --muted: rgb(47 59 92);
+  /* Phase 7 identity (approved canvas direction, 10 Dec 2026): a deeper night-shift navy, three surface steps
+     (page < panel < row) and quieter hairlines, so status colour and the data carry the page, not the chrome. */
+  --bg: rgb(15 21 36);
+  --canvas: rgb(20 27 45);
+  --card: rgb(28 37 60);
+  --muted: rgb(39 50 79);
   --fg: rgb(244 246 250);
   --fg-2: rgb(206 212 226);
-  --muted-fg: rgb(163 172 194);
-  --dim: rgb(116 126 150);
-  --border: rgb(var(--line) / 10%);
-  --border-strong: rgb(var(--line) / 18%);
+  --muted-fg: rgb(158 168 192);
+  --dim: rgb(120 130 154);
+  --border: rgb(var(--line) / 8%);
+  --border-strong: rgb(var(--line) / 15%);
   --primary: #00b0b9;
   --primary-fg: #0b1222;
   --ok: oklch(calc(0.696 * var(--k)) 0.17 162.48);
@@ -42,15 +44,18 @@
 }
 :root[data-theme="light"] {
   --k: 0.78;
-  --line: 32 42 68;
-  --bg: rgb(243 245 248);
-  --canvas: rgb(235 238 244);
+  --line: 22 30 50;
+  --bg: rgb(246 247 250);
+  --canvas: rgb(239 242 246);
   --card: rgb(255 255 255);
-  --muted: rgb(230 234 241);
-  --fg: rgb(32 42 68);
-  --fg-2: rgb(52 62 88);
-  --muted-fg: rgb(88 98 122);
-  --dim: rgb(125 134 154);
+  --muted: rgb(231 235 241);
+  --fg: rgb(22 30 50);
+  --fg-2: rgb(50 60 86);
+  --muted-fg: rgb(84 94 118);
+  --dim: rgb(122 131 151);
+  /* Light needs firmer lines: on white a field's edge has to stay visible. */
+  --border: rgb(var(--line) / 10%);
+  --border-strong: rgb(var(--line) / 24%);
   color-scheme: light;
 }
 

@@ -242,7 +242,7 @@ export function AlarmPage() {
           )}
           {!closed && (grouped?.cause || inv) && (
             <div className="rounded-xl border border-hypothesis/35 bg-hypothesis/8 px-3.5 py-3 text-sm">
-              <div className="mb-1 inline-flex rounded-md border border-hypothesis/35 bg-hypothesis/10 px-1.5 py-0.5 text-[10.5px] font-semibold tracking-[0.07em] text-hypothesis uppercase">Probable cause · not confirmed</div>
+              <div className="mb-1 inline-flex rounded-md border border-hypothesis/35 bg-hypothesis/10 px-1.5 py-0.5 text-[11.5px] font-medium text-hypothesis">Probable cause · not confirmed</div>
               {grouped?.cause ? `${cap(grouped.cause)}.` : firstSentence(inv!.conclusion)}
             </div>
           )}
@@ -515,7 +515,7 @@ export function SituationPage() {
               <div className="space-y-3 text-sm">
                 {confirms.length ? <ul className="list-disc space-y-1 pl-5">{confirms.map((e) => <li key={e}>{firstSentence(e)}</li>)}</ul> : <p className="text-muted-foreground">The failed check itself. No further supporting observation recorded.</p>}
                 <div className={cn("rounded-xl border px-3.5 py-3", s.cause ? "border-status-ok/35 bg-status-ok/8" : "border-hypothesis/35 bg-hypothesis/8")}>
-                  <div className={cn("mb-1 inline-flex rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold tracking-[0.07em] uppercase", s.cause ? "border-status-ok/35 text-status-ok" : "border-hypothesis/35 bg-hypothesis/10 text-hypothesis")}>{s.cause ? "Cause · confirmed by an engineer" : "Suspected cause · not proven"}</div>
+                  <div className={cn("mb-1 inline-flex rounded-md border px-1.5 py-0.5 text-[11.5px] font-medium", s.cause ? "border-status-ok/35 text-status-ok" : "border-hypothesis/35 bg-hypothesis/10 text-hypothesis")}>{s.cause ? "Cause · confirmed by an engineer" : "Suspected cause · not proven"}</div>
                   {s.cause ?? (a.cause ? cap(a.cause) : "Not worked out yet")}
                 </div>
               </div>
@@ -778,17 +778,17 @@ function Chain({ s }: { s: Detail }) {
     <Section title="Causal chain" description="Left to right, the way harm travels. Only links OpsX has evidence for; dashed = no alarm yet.">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="space-y-2">
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Probable root cause</div>
+          <div className="text-xs font-medium text-muted-foreground">Probable root cause</div>
           {root ? node(root.title, `${root.levelLabel} · ${root.condition} since ${at(root.openedAt)}`, toneOf(root.condition), `/issues/${root.issueId}`, LEVEL_LABEL[s.analysis.level ?? root.level]) : <EmptyNote title="Not worked out yet" />}
         </div>
         <div className="space-y-2">
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Effects ({effects.length})</div>
+          <div className="text-xs font-medium text-muted-foreground">Effects ({effects.length})</div>
           {effects.length === 0 && <p className="text-sm text-muted-foreground">No other alarm on this path: a single alarm.</p>}
           {effects.slice(0, 8).map((c) => node(c.title, `${c.levelLabel} · ${c.condition} since ${at(c.openedAt)}`, toneOf(c.condition), `/issues/${c.issueId}`, c.link))}
           {effects.length > 8 && <p className="text-xs text-muted-foreground">+{effects.length - 8} more in the Evidence view</p>}
         </div>
         <div className="space-y-2">
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Potentially affected ({potential?.total ?? 0})</div>
+          <div className="text-xs font-medium text-muted-foreground">Potentially affected ({potential?.total ?? 0})</div>
           {!potential?.total && <p className="text-sm text-muted-foreground">{s.analysis.level === "access" || s.analysis.level === "opsx" ? "Not known: OpsX cannot read this Splunk." : "No other check on this path."}</p>}
           {potential?.top.map((p) => node(p.what, p.note, "unk", undefined, "no alarm yet"))}
           {potential && potential.total > potential.top.length && <p className="text-xs text-muted-foreground">+{potential.total - potential.top.length} more</p>}

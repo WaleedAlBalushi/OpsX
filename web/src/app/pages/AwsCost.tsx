@@ -135,7 +135,7 @@ function Kind({ k }: { k: "aws" | "opsx" | "estimate" }) {
   return (
     <span
       className={cn(
-        "ml-1.5 rounded px-1 py-px align-middle text-[10.5px] font-semibold tracking-[0.06em] uppercase",
+        "ml-1.5 rounded px-1 py-px align-middle text-[11.5px] font-medium",
         k === "aws" ? "bg-status-info/12 text-status-info" : k === "opsx" ? "bg-accent text-muted-foreground" : "bg-status-warn/12 text-status-warn",
       )}
     >

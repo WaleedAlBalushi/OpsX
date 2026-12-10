@@ -148,7 +148,7 @@ export function LabPage() {
                 <p className="text-sm"><span className="font-medium">Do on the lab:</span> {s.how}</p>
                 {s.proves && <p className="text-sm text-muted-foreground">{s.proves}</p>}
                 <div className="space-y-2">
-                  <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">OpsX should react like this</h3>
+                  <h3 className="text-xs font-medium text-muted-foreground">OpsX should react like this</h3>
                   <ol className="space-y-2">
                     {checks.map((c) => (
                       <li key={c.text} className="flex items-start gap-2 text-sm">

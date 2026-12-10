@@ -56,24 +56,20 @@ export function PageHeader({
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
     );
-  // The brief (design language §6): the page's answer as a band, tinted faintly by its state, the severity word
-  // above the headline, actions on the right. Every page that uses PageHeader gets it.
-  const tint = tone === "bad" ? "var(--bad)" : tone === "warn" ? "var(--warn)" : tone === "ok" ? "var(--ok)" : tone === "info" ? "var(--info)" : "var(--dim)";
+  // Phase 7: the page's answer as a quiet heading on the page itself (no tinted band, no shouting label): the state as
+  // a sentence-case word with its shape, the title, one line of scope and freshness, actions on the right.
   return (
-    <div
-      className="ox-rise flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[18px] border px-5 py-4 md:px-6 md:py-5"
-      style={{ background: `radial-gradient(120% 160% at 0% 0%, color-mix(in oklab, ${tint} ${tone ? 12 : 6}%, var(--canvas)) 0%, var(--canvas) 55%)` }}
-    >
+    <div className="ox-rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-1 pb-1">
       {/* The title keeps at least 20rem (or the full width on a phone); the actions wrap below it instead of
           squeezing it into a narrow column. */}
       <div className="min-w-[min(100%,20rem)] flex-1 space-y-1">
         {tone && tone !== "info" && (
-          <p className={cn("flex items-center gap-2 text-[11px] font-semibold tracking-[0.06em] uppercase", toneText(tone))}>
+          <p className={cn("flex items-center gap-2 text-[13px] font-medium", toneText(tone))}>
             <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />
             {tone === "ok" ? "Healthy" : tone === "warn" ? "Needs attention" : tone === "bad" ? "Broken" : "Unknown"}
           </p>
         )}
-        <h1 className="font-heading text-[21px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
+        <h1 className="font-heading text-[22px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
         {sub && <OneLine>{sub}</OneLine>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -220,7 +216,7 @@ export function KpiStrip({ children, className }: { children: ReactNode; classNa
       <div
         className={cn(
           "grid overflow-hidden rounded-xl border bg-card",
-          n >= 5 ? "grid-cols-2 lg:grid-cols-5" : n === 4 ? "grid-cols-2 lg:grid-cols-4" : n === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
+          n >= 7 ? "grid-cols-2 md:grid-cols-4 2xl:grid-cols-7" : n === 6 ? "grid-cols-2 md:grid-cols-3 2xl:grid-cols-6" : n === 5 ? "grid-cols-2 lg:grid-cols-5" : n === 4 ? "grid-cols-2 lg:grid-cols-4" : n === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
           className,
         )}
       >

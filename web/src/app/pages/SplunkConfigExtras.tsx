@@ -64,7 +64,7 @@ export function SettingMeaning({ base, conf, keyName, stanza }: { base: string; 
   const { v, err, busy } = useExplain(base, conf, keyName, stanza);
   return (
     <section className="flex flex-col gap-1.5">
-      <h3 className="flex items-center gap-1 text-[11px] font-semibold tracking-[0.05em] text-muted-foreground uppercase">
+      <h3 className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
         <BookOpen className="size-3" aria-hidden /> What {keyName} means
       </h3>
       {busy && <p className="text-xs text-muted-foreground">Reading {conf}.conf.spec on the server… (first time per file)</p>}

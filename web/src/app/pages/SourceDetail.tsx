@@ -197,7 +197,7 @@ export function SourceDetailPage() {
           {TYPE_WORD[type as SourceType]?.[0] ?? "S"}
         </span>
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          <div className="text-xs font-medium text-muted-foreground">
             <Link to="/telemetry" className="hover:text-foreground">Telemetry</Link> / Source
           </div>
           <h1 className="flex flex-wrap items-center gap-2 font-heading text-2xl font-medium text-foreground">

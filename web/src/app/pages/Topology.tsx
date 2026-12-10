@@ -662,7 +662,7 @@ export function DependenciesPage() {
                       <div className="space-y-3">
                         {byRelation.map(([relation, list]) => (
                           <div key={relation}>
-                            <h3 className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{relationLabel(vocabulary, relation)} ({list.length})</h3>
+                            <h3 className="mb-1 text-xs font-medium text-muted-foreground">{relationLabel(vocabulary, relation)} ({list.length})</h3>
                             <ul className="space-y-1">
                               {list.slice(0, 10).map((l) => (
                                 <li key={l.key} className="flex items-center justify-between gap-2 text-sm">

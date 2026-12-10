@@ -119,7 +119,7 @@ export function WorkflowsPage() {
                       <Fragment key={f}>
                         {folders.length > 1 && (
                           <TableRow className="hover:bg-transparent">
-                            <TableCell colSpan={5} className="bg-muted/40 pl-5 text-xs font-medium tracking-wide text-muted-foreground uppercase">{f}</TableCell>
+                            <TableCell colSpan={5} className="bg-muted/40 pl-5 text-xs font-medium text-muted-foreground">{f}</TableCell>
                           </TableRow>
                         )}
                         {shown

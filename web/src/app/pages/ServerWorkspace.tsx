@@ -146,7 +146,7 @@ export function CustomerServers({ customerId }: { customerId: string }) {
       {ready && mine.length > 0 && <ServerTable rows={mine} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} linkFor={(s) => `/customers/${customerId}/environment?server=${s.id}`} />}
       {ready && shared.length > 0 && (
         <div className="mt-4 space-y-2">
-          <p className="px-5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Shared servers (not this customer's alone)</p>
+          <p className="px-5 text-xs font-medium text-muted-foreground">Shared servers (not this customer's alone)</p>
           <ServerTable rows={shared} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} linkFor={(s) => `/customers/${customerId}/environment?server=${s.id}`} />
         </div>
       )}

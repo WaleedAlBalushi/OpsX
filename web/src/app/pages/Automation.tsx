@@ -264,7 +264,7 @@ export function PlaybooksPage() {
                     const r = result?.steps[n] ?? null;
                     return (
                       <li key={n} className="relative">
-                        <span aria-hidden className={cn("absolute top-0.5 -left-[29px] flex size-4 items-center justify-center rounded-full border-2 border-card text-[9px] font-semibold", r ? (STEP_TONE[r.state] === "ok" ? "bg-status-ok" : STEP_TONE[r.state] === "warn" ? "bg-status-warn" : STEP_TONE[r.state] === "bad" ? "bg-status-bad" : "bg-muted-foreground/60") : "bg-muted text-muted-foreground")}>
+                        <span aria-hidden className={cn("absolute top-0.5 -left-[29px] flex size-4 items-center justify-center rounded-full border-2 border-card text-[10px] font-semibold", r ? (STEP_TONE[r.state] === "ok" ? "bg-status-ok" : STEP_TONE[r.state] === "warn" ? "bg-status-warn" : STEP_TONE[r.state] === "bad" ? "bg-status-bad" : "bg-muted-foreground/60") : "bg-muted text-muted-foreground")}>
                           {r ? "" : n + 1}
                         </span>
                         <span className="block text-sm font-medium">{st.guide}</span>
@@ -284,7 +284,7 @@ export function PlaybooksPage() {
                 {result && result.steps.length > pb.steps.length && <p className="text-xs text-muted-foreground">Also checked: {result.steps.slice(pb.steps.length).map((s) => s.name).join(", ")}</p>}
                 {result && run && (
                   <div className="v3-fade space-y-2 rounded-lg border border-status-info/40 bg-status-info/8 p-3 text-sm">
-                    <div className="text-xs font-semibold tracking-wide uppercase">Conclusion · a hypothesis, not a fact</div>
+                    <div className="text-xs font-semibold">Conclusion · a hypothesis, not a fact</div>
                     <p>{result.conclusion}</p>
                     {result.next?.length ? <p><strong>Next:</strong> {result.next.join(" · ")}</p> : null}
                     <div className="flex flex-wrap gap-2">
