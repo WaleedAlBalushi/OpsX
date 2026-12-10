@@ -51,7 +51,7 @@ INFO=$(call info '{}')
 KEY=$(echo "$INFO" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("sealKey") or "")')
 [ -n "$KEY" ] && ok "the agent made its own key and reports only the public half" || bad "no sealKey: $INFO"
 sh_in 'stat -c %a /var/lib/opsx-recover/agent-key.pem' | grep -qx 600 && ok "its private key is root-only (600)" || bad "agent key mode"
-echo "$INFO" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["version"]=="0.6.0" and "seal" not in d["verbs"] and "renew" in d["verbs"] and "restore_start" not in d["verbs"] else 1)' && ok "agent 0.6.0: renew in, seal and restore out" || bad "verbs: $INFO"
+echo "$INFO" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["version"]=="0.7.0" and "seal" not in d["verbs"] and "renew" in d["verbs"] and "restore_start" not in d["verbs"] else 1)' && ok "agent 0.7.0: renew in, seal and restore out" || bad "verbs: $INFO"
 
 echo "== a stand-in session (OpsX gives the agent a one-hour AWS session)"
 EXP=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
@@ -227,7 +227,7 @@ R "/var/lib/opsx-recover/bin/restic-$V unlock --no-cache >/dev/null 2>&1; /var/l
 echo "== application-aware (ADR-0026): discovery facts, OpsX's planner, Splunk indexes, hot buckets, Splunk's PostgreSQL, MariaDB"
 sh_in 'set -e; export DEBIAN_FRONTEND=noninteractive; apt-get install -y -qq mariadb-server >/dev/null
 useradd -r -m -d /home/splunk splunk 2>/dev/null || true
-H=/opt/splunk; mkdir -p $H/etc/apps $H/etc/system/local $H/bin $H/lib/pg/bin $H/var/lib/splunk/defaultdb/db/db_1_0_1 $H/var/lib/splunk/defaultdb/db/hot_v1_2 /data/cold/main/db_0_0_0
+H=/opt/splunk; mkdir -p $H/etc/apps $H/etc/system/local $H/bin $H/lib $H/var/lib/splunk/defaultdb/db/db_1_0_1 $H/var/lib/splunk/defaultdb/db/hot_v1_2 /data/cold/main/db_0_0_0
 printf "VERSION=10.0.1\nBUILD=test\nPRODUCT=splunk\nPLATFORM=Linux-x86_64\n" > $H/etc/splunk.version
 head -c 50000 /dev/urandom > $H/var/lib/splunk/defaultdb/db/db_1_0_1/rawdata; head -c 30000 /dev/urandom > $H/var/lib/splunk/defaultdb/db/hot_v1_2/journal; head -c 9000 /dev/urandom > /data/cold/main/db_0_0_0/rawdata
 cat > $H/bin/splunk <<EOF
@@ -235,7 +235,9 @@ cat > $H/bin/splunk <<EOF
 printf "[main]\nhomePath = \\\$SPLUNK_DB/defaultdb/db\ncoldPath = /data/cold/main\nthawedPath = \\\$SPLUNK_DB/defaultdb/thaweddb\n[splunklogger]\nhomePath = \\\$SPLUNK_DB/splunklogger/db\ndisabled = true\n[ghost]\nhomePath = /data/ghost/db\n"
 EOF
 chmod 755 $H/bin/splunk
-cp /usr/lib/postgresql/16/bin/pg_dumpall /usr/lib/postgresql/16/bin/pg_dump /usr/lib/postgresql/16/bin/psql $H/lib/pg/bin/
+# Like Splunk 10: its PostgreSQL tools in SPLUNK_HOME/bin, their libpq in SPLUNK_HOME/lib (only splunk cmd adds it to the path).
+cp /usr/lib/postgresql/16/bin/pg_dumpall /usr/lib/postgresql/16/bin/pg_dump /usr/lib/postgresql/16/bin/psql $H/bin/
+L=$(ldconfig -p | grep -m1 "libpq.so.5 " | sed "s/.*=> //"); cp -P $(dirname $L)/libpq.so.5* $H/lib/
 # Like Splunk 10: data in postgres/db, password logins only, the admin password in a .pgpass beside the data.
 P=$H/var/packages/data/postgres; D=$P/db; mkdir -p $D; PGPW=$(head -c 18 /dev/urandom | base64 | tr -dc A-Za-z0-9)
 printf "%s" "$PGPW" > /tmp/pgpw; printf "*:*:*:postgres_admin:%s\n" "$PGPW" > $P/.pgpass; chmod 600 $P/.pgpass /tmp/pgpw; chown -R splunk:splunk $H /data /tmp/pgpw
@@ -260,7 +262,7 @@ import json, sys
 inv = json.load(open(sys.argv[1]))
 sp = next(a for a in inv["apps"] if a["adapter"] == "splunk")
 b = sp["bundled"][0]
-assert b["binDir"] == "/opt/splunk/lib/pg/bin" and b["port"] == "5433" and b["socketDir"] == "/tmp", b
+assert b["binDir"] == "/opt/splunk/bin" and b["port"] == "5433" and b["socketDir"] == "/tmp", b
 assert any(a["adapter"] == "mysql" for a in inv["apps"]), [a["adapter"] for a in inv["apps"]]
 acme = [p for p in inv["processes"] if p["name"] == "acmed"]
 assert acme and "9000/tcp" in acme[0]["ports"] and acme[0]["cwd"] == "/opt/acme", inv["processes"]
@@ -290,7 +292,12 @@ print("STATE "+str(raw.get("state")))'; }
 J5=$(cat /proc/sys/kernel/random/uuid)
 ans=$(send "$(plan_from "$J5" splunk:/opt/splunk)" "$J5")
 echo "    prepare: $(echo "$ans" | head -c 300)"
+# The system's libpq out of the way while the Splunk backup runs: Splunk's psql fails exactly as on the real servers.
+sh_in 'L=$(ldconfig -p | grep -m1 "libpq.so.5 " | sed "s/.*=> //"); dirname $L > /root/libpq-dir; mkdir -p /root/hidden-libpq; mv $(dirname $L)/libpq.so.5* /root/hidden-libpq/; ldconfig'
+LIBERR=$(sh_in '/opt/splunk/bin/psql --version 2>&1' || true)
+grep -q "libpq.so.5: cannot open shared object file" <<<"$LIBERR" && ok "reproduced: Splunk's own psql can't load libpq.so.5 by itself" || bad "libpq not hidden: $(sh_in '/opt/splunk/bin/psql --version 2>&1')"
 st=$(run_job "$J5")
+sh_in 'mv /root/hidden-libpq/libpq.so.5* $(cat /root/libpq-dir)/; ldconfig' 
 echo "$st" | checks_of > "$W/checks5.txt" || true
 [ -s "$W/checks5.txt" ] && grep -q '^OK\|^NO' "$W/checks5.txt" || echo "    job: $(echo "$st" | head -c 400); log: $(sh_in "tail -5 /var/lib/opsx-recover/jobs/$J5/job.log" | tr '\n' ' ' | cut -c1-600)"
 grep '^NO' "$W/checks5.txt" | sed 's/^/    /' || true

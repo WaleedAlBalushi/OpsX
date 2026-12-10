@@ -41,7 +41,7 @@ export function retrievalDoc(items: RetrievalItem[], notSaved: NotSaved[], at: s
 
 export function retrievalScript(os: "linux" | "windows", items: RetrievalItem[], doc: string, expires: Date | null): string {
   const base = `https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_`;
-  const name = `opsx-retrieval-${new Date().toISOString().slice(0, 10)}`;
+  const name = "opsx-retrieval"; // the same folder every time: a new command continues an interrupted retrieval
   const docB64 = Buffer.from(doc, "utf8").toString("base64");
   if (os === "linux") {
     const L = [
@@ -53,7 +53,9 @@ export function retrievalScript(os: "linux" | "windows", items: RetrievalItem[],
     ];
     for (const it of items) {
       const dir = `${folder(it.server)}/${folder(it.item)}`;
-      L.push(`echo ${sh(`== ${it.server} · ${it.item}`)}`, `mkdir -p ${sh(dir)}`, "(");
+      const mark = sh(`${dir}/.opsx-retrieved`);
+      // Finished items are marked, so a new command run here (after the sessions expire) continues where this one stopped.
+      L.push(`echo ${sh(`== ${it.server} · ${it.item}`)}`, `if [ -f ${mark} ]; then echo "   already here"; else`, `mkdir -p ${sh(dir)}`, "(");
       L.push(`  export ${it.env.map(([k, v]) => `${k}=${sh(v)}`).join(" ")}`);
       for (const f of it.files) {
         if (f.sha256) {
@@ -63,9 +65,10 @@ export function retrievalScript(os: "linux" | "windows", items: RetrievalItem[],
           L.push(`  ./restic restore --no-lock --no-cache ${f.snapshot} --target ${sh(dir)} --overwrite if-changed --verify`);
         }
       }
-      L.push(")");
+      L.push(`) || { echo ${sh(`Stopped at ${it.server} · ${it.item}. If the sessions expired (an hour), make a new command in OpsX (Retrieve, same selection) and run it in this folder: finished items are kept.`)}; exit 2; }`);
       const sums = it.files.filter((f) => f.sha256).map((f) => sh(`${f.sha256}  ${dir}/${f.name.replace(/\//g, "__")}`));
       if (sums.length) L.push(`printf '%s\\n' ${sums.join(" ")} | sha256sum -c -`);
+      L.push(`date -u +%FT%TZ > ${mark}`, "fi");
     }
     L.push(`echo "Done: everything is in $PWD (read RETRIEVAL.md first)."`);
     return L.join("\n");

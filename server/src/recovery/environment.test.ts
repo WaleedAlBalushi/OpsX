@@ -301,7 +301,7 @@ describe("workspace tree", () => {
   const ws = buildWorkspace({
     servers: [{ id: srv.id, name: "cedar", customerId: null, inventory: inv, ready: true, customPaths: ["/var/custom/app.ini"], customer: null, environment: null, agentVersion: "0.5.0",
       discoveredAt: "2026-12-09T00:00:00Z", discovery: "done", discoveryError: null }],
-    statuses: new Map(), sigs: BUILTIN_SIGNATURES, stored: new Map(), customers: new Map(), latestAgent: "0.6.0", now: Date.parse("2026-12-09T12:00:00Z"),
+    statuses: new Map(), sigs: BUILTIN_SIGNATURES, stored: new Map(), customers: new Map(), latestAgent: "0.7.0", now: Date.parse("2026-12-09T12:00:00Z"),
   });
   it("items sorted into categories; custom paths marked; an old agent named as a problem", () => {
     const by = (k: string) => ws.items.find((i) => i.key === k);
@@ -310,7 +310,7 @@ describe("workspace tree", () => {
     expect(by("dir:/var/custom/app.ini")).toMatchObject({ category: "files", custom: true });
     expect(by("compose:shop")?.category).toBe("containers");
     expect(ws.items.every((i) => i.status.state === "not_saved")).toBe(true);
-    expect(ws.servers[0]!.problems.join()).toMatch(/0\.5\.0.*0\.6\.0/);
+    expect(ws.servers[0]!.problems.join()).toMatch(/0\.5\.0.*0\.7\.0/);
     expect(categoryOf("postgresql:main", "postgresql")).toBe("databases");
   });
 });
@@ -331,5 +331,21 @@ describe("retrieval command and RETRIEVAL.md", () => {
     expect(md).toMatch(/with gaps/);
     expect(md).toMatch(/globals: not dumped/);
     expect(md).toMatch(/aster · Splunk: not saved yet/);
+  });
+});
+
+describe("no content stored twice (amendment 2)", () => {
+  const inv2 = { apps: [{ adapter: "postgresql", name: "PostgreSQL", support: "supported", dataDir: "/home/ubuntu/pg", paths: [{ path: "/home/ubuntu/pg", role: "database files" }] }],
+    candidates: [{ path: "/home/ubuntu", why: "home folder" }, { path: "/home/ubuntu/lab", why: "working folder" }], processes: [] };
+  it("a discovered folder inside another isn't an item of its own; one added by hand stays", () => {
+    const keys = targetsOf(inv2).map((t) => t.key);
+    expect(keys).toContain("dir:/home/ubuntu");
+    expect(keys).not.toContain("dir:/home/ubuntu/lab");
+    expect(targetsOf(inv2, ["/home/ubuntu/lab"]).map((t) => t.key)).toContain("dir:/home/ubuntu/lab");
+  });
+  it("a folder's backup leaves out an application inside it (saved on its own, dumped), and says so", () => {
+    const p = planExport(inv2, { apps: ["dir:/home/ubuntu"], linux: false });
+    expect(p.exclusions).toContainEqual({ path: "/home/ubuntu/pg", why: "saved as its own item (an application or compose project)" });
+    expect(p.components[0]!.warnings.join()).toMatch(/saved as their own items: \/home\/ubuntu\/pg/);
   });
 });

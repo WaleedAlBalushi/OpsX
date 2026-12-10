@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { inspectDocument } from "../execution/ssm-documents";
 
@@ -387,7 +386,7 @@ print("INSTALLS " + json.dumps(installs))
 describe("backup storage on S3 in the same command (ADR-0016 amendment 4)", () => {
   const B = "opsx-backups-lab-2026";
   const RULES = [
-    { ID: "opsx-exports-expire", Status: "Enabled", Filter: { Prefix: "exports/" }, Expiration: { Days: 7 } },
+    { ID: "opsx-exports-expire", Status: "Enabled", Filter: { Prefix: "exports/" }, Expiration: { Days: 30 } },
     { ID: "opsx-abort-unfinished-uploads", Status: "Enabled", Filter: { Prefix: "" }, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } },
   ];
   const ASK = "Number (Enter = no backup storage now)";
@@ -401,7 +400,7 @@ describe("backup storage on S3 in the same command (ADR-0016 amendment 4)", () =
     expect(r.out).toContain(`1) ${B} (eu-north-1)`);
     const plan = r.out.slice(r.out.indexOf("This will create or update"), r.out.indexOf("Continue?"));
     expect(plan).toContain(`Backup storage in bucket ${B} (eu-north-1), stack OpsX-Backup-Storage (new): roles OpsXBackupWriter`);
-    expect(plan).toContain(`Bucket ${B}: lifecycle rules exports/ deleted after 7 days`);
+    expect(plan).toContain(`Bucket ${B}: lifecycle rules exports/ deleted after 30 days at the latest`);
     const s = w.state();
     expect(s.bstack).toEqual(["Bucket=" + B, expect.stringMatching(/^Principal=arn:aws:iam::123456789012:role\/OpsX-Server-/), expect.stringMatching(/^PrincipalRoleName=OpsX-Server-/)]);
     expect(s.btemplate).toBe(readFileSync(resolve(__dirname, "../../../deploy/aws/backup-storage.yaml"), "utf8"));
@@ -503,9 +502,11 @@ describe("what it would create", () => {
       const run = doc.mainSteps[0]!.inputs.runCommand.join("\n");
       expect(run.replace("{{ commandLine }}", "")).not.toContain("{{"); // SSM would read it as a parameter
       expect(execFileSync("bash", ["-n"], { input: run.replace("{{ commandLine }}", "'check'") }).length).toBe(0);
-      const files = [...run.matchAll(/gzip -dc > "\$D\/(\S+)"\n([\s\S]*?)\nOPSXB64/g)];
+      const files = [...run.matchAll(/<<'OPSXB64' > "\$D\/(\S+)"\n([\s\S]*?)\nOPSXB64/g)];
       expect(files.length).toBeGreaterThanOrEqual(3);
-      for (const [, f, b64] of files) expect(run).toContain(`echo '${createHash("sha256").update(gunzipSync(Buffer.from(b64!.replace(/\n/g, ""), "base64"))).digest("hex")}  ${f}' | sha256sum -c`);
+      // Unpacked exactly as the document does it on the server (python3, bz2).
+      const unpack = (b64: string) => execFileSync("python3", ["-c", "import base64,bz2,sys;sys.stdout.buffer.write(bz2.decompress(base64.b64decode(sys.stdin.read())))"], { input: b64 });
+      for (const [, f, b64] of files) expect(run).toContain(`echo '${createHash("sha256").update(unpack(b64!)).digest("hex")}  ${f}' | sha256sum -c`);
     }
   });
   it("gives narrow roles: an external id, no wildcard action, no right to change a document, changes only when allowed", () => {

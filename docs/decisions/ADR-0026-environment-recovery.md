@@ -92,3 +92,38 @@ reading 12 GB back through OpsX). Decisions:
    restores each item into <server>/<item>/ and writes RETRIEVAL.md. The environment description (ENVIRONMENT.md,
    environment.json) is part of OpsX's own backup. No destination choice, no wizard.
 7. The environment_manifests table stays (history) but nothing writes to it.
+
+## Amendment 2 (2026-12-10): Export to S3, fixes from the real test
+
+The real AWS test (13 of 15 items saved; both Splunk backups with gaps) showed: Splunk 10's own `psql` couldn't load
+`libpq.so.5` (it lives in `$SPLUNK_HOME/lib`, which only `splunk cmd` puts on the path); the tree said "saving" for 12
+items while Activity said nothing was running (two lists, refreshed separately); `splunk.secret` was left out with the
+reason shown only in a separate list. Decisions:
+
+1. **Application tools run with their installation's libraries.** The agent (0.7.0) asks `ldd` what a program can't
+   load and finds it inside the installation (no hard-coded paths, nothing installed on the server). A library failure is
+   reported apart from a login failure; a stopped embedded database is copied as files (consistent while stopped); the
+   databases dumped are named with their sizes.
+2. **One source for the tree and Activity.** The workspace response carries the jobs and exports; one refresh updates
+   both. Queued backups say "Queued", not "Saving"; while a backup runs, the last complete copy is named.
+3. **Left-out secrets are named where they matter**: on the item whose folders hold them, and in every export's and
+   retrieval's document.
+4. **Export to S3**: any selection, from the newest usable backup or as of a time, prepared by the OpsX worker as ordinary
+   files under `exports/<date>-<id>/` (folders as `.tar.gz` with paths, owners and permissions; dumps and documents as
+   they are), each encrypted with age to the recovery keys, read back and compared by SHA-256. Streaming, bounded memory,
+   no disk; sessions narrowed to the export's folder (maintainer role with a session policy: write, read, or delete) and
+   renewed while it runs (Restic reads them from a local endpoint). One export at a time; interrupted ones continue at the
+   first unfinished item; never automatic. Expiry 1–30 days (OpsX deletes; the bucket's `exports/` lifecycle rule, now 30
+   days, is the backstop). The repositories are only read. SOC lead or admin with the password to export, get or delete.
+   Alternatives considered: on each source server's agent (needs the server online, no agent for OpsX itself, writer
+   roles are per server); temporary AWS compute (extra infrastructure and cost, not authorised).
+5. **Retrieve keeps one-hour sessions** (AWS's limit for chained role sessions): the command marks finished items and,
+   when the sessions expire, stops and says to run a new command in the same folder (`opsx-retrieval/`). Export plus
+   the owner's own AWS access has no such limit.
+6. **No backup fails on OpsX's own upkeep.** Retention never forgets in a repository a backup is writing to (the hourly
+   sweep does it later); backups and forget wait up to a few minutes for a lock (`--retry-lock`) instead of failing.
+7. **No content stored twice:** a discovered folder inside another discovered folder isn't an item of its own; a folder's
+   backup leaves out applications and compose projects inside it (saved as their own items). Services' settings files
+   outside the usual folders (`/etc/environment`) go with the system settings.
+8. New table `recovery_exports` and `recovery_export_items` (migration `202612301000`); no existing table changes.
+

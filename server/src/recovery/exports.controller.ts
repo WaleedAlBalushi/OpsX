@@ -77,6 +77,22 @@ export function packageStatus(p: { state: string; integrity_ok: boolean | null; 
 export const SCOPE = (col: string, n: number) => `($${n}::uuid[] IS NULL OR ${col} IN (SELECT id FROM servers WHERE customer_id = ANY($${n}::uuid[])))`;
 export const scopeParam = (req: AuthedRequest): string[] | null => (req.auth.customers ? [...req.auth.customers] : null);
 
+/** Backup requests, newest first: every open one, then finished ones (`recentOnly`: of the last two days). */
+export function jobList(customers: string[] | null, o: { serverId?: string | null; policyId?: string | null; recentOnly?: boolean } = {}) {
+  return query(
+    `SELECT j.id, j.kind, j.server_id, j.server_name, j.package_id, j.state, j.risk, j.reason, j.progress, j.error, j.requested_at, j.decided_at,
+       j.started_at, j.finished_at, j.admin_override, j.schedule_id, j.policy_id, j.target_key, j.attempt, j.retry_of, bp.name AS policy,
+       ru.name AS requested_by, du.name AS decided_by, s.name AS store,
+       j.preview->'components' AS components, j.preview->>'estimateBytes' AS estimate_bytes, j.preview->>'downtime' AS downtime, j.preview->'application' AS target
+     FROM recovery_jobs j LEFT JOIN users ru ON ru.id = j.requested_by LEFT JOIN users du ON du.id = j.decided_by LEFT JOIN recovery_stores s ON s.id = j.store_id
+       LEFT JOIN backup_policies bp ON bp.id = j.policy_id
+     WHERE ($1::uuid IS NULL OR j.server_id = $1) AND ($2::uuid IS NULL OR j.policy_id = $2) AND ${SCOPE("j.server_id", 3)}
+       AND (NOT $4 OR j.state IN ('pending_approval', 'approved', 'preparing', 'running', 'waiting', 'interrupted') OR j.requested_at > NOW() - INTERVAL '2 days')
+     ORDER BY j.requested_at DESC LIMIT 300`,
+    [o.serverId ?? null, o.policyId ?? null, customers, !!o.recentOnly],
+  );
+}
+
 type Result = { state: "passed" | "failed" | "pending" | "not_done"; detail: string };
 /**
  * The six results of a backup (ADR-0026 §5), each on its own: the run finished; the data is stored (in S3); it is complete
@@ -226,16 +242,7 @@ export class RecoveryExportsController {
   @Get("jobs")
   @Roles(...ENGINEERS)
   async jobs(@Req() req: AuthedRequest, @Query("serverId") serverId?: string, @Query("policyId") policyId?: string) {
-    return query(
-      `SELECT j.id, j.kind, j.server_id, j.server_name, j.package_id, j.state, j.risk, j.reason, j.progress, j.error, j.requested_at, j.decided_at,
-         j.started_at, j.finished_at, j.admin_override, j.schedule_id, j.policy_id, j.target_key, j.attempt, j.retry_of, bp.name AS policy,
-         ru.name AS requested_by, du.name AS decided_by, s.name AS store,
-         j.preview->'components' AS components, j.preview->>'estimateBytes' AS estimate_bytes, j.preview->>'downtime' AS downtime, j.preview->'application' AS target
-       FROM recovery_jobs j LEFT JOIN users ru ON ru.id = j.requested_by LEFT JOIN users du ON du.id = j.decided_by LEFT JOIN recovery_stores s ON s.id = j.store_id
-         LEFT JOIN backup_policies bp ON bp.id = j.policy_id
-       WHERE ($1::uuid IS NULL OR j.server_id = $1) AND ($2::uuid IS NULL OR j.policy_id = $2) AND ${SCOPE("j.server_id", 3)} ORDER BY j.requested_at DESC LIMIT 300`,
-      [serverId ? uuid(serverId) : null, policyId ? uuid(policyId) : null, scopeParam(req)],
-    );
+    return jobList(scopeParam(req), { serverId: serverId ? uuid(serverId) : null, policyId: policyId ? uuid(policyId) : null });
   }
 
   @Get("jobs/:id")

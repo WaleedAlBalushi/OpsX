@@ -4,7 +4,7 @@ import { audit } from "../audit";
 import { one, query } from "../db";
 import { proofPublicKey, signProof } from "../security/proof-signing";
 import { notifyText } from "../notify";
-import { backupStorage, ensureRepo, forgetBackup, measureRepo, repoFor, repoOf, repoPassword, resticFor, scopeOf, verifyInBackground, writerSession } from "./backup";
+import { backupStorage, busyRepo, ensureRepo, forgetBackup, measureRepo, repoFor, repoOf, repoPassword, resticFor, scopeOf, verifyInBackground, writerSession } from "./backup";
 import { retentionVictims } from "./policies";
 import { agentOf, runAgent, type RecoveryAgent } from "./channel";
 import { RecoveryError } from "./protocol";
@@ -245,6 +245,8 @@ export async function applyPolicyRetention(policyId: string, serverId: string | 
   const victims = new Set(retentionVictims(pkgs.map((p) => ({ id: p.id, complete: p.state === "complete", verified: p.integrity_ok, held: p.held })), s.keep_last));
   for (const p of pkgs.filter((x) => victims.has(x.id))) {
     if (p.kind === "s3" && p.repo_id) {
+      // Never while a backup writes to the repository (forget would lock it out); the hourly sweep does it later.
+      if (await busyRepo(p.repo_id)) continue;
       if (!(await forgetBackup(p.repo_id, p.id).then(() => true).catch(() => false))) continue;
     } else if (p.kind === "opsx") await removePackage(p.name);
     else continue;

@@ -35,7 +35,7 @@ const S3_ENDPOINT = (process.env.OPSX_S3_ENDPOINT ?? "").replace(/\/+$/, "");
 const STS_ENDPOINT = (process.env.OPSX_STS_ENDPOINT ?? "").replace(/\/+$/, "");
 export const stsClient = (region: string, credentials?: Creds) =>
   new STSClient({ region, requestHandler: HTTP, maxAttempts: 2, ...(STS_ENDPOINT ? { endpoint: STS_ENDPOINT } : {}), ...(credentials ? { credentials } : {}) });
-export const s3Client = (region: string, credentials?: Creds, followRegionRedirects = false) =>
+export const s3Client = (region: string, credentials?: Creds | (() => Promise<Creds>), followRegionRedirects = false) =>
   new S3Client({ region, requestHandler: HTTP, maxAttempts: 2, ...(S3_ENDPOINT ? { endpoint: S3_ENDPOINT, forcePathStyle: true } : {}), ...(credentials ? { credentials } : {}), followRegionRedirects });
 
 function checkScope(s: Scope): void {

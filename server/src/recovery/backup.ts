@@ -194,7 +194,8 @@ export async function forgetBackup(repoId: string, jobId: string): Promise<numbe
   const ids = (JSON.parse(list.out || "[]") as Array<{ id: string }>).map((x) => x.id);
   if (ids.length) {
     await restic(["unlock"], url, pw, m, st.region); // only stale locks; a live backup's stays and forget waits for it
-    const f = await restic(["forget", ...ids], url, pw, m, st.region);
+    // Forget needs the repository to itself: wait a little for a short task instead of failing at once.
+    const f = await restic(["forget", "--retry-lock", "2m", ...ids], url, pw, m, st.region, 5 * 60_000);
     if (f.code !== 0) throw new Error(`Restic couldn't forget the backup: ${f.err.trim().slice(-300)}`);
     await query("UPDATE backup_repos SET forgotten_at = NOW() WHERE id = $1", [r.id]);
   }
@@ -354,7 +355,7 @@ export function retrievalText(os: "linux" | "windows", name: string, indexFiles:
 }
 
 /** A backup is writing to this repository now (upkeep waits: a check or prune then would only see half-written data). */
-const busyRepo = async (id: string) =>
+export const busyRepo = async (id: string) =>
   !!(await one("SELECT 1 FROM recovery_jobs WHERE state IN ('preparing', 'running', 'waiting') AND progress->>'repo' = $1", [id]));
 
 /** Upkeep, one repository per call (the worker calls it): S3 size and a structure check daily, a prune after a forget.

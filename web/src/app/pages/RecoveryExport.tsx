@@ -68,7 +68,7 @@ function RestoreTest({ p, busy, act }: { p: PackageRow; busy: boolean; act: Act 
   );
 }
 type PackageStatus = "verified" | "complete" | "incomplete" | "damaged" | "unchecked";
-interface JobRow {
+export interface JobRow {
   id: string; kind: "export" | "restore" | "self"; server_id: string | null; server_name: string; package_id: string | null; state: string; risk: string; reason: string;
   progress: Obj | null; error: string | null; requested_at: string; decided_at: string | null; started_at: string | null; finished_at: string | null;
   requested_by: string | null; decided_by: string | null; store: string | null; admin_override: boolean; downtime: string | null; estimate_bytes: string | null;
@@ -97,7 +97,7 @@ export const bytes = (n: number | string | null | undefined) => {
 };
 const RISK: Record<string, Tone> = { low: "ok", medium: "warn", high: "bad" };
 const STATE: Record<string, [string, Tone]> = {
-  pending_approval: ["Waiting for approval", "info"], approved: ["Approved, starting", "info"], preparing: ["Preparing", "info"], running: ["Running", "info"],
+  pending_approval: ["Waiting for approval", "info"], approved: ["Queued", "info"], preparing: ["Preparing", "info"], running: ["Running", "info"],
   waiting: ["Waiting for you", "warn"], done: ["Done", "ok"], failed: ["Failed", "bad"], rejected: ["Rejected", "unk"], cancelled: ["Cancelled", "unk"],
   interrupted: ["Interrupted", "warn"],
 };
@@ -143,16 +143,18 @@ const Note = ({ tone = "info", children }: { tone?: Tone; children: ReactNode })
 
 // ---- Requests and progress ----------------------------------------------------------------------------------------------
 
-/** Requests and progress. `servers`: only these servers' jobs (the environment selector); null = all, OpsX's own included. */
-export function JobsPanel({ serverId, servers = null }: { serverId?: string; servers?: Set<string> | null }) {
+/** Requests and progress. `servers`: only these servers' jobs; null = all, OpsX's own included. `rows` + `reload`: the
+ *  list the page already holds (the Recovery workspace: one refresh for the tree and this list); else it loads and
+ *  refreshes its own every 10 seconds. */
+export function JobsPanel({ serverId, servers = null, rows: given, reload: given2 }: { serverId?: string; servers?: Set<string> | null; rows?: JobRow[]; reload?: () => void }) {
   const me = useAuth().me?.user;
-  const d = useLoad(() => api.get<JobRow[]>(`/recovery/jobs${serverId ? `?serverId=${serverId}` : ""}`), [serverId]);
-  const live = (d.data ?? []).some((j) => ["approved", "preparing", "running"].includes(j.state));
+  const own = useLoad(() => (given ? Promise.resolve(null) : api.get<JobRow[]>(`/recovery/jobs${serverId ? `?serverId=${serverId}` : ""}`)), [serverId, !!given]);
+  const d = given ? { data: given, error: null as unknown, reload: given2 ?? (() => undefined) } : own;
   useEffect(() => {
-    if (!live) return;
-    const t = window.setInterval(() => d.reload(), 5000);
+    if (given) return;
+    const t = window.setInterval(() => own.reload(), 10_000);
     return () => window.clearInterval(t);
-  }, [live, d]);
+  }, [given, own]);
   const { busy, err, act } = useAct(d.reload);
   const [pw, setPw] = useState("");
   const [note, setNote] = useState("");

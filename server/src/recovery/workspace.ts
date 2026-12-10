@@ -59,10 +59,14 @@ function itemOf(serverId: string, key: string, name: string, category: Category,
   const mine = res.filter((r) => r.target === key);
   const main = mine.find((r) => r.parent?.endsWith(`|server|${serverId}`)) ?? mine[0];
   const consistent = !!main && (main.method.kind === "dump" || main.method.kind === "settings" || (main.recognized && main.method.safe));
+  // Secrets inside this item's folders are left out unless a backup includes secrets: said on the item itself.
+  const within = (p: string, d: string) => !!d && (p === d || p.startsWith(d.endsWith("/") ? d : `${d}/`));
+  const secrets = res.filter((r) => r.kind === "secret" && mine.some((m) => [...m.paths.config, ...m.paths.data].some((d) => within(r.paths.config[0] ?? "", d))));
   return {
     serverId, key, name, category, size, custom,
     method: main ? (main.method.consistency || main.method.kind) : "files, copied live",
-    consistent, notes: [...new Set(mine.flatMap((r) => r.limitations))].slice(0, 4),
+    consistent, notes: [...secrets.map((s) => `Left out unless a backup includes secrets (SOC lead or admin): ${s.paths.config[0]}. ${s.protection.why.split(":")[0]}.`),
+      ...new Set(mine.flatMap((r) => r.limitations))].slice(0, 5),
     contains: mine.filter((r) => r !== main && !["image"].includes(r.kind)).map((r) => r.name).slice(0, 30),
     status: simpleStatus(st, now), lastAt: st?.last?.at ?? null, lastGoodAt: st?.lastGood?.at ?? null, nextRunAt: st?.nextRunAt ?? null,
     storedBytes: stored, packageId: st?.lastGood?.id ?? st?.last?.id ?? null, missing: st?.missing ?? [], job: st?.job ?? null,

@@ -162,7 +162,7 @@ export function resourcesOf(srv: ServerFacts, inv: Obj, sigs: Signature[], statu
         paths: { config: [], data: [i.homePath, i.coldPath].filter((p): p is string => typeof p === "string") }, bytes: num(i.bytes), target: key,
         method: { kind: "files", consistency: "warm/cold buckets immutable; hot buckets copied live", safe: true },
         protection: i.disabled ? ref("Disabled in Splunk: no data on disk.") : prot(key, (c) => c.name.startsWith(`index ${name} (`)),
-        limitations: i.disabled ? ["Disabled in Splunk."] : [],
+        limitations: i.disabled ? [`Index ${name} is disabled in Splunk: it has no data on disk, so nothing is missing.`] : [],
       }));
     }
     for (const b of arr(a.bundled)) {
@@ -295,7 +295,7 @@ export function resourcesOf(srv: ServerFacts, inv: Obj, sigs: Signature[], statu
       recognized: true, recognizedBy: "systemd", paths: { config: [String(u.file), ...envFiles], data: wd ? [wd] : [] }, target: key ?? settingsKey,
       dependsOn: [id("settings", "system")], method: { kind: "files", consistency: "its unit file with the system settings; its folder copied live", safe: true },
       protection: key ? prot(key) : prot(settingsKey),
-      limitations: [...(envFiles.length ? [`Settings files (${envFiles.join(", ")}) may hold secrets: included only if approved.`] : []),
+      limitations: [...(envFiles.length ? [`Its settings files (${envFiles.join(", ")}) are saved with the system settings; any OpsX recognises as secrets are left out and named.`] : []),
         ...(!wd ? [`Program ${String(u.program ?? "?")}: its own folder isn't known (no WorkingDirectory).`] : [])],
     }));
   }

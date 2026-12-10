@@ -118,7 +118,10 @@ export function targetsOf(inv: Obj, custom: string[] = []): AppSummary[] {
     const cwd = str(p.cwd);
     if (cwd && isPath(cwd) && !["/", "/root"].includes(cwd) && !/^\/(proc|sys|dev|run|tmp)(\/|$)/.test(cwd) && !claimed.some((c) => under(cwd, c))) dirs.set(cwd, dirs.get(cwd) ?? `working folder of ${String(p.name)}`);
   }
-  // Folders and files an engineer added by hand (what discovery can't know about).
+  // A discovered folder inside another discovered folder isn't an item of its own: the outer one holds it already (two
+  // items would store the same files twice, in two repositories that can't share data).
+  for (const p of [...dirs.keys()]) if ([...dirs.keys()].some((o) => o !== p && under(p, o))) dirs.delete(p);
+  // Folders and files an engineer added by hand (what discovery can't know about), kept as chosen.
   for (const p of custom) if (isPath(p) && !OPSX_AGENT.test(p)) dirs.set(p, dirs.has(p) ? `${dirs.get(p)!}, added by you` : "added by you");
   for (const [path, why] of dirs) if (!OPSX_AGENT.test(path)) res.push({ key: `dir:${path}`, name: `Folder ${path} (${why})`, adapter: "files", support: "generic", version: null, bytes: sizeOf(inv, path) ?? num(arr(inv.candidates).find((c) => c.path === path)?.bytes) });
   return res;
@@ -152,7 +155,11 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
 
   if (want ? want.has("system:settings") || o.linux === true : o.linux !== false)
     comps.push({
-      name: name("linux"), adapter: "linux", support: "supported", paths: LINUX_PATHS, bytes: num((inv.system as Obj | undefined)?.["/etc"]) ?? null,
+      // Services' settings files outside these folders (an EnvironmentFile such as /etc/environment) go with them.
+      name: name("linux"), adapter: "linux", support: "supported",
+      paths: [...LINUX_PATHS, ...new Set(arr(inv.units).flatMap((u) => arr<string>(u.environmentFiles)).map((p) => p.replace(/^-/, ""))
+        .filter((p) => isPath(p) && !LINUX_PATHS.some((l) => under(p, l))))],
+      bytes: num((inv.system as Obj | undefined)?.["/etc"]) ?? null,
       consistency: "live (small, rarely written)", warnings: ["Merged on restore: only files missing on the new server are written; differences are listed."],
       users: [...new Set(chosen.map((a) => str(a.owner)).filter((x): x is string => !!x))],
     });
@@ -259,17 +266,25 @@ export function planExport(inv: Obj, o: ExportOptions): Preview {
   }
 
   const candidates = arr(inv.candidates);
+  // Applications and compose projects inside a folder are saved as their own items (databases dumped, not copied):
+  // left out of the folder's backup, and said so.
+  const ownLeft = new Set<string>();
+  const ownItems = [...apps.flatMap((a) => arr<{ path: string }>(a.paths).map((p) => p.path)), ...arr(docker?.projects).map((p) => str(p.workingDir))]
+    .filter((p): p is string => !!p && isPath(p) && !chosen.some((a) => arr<{ path: string }>(a.paths).some((x) => x.path === p)));
   for (const f of folders.filter(isPath)) {
     const c = candidates.find((x) => x.path === f);
+    const inner = [...new Set(ownItems.filter((p) => p !== f && under(p, f) && !folders.includes(p)))];
+    for (const p of inner) { exclude.add(p); ownLeft.add(p); }
     comps.push({ name: name(`files-${slug(f)}`), adapter: "files", support: "generic", paths: [f], bytes: num(c?.bytes) ?? sizeOf(inv, f), consistency: "live (crash-consistent at best)",
-      warnings: ["Files only: restore not verified for the application inside."] });
+      warnings: ["Files only: restore not verified for the application inside.", ...(inner.length ? [`Left out here, saved as their own items: ${inner.slice(0, 5).join(", ")}${inner.length > 5 ? "…" : ""}.`] : [])] });
   }
 
   // Secrets: excluded unless approved one by one.
   const secrets = secretsFound.map((s) => ({ ...s, included: approved.has(s.path) }));
   for (const s of secrets) if (!s.included) exclude.add(s.path);
   const exclusions = [
-    ...[...exclude].map((p) => ({ path: p, why: secrets.find((s) => s.path === p && !s.included) ? "secret, not approved for the package" : "left out by choice" })),
+    ...[...exclude].map((p) => ({ path: p, why: secrets.find((s) => s.path === p && !s.included) ? "secret, not approved for the package"
+      : ownLeft.has(p) ? "saved as its own item (an application or compose project)" : "left out by choice" })),
     ...arr<{ path: string; why: string }>(inv.notPortable).map((n) => ({ path: n.path, why: `not portable: ${n.why}` })),
   ];
   const estimateBytes = comps.reduce((m, c) => m + (c.bytes ?? 0), 0);

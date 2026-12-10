@@ -85,8 +85,11 @@ export function simpleStatus(st: ItemStatus | undefined, now = Date.now()): { st
   if (!st) return { state: "not_saved", label: "Not saved", why: "No backup yet." };
   if (st.running && st.job) {
     const p = (st.job.progress ?? {}) as Obj;
-    return { state: "saving", label: st.job.state === "pending_approval" ? "Waiting for approval" : "Saving…",
-      why: st.job.state === "pending_approval" ? "It includes secrets or needs downtime: a SOC lead or admin approves it." : String(p.stage ?? st.job.state) };
+    const s = st.job.state;
+    const prev = st.lastGood ? ` The last complete copy (${st.lastGood.at}) stays available meanwhile.` : "";
+    if (s === "pending_approval") return { state: "saving", label: "Waiting for approval", why: `It includes secrets or needs downtime: a SOC lead or admin approves it.${prev}` };
+    if (s === "approved") return { state: "saving", label: "Queued", why: `Starts when its server's current backup ends (one per server, a few at once).${prev}` };
+    return { state: "saving", label: "Saving…", why: `${String(p.stage ?? s)}.${prev}` };
   }
   const lastAt = st.last ? Date.parse(st.last.at) : 0;
   if (st.lastFailure && Date.parse(st.lastFailure.at) > lastAt) return { state: "failed", label: "Last backup failed", why: st.lastFailure.error ?? "No reason was recorded." };

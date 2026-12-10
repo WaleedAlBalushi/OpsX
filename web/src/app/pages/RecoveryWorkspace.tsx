@@ -10,11 +10,11 @@ import { EmptyNote, ErrorBlock, LoadingBlock } from "../page";
 import { agoText, StatusIcon, type Tone } from "../status";
 import { Disclose } from "../aws/kit";
 import { fieldCls } from "./SplunkConfig";
-import { bytes, JobsPanel, KeysPanel, PackagesPanel, StoragePanel } from "./RecoveryExport";
+import { bytes, JobsPanel, KeysPanel, PackagesPanel, StoragePanel, type JobRow } from "./RecoveryExport";
 
-// Recovery workspace (ADR-0026 amendment 1): Discover → Select → Save → Schedule → Monitor → Retrieve. The environment
+// Recovery workspace (ADR-0026 amendments 1–2): Discover → Select → Save → Schedule → Monitor → Export or Retrieve. The environment
 // as one tree: tick what to keep, then "Back up now" or "Save schedule". Each item shows one plain status; details,
-// history, storage and settings open on demand. Owner API: /api/recovery/workspace, /backup, /schedules, /retrieve.
+// history, storage and settings open on demand. Owner API: /api/recovery/workspace, /backup, /schedules, /retrieve, /exports.
 
 type State = "saving" | "failed" | "gaps" | "checking" | "stale" | "saved" | "scheduled" | "not_saved";
 interface Item {
@@ -33,7 +33,13 @@ interface Schedule { id: string; name: string; selection: Sel; schedule: { kind:
 interface Workspace {
   setup: { storage: { bucket: string; region: string; tested: boolean; state: string } | null; primaryKey: boolean; breakGlassKey: boolean; ready: boolean };
   categories: Array<{ id: string; label: string }>; groups: Array<{ id: string; label: string }>; servers: Server[]; items: Item[]; other: Other[];
-  notConnected: Array<{ id: string; name: string }>; schedules: Schedule[]; storage: { s3Bytes: number; estimatedMonthlyCost: number; unmeasuredRepositories: number };
+  notConnected: Array<{ id: string; name: string }>; schedules: Schedule[]; storage: { s3Bytes: number; estimatedMonthlyCost: number; unmeasuredRepositories: number; exportBytes: number };
+  activity: JobRow[]; exports: ExportRow[];
+}
+interface ExportRow {
+  id: string; name: string; prefix: string; state: string; as_of: string | null; keep_days: number; expires_at: string | null; requested_at: string; started_at: string | null;
+  finished_at: string | null; bytes_planned: string; bytes_done: string; s3_bytes: string; progress: { item?: string } | null; not_included: Array<{ server: string; item: string; why: string }>;
+  error: string | null; deleted_at: string | null; requested_by: string | null; items: number; items_done: number; failed: Array<{ label: string; error: string | null }>; incomplete: string[];
 }
 
 const TONE: Record<State, Tone> = { saving: "info", failed: "bad", gaps: "warn", checking: "info", stale: "warn", saved: "ok", scheduled: "unk", not_saved: "unk" };
@@ -116,7 +122,7 @@ export function RecoveryWorkspace() {
   const decider = me?.role === "soc_lead" || me?.role === "admin";
   const d = useLoad(() => api.get<Workspace>("/recovery/workspace"), []);
   const [sel, setSel] = useState<Selection>(Selection.empty);
-  const [panel, setPanel] = useState<null | "schedule" | "retrieve">(null);
+  const [panel, setPanel] = useState<null | "schedule" | "retrieve" | "export">(null);
   const [editing, setEditing] = useState<Schedule | null>(null);
   const [msg, setMsg] = useState<{ tone: Tone; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,11 +132,13 @@ export function RecoveryWorkspace() {
   const [pw, setPw] = useState("");
   const w = d.data;
   const saving = !!w?.items.some((i) => i.status.state === "saving");
+  const exporting = !!w?.exports.some((e) => ["queued", "running"].includes(e.state));
+  const live = saving || exporting || !!w?.activity.some((j) => ["approved", "preparing", "running", "waiting"].includes(j.state));
   useEffect(() => {
-    if (!saving) return;
+    if (!live) return;
     const t = window.setInterval(() => d.reload(), 5000);
     return () => window.clearInterval(t);
-  }, [saving, d]);
+  }, [live, d]);
 
   const groupOfServer = useMemo(() => new Map((w?.servers ?? []).map((s) => [s.id, s.group])), [w]);
   const grp = (it: Item) => (it.serverId === OPSX ? "internal" : groupOfServer.get(it.serverId) ?? "unassigned");
@@ -162,7 +170,7 @@ export function RecoveryWorkspace() {
     <div className="space-y-4">
       {/* One line: how it stands. */}
       <p className="text-sm text-muted-foreground">
-        <Pill state={all.state} label={all.text} /> · {bytes(w.storage.s3Bytes)} in S3 (about ${w.storage.estimatedMonthlyCost.toFixed(2)}/month)
+        <Pill state={all.state} label={all.text} /> · backups {bytes(w.storage.s3Bytes)} in S3 (about ${w.storage.estimatedMonthlyCost.toFixed(2)}/month){w.storage.exportBytes ? ` · exports ${bytes(w.storage.exportBytes)} more` : ""}
         {w.notConnected.length ? ` · ${w.notConnected.length} server(s) without the agent` : ""}
       </p>
       {!w.setup.ready && <SetupNote w={w} reload={d.reload} />}
@@ -175,18 +183,21 @@ export function RecoveryWorkspace() {
         <Button size="sm" disabled={busy || sel.isEmpty() || !w.setup.ready || (secrets && !pw)} onClick={() => void backUpNow()}>Back up now</Button>
         <Button size="sm" variant="outline" disabled={busy || sel.isEmpty()} onClick={() => { setEditing(null); setPanel(panel === "schedule" ? null : "schedule"); }}>Save schedule</Button>
         {decider && <Button size="sm" variant="outline" disabled={busy || sel.isEmpty()} onClick={() => setPanel(panel === "retrieve" ? null : "retrieve")}>Retrieve</Button>}
+        {decider && <Button size="sm" variant="outline" disabled={busy || sel.isEmpty()} onClick={() => setPanel(panel === "export" ? null : "export")}>Export to S3</Button>}
         {!sel.isEmpty() && <Button size="sm" variant="ghost" onClick={() => { setSel(Selection.empty); setEditing(null); }}>Clear</Button>}
       </div>
       <ErrorBlock error={err} what="the action" />
       {msg && <Note tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Note>}
       {panel === "schedule" && <ScheduleForm sel={sel} editing={editing} type={type} secrets={secrets} decider={decider} onDone={(t) => { setPanel(null); setEditing(null); setMsg({ tone: "ok", text: t }); d.reload(); }} onCancel={() => { setPanel(null); setEditing(null); }} />}
       {panel === "retrieve" && <RetrievePanel sel={sel} onClose={() => setPanel(null)} />}
+      {panel === "export" && <ExportPanel sel={sel} onClose={() => setPanel(null)} onStarted={(t) => { setPanel(null); setMsg({ tone: "ok", text: t }); d.reload(); }} />}
 
       {/* The environment. */}
       <Tree w={w} sel={sel} setSel={setSel} grp={grp} reload={d.reload} />
 
       {/* Everything else, folded. */}
-      <Disclose title={`Activity${saving ? " — saving now" : ""}`} open={saving}><JobsPanel /></Disclose>
+      <Disclose title={`Activity${saving ? " — saving now" : ""}`} open={saving}><JobsPanel rows={w.activity} reload={d.reload} /></Disclose>
+      {w.exports.length > 0 && <Disclose title={`Exports (${w.exports.filter((e) => !e.deleted_at).length})${exporting ? " — preparing now" : ""}`} open={exporting}><Exports list={w.exports} reload={d.reload} /></Disclose>}
       <Disclose title={`Schedules (${w.schedules.length})`}>
         <Schedules list={w.schedules} reload={d.reload} edit={(s) => { setSel(new Selection(s.selection)); setEditing(s); setType(s.backupType); setSecrets(s.includeSecrets); setPanel("schedule"); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
       </Disclose>
@@ -557,7 +568,7 @@ function RetrievePanel({ sel, onClose }: { sel: Selection; onClose: () => void }
       <ErrorBlock error={err} what="the retrieval command" />
       {res && (
         <div className="space-y-2">
-          <p>{res.items} item(s). The command holds read-only sessions valid until {res.expires ? when(res.expires) : "one hour from now"}; if it is interrupted, run it again to continue.</p>
+          <p>{res.items} item(s). The command holds read-only sessions valid until {res.expires ? when(res.expires) : "one hour from now"} (AWS's limit for OpsX's sessions). If it stops (also when they expire), make a new command here and run it in the same folder: what is finished isn't fetched again. For very large moves, Export to S3 and your own AWS access have no time limit.</p>
           {res.notSaved.length > 0 && <p className="text-status-warn">Not included: {res.notSaved.slice(0, 6).map((n) => `${n.server} · ${n.item}: ${n.why}`).join("; ")}</p>}
           <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs">{res.script.slice(0, 3000)}{res.script.length > 3000 ? "\n…" : ""}</pre>
           <div className="flex gap-2">
@@ -616,5 +627,135 @@ function SignaturesPanel({ admin }: { admin: boolean }) {
       )}
       <ErrorBlock error={err} what="the signature" />
     </section>
+  );
+}
+
+// ---- Export to S3 -------------------------------------------------------------------------------------------------------
+
+interface Preview { items: Array<{ label: string; at: string; complete: boolean; verified: boolean | null; usable: boolean; missing: string[]; bytes: number }>; notSaved: Array<{ server: string; item: string; why: string }> }
+
+function ExportPanel({ sel, onClose, onStarted }: { sel: Selection; onClose: () => void; onStarted: (text: string) => void }) {
+  const [asOf, setAsOf] = useState("");
+  const [keep, setKeep] = useState(7);
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const [pv, setPv] = useState<Preview | null>(null);
+  const when2 = asOf ? new Date(asOf).toISOString() : null;
+  const check = () => { setBusy(true); setErr(null); api.post<Preview>("/recovery/exports/preview", { selection: sel.s, asOf: when2 }).then(setPv, setErr).finally(() => setBusy(false)); };
+  const bad = (pv?.items ?? []).filter((i) => !i.usable);
+  const total = (pv?.items ?? []).reduce((m, i) => m + i.bytes, 0);
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-4 text-sm" aria-label="Export to S3">
+      <p className="font-medium">Export what is ticked to S3, as ordinary files</p>
+      <p className="text-xs text-muted-foreground">OpsX prepares the saved backups as folders of ordinary files (folders as .tar.gz with their paths and permissions, database dumps, documents) under exports/ in your bucket, encrypted to your recovery keys. Nothing is backed up again and nothing passes through your computer. You move and restore it later, wherever you like.</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1">Backup to use
+          <select className={fieldCls} value={asOf ? "asof" : "latest"} onChange={(e) => { setAsOf(e.target.value === "asof" ? new Date().toISOString().slice(0, 16) : ""); setPv(null); }}>
+            <option value="latest">Newest usable backup</option><option value="asof">As of a date and time</option>
+          </select>
+        </label>
+        {asOf && <label className="flex flex-col gap-1">As of<Input type="datetime-local" className="h-8 w-52" value={asOf} onChange={(e) => { setAsOf(e.target.value); setPv(null); }} /></label>}
+        <label className="flex flex-col gap-1">Keep it
+          <select className={fieldCls} value={keep} onChange={(e) => setKeep(Number(e.target.value))}>{[1, 3, 7, 14, 30].map((n) => <option key={n} value={n}>{n} day{n > 1 ? "s" : ""}</option>)}</select>
+        </label>
+        {!pv && <Button size="sm" disabled={busy} onClick={check}>Check what it holds</Button>}
+        <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
+      </div>
+      <ErrorBlock error={err} what="the export" />
+      {pv && (
+        <div className="space-y-2">
+          <p>{pv.items.length} item(s), about {bytes(total)} before compression.</p>
+          {bad.length > 0 && (
+            <div className="rounded border border-status-warn/40 p-2 text-xs"><p className="font-medium text-status-warn">Exported, but not complete or not checked ({bad.length}):</p>
+              <ul className="list-disc pl-4">{bad.map((b) => <li key={b.label}>{b.label} — backup of {when(b.at)}: {b.missing.slice(0, 2).join("; ") || (b.verified === false ? "its check failed" : "not checked yet")}</li>)}</ul></div>
+          )}
+          {pv.notSaved.length > 0 && (
+            <div className="rounded border border-status-bad/40 p-2 text-xs"><p className="font-medium text-status-bad">Not in the export ({pv.notSaved.length}):</p>
+              <ul className="list-disc pl-4">{pv.notSaved.slice(0, 20).map((n) => <li key={`${n.server}${n.item}`}>{n.server} · {n.item}: {n.why}</li>)}</ul></div>
+          )}
+          {!bad.length && !pv.notSaved.length && <p className="text-status-ok">Every ticked item has a complete, checked backup.</p>}
+          <p className="text-xs text-muted-foreground">The export uses extra storage in S3 (about its compressed size) until it is deleted: by you, or automatically after {keep} day(s). The ENVIRONMENT.md inside names everything above.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex flex-col gap-1">Your password<Input type="password" className="h-8 w-44" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+            <Button size="sm" disabled={busy || !pw || !pv.items.length} onClick={() => { setBusy(true); setErr(null);
+              api.post<{ name: string; items: number }>("/recovery/exports", { selection: sel.s, asOf: when2, keepDays: keep, password: pw })
+                .then((r) => onStarted(`Export ${r.name} started (${r.items} item(s)). Its progress is under Exports.`), setErr).finally(() => setBusy(false)); }}>Prepare the export</Button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const EXPORT_STATE: Record<string, [string, Tone]> = {
+  queued: ["Waiting to start", "info"], running: ["Preparing", "info"], interrupted: ["Interrupted", "warn"], done: ["Ready", "ok"], failed: ["Ready, with failures", "bad"],
+  cancelled: ["Stopped", "unk"], expired: ["Expired (deleted)", "unk"], deleted: ["Deleted", "unk"],
+};
+
+function Exports({ list, reload }: { list: ExportRow[]; reload: () => void }) {
+  const [pw, setPw] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [cmd, setCmd] = useState<{ id: string; script: string; until: string | null; bucket: string; prefix: string } | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const act = (f: () => Promise<unknown>) => { setBusy(true); setErr(null); f().then(reload, setErr).finally(() => setBusy(false)); };
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-xs text-muted-foreground">Each export is a folder in your bucket (exports/…): README.txt says how to use it without OpsX (your AWS access and your recovery key). Exports are deleted automatically when they expire; the backups are never touched.</p>
+      <ErrorBlock error={err} what="the export" />
+      <ul className="divide-y">
+        {list.map((e) => {
+          const [word, tone] = EXPORT_STATE[e.state] ?? [e.state, "unk"];
+          const planned = Number(e.bytes_planned) || 0;
+          const doneB = Number(e.bytes_done) || 0;
+          return (
+            <li key={e.id} className="space-y-1 py-2">
+              <p className="flex flex-wrap items-center gap-2">
+                <Pill state={tone === "ok" ? "saved" : tone === "bad" ? "failed" : tone === "warn" ? "stale" : tone === "info" ? "saving" : "not_saved"} label={word} />
+                <span className="font-medium">{e.name}</span>
+                <span className="text-muted-foreground">{e.items_done} of {e.items} item(s){e.deleted_at ? ` · removed from S3 ${agoText(e.deleted_at)}` : Number(e.s3_bytes) ? ` · ${bytes(Number(e.s3_bytes))} in S3` : ""} · {e.as_of ? `as of ${when(e.as_of)}` : "newest backups"} · by {e.requested_by ?? "?"} {agoText(e.requested_at)}{e.expires_at && !e.deleted_at ? ` · kept until ${when(e.expires_at)}` : ""}</span>
+              </p>
+              {e.state === "running" && <p className="tabular-nums text-xs">{bytes(doneB)}{planned ? ` of about ${bytes(planned)}` : ""} read{e.progress?.item ? ` · ${e.progress.item}` : ""}</p>}
+              {e.error && <p className="text-xs text-status-bad">{e.error}</p>}
+              {(e.incomplete.length > 0 || e.not_included.length > 0) && !e.deleted_at && (
+                <p className="text-xs text-status-warn">{e.incomplete.length ? `Incomplete backups exported: ${e.incomplete.slice(0, 4).join(", ")}${e.incomplete.length > 4 ? "…" : ""}. ` : ""}{e.not_included.length ? `Not included: ${e.not_included.slice(0, 4).map((n) => `${n.server} · ${n.item} (${n.why})`).join("; ")}${e.not_included.length > 4 ? "…" : ""}.` : ""}</p>
+              )}
+              {!e.deleted_at && (
+                <div className="flex flex-wrap gap-1">
+                  {["done", "failed"].includes(e.state) && <Button size="xs" variant="outline" onClick={() => setOpen(open === e.id ? null : e.id)}>Get it</Button>}
+                  {["failed", "interrupted", "cancelled"].includes(e.state) && <Button size="xs" variant="outline" disabled={busy} onClick={() => act(() => api.post(`/recovery/exports/${e.id}/continue`))}>Continue</Button>}
+                  {["queued", "running", "interrupted"].includes(e.state) && <Button size="xs" variant="ghost" disabled={busy} onClick={() => act(() => api.post(`/recovery/exports/${e.id}/cancel`))}>Stop</Button>}
+                  {!["queued", "running"].includes(e.state) && <Button size="xs" variant="ghost" disabled={busy} onClick={() => setOpen(open === `del${e.id}` ? null : `del${e.id}`)}>Delete</Button>}
+                </div>
+              )}
+              {open === e.id && (
+                <div className="space-y-2 rounded border p-2 text-xs">
+                  <p>Without OpsX: <code>aws s3 sync s3://…/{e.prefix} {e.name}/</code>, then follow README.txt (your recovery key decrypts it). Or a command for any Linux or macOS machine (curl, age), with download links valid for an hour:</p>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <Input type="password" className="h-7 w-44" placeholder="Your password" value={pw} onChange={(x) => setPw(x.target.value)} aria-label="Password" />
+                    <Button size="xs" disabled={busy || !pw} onClick={() => { setBusy(true); setErr(null); api.post<{ script: string; until: string | null; bucket: string; prefix: string }>(`/recovery/exports/${e.id}/command`, { password: pw })
+                      .then((r) => setCmd({ id: e.id, ...r }), setErr).finally(() => setBusy(false)); }}>Make the command</Button>
+                  </div>
+                  {cmd?.id === e.id && (
+                    <>
+                      <p>Bucket <code>{cmd.bucket}</code>, folder <code>{cmd.prefix}</code>. Links valid until {cmd.until ? when(cmd.until) : "one hour from now"}; run a new command to continue after that (finished files stay). Run it as <code>OPSX_RECOVERY_KEY=/path/to/recovery.key bash get-export.sh</code>.</p>
+                      <Button size="xs" onClick={() => void navigator.clipboard.writeText(cmd.script)}><Copy className="size-3.5" />Copy the command</Button>
+                    </>
+                  )}
+                </div>
+              )}
+              {open === `del${e.id}` && (
+                <div className="flex flex-wrap items-end gap-2 rounded border p-2 text-xs">
+                  <span>Delete this export's files from S3 (the backups stay)?</span>
+                  <Input type="password" className="h-7 w-44" placeholder="Your password" value={pw} onChange={(x) => setPw(x.target.value)} aria-label="Password to delete" />
+                  <Button size="xs" variant="destructive" disabled={busy || !pw} onClick={() => act(() => api.post(`/recovery/exports/${e.id}/delete`, { password: pw }))}>Delete it</Button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
