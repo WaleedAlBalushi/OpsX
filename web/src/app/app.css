@@ -51,16 +51,16 @@
    own text, hairline and hover values are set here because the page's are computed for the page's ground. */
 [data-sidebar="sidebar"] {
   --sidebar: var(--rail);
-  --sidebar-foreground: rgb(190 205 207);
+  --sidebar-foreground: rgb(200 208 226);
   --sidebar-accent: rgb(255 255 255 / 8%);
-  --sidebar-accent-foreground: rgb(240 246 246);
+  --sidebar-accent-foreground: rgb(244 246 250);
   --sidebar-border: rgb(255 255 255 / 8%);
   --sidebar-primary: #00b0b9;
   --sidebar-primary-foreground: #06191b;
-  --foreground: rgb(240 246 246);
-  --muted-foreground: rgb(150 168 171);
+  --foreground: rgb(244 246 250);
+  --muted-foreground: rgb(152 163 190);
   --accent: rgb(255 255 255 / 8%);
-  --accent-foreground: rgb(240 246 246);
+  --accent-foreground: rgb(244 246 250);
   --border: rgb(255 255 255 / 8%);
   --color-border: rgb(255 255 255 / 8%);
   --input: rgb(255 255 255 / 14%);

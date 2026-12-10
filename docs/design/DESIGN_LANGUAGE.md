@@ -59,15 +59,15 @@ acknowledged is not recovered, no fake data.
 All colours come from the existing tokens (`web/src/styles.css`, mapped for Tailwind in `web/src/app/app.css`).
 Never write a hex value in a page; use the token or the Tailwind class.
 
-**World (owner's choice, 10 Dec 2026): "Delivery lines".** A transit network's control room at night: neutral
-graphite surfaces people can look at all shift, one committed surface (the deep-ink rail), the brand teal as the line
-colour, and each customer's delivery drawn as a line with stations (section 6a). Surfaces never carry a hue; status,
-data and the teal line do.
+**World (owner's choice, 10–11 Dec 2026): "Delivery lines" in OpsX colours.** The OpsX night navy in three steps
+(page < panel < row), the deepest navy for the rail, the brand teal as the accent and the line colour, and each
+customer's delivery drawn as a line with stations (section 6a). The owner tried neutral graphite and asked for the
+OpsX navy back ("use our colors"). Pages use the screen up to 1840 px wide.
 
 | Role | Token | Tailwind | Used for |
 |---|---|---|---|
-| Rail | `--rail` (deep ink, both themes) | inside `[data-sidebar]` | the navigation rail only |
-| Page | `--bg` | `bg-background` | the page behind panels (graphite) |
+| Rail | `--rail` (deepest navy, both themes) | inside `[data-sidebar]` | the navigation rail only |
+| Page | `--bg` | `bg-background` | the page behind panels (navy) |
 | Panel | `--canvas` | `bg-sidebar` | panels, drawer |
 | Raised | `--card` | `bg-card` | rows, nodes, tiles inside a panel |
 | Hover / selected | `--muted` mixed | `bg-accent` | hover; selected adds a primary ring |

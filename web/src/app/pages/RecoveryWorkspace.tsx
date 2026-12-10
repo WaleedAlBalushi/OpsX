@@ -6,7 +6,7 @@ import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LoadingBlock } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, KpiStrip, LoadingBlock } from "../page";
 import { agoText, StatusIcon, type Tone } from "../status";
 import { Disclose } from "../aws/kit";
 import { fieldCls } from "./SplunkConfig";
@@ -103,7 +103,7 @@ function TriBox({ state, onChange, label, disabled }: { state: "on" | "off" | "s
 const stateOf = (n: number, of: number): "on" | "off" | "some" => (of && n === of ? "on" : n ? "some" : "off");
 
 function Pill({ state, label }: { state: State; label: string }) {
-  return <span className="inline-flex shrink-0 items-center gap-1 text-xs"><StatusIcon tone={TONE[state]} />{label}</span>;
+  return <span className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground"><StatusIcon tone={TONE[state]} className="size-3.5" /><span className={state === "failed" ? "text-status-bad" : state === "gaps" || state === "stale" ? "text-status-warn" : undefined}>{label}</span></span>;
 }
 
 /** How a group of items is doing, in one line. */
@@ -144,7 +144,6 @@ export function RecoveryWorkspace() {
   const grp = (it: Item) => (it.serverId === OPSX ? "internal" : groupOfServer.get(it.serverId) ?? "unassigned");
   const picked = (w?.items ?? []).filter((i) => sel.checked(i, grp(i)));
   const pickedServers = new Set(picked.map((i) => i.serverId));
-  const all = rollup(w?.items ?? []);
 
   const run = async (f: () => Promise<unknown>, done: (r: unknown) => ReactNode, tone: Tone = "ok") => {
     setBusy(true); setErr(null); setMsg(null);
@@ -166,18 +165,33 @@ export function RecoveryWorkspace() {
 
   if (d.error) return <ErrorBlock error={d.error} what="the recovery workspace" />;
   if (!w) return <LoadingBlock rows={6} />;
+  // How it stands, as figures (owner review 11 Dec: one grey line was hard to read).
+  const savedN = w.items.filter((i) => i.status.state === "saved" || i.status.state === "checking").length;
+  const failingN = w.items.filter((i) => ["failed", "gaps", "stale"].includes(i.status.state)).length;
+  const activeSchedules = w.schedules.filter((s) => s.state === "active");
+  const nextRun = activeSchedules.map((s) => s.nextRunAt).filter((x): x is string => !!x).sort()[0] ?? null;
   return (
-    <div className="space-y-4">
-      {/* One line: how it stands. */}
-      <p className="text-sm text-muted-foreground">
-        <Pill state={all.state} label={all.text} /> · backups {bytes(w.storage.s3Bytes)} in S3 (about ${w.storage.estimatedMonthlyCost.toFixed(2)}/month){w.storage.exportBytes ? ` · exports ${bytes(w.storage.exportBytes)} more` : ""}
-        {w.notConnected.length ? ` · ${w.notConnected.length} server(s) without the agent` : ""}
-      </p>
+    <div className="space-y-5">
+      <KpiStrip>
+        <Kpi label="Saved" value={`${savedN}/${w.items.length}`} tone={!w.items.length ? undefined : failingN ? "warn" : savedN === w.items.length ? "ok" : "warn"} note={failingN ? `${failingN} failed, incomplete or out of date` : saving ? "saving now" : savedN === w.items.length && w.items.length ? "every discovered item has a usable backup" : "items without a usable backup yet"} />
+        <Kpi label="In S3" value={bytes(w.storage.s3Bytes)} note={`about $${w.storage.estimatedMonthlyCost.toFixed(2)} a month${w.storage.exportBytes ? ` · exports ${bytes(w.storage.exportBytes)} more` : ""}`} />
+        <Kpi label="Schedules" value={activeSchedules.length} unit={`of ${w.schedules.length} on`} note={nextRun ? `next run ${when(nextRun)}` : "none planned"} />
+        <Kpi label="Servers" value={w.servers.length} unit="with the agent" tone={w.notConnected.length ? "warn" : undefined} note={w.notConnected.length ? `${w.notConnected.length} without the agent: not discovered` : "all discovered"} />
+      </KpiStrip>
       {!w.setup.ready && <SetupNote w={w} reload={d.reload} />}
 
       {/* What is ticked, and what to do with it. */}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 shadow-sm">
-        <span className="mr-auto text-sm">{sel.isEmpty() ? "Tick what to keep." : `${picked.length} item(s) on ${pickedServers.size} server(s) ticked${sel.s.all ? " (everything, also what appears later)" : ""}`}</span>
+      <div className="sticky top-16 z-10 flex flex-wrap items-center gap-2 rounded-[14px] border bg-sidebar/95 px-4 py-3 backdrop-blur-sm">
+        <span className="mr-auto flex items-center gap-2 text-sm">
+          {sel.isEmpty() ? (
+            <span className="text-muted-foreground">Tick what to keep, then back it up now or on a schedule</span>
+          ) : (
+            <>
+              <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-2 font-mono text-xs font-medium text-primary-foreground tabular-nums">{picked.length}</span>
+              <span>item{picked.length === 1 ? "" : "s"} on {pickedServers.size} server{pickedServers.size === 1 ? "" : "s"} ticked{sel.s.all ? <span className="text-muted-foreground"> · everything, also what appears later</span> : null}</span>
+            </>
+          )}
+        </span>
         <Options type={type} setType={setType} secrets={secrets} setSecrets={setSecrets} decider={decider} />
         {secrets && <Input type="password" className="h-8 w-40" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password (secrets)" />}
         <Button size="sm" disabled={busy || sel.isEmpty() || !w.setup.ready || (secrets && !pw)} onClick={() => void backUpNow()}>Back up now</Button>
@@ -196,6 +210,7 @@ export function RecoveryWorkspace() {
       <Tree w={w} sel={sel} setSel={setSel} grp={grp} reload={d.reload} />
 
       {/* Everything else, folded. */}
+      <h2 className="pt-2 font-heading text-base font-medium text-foreground">Activity, schedules and settings</h2>
       <Disclose title={`Activity${saving ? " — saving now" : ""}`} open={saving}><JobsPanel rows={w.activity} reload={d.reload} /></Disclose>
       {w.exports.length > 0 && <Disclose title={`Exports (${w.exports.filter((e) => !e.deleted_at).length})${exporting ? " — preparing now" : ""}`} open={exporting}><Exports list={w.exports} reload={d.reload} /></Disclose>}
       <Disclose title={`Schedules (${w.schedules.length})`}>
@@ -262,12 +277,14 @@ function Tree({ w, sel, setSel, grp, reload }: { w: Workspace; sel: Selection; s
   return (
     <>
     {!w.servers.length && <EmptyNote title="No server discovered yet">Run OpsX's connection command on your servers: each one is then discovered on its own and appears here. OpsX itself can be backed up already.</EmptyNote>}
-    <section className="rounded-xl border bg-card" aria-label="Environment">
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <section className="overflow-hidden rounded-[14px] border bg-sidebar" aria-label="Environment">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3">
         <TriBox label="Everything" state={stateOf(count(w.items), w.items.length)} onChange={(on) => setSel(sel.toggleAll(on))} />
-        <span className="font-medium">Everything</span>
-        <span className="text-xs text-muted-foreground">current and future: new servers and applications are included as they are discovered</span>
-        <Input className="ml-auto h-8 w-56" placeholder="Find a server, application or path" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find" />
+        <span className="min-w-0">
+          <span className="block font-heading text-base font-medium text-foreground">Everything</span>
+          <span className="block text-xs text-muted-foreground">Current and future: new servers and applications are included as they are discovered</span>
+        </span>
+        <Input className="ml-auto h-9 w-full sm:w-72" placeholder="Find a server, application or path" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find" />
       </div>
       <ul>
         {w.groups.map((g) => {
@@ -302,17 +319,33 @@ function Tree({ w, sel, setSel, grp, reload }: { w: Workspace; sel: Selection; s
   );
 }
 
+// One level of the tree: one row height and one indent step per level; a thin guide line marks each level, so you
+// can follow a branch down (the delivery line's language, in grey). The chevron rotates rather than swapping icons.
+const INDENT = 1.5; // rem per level
+function Guides({ depth }: { depth: number }) {
+  return (
+    <>
+      {Array.from({ length: depth }, (_, i) => (
+        <span key={i} aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-border" style={{ left: `${1.5 + i * INDENT}rem` }} />
+      ))}
+    </>
+  );
+}
 function Row({ depth, open, onToggle, box, title, meta, children }: { depth: number; open?: boolean; onToggle?: () => void; box: ReactNode; title: ReactNode; meta?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-accent/30" style={{ paddingLeft: `${0.75 + depth * 1.5}rem` }}>
+    <div
+      className={cn("relative flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-4 transition-colors duration-(--dur-1) hover:bg-accent/50", depth === 0 && "bg-card/40")}
+      style={{ paddingLeft: `${1 + depth * INDENT}rem` }}
+    >
+      <Guides depth={depth} />
       {onToggle ? (
-        <button type="button" className="shrink-0 text-muted-foreground" aria-expanded={!!open} aria-label={open ? "Close" : "Open"} onClick={onToggle}>
-          {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+        <button type="button" className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground" aria-expanded={!!open} aria-label={open ? "Close" : "Open"} onClick={onToggle}>
+          <ChevronRight className={cn("size-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />
         </button>
-      ) : <span className="w-4 shrink-0" />}
+      ) : <span className="w-6 shrink-0" />}
       {box}
-      <span className="min-w-0 flex-1 basis-32 font-medium break-words">{title}</span>
-      <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">{meta}</span>
+      <span className={cn("min-w-0 flex-1 basis-40 break-words text-foreground", depth === 0 ? "text-[15px] font-medium" : depth === 1 ? "text-sm font-medium" : "text-sm")}>{title}</span>
+      <span className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">{meta}</span>
       {children}
     </div>
   );
@@ -330,9 +363,14 @@ function ServerNode({ server: s, items, other, w, sel, setSel, grp, open, tog, r
         title={<>{s.name}{s.id !== OPSX && <span className="ml-2 text-xs font-normal text-muted-foreground">{[s.os, s.arch, s.provider && s.provider !== "unknown" ? s.provider.toUpperCase() : null, s.environment].filter(Boolean).join(" · ")}</span>}</>}
         meta={<>{s.problems.length > 0 && <Pill state="stale" label={`${s.problems.length} note(s)`} />}<Pill state={r.state} label={r.text} /></>} />
       {isOpen && (
-        <div className="pb-2">
-          {s.problems.map((p) => <p key={p} className="px-16 py-0.5 text-xs text-status-warn">{p}</p>)}
-          {s.id !== OPSX && s.discoveredAt && <p className="px-16 py-0.5 text-xs text-muted-foreground">Discovered {agoText(s.discoveredAt)}. Its system information (OS, packages, services, network, firewall) is saved with every backup of it.</p>}
+        <div className="relative pb-2">
+          {(s.problems.length > 0 || (s.id !== OPSX && s.discoveredAt)) && (
+            <div className="relative space-y-0.5 pr-4 pb-1" style={{ paddingLeft: `${1 + 2 * INDENT + 1.5 + 0.75}rem` }}>
+              <Guides depth={2} />
+              {s.problems.map((p) => <p key={p} className="text-[13px] text-status-warn">{p}</p>)}
+              {s.id !== OPSX && s.discoveredAt && <p className="text-[13px] text-muted-foreground">Discovered {agoText(s.discoveredAt)}. Its system information (OS, packages, services, network, firewall) is saved with every backup of it.</p>}
+            </div>
+          )}
           {w.categories.map((c) => {
             const list = items.filter((i) => i.category === c.id);
             if (!list.length) return null;
@@ -361,15 +399,17 @@ function ItemRow({ it, checked, onToggle, reload }: { it: Item; checked: boolean
   const [open, setOpen] = useState(false);
   const p = (it.job?.progress ?? {}) as Record<string, unknown>;
   return (
-    <div className="border-t border-dashed">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 hover:bg-accent/30" style={{ paddingLeft: "5.25rem" }}>
+    <div className={cn("relative transition-colors duration-(--dur-1)", checked && "bg-primary/[0.04]")}>
+      <Guides depth={3} />
+      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pr-4 transition-colors duration-(--dur-1) hover:bg-accent/50" style={{ paddingLeft: `${1 + 3 * INDENT}rem` }}>
+        <span className="w-6 shrink-0" />
         <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={checked} onChange={onToggle} aria-label={it.name} />
-        <button type="button" className="flex min-w-0 flex-1 items-center gap-1 text-left text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
-          <span className="min-w-0 break-words">{it.name}</span>
+        <button type="button" className="group/it flex min-w-0 flex-1 basis-40 items-center gap-1.5 text-left text-sm text-foreground" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="min-w-0 break-words group-hover/it:underline group-hover/it:underline-offset-4">{it.name}</span>
           {!it.consistent && <span className="shrink-0 text-xs text-muted-foreground">· files only</span>}
+          <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) ease-(--ease-out)", !open && "-rotate-90")} />
         </button>
-        <span className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-x-4 text-[13px] text-muted-foreground tabular-nums">
           <Pill state={it.status.state} label={it.status.label} />
           {it.status.state === "saving" && p.bytesIn != null && <span className="tabular-nums">{bytes(Number(p.bytesIn))}{p.bytesTotal ? ` of ${bytes(Number(p.bytesTotal))}` : ""}{p.rate ? ` · ${bytes(Number(p.rate))}/s` : ""}</span>}
           {it.lastGoodAt && <span>saved {agoText(it.lastGoodAt)}</span>}
@@ -398,8 +438,8 @@ function ItemDetails({ it, reload }: { it: Item; reload: () => void }) {
     ...(it.notes.length ? [["Notes", it.notes.join(" ")] as [string, ReactNode]] : []),
   ];
   return (
-    <div className="space-y-2 px-3 pb-3 text-xs" style={{ paddingLeft: "6.75rem" }}>
-      <dl className="grid gap-x-4 gap-y-0.5 sm:grid-cols-[9rem_1fr]">{lines.map(([kk, v]) => <Fragment key={kk}><dt className="text-muted-foreground">{kk}</dt><dd>{v}</dd></Fragment>)}</dl>
+    <div className="relative space-y-2 pr-4 pb-3 text-[13px]" style={{ paddingLeft: `${1 + 3 * INDENT + 3.5}rem` }}>
+      <dl className="grid gap-x-4 gap-y-1 rounded-[10px] border bg-card px-3 py-2.5 sm:grid-cols-[10rem_1fr]">{lines.map(([kk, v]) => <Fragment key={kk}><dt className="text-muted-foreground">{kk}</dt><dd>{v}</dd></Fragment>)}</dl>
       {it.missing.length > 0 && (
         <div><p className="font-medium text-status-warn">Not in the last backup</p><ul className="list-disc pl-4">{it.missing.map((m) => <li key={m.name}><span className="font-medium">{m.name}</span>: {m.detail}</li>)}</ul></div>
       )}
@@ -440,7 +480,7 @@ function Downloads({ packageId }: { packageId: string }) {
 function OtherList({ list }: { list: Other[] }) {
   const word = { excluded: "Left out (secret)", needs_method: "Needs its own tool", unknown: "Not recognised" } as const;
   return (
-    <Disclose title={`Not saved as files (${list.length})`} className="mx-3 ml-12 mt-1">
+    <Disclose title={`Not saved as files (${list.length})`} className="mt-2 mr-4 ml-[5.75rem]">
       <p className="mb-1 text-xs text-muted-foreground">Listed so nothing is hidden. Secrets go in only when a SOC lead or admin includes them; programs that need their own tool can't be copied consistently while running; unknown programs can be saved through their folders (Files and directories) or recognised with a signature (Settings).</p>
       <ul className="text-xs">{list.map((o) => <li key={`${o.kind}${o.name}`} className="py-0.5"><span className="font-medium">{o.name}</span> — {word[o.state]}: {o.why}</li>)}</ul>
     </Disclose>
@@ -451,9 +491,14 @@ function AddPath({ serverId, reload }: { serverId: string; reload: () => void })
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [err, setErr] = useState<unknown>(null);
-  if (!open) return <button type="button" className="ml-16 mt-1 inline-flex items-center gap-1 text-xs underline" onClick={() => setOpen(true)}><Plus className="size-3" />Add a folder or file</button>;
+  if (!open)
+    return (
+      <div style={{ paddingLeft: `${1 + 2 * INDENT + 1.5 + 0.75}rem` }} className="pt-1">
+        <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" onClick={() => setOpen(true)}><Plus className="size-3.5" />Add a folder or file</Button>
+      </div>
+    );
   return (
-    <div className="ml-16 mt-1 flex flex-wrap items-center gap-2 text-xs">
+    <div className="mt-1 flex flex-wrap items-center gap-2 pr-4 text-[13px]" style={{ paddingLeft: `${1 + 2 * INDENT + 1.5 + 0.75}rem` }}>
       <Input className="h-7 w-72" placeholder="/opt/myapp/data or /etc/myapp.conf" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Path" />
       <Button size="xs" disabled={!path.startsWith("/")} onClick={() => api.post(`/recovery/servers/${serverId}/paths`, { path }).then(() => { setOpen(false); setPath(""); reload(); }, setErr)}>Add</Button>
       <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>

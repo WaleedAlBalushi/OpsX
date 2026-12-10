@@ -17,22 +17,22 @@
   --surface-2: rgb(var(--line) / 3%);
   --k: 1;
   --line: 255 255 255;
-  /* "Delivery lines" identity (owner's choice, 10 Dec 2026): neutral graphite surfaces people can look at all night,
-     three steps (page < panel < row) and quiet hairlines. The colour lives in status, data and the teal line; the
-     rail is the one committed surface (deep ink, --rail). */
-  --bg: rgb(18 19 20);
-  --canvas: rgb(24 25 27);
-  --card: rgb(31 32 35);
-  --muted: rgb(41 42 46);
-  --fg: rgb(237 237 239);
-  --fg-2: rgb(196 197 202);
-  --muted-fg: rgb(156 157 163);
-  --dim: rgb(120 121 128);
+  /* OpsX colours (owner, 11 Dec 2026: "use our colors"): the OpsX night navy in three steps (page < panel < row)
+     with quiet hairlines, the brand teal as the accent and the delivery line's colour. The rail is the deepest navy
+     (--rail), so the shell reads as one piece with the page. */
+  --bg: rgb(15 21 36);
+  --canvas: rgb(20 27 45);
+  --card: rgb(28 37 60);
+  --muted: rgb(39 50 79);
+  --fg: rgb(244 246 250);
+  --fg-2: rgb(206 212 226);
+  --muted-fg: rgb(158 168 192);
+  --dim: rgb(120 130 154);
   --border: rgb(var(--line) / 8%);
   --border-strong: rgb(var(--line) / 15%);
   --primary: #00b0b9;
   --primary-fg: #06191b;
-  --rail: rgb(9 24 27);
+  --rail: rgb(10 15 28);
   --ok: oklch(calc(0.696 * var(--k)) 0.17 162.48);
   --warn: oklch(calc(0.769 * var(--k)) 0.188 70.08);
   --bad: oklch(calc(0.704 * var(--k)) 0.191 22.216);
@@ -46,15 +46,15 @@
 }
 :root[data-theme="light"] {
   --k: 0.78;
-  --line: 23 24 26;
-  --bg: rgb(244 244 245);
-  --canvas: rgb(250 250 250);
+  --line: 22 30 50;
+  --bg: rgb(243 245 249);
+  --canvas: rgb(250 251 253);
   --card: rgb(255 255 255);
-  --muted: rgb(234 234 236);
-  --fg: rgb(23 24 26);
-  --fg-2: rgb(63 64 70);
-  --muted-fg: rgb(92 93 101);
-  --dim: rgb(132 133 141);
+  --muted: rgb(232 236 243);
+  --fg: rgb(22 30 50);
+  --fg-2: rgb(50 60 86);
+  --muted-fg: rgb(84 94 118);
+  --dim: rgb(122 131 151);
   /* The brand teal as ink on white must reach 4.5:1; the same hue, darker. */
   --primary: #00838a;
   --primary-fg: #ffffff;

@@ -17,7 +17,9 @@ export function V3Page({ children, className }: { children: ReactNode; className
   const inner = useContext(InWorkspace);
   // Inside a customer workspace the page is a section of it: no second page width or margins.
   if (inner) return <div className={cn("v3 flex w-full flex-col gap-5", className?.replace(/max-w-\S+/g, ""))}>{children}</div>;
-  return <div className={cn("v3 mx-auto flex w-full max-w-[1500px] flex-col gap-5", className)}>{children}</div>;
+  // Wide screens are used (owner review 11 Dec: a 1500 px column left large empty sides); reading text inside a
+  // section keeps its own measure.
+  return <div className={cn("v3 mx-auto flex w-full max-w-[1840px] flex-col gap-5", className)}>{children}</div>;
 }
 
 /**

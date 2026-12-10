@@ -89,7 +89,7 @@ export function RecoveryPage() {
 
 function Readiness() {
   return (
-    <V3Page className="max-w-[1400px]">
+    <V3Page>
       <PageHeader title="Recovery & Portability" sub="Tick what to keep in your environment, then back it up now or on a schedule. Everything goes straight from each server to your S3 bucket, encrypted. When you move, export it to S3 as ordinary files or retrieve it onto any machine." />
       <RecoveryWorkspace />
     </V3Page>
@@ -126,7 +126,7 @@ function ServerRecovery({ id }: { id: string }) {
   const s = x?.summary ?? null;
   const tone: Tone | undefined = !x ? undefined : !x.configured || !s ? "unk" : "warn";
   return (
-    <V3Page className="max-w-[1500px]">
+    <V3Page>
       <Link to="/recovery" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden /> All servers</Link>
       <PageHeader
         title={!x ? "Server" : !x.configured ? `${x.name}: recovery agent not set up` : !s ? `${x.name}: not discovered yet` : `${x.name}: recovery`}
