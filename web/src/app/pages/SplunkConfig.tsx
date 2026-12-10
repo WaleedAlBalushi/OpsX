@@ -544,7 +544,7 @@ export function FileExplorer({ base, mode, splunkId, onActive }: { base: string;
       <ReaderStrip mode={mode} info={info} infoAt={infoAt} checking={checking} onCheck={check} error={checkErr} />
       <div
         className={cn(
-          "flex overflow-hidden rounded-2xl border bg-sidebar max-lg:flex-col",
+          "flex overflow-hidden rounded-[14px] border bg-sidebar max-lg:flex-col",
           full ? "fixed inset-2 z-50" : "h-[calc(100vh-15rem)] min-h-[560px] max-lg:h-auto max-lg:min-h-0",
         )}
       >

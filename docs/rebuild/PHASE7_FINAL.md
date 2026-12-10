@@ -48,6 +48,20 @@ steps, billing connection forms, Connections' new-connection form, policy contro
 the workflow studio. They follow the new tokens and sentence case. Remaining read-only embeds (Daily, Ingestion, AWS,
 Host and Evidence report documents; AWS security/monitoring/network/storage detail; customer telemetry tabs) are next.
 
+### 2c. Part 4 — a new visual world for the whole platform ("Delivery lines", owner's choice, 11 Dec)
+
+| What | Change | Files |
+|---|---|---|
+| Surfaces | Navy replaced by neutral graphite (dark) and grey-white (light); the rail is the one committed surface, deep ink in both themes | `styles.css`, `app/app.css` |
+| Brand teal | Kept; darker shade (#00838A) on light so teal text reaches 4.5:1 | `styles.css` |
+| Type | Kanit + Titillium replaced by Geist, with Geist Mono for figures and identifiers | `index.html`, `styles.css` |
+| Signature | The delivery line: each customer's path drawn as a line with stations; teal = observed working, purple dashes = suspected break, grey dashes = not observable | `app/delivery-line.tsx`, Home, Telemetry, customer Data path |
+| Building blocks | Panels 14 px radius, rows 10 px; problem rows carry one tag (the work state) instead of three; customer cards lose their inner boxes; buttons press to 0.97 with named transitions; nothing slides on hover | `app/ds.tsx`, `app/page.tsx`, `components/ui/button.tsx`, sweep over 11 V3 files |
+| Customer evidence report | The new gap report instead of the old one | `app/pages/Customers.tsx` |
+
+The old sections follow automatically: they read the same tokens and fonts. Design rules updated in
+`docs/design/DESIGN_LANGUAGE.md` (§3, §4, new §6a).
+
 ## 3. Customer questions → where the overview answers them
 
 | Question (owner) | Answer on `/customers/:id` |

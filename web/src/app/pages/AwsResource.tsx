@@ -155,10 +155,10 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
     if (asked) document.getElementById(`r360-${asked}`)?.scrollIntoView({ block: "start" });
   }, [asked]);
   const Fold = ({ id, title, sub, children }: { id: string; title: string; sub?: ReactNode; children: ReactNode }) => (
-    <details id={`r360-${id}`} open={open(id) || undefined} className="group scroll-mt-20 rounded-2xl border bg-sidebar">
-      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-2xl px-5 py-3.5 transition-colors select-none hover:bg-accent/40 [&::-webkit-details-marker]:hidden">
+    <details id={`r360-${id}`} open={open(id) || undefined} className="group scroll-mt-20 rounded-[14px] border bg-sidebar">
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-[14px] px-5 py-3.5 transition-colors select-none hover:bg-accent/40 [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) group-open:rotate-90" />
-        <span className="flex-1 font-heading text-base font-semibold">{title}</span>
+        <span className="flex-1 font-heading text-base font-medium">{title}</span>
         <span className="truncate text-sm text-muted-foreground">{sub}</span>
       </summary>
       <div className="legacy border-t px-5 py-4">{children}</div>

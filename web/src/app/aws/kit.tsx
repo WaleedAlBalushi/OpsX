@@ -67,10 +67,10 @@ export function TileRow({ children }: { children: ReactNode }) {
 /** A panel: title, optional one-line note and action, content. The one container every AWS page uses. */
 export function Panel({ title, note, action, children, className, id }: { title: ReactNode; note?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section id={id} className={cn("min-w-0 rounded-2xl border bg-sidebar p-5", className)}>
+    <section id={id} className={cn("min-w-0 rounded-[14px] border bg-sidebar p-5", className)}>
       <header className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0">
-          <h2 className="font-heading text-base font-semibold text-foreground">{title}</h2>
+          <h2 className="font-heading text-base font-medium text-foreground">{title}</h2>
           {note && <p className="mt-0.5 text-sm text-muted-foreground">{note}</p>}
         </div>
         {action && <div className="shrink-0">{action}</div>}

@@ -212,7 +212,7 @@ function Found({ c, busy, act, reload }: { c: Detail; busy: boolean; act: ViewPr
   const now = nowOf(c.steps);
   const waiting = c.steps.find((s) => s.state === "needs_you");
   return (
-    <article className="space-y-3 rounded-2xl border bg-card p-4">
+    <article className="space-y-3 rounded-[14px] border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <h3 className="truncate text-sm font-medium"><Link to={`/connect/${c.id}`} className="hover:underline">{c.name}</Link></h3>
@@ -377,7 +377,7 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
     }
   };
   return (
-    <section role="status" className="space-y-4 rounded-2xl border border-primary/40 bg-primary/5 p-5">
+    <section role="status" className="space-y-4 rounded-[14px] border border-primary/40 bg-primary/5 p-5">
       {again && <p className="flex items-start gap-2 text-sm"><CircleAlert className="mt-0.5 size-4 shrink-0 text-status-warn" aria-hidden /> {step.detail}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" size="default" onClick={() => void get("short")}>{done?.ok && done.which === "short" ? <Check aria-hidden /> : <Copy aria-hidden />} {done?.ok && done.which === "short" ? "Copied" : "Copy the command"}</Button>
@@ -425,14 +425,14 @@ function HelpCard({ title, h, id, onDone }: { title: string; h: Help; id?: strin
   const [copied, copy] = useCopy();
   if (h.owner && id)
     return (
-      <section role="status" className="space-y-3 rounded-2xl border border-primary/40 bg-primary/5 p-4">
+      <section role="status" className="space-y-3 rounded-[14px] border border-primary/40 bg-primary/5 p-4">
         <h4 className="font-heading text-sm font-medium">{title}</h4>
         <p className="text-sm text-muted-foreground">{h.why} OpsX goes on by itself after this.</p>
         <OwnerForm path={`/enrollments/${id}/owner`} current={h.owner.suggested} askControl={h.owner.askControl} submit="Confirm" onDone={onDone ?? (() => undefined)} />
       </section>
     );
   return (
-    <section role="status" className="space-y-3 rounded-2xl border border-status-warn/50 bg-status-warn/5 p-4">
+    <section role="status" className="space-y-3 rounded-[14px] border border-status-warn/50 bg-status-warn/5 p-4">
       <h4 className="flex items-center gap-2 font-heading text-sm font-medium"><CircleAlert className="size-4 text-status-warn" aria-hidden /> Needs you: {title}</h4>
       <p className="text-sm">{h.why}</p>
       {h.where && <p className="text-sm text-muted-foreground">Where: <span className="text-foreground">{h.where}</span></p>}

@@ -149,7 +149,7 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
           )}
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-3">
-              <span className="grid size-12 place-items-center rounded-2xl bg-card">
+              <span className="grid size-12 place-items-center rounded-[14px] bg-card">
                 <StatusPip state={stale || state === "unknown" ? "unknown" : state === "running" ? "healthy" : state === "starting" ? "recovering" : "broken"} />
               </span>
               <div>

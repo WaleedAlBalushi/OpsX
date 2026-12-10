@@ -17,42 +17,47 @@
   --surface-2: rgb(var(--line) / 3%);
   --k: 1;
   --line: 255 255 255;
-  /* Phase 7 identity (approved canvas direction, 10 Dec 2026): a deeper night-shift navy, three surface steps
-     (page < panel < row) and quieter hairlines, so status colour and the data carry the page, not the chrome. */
-  --bg: rgb(15 21 36);
-  --canvas: rgb(20 27 45);
-  --card: rgb(28 37 60);
-  --muted: rgb(39 50 79);
-  --fg: rgb(244 246 250);
-  --fg-2: rgb(206 212 226);
-  --muted-fg: rgb(158 168 192);
-  --dim: rgb(120 130 154);
+  /* "Delivery lines" identity (owner's choice, 10 Dec 2026): neutral graphite surfaces people can look at all night,
+     three steps (page < panel < row) and quiet hairlines. The colour lives in status, data and the teal line; the
+     rail is the one committed surface (deep ink, --rail). */
+  --bg: rgb(18 19 20);
+  --canvas: rgb(24 25 27);
+  --card: rgb(31 32 35);
+  --muted: rgb(41 42 46);
+  --fg: rgb(237 237 239);
+  --fg-2: rgb(196 197 202);
+  --muted-fg: rgb(156 157 163);
+  --dim: rgb(120 121 128);
   --border: rgb(var(--line) / 8%);
   --border-strong: rgb(var(--line) / 15%);
   --primary: #00b0b9;
-  --primary-fg: #0b1222;
+  --primary-fg: #06191b;
+  --rail: rgb(9 24 27);
   --ok: oklch(calc(0.696 * var(--k)) 0.17 162.48);
   --warn: oklch(calc(0.769 * var(--k)) 0.188 70.08);
   --bad: oklch(calc(0.704 * var(--k)) 0.191 22.216);
   --info: oklch(calc(0.75 * var(--k)) 0.11 230);
   --shadow: oklch(calc(0.627 * var(--k)) 0.265 303.9);
-  --radius: 12px;
-  --font: "Titillium Web", system-ui, sans-serif;
-  --font-head: Kanit, "Titillium Web", system-ui, sans-serif;
+  --radius: 10px;
+  --font: Geist, system-ui, sans-serif;
+  --font-head: Geist, system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
   --k: 0.78;
-  --line: 22 30 50;
-  --bg: rgb(246 247 250);
-  --canvas: rgb(239 242 246);
+  --line: 23 24 26;
+  --bg: rgb(244 244 245);
+  --canvas: rgb(250 250 250);
   --card: rgb(255 255 255);
-  --muted: rgb(231 235 241);
-  --fg: rgb(22 30 50);
-  --fg-2: rgb(50 60 86);
-  --muted-fg: rgb(84 94 118);
-  --dim: rgb(122 131 151);
+  --muted: rgb(234 234 236);
+  --fg: rgb(23 24 26);
+  --fg-2: rgb(63 64 70);
+  --muted-fg: rgb(92 93 101);
+  --dim: rgb(132 133 141);
+  /* The brand teal as ink on white must reach 4.5:1; the same hue, darker. */
+  --primary: #00838a;
+  --primary-fg: #ffffff;
   /* Light needs firmer lines: on white a field's edge has to stay visible. */
   --border: rgb(var(--line) / 10%);
   --border-strong: rgb(var(--line) / 24%);

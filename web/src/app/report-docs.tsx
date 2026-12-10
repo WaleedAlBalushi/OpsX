@@ -17,7 +17,7 @@ const DEFAULT_FOOTER = 'Every number comes from OpsX check results. Periods with
 
 export function ReportDoc({ kicker, title, sub, csv, children, footer }: { kicker: string; title: string; sub: ReactNode; csv?: () => void; children: ReactNode; footer?: string }) {
   return (
-    <article className="mx-auto w-full max-w-[1040px] space-y-6 rounded-2xl border bg-card px-6 py-6 md:px-8 md:py-7 print:max-w-none print:border-0 print:p-0">
+    <article className="mx-auto w-full max-w-[1040px] space-y-6 rounded-[14px] border bg-card px-6 py-6 md:px-8 md:py-7 print:max-w-none print:border-0 print:p-0">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5">
         <div className="min-w-0 space-y-1">
           <p className="text-xs font-medium text-primary">{kicker}</p>
@@ -54,7 +54,7 @@ function Figures({ items }: { items: Array<{ label: string; value: ReactNode; no
 function DocSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2 break-inside-avoid">
-      <h3 className="font-heading text-base font-semibold text-foreground">{title}</h3>
+      <h3 className="font-heading text-base font-medium text-foreground">{title}</h3>
       {children}
     </section>
   );

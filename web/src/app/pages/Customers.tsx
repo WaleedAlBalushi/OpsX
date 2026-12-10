@@ -10,7 +10,8 @@ import { useLoad } from "../../ui";
 import { CustomerBaseline } from "./Baselines";
 import { CustomerSplunkV3 } from "./Splunk";
 import { CustomerIngestion } from "./Ingestion";
-import { GapDoc, type GapCustomer } from "../../pages/Reports";
+import type { GapCustomer } from "../../pages/Reports";
+import { GapDocV3 } from "../report-docs";
 import { CustomerTopologyV3, FlowPage, ImpactPage } from "./Topology";
 import { CustomerServers, EmbeddedServer } from "./ServerWorkspace";
 import { EnvironmentPage } from "./Splunk";
@@ -31,8 +32,11 @@ import { useProblems } from "../problems-context";
 import { splitOpen } from "../problems";
 import { EmptyNote, ErrorBlock, HealthStrip, InWorkspace, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { Posture, type PostureEnv } from "../ds";
-import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type PipState, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { DeliveryLine } from "../delivery-line";
+
+const PIP_OF_TONE: Record<Tone, PipState> = { ok: "healthy", warn: "degraded", bad: "broken", unk: "unknown", info: "unknown" };
 
 // Customers & Services (V3): the customer list and Customer 360°.
 // List: GET /api/portfolio (via usePortfolio) + /api/console/overview (areas per customer). Add: POST /api/customers.
@@ -621,13 +625,16 @@ export function CustomerPage() {
       )}
       {tab === "evidence" && mode !== "report" && <CustomerEvidence customerId={id} />}
       {tab === "evidence" && mode === "report" && (
-        <div className="legacy flex flex-col gap-4">
-          <div className="v3 flex flex-wrap gap-2">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/reports?report=gaps&customer=${id}&days=30`}>Last 30 days</Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link to={`/reports?customer=${id}`}>All report types for this customer</Link>
             </Button>
           </div>
-          <GapDoc customer={c as unknown as GapCustomer} />
+          <GapDocV3 customer={c as unknown as GapCustomer} period={7} />
         </div>
       )}
       </InWorkspace.Provider>
@@ -1057,30 +1064,16 @@ function Overview({ customerId }: { customerId: string }) {
           description="Where this customer's telemetry goes, and the state of each step."
           action={<MoreLink to={`/customers/${id}/map`}>Map</MoreLink>}
         >
-          <ol className="flex flex-col gap-2 md:flex-row md:items-stretch">
-            {path.map((node, i) => (
-              <li key={`${node.kind}${i}`} className="flex flex-1 flex-col items-stretch gap-2 md:flex-row md:items-center">
-                <Link
-                  to={node.to}
-                  className={cn(
-                    "flex flex-1 flex-col gap-1 rounded-lg border p-3 transition-colors hover:bg-accent",
-                    node.tone === "bad" && "border-status-bad/40",
-                    node.tone === "warn" && "border-status-warn/40",
-                  )}
-                >
-                  <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    {node.kind}
-                    <StatusIcon tone={node.tone} />
-                  </span>
-                  <b className="truncate font-heading text-base font-medium text-foreground">{node.value}</b>
-                  <span className="line-clamp-2 text-xs text-muted-foreground">{node.state}</span>
-                </Link>
-                {i < path.length - 1 && (
-                  <ArrowRight aria-hidden className="mx-auto size-4 shrink-0 rotate-90 text-muted-foreground md:rotate-0" />
-                )}
-              </li>
-            ))}
-          </ol>
+          {/* The delivery line: each step's state on the line; a hop is teal only where OpsX observes it working. */}
+          <DeliveryLine
+            label="This customer's data path"
+            stations={path.map((node) => ({ label: node.kind, state: PIP_OF_TONE[node.tone], value: node.value, note: node.state, to: node.to }))}
+            hops={path.slice(1).map((node, i) =>
+              i === 0
+                ? { s: "unknown" as const, label: "collection not observed" }
+                : { s: node.tone === "unk" || path[i]!.tone === "unk" ? ("unknown" as const) : ("ok" as const), label: undefined },
+            )}
+          />
         </Section>
         <Section
           title="Ingestion today"

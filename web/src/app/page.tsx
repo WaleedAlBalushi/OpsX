@@ -133,9 +133,9 @@ export function Section({
 }) {
   return (
     // A panel (design language §6): the panel colour, a hairline, generous radius; rows and tiles inside sit on bg-card.
-    <Card className={cn("gap-4 rounded-2xl bg-sidebar py-[18px] shadow-none", className)}>
+    <Card className={cn("gap-4 rounded-[14px] bg-sidebar py-[18px] shadow-none", className)}>
       <CardHeader className="px-5">
-        <CardTitle className="font-heading text-base font-semibold">{title}</CardTitle>
+        <CardTitle className="font-heading text-base font-medium">{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
         {action && <CardAction>{action}</CardAction>}
       </CardHeader>

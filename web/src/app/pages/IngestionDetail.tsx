@@ -128,7 +128,7 @@ function CustomerDetail({ customerId }: { customerId: string }) {
       sub={data ? `The day resets at 00:00 ${data.customer.timezone}. The customer allowance covers all its data; index allowances are optional limits inside it. Splunk's licence is a separate limit.` : "Loading the customer's licence log…"}
     >
       <CustomerAllowancePanel customerId={customerId} />
-      <h2 className="pt-2 font-heading text-base font-semibold">
+      <h2 className="pt-2 font-heading text-base font-medium">
         Index allowances <span className="text-sm font-normal text-muted-foreground">· optional, inside the customer allowance, never added to it</span>
       </h2>
       <ErrorBlock error={error} what="the index allowances" />
