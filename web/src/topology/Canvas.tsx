@@ -442,7 +442,7 @@ export function Canvas({
               >
                 <rect width={NODE_W} height={NODE_H} rx={7} />
                 <text x={12} y={16} className="tp-kind">
-                  {(KIND_LABEL[n.kind] ?? n.kind).toUpperCase()}
+                  {KIND_LABEL[n.kind] ?? n.kind}
                 </text>
                 <text x={12} y={33} className="tp-name">
                   {clip(n.name, 23)}

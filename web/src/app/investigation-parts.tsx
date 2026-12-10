@@ -313,14 +313,17 @@ export function ObservedV3({ d }: { d: IssueData }) {
       </Section>
     );
   }
+  if (isSource && vol.loading)
+    return (
+      <Section title="Expected vs observed" description="Reading the live volume from Splunk. This can take up to half a minute.">
+        <LoadingBlock rows={3} />
+      </Section>
+    );
   if (isSource) {
     const allowed = i.expected_value ?? 0;
     return (
       <Section title="Expected vs observed" description={`Minutes since the newest event at each check · allowed ${allowed} min`} action={historySwitch}>
-        {vol.loading ? (
-          <LoadingBlock rows={3} />
-        ) : (
-          <div className="space-y-2">
+        <div className="space-y-2">
             {vol.data?.error && <p className="text-sm text-status-warn">Live volume isn't available: {vol.data.error}</p>}
             {history.length ? (
               <BandBars
@@ -339,7 +342,6 @@ export function ObservedV3({ d }: { d: IssueData }) {
               <p className="text-sm text-muted-foreground">No checks in this window.</p>
             )}
           </div>
-        )}
       </Section>
     );
   }

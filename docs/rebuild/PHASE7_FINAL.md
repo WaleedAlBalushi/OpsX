@@ -81,18 +81,18 @@ build = `npm run build` (tsc + vite); unit = `npm test`; browser = checked in a 
 | Customers › Ingestion & licence (All, Customer detail, Capacity) | Kept | ✅ | ✅ | ⏳ |
 | Customers › Baselines | Kept | ✅ | – | ⏳ |
 | Problems › Queue, Situations & maintenance, AWS problems | Kept | ✅ | ✅ | ⏳ |
-| Problems › Alarm and situation pages (all five views) | Improved (part 2) | ✅ | – | ⏳ |
+| Problems › Alarm and situation pages (all five views) | Improved (part 2) | ✅ | – | ✅ alarm, Evidence, Impact |
 | Infrastructure › Configuration (Explorer, Effective, Changes, Access) | Kept | ✅ | ✅ | ⏳ |
 | Infrastructure › Server files (Explorer, Access) | Kept | ✅ | – | ⏳ |
 | Infrastructure › Cloud (Overview, Resources, Security, Accounts) | Kept | ✅ | ✅ | ⏳ |
-| Infrastructure › Cloud › Cost (Details, Data) and resource pages | Improved (part 2) | ✅ | – | ⏳ |
-| Infrastructure › Fleet map (Fleet, Architecture, Telemetry flow, Impact, Dependencies, AWS network) | Improved (part 2: resource panel) | ✅ | ✅ | ⏳ |
+| Infrastructure › Cloud › Cost (Details, Data) and resource pages | Improved (part 2) | ✅ | – | ✅ Details, resource |
+| Infrastructure › Fleet map (Fleet, Architecture, Telemetry flow, Impact, Dependencies, AWS network) | Improved (part 2: resource panel) | ✅ | ✅ | ✅ Dependencies |
 | Infrastructure › Recovery & Portability (Dev 1) | Kept, untouched | ✅ | ✅ | ⏳ |
 | Search › Search studio (Search, Library, Macros, Runs, Access) | Kept | ✅ | – | ⏳ |
 | Changes › Change requests (waiting, scheduled, history, form, detail, decide) | Kept | ✅ | – | ⏳ |
 | Changes › Operations, Timeline, Activity log | Kept | ✅ | – | ⏳ |
 | Automation › Workflows, Runs & approvals, Playbooks, Access (servers, commands, API integrations) | Kept | ✅ | – | ⏳ |
-| Reports › Service, Host not reporting, Operational health | Improved (part 2) | ✅ | – | ⏳ |
+| Reports › Service, Host not reporting, Operational health | Improved (part 2) | ✅ | – | ✅ service, gaps |
 | Reports › other documents, KPIs | Kept | ✅ | – | ⏳ |
 | Settings › Add connection, Connections (4 views), Integrations & access, Users & roles, Email sign-in, Audit log, Platform health, Lab & scenarios, My account | Kept | ✅ | – | ⏳ |
 | Shell › sidebar, search (Ctrl K), header controls, user menu, theme | Improved | ✅ | ✅ | ⏳ |
@@ -112,6 +112,15 @@ show exports. When Dev 1 commits, a rebase onto this commit has no overlapping f
 - `web`: `npm run build` (tsc + vite) passes; `npm test` 14 files, 90 tests pass (4 new for header controls).
   Part 2: build passes again, the same 90 web and 867 server tests pass. The new parts are drawing code over the same
   API responses; they get their check in the browser pass.
+- Browser pass of the part 2 pages on real lab data (10 Dec), through the read-only test proxy
+  (`web/scripts/readonly-proxy.ps1`: GET only, every write refused): alarm page (checks, expected vs observed with live
+  Splunk volume, cause and impact), situation Evidence (events chart with the Stopped marker, aligned evidence lanes)
+  and Impact (cause map with an empty column, impact diagram), Dependencies with the new resource panel, AWS cost
+  Details (increases, where the money goes), AWS resource page (what changed, how it connects), reports (service, gaps).
+  Widths 1440, 1280 and 768; dark and light. Fixed during the pass: misleading description while the live volume
+  loads; "AWS estimate" repeated on every row; gap-report source names cut off, figures wrapping and the date axis
+  running together at 768; thousands separators; capitals in the diagram boxes. Not covered: viewer role, 960 px,
+  printing.
 - `server`: unchanged; `npm run build` passes and `npm test` 80 files, 867 tests pass (regression check).
 - `docs/CODE_MAP.md` is not updated in this commit on purpose: Dev 1 has uncommitted edits to it. The two new files
   (`web/src/app/header-controls.test.ts`, this document) are to be added to it after Dev 1 commits.

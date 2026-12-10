@@ -62,6 +62,8 @@ export function BreakdownV3({ c }: { c: Cost }) {
         {services.map((g, n) => {
           const items = g.items.filter((x) => Math.abs(x.amount) >= 0.005 || (x.quantity ?? 0) > 0).sort((a, b) => b.amount - a.amount);
           const share = all > 0 ? Math.max(0, g.total) / all : 0;
+          // Said once for the service when every row is still AWS's estimate; per row only when they differ.
+          const allEstimated = items.length > 0 && items.every((x) => x.estimated);
           return (
             <li key={g.svc}>
               <Collapsible defaultOpen={n === 0} className="rounded-xl border bg-card">
@@ -75,7 +77,10 @@ export function BreakdownV3({ c }: { c: Cost }) {
                   </span>
                   <span className="text-right">
                     <span className="block text-sm font-medium tabular-nums">{money(g.total, u)}</span>
-                    <span className="block text-xs text-muted-foreground tabular-nums">{Math.round(share * 100)}% · {items.length} usage type{items.length === 1 ? "" : "s"}</span>
+                    <span className="block text-xs text-muted-foreground tabular-nums">
+                      {Math.round(share * 100)}% · {items.length} usage type{items.length === 1 ? "" : "s"}
+                      {allEstimated && <span className="text-status-warn"> · AWS estimate</span>}
+                    </span>
                   </span>
                 </CollapsibleTrigger>
                 <CollapsibleContent>
@@ -95,7 +100,7 @@ export function BreakdownV3({ c }: { c: Cost }) {
                           <tr key={x.key}>
                             <td className="max-w-80 py-1.5 pl-4">
                               <span className="block truncate font-mono text-xs" title={x.key.slice(g.svc.length + 3)}>{x.key.slice(g.svc.length + 3)}</span>
-                              {x.estimated && <span className="text-xs text-status-warn">AWS estimate</span>}
+                              {x.estimated && !allEstimated && <span className="text-xs text-status-warn">AWS estimate</span>}
                             </td>
                             <td className="py-1.5 text-muted-foreground tabular-nums">{qty(x.quantity, x.quantityUnit)}</td>
                             <td className="py-1.5 text-right tabular-nums">{money(x.amount, u)}</td>

@@ -37,11 +37,13 @@ export function ReportDoc({ kicker, title, sub, csv, children, footer }: { kicke
 
 function Figures({ items }: { items: Array<{ label: string; value: ReactNode; note?: string; tone?: Tone }> }) {
   return (
-    <dl className={cn("grid overflow-hidden rounded-xl border", items.length >= 5 ? "grid-cols-2 md:grid-cols-5" : items.length === 4 ? "grid-cols-2 md:grid-cols-4" : "grid-cols-1 sm:grid-cols-3")}>
+    <dl className={cn("grid overflow-hidden rounded-xl border", items.length >= 5 ? "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5" : items.length === 4 ? "grid-cols-2 xl:grid-cols-4" : "grid-cols-1 sm:grid-cols-3")}>
       {items.map((f) => (
         <div key={f.label} className="min-w-0 px-4 py-3 shadow-[1px_0_0_var(--border),0_1px_0_var(--border)]">
           <dt className="text-xs text-muted-foreground">{f.label}</dt>
-          <dd className={cn("font-heading text-2xl font-medium tabular-nums", f.tone ? toneText(f.tone) : "text-foreground")}>{f.value}</dd>
+          <dd className={cn("font-heading text-2xl font-medium whitespace-nowrap tabular-nums", f.tone ? toneText(f.tone) : "text-foreground")}>
+            {typeof f.value === "number" ? f.value.toLocaleString("en-GB") : f.value}
+          </dd>
           {f.note && <dd className="text-xs text-muted-foreground">{f.note}</dd>}
         </div>
       ))}
@@ -93,7 +95,7 @@ export function ServiceDocV3({ customer }: { customer: Customer }) {
         items={[
           { label: "Delivered as promised", value: k.delivered === null ? "—" : `${k.delivered}%`, tone: k.delivered === null ? undefined : k.delivered >= 99 ? "ok" : k.delivered >= 95 ? "warn" : "bad" },
           { label: "Not verified", value: k.notVerified === null ? "—" : `${k.notVerified}%`, note: "no evidence: not counted as delivered" },
-          { label: "Problems verified recovered", value: `${k.verifiedRecovered} of ${k.issues}` },
+          { label: "Problems verified recovered", value: `${k.verifiedRecovered.toLocaleString("en-GB")} of ${k.issues.toLocaleString("en-GB")}` },
         ]}
       />
       {k.delivered !== null && (
@@ -170,8 +172,12 @@ function GapTimeline({ rows, days, timeZone }: { rows: GapReport["rows"]; days: 
     <div className="space-y-2">
       <div className="space-y-1.5">
         {sources.slice(0, GANTT_CAP).map(({ s, list, total }) => (
-          <div key={s} className="grid grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_4.5rem] sm:gap-3">
-            <span className="truncate font-mono text-xs text-foreground" title={s.replace("|", " · ")}>{s.replace("|", " · ")}</span>
+          <div key={s} className="grid grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_4.5rem] sm:gap-3">
+            {/* The source first (the index is usually the same for every row); the full name on hover. */}
+            <span className="min-w-0 truncate text-xs" title={s.replace("|", " · ")}>
+              <span className="font-mono text-foreground">{s.split("|")[1] ?? s}</span>
+              {s.includes("|") && <span className="text-muted-foreground"> · {s.split("|")[0]}</span>}
+            </span>
             <div className="relative h-4 rounded-sm bg-muted/60">
               {list.map((r) => {
                 const a = pct(new Date(r.started_at).getTime());
@@ -190,10 +196,15 @@ function GapTimeline({ rows, days, timeZone }: { rows: GapReport["rows"]; days: 
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-1 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_4.5rem] sm:gap-3">
+      <div className="grid grid-cols-1 gap-1 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_4.5rem] sm:gap-3">
         <span />
         <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
-          {ticks.map((t) => <span key={t}>{new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone })}</span>)}
+          {/* Every other date only on a wide screen, so the axis never runs together. */}
+          {ticks.map((t, i) => (
+            <span key={t} className={cn(i % 2 === 1 && i !== ticks.length - 1 && "hidden xl:inline")}>
+              {new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone })}
+            </span>
+          ))}
         </div>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -215,7 +226,7 @@ export function GapDocV3({ customer, period }: { customer: Customer; period: num
       <Figures
         items={[
           { label: "Sources with a gap", value: data.sources, tone: data.sources ? "warn" : "ok" },
-          { label: "Total gap", value: `${data.minutes} min` },
+          { label: "Total gap", value: `${data.minutes.toLocaleString("en-GB")} min` },
           { label: "Still open", value: data.open, tone: data.open ? "bad" : undefined },
           { label: "Recovery verified", value: data.verified },
           { label: "OpsX couldn't read", value: data.unknown, note: "unknown, not a source failure" },
