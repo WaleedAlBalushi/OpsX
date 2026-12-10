@@ -30,6 +30,7 @@ import { INGESTION_TABS } from "./ingestion-tabs";
 import { SourceCards } from "../console/SourceCards";
 import { Disclosure, Hint, Skeleton, SummaryCards, useView, ViewTabs } from "../console/ds";
 import { Heading, SOURCE_WORD } from "../console/ui";
+import { Explain } from "../app/explain";
 
 // Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
 
@@ -886,11 +887,7 @@ export function TelemetrySources() {
           sub="Data still arrives, but too little, too late, mis-timed or unparsed, or a forwarder lost"
         >
           {gaps.length === 0 ? (
-            <p className="muted small">
-              No volume, data-quality or forwarder checks approved yet.
-              Discovery proposes them (volume once an index has 3 days of
-              history); approve them here or on the customer's Baseline tab.
-            </p>
+            <p className="muted small"><Explain>{"No volume, data-quality or forwarder checks approved yet. Discovery proposes them (volume once an index has 3 days of history); approve them here or on the customer's Baseline tab."}</Explain></p>
           ) : (
             <div className="flush-table">
               <table>
@@ -1216,10 +1213,7 @@ export function TelemetryLicence() {
           onEdit={(used) => setEditing({ customerId, index: a.index, used })}
         />
       ))}
-      <p className="muted small">
-        Source: Splunk license_usage.log on the customer's Splunk, index →
-        customer from discovery. Days follow the customer's time zone.
-      </p>
+      <p className="muted small"><Explain>{"Source: Splunk license_usage.log on the customer's Splunk, index \u2192 customer from discovery. Days follow the customer's time zone."}</Explain></p>
       {editing && (
         <AllowanceEditor
           customerId={editing.customerId}

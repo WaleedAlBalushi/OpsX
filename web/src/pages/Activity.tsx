@@ -9,6 +9,7 @@ import { sinceAgo } from "../console/ui";
 import { Disclosure, Drawer, EmptyState } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import "./aws.css";
+import { Explain } from "../app/explain";
 
 // Unified Activity Log (Cloud Operations Phase 1, docs/CLOUD_OPERATIONS_PLAN.md). One question: what happened, who
 // did it, and what can't OpsX see? Owner API: GET /api/activity (+ /facets, /visibility, /verify, /export, /:id).
@@ -221,12 +222,7 @@ export function Activity() {
         <div className="page-head">
           <div>
             <h1>What happened, who did it, and what can't OpsX see?</h1>
-            <p className="muted small">
-              Every action through OpsX, AWS API calls from CloudTrail, the
-              configuration changes OpsX confirmed, workflow runs and change
-              checks, in one timeline. A record only says what its source can
-              prove.
-            </p>
+            <p className="muted small"><Explain>{"Every action through OpsX, AWS API calls from CloudTrail, the configuration changes OpsX confirmed, workflow runs and change checks, in one timeline. A record only says what its source can prove."}</Explain></p>
           </div>
           <div className="row" style={{ gap: 8 }}>
             <a

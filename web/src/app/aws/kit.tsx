@@ -4,6 +4,7 @@ import { ChevronDown, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ChartTip } from "../charts";
 import type { Tone } from "../status";
+import { Explain } from "../explain";
 
 // The AWS workspace kit (Phase 5 rebuild, owner review 1 Dec): one set of parts every AWS page uses, so the pages look
 // and read the same. A page shows a visual answer first (tile, bar, ring), then details on demand (Disclose, HowTo).
@@ -47,7 +48,7 @@ export function Tile({
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className={cn("font-heading text-[22px] leading-none font-medium tabular-nums sm:text-[26px]", tone ? TEXT[tone] : "text-foreground")}>{value}</p>
       {children && <div className="mt-1">{children}</div>}
-      {foot && <p className="mt-auto pt-1 text-xs text-muted-foreground sm:text-sm">{foot}</p>}
+      {foot && <p className="mt-auto pt-1 text-xs text-muted-foreground sm:text-sm"><Explain>{foot}</Explain></p>}
     </div>
   );
   return to ? (
@@ -71,7 +72,7 @@ export function Panel({ title, note, action, children, className, id }: { title:
       <header className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0">
           <h2 className="font-heading text-base font-medium text-foreground">{title}</h2>
-          {note && <p className="mt-0.5 text-sm text-muted-foreground">{note}</p>}
+          {note && <p className="mt-0.5 text-sm text-muted-foreground"><Explain>{note}</Explain></p>}
         </div>
         {action && <div className="shrink-0">{action}</div>}
       </header>

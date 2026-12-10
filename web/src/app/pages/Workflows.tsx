@@ -15,6 +15,7 @@ import { EmptyNote, ErrorBlock, FilterChips, LoadingBlock, Section, V3Page } fro
 import { agoText, StatusBadge, type Tone } from "../status";
 import { AutomationFrame } from "./Automation";
 import { useCrumb } from "../crumbs";
+import { Explain } from "../explain";
 
 // Automation Studio · Workflows (V3). "Which workflows do we have, are they live, and how did they last run?"
 // Owner APIs: GET /api/workflows, GET /api/workflows/catalog; create / duplicate (engineer and up), delete (SOC lead,
@@ -166,7 +167,7 @@ export function WorkflowsPage() {
                   ))}
                 </ul>
                 <ul className="grid gap-3 text-sm md:grid-cols-3">
-                  <li className="space-y-1"><StatusBadge tone="ok" label="Diagnostic" /><p className="text-muted-foreground">Reads systems through their existing OpsX connection: Splunk searches (checked by Splunk's own parser), AWS, health reports.</p></li>
+                  <li className="space-y-1"><StatusBadge tone="ok" label="Diagnostic" /><p className="text-muted-foreground"><Explain>{"Reads systems through their existing OpsX connection: Splunk searches (checked by Splunk's own parser), AWS, health reports."}</Explain></p></li>
                   <li className="space-y-1"><StatusBadge tone="info" label="Internal" /><p className="text-muted-foreground">Acts only inside OpsX: findings, results, notifications on configured channels.</p></li>
                   <li className="space-y-1"><StatusBadge tone="unk" label="Change" /><p className="text-muted-foreground">Changing customer systems is switched off (ADR-0009).</p></li>
                 </ul>

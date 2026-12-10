@@ -5,6 +5,7 @@ import { Segmented } from "../kit";
 import { ErrorNote, useLoad } from "../ui";
 import { Tag } from "../console/deck";
 import { fmt } from "./ChangeShared";
+import { Explain } from "../app/explain";
 
 // Approval & Notifications (Change Management C7): who decides, who is told, which mailbox sends, a preview of the
 // exact emails, and what each send returned. Notified people only read the request; approving stays with OpsX
@@ -229,11 +230,7 @@ export function EmailPreview({
             src={`/api/changes/${changeId}/send/preview.html?kind=${tab}&t=${stamp}`}
           />
           {tab === "approval" && (
-            <p className="muted small">
-              In the real email each button carries a single-use link for this
-              approver only; it opens OpsX, where they sign in and
-              confirm.
-            </p>
+            <p className="muted small"><Explain>{"In the real email each button carries a single-use link for this approver only; it opens OpsX, where they sign in and confirm."}</Explain></p>
           )}
         </>
       )}
@@ -314,10 +311,7 @@ export function DeliveryLog({
           ))}
         </tbody>
       </table>
-      <p className="muted small">
-        “Accepted” means the mail service took the email; OpsX can't see the
-        recipient's inbox. Bounces arrive in the sender's mailbox.
-      </p>
+      <p className="muted small"><Explain>{"\u201cAccepted\u201d means the mail service took the email; OpsX can't see the recipient's inbox. Bounces arrive in the sender's mailbox."}</Explain></p>
     </div>
   );
 }
@@ -385,11 +379,7 @@ export function ApprovalNotifications({
       <div className="section-head">
         <div>
           <h2>Approval & notifications</h2>
-          <p className="muted small">
-            The request waits in Pending approvals either way. Emails bring
-            people to it; only an OpsX SOC lead or admin, signed in to OpsX,
-            can decide.
-          </p>
+          <p className="muted small"><Explain>{"The request waits in Pending approvals either way. Emails bring people to it; only an OpsX SOC lead or admin, signed in to OpsX, can decide."}</Explain></p>
         </div>
       </div>
       {canSend && waiting && edit ? (

@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyNote, ErrorBlock, FilterChips, LoadingBlock, Section } from "../page";
 import { agoText, StatusBadge } from "../status";
 import { Pager, SortHead, useTable } from "../table";
+import { Explain } from "../explain";
 
 // AWS · Explore · Inventory (V3): "What did OpsX find in AWS, and where is it?" Read only: GET /api/aws/inventory
 // (same filters as before: account, category, search, deleted). Replaces the old ResourceExplorerView inside V3;
@@ -90,9 +91,7 @@ export function Inventory({ accounts, initialCategory }: { accounts: AccountLite
         const inScope = accounts.filter((a) => !account || a.id === account).reduce((m, a) => m + (a.resources ?? 0), 0);
         const other = inScope - total;
         return other > 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {total} resources OpsX models are listed here. The account total of {inScope} also counts {other} that AWS lists but OpsX doesn't model yet (no health, links or actions for them).
-          </p>
+          <p className="text-sm text-muted-foreground"><Explain>{`${total} resources OpsX models are listed here. The account total of ${inScope} also counts ${other} that AWS lists but OpsX doesn't model yet (no health, links or actions for them).`}</Explain></p>
         ) : null;
       })()}
       {inv.data && inv.data.gaps.length > 0 && (

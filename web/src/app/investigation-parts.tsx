@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { BandBars, Legend } from "./charts";
 import { ErrorBlock, LoadingBlock, Section } from "./page";
 import { agoText, StatusPip, type PipState, type Tone } from "./status";
+import { Explain } from "./explain";
 
 // The parts of an investigation (alarm and situation pages) drawn in the V3 language. They replace the old embedded
 // views (pages/IssueWhy, pages/Known, console/EvidenceTimeline), which the old pages keep. Same APIs, same words for
@@ -225,9 +226,7 @@ export function CauseMapV3({ m }: { m: IssueData["map"] }) {
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">
-        Confirmed: a failing check of that customer proves it. Affected now: it has its own open problem. Possible: it only shares the server; nothing proves harm.
-      </p>
+      <p className="mt-3 text-xs text-muted-foreground"><Explain>{"Confirmed: a failing check of that customer proves it. Affected now: it has its own open problem. Possible: it only shares the server; nothing proves harm."}</Explain></p>
     </Section>
   );
 }

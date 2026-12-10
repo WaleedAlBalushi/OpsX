@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ErrorBlock } from "./page";
 import { agoText, StatusBadge } from "./status";
+import { Explain } from "./explain";
 
 // The selected topology resource (V3): what OpsX knows about it, its checks, open alarms and relationships, and the
 // audited edits (engineers and up). Same API and the same rules as topology/NodePanel.tsx, which old pages keep.
@@ -93,9 +94,7 @@ export function MapLegend() {
             <Row mark={<i className={cn(badge, "border border-input text-muted-foreground")}>–</i>}>Not checked</Row>
           </ul>
         </section>
-        <p className="text-xs text-muted-foreground md:col-span-3">
-          Point at a box to light its path and see how OpsX knows each link. Click selects, double-click opens. A line shows a relationship, never health or traffic.
-        </p>
+        <p className="text-xs text-muted-foreground md:col-span-3"><Explain>{"Point at a box to light its path and see how OpsX knows each link. Click selects, double-click opens. A line shows a relationship, never health or traffic."}</Explain></p>
       </div>
     </details>
   );

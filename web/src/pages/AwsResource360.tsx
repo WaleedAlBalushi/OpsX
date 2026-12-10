@@ -19,6 +19,7 @@ import "./aws.css";
 import { ResourceWorkspace } from "./AwsResourceWorkspace";
 import { usePageControls } from "../scope";
 import { ManagePanel } from "./AwsControl";
+import { Explain } from "../app/explain";
 
 // Resource 360° (plan §14): one page per AWS resource with everything OpsX knows about it. Owner API:
 // GET /api/aws/resource360/:rowId. Each fact carries its source: read from AWS, OpsX analysis, inferred, or unknown
@@ -641,16 +642,7 @@ export function Summary({ x }: { x: R360 }) {
             title="Memory and disk"
             tag={<Src s={x.opsx.splunkHost.source} />}
           >
-            <p className="dk-note">
-              CloudWatch has no memory or disk use without an agent. This
-              instance runs Splunk, which reports its own host (
-              {x.opsx.splunkHost.host}; matched because{" "}
-              {x.opsx.splunkHost.matched})
-              {x.opsx.splunkHost.time
-                ? `, read ${new Date(x.opsx.splunkHost.time).toLocaleString()}`
-                : ""}
-              .
-            </p>
+            <p className="dk-note"><Explain>{`CloudWatch has no memory or disk use without an agent. This instance runs Splunk, which reports its own host (${x.opsx.splunkHost.host}; matched because ${x.opsx.splunkHost.matched})${x.opsx.splunkHost.time ? `, read ${new Date(x.opsx.splunkHost.time).toLocaleString()}` : ""}.`}</Explain></p>
             <ul className="dk-lines">
               <li>
                 <span>CPU</span>
@@ -707,10 +699,7 @@ export function Summary({ x }: { x: R360 }) {
             </span>
           </p>
           {!x.opsx?.connections.length && !x.opsx?.accountCustomers.length ? (
-            <p className="dk-note">
-              No OpsX connection points at this resource, and the account has no
-              customer assigned.
-            </p>
+            <p className="dk-note"><Explain>{"No OpsX connection points at this resource, and the account has no customer assigned."}</Explain></p>
           ) : null}
           <ul className="dk-lines aws-timeline">
             {x.opsx?.connections.map((c) => (
@@ -888,10 +877,7 @@ export function Network({ x }: { x: R360 }) {
               </ul>
             </>
           ) : (
-            <p className="dk-note">
-              The route table wasn't read: how this resource reaches other
-              networks is unknown.
-            </p>
+            <p className="dk-note"><Explain>{"The route table wasn't read: how this resource reaches other networks is unknown."}</Explain></p>
           )}
         </Card>
       </div>
@@ -1105,10 +1091,7 @@ export function Security({ x }: { x: R360 }) {
           tag={<span className="dk-note">rules over AWS configuration</span>}
         >
           {x.security.indicators.length === 0 ? (
-            <p className="dk-note">
-              No rule matched this resource's configuration as read. Unread
-              parts are listed above the tabs.
-            </p>
+            <p className="dk-note"><Explain>{"No rule matched this resource's configuration as read. Unread parts are listed above the tabs."}</Explain></p>
           ) : (
             <ul className="dk-lines aws-timeline">
               {x.security.indicators.map((i) => (
@@ -1208,10 +1191,7 @@ export function Monitoring({ x }: { x: R360 }) {
                 .map(([k, v]) => [k, String(v)] as [ReactNode, ReactNode])}
             />
           )}
-          <p className="dk-note">
-            An EC2 status check says nothing about whether the software on the
-            instance (Splunk) works.
-          </p>
+          <p className="dk-note"><Explain>{"An EC2 status check says nothing about whether the software on the instance (Splunk) works."}</Explain></p>
         </Card>
         <Card title="CloudWatch alarms" tag={<Src s={m.alarmsSource} />}>
           {m.alarmsSource.kind === "unknown" ? (
@@ -1335,10 +1315,7 @@ export function Cost({ x }: { x: R360 }) {
         wide
       >
         {c.recommendations.length === 0 ? (
-          <p className="dk-note">
-            AWS has no recommendation for this resource (or Cost Optimization
-            Hub isn't enabled).
-          </p>
+          <p className="dk-note"><Explain>{"AWS has no recommendation for this resource (or Cost Optimization Hub isn't enabled)."}</Explain></p>
         ) : (
           <ul className="dk-lines aws-timeline">
             {c.recommendations.map((r, i) => (
@@ -1404,10 +1381,7 @@ export function Activity({ x }: { x: R360 }) {
           </p>
         )}
         {items.length === 0 ? (
-          <p className="dk-note">
-            No configuration change observed and no CloudTrail write event
-            naming this resource in the kept history (90 days).
-          </p>
+          <p className="dk-note"><Explain>{"No configuration change observed and no CloudTrail write event naming this resource in the kept history (90 days)."}</Explain></p>
         ) : (
           <ul className="dk-lines aws-timeline">
             {items.map((i) =>

@@ -16,6 +16,7 @@ import { BandBars } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, Meter, Section, StatStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { SplunkFrame } from "./Splunk";
+import { Explain as Fold } from "../explain";
 
 // Infrastructure & Cloud · Splunk (V3), the other four views. Every read is read-only on the customer's Splunk.
 // Server performance: "Are the servers that carry customer data healthy?" GET /api/infrastructure.
@@ -185,7 +186,7 @@ export function ServerPerformancePage() {
               </div>
             </Section>
           </div>
-          <p className="text-xs text-muted-foreground">Servers without Splunk need a cloud connector, which is not built yet. The 5 GB line is Splunk's default minFreeSpace, not read from each server.</p>
+          <p className="text-xs text-muted-foreground"><Fold>{"Servers without Splunk need a cloud connector, which is not built yet. The 5 GB line is Splunk's default minFreeSpace, not read from each server."}</Fold></p>
         </>
       )}
     </SplunkFrame>
@@ -735,7 +736,7 @@ export function DiagnosticsPage() {
                 ))}
             </Section>
           )}
-          <p className="text-xs text-muted-foreground">{d.source}. Splunk keeps _internal for 30 days by default, so older lines may be gone. Read-only search with OpsX's token; nothing runs on the server.</p>
+          <p className="text-xs text-muted-foreground"><Fold>{`${d.source}. Splunk keeps _internal for 30 days by default, so older lines may be gone. Read-only search with OpsX's token; nothing runs on the server.`}</Fold></p>
         </>
       )}
       <LinesSheet server={server} serverName={d?.connection.name ?? ""} range={range} filter={lines} onClose={() => setLines(null)} />

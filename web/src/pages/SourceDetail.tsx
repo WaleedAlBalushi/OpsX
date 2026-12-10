@@ -18,6 +18,7 @@ import {
   type DeckTone,
   type SlotState,
 } from "../console/deck";
+import { Explain } from "../app/explain";
 
 // Telemetry · Source detail. Primary question: "Is this source delivering everything OpsX expects from it, and since when not?"
 // A source = a host, an index or a sourcetype of one customer, with every expectation OpsX holds about it.
@@ -508,10 +509,7 @@ function LogTypes({ d }: { d: Detail }) {
         {logs.length ? (
           <ExpectList d={d} items={logs} />
         ) : (
-          <p className="dk-note">
-            No log type is expected from this host. Only hosts with two or more
-            steady log types get them proposed.
-          </p>
+          <p className="dk-note"><Explain>{"No log type is expected from this host. Only hosts with two or more steady log types get them proposed."}</Explain></p>
         )}
       </Card>
       <Card title="Seen, not expected">
@@ -841,10 +839,7 @@ function Delivery({ d, onDone }: { d: Detail; onDone: () => void }) {
         }
       >
         {d.deliverable.length === 0 ? (
-          <p className="dk-note">
-            Discovery hasn't seen this source on the customer's Splunk, so there
-            is nothing OpsX can search for it.
-          </p>
+          <p className="dk-note"><Explain>{"Discovery hasn't seen this source on the customer's Splunk, so there is nothing OpsX can search for it."}</Explain></p>
         ) : (
           <>
             <p className="dk-sentence">

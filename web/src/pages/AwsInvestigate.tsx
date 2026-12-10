@@ -8,6 +8,7 @@ import { Card, Tag } from "../console/deck";
 import { AwsChangesView } from "./AwsChanges";
 import { typeLabel, type AccountLite } from "./AwsDiscovery";
 import "./aws.css";
+import { Explain } from "../app/explain";
 
 // Activity & Investigations: the change timeline, OpsX issues with the AWS evidence near them, and what's different
 // since a time. Owner APIs: /api/aws/changes, /api/aws/correlations, /api/aws/compare. AWS facts and OpsX
@@ -151,13 +152,7 @@ function Investigations({ account }: { account: string }) {
     );
   return (
     <div className="dk-page">
-      <p className="dk-note">
-        For each OpsX alarm on a connection that points at an EC2 instance: AWS
-        changes, API calls, alarms, status checks and AWS Health events on that
-        instance and what it depends on (volumes, subnet, security groups…),
-        from {x.window.beforeMinutes} minutes before the alarm opened to{" "}
-        {x.window.afterMinutes} after. Time and relationship proximity only.
-      </p>
+      <p className="dk-note"><Explain>{`For each OpsX alarm on a connection that points at an EC2 instance: AWS changes, API calls, alarms, status checks and AWS Health events on that instance and what it depends on (volumes, subnet, security groups…), from ${x.window.beforeMinutes} minutes before the alarm opened to ${x.window.afterMinutes} after. Time and relationship proximity only.`}</Explain></p>
       {x.items.map((i) => (
         <Card
           key={i.issue.id}

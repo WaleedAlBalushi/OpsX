@@ -53,6 +53,7 @@ import {
 } from "../conf-text";
 import { ChangesView, ConfigEditor } from "./SplunkConfigEdit";
 import { EvidenceButton, KeyWithMeaning, RelatedLogs, ServiceStrip, SettingMeaning, type ServiceInfo } from "./SplunkConfigExtras";
+import { Explain } from "../explain";
 
 // Platforms › Splunk configuration (Phase 4, ADR-0014). Read-only. One question per view:
 // Explorer: "What do this Splunk's configuration files and logs say?" · Effective: "Which settings does Splunk end up
@@ -1599,7 +1600,7 @@ function AccessForm({ x, initial, onDone }: { x: Target; initial: Summary | null
         ))}
       </div>
       <div className="flex flex-col gap-2 rounded-lg border border-dashed p-2">
-        <p className="text-xs text-muted-foreground">Editing (optional): proposing changes to local .conf files. Every change is an operation that someone else approves (or an Admin Override where permitted), applied through a separate apply channel.</p>
+        <p className="text-xs text-muted-foreground"><Explain>{"Editing (optional): proposing changes to local .conf files. Every change is an operation that someone else approves (or an Admin Override where permitted), applied through a separate apply channel."}</Explain></p>
         <label className="flex flex-wrap items-center gap-2">
           <span className="w-28 text-muted-foreground">Apply channel</span>
           <select className={cn(fieldCls, "min-w-56")} value={applierId} onChange={(e) => setApplierId(e.target.value)}>

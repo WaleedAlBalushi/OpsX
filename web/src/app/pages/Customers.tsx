@@ -35,6 +35,7 @@ import { Posture, type PostureEnv } from "../ds";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type PipState, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
 import { DeliveryLine } from "../delivery-line";
+import { Explain } from "../explain";
 
 const PIP_OF_TONE: Record<Tone, PipState> = { ok: "healthy", warn: "degraded", bad: "broken", unk: "unknown", info: "unknown" };
 
@@ -679,9 +680,7 @@ function CustomerEvidence({ customerId }: { customerId: string }) {
       <ErrorBlock error={ev.error} what="the evidence" />
       {!ev.data && !ev.error && <div className="px-5"><LoadingBlock rows={4} /></div>}
       {ev.data && ev.data.length === 0 && (
-        <p className="px-5 text-sm text-muted-foreground">
-          No evidence collected yet. In an investigation, open a server's file or effective settings and use Save as evidence.
-        </p>
+        <p className="px-5 text-sm text-muted-foreground"><Explain>{"No evidence collected yet. In an investigation, open a server's file or effective settings and use Save as evidence."}</Explain></p>
       )}
       {ev.data && ev.data.length > 0 && (
         <Table>

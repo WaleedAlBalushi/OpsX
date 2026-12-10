@@ -13,6 +13,7 @@ import { OwnerForm } from "../owner";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page";
 import { agoText, StatusBadge, type Tone } from "../status";
 import { Panel } from "../aws/kit";
+import { Explain } from "../explain";
 
 // Add connection (ADR-0021). One question: "What is OpsX connecting right now, and does it need me?"
 // One button, one command. The command finds out where it runs; this page only follows and asks when a person is needed.
@@ -398,7 +399,7 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
         <dt className="font-medium">Anything in AWS</dt><dd className="text-muted-foreground">Once, in AWS CloudShell, signed in as an administrator. Not on the servers: it connects the account, its servers and their Splunk together, with nothing to copy back.</dd>
         <dt className="font-medium">A Linux server elsewhere</dt><dd className="text-muted-foreground">A terminal on that server. At the end it prints one line; press Ctrl+V on this page.</dd>
       </dl>
-      <p className="text-sm text-muted-foreground">It downloads OpsX's connection files from GitHub, checks their signature, shows everything it will change and asks first. This page then follows by itself. Start it within an hour: it holds a one-time code for this connection.</p>
+      <p className="text-sm text-muted-foreground"><Explain>{"It downloads OpsX's connection files from GitHub, checks their signature, shows everything it will change and asks first. This page then follows by itself. Start it within an hour: it holds a one-time code for this connection."}</Explain></p>
       <p className="text-sm"><button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void get("offline")}>No internet there? Copy the offline command</button> <span className="text-muted-foreground">(it carries the files itself, in two pastes; slower)</span></p>
       <ErrorBlock error={err} what="the command" />
       {!again && (
@@ -416,7 +417,7 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
           </form>
         </details>
       )}
-      <p className="text-xs text-muted-foreground">Azure, Google Cloud, Splunk Cloud and Microsoft Sentinel aren't built yet; the command says so there and changes nothing.</p>
+      <p className="text-xs text-muted-foreground"><Explain>{"Azure, Google Cloud, Splunk Cloud and Microsoft Sentinel aren't built yet; the command says so there and changes nothing."}</Explain></p>
     </section>
   );
 }

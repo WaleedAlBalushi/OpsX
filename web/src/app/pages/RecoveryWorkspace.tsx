@@ -11,6 +11,7 @@ import { agoText, StatusIcon, type Tone } from "../status";
 import { Disclose } from "../aws/kit";
 import { fieldCls } from "./SplunkConfig";
 import { bytes, JobsPanel, KeysPanel, PackagesPanel, StoragePanel, type JobRow } from "./RecoveryExport";
+import { Explain } from "../explain";
 
 // Recovery workspace (ADR-0026 amendments 1–2): Discover → Select → Save → Schedule → Monitor → Export or Retrieve. The environment
 // as one tree: tick what to keep, then "Back up now" or "Save schedule". Each item shows one plain status; details,
@@ -368,7 +369,7 @@ function ServerNode({ server: s, items, other, w, sel, setSel, grp, open, tog, r
             <div className="relative space-y-0.5 pr-4 pb-1" style={{ paddingLeft: `${1 + 2 * INDENT + 1.5 + 0.75}rem` }}>
               <Guides depth={2} />
               {s.problems.map((p) => <p key={p} className="text-[13px] text-status-warn">{p}</p>)}
-              {s.id !== OPSX && s.discoveredAt && <p className="text-[13px] text-muted-foreground">Discovered {agoText(s.discoveredAt)}. Its system information (OS, packages, services, network, firewall) is saved with every backup of it.</p>}
+              {s.id !== OPSX && s.discoveredAt && <p className="text-[13px] text-muted-foreground"><Explain>{`Discovered ${agoText(s.discoveredAt)}. Its system information (OS, packages, services, network, firewall) is saved with every backup of it.`}</Explain></p>}
             </div>
           )}
           {w.categories.map((c) => {
@@ -481,7 +482,7 @@ function OtherList({ list }: { list: Other[] }) {
   const word = { excluded: "Left out (secret)", needs_method: "Needs its own tool", unknown: "Not recognised" } as const;
   return (
     <Disclose title={`Not saved as files (${list.length})`} className="mt-2 mr-4 ml-[5.75rem]">
-      <p className="mb-1 text-xs text-muted-foreground">Listed so nothing is hidden. Secrets go in only when a SOC lead or admin includes them; programs that need their own tool can't be copied consistently while running; unknown programs can be saved through their folders (Files and directories) or recognised with a signature (Settings).</p>
+      <p className="mb-1 text-xs text-muted-foreground"><Explain>{"Listed so nothing is hidden. Secrets go in only when a SOC lead or admin includes them; programs that need their own tool can't be copied consistently while running; unknown programs can be saved through their folders (Files and directories) or recognised with a signature (Settings)."}</Explain></p>
       <ul className="text-xs">{list.map((o) => <li key={`${o.kind}${o.name}`} className="py-0.5"><span className="font-medium">{o.name}</span> — {word[o.state]}: {o.why}</li>)}</ul>
     </Disclose>
   );
@@ -554,7 +555,7 @@ function ScheduleForm({ sel, editing, type, secrets, decider, onDone, onCancel }
         <label className="flex flex-col gap-1">Name (optional)<Input className="h-8 w-48" value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nightly" /></label>
         {withSecrets && decider && <label className="flex flex-col gap-1">Your password (secrets)<Input type="password" className="h-8 w-40" value={pw} onChange={(e) => setPw(e.target.value)} /></label>}
       </div>
-      <p className="text-xs text-muted-foreground">The newest usable copy is always kept, whatever happens to later runs. Failed runs are retried; one backup per server runs at a time.</p>
+      <p className="text-xs text-muted-foreground"><Explain>{"The newest usable copy is always kept, whatever happens to later runs. Failed runs are retried; one backup per server runs at a time."}</Explain></p>
       <ErrorBlock error={err} what="the schedule" />
       <div className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => void save()}>{editing ? "Save changes" : "Save schedule"}</Button><Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button></div>
     </section>
@@ -601,7 +602,7 @@ function RetrievePanel({ sel, onClose }: { sel: Selection; onClose: () => void }
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4 text-sm" aria-label="Retrieve">
       <p className="font-medium">Retrieve what is ticked onto another machine</p>
-      <p className="text-xs text-muted-foreground">One command, run on the machine that needs the content: it fetches the newest saved copy of each item straight from S3 (nothing passes through OpsX or this computer), checks it, and writes RETRIEVAL.md with what was saved, what is missing and why, and each server's description. Any provider or machine: you choose later.</p>
+      <p className="text-xs text-muted-foreground"><Explain>{"One command, run on the machine that needs the content: it fetches the newest saved copy of each item straight from S3 (nothing passes through OpsX or this computer), checks it, and writes RETRIEVAL.md with what was saved, what is missing and why, and each server's description. Any provider or machine: you choose later."}</Explain></p>
       {!res && (
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1">For<select className={fieldCls} value={os} onChange={(e) => setOs(e.target.value as "linux" | "windows")}><option value="linux">Linux or macOS (bash)</option><option value="windows">Windows (PowerShell)</option></select></label>
@@ -640,7 +641,7 @@ function Settings({ w, reload }: { w: Workspace; reload: () => void }) {
       <KeysPanel />
       <section className="space-y-2 text-sm">
         <p className="font-medium">Discovery</p>
-        <p className="text-muted-foreground">Every server with the agent is discovered again each day on its own; new servers and applications appear in the tree. Run the connection command on a new server to add it.</p>
+        <p className="text-muted-foreground"><Explain>{"Every server with the agent is discovered again each day on its own; new servers and applications appear in the tree. Run the connection command on a new server to add it."}</Explain></p>
         <Button size="sm" variant="outline" onClick={() => api.post<{ started: number }>("/recovery/environment/discover").then((r) => { setMsg(`Discovering ${r.started} server(s), one after another.`); reload(); }, setErr)}>Discover everything now</Button>
         {msg && <p>{msg}</p>}
         <ErrorBlock error={err} what="the discovery" />
@@ -659,7 +660,7 @@ function SignaturesPanel({ admin }: { admin: boolean }) {
   return (
     <section className="space-y-2 text-sm">
       <p className="font-medium">Program signatures</p>
-      <p className="text-muted-foreground">How OpsX recognises a program it finds running, and whether a live copy of its files is safe. {(d.data ?? []).length - mine.length} built in{mine.length ? `, ${mine.length} of yours` : ""}.</p>
+      <p className="text-muted-foreground"><Explain>{`How OpsX recognises a program it finds running, and whether a live copy of its files is safe. ${(d.data ?? []).length - mine.length} built in${mine.length ? `, ${mine.length} of yours` : ""}.`}</Explain></p>
       <ul className="text-xs">{mine.map((s) => <li key={s.id}>{s.name} · {Object.values(s.match).filter(Boolean).join(", ")} · {s.method}{admin && <button type="button" className="ml-2 underline" onClick={() => api.del(`/recovery/signatures/${s.id}`).then(d.reload, setErr)}>remove</button>}</li>)}</ul>
       {admin && (
         <div className="flex flex-wrap items-end gap-2 text-xs">
@@ -693,7 +694,7 @@ function ExportPanel({ sel, onClose, onStarted }: { sel: Selection; onClose: () 
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4 text-sm" aria-label="Export to S3">
       <p className="font-medium">Export what is ticked to S3, as ordinary files</p>
-      <p className="text-xs text-muted-foreground">OpsX prepares the saved backups as folders of ordinary files (folders as .tar.gz with their paths and permissions, database dumps, documents) under exports/ in your bucket, encrypted to your recovery keys. Nothing is backed up again and nothing passes through your computer. You move and restore it later, wherever you like.</p>
+      <p className="text-xs text-muted-foreground"><Explain>{"OpsX prepares the saved backups as folders of ordinary files (folders as .tar.gz with their paths and permissions, database dumps, documents) under exports/ in your bucket, encrypted to your recovery keys. Nothing is backed up again and nothing passes through your computer. You move and restore it later, wherever you like."}</Explain></p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1">Backup to use
           <select className={fieldCls} value={asOf ? "asof" : "latest"} onChange={(e) => { setAsOf(e.target.value === "asof" ? new Date().toISOString().slice(0, 16) : ""); setPv(null); }}>
@@ -720,7 +721,7 @@ function ExportPanel({ sel, onClose, onStarted }: { sel: Selection; onClose: () 
               <ul className="list-disc pl-4">{pv.notSaved.slice(0, 20).map((n) => <li key={`${n.server}${n.item}`}>{n.server} · {n.item}: {n.why}</li>)}</ul></div>
           )}
           {!bad.length && !pv.notSaved.length && <p className="text-status-ok">Every ticked item has a complete, checked backup.</p>}
-          <p className="text-xs text-muted-foreground">The export uses extra storage in S3 (about its compressed size) until it is deleted: by you, or automatically after {keep} day(s). The ENVIRONMENT.md inside names everything above.</p>
+          <p className="text-xs text-muted-foreground"><Explain>{`The export uses extra storage in S3 (about its compressed size) until it is deleted: by you, or automatically after ${keep} day(s). The ENVIRONMENT.md inside names everything above.`}</Explain></p>
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1">Your password<Input type="password" className="h-8 w-44" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
             <Button size="sm" disabled={busy || !pw || !pv.items.length} onClick={() => { setBusy(true); setErr(null);
@@ -747,7 +748,7 @@ function Exports({ list, reload }: { list: ExportRow[]; reload: () => void }) {
   const act = (f: () => Promise<unknown>) => { setBusy(true); setErr(null); f().then(reload, setErr).finally(() => setBusy(false)); };
   return (
     <div className="space-y-2 text-sm">
-      <p className="text-xs text-muted-foreground">Each export is a folder in your bucket (exports/…): README.txt says how to use it without OpsX (your AWS access and your recovery key). Exports are deleted automatically when they expire; the backups are never touched.</p>
+      <p className="text-xs text-muted-foreground"><Explain>{"Each export is a folder in your bucket (exports/\u2026): README.txt says how to use it without OpsX (your AWS access and your recovery key). Exports are deleted automatically when they expire; the backups are never touched."}</Explain></p>
       <ErrorBlock error={err} what="the export" />
       <ul className="divide-y">
         {list.map((e) => {

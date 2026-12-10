@@ -12,6 +12,7 @@ import {
   Section,
   Topbar,
 } from "../kit";
+import { Explain } from "../app/explain";
 
 // Reports · KPIs. Primary question: "How fast do we detect, take and fix problems, and how much visibility
 // did customers lose?" Owner API: GET /api/kpis?customerId=&month=YYYY-MM. OpsX's own records only; a finished
@@ -442,17 +443,7 @@ export function Kpis() {
               </Section>
             </div>
           </div>
-          <p className="muted small">
-            MTTD: a reporting alarm's last event → alarm opened (alarms opened
-            since 3 Nov 2026 record it). MTTA: situation opened → acknowledged;
-            target 15 min for Critical/High sources and Splunk/access problems,
-            1 h otherwise. MTTR: situation opened → verified recovery.
-            Visibility: 1 − blind source-minutes ÷ watched source-minutes (Not
-            watched sources excluded), each source counted once. After a
-            recovery OpsX searches Splunk again for the blind period: data that
-            came later was delayed (detections were blind at the time), data
-            that never came was lost.
-          </p>
+          <p className="muted small"><Explain>{"MTTD: a reporting alarm's last event \u2192 alarm opened (alarms opened since 3 Nov 2026 record it). MTTA: situation opened \u2192 acknowledged; target 15 min for Critical/High sources and Splunk/access problems, 1 h otherwise. MTTR: situation opened \u2192 verified recovery. Visibility: 1 \u2212 blind source-minutes \u00f7 watched source-minutes (Not watched sources excluded), each source counted once. After a recovery OpsX searches Splunk again for the blind period: data that came later was delayed (detections were blind at the time), data that never came was lost."}</Explain></p>
         </>
       )}
     </>

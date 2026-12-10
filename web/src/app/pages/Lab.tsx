@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Section, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { AdminFrame } from "./Admin";
+import { Explain } from "../explain";
 
 // Administration · Lab & scenarios (V3). "Does OpsX react correctly when we break things on purpose?" You cause the
 // failure on the AWS lab by hand; OpsX proves each expected reaction from its own issues and investigations. It never
@@ -203,7 +204,7 @@ export function LabPage() {
               </div>
             </Section>
           </div>
-          <p className="text-xs text-muted-foreground">Scenarios run on the AWS lab only, caused by you. OpsX never sends commands to the lab; the checklist is proven from its own issues and investigations.</p>
+          <p className="text-xs text-muted-foreground"><Explain>{"Scenarios run on the AWS lab only, caused by you. OpsX never sends commands to the lab; the checklist is proven from its own issues and investigations."}</Explain></p>
         </>
       )}
     </AdminFrame>

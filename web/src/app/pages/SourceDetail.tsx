@@ -18,6 +18,7 @@ import { categoryOf, everyText, RHYTHM } from "../logtype-words";
 import { factText, type HostProfile, type ProfileFact } from "./Telemetry";
 import { LevelSheet, type LevelItem } from "./LevelSheet";
 import { useAuth } from "../../auth";
+import { Explain } from "../explain";
 
 // Telemetry · Source detail (V3). Question: "Is this source delivering everything OpsX expects from it, and since when not?"
 // A source is a host, an index or a sourcetype of one customer, with every expectation OpsX holds about it.
@@ -354,7 +355,7 @@ function Profile({ d }: { d: Detail }) {
   return (
     <Section title="Host profile" description={d.profile ? `From discovery on ${d.profile.connection}, ${agoText(d.profile.observed_at)}` : undefined}>
       {!p ? (
-        <p className="text-sm text-muted-foreground">Not learned yet: the next discovery (at most once a day) reads it. Until then the operating system, address and role are Unknown.</p>
+        <p className="text-sm text-muted-foreground"><Explain>{"Not learned yet: the next discovery (at most once a day) reads it. Until then the operating system, address and role are Unknown."}</Explain></p>
       ) : (
         <dl className="grid grid-cols-[120px_1fr] gap-x-4 gap-y-2 text-sm md:grid-cols-[120px_1fr_120px_1fr]">
           {row("Operating system", p.os)}
@@ -535,7 +536,7 @@ function History({ d, watched }: { d: Detail; watched: Item[] }) {
             })}
           </ul>
         ) : (
-          <p className="px-5 text-sm text-muted-foreground">OpsX recorded no interruption for this source in the window. Every check result it stored says the source reported within its limit.</p>
+          <p className="px-5 text-sm text-muted-foreground"><Explain>{"OpsX recorded no interruption for this source in the window. Every check result it stored says the source reported within its limit."}</Explain></p>
         )}
       </Section>
       <Section title="Check by check, hour by hour">

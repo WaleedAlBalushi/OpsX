@@ -19,6 +19,7 @@ import {
   type Status,
   type Target,
 } from "./ChangeShared";
+import { Explain } from "../app/explain";
 
 // Change Management › one change. One question: what is this change, where does it stand, and what happens next?
 // Top: the decision or next step for the person looking; then the proposal; then resources, muting, the record of
@@ -232,10 +233,7 @@ export function ChangeDetail() {
         {decide && (
           <section className="card stack cm-decide">
             <h2>Your decision</h2>
-            <p className="muted small">
-              Approving doesn't run anything; the engineer does the work and
-              records it afterwards.
-            </p>
+            <p className="muted small"><Explain>{"Approving doesn't run anything; the engineer does the work and records it afterwards."}</Explain></p>
             <textarea
               rows={2}
               placeholder="Note (required to reject or return)"
@@ -428,10 +426,7 @@ export function ChangeDetail() {
                     Save the work record
                   </button>
                 </div>
-                <p className="muted small">
-                  OpsX then checks the verification conditions it can check; it
-                  never marks a change verified without them.
-                </p>
+                <p className="muted small"><Explain>{"OpsX then checks the verification conditions it can check; it never marks a change verified without them."}</Explain></p>
               </div>
             )}
             {(open === "cancel" || open === "close") && (

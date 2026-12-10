@@ -22,6 +22,7 @@ import {
   Verdict,
 } from "../kit";
 import { ago } from "./Baseline";
+import { Explain } from "../app/explain";
 
 // Infrastructure area: Servers · Server why? · Dependency map.
 
@@ -292,11 +293,7 @@ export function Infrastructure() {
               </Section>
             )}
           </div>
-          <p className="muted small">
-            Measured by Splunk itself (_introspection, about every 10 min) and
-            Splunk's health report, read every 5 min. Servers without Splunk
-            need a cloud connector, which is not built yet.
-          </p>
+          <p className="muted small"><Explain>{"Measured by Splunk itself (_introspection, about every 10 min) and Splunk's health report, read every 5 min. Servers without Splunk need a cloud connector, which is not built yet."}</Explain></p>
         </>
       )}
     </>
@@ -703,11 +700,7 @@ export function ServerWhy() {
           </Link>
         </Section>
       </div>
-      <p className="muted small">
-        Sources: Splunk _introspection (Hostwide, Partitions) and
-        server/health/splunkd. The 5 GB line is Splunk's default minFreeSpace,
-        not read from this server.
-      </p>
+      <p className="muted small"><Explain>{"Sources: Splunk _introspection (Hostwide, Partitions) and server/health/splunkd. The 5 GB line is Splunk's default minFreeSpace, not read from this server."}</Explain></p>
       </>)}
     </>
   );

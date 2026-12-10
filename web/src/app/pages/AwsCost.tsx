@@ -11,6 +11,7 @@ import { useSlots, ChartTip } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, Meter, Section, StatStrip } from "../page";
 import { BarList, Columns, Disclose, Gauge, HowTo, Panel, Stack, Switch, Tile, TileRow } from "../aws/kit";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { Explain } from "../explain";
 
 // Platforms › AWS › Cost (Phase 5, Cloud Financial Intelligence). "What does AWS cost us, what is covered, what will
 // we pay, and whose is it?" Every amount is AWS's own number (Cost Explorer, Budgets, the Billing API, Cost
@@ -972,7 +973,7 @@ function Customers({ d }: { d: Finance }) {
                 </p>
               )}
               {a.customers.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No cost is attributed to a customer this month. An AWS account that belongs to one customer, or an approved tag rule, attributes cost.</p>
+                <p className="text-sm text-muted-foreground"><Explain>{"No cost is attributed to a customer this month. An AWS account that belongs to one customer, or an approved tag rule, attributes cost."}</Explain></p>
               ) : (
                 <ul className="space-y-3">
                   {a.customers.map((x) => (
@@ -1093,11 +1094,7 @@ function Savings({ c, cError, unit }: { c: Cost | undefined; cError: unknown; un
         description="From AWS Cost Optimization Hub. Each saving is AWS's own estimate for the resource, shown with what AWS bases it on. OpsX changes nothing."
       >
         {part?.state !== "ok" ? (
-          <p className="text-sm text-muted-foreground">
-            {part?.state === "not_enabled"
-              ? "Cost Optimization Hub isn't enabled for this account. Enabling it is free, and OpsX never enables it."
-              : `AWS recommendations: ${(STATE_WORD[part?.state ?? "never"] ?? STATE_WORD.never!)[0].toLowerCase()}${part?.error ? ` (${part.error})` : ""}.`}
-          </p>
+          <p className="text-sm text-muted-foreground"><Explain>{part?.state === "not_enabled" ? "Cost Optimization Hub isn't enabled for this account. Enabling it is free, and OpsX never enables it." : `AWS recommendations: ${(STATE_WORD[part?.state ?? "never"] ?? STATE_WORD.never!)[0].toLowerCase()}${part?.error ? ` (${part.error})` : ""}.`}</Explain></p>
         ) : recs.length === 0 ? (
           <p className="text-sm text-muted-foreground">AWS has no savings recommendation for this account.</p>
         ) : (

@@ -6,6 +6,7 @@ import { useLoad } from "../../ui";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { localZone, Pager, useTable } from "../table";
+import { Explain } from "../explain";
 
 // Changes · Timeline (V3, S5). "What changed around the time something went wrong?" One stream of monitoring,
 // Splunk, change approvals and OpsX settings (GET /api/console/changed) plus the actions in the Activity log that
@@ -110,7 +111,7 @@ export function WhatChangedPage() {
       {data && (
         <>
           {!data.awsConnected && <p className="text-sm text-muted-foreground">AWS changes aren't included because no AWS account is connected.</p>}
-          {actMissing && <p className="text-sm text-muted-foreground">AWS calls, workflow runs and operations aren't shown: the Activity log couldn't be read (it needs the Engineer role or higher).</p>}
+          {actMissing && <p className="text-sm text-muted-foreground"><Explain>{"AWS calls, workflow runs and operations aren't shown: the Activity log couldn't be read (it needs the Engineer role or higher)."}</Explain></p>}
           <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="Source" className="flex flex-wrap gap-1.5">
               <button type="button" aria-pressed={!source} onClick={() => setSource("")} className={cn("h-8 rounded-md border px-3 text-sm text-muted-foreground transition-colors hover:text-foreground", !source && "border-primary/60 bg-primary/10 text-foreground")}>

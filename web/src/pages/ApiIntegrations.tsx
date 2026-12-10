@@ -6,6 +6,7 @@ import { ErrorNote, Loading, useLoad } from "../ui";
 import { EmptyState, SummaryCards } from "../console/ds";
 import { Tag } from "../console/deck";
 import { PolicyControl, STUDIO_TABS } from "./ServersAccess";
+import { Explain } from "../app/explain";
 
 // Workflow Studio › API integrations (U6). One question: which systems can workflows read through an integration
 // package, and what can each operation do? A package describes an API as data; once a SOC lead or admin who didn't
@@ -97,13 +98,7 @@ export function ApiIntegrations() {
         <div className="page-head">
           <div>
             <h1>Which systems can workflows read through an integration?</h1>
-            <p className="muted small">
-              A package describes a system's API as data: sign-in, operations,
-              typed parameters. When a SOC lead or admin who didn't import it
-              approves it, each operation appears in the node list. Only reads
-              are accepted; operations that may change a system are refused
-              (ADR-0009).
-            </p>
+            <p className="muted small"><Explain>{"A package describes a system's API as data: sign-in, operations, typed parameters. When a SOC lead or admin who didn't import it approves it, each operation appears in the node list. Only reads are accepted; operations that may change a system are refused (ADR-0009)."}</Explain></p>
           </div>
         </div>
         <ErrorNote error={pkgs.error ?? error} />

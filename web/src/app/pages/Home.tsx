@@ -19,6 +19,7 @@ import { AddConnection } from "../add-connection";
 import { ago, agoText, pipOf, StatusPip, type PipState } from "../status";
 import { areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from "../ds";
 import { DeliveryLine } from "../delivery-line";
+import { Explain } from "../explain";
 
 // Home · Command Center, in the OpsX design language (docs/design/DESIGN_LANGUAGE.md). Approved prototype:
 // canvas "OpsX Home — Command Center prototype" (26 Nov 2026). Question: "What is happening, what matters, and what
@@ -383,7 +384,7 @@ export function PathView({ rows, envOf, portfolio, problems }: { rows: Overview[
           );
         })}
       </div>
-      <p className="mt-3 px-0.5 text-xs text-muted-foreground">Teal: observed and working. Purple dashes: where OpsX thinks the break is, a hypothesis until a person confirms it. Grey dashes: a hop OpsX can't observe directly.</p>
+      <p className="mt-3 px-0.5 text-xs text-muted-foreground"><Explain>{"Teal: observed and working. Purple dashes: where OpsX thinks the break is, a hypothesis until a person confirms it. Grey dashes: a hop OpsX can't observe directly."}</Explain></p>
     </>
   );
 }

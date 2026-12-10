@@ -15,6 +15,7 @@ import { PanelBlock, SidePanel } from "../panel";
 import type { Problem } from "../problems";
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { CopyId } from "../table";
+import { Explain } from "../explain";
 
 // One problem in a side panel beside the Open alarms queue (pattern: Splunk ES finding side panel, Cloudscape split
 // view): what happened, whose it is, expected vs observed, the probable cause (a hypothesis), who may be affected,
@@ -62,9 +63,7 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
               </Button>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">
-            Acknowledge, assign and confirm a cause on the full investigation page (role checked, recorded in the audit log).
-          </p>
+          <p className="text-xs text-muted-foreground"><Explain>{"Acknowledge, assign and confirm a cause on the full investigation page (role checked, recorded in the audit log)."}</Explain></p>
 
           <ErrorBlock error={d.error} what="this problem's detail" />
           {!data && !d.error && root && <LoadingBlock rows={4} />}

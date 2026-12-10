@@ -17,6 +17,7 @@ import {
   windowText,
   type ChangeRow,
 } from "./ChangeShared";
+import { Explain } from "../app/explain";
 
 // Change Management (docs/CHANGE_MANAGEMENT_PLAN.md). Three list sections, one question each:
 //  Pending approvals    — what waits for a decision (and my drafts / returned requests)?
@@ -125,11 +126,7 @@ function ChangeList({ section }: { section: Section }) {
         <div className="page-head">
           <div>
             <h1>{title}</h1>
-            <p className="muted small">
-              Engineers describe a change and its affected resources; a SOC lead
-              or admin who didn't write it decides. Approval never runs anything
-              on a customer system and never mutes alerts by itself.
-            </p>
+            <p className="muted small"><Explain>{"Engineers describe a change and its affected resources; a SOC lead or admin who didn't write it decides. Approval never runs anything on a customer system and never mutes alerts by itself."}</Explain></p>
           </div>
           {me?.role !== "viewer" && (
             <Link className="btn btn-primary" to="/changes/new">

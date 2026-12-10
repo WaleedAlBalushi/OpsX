@@ -3,6 +3,7 @@ import type { PortfolioRow } from "../portfolio";
 import type { Problem } from "./problems";
 import { cn } from "@/lib/utils";
 import { ago, pipOf, StatusPip } from "./status";
+import { Explain } from "./explain";
 
 // Shared building blocks of the OpsX design language (docs/design/DESIGN_LANGUAGE.md §6), first built for Home and
 // used on every page that shows the same kind of thing: panels, tags, a ranked problem row, a customer posture card.
@@ -27,7 +28,7 @@ export function Panel({ title, sub, right, className, delay = 0, children }: { t
     <section aria-label={title} className={cn("ox-rise min-w-0 rounded-[14px] border bg-sidebar p-4 sm:p-5", className)} style={{ animationDelay: `${delay}s` }}>
       <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-0.5">
         <h2 className="font-heading text-base font-medium text-foreground">{title}</h2>
-        {sub && <span className="text-[12.5px] text-muted-foreground">{sub}</span>}
+        {sub && <span className="text-[12.5px] text-muted-foreground"><Explain>{sub}</Explain></span>}
         {right && <span className="ml-auto text-xs text-muted-foreground">{right}</span>}
       </div>
       {children}

@@ -8,6 +8,7 @@ import { sinceAgo } from "../console/ui";
 import { DataTable, Disclosure, Drawer } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import "./aws.css";
+import { Explain } from "../app/explain";
 
 // AWS Control Center (Cloud Operations Phase 2, docs/CLOUD_OPERATIONS_PLAN.md, ADR-0010). Owner API: /api/aws/operations.
 // One path for every change: preview (live state, changes, risk, cost, policy) → request → approval if needed →
@@ -243,10 +244,7 @@ export function ManagePanel({ rowId }: { rowId: string }) {
           </p>
         )}
         {cat.data && !cat.data.actions.length && (
-          <p className="dk-note">
-            OpsX can't change this kind of resource yet. Supported: EC2
-            instances and EBS volumes.
-          </p>
+          <p className="dk-note"><Explain>{"OpsX can't change this kind of resource yet. Supported: EC2 instances and EBS volumes."}</Explain></p>
         )}
         {cat.data && cat.data.actions.length > 0 && (
           <ul className="dk-lines aws-timeline">
@@ -589,10 +587,7 @@ export function RequestDrawer({
                   <button className="btn btn-primary" disabled={busy}>
                     {busy ? "Sending…" : p.policy.decision === "approve" ? "Request approval" : `${p.label} now`}
                   </button>
-                  <p className="dk-note">
-                    OpsX checks again that nothing changed since this preview before it acts, and reports success only
-                    when AWS shows the new state.
-                  </p>
+                  <p className="dk-note"><Explain>{"OpsX checks again that nothing changed since this preview before it acts, and reports success only when AWS shows the new state."}</Explain></p>
                 </>
               )
             )}
@@ -1030,12 +1025,7 @@ export function ControlCenterSetup({
       }
       wide
     >
-      <p className="dk-note">
-        OpsX reads AWS with its read-only role. To change anything it uses a
-        second, separate role per account, assumed only by the operator process.
-        Each action is checked against the policies below, approved when they
-        say so, verified by reading AWS back, and recorded in the Activity Log.
-      </p>
+      <p className="dk-note"><Explain>{"OpsX reads AWS with its read-only role. To change anything it uses a second, separate role per account, assumed only by the operator process. Each action is checked against the policies below, approved when they say so, verified by reading AWS back, and recorded in the Activity Log."}</Explain></p>
       <ErrorNote error={err ?? settings.error ?? conns.error ?? pols.error} />
       {s && admin && (
         <p className="aws-filters">
@@ -1083,10 +1073,7 @@ export function ControlCenterSetup({
               </label>
             ))}
           </p>
-          <p className="dk-note">
-            In these environments an admin may authorize their own request (recorded as an Admin Override, ADR-0013). Production and critical-risk
-            operations always need an independent approver; production can't be ticked.
-          </p>
+          <p className="dk-note"><Explain>{"In these environments an admin may authorize their own request (recorded as an Admin Override, ADR-0013). Production and critical-risk operations always need an independent approver; production can't be ticked."}</Explain></p>
         </div>
       )}
       <Disclosure
@@ -1204,12 +1191,7 @@ export function ControlCenterSetup({
         note={`${pols.data?.length ?? 0}`}
         open={!pols.data?.length}
       >
-        <p className="dk-note">
-          Nothing is allowed until a policy allows it. Deny beats approval beats
-          allow. Production resources (tag Environment = prod / production) are
-          one risk level higher; high risk always needs an approver, critical
-          two. Nobody approves their own request (an admin may use a recorded Admin Override in the environments above).
-        </p>
+        <p className="dk-note"><Explain>{"Nothing is allowed until a policy allows it. Deny beats approval beats allow. Production resources (tag Environment = prod / production) are one risk level higher; high risk always needs an approver, critical two. Nobody approves their own request (an admin may use a recorded Admin Override in the environments above)."}</Explain></p>
         {pols.data && (
           <DataTable
             rows={pols.data}

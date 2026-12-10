@@ -8,6 +8,7 @@ import { DataTable } from "../console/ds";
 import { Card, Tag } from "../console/deck";
 import { typeLabel } from "./AwsDiscovery";
 import "./aws.css";
+import { Explain } from "../app/explain";
 
 // Global Accounts & Regions › Accounts & access, additions: customer tag rules (owner API /api/aws/tag-rules) and
 // AWS Organizations suggestions (org_account rows from the organizations.accounts read). Both read-only towards AWS.
@@ -127,13 +128,7 @@ export function TagRulesCard({
       }
       wide
     >
-      <p className="dk-note">
-        A resource whose own AWS tag matches a rule belongs to that customer
-        (issues, Resource 360°, reports, the customer page). Without a match,
-        the account's customer applies, or the resource is shared. Two rules
-        giving one resource two customers is a conflict: it stays shared. Rules
-        never change anything in AWS.
-      </p>
+      <p className="dk-note"><Explain>{"A resource whose own AWS tag matches a rule belongs to that customer (issues, Resource 360\u00b0, reports, the customer page). Without a match, the account's customer applies, or the resource is shared. Two rules giving one resource two customers is a conflict: it stays shared. Rules never change anything in AWS."}</Explain></p>
       <ErrorNote error={d.error ?? err} />
       {!d.data ? (
         <Loading />
@@ -365,10 +360,7 @@ export function OrgSuggestions({
           ]}
         />
       )}
-      <p className="dk-note">
-        OpsX never registers an account by itself. To monitor one, add it above
-        with a read-only role in that account.
-      </p>
+      <p className="dk-note"><Explain>{"OpsX never registers an account by itself. To monitor one, add it above with a read-only role in that account."}</Explain></p>
     </Card>
   );
 }

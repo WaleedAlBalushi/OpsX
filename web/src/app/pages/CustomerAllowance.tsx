@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { Legend } from "../charts";
 import { DayBars, EmptyNote, ErrorBlock, LoadingBlock, Meter, Section } from "../page";
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { Explain } from "../explain";
 
 // Customer allowance (ADR-0025): "Is this customer within the daily ingestion its contract allows?" Three limits stay
 // apart: the customer allowance (all the customer's data), each Splunk's licence (what Splunk enforces) and optional index
@@ -154,9 +155,7 @@ export function CustomerAllowancePanel({ customerId, compact }: { customerId: st
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Splunk's licence day ends at midnight on the licence server's clock, so its "used" can differ from the customer's day above. On a shared Splunk it includes other customers.
-            </p>
+            <p className="mt-3 text-xs text-muted-foreground"><Explain>{"Splunk's licence day ends at midnight on the licence server's clock, so its \"used\" can differ from the customer's day above. On a shared Splunk it includes other customers."}</Explain></p>
             <p className="mt-1 text-xs text-muted-foreground">What counts for this customer: {data.resources.map((r) => `${r.name} (${whatCounts(r)})`).join("; ")}.</p>
           </Section>
         </div>
@@ -292,7 +291,7 @@ function Editor({ customerId, onSaved }: { customerId: string; onSaved: () => vo
           <ErrorBlock error={scope.error} what="shared Splunks" />
           {scope.data && scope.data.shared.length > 0 && (
             <div className="space-y-3 rounded-lg border p-3">
-              <p className="text-xs text-muted-foreground">Shared Splunk: tick the indexes that hold this customer's data. An index belongs to one customer at most, so nothing is counted twice. OpsX never guesses this.</p>
+              <p className="text-xs text-muted-foreground"><Explain>{"Shared Splunk: tick the indexes that hold this customer's data. An index belongs to one customer at most, so nothing is counted twice. OpsX never guesses this."}</Explain></p>
               {scope.data.shared.map((s) => (
                 <fieldset key={s.connectionId} className="space-y-1.5">
                   <legend className="text-sm font-medium">{s.name}{s.taken > 0 && <span className="font-normal text-muted-foreground"> · {s.taken} index{s.taken > 1 ? "es" : ""} assigned to other customers</span>}</legend>

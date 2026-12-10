@@ -5,6 +5,7 @@ import { sinceAgo } from "../console/ui";
 import { Disclosure, EmptyState } from "../console/ds";
 import { Card, Tag } from "../console/deck";
 import { ResourceDrawer, typeLabel, type AccountLite } from "./AwsDiscovery";
+import { Explain } from "../app/explain";
 
 // Changes & History (A3): what changed in AWS, when, and who called which API. Two kinds of evidence side by side:
 // configuration differences OpsX saw between two reads (what changed), and CloudTrail write events (who called what).
@@ -225,14 +226,7 @@ export function AwsChangesView({ accounts }: { accounts: AccountLite[] }) {
               </span>
             </span>
           </div>
-          <p className="dk-note">
-            OpsX re-reads network and compute every 15 minutes and compares each
-            read with the last one, so a change is found even without
-            CloudTrail. CloudTrail events (every 5 minutes, delivered by AWS
-            with a delay) make OpsX re-read the touched resources sooner and say
-            who called the API. Matching a change to an event is by resource and
-            time; it shows who changed it, not that it caused a problem.
-          </p>
+          <p className="dk-note"><Explain>{"OpsX re-reads network and compute every 15 minutes and compares each read with the last one, so a change is found even without CloudTrail. CloudTrail events (every 5 minutes, delivered by AWS with a delay) make OpsX re-read the touched resources sooner and say who called the API. Matching a change to an event is by resource and time; it shows who changed it, not that it caused a problem."}</Explain></p>
           {(d.data.changes.length >= d.data.limit ||
             d.data.events.length >= d.data.limit) && (
             <p className="dk-note">

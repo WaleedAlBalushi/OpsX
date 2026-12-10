@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { EmptyNote } from "../page";
 import { agoText, StatusBadge, type Tone } from "../status";
 import { BarList, Disclose } from "./kit";
+import { Explain } from "../explain";
 
 // AWS cost parts in the V3 language: where the money goes, increases with their evidence, how the figures reconcile,
 // and the read-only billing policy. Same data as the old views (GET /api/aws/billing/:id/cost), which old pages keep.
@@ -130,9 +131,7 @@ export function BreakdownV3({ c }: { c: Cost }) {
           </div>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">
-        AWS Cost Explorer, monthly, grouped by service and usage type. A usage type is AWS's billing dimension (instance hours, GB-month of storage, data transfer). Cost per resource isn't read: it needs Cost Explorer's resource-level setting.
-      </p>
+      <p className="text-xs text-muted-foreground"><Explain>{"AWS Cost Explorer, monthly, grouped by service and usage type. A usage type is AWS's billing dimension (instance hours, GB-month of storage, data transfer). Cost per resource isn't read: it needs Cost Explorer's resource-level setting."}</Explain></p>
     </div>
   );
 }

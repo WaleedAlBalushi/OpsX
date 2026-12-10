@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { SidePanel } from "../panel";
 import { EmptyNote, ErrorBlock, FilterChips, LoadingBlock, Section } from "../page";
 import { agoText, StatusBadge, StatusPip, type Tone } from "../status";
+import { Explain } from "../explain";
 
 // Splunk Control Center (Phase 2, ADR-0011): the Control view of a Splunk environment (/infrastructure/:id?tab=control).
 // One question: "Is this Splunk service up, and can I safely start, stop or restart it here?" Status and logs come
@@ -711,7 +712,7 @@ function SetupForm({ splunkId, initial, onDone, onCancel }: { splunkId: string; 
         <Button size="sm" disabled={!serverId || !connectionId || !environment || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save set-up"}</Button>
         {onCancel && <Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button>}
       </div>
-      <p className="text-xs text-muted-foreground">Then add an operation policy that allows splunk.start, splunk.restart and splunk.stop for the right roles; without one, every action is denied.</p>
+      <p className="text-xs text-muted-foreground"><Explain>{"Then add an operation policy that allows splunk.start, splunk.restart and splunk.stop for the right roles; without one, every action is denied."}</Explain></p>
     </div>
   );
 }

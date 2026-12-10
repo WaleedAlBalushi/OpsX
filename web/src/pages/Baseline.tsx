@@ -12,6 +12,7 @@ import { ListChecks } from "lucide-react";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, useLoad } from "../ui";
 import { WhyDetails, type UsageWhy } from "./Why";
+import { Explain } from "../app/explain";
 
 // Customer › Baseline. Primary question: "What do we expect for this customer, and is it met?"
 // Owner API: GET /api/customers/:id/baseline
@@ -356,11 +357,7 @@ export function Baseline({
           <div className="page-head">
             <div>
               <h2>To review ({proposed.length})</h2>
-              <p className="muted small">
-                Found in the configuration or learned from 24 h of traffic. A
-                found value is a candidate, not proof of what the customer was
-                promised.
-              </p>
+              <p className="muted small"><Explain>{"Found in the configuration or learned from 24 h of traffic. A found value is a candidate, not proof of what the customer was promised."}</Explain></p>
             </div>
             {canEdit && (
               <button

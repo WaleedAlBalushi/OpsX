@@ -16,6 +16,7 @@ import {
 import { useInScope } from "../scope";
 import { INFRA_TABS } from "./Infrastructure";
 import { ago } from "./Baseline";
+import { Explain } from "../app/explain";
 
 // Infrastructure · Splunk logs. Primary question: "What went wrong inside this Splunk, without the noise?"
 // Source: splunkd.log as Splunk indexes it into _internal (sourcetype=splunkd), read-only — no shell access.
@@ -376,10 +377,7 @@ export function SplunkLogs() {
             }
           >
             {worth.length === 0 && (
-              <p className="muted small">
-                Nothing worth a look: no errors, and every warning is either
-                seen every day or known noise.
-              </p>
+              <p className="muted small"><Explain>{"Nothing worth a look: no errors, and every warning is either seen every day or known noise."}</Explain></p>
             )}
             {shownWorth.map((p) => (
               <PatternRow

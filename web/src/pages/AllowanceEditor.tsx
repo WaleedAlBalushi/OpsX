@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { api, when } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, Loading, useLoad } from "../ui";
+import { Explain } from "../app/explain";
 
 // Edit a customer's daily licence allowance (Telemetry · Ingestion & licence).
 // Admin and SOC lead save a new version directly (old one kept, audited); engineers request a change.
@@ -149,10 +150,7 @@ export function AllowanceEditor({
         {data && (
           <>
             {indexes.length === 0 ? (
-              <p className="muted small">
-                No index found for this customer yet. Connect their Splunk and
-                run discovery first.
-              </p>
+              <p className="muted small"><Explain>{"No index found for this customer yet. Connect their Splunk and run discovery first."}</Explain></p>
             ) : (
               <div className="form">
                 <label className="field">

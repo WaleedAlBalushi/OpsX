@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { ChartTip, useSlots } from "./charts";
 import { locate, viewAt } from "./nav";
 import { StatusIcon, StatusPip, toneText, type Tone } from "./status";
+import { Explain } from "./explain";
 
 // V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers
 // the page's question, sections as cards, figures with a unit and a source, and the four non-happy states
@@ -53,7 +54,7 @@ export function PageHeader({
             {tone && tone !== "info" && <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />}
             <span className="text-foreground">{title}</span>
           </h2>
-          {sub && <OneLine>{sub}</OneLine>}
+          {sub && <OneLine><Explain>{sub}</Explain></OneLine>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
@@ -72,7 +73,7 @@ export function PageHeader({
           </p>
         )}
         <h1 className="font-heading text-[22px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
-        {sub && <OneLine>{sub}</OneLine>}
+        {sub && <OneLine><Explain>{sub}</Explain></OneLine>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -145,7 +146,7 @@ export function Section({
     <Card className={cn("gap-4 rounded-[14px] bg-sidebar py-[18px] shadow-none", className)}>
       <CardHeader className="px-5">
         <CardTitle className="font-heading text-base font-medium">{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
+        {description && <CardDescription><Explain>{description}</Explain></CardDescription>}
         {action && <CardAction>{action}</CardAction>}
       </CardHeader>
       <CardContent className={cn("px-5", flush && "px-0")}>{children}</CardContent>
@@ -199,7 +200,7 @@ export function Kpi({
           {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
         </div>
         {children}
-        {note && <p className="text-xs leading-snug text-muted-foreground">{note}</p>}
+        {note && <p className="text-xs leading-snug text-muted-foreground"><Explain>{note}</Explain></p>}
       </CardContent>
     </Card>
   );

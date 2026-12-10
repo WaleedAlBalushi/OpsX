@@ -7,6 +7,7 @@ import { useAuth } from "../auth";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Section, StateBadge, Topbar } from "../kit";
 import { ago } from "./Baseline";
+import { Explain } from "../app/explain";
 
 // Lab & Scenarios. Primary question: "Does OpsX react correctly when we break things on purpose?"
 // You cause the failure on the lab by hand; OpsX proves each expected reaction from evidence.
@@ -281,11 +282,7 @@ export function Lab() {
           )}
         </Section>
       </div>
-      <p className="muted small">
-        Scenarios run on the AWS lab only, caused by you. OpsX never sends
-        commands to the lab; the checklist is proven from its own issues and
-        investigations.
-      </p>
+      <p className="muted small"><Explain>{"Scenarios run on the AWS lab only, caused by you. OpsX never sends commands to the lab; the checklist is proven from its own issues and investigations."}</Explain></p>
     </>
   );
 }

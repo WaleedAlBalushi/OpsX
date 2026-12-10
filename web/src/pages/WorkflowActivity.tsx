@@ -8,6 +8,7 @@ import { DataTable, EmptyState, SummaryCards } from "../console/ds";
 import { Tag } from "../console/deck";
 import { since } from "../console/ui";
 import { STUDIO_TABS } from "./ServersAccess";
+import { Explain } from "../app/explain";
 
 // Workflow Studio › Approvals & activity (U7). Two questions on one page, in this order: what waits for my decision,
 // and what did workflows do outside OpsX (commands on servers, API calls)? Data: /api/workflow-approvals and
@@ -127,12 +128,7 @@ export function WorkflowActivity() {
         <div className="page-head">
           <div>
             <h1>What waits for a decision, and what did workflows do?</h1>
-            <p className="muted small">
-              A run pauses where a step needs approval and continues once a SOC
-              lead or admin who didn't start it decides. Undecided requests
-              expire. Below: every command on a server and every API call, from
-              the audit log.
-            </p>
+            <p className="muted small"><Explain>{"A run pauses where a step needs approval and continues once a SOC lead or admin who didn't start it decides. Undecided requests expire. Below: every command on a server and every API call, from the audit log."}</Explain></p>
           </div>
         </div>
         <ErrorNote error={approvals.error ?? activity.error ?? error} />
