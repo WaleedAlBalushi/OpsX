@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Pencil, Plug, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, Pencil, Plug, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import { useCanEdit } from "../topology/NodePanel";
 import { EVIDENCE_LABEL, KIND_LABEL, relationLabel, type Graph, type TopoNode, type Vocabulary } from "../topology/model";
@@ -32,6 +32,72 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
       <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
       {children}
     </section>
+  );
+}
+
+/**
+ * The map's key (owner review 11 Dec: the old one was a run-on paragraph). Three groups side by side, each mark drawn
+ * the way the canvas draws it: what a box's border means, what a line's style means, what a badge's shape means.
+ * Folded by default, under the map, so it never takes space from the diagram.
+ */
+/** A line sample drawn like the canvas draws links: a round-capped stroke with its own dash pattern. */
+function Stroke({ color, dash, faint }: { color: string; dash: string; faint?: boolean }) {
+  return (
+    <svg width="28" height="6" viewBox="0 0 28 6" aria-hidden className={cn("shrink-0", faint && "opacity-60")}>
+      <line x1="2" y1="3" x2="26" y2="3" stroke={color} strokeWidth="2" strokeDasharray={dash} strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function MapLegend() {
+  const box = "inline-block h-3 w-6 shrink-0 rounded-[3px] border-[1.5px]";
+  const badge = "grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-semibold leading-none";
+  const Row = ({ mark, children }: { mark: ReactNode; children: ReactNode }) => (
+    <li className="flex items-center gap-2.5 text-[13px] text-muted-foreground">
+      <span className="flex w-7 shrink-0 justify-center">{mark}</span>
+      <span className="min-w-0">{children}</span>
+    </li>
+  );
+  return (
+    <details className="group/key border-t">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-[13px] text-muted-foreground transition-colors select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 transition-transform duration-(--dur-2) ease-(--ease-out) group-open/key:rotate-90" aria-hidden />
+        <span className="font-medium">Legend</span>
+        <span className="text-xs">boxes, lines and status marks</span>
+      </summary>
+      <div className="grid grid-cols-1 gap-x-8 gap-y-4 px-4 pt-1 pb-4 md:grid-cols-3">
+        <section className="space-y-2">
+          <h3 className="text-xs font-medium text-foreground">Boxes: how OpsX knows it</h3>
+          <ul className="space-y-1.5">
+            <Row mark={<i className={cn(box, "border-[var(--dim)]")} />}>Monitored: a live check</Row>
+            <Row mark={<i className={cn(box, "border-input")} />}>Observed: seen, no check</Row>
+            <Row mark={<i className={cn(box, "border-dashed border-muted-foreground")} />}>Configured: recorded by a person, health unknown</Row>
+          </ul>
+        </section>
+        <section className="space-y-2">
+          <h3 className="text-xs font-medium text-foreground">Lines: what arrives</h3>
+          <ul className="space-y-1.5">
+            <Row mark={<Stroke color="var(--muted-fg)" dash="1.5 3" faint />}>Logical: logs arrive here, the path isn't recorded</Row>
+            <Row mark={<Stroke color="var(--warn)" dash="5 3" />}>Late or partial</Row>
+            <Row mark={<Stroke color="var(--bad)" dash="1.5 3" />}>Not arriving</Row>
+            <Row mark={<Stroke color="var(--muted-fg)" dash="1.5 3" />}>Can't be verified (source to Splunk only)</Row>
+          </ul>
+        </section>
+        <section className="space-y-2">
+          <h3 className="text-xs font-medium text-foreground">Status marks</h3>
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+            <Row mark={<i className={cn(badge, "bg-status-ok text-background")}>✓</i>}>Healthy</Row>
+            <Row mark={<i className={cn(badge, "bg-status-warn text-background")}>!</i>}>Degraded</Row>
+            <Row mark={<i className={cn(badge, "bg-status-bad text-background")}>✕</i>}>Broken</Row>
+            <Row mark={<i className={cn(badge, "border border-dashed border-muted-foreground text-muted-foreground")}>?</i>}>Unknown</Row>
+            <Row mark={<i className={cn(badge, "border border-input text-muted-foreground")}>–</i>}>Not checked</Row>
+          </ul>
+        </section>
+        <p className="text-xs text-muted-foreground md:col-span-3">
+          Point at a box to light its path and see how OpsX knows each link. Click selects, double-click opens. A line shows a relationship, never health or traffic.
+        </p>
+      </div>
+    </details>
   );
 }
 

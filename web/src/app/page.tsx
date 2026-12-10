@@ -103,14 +103,21 @@ function OneLine({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * A section's way to its full view (owner review 11 Dec: a plain teal link read as loose text). A quiet button: the
+ * label in secondary text, the arrow in a small round chip; on hover the row lifts to the hover surface, the chip
+ * turns teal and the arrow nudges forward, so the target reads as "go there" without shouting at rest.
+ */
 export function MoreLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link
       to={to}
-      className="group/more inline-flex items-center gap-1 text-sm whitespace-nowrap text-primary underline-offset-4 hover:underline"
+      className="group/more -my-1 -mr-1.5 inline-flex h-7 items-center gap-1.5 rounded-full py-0.5 pr-0.5 pl-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color] duration-(--dur-1) ease-(--ease-out) hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.97]"
     >
       {children}
-      <ArrowRight className="size-3.5 transition-transform duration-(--dur-1) group-hover/more:translate-x-0.5" aria-hidden />
+      <span aria-hidden className="grid size-6 place-items-center rounded-full bg-accent text-muted-foreground transition-[background-color,color] duration-(--dur-1) ease-(--ease-out) group-hover/more:bg-primary group-hover/more:text-primary-foreground">
+        <ArrowRight className="size-3.5 transition-transform duration-(--dur-2) ease-(--ease-out) group-hover/more:translate-x-0.5" />
+      </span>
     </Link>
   );
 }

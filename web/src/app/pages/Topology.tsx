@@ -6,10 +6,10 @@ import { usePortfolio } from "../../portfolio";
 import { useScope } from "../../scope";
 import { customerParam } from "../../scope-url";
 import { useLoad } from "../../ui";
-import { Canvas, CanvasLegend, type CanvasNode } from "../../topology/Canvas";
+import { Canvas, type CanvasNode } from "../../topology/Canvas";
 import { useElk } from "../../topology/elk";
 import { useCanEdit } from "../../topology/NodePanel";
-import { NodeFormV3 as NodeForm, NodePanelV3 as NodePanel } from "../topology-panel";
+import { MapLegend, NodeFormV3 as NodeForm, NodePanelV3 as NodePanel } from "../topology-panel";
 import {
   architectureView,
   autoLayout,
@@ -279,7 +279,7 @@ export function FleetPage() {
               center={finder.first}
               fill
             />
-            <CanvasLegend />
+            <MapLegend />
           </Stage>
         </>
       )}
@@ -385,7 +385,7 @@ export function ArchitectureCanvas({ customerId, embedded }: { customerId: strin
           fill={!embedded}
           height={embedded ? 520 : undefined}
         />
-        <CanvasLegend />
+        <MapLegend />
       </Stage>
     </div>
   );
@@ -463,7 +463,7 @@ export function FlowPage() {
             center={finder.first}
             fill
           />
-          <CanvasLegend />
+          <MapLegend />
         </Stage>
       )}
     </TopologyFrame>
@@ -656,7 +656,7 @@ export function DependenciesPage() {
                     onSelect={select}
                     height={420}
                   />
-                  <CanvasLegend />
+                  <MapLegend />
                 </Stage>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <Section title="Evidence">

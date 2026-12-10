@@ -213,18 +213,20 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
 
       <div className="col-span-12 flex flex-col gap-[22px] xl:col-span-5">
         <Section title="Target" description="Exactly what an action reaches. Set by an admin.">
-          <dl className="grid gap-2 text-sm">
+          <div className="flex flex-col gap-4">
+          <dl className="grid gap-2.5 text-sm">
             <Row k="Splunk" v={<>{d.splunk.name} <span className="text-muted-foreground">· {d.splunk.shared ? "shared (every customer it serves)" : d.splunk.customer}</span></>} />
             <Row k="Server" v={<><b>{t.server.name}</b> <span className="font-mono text-xs text-muted-foreground">{t.server.instanceId ?? t.server.address}</span></>} />
             <Row k="Channel" v={<>{t.connection.name} <span className="text-muted-foreground">· {t.connection.kind === "aws_ssm" ? `AWS SSM, document ${t.connection.document}` : "SSH, forced command"}</span></>} />
             <Row k="Environment" v={<span className={cn("font-medium", t.environment === "production" && "text-status-warn")}>{t.environment}</span>} />
             {t.self && <Row k="Note" v="This is the machine OpsX runs on: OpsX won't stop or restart Splunk here." />}
           </dl>
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant="outline"><Link to={`/splunk/diagnostics?server=${splunkId}`}><FileText /> Splunk diagnostics</Link></Button>
             <Button asChild size="sm" variant="outline"><Link to="/aws/operations"><ShieldCheck /> Operations queue</Link></Button>
           </div>
           {admin && <SetupInline splunkId={splunkId} t={t} onDone={s.reload} />}
+          </div>
         </Section>
 
         <Section title="Last actions" description="Every start, stop and restart on this instance, newest first. Also in Changes › Operations and the Activity log.">
@@ -617,12 +619,14 @@ function SetupInline({ splunkId, t, onDone }: { splunkId: string; t: NonNullable
     );
   if (!open)
     return (
-      <div className="flex flex-wrap gap-2 border-t pt-3">
-        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Change set-up</Button>
-        <Button size="sm" variant="ghost" onClick={() => setInstall(true)}>Install command</Button>
+      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+        <span className="mr-1 text-xs text-muted-foreground">Admin</span>
+        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Change set-up</Button>
+        <Button size="sm" variant="outline" onClick={() => setInstall(true)}>Install command</Button>
         <Button
           size="sm"
-          variant="ghost"
+          variant="outline"
+          className={t.enabled ? "text-status-bad hover:text-status-bad" : undefined}
           onClick={async () => {
             setErr(null);
             try {

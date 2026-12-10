@@ -19,7 +19,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page, MoreLink } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
 
@@ -305,7 +305,7 @@ export function AlarmPage() {
               ))}
             </ol>
           </Section>
-          <Section title="Suggested next checks" action={<Link className="text-xs text-muted-foreground hover:text-foreground" to="/playbooks">Save as a playbook →</Link>}>
+          <Section title="Suggested next checks" action={<MoreLink to="/playbooks">Save as a playbook</MoreLink>}>
             {inv?.next?.length ? (
               <ol className="list-decimal space-y-1 pl-5 text-sm">{inv.next.map((n) => <li key={n}>{n}</li>)}</ol>
             ) : (

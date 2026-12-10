@@ -173,6 +173,18 @@ shape on the line; each hop says what OpsX knows about it:
 Below md the line turns vertical with the readings beside each station. `MiniLine` is the one-row version for lists.
 The line appears only where a path is shown; it is never decoration.
 
+## 6b. Hover, links and browser controls (owner review 11 Dec)
+
+- **Hover:** anything you can point at answers within 120 ms with a colour or surface change on the one easing curve
+  (`--ease-out`); a press shrinks to 0.97. Nothing jumps; only an arrow may nudge 2 px. Old sections get the same
+  through `.legacy` rules in `app/app.css`. On the delivery line, pointing at a station grows its stop and brings its
+  reading forward.
+- **Section links** (`MoreLink`): label in secondary text, the arrow in a small round chip that turns teal on hover.
+  Never a bare teal link in a section header. Links inside sentences stay text links.
+- **Browser controls:** checkboxes, radios, the caret, text selection and scrollbars take the palette (`accent-color`
+  teal). A checkbox sits on its label's first line; a label that mixes text with code wraps the text in one span.
+- **Rail:** the active item carries a 2 px teal line on its left edge.
+
 ## 7. Interaction and motion
 
 - Hover: 120 ms (`--dur-1`) colour or 2 px shift. Open/close: 200–340 ms (`--dur-2`), `--ease-out`.

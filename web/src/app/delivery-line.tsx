@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { StatusPip, type PipState } from "./status";
@@ -64,6 +64,10 @@ function Stop({ s, size = "md" }: { s: Station; size?: "md" | "sm" }) {
 /** The full line: stations with their readings under them (horizontal from md, vertical below). */
 export function DeliveryLine({ stations, hops, label }: { stations: Station[]; hops: Array<{ s: Hop; label?: string }>; label: string }) {
   const n = stations.length;
+  // Pointing at a station or its reading picks it out: its stop grows a little and its reading comes forward, the
+  // others step back. Colour and transform only, so the line never moves under the pointer.
+  const [hot, setHot] = useState<number | null>(null);
+  const on = (i: number) => ({ onPointerEnter: () => setHot(i), onPointerLeave: () => setHot(null) });
   return (
     <div role="group" aria-label={label}>
       {/* Wide: one horizontal line, stations evenly spaced, readings centred under each. */}
@@ -76,17 +80,24 @@ export function DeliveryLine({ stations, hops, label }: { stations: Station[]; h
             </div>
           ))}
           {stations.map((s, i) => (
-            <div key={s.label} className="absolute top-[22px] -translate-x-1/2 -translate-y-1/2" style={{ left: `${((i + 0.5) / n) * 100}%` }}>
-              <Stop s={s} />
+            <div key={s.label} {...on(i)} className="absolute top-[22px] -translate-x-1/2 -translate-y-1/2 p-1" style={{ left: `${((i + 0.5) / n) * 100}%` }}>
+              <span className={cn("block transition-transform duration-(--dur-2) ease-(--ease-out)", hot === i && "scale-[1.18]")}>
+                <Stop s={s} />
+              </span>
             </div>
           ))}
         </div>
         <div className="mt-2 grid" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
-          {stations.map((s) => (
-            <div key={s.label} className="min-w-0 px-2 text-center">
+          {stations.map((s, i) => (
+            <div
+              key={s.label}
+              {...on(i)}
+              className={cn("min-w-0 rounded-[10px] px-2 py-1 text-center transition-[opacity,background-color] duration-(--dur-1) ease-(--ease-out)", hot === i && "bg-accent", hot !== null && hot !== i && "opacity-60")}
+            >
               <p className="truncate text-xs text-muted-foreground" title={s.label}>{s.label}</p>
               <p className="mt-0.5 text-sm leading-snug font-medium text-foreground"><Value s={s} /></p>
-              {s.note && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{s.note}</p>}
+              {/* A long reading (a Splunk health message with every disk path) stops at two lines; all of it on hover. */}
+              {s.note && <p className="mt-0.5 line-clamp-2 text-xs leading-snug break-words text-muted-foreground" title={typeof s.note === "string" ? s.note : undefined}>{s.note}</p>}
             </div>
           ))}
         </div>
@@ -100,7 +111,7 @@ export function DeliveryLine({ stations, hops, label }: { stations: Station[]; h
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground">{s.label}</p>
               <p className="text-sm leading-snug font-medium text-foreground"><Value s={s} /></p>
-              {s.note && <p className="text-xs leading-snug text-muted-foreground">{s.note}</p>}
+              {s.note && <p className="line-clamp-3 text-xs leading-snug break-words text-muted-foreground" title={typeof s.note === "string" ? s.note : undefined}>{s.note}</p>}
               {i < n - 1 && hops[i]?.label && <p className={cn("mt-1 text-[11px]", HOP_TEXT[hops[i]!.s])}>↓ {hops[i]!.label}</p>}
             </div>
           </li>

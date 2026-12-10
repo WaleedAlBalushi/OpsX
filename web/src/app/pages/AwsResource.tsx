@@ -13,7 +13,7 @@ import { ResourceWorkspace } from "../../pages/AwsResourceWorkspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page, MoreLink } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
 import { FindingGroups, groupFindings, type IndicatorLike } from "../aws/findings";
@@ -180,7 +180,7 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
             </Section>
           </div>
           <div id="r360-activity">
-            <Section title="What changed" description="Configuration changes first; AWS API calls on it below." action={<Link to="/activity" className="text-sm text-primary hover:underline">Activity log</Link>}>
+            <Section title="What changed" description="Configuration changes first; AWS API calls on it below." action={<MoreLink to="/activity">Activity log</MoreLink>}>
               <ActivityV3 x={x} />
             </Section>
           </div>

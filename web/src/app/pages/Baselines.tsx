@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LoadingBlock, Meter, PageHeader, Section, V3Page, ViewTabs } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, Meter, PageHeader, Section, V3Page, ViewTabs, MoreLink } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { LevelSheet, type LevelItem } from "./LevelSheet";
 
@@ -114,7 +114,7 @@ export function VisibilityPanel({ customerId }: { customerId?: string }) {
     : [];
   const total = rows.reduce((n, r) => n + r.value, 0);
   return (
-    <Section title="Monitoring visibility" description="What OpsX can prove, and what it can't. A gap in monitoring is not a failure." action={<Link to="/telemetry/blindspots" className="text-sm text-muted-foreground hover:text-foreground">Blind spots →</Link>}>
+    <Section title="Monitoring visibility" description="What OpsX can prove, and what it can't. A gap in monitoring is not a failure." action={<MoreLink to="/telemetry/blindspots">Blind spots</MoreLink>}>
       <ErrorBlock error={error} what="monitoring visibility" />
       {!data && !error && <LoadingBlock rows={3} />}
       {data && (

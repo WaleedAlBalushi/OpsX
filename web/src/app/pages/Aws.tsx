@@ -244,7 +244,7 @@ function SecurityV3({ list }: { list: Account[] }) {
                 )}
               </Panel>
               {unread.length > 0 && (
-                <Panel title="Not visible to OpsX" note="Unknown, not safe. Accounts lists why and who can fix it." action={<Link to="/aws/accounts" className="text-sm text-primary hover:underline">Accounts</Link>}>
+                <Panel title="Not visible to OpsX" note="Unknown, not safe. Accounts lists why and who can fix it." action={<MoreLink to="/aws/accounts">Accounts</MoreLink>}>
                   <ul className="flex flex-wrap gap-1.5">
                     {unread.map(([id, label]) => (
                       <li key={id} className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground" title={COV[sourceState(x, id)].means}>
@@ -405,7 +405,7 @@ function AccountOverview({ a, cov, to }: { a: Account; cov: Cov; to: (k: AccArea
         <Tile label="Resources" value={a.resources} foot={`${a.instances} instance${a.instances === 1 ? "" : "s"} · ${a.volumes} volume${a.volumes === 1 ? "" : "s"} · read ${agoText(a.last_success) ?? "never"}`} to="/aws/explore" />
       </TileRow>
       <div className="grid gap-5 xl:grid-cols-12">
-        <Panel className="xl:col-span-8" title="Needs attention" note={cov.causes.length ? "Grouped by cause, with who can fix each." : undefined} action={cov.causes.length ? <Link to={to("coverage")} className="text-sm text-primary hover:underline">All gaps</Link> : undefined}>
+        <Panel className="xl:col-span-8" title="Needs attention" note={cov.causes.length ? "Grouped by cause, with who can fix each." : undefined} action={cov.causes.length ? <MoreLink to={to("coverage")}>All gaps</MoreLink> : undefined}>
           <ErrorBlock error={cov.c.error} what="this account's coverage" />
           {!cov.c.data && !cov.c.error ? (
             <LoadingBlock rows={2} />
@@ -428,7 +428,7 @@ function AccountOverview({ a, cov, to }: { a: Account; cov: Cov; to: (k: AccArea
             </ul>
           )}
         </Panel>
-        <Panel className="xl:col-span-4" title="Customers" note="Whose resources these are." action={<Link to={to("admin")} className="text-sm text-primary hover:underline">Tag rules</Link>}>
+        <Panel className="xl:col-span-4" title="Customers" note="Whose resources these are." action={<MoreLink to={to("admin")}>Tag rules</MoreLink>}>
           {a.customers.length ? (
             <ul className="space-y-1 text-sm">
               {a.customers.map((c) => (

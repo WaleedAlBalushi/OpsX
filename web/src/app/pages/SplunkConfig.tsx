@@ -1659,8 +1659,11 @@ function InstallBlock() {
         </ol>
         <label className="flex items-center gap-2"><input type="checkbox" checked={ssh} onChange={(e) => setSsh(e.target.checked)} /> Use SSH instead of AWS SSM</label>
         {ssh && <Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="ssh-ed25519 AAAA… (public key for the opsx-splunkconf user)" className="font-mono text-xs" />}
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} /> Also install the apply step (editing local .conf files through approved operations; its own channel: SSM document <code>OpsX-SplunkConfigApply</code>, file <code>deploy/splunk-config/OpsX-SplunkConfigApply.ssm.json</code>)
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-0.5" checked={apply} onChange={(e) => setApply(e.target.checked)} />
+          <span className="min-w-0">
+            Also install the apply step: editing local .conf files through approved operations, on its own channel (SSM document <code className="font-mono text-xs">OpsX-SplunkConfigApply</code>, file <code className="font-mono text-xs break-all">deploy/splunk-config/OpsX-SplunkConfigApply.ssm.json</code>)
+          </span>
         </label>
         {ssh && apply && <Input value={applyKey} onChange={(e) => setApplyKey(e.target.value)} placeholder="ssh-ed25519 AAAA… (a different key, for the opsx-splunkapply user)" className="font-mono text-xs" />}
         <div><Button size="sm" variant="outline" disabled={(ssh && !key.trim()) || (ssh && apply && !applyKey.trim())} onClick={show}>Show the command</Button></div>
