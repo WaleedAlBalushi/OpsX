@@ -144,7 +144,7 @@ a.cx-metric:hover { background: var(--muted); }
 .tp-node.ev-monitored rect { stroke: var(--dim); stroke-width: 1.4; }
 .tp-node.ev-configured rect { stroke-dasharray: 5 4; stroke: var(--muted-fg); }
 .tp-node.on rect, .tp-node:focus-visible rect { stroke: var(--primary); stroke-width: 2.4; }
-.tp-kind { font-size: 9.5px; letter-spacing: 0.06em; fill: var(--muted-fg); }
+.tp-kind { font-size: 10.5px; fill: var(--muted-fg); }
 .tp-name { font-size: 13px; font-weight: 600; fill: var(--fg); }
 .tp-sub { font-size: 11px; fill: var(--muted-fg); }
 .tp-issues { font-size: 11px; font-weight: 600; fill: var(--bad); }
@@ -186,7 +186,7 @@ a.cx-metric:hover { background: var(--muted); }
   background: linear-gradient(var(--card), var(--card)), var(--bg); color: var(--fg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); font-size: 12px; cursor: default;
   animation: v3-fade-in var(--dur-2, 200ms) var(--ease-out, ease-out) both;
 }
-.tp-card-kind { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-fg); }
+.tp-card-kind { font-size: 11.5px; color: var(--muted-fg); }
 .tp-card-name { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
 .tp-card-sub { color: var(--muted-fg); overflow-wrap: anywhere; }
 .tp-card-row { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; color: var(--muted-fg); }
@@ -206,7 +206,7 @@ a.cx-metric:hover { background: var(--muted); }
 .tp-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tp-toolbar input, .tp-toolbar select { min-width: 0; }
 .tp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
-.tp-h { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-fg); margin: 0 0 4px; }
+.tp-h { font-size: 12px; font-weight: 500; color: var(--muted-fg); margin: 0 0 4px; }
 .tp-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; flex-wrap: wrap; }
 .tp-linkbtn { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
 .tp-list { max-height: 480px; overflow-y: auto; display: flex; flex-direction: column; }
@@ -908,7 +908,7 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .dk-compare .dk-runway { padding-top: 0; }
 @media (max-width: 1100px) { .dk-compare li { grid-template-columns: minmax(0, 1fr) auto; } .dk-compare li .dk-runway { grid-column: 1 / -1; } .dk-compare li .spark { display: none; } }
 .dk-report .dk-cust-foot { align-self: stretch; }
-.dk-report .dk-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+.dk-report .dk-label { font-size: 12px; font-weight: 500; }
 
 /* ====== Workflow Studio (Phase 1) — OpsX tokens; React Flow themed through its CSS variables ====== */
 .wf-studio { display: grid; grid-template-columns: 260px minmax(0, 1fr) 340px; gap: 0; height: calc(100vh - 96px); min-height: 560px; margin: -8px -24px -24px; border-top: 1px solid var(--border); }
@@ -964,7 +964,7 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 .wf-node.r-ok { border-color: color-mix(in oklab, var(--ok) 45%, var(--border)); }
 .wf-node.r-skipped { opacity: 0.55; }
 .wf-node-top { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
-.wf-node-cat { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-fg); }
+.wf-node-cat { font-size: 11.5px; color: var(--muted-fg); }
 .wf-node-title { font-size: 13.5px; font-weight: 600; }
 .wf-node-id { font-size: 11px; color: var(--dim); }
 .wf-node-sum { font-size: 11px; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

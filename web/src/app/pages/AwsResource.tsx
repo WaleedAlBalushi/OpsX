@@ -1,13 +1,14 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
-import { Network, RefreshCw } from "lucide-react";
+import { ChevronRight, Network, RefreshCw } from "lucide-react";
 import { api } from "../../api";
 import { PathDiagram, type PathData, type QueueItem } from "../../console/ops";
 import { usePageControls, useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { typeLabel } from "../../pages/AwsDiscovery";
 import { NextSteps, ManagePanel, type NextStep } from "../../pages/AwsControl";
-import { Activity, Cost, Monitoring, Network as NetworkView, Relations, Security, Storage, Summary, type R360 } from "../../pages/AwsResource360";
+import { Cost, Monitoring, Network as NetworkView, Security, Storage, Summary, type R360 } from "../../pages/AwsResource360";
+import { ActivityV3, RelationsV3 } from "../aws/resource-parts";
 import { ResourceWorkspace } from "../../pages/AwsResourceWorkspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -154,10 +155,11 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
     if (asked) document.getElementById(`r360-${asked}`)?.scrollIntoView({ block: "start" });
   }, [asked]);
   const Fold = ({ id, title, sub, children }: { id: string; title: string; sub?: ReactNode; children: ReactNode }) => (
-    <details id={`r360-${id}`} open={open(id) || undefined} className="group rounded-xl border bg-card">
-      <summary className="flex cursor-pointer items-baseline justify-between gap-3 px-5 py-3.5 select-none">
-        <span className="font-heading text-base font-medium">{title}</span>
-        <span className="text-sm text-muted-foreground">{sub}</span>
+    <details id={`r360-${id}`} open={open(id) || undefined} className="group scroll-mt-20 rounded-2xl border bg-sidebar">
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-2xl px-5 py-3.5 transition-colors select-none hover:bg-accent/40 [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) group-open:rotate-90" />
+        <span className="flex-1 font-heading text-base font-semibold">{title}</span>
+        <span className="truncate text-sm text-muted-foreground">{sub}</span>
       </summary>
       <div className="legacy border-t px-5 py-4">{children}</div>
     </details>
@@ -179,7 +181,7 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
           </div>
           <div id="r360-activity">
             <Section title="What changed" description="Configuration changes first; AWS API calls on it below." action={<Link to="/activity" className="text-sm text-primary hover:underline">Activity log</Link>}>
-              <div className="legacy"><Activity x={x} /></div>
+              <ActivityV3 x={x} />
             </Section>
           </div>
         </div>
@@ -198,7 +200,7 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
       </div>
       <div id="r360-relations">
         <Section title="How it connects" description={note("relations") ? `${note("relations")} thing${note("relations") === 1 ? "" : "s"} depend on it` : "What it uses and what uses it, each link with its evidence"}>
-          <div className="legacy"><Relations x={x} /></div>
+          <RelationsV3 x={x} />
         </Section>
       </div>
       <Fold id="monitoring" title="Health and metrics" sub={`${x.monitoring.alarms.length} alarm${x.monitoring.alarms.length === 1 ? "" : "s"} defined`}>

@@ -7,13 +7,13 @@ import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
 import { firstSentence, readResult } from "../../facts";
 import { healthMeaningOf } from "../../meaning";
-import { BeforeAfter, EvidenceLanes } from "../../console/EvidenceTimeline";
-import { TimeChart } from "../../console/TimeChart";
-import { CauseForm, SeenBefore, SIDE_LABEL, type CauseOption, type CauseSide, type SeenBeforeData } from "../../pages/Known";
-import { CauseMap, Observed, type IssueData } from "../../pages/IssueWhy";
+import { SIDE_LABEL, type CauseOption, type CauseSide, type SeenBeforeData } from "../../pages/Known";
+import type { IssueData } from "../../pages/IssueWhy";
 import { LEVEL_LABEL, ref, type Situation } from "../../pages/Situations";
-import { ImpactPanel } from "../../pages/Topology";
 import { downloadCsv } from "../../pages/Reports";
+import { LineChart } from "../charts";
+import { BeforeAfterV3, CauseFormV3, CauseMapV3, EvidenceLanesV3, ObservedV3, SeenBeforeV3 } from "../investigation-parts";
+import { ImpactSection } from "./Topology";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -29,7 +29,8 @@ import { useCrumb } from "../crumbs";
 // ruled out, and has it recovered?" GET /api/situations/:id, /api/issues/:root, /api/issues/:root/volume.
 // Writes (engineers and up): acknowledge, assign, merge, split, notes, confirmed cause, re-run the read-only
 // investigation. Causes come from explicit rules, never AI, and stay hypotheses until an engineer confirms them.
-// The evidence lanes, before/after, impact panel and cause map are the existing views, embedded (class "legacy").
+// Evidence lanes, before/after, cause map, seen before and the cause form are V3 parts (../investigation-parts.tsx);
+// the impact diagram is the Topology Impact view's own section.
 
 const at = (iso: string | null | undefined, tz?: string) =>
   iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", ...(tz ? { timeZone: tz } : {}) }) : "—";
@@ -253,7 +254,7 @@ export function AlarmPage() {
             </p>
           )}
           {!closed && data.situation?.seen_before ? (
-            <div className="legacy"><SeenBefore data={data.situation.seen_before as SeenBeforeData} /></div>
+            <SeenBeforeV3 data={data.situation.seen_before as SeenBeforeData} framed />
           ) : null}
         </div>
       </Section>
@@ -272,7 +273,7 @@ export function AlarmPage() {
             )}
             <p className="px-5 pt-3 text-xs text-muted-foreground">Not observed means the check didn't find it in the period it read. It doesn't prove it can't happen.</p>
           </Section>
-          <div className="legacy flex flex-col gap-4"><Observed d={data} /></div>
+          <ObservedV3 d={data} />
         </div>
         <div className="flex min-w-0 flex-col gap-5">
           <Section title="Impact" description={data.sameCause > 0 ? `${data.sameCause} more alarm${data.sameCause === 1 ? "" : "s"} in the same situation` : undefined}>
@@ -313,7 +314,7 @@ export function AlarmPage() {
           </Section>
         </div>
       </div>
-      {data.map && <div className="legacy"><CauseMap m={data.map} /></div>}
+      {data.map && <CauseMapV3 m={data.map} />}
     </V3Page>
   );
 }
@@ -542,19 +543,17 @@ export function SituationPage() {
           <SavedEvidence items={s.evidence ?? []} />
           {(points?.length ?? 0) > 0 && (
             <Section title="Events received around the start" description={`Events per 5 minutes · ${volume.data?.source ?? "Splunk"}`}>
-              <div className="legacy">
-                <TimeChart
-                  label="Events received over 24 hours, with the problem start marked"
-                  unit="events"
-                  height={200}
-                  series={[{ name: "Events", points: (points ?? []).map((p) => ({ t: new Date(p.start).getTime(), v: p.count })) }]}
-                  marker={{ t: new Date(r?.lastEvent ?? s.opened_at).getTime(), label: "Stopped" }}
-                  limits={volume.data?.band ? [{ value: volume.data.band.low, label: "Normal low", tone: "muted" }] : []}
-                />
-              </div>
+              <LineChart
+                label="Events received over 24 hours, with the problem start marked"
+                unit="events"
+                height={200}
+                series={[{ name: "Events", tone: "primary", points: (points ?? []).map((p) => ({ t: new Date(p.start).getTime(), v: p.count })) }]}
+                marker={{ t: new Date(r?.lastEvent ?? s.opened_at).getTime(), label: "Stopped" }}
+                limits={volume.data?.band ? [{ value: volume.data.band.low, label: "Normal low", tone: "unk" }] : []}
+              />
             </Section>
           )}
-          {rootId && <div className="legacy"><EvidenceLanes issueId={rootId} /></div>}
+          {rootId && <EvidenceLanesV3 issueId={rootId} />}
           <Section
             title={`Alarms (${s.members.length})`}
             description="Each alarm keeps its own full evidence."
@@ -614,7 +613,7 @@ export function SituationPage() {
               <p className="px-5 pt-3 text-xs text-muted-foreground">Not observed means the check didn't find it in the queried period. It doesn't prove it can't happen.</p>
             </Section>
             <Section title="Known problems" description={a.seenBefore ? "Context, not proof of this cause" : "None matched"}>
-              {a.seenBefore ? <div className="legacy"><SeenBefore data={a.seenBefore} /></div> : <p className="text-sm text-muted-foreground">OpsX has not seen this problem before.</p>}
+              {a.seenBefore?.matches.length ? <SeenBeforeV3 data={a.seenBefore} /> : <p className="text-sm text-muted-foreground">OpsX has not seen this problem before.</p>}
             </Section>
             <RelatedPanel situationId={s.id} />
             <Section title="Changes" description="Linked, or within 2 hours of the start">
@@ -666,8 +665,8 @@ export function SituationPage() {
 
       {show("impact") && (
         <div className="flex flex-col gap-5">
-          {r?.map ? <div className="legacy"><CauseMap m={r.map} /></div> : <Chain s={s} />}
-          {s.customer_id && rootId && !s.closed_at && <div className="legacy"><ImpactPanel customerId={s.customer_id} issue={rootId} compact /></div>}
+          {r?.map ? <CauseMapV3 m={r.map} /> : <Chain s={s} />}
+          {s.customer_id && rootId && !s.closed_at && <ImpactSection customerId={s.customer_id} issue={rootId} node={null} compact />}
           {a.potential?.total ? <p className="text-sm text-muted-foreground">{a.potential.total} more possibly affected: {a.potential.why}</p> : null}
         </div>
       )}
@@ -750,7 +749,7 @@ export function SituationPage() {
               </ul>
             )}
           </Section>
-          {rootId && <div className="legacy"><BeforeAfter issueId={rootId} needed={needed} /></div>}
+          {rootId && <BeforeAfterV3 issueId={rootId} needed={needed} />}
         </div>
       )}
     </V3Page>
@@ -858,15 +857,13 @@ function WorkOnIt({ s, reload }: { s: Detail; reload: () => void }) {
           </div>
         )}
         {canAct && !open && !s.merged_into && s.analysis.closedBy === "verified" && (
-          <div className="legacy">
-            <CauseForm
-              key={`${s.cause}|${s.cause_side}|${s.cause_note}`}
-              situationId={s.id}
-              causes={s.causes}
-              current={{ cause: s.cause, side: s.cause_side ?? null, note: s.cause_note ?? null }}
-              onSaved={reload}
-            />
-          </div>
+          <CauseFormV3
+            key={`${s.cause}|${s.cause_side}|${s.cause_note}`}
+            situationId={s.id}
+            causes={s.causes}
+            current={{ cause: s.cause, side: s.cause_side ?? null, note: s.cause_note ?? null }}
+            onSaved={reload}
+          />
         )}
         {canAct && (
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (note.trim()) act(`/situations/${s.id}/notes`, { text: note }).then((ok) => ok && setNote("")); }}>

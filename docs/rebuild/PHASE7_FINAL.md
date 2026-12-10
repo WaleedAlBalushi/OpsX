@@ -25,6 +25,29 @@ Branch: `rebuild/opsx-v3`. `main` untouched. Dev 1's uncommitted Recovery files 
 
 No API, database, permission, approval or audit change. No new dependency.
 
+### 2b. Part 2 — older parts inside new pages rebuilt (V3)
+
+Each old part kept its API, its words for what is and isn't proven, and its write rules; only the drawing changed. The
+old components stay for the `/classic` pages.
+
+| Where | Old part (class `legacy`) → new | New file |
+|---|---|---|
+| Alarm page | Expected vs observed (old bar charts) → V3 bars with labelled limit lines and time-window switch; Seen before; Cause and impact map (found → where → carries → who is harmed, arrows between columns) | `web/src/app/investigation-parts.tsx` |
+| Situation page | Events chart → V3 line chart with a "Stopped" marker; Aligned evidence lanes (heat cells, start line, legend, events folded); Known problems; Cause map; Impact diagram → the Topology Impact section (`compact`); Before and after (three cards with healthy-share bars); Confirmed-cause form (side chosen on cards) | `investigation-parts.tsx`, `app/pages/Topology.tsx` (`ImpactSection` exported) |
+| Fleet map (all six views) | Selected-resource panel and the add/edit component form → V3 panel: state and evidence words, facts, checks, open alarms, relationships with direction arrows, audited edits | `web/src/app/topology-panel.tsx` |
+| AWS › Cost | Where the money goes (services as folding rows with share bars, usage-type tables, Region/account/charge-type bar lists); Increases and their evidence (three evidence columns per service); Reconcile the figures (figure cards + explained differences); read-only billing policy | `web/src/app/aws/cost-parts.tsx` |
+| AWS › resource page | What changed (timeline of OpsX diffs and CloudTrail calls, AWS Config history on request); How it connects (depends on → this resource → potential blast radius, every AWS link folded with its call and field); fold-out sections get an open/close arrow | `web/src/app/aws/resource-parts.tsx` |
+| Reports | Monthly service report, Host not reporting (gaps) and Operational health → V3 report documents; the gap report adds a timeline of when each source stopped (open gaps red, unreadable periods grey) | `web/src/app/report-docs.tsx` |
+| Old labels everywhere | Last uppercase tracked labels (topology cards, workflow node category, AWS matrix, report kickers, playbook conclusion) → sentence case | `console/console.css`, `pages/aws.css`, `pages/Reports.tsx`, `pages/Playbooks.tsx` |
+
+Charts gained two options used above: limit lines on `BandBars`, a time marker on `LineChart` (`web/src/app/charts.tsx`).
+
+Kept as the existing, reviewed components on purpose (they write, ask for credentials or approvals, and a redraw
+without a browser check is not worth the risk): AWS operations and templates, the resource Manage panel and next
+steps, billing connection forms, Connections' new-connection form, policy controls in Automation, mail settings,
+the workflow studio. They follow the new tokens and sentence case. Remaining read-only embeds (Daily, Ingestion, AWS,
+Host and Evidence report documents; AWS security/monitoring/network/storage detail; customer telemetry tabs) are next.
+
 ## 3. Customer questions → where the overview answers them
 
 | Question (owner) | Answer on `/customers/:id` |
@@ -57,17 +80,20 @@ build = `npm run build` (tsc + vite); unit = `npm test`; browser = checked in a 
 | Customers › Telemetry (Sources, Matrix, History, Volume & quality, Blind spots, Delivery check) | Kept | ✅ | ✅ | ⏳ |
 | Customers › Ingestion & licence (All, Customer detail, Capacity) | Kept | ✅ | ✅ | ⏳ |
 | Customers › Baselines | Kept | ✅ | – | ⏳ |
-| Problems › Queue, Situations & maintenance, investigation pages, AWS problems | Kept | ✅ | ✅ | ⏳ |
+| Problems › Queue, Situations & maintenance, AWS problems | Kept | ✅ | ✅ | ⏳ |
+| Problems › Alarm and situation pages (all five views) | Improved (part 2) | ✅ | – | ⏳ |
 | Infrastructure › Configuration (Explorer, Effective, Changes, Access) | Kept | ✅ | ✅ | ⏳ |
 | Infrastructure › Server files (Explorer, Access) | Kept | ✅ | – | ⏳ |
-| Infrastructure › Cloud (Overview, Resources, Security, Cost, Accounts, resource pages) | Kept | ✅ | ✅ | ⏳ |
-| Infrastructure › Fleet map (Fleet, Architecture, Telemetry flow, Impact, Dependencies, AWS network) | Kept | ✅ | ✅ | ⏳ |
+| Infrastructure › Cloud (Overview, Resources, Security, Accounts) | Kept | ✅ | ✅ | ⏳ |
+| Infrastructure › Cloud › Cost (Details, Data) and resource pages | Improved (part 2) | ✅ | – | ⏳ |
+| Infrastructure › Fleet map (Fleet, Architecture, Telemetry flow, Impact, Dependencies, AWS network) | Improved (part 2: resource panel) | ✅ | ✅ | ⏳ |
 | Infrastructure › Recovery & Portability (Dev 1) | Kept, untouched | ✅ | ✅ | ⏳ |
 | Search › Search studio (Search, Library, Macros, Runs, Access) | Kept | ✅ | – | ⏳ |
 | Changes › Change requests (waiting, scheduled, history, form, detail, decide) | Kept | ✅ | – | ⏳ |
 | Changes › Operations, Timeline, Activity log | Kept | ✅ | – | ⏳ |
 | Automation › Workflows, Runs & approvals, Playbooks, Access (servers, commands, API integrations) | Kept | ✅ | – | ⏳ |
-| Reports › Reports, KPIs | Kept | ✅ | – | ⏳ |
+| Reports › Service, Host not reporting, Operational health | Improved (part 2) | ✅ | – | ⏳ |
+| Reports › other documents, KPIs | Kept | ✅ | – | ⏳ |
 | Settings › Add connection, Connections (4 views), Integrations & access, Users & roles, Email sign-in, Audit log, Platform health, Lab & scenarios, My account | Kept | ✅ | – | ⏳ |
 | Shell › sidebar, search (Ctrl K), header controls, user menu, theme | Improved | ✅ | ✅ | ⏳ |
 
@@ -84,6 +110,8 @@ show exports. When Dev 1 commits, a rebase onto this commit has no overlapping f
 ## 6. Tests
 
 - `web`: `npm run build` (tsc + vite) passes; `npm test` 14 files, 90 tests pass (4 new for header controls).
+  Part 2: build passes again, the same 90 web and 867 server tests pass. The new parts are drawing code over the same
+  API responses; they get their check in the browser pass.
 - `server`: unchanged; `npm run build` passes and `npm test` 80 files, 867 tests pass (regression check).
 - `docs/CODE_MAP.md` is not updated in this commit on purpose: Dev 1 has uncommitted edits to it. The two new files
   (`web/src/app/header-controls.test.ts`, this document) are to be added to it after Dev 1 commits.
@@ -97,8 +125,8 @@ show exports. When Dev 1 commits, a rebase onto this commit has no overlapping f
 - Attributable AWS cost uses OpsX's allocation rules for the current month; cost per resource stays unavailable by
   design (Cost Explorer opt-in, PHASE5_DESIGN §9).
 - Backups on the customer overview cover servers with the recovery agent; servers without it are listed in Recovery.
-- Several sub-views still embed older components (class `legacy`): they follow the new tokens but keep their own
-  layout until rebuilt (Investigation detail parts, AWS cost and resource parts, Reports' gap document, Topology parts).
+- Part 2 rebuilt the investigation, topology panel, AWS cost, AWS resource and three report documents (§2b). The
+  components listed at the end of §2b still embed older layouts; they follow the new tokens and sentence case.
 
 ## 8. Deployment
 

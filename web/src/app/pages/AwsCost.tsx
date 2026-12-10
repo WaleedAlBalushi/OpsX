@@ -3,16 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
-import {
-  Breakdown,
-  ConnectionCard,
-  Increases,
-  NewBilling,
-  PolicyCard,
-  Reconcile,
-  type Billing,
-  type Cost,
-} from "../../pages/AwsCost";
+import { ConnectionCard, NewBilling, type Billing, type Cost } from "../../pages/AwsCost";
+import { BreakdownV3, IncreasesV3, PolicyCardV3, ReconcileV3 } from "../aws/cost-parts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useSlots, ChartTip } from "../charts";
@@ -172,9 +164,7 @@ export function AwsCostV3({ Frame }: { Frame: Frame }) {
             <NewBilling onDone={list.reload} />
           </div>
         )}
-        <div className="legacy">
-          <PolicyCard />
-        </div>
+        <PolicyCardV3 />
       </Frame>
     );
   return (
@@ -878,9 +868,7 @@ function Trends({ d, c, cError }: { d: Finance; c: Cost | undefined; cError: unk
         {!c && !cError ? (
           <LoadingBlock rows={3} />
         ) : c ? (
-          <div className="legacy">
-            <Increases c={c} />
-          </div>
+          <IncreasesV3 c={c} />
         ) : null}
       </Section>
     </div>
@@ -897,9 +885,7 @@ function BreakdownView({ d, c, cError }: { d: Finance; c: Cost | undefined; cErr
         {!c && !cError ? (
           <LoadingBlock rows={4} />
         ) : c ? (
-          <div className="legacy">
-            <Breakdown c={c} />
-          </div>
+          <BreakdownV3 c={c} />
         ) : null}
       </Section>
       {d.unavailable.map((x) => (
@@ -1218,16 +1204,17 @@ function DataView({ d, c, b, reload }: { d: Finance | undefined; c: Cost | undef
       )}
       {c && (
         <Section title="Reconcile the figures" description="Why month to date, charge types, budgets and the forecast differ, with each figure's definition and source.">
-          <div className="legacy">
-            <Reconcile c={c} />
-          </div>
+          <ReconcileV3 c={c} />
         </Section>
       )}
       <Section title="Billing connection" description={b.name}>
-        <div className="legacy space-y-3">
-          <ConnectionCard b={b} reload={reload} />
-          {admin && <NewBilling onDone={reload} />}
-          <PolicyCard />
+        <div className="space-y-3">
+          {/* The connection settings and the new-connection form (credentials) stay the existing, reviewed forms. */}
+          <div className="legacy space-y-3">
+            <ConnectionCard b={b} reload={reload} />
+            {admin && <NewBilling onDone={reload} />}
+          </div>
+          <PolicyCardV3 />
         </div>
       </Section>
     </div>

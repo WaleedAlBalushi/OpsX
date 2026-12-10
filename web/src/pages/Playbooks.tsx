@@ -304,11 +304,8 @@ export function Playbooks() {
           )}
           {result && (
             <div className="conclusion">
-              <span
-                className="small"
-                style={{ fontWeight: 600, letterSpacing: "0.04em" }}
-              >
-                CONCLUSION · HYPOTHESIS, NOT A FACT
+              <span className="small" style={{ fontWeight: 500 }}>
+                Conclusion · a hypothesis, not a fact
               </span>
               <span>{result.conclusion}</span>
               {result.next?.length ? (

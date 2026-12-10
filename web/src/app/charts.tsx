@@ -60,16 +60,19 @@ export function BandBars({
   label,
   height = 150,
   axis,
+  lines = [],
 }: {
   points: Array<{ key: string; value: number | null; tone: Tone; tip: string }>;
   band?: { low: number; high: number; label: string };
   label: string;
   height?: number;
   axis?: [string, string];
+  /** Limit lines (an allowance, an allowed silence), dashed and labelled at the right edge. */
+  lines?: Array<{ value: number; label: string; tone: Tone }>;
 }) {
   // HTML bars, not a stretched SVG (design language §6, bar chart against a limit): crisp at any width, rounded tops,
   // a dashed "normal" band, missing hours as dashed stubs labelled by the tip. Same props as before.
-  const max = Math.max(1, band?.high ?? 0, ...points.map((p) => p.value ?? 0)) * 1.1;
+  const max = Math.max(1, band?.high ?? 0, ...lines.map((l) => l.value), ...points.map((p) => p.value ?? 0)) * 1.1;
   const pct = (v: number) => Math.min(100, (v / max) * 100);
   const w = 100 / Math.max(1, points.length);
   const { i: hot, handlers } = useSlots(points.length);
@@ -85,6 +88,11 @@ export function BandBars({
               style={{ bottom: `${pct(band.low)}%`, height: `${Math.max(1, pct(band.high) - pct(band.low))}%` }}
             />
           )}
+          {lines.map((l) => (
+            <div key={l.label} aria-hidden className="pointer-events-none absolute right-0 left-0 z-10 border-t border-dashed" style={{ bottom: `${pct(l.value)}%`, borderColor: FILL[l.tone] }}>
+              <span className="absolute right-0 bottom-0.5 rounded-sm bg-card/90 px-1 text-[10.5px] leading-tight" style={{ color: FILL[l.tone] }}>{l.label}</span>
+            </div>
+          ))}
           {points.map((p, i) => (
             <div key={p.key} className="relative flex h-full min-w-[3px] flex-1 items-end">
               {p.value === null ? (
@@ -116,12 +124,15 @@ export function LineChart({
   label,
   unit,
   height = 170,
+  marker,
 }: {
   series: Array<{ name: string; tone: Tone | "primary"; dashed?: boolean; points: Array<{ t: number; v: number | null }> }>;
   limits?: Array<{ value: number; label: string; tone: Tone }>;
   label: string;
   unit: string;
   height?: number;
+  /** One moment on the time axis (e.g. when data stopped), drawn as a labelled vertical line. */
+  marker?: { t: number; label: string };
 }) {
   const all = series.flatMap((s) => s.points);
   const ts = all.map((p) => p.t);
@@ -205,10 +216,22 @@ export function LineChart({
           {series.map((s) => (
             <path key={s.name} d={path(s.points)} fill="none" stroke={FILL[s.tone]} strokeWidth="1.8" strokeDasharray={s.dashed ? "3 2" : undefined} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
           ))}
+          {marker && marker.t >= t0 && marker.t <= t1 && (
+            <line x1={x(marker.t)} x2={x(marker.t)} y1="0" y2={height} stroke="var(--color-status-bad)" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+          )}
           {hoverT !== null && (
             <line x1={x(hoverT)} x2={x(hoverT)} y1="0" y2={height} stroke="var(--color-muted-foreground)" strokeWidth="1" strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
           )}
         </svg>
+        {marker && marker.t >= t0 && marker.t <= t1 && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-0 rounded-sm bg-status-bad/12 px-1 text-[10.5px] font-medium text-status-bad"
+            style={x(marker.t) > 70 ? { right: `${100 - x(marker.t)}%`, marginRight: 4 } : { left: `${x(marker.t)}%`, marginLeft: 4 }}
+          >
+            {marker.label} · {fmt(marker.t)}
+          </span>
+        )}
         {hoverT !== null &&
           series.map((s) => {
             const v = valueAt(s, hoverT);

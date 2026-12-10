@@ -8,7 +8,8 @@ import { customerParam } from "../../scope-url";
 import { useLoad } from "../../ui";
 import { Canvas, CanvasLegend, type CanvasNode } from "../../topology/Canvas";
 import { useElk } from "../../topology/elk";
-import { NodeForm, NodePanel, useCanEdit } from "../../topology/NodePanel";
+import { useCanEdit } from "../../topology/NodePanel";
+import { NodeFormV3 as NodeForm, NodePanelV3 as NodePanel } from "../topology-panel";
 import {
   architectureView,
   autoLayout,
@@ -177,7 +178,7 @@ function Inspector({ title, onClose, children }: { title: ReactNode; onClose: ()
   if (!wide)
     return (
       <SidePanel open onClose={onClose} title={title}>
-        <div className="legacy">{children}</div>
+        {children}
       </SidePanel>
     );
   return (
@@ -186,7 +187,7 @@ function Inspector({ title, onClose, children }: { title: ReactNode; onClose: ()
         <h2 className="min-w-0 flex-1 font-heading text-base font-medium break-words">{title}</h2>
         <Button size="icon" variant="ghost" className="size-7" aria-label="Close" onClick={onClose}><X /></Button>
       </header>
-      <div className="legacy overflow-y-auto p-4">{children}</div>
+      <div className="overflow-y-auto p-4">{children}</div>
     </aside>
   );
 }
@@ -260,7 +261,7 @@ export function FleetPage() {
                   ) : node ? (
                     <>
                       <NodePanel node={node} graph={data} vocabulary={vocabulary} customerId={node.customerId} onSelect={setSel} onChanged={reload} connecting={connect.from === node.key} onConnect={() => connect.toggle(node.key)} />
-                      {node.customerId && <Link className="btn btn-sm" to={`/topology/architecture?customer=${node.customerId}`}>Open customer architecture</Link>}
+                      {node.customerId && <Button size="sm" variant="outline" className="mt-3" asChild><Link to={`/topology/architecture?customer=${node.customerId}`}>Open customer architecture</Link></Button>}
                     </>
                   ) : null}
                 </Inspector>
@@ -472,7 +473,8 @@ export function FlowPage() {
 // ---------------------------------------------------------------------------------------------------------------
 // Impact
 
-function ImpactSection({ customerId, issue, node }: { customerId: string; issue: string | null; node: string | null }) {
+/** What a problem (or a resource failing) could reach. Also the Impact view of an investigation (`compact`). */
+export function ImpactSection({ customerId, issue, node, compact }: { customerId: string; issue: string | null; node: string | null; compact?: boolean }) {
   const graph = useLoad(() => api.get<Graph>(`/topology/customers/${customerId}`), [customerId]);
   const qs = issue ? `issue=${issue}` : node ? `node=${encodeURIComponent(node)}` : "";
   const impact = useLoad(() => (qs ? api.get<{ start: string | null; entries: ImpactEntry[] }>(`/topology/customers/${customerId}/impact?${qs}`) : Promise.resolve(null)), [customerId, qs]);
@@ -517,8 +519,13 @@ function ImpactSection({ customerId, issue, node }: { customerId: string; issue:
           )
         }
       >
-        <Canvas label="Impact diagram" nodes={drawing.items} links={drawing.links} positions={drawing.positions} selected={sel} onSelect={setSel} height={480} />
+        <Canvas label="Impact diagram" nodes={drawing.items} links={drawing.links} positions={drawing.positions} selected={sel} onSelect={setSel} height={compact ? 360 : 480} />
       </Stage>
+      {compact && (
+        <Link className="self-start text-sm text-primary hover:underline" to={`/topology/impact?customer=${customerId}&${issue ? `issue=${issue}` : `node=${encodeURIComponent(node ?? "")}`}`}>
+          Open in Impact view
+        </Link>
+      )}
     </>
   );
 }
@@ -653,7 +660,7 @@ export function DependenciesPage() {
                 </Stage>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <Section title="Evidence">
-                    <div className="legacy"><NodePanel node={node} graph={data} vocabulary={vocabulary} customerId={id} onSelect={select} /></div>
+                    <NodePanel node={node} graph={data} vocabulary={vocabulary} customerId={id} onSelect={select} />
                   </Section>
                   <Section title="By relationship type">
                     {byRelation.length === 0 ? (

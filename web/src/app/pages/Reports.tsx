@@ -6,16 +6,17 @@ import { useInScope, useScope } from "../../scope";
 import { customerParam } from "../../scope-url";
 import { useLoad } from "../../ui";
 import { Coverage } from "../../pages/Coverage";
-import { AwsDoc, CATALOG, DailyReport, EvidenceDoc, GapDoc, HostDoc, IngestionDoc, OperationsDoc, ServiceDoc, type Customer, type ReportKey } from "../../pages/Reports";
+import { AwsDoc, CATALOG, DailyReport, EvidenceDoc, HostDoc, IngestionDoc, type Customer, type ReportKey } from "../../pages/Reports";
+import { GapDocV3, OperationsDocV3, ServiceDocV3 } from "../report-docs";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock } from "../page";
 import { ReportsFrame } from "./Kpis";
 
 // Reports & Evidence · Reports (V3). "Which report do I need, for whom, and over what period?" Choose a report, then
-// its customer and period; every report says what was measured and what wasn't available. The report documents are
-// print-ready and stay as they are (embedded). Owner APIs: /api/customers, /api/changes, /api/situations, and each
-// report's own /api/reports/... endpoint.
+// its customer and period; every report says what was measured and what wasn't available. The service, gap and
+// operational health documents are V3 (../report-docs.tsx); the others are the existing print-ready documents,
+// embedded. Owner APIs: /api/customers, /api/changes, /api/situations, and each report's own /api/reports/... endpoint.
 
 export function ReportsPage() {
   const customers = useLoad(() => api.get<Customer[]>("/customers"));
@@ -117,12 +118,12 @@ export function ReportsPage() {
             {ready && <Button variant="outline" size="sm" className="ml-auto" onClick={() => window.print()}><Printer /> Print</Button>}
           </div>
           {!ready && <EmptyNote title={entry.key === "evidence" ? "Choose an investigation or a change" : "Choose a customer to build this report"} />}
-          {ready && (
+          {ready && entry.key === "service" && customer && <ServiceDocV3 customer={customer} />}
+          {ready && entry.key === "gaps" && customer && <GapDocV3 customer={customer} period={period} />}
+          {ready && entry.key === "operations" && customer && <OperationsDocV3 customer={customer} period={period} />}
+          {ready && !["service", "gaps", "operations"].includes(entry.key) && (
             <div className="legacy rp-doc">
-              {entry.key === "service" && customer && <ServiceDoc customer={customer} />}
               {entry.key === "daily" && customer && <DailyReport customer={customer} />}
-              {entry.key === "gaps" && customer && <GapDoc customer={customer} period={period} />}
-              {entry.key === "operations" && customer && <OperationsDoc customer={customer} period={period} />}
               {entry.key === "ingestion" && <IngestionDoc />}
               {entry.key === "aws" && <AwsDoc />}
               {entry.key === "coverage" && (
