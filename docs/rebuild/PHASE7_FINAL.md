@@ -66,36 +66,37 @@ Host and Evidence report documents; AWS security/monitoring/network/storage deta
 ## 4. Coverage matrix (every section and view in `nav.ts`)
 
 Legend: **Kept** = present and working before this pass, restyled by the token and header changes; **Improved** = changed in this pass;
-build = `npm run build` (tsc + vite); unit = `npm test`; browser = checked in a browser on real data.
+build = `npm run build` (tsc + vite); unit = `npm test`; browser = loaded on real lab data in the part 3 sweep (§6b):
+no error block, no sideways overflow, no capital labels at 1440; key pages also at 960 and 768.
 
 | Section › item › views | Status | build | unit | browser |
 |---|---|---|---|---|
-| Home › Shift board (brief, needs you now, customers, data path, ingestion, signal pulse, AWS) | Improved | ✅ | ✅ | ⏳ |
-| Home › Previous Home (`/home/previous`, hidden) | Kept | ✅ | – | ⏳ |
-| Customers › list (cards, table, filters, add customer) | Kept | ✅ | ✅ | ⏳ |
-| Customer › Overview | Improved | ✅ | – | ⏳ |
-| Customer › Environment, Telemetry (8 views), Problems (2), Changes (5), Map (3), Evidence (2), Setup | Kept | ✅ | ✅ | ⏳ |
-| Customers › Servers, Server workspace (Overview, Splunk, Files, Logs, Activity) | Kept | ✅ | – | ⏳ |
-| Customers › Splunk (Environments, Performance, Diagnostics, Scheduled searches, Forwarders) | Kept | ✅ | – | ⏳ |
-| Customers › Telemetry (Sources, Matrix, History, Volume & quality, Blind spots, Delivery check) | Kept | ✅ | ✅ | ⏳ |
-| Customers › Ingestion & licence (All, Customer detail, Capacity) | Kept | ✅ | ✅ | ⏳ |
-| Customers › Baselines | Kept | ✅ | – | ⏳ |
-| Problems › Queue, Situations & maintenance, AWS problems | Kept | ✅ | ✅ | ⏳ |
+| Home › Shift board (brief, needs you now, customers, data path, ingestion, signal pulse, AWS) | Improved | ✅ | ✅ | ✅ |
+| Home › Previous Home (`/home/previous`, hidden) | Kept | ✅ | – | ✅ |
+| Customers › list (cards, table, filters, add customer) | Kept | ✅ | ✅ | ✅ |
+| Customer › Overview | Improved | ✅ | – | ✅ |
+| Customer › Environment, Telemetry (8 views), Problems (2), Changes (5), Map (3), Evidence (2), Setup | Kept | ✅ | ✅ | ✅ |
+| Customers › Servers, Server workspace (Overview, Splunk, Files, Logs, Activity) | Kept | ✅ | – | ✅ |
+| Customers › Splunk (Environments, Performance, Diagnostics, Scheduled searches, Forwarders) | Kept | ✅ | – | ✅ |
+| Customers › Telemetry (Sources, Matrix, History, Volume & quality, Blind spots, Delivery check) | Kept | ✅ | ✅ | ✅ |
+| Customers › Ingestion & licence (All, Customer detail, Capacity) | Kept | ✅ | ✅ | ✅ |
+| Customers › Baselines | Kept | ✅ | – | ✅ |
+| Problems › Queue, Situations & maintenance, AWS problems | Kept | ✅ | ✅ | ✅ |
 | Problems › Alarm and situation pages (all five views) | Improved (part 2) | ✅ | – | ✅ alarm, Evidence, Impact |
-| Infrastructure › Configuration (Explorer, Effective, Changes, Access) | Kept | ✅ | ✅ | ⏳ |
-| Infrastructure › Server files (Explorer, Access) | Kept | ✅ | – | ⏳ |
-| Infrastructure › Cloud (Overview, Resources, Security, Accounts) | Kept | ✅ | ✅ | ⏳ |
+| Infrastructure › Configuration (Explorer, Effective, Changes, Access) | Kept | ✅ | ✅ | ✅ |
+| Infrastructure › Server files (Explorer, Access) | Kept | ✅ | – | ✅ |
+| Infrastructure › Cloud (Overview, Resources, Security, Accounts) | Kept | ✅ | ✅ | ✅ |
 | Infrastructure › Cloud › Cost (Details, Data) and resource pages | Improved (part 2) | ✅ | – | ✅ Details, resource |
 | Infrastructure › Fleet map (Fleet, Architecture, Telemetry flow, Impact, Dependencies, AWS network) | Improved (part 2: resource panel) | ✅ | ✅ | ✅ Dependencies |
-| Infrastructure › Recovery & Portability (Dev 1) | Kept, untouched | ✅ | ✅ | ⏳ |
-| Search › Search studio (Search, Library, Macros, Runs, Access) | Kept | ✅ | – | ⏳ |
-| Changes › Change requests (waiting, scheduled, history, form, detail, decide) | Kept | ✅ | – | ⏳ |
-| Changes › Operations, Timeline, Activity log | Kept | ✅ | – | ⏳ |
-| Automation › Workflows, Runs & approvals, Playbooks, Access (servers, commands, API integrations) | Kept | ✅ | – | ⏳ |
+| Infrastructure › Recovery & Portability (Dev 1) | Kept, untouched | ✅ | ✅ | ✅ |
+| Search › Search studio (Search, Library, Macros, Runs, Access) | Kept | ✅ | – | ✅ |
+| Changes › Change requests (waiting, scheduled, history, form, detail, decide) | Kept | ✅ | – | ✅ |
+| Changes › Operations, Timeline, Activity log | Kept | ✅ | – | ✅ |
+| Automation › Workflows, Runs & approvals, Playbooks, Access (servers, commands, API integrations) | Kept | ✅ | – | ✅ |
 | Reports › Service, Host not reporting, Operational health | Improved (part 2) | ✅ | – | ✅ service, gaps |
-| Reports › other documents, KPIs | Kept | ✅ | – | ⏳ |
-| Settings › Add connection, Connections (4 views), Integrations & access, Users & roles, Email sign-in, Audit log, Platform health, Lab & scenarios, My account | Kept | ✅ | – | ⏳ |
-| Shell › sidebar, search (Ctrl K), header controls, user menu, theme | Improved | ✅ | ✅ | ⏳ |
+| Reports › other documents, KPIs | Kept | ✅ | – | ✅ |
+| Settings › Add connection, Connections (4 views), Integrations & access, Users & roles, Email sign-in, Audit log, Platform health, Lab & scenarios, My account | Kept | ✅ | – | ✅ |
+| Shell › sidebar, search (Ctrl K), header controls, user menu, theme | Improved | ✅ | ✅ | ✅ |
 
 Nothing was removed. `/classic/*` pages remain reachable by address.
 
@@ -124,13 +125,44 @@ show exports. When Dev 1 commits, a rebase onto this commit has no overlapping f
 - `server`: unchanged; `npm run build` passes and `npm test` 80 files, 867 tests pass (regression check).
 - `docs/CODE_MAP.md` is not updated in this commit on purpose: Dev 1 has uncommitted edits to it. The two new files
   (`web/src/app/header-controls.test.ts`, this document) are to be added to it after Dev 1 commits.
-- Browser on real data: **not done yet** — the owner's tunnel to the server (`localhost:15180`) was down during this
-  pass. Per the agreed workflow the owner pulls on the server and the browser pass runs there (widths 1440, 1280, 960,
-  768; light and dark; viewer and engineer).
+- Browser on real data: not possible during part 1 (the tunnel was down); done for part 2 (below) and for the whole
+  product in part 3 (§6b).
+
+## 6b. Part 3 — browser pass of the whole product (10 Dec, real lab data)
+
+How: the current build served through a read-only proxy in front of the owner's tunnel (GET only; a POST was tried and
+refused with 405, so nothing on the server could change). Signed in as the owner (admin). Pages switched inside the app;
+for each page a script waited until no request was pending, then recorded the page title, error blocks, sideways
+overflow, uppercase labels and embedded old components.
+
+| Check | Pages | Result |
+|---|---|---|
+| Every route in the navigation (`nav.ts`), 1440 px | 77 routes: Home, Customers (list, a customer's 8 tabs), Servers, Splunk (5), Telemetry (6), Ingestion (3), Baselines, Problems (queue, situations, AWS problems), Configuration (4), Server files (2), Cloud (5), Fleet map (6), Recovery, Search studio (5), Changes (3 + new), Operations, What changed, Activity, Automation (6), Reports, KPIs, Settings (11), previous Home | All load; no error block; no sideways overflow; no uppercase labels |
+| Narrow widths, 960 and 768 px | 22 key pages (Home, customer overview/environment/telemetry, problem and alarm pages, Splunk, Telemetry, Ingestion, Cloud overview/cost/resource, Dependencies, Recovery, Search, Changes, Workflows, gap report, Connections, Audit log) | No sideways overflow, no error block |
+| Light theme | Alarm page, reports | Readable; hairlines and cards distinct |
+| Visual review (screenshots) | Home, customer overview, alarm, situation (Evidence, Impact), Dependencies, Architecture, Cloud overview and cost, resource page, Recovery, Workflows, Search studio, Connections, reports | See the list of fixes below |
+
+Fixed in part 3: Home's "Needs you now" said "nothing open" while problems were still being read (now "reading…", or
+"couldn't read problems" on an error). Fixed in the part 2 pass (same session): see §6.
+
+Seen, not changed (outside this work or not a display fault):
+- The lab answers slowly through the tunnel (`/api/auth/me` about 4.6 s, the customer profile 3.6 s); a live Splunk
+  volume read on an alarm takes about 20 s. Pages show their loading states meanwhile.
+- Recovery still shows **Export to S3**: Dev 1's uncommitted Phase 6 close removes it; not touched here.
+- Settings › Connections says "6 connections need fixing" and Add connection "1 connection needs attention": they count
+  different sets (all connections and Doctor results vs connections made with the command). Worth one shared wording.
+- Automation › Servers: "0 of 2 servers can be reached" for commands; Search studio: no Splunk allows the admin role
+  yet (set in Search › Access). Both are lab configuration.
+- AWS cost: the biggest usage types show $0.00 while EC2 rose $33.50 (AWS's stored usage-type read); the
+  "Where the money goes" month holds only part of the month's usage types.
+- Some counts have no thousands separator on older views (e.g. "1726 reporting interruptions").
+
+Not covered: the viewer, engineer and SOC lead roles (only an admin session was available; creating test users needs
+your OK), printing, phone widths, and any write (approvals, edits, backups) since the proxy refuses writes by design.
 
 ## 7. Remaining limitations
 
-- Browser verification on real data is pending (§6).
+- Browser pass done as admin on real lab data (§6b); other roles, printing and writes not exercised.
 - Attributable AWS cost uses OpsX's allocation rules for the current month; cost per resource stays unavailable by
   design (Cost Explorer opt-in, PHASE5_DESIGN §9).
 - Backups on the customer overview cover servers with the recovery agent; servers without it are listed in Recovery.

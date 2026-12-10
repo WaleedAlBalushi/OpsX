@@ -127,7 +127,7 @@ export function HomePage() {
         scope={scope}
       />
       <div className="grid grid-cols-12 gap-[22px]">
-        <Panel className="col-span-12 xl:col-span-7" title="Needs you now" sub={list.length ? `${plural(list.length, "problem")}${scope ? ` for ${customer?.name ?? "this customer"}` : ""}` : "nothing open"} right="worst first, then impact" delay={0.05}>
+        <Panel className="col-span-12 xl:col-span-7" title="Needs you now" sub={list.length ? `${plural(list.length, "problem")}${scope ? ` for ${customer?.name ?? "this customer"}` : ""}` : prob.rows ? "nothing open" : prob.error ? "couldn't read problems" : "reading…"} right="worst first, then impact" delay={0.05}>
           <Queue list={list} loading={!prob.rows && !prob.error} selected={openKey} onOpen={openPanel} scoped={!!scope} />
         </Panel>
         <Panel className="col-span-12 xl:col-span-5" title="Customers" sub={scope ? "select again for all customers" : "select one to scope the page"} right="14 days · share of checks healthy" delay={0.1}>
