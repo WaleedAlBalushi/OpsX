@@ -508,7 +508,7 @@ function ConnRow({ k, shared, m }: { k: Conn; shared?: boolean; m: Manage }) {
         {canTest && k.kind === "splunk" && (
           <Button size="sm" variant="outline" disabled={busy === k.id || k.status === "not_tested" || k.status === "failed"} title={k.status === "ok" || k.status === "partial" ? "Find indexes, rhythm, settings and monitor records, and propose a baseline" : "Pass the Connection Doctor first"} onClick={() => void run(k.id, () => api.post(`/connections/${k.id}/discover`))}>Run discovery</Button>
         )}
-        {lead && k.kind === "slack" && <Button size="sm" variant="outline" disabled={busy === k.id} onClick={() => m.notifyTest(k.id)}>{sent === k.id ? <><Check /> Sent</> : "Send test message"}</Button>}
+        {lead && k.kind === "email" && <Button size="sm" variant="outline" disabled={busy === k.id} onClick={() => m.notifyTest(k.id)}>{sent === k.id ? <><Check /> Sent to you</> : "Send test email"}</Button>}
         {(k.last_test_result || k.last_discovery) && <Button size="sm" variant="ghost" aria-expanded={open === k.id} onClick={() => setOpen(open === k.id ? null : k.id)}>{open === k.id ? "Hide result" : "Show result"}</Button>}
         {isAdmin && k.tls_fingerprint && <Button size="sm" variant="ghost" onClick={forget}>Forget certificate</Button>}
         {isAdmin && <Button size="sm" variant="ghost" aria-expanded={editing === k.id} onClick={() => setEditing(editing === k.id ? null : k.id)}>{editing === k.id ? "Close edit" : "Edit"}</Button>}
@@ -538,107 +538,124 @@ function ConnRow({ k, shared, m }: { k: Conn; shared?: boolean; m: Manage }) {
 // Notifications: "Who gets told what, and how does an approval stay safe?"
 
 const WHO_GETS_WHAT: Array<[string, string, string]> = [
-  ["New alarm · Broken, Degraded or Unknown", "Slack channel", "live customers and shared servers · once per cause"],
-  ["Alarm gets worse (→ Broken)", "Slack channel", "same rules"],
-  ["Recovery verified (3 Healthy checks)", "Slack channel", "only if the alarm was sent"],
+  ["New alarm · Broken, Degraded or Unknown", "Email to SOC leads and admins", "live customers and shared servers · once per cause"],
+  ["Alarm gets worse (→ Broken)", "Email to SOC leads and admins", "same rules"],
+  ["Recovery verified (3 Healthy checks)", "Email to SOC leads and admins", "only if the alarm was sent"],
+  ["Backup failed or incomplete", "Email to SOC leads and admins", "every failure; the audit log always has it"],
   ["Maintenance window", "muted", "evidence and issues still recorded"],
   ["Onboarding / shadow customers", "never", "until Go live"],
-  ["Change waiting for approval", "OpsX sidebar badge, and email when a sender is set", "the email only opens OpsX; it never approves by itself"],
+  ["Change waiting for approval", "OpsX sidebar badge, and email to the approver", "the email only opens OpsX; it never approves by itself"],
+  ["Send to manager", "OpsX (Shared with me), and email when chosen", "informs only; never approves or runs anything"],
 ];
 const SAFE_APPROVAL = [
   "Only a SOC lead or admin approves, and never their own request.",
   "Every decision is signed with the person's name and written to the audit log.",
   "Approving opens the maintenance window; it does not run anything.",
-  "A link in Slack or email only opens OpsX, where you sign in (email scanners click links, so a link alone never approves).",
+  "A link in an email only opens OpsX, where you sign in (email scanners click links, so a link alone never approves).",
 ];
+
+interface NotifLog { id: string; at: string; kind: string; subject: string; recipients: number; ok: boolean; detail: string }
+const NOTIF_KIND: Record<string, string> = {
+  "situation.opened": "Alarm",
+  "situation.worse": "Alarm worse",
+  "situation.resolved": "Recovered",
+  "backup.problem": "Backup",
+  test: "Test",
+};
 
 export function NotificationsPage() {
   const role = useAuth().me?.user.role;
   const lead = role === "admin" || role === "soc_lead";
   const conns = useLoad(() => api.get<Conn[]>("/connections"));
-  const issues = useLoad(() =>
-    api.get<{ open: Array<{ id: string; title: string; condition: string; explanation: string; customer_name: string | null; connection_name: string | null; investigation: { conclusion?: string } | null }> }>("/issues"),
-  );
+  const log = useLoad(() => api.get<NotifLog[]>("/connections/notifications/log"));
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const slack = (conns.data ?? []).filter((k) => k.kind === "slack");
+  const [all, setAll] = useState(false);
   const mail = (conns.data ?? []).filter((k) => k.kind === "email");
-  const sample = issues.data?.open[0];
+  // Slack was removed (owner, 11 Dec). Connections made before stay listed under Manage, unused, until an admin removes them.
+  const oldSlack = (conns.data ?? []).filter((k) => k.kind === "slack");
   const test = async (id: string) => {
     setError(null);
     try {
       await api.post(`/connections/${id}/notify-test`);
       setSent(id);
+      log.reload();
     } catch (e) {
       setError(e);
     }
   };
-  const channel = (key: string, name: ReactNode, sub: string, tone: Tone, word: string, action?: ReactNode) => (
-    <li key={key} className="flex flex-wrap items-center justify-between gap-2 py-3">
-      <span>
-        <span className="block text-sm">{name}</span>
-        <span className="block text-xs text-muted-foreground">{sub}</span>
-      </span>
-      <span className="flex items-center gap-2">
-        <StatusBadge tone={tone} label={word} />
-        {action}
-      </span>
-    </li>
-  );
+  const rows = log.data ?? [];
+  const failed = rows.filter((r) => !r.ok).length;
+  const shown = all ? rows : rows.slice(0, 8);
   return (
     <ConnectionsFrame
-      title={conns.data ? (slack.length || mail.length ? "Notifications & approvals" : "No notification channel yet") : "Notifications & approvals"}
-      tone={conns.data && !slack.length && !mail.length ? "unk" : undefined}
-      sub="Who gets told what, where, and how an approval stays safe."
+      title={conns.data ? (mail.length ? "Notifications & approvals" : "No email sender yet") : "Notifications & approvals"}
+      tone={conns.data && !mail.length ? "unk" : undefined}
+      sub="Email is the only channel. Who gets told what, and how an approval stays safe."
     >
       <ErrorBlock error={error ?? conns.error} what="notification channels" />
       {!conns.data && !conns.error && <LoadingBlock rows={5} />}
       {conns.data && (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div className="space-y-4">
-            <Section title="Channels">
-              <ul className="divide-y">
-                {slack.map((k) =>
-                  channel(
-                    k.id,
-                    <><span className="font-medium">Slack</span> · {k.name}</>,
-                    `alarm messages · ${k.has_secret ? "webhook stored" : "no webhook"}`,
-                    k.has_secret ? "ok" : "unk",
-                    k.has_secret ? "Ready" : "No webhook",
-                    lead && <Button size="sm" variant="outline" onClick={() => test(k.id)}>{sent === k.id ? <><Check /> Sent</> : "Send test"}</Button>,
-                  ),
-                )}
-                {mail.map((k) => {
-                  const st = connState(k.status);
-                  return channel(k.id, <><span className="font-medium">Email</span> · {k.name}</>, "change request emails", st.tone, st.word);
-                })}
-              </ul>
-              {slack.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  No Slack channel yet. Add a Slack connection (host hooks.slack.com, webhook URL as the secret) under <Link to="/connections/manage" className="text-primary hover:underline">Connections</Link>.
-                </p>
+            <Section title="Email senders" description="Alarms, backup notices and change emails go out through the organization sender">
+              {mail.length ? (
+                <ul className="divide-y">
+                  {mail.map((k) => {
+                    const st = connState(k.status);
+                    return (
+                      <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium">{k.name}</span>
+                          <span className="block text-xs text-muted-foreground">{k.has_secret ? "credentials stored, encrypted" : "no credentials stored"}</span>
+                        </span>
+                        <span className="flex items-center gap-2">
+                          <StatusBadge tone={st.tone} label={st.word} />
+                          {lead && <Button size="sm" variant="outline" onClick={() => test(k.id)}>{sent === k.id ? <><Check /> Sent to you</> : "Send test email"}</Button>}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">No email sender yet, so nobody is told about alarms. An admin adds one (SMTP or Microsoft 365) under <Link to="/connections/manage" className="text-primary hover:underline">Connections</Link>.</p>
               )}
-              {mail.length === 0 && <p className="mt-2 text-sm text-muted-foreground">No email sender yet. An admin adds one (SMTP or Microsoft 365) under Connections.</p>}
+              {oldSlack.length > 0 && <p className="mt-3 text-xs text-muted-foreground">{oldSlack.length} Slack connection{oldSlack.length > 1 ? "s" : ""} from before stay{oldSlack.length > 1 ? "" : "s"} under Manage and {oldSlack.length > 1 ? "are" : "is"} no longer used. An admin may remove {oldSlack.length > 1 ? "them" : "it"}.</p>}
             </Section>
-            <Section title="Who gets what" description="What OpsX sends today" flush>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-5">Event</TableHead>
-                    <TableHead>Where</TableHead>
-                    <TableHead className="pr-5">Rule</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {WHO_GETS_WHAT.map(([what, where, rule]) => (
-                    <TableRow key={what}>
-                      <TableCell className="pl-5 text-sm whitespace-normal">{what}</TableCell>
-                      <TableCell className="text-sm whitespace-normal">{where}</TableCell>
-                      <TableCell className="pr-5 text-xs whitespace-normal text-muted-foreground">{rule}</TableCell>
-                    </TableRow>
+            <Section
+              title="Recent notifications"
+              description={log.data ? (rows.length ? `${rows.length} recorded${failed ? ` · ${failed} not delivered` : ""}` : "Nothing sent yet") : undefined}
+              action={rows.length > 8 ? <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${rows.length}`}</Button> : undefined}
+              flush
+            >
+              <ErrorBlock error={log.error} what="the notification log" />
+              {!log.data && !log.error && <div className="p-4"><LoadingBlock rows={3} /></div>}
+              {rows.length > 0 && (
+                <ul className="divide-y">
+                  {shown.map((r) => (
+                    <li key={r.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-5 py-2.5 text-sm">
+                      <StatusIcon tone={r.ok ? "ok" : "bad"} className="mt-0.5" />
+                      <span className="min-w-0">
+                        <span className="block truncate" title={r.subject}>{r.subject}</span>
+                        <span className="block truncate text-xs text-muted-foreground" title={r.detail}>{NOTIF_KIND[r.kind] ?? r.kind} · {r.recipients} recipient{r.recipients === 1 ? "" : "s"} · {r.ok ? "delivered to the mail server" : r.detail}</span>
+                      </span>
+                      <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{agoText(r.at)}</span>
+                    </li>
                   ))}
-                </TableBody>
-              </Table>
+                </ul>
+              )}
+            </Section>
+          </div>
+          <div className="space-y-4 self-start">
+            <Section title="Who gets what" flush>
+              <ul className="divide-y">
+                {WHO_GETS_WHAT.map(([what, where, rule]) => (
+                  <li key={what} className="px-5 py-2.5 text-sm">
+                    <span className="block font-medium">{what}</span>
+                    <span className="block text-xs text-muted-foreground">{where} · {rule}</span>
+                  </li>
+                ))}
+              </ul>
             </Section>
             <Section title="How an approval stays safe">
               <ul className="space-y-2">
@@ -648,26 +665,6 @@ export function NotificationsPage() {
               </ul>
             </Section>
           </div>
-          <Section className="self-start" title="Slack preview" description={sample ? "The message for the newest open alarm" : "Appears when an alarm is open"}>
-            <ErrorBlock error={issues.error} what="open alarms" />
-            {sample ? (
-              <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
-                <div className="flex items-center gap-2">
-                  <span className="grid size-7 place-items-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">Ox</span>
-                  <span className="font-medium">OpsX</span>
-                  <span className="rounded border px-1 text-[10px] text-muted-foreground">APP</span>
-                </div>
-                <p className="flex flex-wrap items-center gap-1.5">
-                  <StatusBadge tone={toneOf(sample.condition)} />
-                  <span>{sample.customer_name ?? `Shared · ${sample.connection_name}`} · {sample.title}</span>
-                </p>
-                <p className="text-xs">Why: {sample.explanation}</p>
-                {sample.investigation?.conclusion && <p className="text-xs">OpsX investigated: {sample.investigation.conclusion}</p>}
-              </div>
-            ) : (
-              issues.data && <p className="text-sm text-muted-foreground">No open alarm right now.</p>
-            )}
-          </Section>
         </div>
       )}
     </ConnectionsFrame>
@@ -682,8 +679,7 @@ const CATALOG: Array<{ kinds: string[]; name: string; what: string; reads: strin
   { kinds: ["splunk"], name: "Splunk Enterprise", what: "SIEM connector", reads: "source freshness, licence usage, health report, _introspection, forwarders, index settings", permission: "read-only role (search, list_health), REST 8089", built: true },
   { kinds: ["aws", "aws_billing"], name: "AWS", what: "cloud inventory, metrics and cost", reads: "EC2 and other resources, CloudWatch metrics and alarms, Cost Explorer", permission: "IAM read-only roles", built: true },
   { kinds: ["aws_change"], name: "AWS operations", what: "approved AWS changes", reads: "nothing by itself: changes run only through the operation engine (preview, approval, precheck, read-back)", permission: "a separate operator role per tier, assumed with an external ID", built: true },
-  { kinds: ["slack"], name: "Slack", what: "notifications", reads: "sends alarm messages to a channel", permission: "incoming webhook URL", built: true },
-  { kinds: ["email"], name: "Email (SMTP or Microsoft 365)", what: "change request emails", reads: "sends emails; a link only opens OpsX", permission: "SMTP account, or an app with Mail.Send for the sender only", built: true },
+  { kinds: ["email"], name: "Email (SMTP or Microsoft 365)", what: "notifications and change emails", reads: "sends alarm, backup and change emails; a link only opens OpsX", permission: "SMTP account, or an app with Mail.Send for the sender only", built: true },
   { kinds: ["http"], name: "HTTP API", what: "integration packages for workflows", reads: "GET and HEAD reads of an approved package", permission: "token, API key or user per connection", built: true },
   { kinds: ["ssh", "aws_ssm"], name: "SSH / AWS SSM", what: "server checks for workflows", reads: "allow-listed commands only, never a shell", permission: "a low-privilege user or an SSM-only role; approval per policy", built: true },
   { kinds: [], name: "Push API / OpenTelemetry", what: "any tool can send status", reads: "heartbeats and results from scripts or agents", permission: "API token per customer", built: false },

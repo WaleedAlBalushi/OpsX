@@ -44,7 +44,6 @@ interface Connection {
 const KINDS = [
   { key: "splunk", label: "Splunk (REST)", port: 8089 },
   { key: "aws", label: "AWS (read-only: EC2, CloudWatch)", port: 443 },
-  { key: "slack", label: "Slack", port: 443 },
   { key: "email", label: "Email sender (SMTP or Microsoft 365)", port: 587 },
   { key: "http", label: "HTTP API (workflows read it)", port: 443 },
   // Execution connections (Workflow Studio): their own credentials, separate from monitoring.

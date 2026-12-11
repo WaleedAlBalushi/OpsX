@@ -17,7 +17,6 @@ import type { Response } from "express";
 import { audit, clientIp } from "../audit";
 import { one, query } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
-import { postSlack, slackUrl } from "../notify";
 import { open } from "../security/secretbox";
 import { email as emailIn, oneOf, text, uuid } from "../validate";
 import {
@@ -33,7 +32,7 @@ import {
 } from "./change-mail";
 import { transition } from "./changes.controller";
 
-// Approval channels (Change Management C5). The request always waits in OpsX; email and Slack only bring the approver
+// Approval channels (Change Management C5). The request always waits in OpsX; email only brings the approver
 // to it. Email decision links are single-use, bound to one approver and one request version, expire after 72 h and
 // grant nothing alone: the page needs a signed-in OpsX session as that approver, and the decision runs
 // through the same transition as the screen (row lock, status, version), so it can't be decided twice.
@@ -498,13 +497,6 @@ export class ChangeChannelsController {
   async status() {
     const st = await settings();
     const mail = await mailConnection(st.mail_connection_id);
-    const slack = await query<{
-      id: string;
-      name: string;
-      status: string | null;
-    }>(
-      "SELECT id, name, status::text AS status FROM connections WHERE kind = 'slack' ORDER BY name",
-    );
     return {
       publicUrl: st.public_url,
       mail: mail
@@ -516,7 +508,6 @@ export class ChangeChannelsController {
             status: mail.status,
           }
         : null,
-      slack,
     };
   }
 
@@ -681,67 +672,6 @@ export class ChangeChannelsController {
       clientIp(req),
     );
     return { ok: true, to: approver!.email, links: r.links };
-  }
-
-  // Post the request to a configured Slack channel with a link to it in OpsX (deciding happens in OpsX).
-  @Post(":id/send/slack")
-  @Roles("admin", "soc_lead", "engineer")
-  async slack(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    const c = await mailChange(uuid(id));
-    if (!c) throw new NotFoundException();
-    if (c.status !== "requested")
-      throw new BadRequestException(
-        "Only a submitted request waiting for a decision can be sent.",
-      );
-    const k = await one<{ name: string; ciphertext: string | null }>(
-      "SELECT k.name, s.ciphertext FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1 AND k.kind = 'slack'",
-      [uuid(String(body?.connectionId ?? ""))],
-    );
-    const url = k?.ciphertext ? slackUrl(open(k.ciphertext)) : null;
-    if (!k || !url)
-      throw new BadRequestException(
-        "Choose a Slack connection with a valid webhook.",
-      );
-    const base = (await settings()).public_url?.replace(/\/+$/, "");
-    const msg = [
-      `:clipboard: *Approval requested · ${ref(c.number)} ${c.title}*`,
-      `Type ${c.change_type ?? "—"} · risk *${c.risk ?? "—"}* · ${c.customer_name ?? "no single customer"} · ${c.targets.map((t) => t.name).join(", ") || "no resource"}`,
-      c.window_start && c.window_end
-        ? `Window ${new Date(c.window_start).toUTCString()} → ${new Date(c.window_end).toUTCString()}`
-        : "Window: not scheduled yet",
-      `Requested by ${c.requested_by_name ?? "—"} · evidence ${c.evidence.length}`,
-      base
-        ? `<${base}/changes/${c.id}|Review and decide in OpsX> (sign-in required)`
-        : "Review and decide in OpsX › Change Management › Pending approvals.",
-    ].join("\n");
-    const r = await postSlack(url, msg);
-    await logSent(
-      c.id,
-      req,
-      r.ok
-        ? `Posted to Slack (${k.name}).`
-        : `Slack (${k.name}) failed: ${r.detail}`,
-      {
-        channel: "slack",
-        to: k.name,
-        ok: r.ok,
-        ...(r.ok ? {} : { error: r.detail }),
-      },
-    );
-    if (!r.ok)
-      throw new BadRequestException(`Slack refused the message: ${r.detail}`);
-    await audit(
-      req.auth.user,
-      "change.sent_slack",
-      { type: "change_request", id: c.id },
-      { connection: k.name },
-      clientIp(req),
-    );
-    return { ok: true };
   }
 
   // Open a decision link. The guard already requires a full sign-in; here: it must be the approver

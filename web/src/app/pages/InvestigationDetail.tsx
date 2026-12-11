@@ -182,7 +182,7 @@ export function AlarmPage() {
     { what: "First failed check", when: at(data.firstFailed, tz), tone: "warn" },
     { what: "Detected by OpsX", when: at(i.opened_at, tz), tone: "bad" },
     { what: "Investigation done", when: at(inv?.ranAt ?? null, tz), tone: "info" },
-    ...(i.notified_at ? [{ what: "Sent to Slack", when: at(i.notified_at, tz) }] : []),
+    ...(i.notified_at ? [{ what: "Leads notified", when: at(i.notified_at, tz) }] : []),
     ...(i.acknowledged_at ? [{ what: "Acknowledged", when: at(i.acknowledged_at, tz), tone: "info" as Tone }] : []),
     // The expectation was changed while this alarm was open (e.g. a new licence limit).
     ...data.events

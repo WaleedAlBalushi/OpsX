@@ -40,7 +40,7 @@ export async function runPolicy(p: PolicyRow, by: { id: string | null; label: st
   const servers = await scopeServers();
   const withOpsx = p.scope.level === "opsx" || (p.scope.level === "selection" && expandSelection(p.scope.selection ?? {}, servers).opsx);
   if (withOpsx) {
-    void runSelfBackup(p.id, by.label).catch((e: unknown) => notifyProblem(`:red_circle: OpsX's own backup failed (${p.name}): ${(e as Error).message}`));
+    void runSelfBackup(p.id, by.label).catch((e: unknown) => notifyProblem(`OpsX's own backup failed (${p.name}): ${(e as Error).message}`));
     out.queued++;
     if (p.scope.level === "opsx") return out;
   }
@@ -154,7 +154,7 @@ export async function retryOrNotify(): Promise<void> {
     }
     await handled();
     await audit(SYSTEM, "backup.policy.gave_up", { type: "recovery_job", id: j.id }, { policy: j.policy, server: j.server_name, target: j.target_key, attempts: j.attempt, error: j.error });
-    await notifyProblem(`:red_circle: Backup failed after ${j.attempt} attempt(s) — ${j.server_name} · ${j.target_key ?? "?"} (policy ${j.policy})\n${(j.error ?? "no reason recorded").slice(0, 400)}`);
+    await notifyProblem(`Backup failed after ${j.attempt} attempt(s) — ${j.server_name} · ${j.target_key ?? "?"} (policy ${j.policy})\n${(j.error ?? "no reason recorded").slice(0, 400)}`);
   }
 }
 

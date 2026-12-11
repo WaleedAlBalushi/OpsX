@@ -491,7 +491,7 @@ export function IssueWhy() {
     ["Detected by OpsX", clock(i.opened_at, tz)],
     ["Investigation done", clock(inv?.ranAt ?? null, tz)],
     ...(i.notified_at
-      ? ([["Sent to Slack", clock(i.notified_at, tz)]] as Array<
+      ? ([["Leads notified", clock(i.notified_at, tz)]] as Array<
           [string, string]
         >)
       : []),

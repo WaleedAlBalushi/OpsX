@@ -355,6 +355,17 @@ export function DataTable<T>({
   actions?: ReactNode;
   rowLabel?: (row: T) => string;
 }) {
+  // Every list longer than a screen is searchable (part 2): without a search of its own, the plain text of its cells.
+  search ??=
+    rows.length > 12
+      ? (r: T) =>
+          columns
+            .map((c) => {
+              const v = c.cell(r);
+              return typeof v === "string" || typeof v === "number" ? String(v) : "";
+            })
+            .join(" ")
+      : undefined;
   const [text, setText] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [ownQ, setOwnQ] = useState(quick?.initial ?? "");
@@ -412,11 +423,28 @@ export function DataTable<T>({
             : undefined
         }
       >
-        {columns.map((c) => (
-          <td key={c.key} className={c.align === "right" ? "num" : undefined}>
-            {c.cell(r)}
-          </td>
-        ))}
+        {columns.map((c, i) => {
+          const v = c.cell(r);
+          const plain = typeof v === "string" || typeof v === "number";
+          const s = plain ? String(v) : "";
+          // A plain list ("a, b, c") wraps at its separators; any other long plain value is clipped, full text on hover.
+          const list = plain && i > 0 && s.length > 40 && s.includes(", ");
+          return (
+            <td
+              key={c.key}
+              data-label={c.head}
+              className={[c.align === "right" ? "num" : "", i === 0 ? "ds-lead" : "", list ? "ds-list" : ""].filter(Boolean).join(" ") || undefined}
+            >
+              {plain && !list ? (
+                <span className="ds-clip" title={s.length > 24 ? s : undefined}>
+                  {v}
+                </span>
+              ) : (
+                v
+              )}
+            </td>
+          );
+        })}
       </tr>
     );
   };

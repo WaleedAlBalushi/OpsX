@@ -572,7 +572,7 @@ function Form({
           </label>
           {f.suppress && (
             <div className="stack" style={{ gap: 6 }}>
-              <p className="muted small"><Explain>{"Only these checks, only inside the approved window. Slack stays quiet for problems that come only from them; every other alert still goes out. OpsX keeps checking and recording evidence the whole time."}</Explain></p>
+              <p className="muted small"><Explain>{"Only these checks, only inside the approved window. Notifications stay quiet for problems that come only from them; every other alert still goes out. OpsX keeps checking and recording evidence the whole time."}</Explain></p>
               {!targets.length && (
                 <p className="small">Add the affected resources first.</p>
               )}

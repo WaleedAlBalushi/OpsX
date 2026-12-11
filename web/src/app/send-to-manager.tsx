@@ -173,7 +173,6 @@ function ShareForm({ target, onClose }: { target: ShareTarget; onClose: () => vo
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
   const [email, setEmail] = useState(true);
-  const [slack, setSlack] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [sent, setSent] = useState<{ delivery: Array<{ channel: string; ok: boolean; detail: string }> } | null>(null);
@@ -188,7 +187,7 @@ function ShareForm({ target, onClose }: { target: ShareTarget; onClose: () => vo
     setBusy(true);
     setError(null);
     try {
-      setSent(await api.post("/change-history/share", { ...body, to, reason: reason.trim(), email: email && !!pick?.email, slack }));
+      setSent(await api.post("/change-history/share", { ...body, to, reason: reason.trim(), email: email && !!pick?.email }));
     } catch (err) {
       setError(err);
     } finally {
@@ -243,7 +242,6 @@ function ShareForm({ target, onClose }: { target: ShareTarget; onClose: () => vo
             </label>
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
               <label title={pick && !pick.email ? `${pick.name} has no email address in OpsX` : undefined}><input type="checkbox" checked={email && !!pick?.email} disabled={!pick?.email} onChange={(e) => setEmail(e.target.checked)} /> Email too</label>
-              <label><input type="checkbox" checked={slack} onChange={(e) => setSlack(e.target.checked)} /> Post to Slack</label>
             </div>
             <p className="text-xs text-muted-foreground">Always delivered in OpsX, under Change history › Shared with me. Secrets are removed from what is sent.</p>
             <ErrorBlock error={error} what="the message" />

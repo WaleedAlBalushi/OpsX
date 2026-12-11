@@ -91,7 +91,7 @@ export class WorkflowsController {
   @Get("catalog")
   async catalog() {
     const conns = await query(
-      "SELECT id, name, kind, customer_id, status FROM connections WHERE kind IN ('splunk', 'slack', 'aws', 'ssh', 'aws_ssm', 'http') ORDER BY name",
+      "SELECT id, name, kind, customer_id, status FROM connections WHERE kind IN ('splunk', 'aws', 'ssh', 'aws_ssm', 'http') ORDER BY name",
     );
     const { enabled, remoteCommands, limits } = await loadSettings();
     // Every operation of an approved integration package is its own entry; they all run as integration.action@1.

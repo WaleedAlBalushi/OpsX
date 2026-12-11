@@ -21,7 +21,7 @@ import { REDIRECTS } from "./app/nav";
 import { CommandCenter } from "./app/pages/CommandCenter";
 import { HomePage } from "./app/pages/Home";
 import { CustomerPage, CustomersPage } from "./app/pages/Customers";
-import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./app/pages/Telemetry";
+import { TelemetryFleetPage, BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./app/pages/Telemetry";
 import { TelemetrySourcesPage } from "./app/pages/TelemetrySources";
 import { SourceDetailPage } from "./app/pages/SourceDetail";
 import { CapacityPage, IngestionPage } from "./app/pages/Ingestion";
@@ -222,7 +222,7 @@ function Routed() {
         <Route path="/customers/:id/:section" element={<CustomerPage />} />
         <Route path="/classic/customers" element={<Customers />} />
         <Route path="/classic/customers/:id" element={<CustomerDetail />} />
-        <Route path="/telemetry" element={<ForCustomer section="telemetry"><TelemetrySourcesPage /></ForCustomer>} />
+        <Route path="/telemetry" element={<TelemetryFleetPage />} />
         <Route path="/classic/telemetry" element={<TelemetrySources />} />
         <Route path="/ingestion" element={<ForCustomer section="telemetry" mode="ingestion"><IngestionPage /></ForCustomer>} />
         <Route path="/ingestion/detail" element={<ForCustomer section="telemetry" mode="ingestion"><IngestionDetailPage /></ForCustomer>} />
@@ -244,8 +244,8 @@ function Routed() {
         <Route path="/classic/workflows/activity" element={<WorkflowActivity />} />
         <Route path="/workflows/:id" element={<WorkflowEditorPage />} />
         <Route path="/classic/workflows/:id" element={<WorkflowStudio />} />
-        <Route path="/telemetry/matrix" element={<ForCustomer section="telemetry" mode="matrix"><MatrixPage /></ForCustomer>} />
-        <Route path="/telemetry/history" element={<ForCustomer section="telemetry" mode="history"><HistoryPage /></ForCustomer>} />
+        <Route path="/telemetry/matrix" element={<TelemetryFleetPage mode="matrix" />} />
+        <Route path="/telemetry/history" element={<TelemetryFleetPage mode="history" />} />
         <Route path="/telemetry/blindspots" element={<ForCustomer section="telemetry" mode="blindspots"><BlindSpotsPage /></ForCustomer>} />
         <Route path="/classic/telemetry/matrix" element={<SourceMatrix />} />
         <Route path="/classic/telemetry/history" element={<ReportingHistory />} />
@@ -263,7 +263,7 @@ function Routed() {
         <Route path="/aws/investigate/:id" element={<AwsInvestigationV3 />} />
         <Route path="/classic/aws/investigate/:id" element={<AwsInvestigationPage />} />
         <Route path="/telemetry/volume" element={<ForCustomer section="telemetry" mode="volume"><VolumeQualityPage /></ForCustomer>} />
-        <Route path="/telemetry/delivery" element={<ForCustomer section="telemetry" mode="delivery"><DeliveryPage /></ForCustomer>} />
+        <Route path="/telemetry/delivery" element={<TelemetryFleetPage mode="delivery" />} />
         <Route path="/classic/telemetry/delivery" element={<Delivery />} />
         <Route path="/splunk" element={<ForCustomer section="environment"><EnvironmentsPage /></ForCustomer>} />
         <Route path="/classic/splunk" element={<Environments />} />

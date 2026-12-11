@@ -1,5 +1,7 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, Download, FileSpreadsheet, ImageDown, Printer } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api";
 import { TERMS } from "../../meaning";
 import { usePortfolio } from "../../portfolio";
@@ -9,11 +11,15 @@ import { sourceOf, sourcePath } from "../../console/SourceTable";
 import { useCustomer } from "../../pages/Topology";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Pager, SortHead, useTable } from "../table";
 import { cn } from "@/lib/utils";
 import { BandBars, Legend, LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, MoreLink, PageHeader, Section, StatStrip, V3Page, FilterChips, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Explain } from "../explain";
+import { downloadCanvas, downloadCsv, printPart } from "../export";
+import { drawMatrix, MatrixLegend, StateMatrix, type MatrixState } from "../matrix";
 
 // Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Rebuilt here: Matrix, History,
 // Volume & quality, Blind spots. Sources (the main list with its approval actions) is the existing view inside
@@ -103,60 +109,118 @@ interface Matrix {
   hostSummary?: { known: number; reporting: number; missing: number; unknown: number; notWatched: number };
   monitoring?: { approved: number; proposed: number; learning: number; hostCheck: number; provisional: number };
 }
-const CELL: Record<Cell["state"], { word: string; means: string; cls: string; mark: string }> = {
+const CELL: Record<string, MatrixState> = {
   lost: { word: "Not reporting", means: "Expected and approved, and it stopped.", cls: "bg-status-bad text-white", mark: "✕" },
-  cannot_evaluate: { word: "Cannot evaluate", means: "Expected, but OpsX has no fresh evidence right now.", cls: "bg-status-unknown/50 text-foreground", mark: "?" },
-  reporting: { word: "Reporting", means: "Expected, approved and arriving.", cls: "bg-status-ok/70 text-white", mark: "" },
-  no_check: { word: "Approved, no result yet", means: "Expected, but no check has run yet.", cls: "border border-status-ok/60 bg-transparent", mark: "" },
-  waiting_approval: { word: "Waiting for approval", means: "Discovery proposed it. Not checked until approved.", cls: "border border-dashed border-status-info bg-transparent", mark: "" },
-  host_check: { word: "Watched by the host check", means: "The host's only log type: its host check already says if it stops.", cls: "border border-muted-foreground/50 bg-transparent", mark: "H" },
+  lost_health: { word: "Health log stopped", means: "An approved health log (the device is alive) stopped.", cls: "bg-status-warn text-white", mark: "✕" },
+  cannot_evaluate: { word: "Can't evaluate", means: "Expected, but OpsX has no fresh evidence right now: unknown, not fine.", cls: "bg-status-unknown/60 text-foreground", mark: "?" },
+  reporting: { word: "Reporting", means: "Expected, approved and arriving.", cls: "bg-status-ok/75 text-white", mark: "✓" },
+  no_check: { word: "Approved, no result yet", means: "Expected, but no check has run yet.", cls: "border-[1.5px] border-status-ok/70 bg-transparent", mark: "" },
+  waiting_approval: { word: "Waiting for approval", means: "Discovery proposed it. Not checked until approved.", cls: "border-[1.5px] border-dashed border-status-info bg-transparent", mark: "" },
+  host_check: { word: "Watched by the host check", means: "The host's only log type: its host check already says if it stops.", cls: "border-[1.5px] border-muted-foreground/50 bg-transparent text-muted-foreground", mark: "H" },
   learning: { word: "Still learning", means: "Fewer than 2 days seen: no rhythm to judge it by yet. Not checked.", cls: "bg-muted text-muted-foreground", mark: "…" },
   seen: { word: "Seen, not expected", means: "This host sends it, but nobody decided it is expected (event-driven log types stay here: silence proves nothing).", cls: "bg-muted", mark: "" },
 };
+const CELL_ORDER = ["lost", "lost_health", "cannot_evaluate", "reporting", "no_check", "waiting_approval", "host_check", "learning", "seen"];
+const CELL_COLOR: Record<string, string> = { lost: "#dc2626", lost_health: "#d97706", cannot_evaluate: "#9ca3af", reporting: "#16a34a", no_check: "#bbf7d0", waiting_approval: "#bfdbfe", host_check: "#e5e7eb", learning: "#f3f4f6", seen: "#f3f4f6" };
+const stateOf = (c: Cell) => (c.state === "lost" && c.role === "health" ? "lost_health" : c.state);
 // "Windows (inferred)": the basis is always visible, so a guess never reads as a fact.
 export const factText = (f: ProfileFact | null | undefined) => (f ? `${f.value}${f.basis === "inferred" ? " (inferred)" : ""}` : "Unknown");
 const PROBLEM = new Set(["lost", "cannot_evaluate"]);
 // Sent by the host, but nothing judges it yet (the host check covers a host's only log type, so that one is checked).
 const UNCHECKED = new Set(["no_check", "waiting_approval", "seen", "learning"]);
+const SEL = "h-8 rounded-md border bg-transparent px-2 text-sm";
 
 export function MatrixPage() {
   const [id, set] = useCustomer();
+  const { rows: portfolio } = usePortfolio();
   const { data, error } = useLoad(() => (id ? api.get<Matrix>(`/telemetry/matrix?customerId=${id}`) : Promise.resolve(null)), [id]);
-  const [sel, setSel] = useState<Cell | null>(null);
-  const [col, setCol] = useState<string | null>(null);
+  const [sel, setSel] = useState<{ row: string | null; col: string | null }>({ row: null, col: null });
   const [role, setRole] = useState("");
   const [index, setIndex] = useState("");
   const [focus, setFocus] = useState("");
   const [term, setTerm] = useState("");
-  const pick = useCallback((c: Cell | null, t: string | null) => {
-    setSel(c);
-    setCol(t);
-  }, []);
+  const [group, setGroup] = useState<"" | "os" | "state">("");
+  const [order, setOrder] = useState<"attention" | "name" | "types">("attention");
+  const box = useRef<HTMLDivElement>(null);
   const cells = useMemo(() => (data?.cells ?? []).filter((c) => (!role || c.role === role) && (!index || c.index === index)), [data, role, index]);
-  const map = useMemo(() => {
-    const m = new Map<string, Cell[]>();
-    for (const c of cells) m.set(`${c.host}|${c.type}`, [...(m.get(`${c.host}|${c.type}`) ?? []), c]);
+  const byKey = useMemo(() => {
+    const m = new Map<string, Cell>();
+    for (const c of cells) {
+      const k = `${c.host}|${c.type}`;
+      const cur = m.get(k);
+      // One square per host and log type: the worst of its indexes.
+      if (!cur || (c.state === "lost" && cur.state !== "lost") || (c.state === "cannot_evaluate" && !PROBLEM.has(cur.state))) m.set(k, c);
+    }
     return m;
   }, [cells]);
-  const hostCells = (h: string) => cells.filter((c) => c.host === h);
-  const hosts = (data?.hosts ?? []).filter((h) => {
-    const mine = hostCells(h);
-    if (!mine.length || !h.toLowerCase().includes(term.trim().toLowerCase())) return false;
-    if (focus === "lost") return mine.some((c) => c.state === "lost");
-    if (focus === "unknown") return mine.some((c) => c.state === "cannot_evaluate");
-    if (focus === "unchecked") return mine.some((c) => UNCHECKED.has(c.state));
-    return true;
-  });
-  const types = (data?.types ?? []).filter((t) => cells.some((c) => c.type === t && hosts.includes(c.host)));
+  const byHost = useMemo(() => {
+    const m = new Map<string, Cell[]>();
+    for (const c of byKey.values()) m.set(c.host, [...(m.get(c.host) ?? []), c]);
+    return m;
+  }, [byKey]);
+  const q = term.trim().toLowerCase();
+  const hostState = (h: string) => {
+    const mine = byHost.get(h) ?? [];
+    return mine.some((c) => c.state === "lost") ? "Not reporting a log type" : mine.some((c) => c.state === "cannot_evaluate") ? "Can't evaluate" : mine.some((c) => UNCHECKED.has(c.state)) ? "Has unchecked log types" : "Reporting";
+  };
+  const hosts = (data?.hosts ?? [])
+    .filter((h) => {
+      const mine = byHost.get(h) ?? [];
+      if (!mine.length) return false;
+      if (q && !h.toLowerCase().includes(q) && !mine.some((c) => c.type.toLowerCase().includes(q))) return false;
+      if (focus === "lost") return mine.some((c) => c.state === "lost");
+      if (focus === "unknown") return mine.some((c) => c.state === "cannot_evaluate");
+      if (focus === "unchecked") return mine.some((c) => UNCHECKED.has(c.state));
+      if (focus === "ok") return mine.every((c) => !PROBLEM.has(c.state));
+      return true;
+    })
+    .map((h, i) => ({ h, i }))
+    .sort((a, b) => (order === "name" ? a.h.localeCompare(b.h) : order === "types" ? (byHost.get(b.h)?.length ?? 0) - (byHost.get(a.h)?.length ?? 0) || a.i - b.i : a.i - b.i))
+    .map((x) => x.h);
+  const groupOf = (h: string) => (group === "os" ? factText(data?.profiles?.[h]?.os) : group === "state" ? hostState(h) : undefined);
+  if (group) hosts.sort((a, b) => (groupOf(a) ?? "").localeCompare(groupOf(b) ?? "") || 0);
+  const shownHosts = new Set(hosts);
+  const types = (data?.types ?? []).filter((t) => (!q || hosts.length ? true : t.toLowerCase().includes(q)) && hosts.some((h) => byKey.has(`${h}|${t}`)));
   const indexes = [...new Set((data?.cells ?? []).map((c) => c.index))].sort();
-  const lostHosts = new Set(cells.filter((c) => c.state === "lost").map((c) => c.host));
-  const unknownHosts = new Set(cells.filter((c) => c.state === "cannot_evaluate").map((c) => c.host));
-  const unchecked = new Set(cells.filter((c) => UNCHECKED.has(c.state)).map((c) => c.host));
-  const column = col ? cells.filter((c) => c.type === col) : [];
+  const all = [...byKey.values()];
+  const lostHosts = new Set(all.filter((c) => c.state === "lost").map((c) => c.host));
+  const unknownHosts = new Set(all.filter((c) => c.state === "cannot_evaluate").map((c) => c.host));
+  const unchecked = new Set(all.filter((c) => UNCHECKED.has(c.state)).map((c) => c.host));
+  const okHosts = [...byHost.keys()].filter((h) => !(byHost.get(h) ?? []).some((c) => PROBLEM.has(c.state)));
   const mon = data?.monitoring;
   // No approved log type: "nothing lost" would claim something OpsX never checked.
   const notSetUp = !!data && (mon ? mon.approved === 0 : !(data.cells ?? []).some((c) => c.itemId && c.state !== "waiting_approval"));
   const missingHosts = (data?.hostStates ?? []).filter((h) => h.state === "missing");
+  const customer = portfolio?.find((r) => r.id === id)?.name ?? "this customer";
+  const filters = [focus && `Hosts: ${({ lost: "not reporting a log type", unknown: "can't evaluate", unchecked: "unchecked log types", ok: "no problem" } as Record<string, string>)[focus]}`, index && `Index: ${index}`, role && `Role: ${role}`, q && `Search: "${term.trim()}"`].filter(Boolean).join(" · ");
+  const meta = { title: "Host and log type matrix", scope: customer, filters, legend: CELL_ORDER.map((k) => `${CELL[k]!.word}: ${CELL[k]!.means}`).concat("Blank (·): the host doesn't send that log type, which isn't a failure.") };
+  const csv = () =>
+    downloadCsv(
+      meta,
+      ["Host", "Operating system", "Index", "Log type", "State", "Meaning", "Latest result", "Pattern", "Role"],
+      hosts.flatMap((h) =>
+        types.flatMap((t) => {
+          const c = byKey.get(`${h}|${t}`);
+          return c ? [[h, factText(data?.profiles?.[h]?.os), c.index, t, CELL[stateOf(c)]!.word, CELL[stateOf(c)]!.means, c.actual ?? "", c.pattern ?? "", c.role ?? ""]] : [];
+        }),
+      ),
+    );
+  const png = () =>
+    downloadCanvas(
+      drawMatrix({
+        title: `Host and log type matrix · ${customer}`,
+        meta: `Filters: ${filters || "none"} · ${hosts.length} hosts × ${types.length} log types · exported ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
+        rows: hosts.map((h) => ({ key: h, label: h })),
+        cols: types.map((t) => ({ key: t, label: t })),
+        cellAt: (h, t) => {
+          const c = byKey.get(`${h}|${t}`);
+          return c ? stateOf(c) : null;
+        },
+        colors: CELL_COLOR,
+        words: Object.fromEntries(CELL_ORDER.map((k) => [k, CELL[k]!.word])),
+      }),
+      meta,
+    );
   const title = !data
     ? "Host and log type matrix"
     : notSetUp
@@ -171,7 +235,7 @@ export function MatrixPage() {
       sub={
         notSetUp
           ? `No log type is approved yet, so OpsX can't say whether any host lost one. ${mon ? `${mon.proposed} proposed, waiting for approval · ${mon.learning} still learning · ${mon.hostCheck} watched by their host check.` : ""}`
-          : "Rows are hosts, columns are log types. A blank square means the host doesn't send that log type, which isn't a failure."
+          : "Rows are hosts, columns are log types. Select a square for its evidence, a column for that log type across hosts, a host for everything it sends."
       }
     >
       <ErrorBlock error={error} what="the matrix" />
@@ -183,197 +247,256 @@ export function MatrixPage() {
         </EmptyNote>
       )}
       {data?.hostSummary && (
-        <p className="text-sm text-muted-foreground">
-          Hosts OpsX knows for this customer: <span className="font-medium text-foreground">{data.hostSummary.known}</span> · reporting {data.hostSummary.reporting} · missing{" "}
-          <span className={cn(data.hostSummary.missing && "font-medium text-status-bad")}>{data.hostSummary.missing}</span> · can't evaluate {data.hostSummary.unknown} · not watched {data.hostSummary.notWatched}.
-          {" "}The matrix lists hosts with log types in the last 14 days.
-        </p>
+        <StatStrip
+          className="lg:grid-cols-5"
+          items={[
+            { label: "Hosts known", value: data.hostSummary.known, note: `${data.totalHosts} with log types in 14 days` },
+            { label: "Reporting", value: data.hostSummary.reporting, tone: data.hostSummary.reporting ? "ok" : undefined, note: "host check healthy" },
+            { label: "Hosts missing", value: data.hostSummary.missing, tone: data.hostSummary.missing ? "bad" : undefined, note: "host check says they stopped" },
+            { label: "Lost a log type", value: lostHosts.size, tone: lostHosts.size ? "bad" : undefined, note: `${all.filter((c) => c.state === "lost").length} log types not reporting` },
+            { label: "Can't evaluate", value: data.hostSummary.unknown + unknownHosts.size, tone: data.hostSummary.unknown + unknownHosts.size ? "unk" : undefined, note: "no fresh evidence: unknown, not fine" },
+          ]}
+        />
       )}
       {data && data.cells.length === 0 && <EmptyNote title="No log types learned yet">They appear after discovery has run on this customer's Splunk.</EmptyNote>}
       {data && data.cells.length > 0 && (
-        <>
-          <FilterChips
-            label="Show hosts"
-            value={focus}
-            onChange={setFocus}
-            options={[
-              { key: "", label: "All hosts", count: new Set(cells.map((c) => c.host)).size },
-              { key: "lost", label: "Not reporting a log type", count: lostHosts.size, tone: lostHosts.size ? "bad" : undefined },
-              { key: "unknown", label: "Can't evaluate", count: unknownHosts.size, tone: unknownHosts.size ? "unk" : undefined },
-              { key: "unchecked", label: "Unchecked log types", count: unchecked.size, tone: unchecked.size ? "info" : undefined },
-            ]}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <Input type="search" aria-label="Search hosts" placeholder="Search hosts" className="h-8 w-56" value={term} onChange={(e) => setTerm(e.target.value)} />
-            {indexes.length > 1 && (
-              <select aria-label="Index" className="h-8 rounded-md border bg-transparent px-2 text-sm" value={index} onChange={(e) => setIndex(e.target.value)}>
-                <option value="">Index: all</option>
-                {indexes.map((i) => (
-                  <option key={i}>{i}</option>
-                ))}
-              </select>
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div ref={box} className="flex min-w-0 flex-col gap-3">
+            <FilterChips
+              label="Show hosts"
+              value={focus}
+              onChange={setFocus}
+              options={[
+                { key: "", label: "All hosts", count: byHost.size },
+                { key: "lost", label: "Not reporting a log type", count: lostHosts.size, tone: lostHosts.size ? "bad" : undefined },
+                { key: "unknown", label: "Can't evaluate", count: unknownHosts.size, tone: unknownHosts.size ? "unk" : undefined },
+                { key: "unchecked", label: "Unchecked log types", count: unchecked.size, tone: unchecked.size ? "info" : undefined },
+                { key: "ok", label: "No problem", count: okHosts.length },
+              ]}
+            />
+            <StateMatrix
+              label={`Hosts by log type for ${customer}`}
+              rowHead={`${hosts.length} host${hosts.length === 1 ? "" : "s"} · ${types.length} log type${types.length === 1 ? "" : "s"}`}
+              rows={hosts.map((h) => {
+                const mine = byHost.get(h) ?? [];
+                const expected = mine.filter((x) => ["reporting", "lost", "cannot_evaluate", "no_check"].includes(x.state)).length;
+                const ok = mine.filter((x) => x.state === "reporting").length;
+                const lost = mine.filter((x) => x.state === "lost").length;
+                return {
+                  key: h,
+                  label: h,
+                  problem: lost > 0,
+                  group: groupOf(h),
+                  sub: (
+                    <>
+                      {factText(data.profiles?.[h]?.os)} · {expected ? `${ok}/${expected} reporting` : "none expected"}
+                      {lost > 0 && <span className="text-status-bad"> · {lost} missing</span>}
+                    </>
+                  ),
+                };
+              })}
+              cols={types.map((t) => ({ key: t, label: t }))}
+              cellAt={(h, t) => {
+                const c = byKey.get(`${h}|${t}`);
+                return c ? stateOf(c) : null;
+              }}
+              states={CELL}
+              notApplicable="not sent by this host"
+              sel={sel}
+              onCell={(row, col) => setSel({ row, col })}
+              onCol={(col) => setSel({ row: null, col })}
+              onRow={(row) => setSel({ row, col: null })}
+              toolbar={
+                <>
+                  <Input type="search" aria-label="Search hosts or log types" placeholder="Search hosts or log types" className="h-8 w-60" value={term} onChange={(e) => setTerm(e.target.value)} />
+                  {indexes.length > 1 && (
+                    <select aria-label="Index" className={SEL} value={index} onChange={(e) => setIndex(e.target.value)}>
+                      <option value="">Index: all</option>
+                      {indexes.map((i) => (
+                        <option key={i}>{i}</option>
+                      ))}
+                    </select>
+                  )}
+                  <select aria-label="Log role" className={SEL} value={role} onChange={(e) => setRole(e.target.value)}>
+                    <option value="">Role: all</option>
+                    <option value="security">Security logs</option>
+                    <option value="health">Health logs</option>
+                  </select>
+                  <select aria-label="Group hosts" className={SEL} value={group} onChange={(e) => setGroup(e.target.value as typeof group)}>
+                    <option value="">No grouping</option>
+                    <option value="os">Group by operating system</option>
+                    <option value="state">Group by state</option>
+                  </select>
+                  <select aria-label="Sort hosts" className={SEL} value={order} onChange={(e) => setOrder(e.target.value as typeof order)}>
+                    <option value="attention">Needing attention first</option>
+                    <option value="name">Name A–Z</option>
+                    <option value="types">Most log types</option>
+                  </select>
+                  <ExportMenu onCsv={csv} onPng={png} onPrint={() => printPart(box.current, meta)} />
+                </>
+              }
+            />
+            {(data.totalHosts > data.hosts.length || data.totalTypes > data.types.length) && (
+              <p className="text-xs text-muted-foreground">
+                {data.totalHosts > data.hosts.length ? `The ${data.hosts.length} hosts needing attention first, of ${data.totalHosts}. ` : ""}
+                {data.totalTypes > data.types.length ? `${data.types.length} of ${data.totalTypes} log types (the ones needing attention first); each host's page lists all.` : ""}
+              </p>
             )}
-            <select aria-label="Log role" className="h-8 rounded-md border bg-transparent px-2 text-sm" value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="">Role: all</option>
-              <option value="security">Security logs</option>
-              <option value="health">Health logs</option>
-            </select>
-            <span className="text-xs text-muted-foreground">
-              {hosts.length} hosts · {types.length} log types
-              {data.totalHosts > data.hosts.length ? ` · the ${data.hosts.length} needing attention first, of ${data.totalHosts}` : ""}
-              {data.totalTypes > data.types.length ? ` · ${data.types.length} of ${data.totalTypes} log types shown (the ones needing attention first); each host's page lists all` : ""}
-            </span>
+            <MatrixLegend states={CELL} order={CELL_ORDER} notApplicable="Not sent by this host (not a failure)" />
           </div>
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
-            <div className="flex min-w-0 flex-col gap-3">
-            <div className="overflow-auto rounded-xl border bg-card">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr>
-                    <th className="sticky left-0 z-10 min-w-48 border-b bg-card px-3 py-2 text-left font-medium text-muted-foreground">Host</th>
-                    {types.map((t) => (
-                      <th key={t} className="h-44 border-b px-0.5 align-bottom">
-                        <button
-                          type="button"
-                          title={`${t}: show this log type across hosts`}
-                          onClick={() => pick(null, t)}
-                          className={cn("mx-auto block max-h-40 truncate pb-1 text-left font-normal text-muted-foreground hover:text-foreground [writing-mode:vertical-rl] rotate-180", col === t && "font-medium text-primary")}
-                        >
-                          {t}
-                        </button>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {hosts.map((h) => {
-                    const mine = hostCells(h);
-                    const lost = mine.filter((x) => x.state === "lost").length;
-                    const expected = mine.filter((x) => ["reporting", "lost", "cannot_evaluate", "no_check"].includes(x.state)).length;
-                    const ok = mine.filter((x) => x.state === "reporting").length;
-                    const p = data.profiles?.[h];
-                    return (
-                      <tr key={h} className={cn(lost > 0 && "bg-status-bad/5")}>
-                        <td className="sticky left-0 z-10 max-w-56 border-b bg-card px-3 py-1" title={h}>
-                          <Link to={sourcePath(id!, "host", h)} className="block truncate text-foreground hover:underline">{h}</Link>
-                          <span className="block truncate text-[11px] text-muted-foreground" title={p?.os ? `${p.os.basis === "inferred" ? "Inferred from" : "Reported by"} ${p.os.evidence}` : "No evidence of the operating system"}>
-                            {factText(p?.os)} · {expected ? `${ok}/${expected} expected reporting` : "no log type expected"}
-                          </span>
-                          {lost > 0 && <span className="text-[11px] text-status-bad">{lost} missing</span>}
-                        </td>
-                        {types.map((t) => {
-                          const list = map.get(`${h}|${t}`) ?? [];
-                          const c = list.find((x) => x.state === "lost") ?? list.find((x) => x.state === "cannot_evaluate") ?? list[0];
-                          if (!c) return <td key={t} className="border-b px-0.5" aria-label={`${h} doesn't send ${t}`} />;
-                          const health = c.state === "lost" && c.role === "health";
-                          return (
-                            <td key={t} className="border-b px-0.5 py-1 text-center">
-                              <button
-                                type="button"
-                                onClick={() => pick(c, null)}
-                                title={`${t}: ${CELL[c.state].word}`}
-                                aria-label={`${h}, ${t}: ${CELL[c.state].word}${c.state === "lost" ? (health ? ", health log" : ", security log") : ""}${c.pattern === "event_driven" ? ", event-driven" : ""}`}
-                                className={cn(
-                                  "mx-auto flex size-5 items-center justify-center rounded text-[10px] leading-none font-bold",
-                                  CELL[c.state].cls,
-                                  health && "bg-status-warn",
-                                  sel === c && "ring-2 ring-primary ring-offset-1 ring-offset-card",
-                                )}
-                              >
-                                {CELL[c.state].mark}
-                              </button>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-              <div aria-label="What each square means" className="flex flex-wrap gap-x-5 gap-y-2 rounded-xl border bg-sidebar px-4 py-3">
-                <ul className="contents text-xs">
-                  {(["lost", "reporting", "cannot_evaluate", "no_check", "waiting_approval", "host_check", "learning", "seen"] as const).map((k) => (
-                    <li key={k} className="flex items-center gap-2 text-xs" title={CELL[k].means}>
-                      <span aria-hidden className={cn("flex size-4 shrink-0 items-center justify-center rounded text-[9px] font-bold", CELL[k].cls)}>{CELL[k].mark}</span>
-                      <span>
-                        <span className="font-medium text-foreground">{CELL[k].word}</span>
-                        
-                      </span>
-                    </li>
-                  ))}
-                  <li className="flex items-center gap-2 text-xs">
-                    <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded bg-status-warn text-[9px] font-bold text-white">✕</span>
-                    <span><span className="font-medium text-foreground">Health log stopped</span></span>
-                  </li>
-                  <li className="flex items-center gap-2 text-xs">
-                    <span aria-hidden className="size-4 shrink-0 rounded border border-dashed border-border" />
-                    <span><span className="font-medium text-foreground">Blank</span></span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-            <div className="flex flex-col gap-4">
-              <Inspector sel={sel} col={col} column={column} id={id!} profile={sel ? data.profiles?.[sel.host] : undefined} />
-              {missingHosts.length > 0 && (
-                <Section title="Hosts missing" description="Their host check says they stopped sending. Hosts silent for over 14 days have no row in the matrix.">
-                  <ul className="space-y-1 text-sm">
-                    {missingHosts.map((h) => (
-                      <li key={h.host}><Link to={sourcePath(id!, "host", h.host)} className="truncate text-foreground hover:underline">{h.host}</Link></li>
-                    ))}
-                  </ul>
-                </Section>
-              )}
-            </div>
+          <div className="flex flex-col gap-4 xl:sticky xl:top-4">
+            <Inspector sel={sel} cell={sel.row && sel.col ? (byKey.get(`${sel.row}|${sel.col}`) ?? null) : null} cells={all.filter((c) => shownHosts.has(c.host))} id={id!} profiles={data.profiles} onPick={(row, col) => setSel({ row, col })} />
+            <MissingHosts hosts={missingHosts.map((h) => h.host)} id={id!} />
           </div>
-        </>
+        </div>
       )}
     </TelemetryFrame>
   );
 }
 
-function Inspector({ sel, col, column, id, profile }: { sel: Cell | null; col: string | null; column: Cell[]; id: string; profile?: HostProfile }) {
-  if (sel)
+/** CSV, PNG and print in one small menu. Only the formats a view supports are offered. */
+export function ExportMenu({ onCsv, onPng, onPrint }: { onCsv?: () => void; onPng?: () => void; onPrint?: () => void }) {
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant="outline" className="no-print"><Download /> Export</Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="v3 w-52">
+        {onCsv && <DropdownMenuItem onSelect={onCsv}><FileSpreadsheet /> CSV (filters kept)</DropdownMenuItem>}
+        {onPng && <DropdownMenuItem onSelect={onPng}><ImageDown /> PNG image</DropdownMenuItem>}
+        {onPrint && <DropdownMenuItem onSelect={onPrint}><Printer /> Print or save as PDF</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function MissingHosts({ hosts, id }: { hosts: string[]; id: string }) {
+  const [all, setAll] = useState(false);
+  if (!hosts.length) return null;
+  const shown = all ? hosts : hosts.slice(0, 8);
+  return (
+    <Section
+      title={`${hosts.length} host${hosts.length > 1 ? "s" : ""} missing`}
+      description="Their host check says they stopped sending. Hosts silent for over 14 days have no row in the matrix."
+      className="border-status-bad/30"
+    >
+      <ul className="space-y-1 text-sm">
+        {shown.map((h) => (
+          <li key={h} className="flex min-w-0 items-center gap-2">
+            <StatusIcon tone="bad" />
+            <Link to={sourcePath(id, "host", h)} className="truncate text-foreground hover:underline" title={h}>{h}</Link>
+          </li>
+        ))}
+      </ul>
+      {hosts.length > 8 && <Button size="sm" variant="ghost" className="mt-2 -ml-2" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${hosts.length}`}</Button>}
+    </Section>
+  );
+}
+
+function Inspector({ sel, cell, cells, id, profiles, onPick }: { sel: { row: string | null; col: string | null }; cell: Cell | null; cells: Cell[]; id: string; profiles?: Record<string, HostProfile>; onPick: (row: string | null, col: string | null) => void }) {
+  const dl = (rows: Array<[string, ReactNode]>) => (
+    <dl className="grid grid-cols-[104px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+      {rows.map(([k, v]) => [<dt key={`${k}t`} className="text-muted-foreground">{k}</dt>, <dd key={`${k}d`} className="min-w-0 break-words">{v}</dd>])}
+    </dl>
+  );
+  if (cell) {
+    const st = CELL[stateOf(cell)]!;
+    const profile = profiles?.[cell.host];
     return (
-      <Section title={`${sel.host} · ${sel.type}`} className={sel.state === "lost" ? "border-status-bad/40" : undefined} action={<MoreLink to={`${sourcePath(id, "host", sel.host)}?tab=logtypes`}>Source</MoreLink>}>
-        <p className="text-sm"><span className="font-medium text-foreground">{CELL[sel.state].word}.</span> <span className="text-muted-foreground">{CELL[sel.state].means}</span></p>
-        <dl className="mt-3 grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">Latest result</dt><dd>{sel.actual ?? "—"}</dd>
-          <dt className="text-muted-foreground">Index</dt><dd className="font-mono text-xs">{sel.index}</dd>
-          <dt className="text-muted-foreground">Host OS</dt><dd>{factText(profile?.os)}</dd>
-          <dt className="text-muted-foreground">Role</dt><dd>{sel.role === "health" ? "Health log (device alive)" : sel.role === "security" ? "Security log" : "not set"}</dd>
-          <dt className="text-muted-foreground">Pattern</dt><dd>{(sel.pattern ?? "not learned yet").replace("_", " ")}{sel.provisional ? " · provisional (under 7 days)" : ""}</dd>
-        </dl>
-        {sel.pattern === "event_driven" && <p className="mt-2 text-xs text-muted-foreground">{TERMS.eventDriven}</p>}
+      <Section title="Selected square" description={`${cell.host} · ${cell.type}`} className={cell.state === "lost" ? "border-status-bad/40" : undefined} action={<MoreLink to={`${sourcePath(id, "host", cell.host)}?tab=logtypes`}>Host</MoreLink>}>
+        <p className="mb-3 flex items-start gap-2 text-sm">
+          <span aria-hidden className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded-[4px] text-[9px] font-semibold", st.cls)}>{st.mark}</span>
+          <span><span className="font-medium text-foreground">{st.word}.</span> <span className="text-muted-foreground">{st.means}</span></span>
+        </p>
+        {dl([
+          ["Latest result", cell.actual ?? "—"],
+          ["Index", <span className="font-mono text-xs">{cell.index}</span>],
+          ["Host OS", <span title={profile?.os ? `${profile.os.basis === "inferred" ? "Inferred from" : "Reported by"} ${profile.os.evidence}` : "No evidence of the operating system"}>{factText(profile?.os)}</span>],
+          ["Role", cell.role === "health" ? "Health log (device alive)" : cell.role === "security" ? "Security log" : "not set"],
+          ["Pattern", `${(cell.pattern ?? "not learned yet").replace("_", " ")}${cell.provisional ? " · provisional (under 7 days)" : ""}`],
+        ])}
+        {cell.pattern === "event_driven" && <p className="mt-2 text-xs text-muted-foreground">{TERMS.eventDriven}</p>}
       </Section>
     );
-  if (col)
+  }
+  if (sel.row) {
+    const mine = cells.filter((c) => c.host === sel.row).sort((a, b) => Number(PROBLEM.has(b.state)) - Number(PROBLEM.has(a.state)) || a.type.localeCompare(b.type));
+    const p = profiles?.[sel.row];
     return (
-      <Section title={`${col} across hosts`}>
+      <Section title={sel.row} description="Everything this host sends" action={<MoreLink to={sourcePath(id, "host", sel.row)}>Host</MoreLink>}>
+        {dl([
+          ["OS", factText(p?.os)],
+          ["Version", factText(p?.version)],
+          ["IP", factText(p?.ip)],
+          ["Last seen", p?.lastSeen ? agoText(p.lastSeen) : "—"],
+        ])}
+        <ul className="mt-3 max-h-72 space-y-1 overflow-auto text-sm">
+          {mine.map((c) => {
+            const st = CELL[stateOf(c)]!;
+            return (
+              <li key={c.type}>
+                <button type="button" onClick={() => onPick(c.host, c.type)} className="flex w-full min-w-0 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-accent">
+                  <span aria-hidden className={cn("grid size-3.5 shrink-0 place-items-center rounded-[3px] text-[8px] font-semibold", st.cls)}>{st.mark}</span>
+                  <span className="truncate" title={c.type}>{c.type}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">{st.word}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
+    );
+  }
+  if (sel.col) {
+    const column = cells.filter((c) => c.type === sel.col);
+    return (
+      <Section title={sel.col} description="This log type across hosts">
         <div className="grid grid-cols-3 gap-2 text-center">
           {(["reporting", "lost", "cannot_evaluate"] as const).map((k) => {
             const n = column.filter((c) => c.state === k).length;
             return (
-              <div key={k} className="rounded-lg border px-2 py-2">
+              <div key={k} className="rounded-lg border bg-card px-2 py-2">
                 <div className={cn("font-heading text-xl tabular-nums", k === "lost" && n ? "text-status-bad" : "text-foreground")}>{n}</div>
-                <div className="text-[11px] text-muted-foreground">{CELL[k].word}</div>
+                <div className="text-[11px] text-muted-foreground">{CELL[k]!.word}</div>
               </div>
             );
           })}
         </div>
-        <ul className="mt-3 space-y-1 text-sm">
-          {column.filter((c) => PROBLEM.has(c.state)).map((c) => (
-            <li key={c.host} className="flex justify-between gap-2">
-              <Link to={sourcePath(id, "host", c.host)} className="truncate hover:underline">{c.host}</Link>
-              <span className="text-xs text-muted-foreground">{CELL[c.state].word}</span>
-            </li>
-          ))}
+        <ul className="mt-3 max-h-72 space-y-1 overflow-auto text-sm">
+          {column
+            .sort((a, b) => Number(PROBLEM.has(b.state)) - Number(PROBLEM.has(a.state)) || a.host.localeCompare(b.host))
+            .map((c) => (
+              <li key={c.host}>
+                <button type="button" onClick={() => onPick(c.host, c.type)} className="flex w-full min-w-0 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-accent">
+                  <span className="truncate" title={c.host}>{c.host}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">{CELL[stateOf(c)]!.word}</span>
+                </button>
+              </li>
+            ))}
         </ul>
       </Section>
     );
+  }
+  const worst = cells.filter((c) => c.state === "lost").slice(0, 5);
   return (
-    <Section title="Inspector">
-      <p className="text-sm text-muted-foreground">Select a square to see its evidence, a column name for that log type across hosts, or a host name to open the host.</p>
+    <Section title="Inspector" description="Select a square, a log type or a host">
+      {worst.length ? (
+        <>
+          <p className="mb-2 text-sm text-muted-foreground">Start here: log types that stopped.</p>
+          <ul className="space-y-1 text-sm">
+            {worst.map((c) => (
+              <li key={`${c.host}|${c.type}`}>
+                <button type="button" onClick={() => onPick(c.host, c.type)} className="flex w-full min-w-0 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-accent">
+                  <StatusIcon tone="bad" />
+                  <span className="truncate" title={`${c.host} · ${c.type}`}>{c.host} · {c.type}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">No expected log type has stopped. Select a square for its evidence.</p>
+      )}
     </Section>
   );
 }
@@ -440,31 +563,110 @@ const HEAT_WORD: Record<string, string> = {
   unknown: "Can't evaluate",
 };
 
+const HEAT_COLOR: Record<string, string> = { healthy: "#16a34a", degraded: "#d97706", broken: "#dc2626", unknown: "#9ca3af" };
+const PAGE = 10;
+
+/** Repeated interruptions of one source, kept together: the individual periods stay one click away. */
+interface Story {
+  id: string;
+  kind: string;
+  subject: string;
+  name: string;
+  host: string;
+  type: string | null;
+  list: Episode[];
+  ongoing: boolean;
+  minutes: number;
+  worst: "broken" | "degraded" | "unknown";
+  last: string;
+}
+const hostOf = (kind: string, subject: string) => {
+  const v = subject.slice(subject.indexOf("/") + 1);
+  return kind === "telemetry_logtype" ? v.slice(0, v.indexOf("|")) : v;
+};
+const typeOf = (kind: string, subject: string) => (kind === "telemetry_logtype" ? subject.slice(subject.indexOf("|") + 1) : null);
+
 export function HistoryPage() {
   const [id, set] = useCustomer();
-  const { hours } = useScope();
+  const { hours, setHours } = useScope();
+  const { rows: portfolio } = usePortfolio();
   const { data, error } = useLoad(() => (id ? api.get<History>(`/telemetry/history?customerId=${id}&hours=${hours}`) : Promise.resolve(null)), [id, hours]);
-  const [all, setAll] = useState(false);
-  const rows = (data?.rows ?? []).filter((r) => all || r.bad > 0);
+  const [term, setTerm] = useState("");
+  const [status, setStatus] = useState<"" | "ongoing" | "recovered" | "unknown">("");
+  const [sev, setSev] = useState<"" | "broken" | "degraded">("");
+  const [what, setWhat] = useState<"" | "host" | "logtype">("");
+  const [limit, setLimit] = useState(PAGE);
+  const [open, setOpen] = useState<string | null>(null);
+  const [allRows, setAllRows] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   const span = hours === 168 ? "7 days" : `${hours} hours`;
+  const customer = portfolio?.find((r) => r.id === id)?.name ?? "this customer";
+  const q = term.trim().toLowerCase();
+  const stories = useMemo(() => {
+    const m = new Map<string, Story>();
+    for (const e of data?.episodes ?? []) {
+      const s =
+        m.get(e.id) ??
+        ({ id: e.id, kind: e.kind, subject: e.subject, name: nameOf(e.kind, e.subject), host: hostOf(e.kind, e.subject), type: typeOf(e.kind, e.subject), list: [], ongoing: false, minutes: 0, worst: "unknown", last: e.from } as Story);
+      s.list.push(e);
+      s.ongoing ||= !e.to;
+      s.minutes += e.minutes;
+      if (e.state === "failed") s.worst = e.worst === "broken" || s.worst === "broken" ? "broken" : "degraded";
+      if (e.from > s.last) s.last = e.from;
+      m.set(e.id, s);
+    }
+    // Most relevant first: still ongoing, then worst, then the most time lost.
+    const rank = (s: Story) => (s.ongoing ? 4 : 0) + (s.worst === "broken" ? 2 : s.worst === "degraded" ? 1 : 0);
+    return [...m.values()].sort((a, b) => rank(b) - rank(a) || b.minutes - a.minutes || b.last.localeCompare(a.last));
+  }, [data]);
+  const shownStories = stories.filter((s) => {
+    if (q && !s.name.toLowerCase().includes(q)) return false;
+    if (what && (what === "host") !== (s.kind === "telemetry_host")) return false;
+    if (sev && s.worst !== sev) return false;
+    if (status === "ongoing" && !s.ongoing) return false;
+    if (status === "recovered" && (s.ongoing || s.worst === "unknown")) return false;
+    if (status === "unknown" && s.worst !== "unknown") return false;
+    return true;
+  });
   const failed = data?.episodes.filter((e) => e.state === "failed") ?? [];
   const unknown = data?.episodes.filter((e) => e.state === "unknown") ?? [];
   const longest = failed.length ? failed.reduce((x, e) => (e.minutes > x.minutes ? e : x)) : null;
-  const ticks = data && data.buckets.length ? [0, 0.5, 1].map((f) => data.buckets[Math.min(data.buckets.length - 1, Math.round(f * (data.buckets.length - 1)))]!) : [];
+  const ticks = data && data.buckets.length ? [0, 0.25, 0.5, 0.75, 1].map((f) => data.buckets[Math.min(data.buckets.length - 1, Math.round(f * (data.buckets.length - 1)))]!) : [];
+  // The timeline follows the list: the sources in view (and every source only on request).
+  const inView = new Set(shownStories.slice(0, limit).map((s) => s.id));
+  const rows = (data?.rows ?? []).filter((r) => (allRows ? !q || nameOf(r.kind, r.subject).toLowerCase().includes(q) : inView.has(r.id)));
+  const filters = [q && `Search: "${term.trim()}"`, what && `Kind: ${what === "host" ? "hosts" : "log types"}`, sev && `Severity: ${sev}`, status && `Status: ${status}`].filter(Boolean).join(" · ");
+  const meta = { title: `Reporting history, last ${span}`, scope: customer, filters, legend: ["Interruption: no logs reached Splunk (Broken) or they arrived late (Degraded).", "Can't evaluate: no usable evidence; whether logs arrived is not known."] };
+  const csv = () =>
+    downloadCsv(
+      meta,
+      ["Source", "Host", "Log type", "State", "Worst", "From (UTC)", "To (UTC)", "Minutes", "What OpsX observed"],
+      shownStories.flatMap((s) => s.list.map((e) => [s.name, s.host, s.type ?? "", e.state === "unknown" ? "Can't evaluate" : e.to ? "Recovered" : "Ongoing", e.worst, e.from, e.to ?? "", e.minutes, story(e)])),
+    );
   return (
     <TelemetryFrame
       title={data ? (failed.length ? `${failed.length} reporting interruption${failed.length > 1 ? "s" : ""} in the last ${span}` : `No reporting interruption in the last ${span}`) : "Reporting history"}
       tone={data ? (failed.some((e) => !e.to) ? "bad" : failed.length ? "warn" : "ok") : undefined}
-      sub="When approved hosts and log types stopped, for how long, and when OpsX couldn't tell. Uses the header's time window."
+      sub="When approved hosts and log types stopped, for how long, and when OpsX couldn't tell. Repeated interruptions of one source are grouped; open one for every period."
+      actions={
+        <div className="flex items-center gap-2">
+          <select aria-label="Time range" className={SEL} value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+            <option value={6}>Last 6 hours</option>
+            <option value={24}>Last 24 hours</option>
+            <option value={168}>Last 7 days</option>
+          </select>
+          {data && data.total > 0 && <ExportMenu onCsv={csv} onPrint={() => printPart(box.current, meta)} />}
+        </div>
+      }
     >
       <ErrorBlock error={error} what="the reporting history" />
       {!id && <NeedCustomer onPick={set} />}
       {id && !data && !error && <LoadingBlock rows={6} />}
       {data && data.total === 0 && (
-        <EmptyNote title="No approved host or log type checks yet" action={<Button asChild size="sm" variant="outline"><Link to="/connections/baselines">Review what discovery found</Link></Button>} />
+        <EmptyNote title="No approved host or log type checks yet" action={<Button asChild size="sm" variant="outline"><Link to={`/customers/${id}/telemetry?mode=baselines`}>Review what discovery found</Link></Button>} />
       )}
       {data && data.total > 0 && (
-        <>
+        <div ref={box} className="flex flex-col gap-5">
           <StatStrip
             className="lg:grid-cols-5"
             items={[
@@ -475,78 +677,134 @@ export function HistoryPage() {
               { label: "Checked", value: `${coverage(data)}%`, note: "of periods have a check result" },
             ]}
           />
-          <Section title="What OpsX observed" description="From each check's own results, newest first." flush>
+          <Section
+            title="Sources with interruptions"
+            description={stories.length ? `${shownStories.length} of ${stories.length} source${stories.length > 1 ? "s" : ""} · ongoing and worst first` : undefined}
+            flush
+          >
+            <div className="no-print flex flex-wrap items-center gap-2 px-5 pb-3">
+              <Input type="search" aria-label="Search host or log type" placeholder="Search host or log type" className="h-8 w-56" value={term} onChange={(e) => { setTerm(e.target.value); setLimit(PAGE); }} />
+              <select aria-label="Kind" className={SEL} value={what} onChange={(e) => setWhat(e.target.value as typeof what)}>
+                <option value="">Hosts and log types</option>
+                <option value="host">Hosts</option>
+                <option value="logtype">Log types</option>
+              </select>
+              <select aria-label="Status" className={SEL} value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+                <option value="">Any status</option>
+                <option value="ongoing">Still ongoing</option>
+                <option value="recovered">Recovered</option>
+                <option value="unknown">Couldn't evaluate</option>
+              </select>
+              <select aria-label="Severity" className={SEL} value={sev} onChange={(e) => setSev(e.target.value as typeof sev)}>
+                <option value="">Any severity</option>
+                <option value="broken">No logs (Broken)</option>
+                <option value="degraded">Late (Degraded)</option>
+              </select>
+            </div>
             {data.episodes.length === 0 ? (
               <div className="px-5">
                 <EmptyNote title={`Every approved source reported within its limit for the last ${span}`}>
-                  {data.total} sources checked. Grey squares below are periods without a stored check result: OpsX makes no claim about them.
+                  {data.total} sources checked. Grey squares in the timeline are periods without a stored check result: OpsX makes no claim about them.
                 </EmptyNote>
               </div>
+            ) : shownStories.length === 0 ? (
+              <p className="px-5 pb-2 text-sm text-muted-foreground">Nothing matches these filters.</p>
             ) : (
-              <ul className="divide-y">
-                {[...failed, ...unknown]
-                  .sort((x, y) => y.from.localeCompare(x.from))
-                  .slice(0, 15)
-                  .map((e) => {
-                    const src = sourceOf(e);
-                    return (
-                      <li key={`${e.id}${e.from}`} className="flex items-start gap-3 px-5 py-2.5">
-                        <StatusBadge tone={e.state === "unknown" ? "unk" : !e.to ? "bad" : "ok"} label={e.state === "unknown" ? "Unknown" : !e.to ? "Ongoing" : "Recovered"} className="mt-0.5" />
-                        <span className="min-w-0 flex-1 text-sm">{story(e)}</span>
-                        {src && id && <MoreLink to={sourcePath(id, src.type, src.name)}>Source</MoreLink>}
-                      </li>
-                    );
-                  })}
+              <ul className="divide-y border-t">
+                {shownStories.slice(0, limit).map((s) => {
+                  const src = sourceOf(s);
+                  const isOpen = open === s.id;
+                  const tone: Tone = s.worst === "unknown" ? "unk" : s.ongoing ? "bad" : "ok";
+                  return (
+                    <li key={s.id}>
+                      <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.id)} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 text-left hover:bg-accent/50">
+                        <StatusBadge tone={tone} label={s.worst === "unknown" ? "Unknown" : s.ongoing ? "Ongoing" : "Recovered"} />
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-foreground" title={s.name}>{s.name}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {s.list.length > 1 ? `${s.list.length} ${s.worst === "unknown" ? "periods" : "interruptions"}` : s.worst === "unknown" ? "1 period" : "1 interruption"} · {dur(s.minutes)} in total · last {clock(s.last)}
+                            {s.worst === "degraded" ? " · late, not silent" : ""}
+                          </span>
+                        </span>
+                        <ChevronDown className={cn("size-4 text-muted-foreground transition-transform duration-(--dur-1)", isOpen && "rotate-180")} aria-hidden />
+                      </button>
+                      {isOpen && (
+                        <div className="space-y-2 bg-card/50 px-5 pt-1 pb-3">
+                          <ol className="space-y-1.5 border-l pl-4">
+                            {s.list.map((e) => (
+                              <li key={e.from} className="relative text-sm">
+                                <span aria-hidden className={cn("absolute top-1.5 -left-[21px] size-2 rounded-full", e.state === "unknown" ? "bg-status-unknown" : e.worst === "broken" ? "bg-status-bad" : "bg-status-warn")} />
+                                {story(e)}
+                              </li>
+                            ))}
+                          </ol>
+                          {src && id && <MoreLink to={sourcePath(id, src.type, src.name)}>Investigate this source</MoreLink>}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
+            )}
+            {shownStories.length > limit && (
+              <div className="no-print border-t px-5 pt-2">
+                <Button size="sm" variant="ghost" className="-ml-2" onClick={() => setLimit(limit + PAGE * 2)}>Show {Math.min(PAGE * 2, shownStories.length - limit)} more of {shownStories.length - limit}</Button>
+              </div>
             )}
           </Section>
           <Section
             title="Timeline"
-            description={`Each square is ${data.minutes >= 60 ? `${data.minutes / 60} hour${data.minutes > 60 ? "s" : ""}` : `${data.minutes} minutes`} and shows the worst result in it.`}
+            description={`One row per source in the list above. Each square is ${data.minutes >= 60 ? `${data.minutes / 60} hour${data.minutes > 60 ? "s" : ""}` : `${data.minutes} minutes`}: the worst result in it. Select a row to open its interruptions.`}
             action={
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                <input type="checkbox" className="accent-primary" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show all {data.total} sources
+              <label className="no-print flex items-center gap-2 text-sm text-muted-foreground">
+                <input type="checkbox" checked={allRows} onChange={(e) => setAllRows(e.target.checked)} /> Every source ({data.total})
               </label>
             }
           >
             {rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No source had a problem. Tick "Show all" to see every source.</p>
+              <p className="text-sm text-muted-foreground">No source in view had a problem. Tick "Every source" to see them all.</p>
             ) : (
-              <div className="space-y-1">
+              <div className={cn("space-y-0.5", allRows && "max-h-[50vh] overflow-auto pr-1")}>
                 {rows.map((r) => {
-                  const src = sourceOf(r);
+                  const name = nameOf(r.kind, r.subject);
                   return (
-                    <div key={r.id} className="grid grid-cols-[minmax(120px,240px)_1fr] items-center gap-3">
-                      <span className="truncate text-xs" title={r.subject}>
-                        {src && id ? <Link to={sourcePath(id, src.type, src.name)} className="hover:underline">{nameOf(r.kind, r.subject)}</Link> : nameOf(r.kind, r.subject)}
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setOpen(open === r.id ? null : r.id)}
+                      className={cn("grid w-full grid-cols-[minmax(120px,220px)_minmax(0,1fr)] items-center gap-3 rounded px-1 py-0.5 text-left hover:bg-accent/50", open === r.id && "bg-primary/10")}
+                    >
+                      <span className="truncate text-xs text-foreground" title={r.subject}>
+                        {name}
                         {r.pattern === "event_driven" && <span className="text-muted-foreground" title={TERMS.eventDriven}> · event-driven</span>}
                       </span>
-                      <div
-                        className="grid h-4 gap-px"
+                      <span
+                        className="grid h-3 gap-px"
                         style={{ gridTemplateColumns: `repeat(${data.buckets.length}, minmax(0, 1fr))` }}
                         role="img"
-                        aria-label={`${nameOf(r.kind, r.subject)}: ${data.buckets.filter((b) => r.cells[b] && r.cells[b] !== "healthy").length} periods with a problem or no evaluation`}
+                        aria-label={`${name}: ${data.buckets.filter((b) => r.cells[b] && r.cells[b] !== "healthy").length} periods with a problem or no evaluation`}
                       >
                         {data.buckets.map((b) => (
                           <span key={b} className={cn("rounded-[1px]", HEAT[r.cells[b] ?? ""] ?? "bg-muted")} title={`${clock(b)}: ${HEAT_WORD[r.cells[b] ?? ""] ?? "No check ran"}`} />
                         ))}
-                      </div>
-                    </div>
+                      </span>
+                    </button>
                   );
                 })}
-                <div className="grid grid-cols-[minmax(120px,240px)_1fr] gap-3 pt-1">
+                <div className="grid grid-cols-[minmax(120px,220px)_minmax(0,1fr)] gap-3 px-1 pt-1">
                   <span />
-                  <div className="flex justify-between text-[11px] text-muted-foreground">{ticks.map((t, i) => <span key={i}>{clock(t)}</span>)}</div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">{ticks.map((t, i) => <span key={i}>{clock(t)}</span>)}</div>
                 </div>
               </div>
             )}
-            <div className="mt-4 flex flex-wrap gap-3 text-xs text-muted-foreground">
-              {[["bg-status-ok/70", "Reporting: logs arrived"], ["bg-status-warn/80", "Late or partial"], ["bg-status-bad", "No logs reached Splunk"], ["bg-status-unknown/50", "Can't evaluate: no usable evidence"], ["bg-muted", "No check result: no claim either way"]].map(([c, w]) => (
-                <span key={w} className="inline-flex items-center gap-1.5"><span className={cn("h-3 w-3.5 rounded-[2px]", c)} />{w}</span>
+            <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
+              {Object.entries(HEAT_COLOR).map(([k]) => (
+                <span key={k} className="inline-flex items-center gap-1.5"><span className={cn("h-3 w-3.5 rounded-[2px]", HEAT[k])} />{HEAT_WORD[k]}</span>
               ))}
+              <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3.5 rounded-[2px] bg-muted" />No check result: no claim either way</span>
             </div>
           </Section>
-        </>
+        </div>
       )}
     </TelemetryFrame>
   );
@@ -823,5 +1081,176 @@ export function BlindSpotsPage() {
         </>
       )}
     </TelemetryFrame>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fleet (part 2, owner): the global Telemetry page is an overview to prioritise from, one row per customer. The matrix,
+// history and delivery check are per customer: they open in the customer's workspace. Built for 100 customers: a
+// sortable table with search, a filter by state and pages, never a card per source.
+
+interface FleetRow {
+  id: string;
+  name: string;
+  status: string;
+  hosts: number;
+  hosts_ok: number;
+  hosts_bad: number;
+  hosts_blind: number;
+  types: number;
+  types_ok: number;
+  types_bad: number;
+  types_blind: number;
+  proposed: number;
+  last_at: string | null;
+  missing_hosts: string[];
+  missing_types: string[];
+}
+const fleetState = (r: FleetRow): { tone: Tone; word: string; rank: number } =>
+  r.hosts + r.types === 0
+    ? { tone: "unk", word: r.proposed ? "Waiting for approval" : "Not set up", rank: 1 }
+    : r.hosts_bad + r.types_bad
+      ? { tone: "bad", word: "Missing data", rank: 3 }
+      : r.hosts_blind + r.types_blind
+        ? { tone: "unk", word: "Can't evaluate", rank: 2 }
+        : { tone: "ok", word: "Reporting", rank: 0 };
+const ORDER_FOCUS: Record<string, string> = { "": "All customers", bad: "Missing data", unk: "Can't evaluate or not set up", ok: "Reporting" };
+
+export function TelemetryFleetPage({ mode }: { mode?: "matrix" | "history" | "delivery" }) {
+  const { scope } = useScope();
+  const navigate = useNavigate();
+  // A customer chosen in the header: the per-customer views open in its workspace (overview → investigation).
+  useEffect(() => {
+    if (scope) navigate(`/customers/${scope}/telemetry${mode ? `?mode=${mode}` : ""}`, { replace: true });
+  }, [scope, mode, navigate]);
+  const { data, error } = useLoad(() => api.get<FleetRow[]>("/telemetry/fleet"), []);
+  const [term, setTerm] = useState("");
+  const [focus, setFocus] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const rows = data ?? [];
+  const q = term.trim().toLowerCase();
+  const list = rows.filter((r) => (!q || r.name.toLowerCase().includes(q) || r.missing_hosts.some((h) => h.toLowerCase().includes(q))) && (!focus || fleetState(r).tone === focus));
+  const t = useTable(list, (r, k) => (k === "name" ? r.name.toLowerCase() : k === "state" ? fleetState(r).rank * 1e6 + r.hosts_bad + r.types_bad : k === "hosts" ? r.hosts_bad : k === "types" ? r.types_bad : k === "last" ? (r.last_at ?? "") : 0), {
+    size: 25,
+    initial: { key: "state", dir: "desc" },
+    resetOn: [q, focus],
+  });
+  const sum = (f: (r: FleetRow) => number) => rows.reduce((n, r) => n + f(r), 0);
+  const attention = rows.filter((r) => fleetState(r).tone === "bad").length;
+  const blind = rows.filter((r) => fleetState(r).tone === "unk").length;
+  const target = mode ?? "matrix";
+  const word = { matrix: "matrix", history: "reporting history", delivery: "delivery check" }[target];
+  const meta = { title: "Telemetry across customers", scope: "All customers", filters: [q && `Search: "${term.trim()}"`, focus && `State: ${ORDER_FOCUS[focus]}`].filter(Boolean).join(" · "), legend: ["Missing: an approved host or log type's latest result is Degraded or Broken.", "Can't evaluate: no fresh result (stale, absent or Unknown), never counted as fine."] };
+  return (
+    <TelemetryFrame
+      title={!data ? "Telemetry across customers" : attention ? `${attention} customer${attention > 1 ? "s" : ""} missing data` : blind ? `No missing data · ${blind} customer${blind > 1 ? "s" : ""} not fully evaluated` : "Every customer is reporting"}
+      tone={data ? (attention ? "bad" : blind ? "unk" : "ok") : undefined}
+      sub={mode ? `The ${word} is per customer: choose one below, or pick a customer in the header.` : "One row per customer, from recorded check results. Open a customer for its sources, matrix, history and delivery check."}
+      actions={data && rows.length > 0 ? <ExportMenu onCsv={() => downloadCsv(meta, ["Customer", "State", "Hosts", "Hosts reporting", "Hosts missing", "Hosts can't evaluate", "Log types", "Log types reporting", "Log types lost", "Log types can't evaluate", "Waiting for approval", "Last result (UTC)", "Missing hosts (first 5)", "Lost log types (first 5)"], t.sorted.map((r) => [r.name, fleetState(r).word, r.hosts, r.hosts_ok, r.hosts_bad, r.hosts_blind, r.types, r.types_ok, r.types_bad, r.types_blind, r.proposed, r.last_at ?? "", r.missing_hosts.join("; "), r.missing_types.join("; ")]))} onPrint={() => printPart(box.current, meta)} /> : undefined}
+    >
+      <ErrorBlock error={error} what="telemetry across customers" />
+      {!data && !error && <LoadingBlock rows={6} />}
+      {data && rows.length === 0 && <NeedCustomer onPick={(cid) => navigate(`/customers/${cid}/telemetry`)} />}
+      {data && rows.length > 0 && (
+        <div ref={box} className="flex flex-col gap-4">
+          <StatStrip
+            className="lg:grid-cols-5"
+            items={[
+              { label: "Customers", value: rows.length, note: `${rows.filter((r) => r.hosts + r.types > 0).length} with approved checks` },
+              { label: "Need attention", value: attention, tone: attention ? "bad" : "ok", note: "a host or log type missing" },
+              { label: "Hosts missing", value: sum((r) => r.hosts_bad), tone: sum((r) => r.hosts_bad) ? "bad" : undefined, note: `of ${sum((r) => r.hosts)} watched hosts` },
+              { label: "Log types lost", value: sum((r) => r.types_bad), tone: sum((r) => r.types_bad) ? "bad" : undefined, note: `of ${sum((r) => r.types)} watched log types` },
+              { label: "Can't evaluate", value: sum((r) => r.hosts_blind + r.types_blind), tone: sum((r) => r.hosts_blind + r.types_blind) ? "unk" : undefined, note: "no fresh result: unknown, not fine" },
+            ]}
+          />
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <FilterChips
+              label="Show customers"
+              value={focus}
+              onChange={setFocus}
+              options={(["", "bad", "unk", "ok"] as const).map((k) => ({ key: k, label: ORDER_FOCUS[k]!, count: k ? rows.filter((r) => fleetState(r).tone === k).length : rows.length, tone: k === "bad" ? "bad" : k === "unk" ? "unk" : undefined }))}
+            />
+            <Input type="search" aria-label="Search customers or hosts" placeholder="Search customers or hosts" className="ml-auto h-8 w-60" value={term} onChange={(e) => setTerm(e.target.value)} />
+          </div>
+          <div className="overflow-x-auto rounded-xl border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <SortHead table={t} k="name" className="pl-4">Customer</SortHead>
+                  <SortHead table={t} k="state" first="desc">State</SortHead>
+                  <SortHead table={t} k="hosts" first="desc">Hosts</SortHead>
+                  <SortHead table={t} k="types" first="desc">Log types</SortHead>
+                  <TableHead>Missing now</TableHead>
+                  <SortHead table={t} k="last" first="desc">Last result</SortHead>
+                  <TableHead className="pr-4 text-right">Investigate</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {t.rows.map((r) => {
+                  const st = fleetState(r);
+                  const missing = [...r.missing_hosts, ...r.missing_types];
+                  const more = r.hosts_bad + r.types_bad - missing.length;
+                  return (
+                    <TableRow key={r.id} className={cn(st.tone === "bad" && "bg-status-bad/[0.03]")}>
+                      <TableCell className="max-w-64 pl-4">
+                        <Link to={`/customers/${r.id}/telemetry${mode ? `?mode=${mode}` : ""}`} className="block truncate font-medium text-foreground hover:underline" title={r.name}>{r.name}</Link>
+                        <span className="block text-xs text-muted-foreground">{r.status === "live" ? "Live" : `${r.status} · no alerts`}{r.proposed ? ` · ${r.proposed} waiting for approval` : ""}</span>
+                      </TableCell>
+                      <TableCell><StatusBadge tone={st.tone} label={st.word} /></TableCell>
+                      <TableCell className="min-w-36">
+                        <FleetBar ok={r.hosts_ok} bad={r.hosts_bad} blind={r.hosts_blind} what="hosts" />
+                      </TableCell>
+                      <TableCell className="min-w-36">
+                        <FleetBar ok={r.types_ok} bad={r.types_bad} blind={r.types_blind} what="log types" />
+                      </TableCell>
+                      <TableCell className="max-w-72 whitespace-normal">
+                        {missing.length ? (
+                          <span className="line-clamp-2 text-xs text-foreground" title={missing.join(", ")}>
+                            {missing.join(", ")}
+                            {more > 0 ? <span className="text-muted-foreground"> and {more} more</span> : null}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground tabular-nums">{r.last_at ? agoText(r.last_at) : "never"}</TableCell>
+                      <TableCell className="pr-4 text-right">
+                        <span className="inline-flex gap-1">
+                          {(["matrix", "history", "delivery"] as const).map((m) => (
+                            <Button key={m} asChild size="xs" variant={m === target && mode ? "default" : "ghost"}>
+                              <Link to={`/customers/${r.id}/telemetry?mode=${m}`}>{m === "matrix" ? "Matrix" : m === "history" ? "History" : "Delivery"}</Link>
+                            </Button>
+                          ))}
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            {t.rows.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No customer matches these filters.</p>}
+          </div>
+          <Pager table={t} noun="customers" />
+        </div>
+      )}
+    </TelemetryFrame>
+  );
+}
+
+function FleetBar({ ok, bad, blind, what }: { ok: number; bad: number; blind: number; what: string }) {
+  const total = ok + bad + blind;
+  if (!total) return <span className="text-xs text-muted-foreground">none approved</span>;
+  return (
+    <span className="flex flex-col gap-1" title={`${ok} reporting · ${bad} missing · ${blind} can't evaluate`}>
+      <span className="text-xs tabular-nums">
+        <span className="text-foreground">{ok}/{total}</span> <span className="text-muted-foreground">{what} reporting</span>
+        {bad > 0 && <span className="text-status-bad"> · {bad} missing</span>}
+      </span>
+      <span role="img" aria-label={`${ok} reporting, ${bad} missing, ${blind} can't evaluate`} className="flex h-1.5 w-32 overflow-hidden rounded-full bg-muted">
+        {ok > 0 && <span className="bg-status-ok" style={{ width: `${(ok / total) * 100}%` }} />}
+        {bad > 0 && <span className="bg-status-bad" style={{ width: `${(bad / total) * 100}%` }} />}
+        {blind > 0 && <span className="bg-status-unknown" style={{ width: `${(blind / total) * 100}%` }} />}
+      </span>
+    </span>
   );
 }

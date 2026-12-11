@@ -136,12 +136,11 @@ export const WORKSPACES: Workspace[] = [
         hidden: true,
         searchable: true,
         views: [
-          { label: "Sources", to: "/telemetry" },
-          { label: "Matrix", to: "/telemetry/matrix" },
-          { label: "History", to: "/telemetry/history" },
+          // Part 2 (owner): across customers = overview and priority. Matrix, history and delivery check are per
+          // customer (its workspace); their old addresses open the overview to pick one, or the chosen customer's view.
+          { label: "Overview", to: "/telemetry" },
           { label: "Volume & quality", to: "/telemetry/volume" },
           { label: "Blind spots", to: "/telemetry/blindspots" },
-          { label: "Delivery check", to: "/telemetry/delivery" },
         ],
       },
       {

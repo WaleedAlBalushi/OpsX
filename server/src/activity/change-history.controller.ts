@@ -13,8 +13,6 @@ import {
 import { audit, clientIp } from "../audit";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query } from "../db";
-import { postSlack, slackUrl } from "../notify";
-import { open } from "../security/secretbox";
 import { uuid } from "../validate";
 import { redact } from "../change-recorder";
 import { resolveSender } from "../assurance/change-channels.controller";
@@ -25,7 +23,7 @@ import { resolveSender } from "../assurance/change-channels.controller";
 //                     with me and not opened yet);
 //  - GET  managers:   who an engineer can send to (SOC leads and admins, not themselves, not disabled);
 //  - GET  evidence:   exactly what OpsX would attach for one recorded change or one proposed action, secrets removed;
-//  - POST share:      send it: always in OpsX (the manager's "Shared with me"), and by email and Slack when set up;
+//  - POST share:      send it: always in OpsX (the manager's "Shared with me"), and by email when a sender is set up;
 //  - GET  shared:     what I received, or sent;
 //  - POST shared/:id/seen.
 // Sending informs; it never approves or runs anything. Approvals stay where they are (change requests, the operations
@@ -301,17 +299,6 @@ export class ChangeHistoryController {
         } catch (e) {
           delivery.push({ channel: "email", ok: false, detail: (e as Error).message.slice(0, 300) });
         }
-    }
-    if (b?.slack === true) {
-      const hooks = await query<{ name: string; ciphertext: string | null }>(
-        "SELECT k.name, s.ciphertext FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.kind = 'slack'",
-      );
-      if (!hooks.length) delivery.push({ channel: "slack", ok: false, detail: "No Slack connection is set up." });
-      for (const h of hooks) {
-        const url = h.ciphertext ? slackUrl(open(h.ciphertext)) : null;
-        const r = url ? await postSlack(url, `*${subject}* for ${to.name}\n${msg.text}`) : { ok: false, detail: "no valid webhook" };
-        delivery.push({ channel: "slack", ok: r.ok, detail: r.ok ? `Posted to ${h.name}` : `${h.name}: ${r.detail}` });
-      }
     }
     await query("UPDATE change_shares SET delivery = $2 WHERE id = $1", [id, JSON.stringify(delivery)]);
     await audit(

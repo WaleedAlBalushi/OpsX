@@ -10,7 +10,7 @@ import { Explain } from "../app/explain";
 // Approval & Notifications (Change Management C7): who decides, who is told, which mailbox sends, a preview of the
 // exact emails, and what each send returned. Notified people only read the request; approving stays with OpsX
 // SOC leads and admins signed in to OpsX. API: /api/changes/channels/senders, PUT /api/changes/:id/recipients,
-// POST /api/changes/:id/send/preview|now|slack, GET /api/changes/:id/messages.
+// POST /api/changes/:id/send/preview|now, GET /api/changes/:id/messages.
 
 export interface Sender {
   key: string;
@@ -316,7 +316,7 @@ export function DeliveryLog({
   );
 }
 
-// On a submitted request: recipients (editable while it waits), preview, send, Slack, and the delivery log.
+// On a submitted request: recipients (editable while it waits), preview, send, and the delivery log.
 export function ApprovalNotifications({
   c,
   canSend,
@@ -336,11 +336,6 @@ export function ApprovalNotifications({
     api.get<{ approvers: Approver[] }>("/changes/assets"),
   );
   const approvers = assets.data?.approvers ?? [];
-  const slack = useLoad(() =>
-    api.get<{ slack: Array<{ id: string; name: string }> }>(
-      "/changes/channels/status",
-    ),
-  );
   const [r, setR] = useState<Recipients>({
     approverId: c.approver_id ?? "",
     notifyTo: c.notify_to.join(", "),
@@ -350,7 +345,6 @@ export function ApprovalNotifications({
   const [edit, setEdit] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [stamp, setStamp] = useState(0);
-  const [slackId, setSlackId] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -466,37 +460,6 @@ export function ApprovalNotifications({
           >
             Send now
           </button>
-          {(slack.data?.slack.length ?? 0) > 0 && (
-            <>
-              <select
-                aria-label="Slack connection"
-                value={slackId}
-                onChange={(e) => setSlackId(e.target.value)}
-              >
-                <option value="">Post to Slack…</option>
-                {slack.data!.slack.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={busy || !slackId}
-                onClick={() =>
-                  run(async () => {
-                    await api.post(`/changes/${c.id}/send/slack`, {
-                      connectionId: slackId,
-                    });
-                    return "Posted to Slack.";
-                  })
-                }
-              >
-                Post
-              </button>
-            </>
-          )}
         </div>
       )}
       {msg && <p className="small">{msg}</p>}

@@ -1,7 +1,7 @@
 import type React from "react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ChevronDown, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
 import { api, ROLE_LABEL } from "../api";
 import { TopbarOff } from "../kit";
 import { useAuth, useTheme } from "../auth";
@@ -201,15 +201,41 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const rail = state === "collapsed" && !isMobile;
   if (!me) return null;
   const role = me.user.role;
-  const groups: Array<{ label: string; items: Array<{ w: (typeof WORKSPACES)[number]; i: (typeof WORKSPACES)[number]["items"][number]; first: boolean }> }> = [];
+  type Entry = { w: (typeof WORKSPACES)[number]; i: (typeof WORKSPACES)[number]["items"][number]; first: boolean };
+  const groups: Array<{ label: string; bottom: boolean; items: Entry[] }> = [];
   for (const w of WORKSPACES) {
     const items = w.items.filter((i) => allowed(i, role) && !i.hidden).map((i, n) => ({ w, i, first: n === 0 }));
     if (!items.length) continue;
     const label = w.group ?? w.label;
     const last = groups[groups.length - 1];
     if (last?.label === label) last.items.push(...items);
-    else groups.push({ label, items });
+    else groups.push({ label, bottom: !!w.bottom, items });
   }
+  const entry = ({ w, i, first }: Entry) => {
+    const n = i.counter ? counters[i.counter] : 0;
+    const label = i.navLabel ?? i.label;
+    const Icon = i.icon ?? w.icon;
+    const active = here?.item === i || (!!here?.item.hidden && here.workspace === w && first);
+    return (
+      <SidebarMenuItem key={i.to}>
+        <SidebarMenuButton asChild tooltip={n ? `${label} · ${n}` : label} isActive={active} className="ox-nav-item">
+          <NavLink to={i.to} end={i.to === "/"} aria-label={n ? `${label}, ${n} need attention` : undefined}>
+            <Icon />
+            <span className="truncate">{label}</span>
+          </NavLink>
+        </SidebarMenuButton>
+        {n > 0 && (
+          <SidebarMenuBadge
+            title={i.counter === "issues" ? `${n} open problem${n === 1 ? "" : "s"}, all customers and shared. ${PROBLEM_DEFINITION}` : undefined}
+            className={cn("ox-nav-count font-mono tabular-nums", i.counter === "issues" ? "text-status-bad" : "text-status-warn")}
+          >
+            {n}
+          </SidebarMenuBadge>
+        )}
+        {n > 0 && rail && <span aria-hidden className={cn("ox-nav-dot", i.counter === "issues" ? "bg-status-bad" : "bg-status-warn")} />}
+      </SidebarMenuItem>
+    );
+  };
   return (
     <Sidebar collapsible="icon" className="v3 [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:mx-auto [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:size-11! [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:justify-center [&_[data-sidebar=menu-button]>svg]:group-data-[collapsible=icon]:size-5 [&_[data-sidebar=menu-button]>span:not(:first-child)]:group-data-[collapsible=icon]:hidden [&_[data-sidebar=menu-button]>svg:not(:first-child)]:group-data-[collapsible=icon]:hidden">
       <SidebarHeader>
@@ -241,44 +267,80 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
       <SidebarContent className="ox-nav gap-0 py-1">
         {/* Static headings with every destination listed under them (owner, 11 Dec: nothing folds). A page that has
             no sidebar entry of its own (a server, a change request) lights the first entry of its section. */}
-        {groups.map((g) => (
-          <SidebarGroup key={g.label} className="px-2 py-1.5">
-            <SidebarGroupLabel className="ox-nav-heading">{g.label}</SidebarGroupLabel>
-            <SidebarMenu className="gap-0.5">
-              {g.items.map(({ w, i, first }) => {
-                const n = i.counter ? counters[i.counter] : 0;
-                const label = i.navLabel ?? i.label;
-                const Icon = i.icon ?? w.icon;
-                const active = here?.item === i || (!!here?.item.hidden && here.workspace === w && first);
-                return (
-                  <SidebarMenuItem key={i.to}>
-                    <SidebarMenuButton asChild tooltip={n ? `${label} · ${n}` : label} isActive={active} className="ox-nav-item">
-                      <NavLink to={i.to} end={i.to === "/"} aria-label={n ? `${label}, ${n} need attention` : undefined}>
-                        <Icon />
-                        <span className="truncate">{label}</span>
-                      </NavLink>
-                    </SidebarMenuButton>
-                    {n > 0 && (
-                      <SidebarMenuBadge
-                        title={i.counter === "issues" ? `${n} open problem${n === 1 ? "" : "s"}, all customers and shared. ${PROBLEM_DEFINITION}` : undefined}
-                        className={cn("ox-nav-count font-mono tabular-nums", i.counter === "issues" ? "text-status-bad" : "text-status-warn")}
-                      >
-                        {n}
-                      </SidebarMenuBadge>
-                    )}
-                    {n > 0 && rail && <span aria-hidden className={cn("ox-nav-dot", i.counter === "issues" ? "bg-status-bad" : "bg-status-warn")} />}
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroup>
-        ))}
+        {groups.map((g) =>
+          g.bottom ? (
+            <SettingsGroup key={g.label} label={g.label} icon={g.items[0]!.w.icon} rail={rail} active={here?.workspace === g.items[0]!.w} entries={g.items}>
+              {g.items.map(entry)}
+            </SettingsGroup>
+          ) : (
+            <SidebarGroup key={g.label} className="px-2 py-1.5">
+              <SidebarGroupLabel className="ox-nav-heading">{g.label}</SidebarGroupLabel>
+              <SidebarMenu className="gap-0.5">{g.items.map(entry)}</SidebarMenu>
+            </SidebarGroup>
+          ),
+        )}
       </SidebarContent>
       <SidebarFooter>
         <UserMenu />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
+  );
+}
+
+// Settings folds (owner, 11 Dec, part 2): the working sections stay listed, the platform pages sit behind one row at the
+// bottom. It opens by itself on a settings page and remembers what you chose. As an icon rail it opens a flyout.
+function SettingsGroup({ label, icon: Icon, rail, active, entries, children }: { label: string; icon: React.ComponentType; rail: boolean; active: boolean; entries: Array<{ i: { to: string; label: string; navLabel?: string } }>; children: ReactNode }) {
+  const [open, setOpen] = useState(() => active || localStorage.getItem("ox-settings-open") === "1");
+  useEffect(() => {
+    if (active) setOpen(true);
+  }, [active]);
+  const toggle = () => {
+    localStorage.setItem("ox-settings-open", open ? "0" : "1");
+    setOpen(!open);
+  };
+  if (rail)
+    return (
+      <SidebarGroup className="mt-auto px-2 py-1.5">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <SidebarMenuButton tooltip={label} isActive={active} className="ox-nav-item">
+                  <Icon />
+                  <span>{label}</span>
+                </SidebarMenuButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="right" align="end" sideOffset={10} className="v3 w-56">
+                <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{label}</DropdownMenuLabel>
+                {entries.map(({ i }) => (
+                  <DropdownMenuItem key={i.to} asChild>
+                    <NavLink to={i.to}>{i.navLabel ?? i.label}</NavLink>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarGroup>
+    );
+  return (
+    <SidebarGroup className="mt-auto px-2 py-1.5">
+      <SidebarMenu className="gap-0.5">
+        <SidebarMenuItem>
+          <SidebarMenuButton onClick={toggle} aria-expanded={open} className={cn("ox-nav-item ox-nav-fold", active && !open && "ox-nav-within")}>
+            <Icon />
+            <span className="flex-1 truncate">{label}</span>
+            <ChevronRight className={cn("ox-nav-chevron", open && "rotate-90")} />
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        {open && (
+          <li>
+            <ul className="ox-nav-sub flex flex-col gap-0.5">{children}</ul>
+          </li>
+        )}
+      </SidebarMenu>
+    </SidebarGroup>
   );
 }
 

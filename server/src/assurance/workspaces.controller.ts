@@ -141,6 +141,53 @@ export class WorkspacesController {
     };
   }
 
+  // Telemetry · Fleet (part 2, owner: global = overview and priority, customer = investigation). One row per customer
+  // from recorded results only: approved hosts and log types by their latest result (reporting / missing or lost /
+  // can't evaluate, a stale or absent result counts as can't evaluate, never as fine), what waits for approval, the
+  // first few missing names, and when the last result arrived. Customers needing attention sort first.
+  @Get("telemetry/fleet")
+  async fleet() {
+    const rows = await query<{
+      id: string; name: string; status: string;
+      hosts: number; hosts_ok: number; hosts_bad: number;
+      types: number; types_ok: number; types_bad: number;
+      proposed: number; last_at: string | null;
+      missing_hosts: string[] | null; missing_types: string[] | null;
+    }>(
+      `WITH latest AS (
+         SELECT b.customer_id, b.kind, b.subject, r.condition::text AS condition, r.evaluated_at,
+           (r.evaluated_at IS NULL OR r.evaluated_at < NOW() - make_interval(mins => $1) OR r.condition::text = 'unknown') AS blind
+         FROM baseline_items b
+         LEFT JOIN LATERAL (SELECT condition, evaluated_at FROM assurance_results
+           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+         WHERE b.status = 'approved' AND b.kind IN ('telemetry_host', 'telemetry_logtype'))
+       SELECT c.id, c.name, c.status::text AS status,
+         count(l.kind) FILTER (WHERE l.kind = 'telemetry_host')::int AS hosts,
+         count(*) FILTER (WHERE l.kind = 'telemetry_host' AND NOT l.blind AND l.condition = 'healthy')::int AS hosts_ok,
+         count(*) FILTER (WHERE l.kind = 'telemetry_host' AND NOT l.blind AND l.condition <> 'healthy')::int AS hosts_bad,
+         count(l.kind) FILTER (WHERE l.kind = 'telemetry_logtype')::int AS types,
+         count(*) FILTER (WHERE l.kind = 'telemetry_logtype' AND NOT l.blind AND l.condition = 'healthy')::int AS types_ok,
+         count(*) FILTER (WHERE l.kind = 'telemetry_logtype' AND NOT l.blind AND l.condition <> 'healthy')::int AS types_bad,
+         (SELECT count(*)::int FROM baseline_items p WHERE p.customer_id = c.id AND p.status = 'proposed'
+            AND p.kind IN ('telemetry_host', 'telemetry_logtype')) AS proposed,
+         max(l.evaluated_at) AS last_at,
+         (array_agg(substring(l.subject from position('/' in l.subject) + 1) ORDER BY l.subject)
+            FILTER (WHERE l.kind = 'telemetry_host' AND NOT l.blind AND l.condition <> 'healthy'))[1:5] AS missing_hosts,
+         (array_agg(replace(substring(l.subject from position('/' in l.subject) + 1), '|', ' · ') ORDER BY l.subject)
+            FILTER (WHERE l.kind = 'telemetry_logtype' AND NOT l.blind AND l.condition <> 'healthy'))[1:5] AS missing_types
+       FROM customers c LEFT JOIN latest l ON l.customer_id = c.id
+       GROUP BY c.id ORDER BY lower(c.name)`,
+      [STALE_MINUTES],
+    );
+    return rows.map((r) => ({
+      ...r,
+      hosts_blind: r.hosts - r.hosts_ok - r.hosts_bad,
+      types_blind: r.types - r.types_ok - r.types_bad,
+      missing_hosts: r.missing_hosts ?? [],
+      missing_types: r.missing_types ?? [],
+    }));
+  }
+
   // Telemetry · History: when each source was fine, late, silent or unverifiable.
   @Get("telemetry/history")
   async history(

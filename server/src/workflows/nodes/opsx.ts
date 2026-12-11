@@ -1,6 +1,5 @@
 import { one, query } from "../../db";
-import { open } from "../../security/secretbox";
-import { postSlack, slackUrl } from "../../notify";
+import { mailConnection, sendMail } from "../../assurance/change-mail";
 import type { NodeContext, NodeType } from "../types";
 
 // OpsX nodes: read OpsX's own records (internal) and act inside OpsX (findings, notifications on configured
@@ -196,45 +195,46 @@ export const findingNode: NodeType = {
   },
 };
 
-export const slackNode: NodeType = {
-  type: "notify.slack",
+// Email replaced Slack (owner, 11 Dec). Recipients must be active OpsX users, so a workflow can't mail data outside
+// the organization; the organization's email sender (Settings › Connections) sends it.
+export const emailNode: NodeType = {
+  type: "notify.email",
   version: 1,
-  title: "Slack message",
+  title: "Email message",
   category: "Output",
   class: "internal",
   description:
-    "Sends a message through a Slack connection configured in OpsX. Skipped in Test runs.",
+    "Emails OpsX users through the organization's email sender. Skipped in Test runs.",
   fields: [
-    {
-      key: "connection",
-      label: "Slack connection",
-      kind: "connection",
-      connectionKind: "slack",
-      required: true,
-    },
-    {
-      key: "text",
-      label: "Message",
-      kind: "textarea",
-      required: true,
-      expressions: true,
-    },
+    { key: "to", label: "To (OpsX users' addresses, comma separated)", kind: "text", required: true },
+    { key: "subject", label: "Subject", kind: "text", required: true, expressions: true },
+    { key: "text", label: "Message", kind: "textarea", required: true, expressions: true },
   ],
   retrySafe: false,
-  dryRun: (c) => ({ output: { wouldSend: true, text: c.config.text } }),
+  dryRun: (c) => ({ output: { wouldSend: true, to: c.config.to, subject: c.config.subject } }),
   execute: async (c) => {
     if (c.mode !== "run")
       return { output: { sent: false, note: "Test run: no message sent." } };
-    const k = await one<{ ciphertext: string | null }>(
-      "SELECT s.ciphertext FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1 AND k.kind = 'slack'",
-      [String(c.config.connection)],
+    const want = String(c.config.to ?? "").split(/[,;\s]+/).map((a) => a.trim().toLowerCase()).filter(Boolean).slice(0, 20);
+    const known = await query<{ email: string }>(
+      "SELECT lower(email) AS email FROM users WHERE NOT disabled AND lower(email) = ANY($1::text[])",
+      [want],
     );
-    const url = k?.ciphertext ? slackUrl(open(k.ciphertext)) : null;
-    if (!url) throw new Error("That Slack connection has no valid webhook.");
-    const r = await postSlack(url, String(c.config.text).slice(0, 3000));
-    if (!r.ok) throw new Error(`Slack didn't accept the message: ${r.detail}`);
-    return { output: { sent: true } };
+    const ok = new Set(known.map((r) => r.email));
+    const outside = want.filter((a) => !ok.has(a));
+    if (!want.length || outside.length)
+      throw new Error(outside.length ? `Not an OpsX user: ${outside.join(", ")}.` : "No recipient.");
+    const mail = await mailConnection();
+    if (!mail) throw new Error("No email sender is set up (Settings › Connections).");
+    const text = String(c.config.text).slice(0, 5000);
+    await sendMail(mail, {
+      to: want,
+      subject: `[OpsX] ${String(c.config.subject).slice(0, 180)}`,
+      text,
+      html: `<pre style="font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap">${text.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`)}</pre>`,
+    });
+    return { output: { sent: true, to: want.length } };
   },
 };
 
-export const OPSX_NODES = [sourcesNode, issuesNode, findingNode, slackNode];
+export const OPSX_NODES = [sourcesNode, issuesNode, findingNode, emailNode];

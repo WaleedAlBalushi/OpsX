@@ -21,17 +21,16 @@ import { AuthedRequest, Roles } from "../auth/guard";
 import { open, seal } from "../security/secretbox";
 import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
 import { peerCertificate, runDoctor, summarize, type Check } from "./doctor";
-import { postSlack, slackUrl } from "../notify";
 import { execDoctor } from "../execution/run";
 import { viaOf } from "../execution/tunnel";
 import { pathProblem } from "../execution/http-api";
 import { apiDoctor } from "../execution/api";
-import { mailConnection, mailDoctor } from "../assurance/change-mail";
+import { mailConnection, mailDoctor, sendMail } from "../assurance/change-mail";
 
 const KINDS = [
   "splunk",
   "aws",
-  "slack",
+  // "slack" removed (owner, 11 Dec): email is the only notification channel. Existing Slack rows stay, unused.
   "email",
   "http",
   "ssh",
@@ -384,41 +383,46 @@ export class ConnectionsController {
     return { ok: true, changed };
   }
 
-  // Slack only: send one test message to check the webhook. The URL itself is never returned or logged.
+  // Email only (Slack removed, 11 Dec): send one test email through this sender to the signed-in person's own address.
+  // The secret is never returned or logged; the attempt is written to the notification log.
   @Post(":id/notify-test")
   @Roles("admin", "soc_lead")
   async notifyTest(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const conn = await one<{
-      name: string;
-      kind: string;
-      ciphertext: string | null;
-    }>(
-      `SELECT k.name, k.kind, s.ciphertext FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1`,
-      [uuid(id)],
-    );
+    const conn = await one<{ name: string; kind: string }>("SELECT name, kind FROM connections WHERE id = $1", [uuid(id)]);
     if (!conn) throw new NotFoundException();
-    const url =
-      conn.kind === "slack" && conn.ciphertext
-        ? slackUrl(open(conn.ciphertext))
-        : null;
-    if (!url)
-      throw new BadRequestException(
-        "Only a Slack connection whose secret is a https://hooks.slack.com/... webhook URL can send a test message.",
-      );
-    const r = await postSlack(
-      url,
-      `OpsX test message from ${req.auth.user.username} — notifications for ${conn.name} work.`,
+    if (conn.kind !== "email") throw new BadRequestException("Only an email sender can send a test message.");
+    const me = await one<{ email: string | null }>("SELECT email FROM users WHERE id = $1", [req.auth.user.id]);
+    if (!me?.email) throw new BadRequestException("Your account has no email address: add one in My account first.");
+    const mail = await mailConnection(id);
+    let ok = true;
+    let detail: string;
+    try {
+      detail = await sendMail(mail!, {
+        to: [me.email],
+        subject: "[OpsX] Test notification",
+        text: `OpsX test message from ${req.auth.user.username}: notifications through ${conn.name} work.`,
+        html: `<p>OpsX test message: notifications through this sender work.</p>`,
+      });
+    } catch (e) {
+      ok = false;
+      detail = (e as Error).message.slice(0, 300);
+    }
+    await query(
+      "INSERT INTO notification_log (kind, ref, subject, recipients, ok, detail) VALUES ('test', $1, $2, 1, $3, $4)",
+      [id, `Test notification (${conn.name})`, ok, detail],
+    ).catch(() => undefined);
+    await audit(req.auth.user, "connection.notify_test", { type: "connection", id }, { ok }, clientIp(req));
+    if (!ok) throw new BadRequestException(`The email wasn't sent: ${detail}`);
+    return { ok: true, to: me.email };
+  }
+
+  // Notification history: every alarm, backup notice and test email OpsX tried to send, newest first.
+  @Get("notifications/log")
+  @Roles("engineer", "soc_lead", "admin")
+  async notificationLog() {
+    return query(
+      "SELECT id::text, at, kind, ref, subject, recipients, ok, detail FROM notification_log ORDER BY at DESC LIMIT 200",
     );
-    await audit(
-      req.auth.user,
-      "connection.notify_test",
-      { type: "connection", id },
-      { ok: r.ok },
-      clientIp(req),
-    );
-    if (!r.ok)
-      throw new BadRequestException(`Slack refused the message (${r.detail}).`);
-    return { ok: true };
   }
 
   @Delete(":id")

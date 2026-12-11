@@ -221,7 +221,7 @@ async function finishExport(j: JobRow, a: RecoveryAgent, st: Obj, progress: Obj)
   if (index.state !== "complete") {
     const missing = (index.components as Array<{ name?: string; completeness?: { checks?: Array<{ name: string; ok: boolean; detail: string }> } }> | undefined ?? [])
       .flatMap((c) => (c.completeness?.checks ?? []).filter((x) => !x.ok).map((x) => `${c.name}: ${x.name} (${x.detail})`));
-    await notifyProblem(`:large_orange_circle: Backup incomplete — ${j.server_name} · ${index.package}\n${missing.slice(0, 4).join("\n") || "see Recovery › History"}`);
+    await notifyProblem(`Backup incomplete — ${j.server_name} · ${index.package}\n${missing.slice(0, 4).join("\n") || "see Recovery › History"}`);
   }
   verifyInBackground(j.id, "after the backup"); // read every file back from S3 and compare its SHA-256
   if (repoId) void (async () => { const st = await backupStorage(); const r = await repoOf(repoId); if (st && r) await measureRepo(r, st); })().catch(() => undefined);
