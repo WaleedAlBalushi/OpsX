@@ -205,11 +205,26 @@ function DiscoveryBox({ w, reload }: { w: Workspace; reload: () => void }) {
       action={<Button size="sm" variant="outline" onClick={() => api.post<{ started: number }>("/recovery/environment/discover").then((r) => { setMsg(`Discovering ${r.started} server(s), one after another.`); reload(); }, setErr)}>Discover now</Button>}>
       <div className="space-y-2 text-sm">
         {failed > 0 && <p className="text-status-warn">{failed} discover{failed === 1 ? "y" : "ies"} failed last time; the server's card says why.</p>}
-        {w.notConnected.length > 0 ? <p className="text-status-warn">Without the agent, so not protected: {w.notConnected.map((s) => s.name).join(", ")}. Run OpsX's connection command on them.</p> : <p className="text-muted-foreground">Every Linux server has the agent.</p>}
+        {w.notConnected.length > 0 ? <NotConnected list={w.notConnected} /> : <p className="text-muted-foreground">Every Linux server has the agent.</p>}
         {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
         <ErrorBlock error={err} what="the discovery" />
       </div>
     </Box>
+  );
+}
+
+/** Servers without the recovery agent: the count and a few names, the rest one click away (there may be hundreds). */
+export function NotConnected({ list }: { list: Array<{ id: string; name: string }> }) {
+  const [all, setAll] = useState(false);
+  return (
+    <div className="rounded-lg border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-sm">
+      <p className="font-medium text-status-warn">{list.length} server{list.length === 1 ? "" : "s"} without the agent, so not discovered or protected</p>
+      <p className="mt-1 break-words text-xs text-muted-foreground">{(all ? list : list.slice(0, 6)).map((s) => s.name).join(", ")}{!all && list.length > 6 ? "…" : ""}</p>
+      <div className="mt-1 flex items-center gap-3 text-xs">
+        {list.length > 6 && <button type="button" className="text-primary hover:underline" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${list.length}`}</button>}
+        <span className="text-muted-foreground">Run OpsX's connection command on them.</span>
+      </div>
+    </div>
   );
 }
 

@@ -19,7 +19,7 @@ import { attention, byGroup, good, money, OPSX, TONE, WORD, type Breakdown, type
 import { StorageView } from "../recovery/storage-view";
 import { ScheduleCards, ScheduleForm } from "../recovery/schedules";
 import { ActivityView } from "../recovery/history";
-import { SettingsView } from "../recovery/settings";
+import { NotConnected, SettingsView } from "../recovery/settings";
 
 // Recovery & Portability (ADR-0026; final improvements part 1, owner 11 Dec): environment backup management,
 // visualisation and storage monitoring. Five views instead of stacked sections:
@@ -326,7 +326,7 @@ function GroupCards({ w, store, sel, setSel, grp, open }: { w: Workspace; store:
         })}
       </ul>
       {w.notConnected.length > 0 && (
-        <p className="text-sm text-status-warn">Without the recovery agent, so not discovered and not protected: {w.notConnected.map((s) => s.name).join(", ")}. Run OpsX's connection command on them.</p>
+        <NotConnected list={w.notConnected} />
       )}
     </>
   );

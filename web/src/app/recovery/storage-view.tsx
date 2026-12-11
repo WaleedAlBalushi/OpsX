@@ -32,6 +32,7 @@ export function StorageView({ b, error, items }: { b: Breakdown | null; error: u
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("size");
   const [closed, setClosed] = useState<Set<string> | null>(null);
+  const [allOwners, setAllOwners] = useState(false);
   const byKey = useMemo(() => new Map(items.map((i) => [`${i.serverId}|${i.key}`, i])), [items]);
   if (error) return <ErrorBlock error={error} what="the storage measurements" />;
   if (!b) return <LoadingBlock rows={5} />;
@@ -86,7 +87,12 @@ export function StorageView({ b, error, items }: { b: Breakdown | null; error: u
         </Box>
         <Box icon={Building2} accent="customer" title="By customer" sub="Select one to filter the list below" action={owner ? <Button size="sm" variant="ghost" onClick={() => setOwner(null)}><X /> All customers</Button> : undefined}>
           <BarList label="S3 storage by customer" selected={owner} onSelect={(k) => { setOwner(k); setServer(""); }}
-            items={owners.map((o) => ({ key: o.id, label: o.label, value: o.s3Bytes, text: bytes(o.s3Bytes), sub: `${money(o.estimatedMonthlyCost)}/month · ${o.servers} server${o.servers === 1 ? "" : "s"} · ${o.backups} backups`, tone: "info" as Tone }))} />
+            items={(allOwners ? owners : [...b.owners].sort((x, y) => y.s3Bytes - x.s3Bytes).filter((o, i) => i < 8 || o.id === owner)).map((o) => ({ key: o.id, label: o.label, value: o.s3Bytes, text: bytes(o.s3Bytes), sub: `${money(o.estimatedMonthlyCost)}/month · ${o.servers} server${o.servers === 1 ? "" : "s"} · ${o.backups} backups`, tone: "info" as Tone }))} />
+          {owners.length > 8 && (
+            <button type="button" className="mt-2 text-sm text-primary hover:underline" onClick={() => setAllOwners(!allOwners)}>
+              {allOwners ? "Show the eight largest" : `Show all ${owners.length} (the eight largest are shown)`}
+            </button>
+          )}
         </Box>
       </div>
 

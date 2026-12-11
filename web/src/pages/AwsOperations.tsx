@@ -1090,7 +1090,7 @@ export function AccountsView({
   );
 }
 
-function NewAccount({ onDone }: { onDone: () => void }) {
+export function NewAccount({ onDone }: { onDone: () => void }) {
   const { rows } = usePortfolio();
   const [f, setF] = useState({
     name: "",

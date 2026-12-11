@@ -7,7 +7,7 @@ import { usePageControls, useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { typeLabel } from "../../pages/AwsDiscovery";
 import { NextSteps, ManagePanel, type NextStep } from "../../pages/AwsControl";
-import { Security, type R360 } from "../../pages/AwsResource360";
+import { Security, type R360, type Rule } from "../../pages/AwsResource360";
 import { NetworkPanel } from "../aws/network-rules";
 import { ActivityV3, RelationsV3 } from "../aws/resource-parts";
 import { ResourceWorkspace } from "../../pages/AwsResourceWorkspace";
@@ -133,6 +133,16 @@ function Resource({ x }: { x: R360 }) {
 // a long one. What needs attention comes first, in four layers (what, why, what to do, evidence). Network, storage, how it
 // connects and what changed on the left; health, actions, identity, security, OpsX and the configuration on the right.
 // Raw AWS records and the full security evidence open in drawers. An old ?tab= link scrolls to its box.
+/** A security group's page shows its own rules in "Permitted traffic" (the network read lists the groups of an instance). */
+function ownRules(x: R360): NonNullable<R360["network"]> {
+  const n = x.network!;
+  const r = x.resource;
+  if (r.type !== "security_group" || n.securityGroups.length) return n;
+  const c = r.config as { ingress?: Rule[] | null; egress?: Rule[] | null };
+  return { ...n, securityGroups: [{ row: r.row, type: r.type, id: r.id, name: r.name, state: r.state, tone: r.tone, health: r.health, ingress: c.ingress ?? null, egress: c.egress ?? null,
+    source: { kind: "aws", call: "ec2:DescribeSecurityGroups", field: "IpPermissions" } }] };
+}
+
 function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string | null; canManage: boolean; canvas: string | null; note: (k: string) => number | undefined }) {
   const r = x.resource;
   const [sec, setSec] = useState(false);
@@ -149,7 +159,7 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
           <>
             {x.network && (
               <Box id="r360-network" icon={Network} accent="network" title="Network" sub="Where it sits and what traffic its configuration permits">
-                <NetworkPanel n={x.network} />
+                <NetworkPanel n={ownRules(x)} />
               </Box>
             )}
             <div id="r360-storage" className="scroll-mt-20 empty:hidden"><StorageBox x={x} /></div>

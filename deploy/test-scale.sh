@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 P=$1 ENV=$2 BASE=$3 USER_=$4 PASS_=$5 N=${6:-100}
-case "$P" in *smoke*|*flow*|*p2*|*scale*) ;; *) echo "refusing: '$P' doesn't look like a throwaway project" >&2; exit 2 ;; esac
+case "$P" in *smoke*|*flow*|*p2*|*p3*|*scale*) ;; *) echo "refusing: '$P' doesn't look like a throwaway project" >&2; exit 2 ;; esac
 dc() { docker compose -p "$P" --env-file "$ENV" -f "$ROOT/deploy/docker-compose.yml" "$@"; }
 dc exec -T db psql -q -U opsx -d opsx -v n="$N" < "$ROOT/test/fixtures/scale/seed-scale.sql"
 JAR=$(mktemp); trap 'rm -f "$JAR"' EXIT

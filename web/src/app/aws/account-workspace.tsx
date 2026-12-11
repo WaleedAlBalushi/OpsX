@@ -6,7 +6,7 @@ import {
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
-import type { Account } from "../../pages/AwsOperations";
+import { NewAccount, type Account } from "../../pages/AwsOperations";
 import type { Collector, Coverage } from "../../pages/AwsDiscovery";
 import { ControlCenterSetup } from "../../pages/AwsControl";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { ErrorBlock, LoadingBlock } from "../page";
 import { agoText, StatusIcon, type Tone } from "../status";
 import { Box, Drawer, Facts, Figure, Glyph, PartsBar, Pill, type Accent } from "../workspace";
 import { OrgAccountsV3, TagRulesV3 } from "./admin-parts";
+import { RegionsMap } from "../pages/AwsRegions";
 import { KIND, KIND_ORDER, services, tally, type Kind, type Service } from "./account-coverage";
 
 // AWS account workspace (final improvements part 3, owner review of part 2): one page of compact boxes, each answering one
@@ -47,7 +48,7 @@ const CELL: Record<Kind, string> = {
   unsupported: "bg-muted",
   off: "bg-muted/60 bg-[repeating-linear-gradient(135deg,var(--color-muted-foreground)_0_1px,transparent_1px_4px)] opacity-50",
 };
-type Panel = "checks" | "scope" | "policy" | "ownership" | "management" | "doctor" | null;
+type Panel = "checks" | "scope" | "policy" | "ownership" | "management" | "doctor" | "connect" | null;
 
 export function AccountWorkspace({ a, list, reload }: { a: Account; list: Account[]; reload: () => void }) {
   const role = useAuth().me?.user.role;
@@ -93,6 +94,7 @@ export function AccountWorkspace({ a, list, reload }: { a: Account; list: Accoun
         <DoctorList a={a} />
       </Drawer>
       <Drawer open={panel === "scope"} onOpenChange={(o) => !o && open(null)} title="Regions and collectors" description="What OpsX reads in this account. A read switched off leaves the IAM policy too. OpsX never enables a Region or a service in AWS." size="xl">
+        <div className="mb-6"><RegionsMap /></div>
         {admin ? <ScopeForm a={a} c={c} cols={cols.data} onSaved={() => { reloadAll(); open(null); }} /> : <p className="text-sm text-muted-foreground">Only an admin changes what OpsX reads.</p>}
       </Drawer>
       <Drawer open={panel === "policy"} onOpenChange={(o) => !o && open(null)} title="Read-only IAM policy" description="Exactly the reads switched on, for the Regions in scope. OpsX never changes IAM: an administrator applies it.">
@@ -103,6 +105,9 @@ export function AccountWorkspace({ a, list, reload }: { a: Account; list: Accoun
           <TagRulesV3 accounts={list} />
           <OrgAccountsV3 registered={list.map((x) => x.account_id)} />
         </div>
+      </Drawer>
+      <Drawer open={panel === "connect"} onOpenChange={(o) => !o && open(null)} title="Connect another AWS account" description="The one connection command (Add connection) does this for you; this form is for a role you set up yourself.">
+        {admin ? <div className="legacy dk-page"><NewAccount onDone={() => { reloadAll(); open(null); }} /></div> : <p className="text-sm text-muted-foreground">Only an admin connects an account.</p>}
       </Drawer>
       <Drawer open={panel === "management"} onOpenChange={(o) => !o && open(null)} title="Changes from OpsX" description="The separate change role, what it may do and who approves." size="xl">
         <div className="legacy dk-page flex flex-col gap-4"><ControlCenterSetup accounts={list} /></div>
@@ -264,6 +269,9 @@ function Checks({ svc, initial, regions, global }: { svc: Service[]; initial: { 
   const [cat, setCat] = useState(initial.category ?? "");
   const [q, setQ] = useState("");
   const [openId, setOpen] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  // Only what a missing IAM allow refused: an SCP or support plan is never fixed by adding actions.
+  const missing = [...new Set(svc.filter((s) => s.kind === "iam").flatMap((s) => s.refused))].sort();
   const cats = [...new Set(svc.map((s) => s.category))];
   const rows = svc
     .filter((s) => (!cat || s.category === cat) && (!kind || (kind === "problems" ? KIND[s.kind].problem : s.kind === kind)) && (!q || `${s.title} ${s.id}`.toLowerCase().includes(q.toLowerCase())))
@@ -280,6 +288,11 @@ function Checks({ svc, initial, regions, global }: { svc: Service[]; initial: { 
           <option value="">All categories</option>
           {cats.map((x) => <option key={x}>{x}</option>)}
         </select>
+        {missing.length > 0 && (
+          <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(missing.join("\n")).then(() => setCopied(true))} title={missing.join(", ")}>
+            <Copy /> {copied ? "Copied" : `Copy the ${missing.length} missing IAM action${missing.length === 1 ? "" : "s"}`}
+          </Button>
+        )}
         <span className="ml-auto text-xs text-muted-foreground">{rows.length} of {svc.length}</span>
       </div>
       <div role="group" aria-label="State" className="flex flex-wrap gap-1.5">
@@ -347,7 +360,8 @@ function Checks({ svc, initial, regions, global }: { svc: Service[]; initial: { 
 
 function CoverageGrid({ svc, regions, global, onCell }: { svc: Service[]; regions: string[]; global: string; onCell: (category: string, kind?: Kind) => void }) {
   const [expanded, setExpanded] = useState<string | null>(null);
-  const cats = [...new Set(svc.map((s) => s.category))].sort((x, y) => Object.keys(CATEGORY_LOOK).indexOf(x) - Object.keys(CATEGORY_LOOK).indexOf(y));
+  const order = (c: string) => (Object.keys(CATEGORY_LOOK).indexOf(c) + 99) % 99; // unknown categories last
+  const cats = [...new Set(svc.map((s) => s.category))].sort((x, y) => order(x) - order(y));
   const cols = [...regions, global];
   const cant = svc.filter((s) => s.kind !== "ok" && s.kind !== "off" && s.kind !== "never");
   const cell = (list: Service[], region: string) => {
@@ -544,6 +558,7 @@ function Management({ a, open }: { a: Account; open: (p: Panel) => void }) {
           {[
             ["management", Building2, "Change role and policies", "What OpsX may change, who approves"],
             ["policy", FileJson, "Read-only IAM policy", "Copy the exact policy to apply"],
+            ["connect", Cloud, "Connect another account", "Another AWS account, read-only"],
           ].map(([p, I, t, s]) => {
             const Icon = I as typeof Cpu;
             return (

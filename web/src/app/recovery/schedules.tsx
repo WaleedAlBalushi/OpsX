@@ -77,7 +77,7 @@ export function ScheduleCards({ w, reload, onEdit, onNew }: { w: Workspace; relo
           <Button size="sm" className="mt-4" onClick={onNew}><Plus /> New schedule</Button>
         </div>
       )}
-      <ul className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] items-start gap-4">
         {list.map((s) => {
           const on = s.state === "active";
           const f = often(s.schedule);

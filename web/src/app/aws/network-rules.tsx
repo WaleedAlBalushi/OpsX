@@ -49,7 +49,8 @@ export function NetworkPanel({ n }: { n: Net }) {
     .sort((a, b) => Number(isOpen(b.r) && b.dir === "in") - Number(isOpen(a.r) && a.dir === "in") || (a.dir === b.dir ? 0 : a.dir === "in" ? -1 : 1));
   const openIn = rules.filter((x) => x.dir === "in" && isOpen(x.r)).length;
   return (
-    <div className="flex flex-col gap-4">
+    // Laid out by its own width (part 3): it sits in a column of the resource page, not the full window.
+    <div className="@container flex flex-col gap-4">
       <Box title="Where it sits" note={<Src s={n.tier.source} />}>
         <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm">
           {[
@@ -63,7 +64,7 @@ export function NetworkPanel({ n }: { n: Net }) {
             </li>
           ))}
         </ol>
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm md:grid-cols-4">
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm @xl:grid-cols-4">
           <div><dt className="text-xs text-muted-foreground">Exposure</dt><dd className="capitalize">{n.tier.tier}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Private IP</dt><dd className="font-mono text-xs">{n.privateIp ?? "—"}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Public IP</dt><dd className="font-mono text-xs">{n.publicIp}</dd></div>
@@ -133,7 +134,7 @@ export function NetworkPanel({ n }: { n: Net }) {
         {unread.length > 0 && <p className="mt-2 text-xs text-muted-foreground">Rules not read for {unread.map((g) => g.name).join(", ")}: unknown, not empty.</p>}
       </Box>
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
         <Box title="Routes" note={n.routes ? <Src s={n.routes.source} /> : undefined}>
           {n.routes ? (
             <>

@@ -92,6 +92,8 @@ export function HomePage() {
   const openPanel = (key: string | null) =>
     setParams((p) => { const n = new URLSearchParams(p); if (key) n.set("open", key); else n.delete("open"); return n; }, { replace: !key || !!openKey });
   const [awsOpen, setAwsOpen] = useState<string | null>(null);
+  const [allCust, setAllCust] = useState(false);
+  const [allPaths, setAllPaths] = useState(false);
 
   // One definition of an open problem (app/problems.ts): a customer's own; shared ones listed with All customers.
   const split = splitOpen(prob.rows ?? [], scope);
@@ -133,16 +135,31 @@ export function HomePage() {
         </Panel>
         <Panel className="col-span-12 xl:col-span-5" title="Customers" sub={scope ? "select again for all customers" : "select one to scope the page"} right="14 days · share of checks healthy" delay={0.1}>
           {!portfolio ? <LoadingBlock rows={4} /> : customers.length === 0 ? <EmptyNote title="No customer yet">Add a customer and connect their Splunk in Settings › Connections.</EmptyNote> : (
+            // Part 3 (scale): the customers that need attention first, six at a time; every customer is one click away.
             <div className="flex flex-col gap-2.5">
-              {customers.map((c) => (
-                <Posture key={c.id} c={c} env={envOf(c.id)} problems={prob.byCustomer.get(c.id)?.open ?? 0} selected={scope === c.id} onPick={() => setScope(scope === c.id ? null : c.id, "push")} />
-              ))}
+              {[...customers]
+                .sort((a, b) => (prob.byCustomer.get(b.id)?.open ?? 0) - (prob.byCustomer.get(a.id)?.open ?? 0) || (b.checks.total - b.checks.healthy) - (a.checks.total - a.checks.healthy) || a.name.localeCompare(b.name))
+                .slice(0, allCust ? undefined : 6)
+                .map((c) => (
+                  <Posture key={c.id} c={c} env={envOf(c.id)} problems={prob.byCustomer.get(c.id)?.open ?? 0} selected={scope === c.id} onPick={() => setScope(scope === c.id ? null : c.id, "push")} />
+                ))}
+              {customers.length > 6 && (
+                <div className="flex items-center justify-between gap-2 pt-1 text-sm">
+                  <button type="button" className="text-primary hover:underline" onClick={() => setAllCust(!allCust)}>{allCust ? "Show the first six" : `Show all ${customers.length}`}</button>
+                  <Link to="/customers" className="text-muted-foreground hover:text-foreground">Customers overview</Link>
+                </div>
+              )}
             </div>
           )}
         </Panel>
         <Panel className="col-span-12 xl:col-span-7" title="Where the data stops" sub="source → collection → Splunk → OpsX" delay={0.15}>
           {ov.error ? <ErrorBlock error={ov.error} what="the data path" /> : !ov.data || !portfolio ? <LoadingBlock rows={4} /> : (
-            <PathView rows={ov.data.matrix.filter((m) => !scope || m.id === scope)} envOf={envOf} portfolio={portfolio} problems={split.own} />
+            <>
+              <PathView rows={ov.data.matrix.filter((m) => !scope || m.id === scope).slice(0, allPaths ? undefined : 6)} envOf={envOf} portfolio={portfolio} problems={split.own} />
+              {!scope && ov.data.matrix.length > 6 && (
+                <button type="button" className="mt-3 text-sm text-primary hover:underline" onClick={() => setAllPaths(!allPaths)}>{allPaths ? "Show the first six" : `Show all ${ov.data.matrix.length} customers`}</button>
+              )}
+            </>
           )}
         </Panel>
         <Panel className="col-span-12 xl:col-span-5" title="Ingestion vs allowance" sub="Per customer day, last 14 days" right={allowances.length > 3 ? <Link to="/ingestion" className="hover:text-foreground">all {allowances.length}</Link> : undefined} delay={0.2}>
