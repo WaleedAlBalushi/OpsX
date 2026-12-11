@@ -89,6 +89,7 @@ a.cx-metric:hover { background: var(--muted); }
 
 .cx-chart { margin: 0; position: relative; }
 .cx-chart svg { width: 100%; height: auto; display: block; }
+.cx-chart { min-width: 0; }
 .cx-grid { stroke: var(--border); }
 .cx-tick { fill: var(--muted-fg); font: 11px var(--mono); }
 .cx-limit { font: 11px var(--font); }
@@ -478,7 +479,7 @@ td.ds-list { white-space: normal !important; min-width: 16rem; max-width: 32rem;
 .tp-layout { display: flex; gap: 0; align-items: stretch; min-height: 0; }
 .tp-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .tp-stage .tp-canvas { border-radius: var(--ds-r); }
-.tp-canvas[data-fill] { height: calc(100vh - 208px); min-height: 420px; }
+.tp-canvas[data-fill] { height: min(calc(100vh - 208px), 680px); min-height: 400px; }
 .tp-toolbar input, .tp-toolbar select { font: inherit; font-size: 13px; padding: 5px 9px; border-radius: var(--ds-r); border: 1px solid var(--border-strong); background: var(--card); color: var(--fg); }
 .tp-toolbar input[type="search"] { width: 200px; }
 .tp-toolbar input[type="checkbox"] { padding: 0; }

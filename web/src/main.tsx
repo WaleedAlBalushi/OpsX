@@ -38,7 +38,7 @@ import { ServerFilesPage } from "./app/pages/ServerFiles";
 import { RecoveryPage } from "./app/pages/Recovery";
 import { ConnectPage } from "./app/pages/Connect";
 import { ServersPage, ServerWorkspacePage } from "./app/pages/ServerWorkspace";
-import { ForCustomer } from "./app/customer-route";
+import { CustomerOnly, ForCustomer } from "./app/customer-route";
 import { ArchitecturePage, AwsNetworkPage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
@@ -225,7 +225,7 @@ function Routed() {
         <Route path="/telemetry" element={<TelemetryFleetPage />} />
         <Route path="/classic/telemetry" element={<TelemetrySources />} />
         <Route path="/ingestion" element={<ForCustomer section="telemetry" mode="ingestion"><IngestionPage /></ForCustomer>} />
-        <Route path="/ingestion/detail" element={<ForCustomer section="telemetry" mode="ingestion"><IngestionDetailPage /></ForCustomer>} />
+        <Route path="/ingestion/detail" element={<CustomerOnly section="telemetry" mode="ingestion" overview="/ingestion" />} />
         <Route path="/classic/ingestion/detail" element={<TelemetryLicence />} />
         <Route path="/ingestion/capacity" element={<ForCustomer section="telemetry" mode="ingestion"><CapacityPage /></ForCustomer>} />
         <Route path="/classic/ingestion" element={<IngestionOverview />} />

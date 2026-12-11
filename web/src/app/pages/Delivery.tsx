@@ -1,17 +1,17 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Download, FileCheck2, Printer, ShieldCheck, ShieldX } from "lucide-react";
+import { ChevronRight, Download, FileCheck2, Printer, ShieldCheck, ShieldX } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { usePortfolio } from "../../portfolio";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
-import { downloadCsv } from "../../pages/Reports";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { BandBars } from "../charts";
-import { EmptyNote, ErrorBlock, LoadingBlock, Section } from "../page";
+import { BandBars, Legend } from "../charts";
+import { downloadCsv } from "../export";
+import { EmptyNote, ErrorBlock, LoadingBlock, Section, StatStrip } from "../page";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
 import { TelemetryFrame } from "./Telemetry";
 import { Explain } from "../explain";
@@ -124,6 +124,13 @@ function fromLocalInput(value: string, tz: string): string {
 const local = (iso: string | null, tz: string) =>
   iso ? new Intl.DateTimeFormat("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "—";
 
+const PRESETS: Array<{ label: string; hours: number }> = [
+  { label: "Last hour", hours: 1 },
+  { label: "4 hours", hours: 4 },
+  { label: "24 hours", hours: 24 },
+  { label: "7 days", hours: 168 },
+];
+
 export function DeliveryPage() {
   const role = useAuth().me?.user.role;
   const canRun = role === "admin" || role === "soc_lead" || role === "engineer";
@@ -148,14 +155,20 @@ export function DeliveryPage() {
   const [kind, setKind] = useState<Kind>(askedKind === "index" || askedKind === "sourcetype" ? askedKind : "host");
   const [subject, setSubject] = useState(params.get("subject")?.slice(0, 300) ?? "");
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
-  useEffect(() => {
+  const [preset, setPreset] = useState<number | null>(4);
+  const usePreset = (h: number) => {
     const now = Date.now();
-    setRange({ from: toLocalInput(now - 4 * 3_600_000, tz), to: toLocalInput(now, tz) });
-  }, [tz]);
+    setPreset(h);
+    setRange({ from: toLocalInput(now - h * 3_600_000, tz), to: toLocalInput(now, tz) });
+  };
+  useEffect(() => usePreset(preset ?? 4), [tz]); // eslint-disable-line react-hooks/exhaustive-deps
   const [proof, setProof] = useState<Proof | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [recentTerm, setRecentTerm] = useState("");
+  const [recentAll, setRecentAll] = useState(false);
   const list = (sources.data?.sources ?? []).filter((s) => s.kind === kind);
+  const known = list.some((s) => s.subject === subject);
   const run = async (e: FormEvent) => {
     e.preventDefault();
     if (!range) return;
@@ -174,98 +187,131 @@ export function DeliveryPage() {
     setError(null);
     try {
       setProof(await api.get<Proof>(`/delivery/${id}`));
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setError(err);
     }
   };
+  const rq = recentTerm.trim().toLowerCase();
+  const recentList = (recent.data ?? []).filter((d) => !rq || `${d.subject} ${d.customer_name} ${d.created_by ?? ""} ${ref(d.number)}`.toLowerCase().includes(rq));
   return (
     <TelemetryFrame
       title="Delivery check"
-      sub="Did we receive a source's logs in a time window? Answered from the customer's own Splunk, with proof to hand over."
+      sub="Did we receive a source's logs in a time window? Answered from the customer's own Splunk, with signed proof to hand over."
     >
       <div className="print:hidden">
-        <Section title="What to check" description={`Times are the customer's (${tz}). A check covers at most 31 days. Read-only; every check is kept and audited.`}>
-          <form className="space-y-4" onSubmit={run}>
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-              {!scope && (
-                <label className="grid gap-1.5 text-sm">
-                  <span className="font-medium text-foreground">Customer</span>
-                  <select className="h-9 rounded-md border bg-transparent px-2 text-sm" value={customerId} onChange={(e) => { setCustomerId(e.target.value); setSubject(""); }} required>
-                    <option value="">Choose…</option>
+        <Section title="What to check" description={`Times are the customer's (${tz}). Up to 31 days. Read-only; every check is kept and audited.`}>
+          <form className="flex flex-col gap-4" onSubmit={run}>
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <fieldset className="flex min-w-0 flex-col gap-2">
+                <legend className="mb-2 text-sm font-medium text-foreground">Source</legend>
+                {!scope && (
+                  <select aria-label="Customer" className="h-9 rounded-md border bg-transparent px-2 text-sm" value={customerId} onChange={(e) => { setCustomerId(e.target.value); setSubject(""); }} required>
+                    <option value="">Choose a customer…</option>
                     {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
-                </label>
-              )}
-              <div className="grid gap-1.5 text-sm">
-                <span className="font-medium text-foreground">Source type</span>
-                <div role="group" aria-label="Source type" className="flex h-9 rounded-md border p-0.5">
+                )}
+                <div role="group" aria-label="Source type" className="grid h-9 grid-cols-3 rounded-md border p-0.5">
                   {(["host", "sourcetype", "index"] as Kind[]).map((k) => (
                     <button
                       key={k}
                       type="button"
                       aria-pressed={kind === k}
                       onClick={() => { setKind(k); setSubject(""); }}
-                      className={cn("flex-1 rounded px-2 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", kind === k && "bg-accent text-foreground")}
+                      className={cn("rounded px-2 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", kind === k && "bg-accent font-medium text-foreground")}
                     >
-                      {KIND_LABEL[k]} <span className="tabular-nums">{(sources.data?.sources ?? []).filter((s) => s.kind === k).length}</span>
+                      {KIND_LABEL[k]} <span className="tabular-nums text-muted-foreground">{(sources.data?.sources ?? []).filter((s) => s.kind === k).length}</span>
                     </button>
                   ))}
                 </div>
-              </div>
-              <label className="grid gap-1.5 text-sm">
-                <span className="font-medium text-foreground">Source</span>
-                <select className="h-9 min-w-0 rounded-md border bg-transparent px-2 text-sm disabled:opacity-60" value={subject} onChange={(e) => setSubject(e.target.value)} required disabled={!list.length}>
-                  <option value="">{customerId ? (list.length ? "Choose…" : sources.data ? "None reported yet" : "Reading…") : "Choose a customer first"}</option>
-                  {list.map((s) => <option key={s.subject} value={s.subject}>{s.subject} · {s.connection}</option>)}
-                </select>
-              </label>
-              <label className="grid gap-1.5 text-sm">
-                <span className="font-medium text-foreground">From</span>
-                <Input type="datetime-local" value={range?.from ?? ""} onChange={(e) => setRange((r) => r && { ...r, from: e.target.value })} required />
-              </label>
-              <label className="grid gap-1.5 text-sm">
-                <span className="font-medium text-foreground">To</span>
-                <Input type="datetime-local" value={range?.to ?? ""} onChange={(e) => setRange((r) => r && { ...r, to: e.target.value })} required />
-              </label>
+                {/* Type to search; the list holds every source the customer's Splunk reported. */}
+                <Input
+                  aria-label={KIND_LABEL[kind]}
+                  list="delivery-sources"
+                  placeholder={customerId ? (list.length ? `Type or pick a ${KIND_LABEL[kind].toLowerCase()} (${list.length})` : sources.data ? "None reported yet" : "Reading…") : "Choose a customer first"}
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  disabled={!customerId || !list.length}
+                  required
+                />
+                <datalist id="delivery-sources">
+                  {list.map((s) => <option key={s.subject} value={s.subject}>{s.connection}</option>)}
+                </datalist>
+                {subject && !known && list.length > 0 && <p className="text-xs text-status-warn">Not in this customer's reported {KIND_LABEL[kind].toLowerCase()}s. The check still runs, and an unknown name finds nothing.</p>}
+              </fieldset>
+              <fieldset className="flex min-w-0 flex-col gap-2">
+                <legend className="mb-2 text-sm font-medium text-foreground">Time window</legend>
+                <div role="group" aria-label="Quick windows" className="flex flex-wrap gap-1.5">
+                  {PRESETS.map((p) => (
+                    <button key={p.hours} type="button" aria-pressed={preset === p.hours} onClick={() => usePreset(p.hours)} className={cn("h-8 rounded-full border px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", preset === p.hours && "border-primary/60 bg-primary/10 text-foreground")}>
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="grid gap-1 text-xs text-muted-foreground">
+                    From
+                    <Input type="datetime-local" value={range?.from ?? ""} onChange={(e) => { setPreset(null); setRange((r) => r && { ...r, from: e.target.value }); }} required />
+                  </label>
+                  <label className="grid gap-1 text-xs text-muted-foreground">
+                    To
+                    <Input type="datetime-local" value={range?.to ?? ""} onChange={(e) => { setPreset(null); setRange((r) => r && { ...r, to: e.target.value }); }} required />
+                  </label>
+                </div>
+              </fieldset>
             </div>
             <ErrorBlock error={sources.error ?? error} what={sources.error ? "the customer's sources" : "the delivery check"} />
-            {canRun ? (
-              <Button type="submit" disabled={busy || !subject || !customerId}>
-                <FileCheck2 className={cn(busy && "animate-pulse")} />
-                {busy ? "Searching the customer's Splunk…" : "Check delivery"}
-              </Button>
-            ) : (
-              <p className="text-sm text-muted-foreground">An engineer, SOC lead or admin runs delivery checks.</p>
-            )}
+            <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+              {canRun ? (
+                <Button type="submit" disabled={busy || !subject || !customerId}>
+                  <FileCheck2 />
+                  {busy ? "Searching the customer's Splunk…" : "Check delivery"}
+                </Button>
+              ) : (
+                <p className="text-sm text-muted-foreground">An engineer, SOC lead or admin runs delivery checks.</p>
+              )}
+              {subject && range && <span className="min-w-0 truncate text-sm text-muted-foreground">{KIND_LABEL[kind]} <span className="text-foreground">{subject}</span> · {range.from.replace("T", " ")} → {range.to.replace("T", " ")}</span>}
+            </div>
           </form>
         </Section>
       </div>
       {proof && <ProofView key={proof.id} p={proof} />}
       <div className="print:hidden">
-        <Section title="Recent checks" description="Every answer is kept as proof; open one to see it again and re-check its fingerprint." flush>
-          <div className="px-5"><ErrorBlock error={recent.error} what="recent checks" /></div>
+        <Section
+          title="Earlier checks"
+          description="Every answer is kept as proof. Open one to see it again and re-check its fingerprint."
+          action={(recent.data?.length ?? 0) > 5 ? <Input type="search" aria-label="Search earlier checks" placeholder="Search" className="h-8 w-44" value={recentTerm} onChange={(e) => setRecentTerm(e.target.value)} /> : undefined}
+          flush
+        >
+          <div className="px-5"><ErrorBlock error={recent.error} what="earlier checks" /></div>
           {!recent.data && !recent.error && <div className="px-5"><LoadingBlock rows={3} /></div>}
           {recent.data?.length === 0 && <div className="px-5"><EmptyNote title="No delivery checks yet">Choose a source and a time window above.</EmptyNote></div>}
-          {!!recent.data?.length && (
+          {recentList.length > 0 && (
             <ul className="divide-y border-t">
-              {recent.data.map((d) => (
+              {(recentAll ? recentList : recentList.slice(0, 8)).map((d) => (
                 <li key={d.id}>
                   <button
                     type="button"
                     onClick={() => open(d.id)}
                     aria-pressed={proof?.id === d.id}
-                    className={cn("flex w-full flex-col gap-0.5 px-5 py-2.5 text-left transition-colors hover:bg-accent", proof?.id === d.id && "bg-accent")}
+                    className={cn("grid w-full grid-cols-[88px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-accent", proof?.id === d.id && "bg-accent")}
                   >
-                    <span className="text-sm font-medium text-foreground">
-                      <span className="font-mono">{ref(d.number)}</span> · {KIND_LABEL[d.kind]} {d.subject}
+                    <span className="font-mono text-xs text-muted-foreground">{ref(d.number)}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm text-foreground" title={d.subject}>{KIND_LABEL[d.kind]} {d.subject}</span>
+                      <span className="block truncate text-xs text-muted-foreground" title={d.verdict}>{d.verdict}</span>
                     </span>
-                    <span className="text-xs text-muted-foreground">
-                      {d.customer_name} · {when(d.created_at)} · {d.created_by ?? "—"} · {d.verdict}
+                    <span className="text-right text-xs text-muted-foreground">
+                      <span className="block">{when(d.created_at)}</span>
+                      <span className="block">{d.customer_name} · {d.created_by ?? "—"}</span>
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
+          )}
+          {recentList.length > 8 && (
+            <div className="border-t px-5 pt-2"><Button size="sm" variant="ghost" className="-ml-2" onClick={() => setRecentAll(!recentAll)}>{recentAll ? "Show fewer" : `Show all ${recentList.length}`}</Button></div>
           )}
         </Section>
       </div>
@@ -305,83 +351,95 @@ function ProofView({ p }: { p: Proof }) {
         : `${label}: ${num(sum)} events${gap ? " · missing, no data even now" : lateHere ? ` · arrived late, up to ${lateHere.maxDelayMinutes} min after the event` : ""}`,
     });
   }
+  // The window in minutes, split four ways: what the answer means at a glance.
+  const span = Math.max(1, Math.round((to - from) / 60_000));
+  const unverifiable = kept !== null ? Math.min(span, Math.max(0, Math.round((kept - from) / 60_000))) : 0;
+  const missing = Math.min(span - unverifiable, r.gapMinutes);
+  const lateMin = Math.min(span - unverifiable - missing, late.reduce((n, l) => n + Math.max(0, Math.round((Date.parse(l.to) - Date.parse(l.from)) / 60_000)), 0));
+  const received = Math.max(0, span - unverifiable - missing - lateMin);
   const delay = "error" in r.delay ? null : r.delay;
   const tone: Tone = r.gaps.length ? "bad" : late.length ? "warn" : r.events > 0 ? "ok" : "unk";
-  const figs: Array<{ label: string; value: string; note: string; tone?: Tone }> = [
-    { label: "Happened in the window", value: num(r.events), note: "by event time" },
-    { label: "Received in the window", value: r.received == null ? "—" : num(r.received), note: r.countsError ? "could not be read" : "by indexing time" },
-    {
-      label: "Arrived late",
-      value: late.length ? `up to ${Math.max(...late.map((l) => l.maxDelayMinutes))} min` : "none",
-      note: late.length ? `${late.length} period${late.length > 1 ? "s" : ""}${r.arrivedAfter ? ` · ${num(r.arrivedAfter)} after the window` : ""}` : `later than ${r.minGapMinutes} min counts`,
-      tone: late.length ? "warn" : undefined,
-    },
-    { label: "Missing even now", value: r.gaps.length ? `${r.gapMinutes} min` : "none", note: r.gaps.length ? `${r.gaps.length} gap${r.gaps.length > 1 ? "s" : ""}` : `gaps over ${r.minGapMinutes} min`, tone: r.gaps.length ? "bad" : undefined },
-    { label: "Indexing delay", value: delay?.p95 != null ? `${Math.round(delay.p95)} s` : "—", note: delay ? "95th percentile" : "could not be read" },
+  const word = r.gaps.length ? "Missing data" : late.length ? "Arrived late" : r.events > 0 ? "Delivered" : "Nothing received";
+  const pct = (m: number) => `${Math.round((m / span) * 1000) / 10}%`;
+  const parts: Array<{ k: string; m: number; cls: string; word: string }> = [
+    { k: "r", m: received, cls: "bg-status-ok", word: "Received on time" },
+    { k: "l", m: lateMin, cls: "bg-status-warn", word: "Received late" },
+    { k: "g", m: missing, cls: "bg-status-bad", word: "Missing even now" },
+    { k: "u", m: unverifiable, cls: "bg-status-unknown", word: "Not verifiable (index no longer keeps it)" },
   ];
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => local(new Date(from + f * (to - from)).toISOString(), tz));
+  const meta = {
+    title: `Delivery proof ${ref(p.number)}`,
+    scope: r.request.customer,
+    filters: `${KIND_LABEL[r.request.kind]} ${r.request.subject} · ${r.request.from} → ${r.request.to} (UTC) · shown in ${tz}`,
+    legend: [`Verdict: ${r.verdict}`, `SHA-256 ${p.fingerprint}${p.signature ? ` · Ed25519 key ${p.key_id}` : ""}`, "count = events by event time in each bucket; a bucket older than the index keeps is not verifiable, never zero."],
+  };
   return (
     <Section
       className="v3-fade"
       title={
         <span className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs text-muted-foreground">DELIVERY PROOF · {ref(p.number)}</span>
-          <StatusBadge tone={tone} label={r.gaps.length ? "Missing data" : late.length ? "Arrived late" : r.events > 0 ? "Delivered" : "Nothing received"} />
+          <span className="font-mono text-xs text-muted-foreground">Delivery proof · {ref(p.number)}</span>
+          <StatusBadge tone={tone} label={word} />
         </span>
       }
       description={`${KIND_LABEL[r.request.kind]} ${r.request.subject} · ${r.request.customer} · ${local(r.request.from, tz)} → ${local(r.request.to, tz)} (${tz}) · ${r.server}`}
       action={
         <div className="flex flex-wrap gap-2 print:hidden">
-          <Button size="sm" variant="outline" onClick={() => downloadCsv(`delivery-${ref(p.number)}.csv`, r.buckets)}><Download /> CSV</Button>
+          <Button size="sm" variant="outline" onClick={() => downloadCsv(meta, ["Bucket start (UTC)", "Events", "Arrived (UTC)"], r.buckets.map((b) => [b.start, b.count, b.arrived ?? ""]))}><Download /> CSV</Button>
           <Button size="sm" variant="outline" onClick={() => window.print()}><Printer /> Print</Button>
           {p.signature && <Button size="sm" variant="outline" onClick={() => downloadSigned(p)} title="For a customer or auditor to verify with OpenSSL"><ShieldCheck /> Signed proof</Button>}
         </div>
       }
     >
       <div className="space-y-5">
-        <p className="font-heading text-lg font-medium text-foreground">{r.verdict}</p>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          {figs.map((f) => (
-            <div key={f.label} className="rounded-lg border px-3 py-2">
-              <dt className="text-xs text-muted-foreground">{f.label}</dt>
-              <dd className={cn("font-heading text-lg font-medium tabular-nums", f.tone === "bad" ? "text-status-bad" : f.tone === "warn" ? "text-status-warn" : "text-foreground")}>{f.value}</dd>
-              <dd className="text-xs text-muted-foreground">{f.note}</dd>
+        <div className={cn("flex items-start gap-3 rounded-xl border px-4 py-3", tone === "bad" ? "border-status-bad/40 bg-status-bad/5" : tone === "warn" ? "border-status-warn/40 bg-status-warn/5" : tone === "ok" ? "border-status-ok/40 bg-status-ok/5" : "bg-card")}>
+          <StatusIcon tone={tone} className="mt-1 size-5" />
+          <div className="min-w-0 space-y-2">
+            <p className="font-heading text-lg font-medium text-foreground">{r.verdict}</p>
+            <div role="img" aria-label={parts.map((x) => `${x.word}: ${x.m} minutes`).join(", ")} className="flex h-2.5 w-full max-w-2xl overflow-hidden rounded-full bg-muted">
+              {parts.map((x) => x.m > 0 && <span key={x.k} className={x.cls} style={{ width: pct(x.m) }} />)}
             </div>
-          ))}
-        </dl>
-        <div className="space-y-2">
-          <h3 className="text-sm font-medium text-foreground">Events per {r.stepMinutes === 1 ? "minute" : `${r.stepMinutes} min`}{per > 1 ? ` (grouped by ${per} to fit)` : ""}</h3>
-          <BandBars points={points} label="Events received per time bucket" axis={[local(r.request.from, tz), local(r.request.to, tz)]} />
-          <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm bg-status-info" />Received</span>
-            <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm bg-status-warn" />Arrived late</span>
-            <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm bg-status-bad" />Missing (no data even now)</span>
-            <span>Hatched: older than the index keeps (not verifiable, not zero)</span>
-          </p>
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {parts.map((x) => (
+                <span key={x.k} className="inline-flex items-center gap-1.5"><span className={cn("size-2 rounded-sm", x.cls)} />{x.word} <span className="text-foreground tabular-nums">{x.m >= 60 ? `${Math.floor(x.m / 60)} h ${x.m % 60} min` : `${x.m} min`}</span></span>
+              ))}
+            </p>
+          </div>
         </div>
-        {late.length > 0 && (
-          <div className="space-y-1.5">
-            <h3 className="text-sm font-medium text-foreground">Arrived late: the data exists, but detections were blind until it arrived</h3>
-            <ul className="space-y-1 text-sm">
-              {late.slice(0, 20).map((l) => (
-                <li key={l.from} className="flex items-start gap-2"><StatusIcon tone="warn" className="mt-0.5" />{local(l.from, tz)} → {local(l.to, tz)} · up to {l.maxDelayMinutes} min late · all in by {local(l.arrivedBy, tz)}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {r.gaps.length > 0 && (
-          <div className="space-y-1.5">
-            <h3 className="text-sm font-medium text-foreground">Missing: gaps longer than its usual rhythm, still without data</h3>
-            <ul className="space-y-1 text-sm">
-              {r.gaps.slice(0, 20).map((g) => (
-                <li key={g.from} className="flex items-start gap-2"><StatusIcon tone="bad" className="mt-0.5" />{local(g.from, tz)} → {local(g.to, tz)} · {g.minutes} min without events</li>
-              ))}
-            </ul>
-            {r.gaps.length > 20 && <p className="text-xs text-muted-foreground">+{r.gaps.length - 20} more (in the CSV)</p>}
-          </div>
-        )}
-        <div className="grid gap-5 lg:grid-cols-2">
-          <div className="space-y-1.5">
-            <h3 className="text-sm font-medium text-foreground">What OpsX recorded at the time</h3>
+        <StatStrip
+          className="lg:grid-cols-5"
+          items={[
+            { label: "Happened in the window", value: num(r.events), note: "events, by event time" },
+            { label: "Received in the window", value: r.received == null ? "—" : num(r.received), note: r.countsError ? "could not be read" : "events, by indexing time" },
+            { label: "Arrived late", value: late.length ? `up to ${Math.max(...late.map((l) => l.maxDelayMinutes))} min` : "none", tone: late.length ? "warn" : undefined, note: late.length ? `${late.length} period${late.length > 1 ? "s" : ""}${r.arrivedAfter ? ` · ${num(r.arrivedAfter)} after the window` : ""}` : `later than ${r.minGapMinutes} min counts` },
+            { label: "Missing even now", value: r.gaps.length ? `${r.gapMinutes} min` : "none", tone: r.gaps.length ? "bad" : undefined, note: r.gaps.length ? `${r.gaps.length} gap${r.gaps.length > 1 ? "s" : ""}` : `gaps over ${r.minGapMinutes} min` },
+            { label: "Indexing delay", value: delay?.p95 != null ? `${Math.round(delay.p95)} s` : "—", note: delay ? `95th percentile · median ${delay.p50 != null ? `${Math.round(delay.p50)} s` : "—"}` : "could not be read" },
+          ]}
+        />
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium text-foreground">Events per {r.stepMinutes === 1 ? "minute" : `${r.stepMinutes} min`}{per > 1 ? ` (grouped by ${per} to fit)` : ""} <span className="font-normal text-muted-foreground">· {tz}</span></h3>
+          <BandBars points={points} height={180} label="Events received per time bucket" />
+          <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">{ticks.map((t, i) => <span key={i}>{t}</span>)}</div>
+          <Legend items={[{ name: "Received", tone: "info" }, { name: "Arrived late", tone: "warn" }, { name: "Missing (no data even now)", tone: "bad" }, { name: "Not verifiable (dashed stub, not zero)", tone: "unk" }]} />
+        </div>
+        <div className="grid gap-3 lg:grid-cols-2">
+          {r.gaps.length > 0 && (
+            <Evidence title={`Missing · ${r.gaps.length} gap${r.gaps.length > 1 ? "s" : ""}, ${r.gapMinutes} min`} open tone="bad">
+              <ul className="space-y-1 text-sm">
+                {r.gaps.slice(0, 20).map((g) => <li key={g.from}>{local(g.from, tz)} → {local(g.to, tz)} · {g.minutes} min without events</li>)}
+              </ul>
+              {r.gaps.length > 20 && <p className="text-xs text-muted-foreground">+{r.gaps.length - 20} more in the CSV</p>}
+            </Evidence>
+          )}
+          {late.length > 0 && (
+            <Evidence title={`Arrived late · ${late.length} period${late.length > 1 ? "s" : ""}: detections were blind until it arrived`} open tone="warn">
+              <ul className="space-y-1 text-sm">
+                {late.slice(0, 20).map((l) => <li key={l.from}>{local(l.from, tz)} → {local(l.to, tz)} · up to {l.maxDelayMinutes} min late · all in by {local(l.arrivedBy, tz)}</li>)}
+              </ul>
+            </Evidence>
+          )}
+          <Evidence title={`What OpsX recorded at the time · ${r.opsx.issues.length} alarm${r.opsx.issues.length === 1 ? "" : "s"}`} open={r.opsx.issues.length > 0}>
             <p className="text-sm text-muted-foreground">{r.opsx.results.length ? `Checks: ${r.opsx.results.map((x) => `${x.n} ${x.condition}`).join(" · ")}` : "No OpsX check of this source in the window."}</p>
             <ul className="space-y-1 text-sm">
               {r.opsx.issues.map((i) => (
@@ -391,40 +449,52 @@ function ProofView({ p }: { p: Proof }) {
                 </li>
               ))}
             </ul>
-          </div>
-          <div className="space-y-1.5 text-sm">
-            <h3 className="text-sm font-medium text-foreground">Proof</h3>
-            <p>Splunk server <strong>{r.server}</strong> · run {when(r.ranAt)} by {r.ranBy}</p>
-            <p className="break-all">
-              SHA-256 <span className="font-mono text-xs">{p.fingerprint}</span>{" "}
-              <span className={p.intact ? "text-status-ok" : "text-status-bad"}>{p.intact ? "· intact (matches the stored answer)" : "· CHANGED since it was stored"}</span>
-            </p>
-            <p className="flex items-start gap-1.5">
-              {p.signature ? (p.signatureValid ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-status-ok" /> : <ShieldX className="mt-0.5 size-4 shrink-0 text-status-bad" />) : null}
-              <span>
-                Signature:{" "}
-                {p.signature ? (
-                  <>
-                    Ed25519, key <span className="font-mono text-xs">{p.key_id}</span>{" "}
-                    <span className={p.signatureValid ? "text-status-ok" : "text-status-bad"}>
-                      {p.signatureValid ? "· valid (signed by this OpsX; the key is not in the database)" : "· NOT VALID: the proof or its fingerprint was changed"}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-muted-foreground">not signed (created before signing existed)</span>
-                )}
-              </span>
-            </p>
-          </div>
+          </Evidence>
+          <Evidence title={`Proof · ${p.intact && (!p.signature || p.signatureValid) ? "intact and verified" : "CHECK FAILED"}`} tone={p.intact && (!p.signature || p.signatureValid) ? undefined : "bad"} open={!(p.intact && (!p.signature || p.signatureValid))}>
+            <div className="space-y-1.5 text-sm">
+              <p>Splunk server <strong>{r.server}</strong> · run {when(r.ranAt)} by {r.ranBy}</p>
+              <p className="break-all">
+                SHA-256 <span className="font-mono text-xs">{p.fingerprint}</span>{" "}
+                <span className={p.intact ? "text-status-ok" : "text-status-bad"}>{p.intact ? "· intact (matches the stored answer)" : "· CHANGED since it was stored"}</span>
+              </p>
+              <p className="flex items-start gap-1.5">
+                {p.signature ? (p.signatureValid ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-status-ok" /> : <ShieldX className="mt-0.5 size-4 shrink-0 text-status-bad" />) : null}
+                <span>
+                  Signature:{" "}
+                  {p.signature ? (
+                    <>
+                      Ed25519, key <span className="font-mono text-xs">{p.key_id}</span>{" "}
+                      <span className={p.signatureValid ? "text-status-ok" : "text-status-bad"}>{p.signatureValid ? "· valid (signed by this OpsX; the key is not in the database)" : "· NOT VALID: the proof or its fingerprint was changed"}</span>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">not signed (created before signing existed)</span>
+                  )}
+                </span>
+              </p>
+            </div>
+          </Evidence>
         </div>
-        <details className="text-sm">
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">The searches that produced these numbers ({r.queries.length})</summary>
-          <div className="mt-2 space-y-2">
+        <Evidence title={`Searches that produced these numbers (${r.queries.length}, SPL)`}>
+          <div className="space-y-2">
             {r.queries.map((q) => <code key={q} className="block rounded-md bg-muted/50 p-2 font-mono text-xs break-all whitespace-pre-wrap">{q}</code>)}
           </div>
-        </details>
-        <p className="text-xs text-muted-foreground"><Explain>{"Every number comes from read-only searches on the customer's own Splunk, shown above. Time the index no longer keeps is reported as not verifiable, never as zero."}</Explain></p>
+        </Evidence>
+        <p className="text-xs text-muted-foreground"><Explain>{"Every number comes from read-only searches on the customer's own Splunk. Time the index no longer keeps is reported as not verifiable, never as zero."}</Explain></p>
       </div>
     </Section>
+  );
+}
+
+/** One block of supporting evidence: closed unless it matters (gaps, late periods, alarms, a failed proof check). */
+function Evidence({ title, open, tone, children }: { title: string; open?: boolean; tone?: Tone; children: ReactNode }) {
+  return (
+    <details open={open} className={cn("group rounded-xl border bg-card px-4 py-2.5", tone === "bad" && "border-status-bad/40", tone === "warn" && "border-status-warn/40")}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 text-muted-foreground transition-transform duration-(--dur-1) group-open:rotate-90" aria-hidden />
+        {tone && <StatusIcon tone={tone} />}
+        <span className="min-w-0">{title}</span>
+      </summary>
+      <div className="mt-2 space-y-2 pl-6">{children}</div>
+    </details>
   );
 }

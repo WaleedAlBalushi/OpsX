@@ -844,6 +844,12 @@ export function VolumeQualityPage() {
   // Unusual = a verdict of Degraded or Broken. Unknown (still learning, stale) is "not measured", not unusual:
   // the old page counted it as unusual, so its headline contradicted its own card.
   const unusual = volume.filter((i) => !i.stale && (i.condition === "degraded" || i.condition === "broken")).length;
+  // Part 2: many customers mean many charts. Past four, only what needs a look is drawn (unusual or not measured);
+  // the rest is one click away. Charts sit two to a row on wide screens.
+  const [every, setEvery] = useState(false);
+  const flagged = (i: VqItem) => i.stale || i.condition !== "healthy";
+  const trim = (l: VqItem[]) => (every || l.length <= 4 ? l : l.filter(flagged));
+  const hidden = volume.length + quality.length - trim(volume).length - trim(quality).length;
   return (
     <TelemetryFrame
       title={data ? (unusual ? `${unusual} source${unusual > 1 ? "s" : ""} with unusual volume` : "Volume and quality within normal") : "Volume and quality"}
@@ -867,7 +873,14 @@ export function VolumeQualityPage() {
           ]}
         />
       )}
-      {volume.map((i) => {
+      {(hidden > 0 || every) && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {every ? "Every check is drawn." : `${hidden} check${hidden > 1 ? "s" : ""} within normal ${hidden > 1 ? "are" : "is"} not drawn.`}
+          <Button size="sm" variant="ghost" onClick={() => setEvery(!every)}>{every ? "Show only what needs a look" : "Show every check"}</Button>
+        </p>
+      )}
+      <div className="grid gap-4 2xl:grid-cols-2">
+      {trim(volume).map((i) => {
         const pts = i.history.map((h) => ({ t: new Date(h.at).getTime(), count: num(h.detail?.count), normal: num(h.detail?.normal) }));
         const normals = pts.map((p) => p.normal).filter((v): v is number => v !== null);
         const floor = (i.expected_value ?? 50) / 100;
@@ -917,7 +930,7 @@ export function VolumeQualityPage() {
           </Section>
         );
       })}
-      {quality.map((i) => {
+      {trim(quality).map((i) => {
         const last = i.history.at(-1)?.detail ?? null;
         const parsing = parsingOf(last);
         const st = i.stale ? "unknown" : i.condition;
@@ -930,7 +943,7 @@ export function VolumeQualityPage() {
             className={st === "broken" ? "border-status-bad/40" : st === "degraded" ? "border-status-warn/40" : undefined}
           >
             <p className="mb-3 text-sm">{i.explanation ?? "Not measured yet."}</p>
-            <div className="grid gap-4 lg:grid-cols-[1fr_240px]">
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_200px]">
               <div className="space-y-1">
                 <LineChart
                   label={`Indexing delay for ${i.subject}`}
@@ -961,6 +974,7 @@ export function VolumeQualityPage() {
           </Section>
         );
       })}
+      </div>
     </TelemetryFrame>
   );
 }

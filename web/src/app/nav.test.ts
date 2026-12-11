@@ -162,7 +162,9 @@ describe("Breadcrumbs", () => {
   it("names section, item and view; the current page is not a link", () => {
     expect(trail("/")).toBe("Home");
     expect(trail("/telemetry")).toBe("Customers › Telemetry");
-    expect(trail("/telemetry/matrix")).toBe("Customers › Telemetry→/telemetry › Matrix");
+    expect(trail("/telemetry/volume")).toBe("Customers › Telemetry→/telemetry › Volume & quality");
+    // Part 2: the matrix is per customer; its old shared address has a home but no view of its own.
+    expect(trail("/telemetry/matrix")).toBe("Customers › Telemetry→/telemetry");
     expect(trail("/customers")).toBe("Customers");
     expect(trail("/aws/explore")).toBe("Infrastructure › Cloud→/aws › Resources");
     expect(trail("/changes/history")).toBe("Changes › Change requests→/changes/requests › Decided");
@@ -188,7 +190,9 @@ describe("Search finds every destination once", () => {
     const pages = searchPages("engineer");
     const tos = pages.map((p) => p.to);
     expect(new Set(tos).size).toBe(tos.length);
-    expect(tos.includes("/telemetry/matrix")).toBe(true);
+    expect(tos.includes("/telemetry/volume")).toBe(true);
+    // Customer-only views are reached from a customer, not offered as shared pages.
+    expect(tos.includes("/telemetry/matrix")).toBe(false);
     expect(tos.includes("/workflows/commands")).toBe(true);
     expect(tos.includes("/admin/users")).toBe(false);
     expect(searchPages("admin").some((p) => p.to === "/admin/users")).toBe(true);

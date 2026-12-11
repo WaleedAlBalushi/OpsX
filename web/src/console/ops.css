@@ -1114,7 +1114,12 @@ a.ox-chip:hover {
 }
 
 /* Diagrams */
+/* Part 2: a diagram drawn as a scaled SVG grew with the page width (twice as tall on a wide screen). It keeps its
+   proportions but never grows past a readable height; the drawing is centred in the space it gets. */
 .ox-path, .ox-canvas { width: 100%; height: auto; display: block; overflow: visible; }
+.ox-path { max-height: 300px; }
+.ox-canvas { max-height: 400px; }
+.aws-map { max-height: 340px; }
 .ox-edge { fill: none; stroke: rgb(var(--line) / 30%); stroke-width: 1.8; }
 .ox-edge.is-hot { stroke: var(--bad); stroke-width: 2.2; }
 .ox-arrowhead { fill: var(--bad); }

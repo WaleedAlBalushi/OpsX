@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 
 // One time chart for the whole console: measured points only. A null is a gap, drawn hatched, never zero.
 // `marker` shows when a problem started, so the change before and after it is obvious.
@@ -46,10 +46,10 @@ export function TimeChart({
   limits = [],
   marker,
   unit = "",
-  height = 220,
+  height = 180,
   label,
   floor = 0,
-  W = 900,
+  W: drawWidth = 900,
 }: {
   series: Series[];
   limits?: Limit[];
@@ -61,6 +61,16 @@ export function TimeChart({
   W?: number; // Drawing width. Use a smaller one in a drawer, so the labels stay readable.
 }) {
   const svg = useRef<SVGSVGElement>(null);
+  // Part 2: drawn at the width it is shown at, so the chart keeps its height on a wide screen (a fixed 900-wide
+  // drawing scaled up to 1600 px made every chart almost twice as tall) and its labels keep their size.
+  const [fig, setFig] = useState<HTMLElement | null>(null);
+  const [W, setW] = useState(drawWidth);
+  useEffect(() => {
+    if (!fig) return;
+    const ro = new ResizeObserver(([e]) => e && setW(Math.max(280, Math.round(e.contentRect.width))));
+    ro.observe(fig);
+    return () => ro.disconnect();
+  }, [fig]);
   const [hover, setHover] = useState<number | null>(null);
   const all = series.flatMap((s) => s.points);
   const { x0, x1, y0, y1 } = useMemo(() => {
@@ -133,7 +143,7 @@ export function TimeChart({
         }));
   const hoverAt = near?.[0].point.t ?? null;
   return (
-    <figure className="cx-chart">
+    <figure className="cx-chart" ref={setFig}>
       <svg
         ref={svg}
         viewBox={`0 0 ${W} ${height}`}

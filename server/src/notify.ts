@@ -51,7 +51,7 @@ export function formatSituation(
   },
 ): string {
   if (event === "resolved")
-    return `Resolved —${s.who} · ${s.title}${s.members > 1 ? ` (all ${s.members} alarms recovered, verified)` : ""}`;
+    return `Resolved — ${s.who} · ${s.title}${s.members > 1 ? ` (all ${s.members} alarms recovered, verified)` : ""}`;
   const state = s.condition.charAt(0).toUpperCase() + s.condition.slice(1);
   const a = s.analysis;
   const effects = (a.chain ?? []).slice(1);

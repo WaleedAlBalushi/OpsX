@@ -149,8 +149,8 @@ export const WORKSPACES: Workspace[] = [
         hidden: true,
         searchable: true,
         views: [
+          // Part 2: one customer's detail and analysis live in its workspace (Telemetry › Ingestion & licence).
           { label: "All customers", to: "/ingestion" },
-          { label: "Customer detail", to: "/ingestion/detail" },
           { label: "Capacity warnings", to: "/ingestion/capacity" },
         ],
       },

@@ -125,7 +125,7 @@ export function Canvas({
   selected,
   onSelect,
   onMove,
-  height = 560,
+  height = 440,
   label,
   center,
   fill,

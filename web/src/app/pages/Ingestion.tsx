@@ -15,6 +15,7 @@ import { Legend, LineChart, Runway } from "../charts";
 import { DayBars, EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { CustomerAllowancePanel } from "./CustomerAllowance";
+import { IngestionAnalysis } from "./IngestionAnalysis";
 
 // Ingestion & licensing (V3). Three limits stay apart (ADR-0025): the customer allowance (all of a customer's data), the
 // capacity of each Splunk licence, and optional index allowances. None is derived from another. Reads: GET /api/ingestion/fleet,
@@ -499,8 +500,11 @@ export function CustomerIngestion({ customerId }: { customerId: string }) {
   if (!data) return <LoadingBlock rows={5} />;
   const rows = [...data.allowances].sort((a, b) => riskOf(b) - riskOf(a) || (b.percent ?? -1) - (a.percent ?? -1));
   return (
+    // Part 2: the customer's one ingestion workspace. Allowance and today first, then the analysis (contributors,
+    // comparisons, unusual days, the month, what to look at), then index allowances. The shared licence stays apart.
     <div className="flex flex-col gap-5">
-      <CustomerAllowancePanel customerId={customerId} compact />
+      <CustomerAllowancePanel customerId={customerId} />
+      <IngestionAnalysis customerId={customerId} />
       <IndexAllowances rows={rows} fleet={data} sel={sel} setSel={setSel} compact />
     </div>
   );

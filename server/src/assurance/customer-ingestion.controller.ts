@@ -2,7 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, Get, NotFound
 import { audit, clientIp } from "../audit";
 import { CustomerScope } from "../auth/customer-scope";
 import { AuthedRequest, Roles } from "../auth/guard";
-import { isIndexName, readScopeHourly } from "../connectors/splunk-reads";
+import { isIndexName, readScopeBreakdown, readScopeHourly } from "../connectors/splunk-reads";
 import { one, query } from "../db";
 import { siemKinds } from "../siem/adapters";
 import { uuid } from "../validate";
@@ -19,8 +19,71 @@ import { dayProjection } from "./workspaces";
 // (inside the customer allowance, never added to it). The allowance itself is saved with POST /customers/:id/baseline
 // (kind customer_allowance, subject "customer"); this controller reads, and assigns indexes of a shared Splunk.
 
+export interface Contributor { name: string; today: number; yesterday: number; weekAvg: number }
+/**
+ * Licence-log rows → contributors by host, sourcetype and index: today, the same hours yesterday, and the average day of
+ * the 7 days before today. Rows Splunk squashed (no host or sourcetype) go to `unattributed`, never to a guessed name.
+ * Pure, so it is tested without Splunk.
+ */
+export function splitUsage(rows: Array<{ period: string; index: string; host: string; sourcetype: string; mib: number }>, top = 50) {
+  const by = (key: "host" | "sourcetype" | "index") => {
+    const m = new Map<string, Contributor>();
+    for (const r of rows) {
+      const name = r[key];
+      if (!name) continue;
+      const c = m.get(name) ?? { name, today: 0, yesterday: 0, weekAvg: 0 };
+      if (r.period === "today") c.today += r.mib;
+      else if (r.period === "yesterday") c.yesterday += r.mib;
+      else if (r.period === "week") c.weekAvg += r.mib / 7;
+      m.set(name, c);
+    }
+    return [...m.values()].sort((a, b) => b.today - a.today || b.weekAvg - a.weekAvg).slice(0, top);
+  };
+  const sum = (period: string, f: (r: (typeof rows)[number]) => boolean = () => true) =>
+    rows.filter((r) => r.period === period && f(r)).reduce((n, r) => n + r.mib, 0);
+  return {
+    totals: { today: sum("today"), yesterday: sum("yesterday"), weekAvg: sum("week") / 7 },
+    unattributed: {
+      host: { today: sum("today", (r) => !r.host), weekAvg: sum("week", (r) => !r.host) / 7 },
+      sourcetype: { today: sum("today", (r) => !r.sourcetype), weekAvg: sum("week", (r) => !r.sourcetype) / 7 },
+    },
+    hosts: by("host"),
+    sourcetypes: by("sourcetype"),
+    indexes: by("index"),
+  };
+}
+
 @Controller()
 export class CustomerIngestionController {
+  // Part 2: what drives a customer's ingestion. Measured from each Splunk's licence usage log over what counts for the
+  // customer (its own Splunk, or its indexes on a shared one), cached 5 minutes. A Splunk that can't be read is listed
+  // in `errors` and the totals are marked incomplete; nothing is estimated in its place.
+  @Get("customers/:id/ingestion/breakdown")
+  @CustomerScope({ param: "id" })
+  async breakdown(@Param("id") id: string) {
+    const c = await one<{ id: string; timezone: string }>("SELECT id, timezone FROM customers WHERE id = $1", [uuid(id)]);
+    if (!c) throw new NotFoundException();
+    const resources = await customerResources(c.id);
+    const now = new Date();
+    const today = dayStart(now, c.timezone);
+    const rows: Array<{ period: string; index: string; host: string; sourcetype: string; mib: number }> = [];
+    const errors: string[] = [];
+    for (const r of resources) {
+      const conn = await loadSplunkTarget(r.connectionId);
+      const read = conn
+        ? await cached(`cust-split:${r.connectionId}:${(r.indexes ?? ["*"]).join(",")}:${today.day}:${Math.floor(now.getTime() / 300_000)}`, 5 * 60_000, () =>
+            readScopeBreakdown(conn.target, r.indexes, today.start, now),
+          )
+        : null;
+      if (!read || !read.ok) {
+        errors.push(`${r.name}: ${read ? `${read.kind.replace("_", " ")}: ${read.detail}` : "connection removed"}`);
+        continue;
+      }
+      rows.push(...read.value);
+    }
+    return { day: today.day, timezone: c.timezone, complete: resources.length > 0 && !errors.length, errors, ...splitUsage(rows) };
+  }
+
   @Get("customers/:id/ingestion")
   @CustomerScope({ param: "id" })
   async ingestion(@Param("id") id: string) {

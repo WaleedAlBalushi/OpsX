@@ -616,6 +616,55 @@ export async function readScopeHourly(
   };
 }
 
+// --- Who used the licence: today, the same hours yesterday, and the 7 days before today --------------------
+// Part 2 (ingestion analysis): one search over the licence usage log, split by host, sourcetype and index. Splunk
+// "squashes" host and source when a pool has too many distinct values: those rows come back with an empty h / st and
+// are reported as not attributed, never guessed.
+export interface UsageSplit {
+  period: "today" | "yesterday" | "week";
+  index: string;
+  host: string;
+  sourcetype: string;
+  mib: number;
+}
+export async function readScopeBreakdown(
+  t: SplunkTarget,
+  indexes: string[] | null,
+  todayStart: Date,
+  now: Date,
+): Promise<Result<UsageSplit[]>> {
+  if (!scopeOk(indexes))
+    return { ok: false, kind: "bad_response", detail: "Invalid index name." };
+  const t0 = Math.floor(todayStart.getTime() / 1000);
+  const y0 = t0 - 86_400;
+  const y1 = Math.floor(now.getTime() / 1000) - 86_400;
+  const w0 = t0 - 7 * 86_400;
+  const r = rowsOf(
+    await search(
+      t,
+      `search index=_internal source=*license_usage.log* type=Usage${scopeTerm(indexes)}` +
+        ` | eval period=case(_time>=${t0}, "today", _time>=${w0} AND _time<${t0}, "week", true(), "other")` +
+        ` | eval period=if(_time>=${y0} AND _time<${y1}, mvappend(period, "yesterday"), period)` +
+        ` | mvexpand period | where period!="other"` +
+        // Squashed entries have no h / st: without fillnull, stats would silently drop their bytes.
+        ` | fillnull value="(none)" h st` +
+        ` | stats sum(b) as bytes by period idx h st`,
+      String(w0),
+      String(Math.ceil(now.getTime() / 1000)),
+    ),
+  );
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.flatMap((row) => {
+      const period = str(row.period);
+      if (period !== "today" && period !== "yesterday" && period !== "week") return [];
+      const named = (v: unknown) => (str(v) === "(none)" ? "" : (str(v) ?? ""));
+      return [{ period, index: str(row.idx) ?? "", host: named(row.h), sourcetype: named(row.st), mib: (num(row.bytes) ?? 0) / 1024 / 1024 }];
+    }),
+  };
+}
+
 // --- Newest event per host and sourcetype in one index (all silence checks, one search) ---------
 
 export interface Latest {
