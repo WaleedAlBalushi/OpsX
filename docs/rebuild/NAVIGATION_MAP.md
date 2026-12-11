@@ -60,6 +60,17 @@ If this file and `nav.ts` disagree, `nav.ts` is right, and you update this file 
 
 Nothing was removed: every page, view and old address still opens, in its new home.
 
+## 2b. The sidebar (final improvements part 1, owner 11 Dec)
+
+Static, muted headings with every entry visible under them; nothing folds. One icon per entry. The page you are on is
+lit (a teal edge light, a soft teal fill and the brightest text); a page with no entry of its own lights its
+section's first entry. Open by default; folded to the icon rail it keeps tooltips and counts.
+
+WORKSPACE Home · Customers · Search — PROBLEMS Queue · Situations & maintenance — INFRASTRUCTURE Cloud · Fleet map ·
+Recovery & Portability — CHANGES Change history — AUTOMATION Workflows · Playbooks · Access — REPORTING Reports —
+SETTINGS Add connection · Connections · Integrations & access · Users & roles · Email sign-in · Audit log · Platform
+health · Lab & scenarios (by role).
+
 ## 3. Map: section → item → views
 
 | Section (question) | Item | Views (tab row) or filter | Route(s) | Objects under it |
@@ -79,16 +90,14 @@ Nothing was removed: every page, view and old address still opens, in its new ho
 | | AWS | Command Center · Explore · Security · Cost · Accounts & Access | `/aws`, `/aws/{explore,security,cost,accounts}` | Resource 360° `/aws/resource/:rowId` |
 | | Backup & DR | — | `/aws/recovery` | — |
 | **Map** (How is it connected, what does a problem reach?) | Topology | Fleet · Architecture · Telemetry flow · Impact · Dependencies · AWS network | `/topology`, `/topology/{architecture,flow,impact,relationships,aws}` | node panel (`?node=`) |
-| **Changes** (What is changing, approved, did it work?) | Change requests | *filter:* Waiting for a decision · Scheduled · History | `/changes`, `/changes/{scheduled,history}` | Change `/changes/:id`, new `/changes/new`, edit, decide `/changes/decide/:token` |
-| | Operations (AWS and Splunk service operations, one queue; Phase 2) | (area pills inside) | `/aws/operations` | operation drawer |
-| | What changed | *filter:* source (`?source=`) | `/issues/changed` | — |
-| | Activity log (engineer+) | filters inside | `/activity` | event drawer |
+| **Changes** (What changed, who did it, did it work?) | Change history (11 Dec: replaces Change requests, Operations and Timeline in the sidebar) | All changes · Shared with me · Sent by me | `/changes` (`/activity`, `/issues/changed` redirect here) | a change opens in place; Send to manager |
+| | *Change requests (no entry; for critical work)* | *filter:* Waiting for a decision · Scheduled · Decided | `/changes/requests`, `/changes/{scheduled,history}` | Change `/changes/:id`, new `/changes/new`, edit, decide `/changes/decide/:token` |
+| | *Operations queue (no entry; production and critical approvals)* | (area pills inside) | `/aws/operations` | operation drawer |
 | **Automation** (What runs by itself, did it work?) | Workflows | — | `/workflows` | Workflow editor `/workflows/:id` |
 | | Runs & approvals | — | `/workflows/activity` | — |
 | | Playbooks | — | `/playbooks` | — |
 | | Access | Servers & access · Allowed commands · API integrations | `/workflows/{servers,commands,integrations}` | — |
-| **Reports** (What can we prove for a period?) | Reports | — | `/reports` | — |
-| | KPIs | — | `/reports/kpis` | — |
+| **Reports** (What can we prove for a period?) | Reports | — | `/reports` (`/reports/kpis`, `/kpis` redirect here; response times moved to Situations) | — |
 | **Settings** (Connections, people, platform) | Connections | Onboarding & doctor · Manage · Notifications · Integrations | `/connections`, `/connections/{manage,notifications,integrations}` | — |
 | | Users & roles (admin) | — | `/admin/users` | — |
 | | Email sign-in (admin) | — | `/admin/email` | — |
@@ -130,7 +139,8 @@ Counts: 10 sections, **27 sidebar entries** (was 32, plus a list of customers), 
 `/coverage`, `/packages/*`, `/telemetry/coverage` → `/telemetry/blindspots` · `/telemetry/licence` → `/ingestion/detail`
 · `/telemetry/siem`, `/siem` → `/splunk` · `/siem/performance` → `/splunk/performance` · `/siem/diagnostics` →
 `/splunk/diagnostics` · `/siem/searches` → `/splunk/searches` · `/siem/topology`, `/infrastructure/map` → `/topology` ·
-`/infrastructure` → `/splunk/performance` · `/infrastructure/logs` → `/splunk/diagnostics` · `/kpis` → `/reports/kpis`.
+`/infrastructure` → `/splunk/performance` · `/infrastructure/logs` → `/splunk/diagnostics` · `/kpis`, `/reports/kpis` →
+`/reports` · `/activity`, `/issues/changed` → `/changes` (Change history).
 In-page: `/aws/{network,compute,storage,monitoring,changes,resources,activity,templates}` (AWS `MOVED`),
 `/aws/explore?view=map` and `/aws/topology` → `/topology/aws`, Customer 360° `?tab=telemetry|aws` → the section scoped to
 that customer, `/changes?id=` → `/changes/:id`. `/classic/*` keeps the old OpsX pages for comparison (no sidebar entry).

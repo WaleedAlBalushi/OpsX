@@ -11,7 +11,6 @@ import {
   House,
   KeyRound,
   LayoutDashboard,
-  ListTodo,
   Mail,
   Network,
   PlugZap,

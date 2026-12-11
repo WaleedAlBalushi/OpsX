@@ -8,6 +8,8 @@ import { assume, BUCKET, REGION, s3Client, whoAmI, type Storage } from "./s3";
 import { removeTestData, runStorageTest, type TestResult } from "./storage-test";
 import { passwordOk } from "./exports.controller";
 import { obsoleteRepos, retireRepo } from "./obsolete";
+import { groupOf } from "./policies";
+import { groupLabel } from "./workspace";
 import { uuid } from "../validate";
 
 // Backup storage (ADR-0016 amendment 4): the S3 bucket, found roles, and its real test. Home: Recovery › Advanced.
@@ -106,9 +108,9 @@ export class BackupStorageController {
     const repos = await query<{
       id: string; server_id: string | null; server: string | null; app_key: string; customer_id: string; customer: string | null; s3_bytes: string | null;
       s3_objects: string | null; stored_bytes: string | null; measured_at: Date | null; measure_error: string | null; retired_at: Date | null;
-      backups: number; original_bytes: string | null; last_good_at: Date | null; first_at: Date | null;
+      backups: number; original_bytes: string | null; last_good_at: Date | null; first_at: Date | null; tags: Record<string, unknown> | null; server_customer: string | null;
     }>(
-      `SELECT r.id, r.server_id, s.name AS server, r.app_key, r.customer_id, c.name AS customer, r.s3_bytes, r.s3_objects, r.stored_bytes, r.measured_at,
+      `SELECT r.id, r.server_id, s.name AS server, s.tags, s.customer_id AS server_customer, r.app_key, r.customer_id, c.name AS customer, r.s3_bytes, r.s3_objects, r.stored_bytes, r.measured_at,
          r.measure_error, r.retired_at,
          (SELECT count(*)::int FROM recovery_packages p WHERE p.repo_id = r.id AND p.deleted_at IS NULL) AS backups,
          (SELECT p.bytes FROM recovery_packages p WHERE p.repo_id = r.id AND p.deleted_at IS NULL AND p.state = 'complete' ORDER BY p.created_at DESC LIMIT 1) AS original_bytes,
@@ -120,8 +122,13 @@ export class BackupStorageController {
       [mine],
     );
     const n = (v: string | null) => (v == null ? null : Number(v));
-    const owner = (r: (typeof repos)[number]) =>
-      r.customer ? { id: `customer:${r.customer_id}`, label: r.customer } : r.server_id ? { id: "shared", label: "Shared infrastructure" } : { id: "internal", label: "OpsX itself" };
+    // The same groups as the workspace's cards (a server's customer or tags), so a card and its storage always match.
+    const names = new Map((await query<{ id: string; name: string }>("SELECT id, name FROM customers")).map((c) => [c.id, c.name]));
+    const owner = (r: (typeof repos)[number]) => {
+      if (!r.server_id) return { id: "internal", label: groupLabel("internal", names) };
+      const g = groupOf({ customerId: r.server_customer, tags: r.tags });
+      return { id: g, label: groupLabel(g, names) };
+    };
     const rows = repos.map((r) => ({
       id: r.id,
       serverId: r.server_id,
@@ -157,14 +164,18 @@ export class BackupStorageController {
       .sort((a, b) => b.s3Bytes - a.s3Bytes);
     const ids = repos.map((r) => r.id);
     const samples = ids.length
-      ? await query<{ day: string; owner: string; bytes: string }>(
-          `SELECT x.day::text AS day, CASE WHEN c.id IS NOT NULL THEN 'customer:' || c.id WHEN r.server_id IS NOT NULL THEN 'shared' ELSE 'internal' END AS owner,
-             sum(x.s3_bytes)::text AS bytes
-           FROM backup_storage_samples x JOIN backup_repos r ON r.id = x.repo_id LEFT JOIN customers c ON c.id = r.customer_id
-           WHERE x.repo_id = ANY($1::uuid[]) AND x.day > CURRENT_DATE - 180 GROUP BY 1, 2 ORDER BY 1`,
+      ? await query<{ day: string; repo: string; bytes: string }>(
+          `SELECT x.day::text AS day, x.repo_id AS repo, x.s3_bytes::text AS bytes FROM backup_storage_samples x
+           WHERE x.repo_id = ANY($1::uuid[]) AND x.day > CURRENT_DATE - 180 ORDER BY 1`,
           [ids],
         )
       : [];
+    const ownerOfRepo = new Map(rows.map((r) => [r.id, r.owner.id]));
+    const growth = new Map<string, number>();
+    for (const s of samples) {
+      const k = `${s.day}|${ownerOfRepo.get(s.repo) ?? "internal"}`;
+      growth.set(k, (growth.get(k) ?? 0) + Number(s.bytes));
+    }
     const policies = await query<{ name: string; keep_last: number; state: string }>("SELECT name, keep_last, state FROM backup_policies ORDER BY created_at").catch(() => []);
     const total = rows.reduce((m, r) => m + (r.s3Bytes ?? 0), 0);
     return {
@@ -180,7 +191,7 @@ export class BackupStorageController {
       },
       owners,
       repositories: rows,
-      growth: samples.map((s) => ({ day: s.day, owner: s.owner, bytes: Number(s.bytes) })),
+      growth: [...growth].map(([k, bytes]) => ({ day: k.split("|")[0]!, owner: k.split("|")[1]!, bytes })),
       retention: {
         policies: policies.map((p) => ({ name: p.name, keepLast: p.keep_last, state: p.state })),
         olderVersionsDays: 30,

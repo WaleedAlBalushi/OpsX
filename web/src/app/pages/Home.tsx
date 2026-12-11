@@ -19,7 +19,6 @@ import { AddConnection } from "../add-connection";
 import { ago, agoText, pipOf, StatusPip, type PipState } from "../status";
 import { areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from "../ds";
 import { DeliveryLine, HopLegend } from "../delivery-line";
-import { Explain } from "../explain";
 
 // Home · Command Center, in the OpsX design language (docs/design/DESIGN_LANGUAGE.md). Approved prototype:
 // canvas "OpsX Home — Command Center prototype" (26 Nov 2026). Question: "What is happening, what matters, and what

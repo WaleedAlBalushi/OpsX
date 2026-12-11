@@ -1,7 +1,7 @@
 import type React from "react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
 import { api, ROLE_LABEL } from "../api";
 import { TopbarOff } from "../kit";
 import { useAuth, useTheme } from "../auth";
@@ -9,9 +9,7 @@ import { Palette, type PageLink } from "../Palette";
 import { PortfolioProvider, typing, usePortfolio } from "../portfolio";
 import { ControlsProvider, ScopeProvider, usePageControlsState, useScope, WINDOWS } from "../scope";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,9 +32,6 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,

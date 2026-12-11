@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, Section } from "../page";
 import { agoText, StatusBadge, type Tone } from "../status";
 import { diffCounts, diffLines, placeOf, sideBySide } from "../conf-text";
+import { SendToManagerButton } from "../send-to-manager";
 
 // Splunk configuration editing (Phase 4, P4.4, ADR-0014 addendum). The workflow on screen:
 // Edit a draft (saved in OpsX only) → see the changes side by side → Validate → Request approval → the operation
@@ -297,6 +298,18 @@ function RequestForm({ splunkId, draftId, v, note, onCancel, onDone }: { splunkI
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> I reviewed the changes side by side.</label>
       <div className="flex gap-2">
         <Button size="sm" disabled={busy || !ok || (v.needsChange && !changeRef)} onClick={() => void submit()}>{busy ? "Requesting…" : "Request approval"}</Button>
+        <SendToManagerButton
+          target={() => ({
+            kind: "proposed",
+            title: `Change ${v.path}`,
+            context: {
+              action: "splunk.config.change",
+              resource: { type: "splunk_config_file", id: `${splunkId}:${v.path}`, name: v.path },
+              affects: v.environment,
+              details: { risk: v.risk, policy: v.policy.reason, note: note.trim() || null },
+            },
+          })}
+        />
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
       <ErrorBlock error={err} what="the request" />

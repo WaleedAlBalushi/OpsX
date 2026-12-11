@@ -1,41 +1,46 @@
-# Recovery: back up the whole environment, retrieve it anywhere (ADR-0016, ADR-0026 + amendments 1–3)
+# Recovery: back up the whole environment, see what it costs (ADR-0016, ADR-0026 + amendments 1–3)
 
-**Discover → Select → Save → Schedule → Monitor → Retrieve.** OpsX discovers everything on every connected server,
-whatever its customer. Each item is saved **straight from its server to one S3 bucket** with Restic: encrypted,
-compressed, deduplicated, incremental. OpsX checks every copy, keeps retention and storage use, and gives a command
-that retrieves any selection onto another machine. OpsX doesn't restore, install or migrate: engineers do, with what
-it saved. Full migration onto new servers is tested in Phase 9.
+**Discover → Select → Save → Schedule → Monitor.** OpsX discovers everything on every connected server, whatever its
+customer. Each item is saved **straight from its server to one S3 bucket** with Restic: encrypted, compressed,
+deduplicated, incremental. OpsX checks every copy, keeps retention and measures storage use. OpsX doesn't restore,
+install or migrate: engineers do, with AWS, Restic and the recovery key (*Without OpsX*, below). Full migration onto
+new servers is tested in Phase 9.
 
 Home: Infrastructure › **Recovery & Portability** (`/recovery`; `/aws/recovery` leads here). `/recovery/<server>` keeps
 one server's discovery details and agent set-up.
 
-## The page
+## The page (final improvements part 1, 11 Dec)
 
-One tree, with a line on top: how many items are saved, S3 use and its estimated cost.
+On top: items protected, what S3 holds (measured) and its monthly estimate, the last successful backup, schedules. Then
+five views (`?view=`), no stacked folds:
 
-```
-Everything (current and future)
-├─ Customer A / Customer B …           (a server's customer)
-├─ Internal infrastructure             (OpsX itself; servers tagged ownership=internal)
-├─ Shared infrastructure               (servers tagged ownership=shared or scope=shared)
-└─ Unassigned
-   └─ server
-      ├─ Applications   ├─ Databases   ├─ Configuration
-      ├─ Containers and volumes        └─ Files and directories   (+ Add a folder or file)
-```
+- **Environment**: one card per customer, *Shared infrastructure* and *Internal infrastructure* (OpsX itself and
+  servers tagged ownership=internal), each with a protection bar (backed up, saving, needing attention, not backed up),
+  its S3 use and cost, and its last backup. Opening a card (`?group=`) shows what is **not protected yet** first, then
+  every server as a card: its items grouped by kind (applications, databases, configuration, containers, files), each
+  with its status, its size on the server and in S3; *Not saved as files* and *Add a folder or file* at the bottom.
+  - **Tick** a card, a server or single items. A ticked parent stays live: what discovery finds inside it later is
+    included. Unticking an item under a ticked parent records an exclusion.
+  - **Back up now** and **Save schedule** act on what is ticked; **Back up everything now** on everything. Options:
+    *Everything*, *Configuration only* or *Data only*; *Include secrets* (SOC lead or admin, password). *Send to
+    manager* proposes the backup with what is ticked.
+  - **Each item has one status**: Not saved, Scheduled, Queued, Saving… (with bytes), Saved, Saved — being checked,
+    Saved with gaps, Last backup failed, Out of date. Open it for why, how it is saved, what it holds, what was missing
+    in the last backup, schedules, Continue or Stop.
+- **Storage** (`GET /api/recovery/storage/breakdown`): what the bucket holds per repository, measured over all object
+  versions (the physical, deduplicated and compressed size, so nothing is counted twice); by customer (select one) and
+  by server and application, with Restic's own data size, the original size of the newest complete backup, the number
+  of backups and the newest complete one; growth from one measurement a day (`backup_storage_samples`, history starts at
+  the first measurement, nothing estimated backwards); versions and retention (each schedule's *keep*, 30-day older
+  versions, 1-day leftovers).
+- **Schedules**: list, Run now, Edit, Pause or Resume, Remove (its backups stay).
+- **Activity & history**: running and recent backups; every backup with its results, files and SHA-256, integrity,
+  restore tests, hold and deletion.
+- **Settings**: storage and upkeep, recovery keys, discovery, program signatures.
 
-- **Tick** any level. A ticked parent stays live: what discovery finds inside it later is included. Unticking an item
-  under a ticked parent records an exclusion. Partly ticked parents show a dash.
-- **Back up now** (engineer and up) and **Save schedule** act on what is ticked; so does *Retrieve* (SOC lead, admin).
-- Options next to them: *Everything*, *Configuration only* or *Data only*; *Include secrets* (SOC lead or admin, password).
-- **Each item has one status**: Not saved, Scheduled, Queued, Saving… (with bytes and rate), Saved, Saved — being checked,
-  Saved with gaps, Last backup failed, Out of date. Open it for why, how it is saved, what it holds, what was missing in
-  the last backup, schedules, Continue or Stop, and file downloads.
-- **Not saved as files** (per server) lists what isn't an item and why: secrets left out, programs that need their own
-  tool (MongoDB, Elasticsearch, Kafka…), programs OpsX doesn't recognise (save them through their folders, or add a
-  signature in Settings).
-- Folded below: **Activity** (queued, running and recent backups; the same data and refresh as the tree), **Schedules**, **History** (every backup with its six results,
-  restore tests, deletion), **Settings** (storage and upkeep, recovery keys, discovery, program signatures).
+Retrieve and file downloads are no longer in the page (owner, 11 Dec). The API keeps them (`POST /recovery/retrieve`,
+`/recovery/packages/:id/retrieve|download`, SOC lead or admin with password) for scripted use; recovering is done with
+AWS, Restic and the recovery key.
 
 Discovery runs on its own: every server again after 24 hours (`OPSX_DISCOVERY_HOURS`), or now (*Settings › Discover
 everything now*). Connecting a server (the connection command) discovers it at once.
@@ -118,10 +123,10 @@ Daily upkeep, one repository at a time, never while a backup writes to it: prune
 re-reading a rotating 1/30 of the data (so every byte is re-read each month), and the size S3 reports (**measured**,
 what is billed). **Estimated** cost = measured × $0.023/GB-month (no requests or downloads).
 
-## Retrieve
+## Retrieve (API only since 11 Dec)
 
-Tick an item, an application, a server or everything › **Retrieve** (SOC lead or admin, password) › Linux or
-Windows › copy the command, run it on the machine that needs the content. It:
+Not in the page any more. `POST /api/recovery/retrieve` (SOC lead or admin, password; selection as the page sends it)
+returns a Linux or Windows command to run on the machine that needs the content. It:
 - downloads Restic (pinned SHA-256);
 - fetches the newest usable copy of each item straight from S3, with read-only one-hour sessions;
 - writes `opsx-retrieval/<server>/<item>/`: folders at their original paths, dumps and `APPLICATION.md`/`SERVER.md` on top;
@@ -130,8 +135,7 @@ Windows › copy the command, run it on the machine that needs the content. It:
 
 **Sessions last one hour** (AWS's limit for sessions OpsX makes from its own role). If they expire mid-way the command
 stops and says so: make a new command (same selection) and run it in the same folder; finished items are skipped. With your own
-AWS access and a recovery key, Restic has no time limit (*Without OpsX*). Small files (and folders up to 2 GiB, as one
-`.tar`) can also be downloaded from an item's details.
+AWS access and a recovery key, Restic has no time limit (*Without OpsX*).
 
 ## OpsX itself
 
@@ -161,7 +165,7 @@ cli/opsxctl restart
 | Back up now, save/edit/pause/run a schedule, add a path | engineer and up | — |
 | Include secrets | SOC lead, admin | password |
 | Downtime (two-pass) | approved by another SOC lead or admin, each time | never scheduled |
-| Download, retrieve | SOC lead, admin | password |
+| Download, retrieve (API only) | SOC lead, admin | password |
 | Remove a repository no longer used (after OpsX's proof) | admin | password |
 | Delete a backup | admin | password |
 
@@ -185,12 +189,21 @@ cli/opsxctl restart
 
 ## Without OpsX
 
+Everything needed is outside OpsX: the bucket (your AWS access, read is enough), Restic (any recent version) and a
+recovery key file (age). OpsX, its database and its servers can all be gone.
+
 ```bash
-age -d -i recovery.key <item>.age                       # the repository's password (escrow/<customer>/<server>/)
-export RESTIC_REPOSITORY=s3:s3.<region>.amazonaws.com/<bucket>/repos/<customer>/<server>/<item> RESTIC_PASSWORD=<password>
-restic snapshots --tag opsx-job=<backup id>             # each part of a backup is one snapshot
-restic restore <snapshot> --target .                    # then pg_restore, mysql < dump.sql, …
+aws s3 ls s3://<bucket>/escrow/ --recursive                       # one .age file per repository: escrow/<customer>/<server>/<item>.age
+aws s3 cp s3://<bucket>/escrow/<customer>/<server>/<item>.age .
+age -d -i recovery.key <item>.age                                 # the repository's password
+export AWS_PROFILE=<yours> RESTIC_REPOSITORY=s3:s3.<region>.amazonaws.com/<bucket>/repos/<customer>/<server>/<item> RESTIC_PASSWORD=<password>
+restic snapshots                                                  # every backup; each part of one backup is one snapshot (tag opsx-job=<backup id>)
+restic restore latest --target ./restore --verify                 # or a snapshot id; then pg_restore, mysql < dump.sql, …
 ```
+
+The S3 folder names are ids: `ENVIRONMENT.md` in OpsX's own backup (*Rebuild OpsX*, above) lists every server and
+customer with its folder. An object overwritten in the last 30 days still has its earlier version (`aws s3api
+list-object-versions`).
 
 ## Repositories no longer used
 

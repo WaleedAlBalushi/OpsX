@@ -9,6 +9,7 @@ import { DataTable, Disclosure, Drawer } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import "./aws.css";
 import { Explain } from "../app/explain";
+import { SendToManagerButton } from "../app/send-to-manager";
 
 // AWS Control Center (Cloud Operations Phase 2, docs/CLOUD_OPERATIONS_PLAN.md, ADR-0010). Owner API: /api/aws/operations.
 // One path for every change: preview (live state, changes, risk, cost, policy) → request → approval if needed →
@@ -587,6 +588,20 @@ export function RequestDrawer({
                   <button className="btn btn-primary" disabled={busy}>
                     {busy ? "Sending…" : p.policy.decision === "approve" ? "Request approval" : `${p.label} now`}
                   </button>
+                  {/* Or ask a manager first, with what this preview read from AWS (final improvements part 1). */}
+                  <SendToManagerButton
+                    target={() => ({
+                      kind: "proposed",
+                      title: p.label,
+                      context: {
+                        action: `aws.${action.id}`,
+                        resource: "resourceRow" in target ? { type: "aws_resource", id: target.resourceRow } : { type: "cloudformation_stack", id: target.stack.name, name: `${target.stack.name} · ${target.stack.region}` },
+                        current: p.live,
+                        proposed: Object.fromEntries(p.changes.map((c) => [c.field, `${fmt(c.from)} → ${fmt(c.to)}`])),
+                        details: { risk: p.risk, cost: p.cost, policy: p.policy.reason, warnings: p.warnings, note: note.trim() || null },
+                      },
+                    })}
+                  />
                   <p className="dk-note"><Explain>{"OpsX checks again that nothing changed since this preview before it acts, and reports success only when AWS shows the new state."}</Explain></p>
                 </>
               )

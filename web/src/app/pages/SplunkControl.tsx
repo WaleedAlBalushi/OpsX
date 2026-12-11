@@ -12,6 +12,7 @@ import { SidePanel } from "../panel";
 import { EmptyNote, ErrorBlock, FilterChips, LoadingBlock, Section } from "../page";
 import { agoText, StatusBadge, StatusPip, type Tone } from "../status";
 import { Explain } from "../explain";
+import { SendToManagerButton } from "../send-to-manager";
 
 // Splunk Control Center (Phase 2, ADR-0011): the Control view of a Splunk environment (/infrastructure/:id?tab=control).
 // One question: "Is this Splunk service up, and can I safely start, stop or restart it here?" Status and logs come
@@ -421,6 +422,22 @@ function RequestPanel({ splunkId, action, onClose, onCreated }: { splunkId: stri
             <Button disabled={!ready || busy} onClick={() => void submit()}>
               {busy ? "Requesting…" : x.policy.decision === "approve" ? "Request (goes for approval)" : `Request ${x.verb}`}
             </Button>
+            {/* Or ask a manager first, with what this preview read live (final improvements part 1). */}
+            <SendToManagerButton
+              size="default"
+              target={() => ({
+                kind: "proposed",
+                title: `${action.label} on ${x.target.server}`,
+                context: {
+                  action: `splunk.${action.id}`,
+                  resource: { type: "splunk", id: splunkId, name: `${x.target.splunk} · ${x.target.server}` },
+                  status: `${x.live.service ? STATE_WORD[x.live.service.state] : "Service state unknown"}; Splunk REST ${x.live.rest.ok ? "answers" : "doesn't answer"}`,
+                  affects: [x.target.customer ?? "shared", x.target.environment],
+                  proposed: Object.fromEntries(x.changes.map((c) => [c.field, `${String(c.from)} → ${String(c.to)}`])),
+                  details: { risk: x.risk, policy: x.policy.reason, warnings: x.warnings, precondition: x.precondition, note: note.trim() || null },
+                },
+              })}
+            />
             <Button variant="outline" onClick={onClose}>Close</Button>
           </div>
         </div>

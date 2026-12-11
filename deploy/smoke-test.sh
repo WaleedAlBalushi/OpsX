@@ -570,6 +570,24 @@ check "activity: rows can't be deleted" 'append-only' "$(dc exec -T db psql -U o
 dc exec -T db psql -q -U opsx -d opsx -c "ALTER TABLE activity_events DISABLE TRIGGER activity_events_append_only; UPDATE activity_events SET actor = 'mallory' WHERE id = (SELECT min(id) FROM activity_events); ALTER TABLE activity_events ENABLE TRIGGER activity_events_append_only" >/dev/null 2>&1
 check "activity: chain check detects an edited record" '"ok":false' "$(call "$JAR" GET /activity/verify)"
 
+echo "Change History and Send to manager (final improvements part 1)"
+HDRS=$(curl -sS -D - -o /dev/null -b "$JAR" -X POST -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d '{"name":"","password":"smoke-secret-value-1"}' "$BASE/customers")
+check "a refused change still names its record" 'x-opsx-change:' "$(tr 'A-Z' 'a-z' <<<"$HDRS")"
+check "the failure is recorded by the recorder" '1' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM audit_log WHERE detail->>'via' = 'recorder' AND detail->>'ok' = 'false' AND action LIKE 'customers%failed'")"
+check "no secret sent with a change reaches the audit log" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM audit_log WHERE detail::text LIKE '%smoke-secret-value-1%'")"
+check "reads sent as POST are not recorded as changes" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM audit_log WHERE action LIKE '%preview%' AND detail->>'via' = 'recorder'")"
+check "change history: what needs a manager, in figures" '"inbox":' "$(call "$JAR2" GET /change-history/summary)"
+MGRS=$(call "$JAR2" GET /change-history/managers)
+check "an engineer can send to an admin" '"role":"admin"' "$MGRS"
+MGR=$(sed -E 's/^\[\{"id":"([^"]+)".*/\1/' <<<"$MGRS")
+check "a proposal needs a reason" 'HTTP400' "$(call "$JAR2" POST /change-history/share "{\"to\":\"$MGR\",\"kind\":\"proposed\",\"title\":\"Restart smoke Splunk\",\"email\":false}")"
+check "nobody sends to someone who can't decide" 'HTTP400' "$(call "$JAR" POST /change-history/share "{\"to\":\"$EID\",\"kind\":\"proposed\",\"title\":\"x\",\"reason\":\"because\",\"email\":false}")"
+check "a proposal is delivered in OpsX, secrets removed" '"channel":"opsx","ok":true' "$(call "$JAR2" POST /change-history/share "{\"to\":\"$MGR\",\"kind\":\"proposed\",\"title\":\"Restart smoke Splunk\",\"reason\":\"queue blocked\",\"email\":false,\"context\":{\"proposed\":{\"token\":\"smoke-secret-value-2\"}}}")"
+check "the manager finds it in Shared with me" 'Restart smoke Splunk' "$(call "$JAR" GET '/change-history/shared?box=inbox')"
+check "shared evidence holds no secret" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM change_shares WHERE evidence::text LIKE '%smoke-secret-value-2%'")"
+check "sending is recorded too" 'change.shared' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT action FROM audit_log WHERE action = 'change.shared' LIMIT 1")"
+check "change history lists changes only" 'HTTP200' "$(call "$JAR" GET '/activity?kind=changes&from=2000-01-01T00:00:00Z' | grep -o 'HTTP200')"
+
 echo "Recovery workspace (ADR-0026 am. 1): honest empty state, validation, signatures"
 check "workspace: OpsX itself listed, not saved, storage not set up" '"key":"opsx:self"' "$(call "$JAR" GET /recovery/workspace)"
 check "workspace: nothing called saved without a backup" '"status":{"state":"not_saved"' "$(call "$JAR" GET /recovery/workspace)"
