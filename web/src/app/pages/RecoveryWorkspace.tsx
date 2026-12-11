@@ -1,20 +1,25 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ArrowLeft, Boxes, Building2, ChevronDown, ChevronRight, Cloud, DatabaseBackup, HardDrive, Network, Plus, Server as ServerIcon, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, Boxes, Building2, ChevronDown, ChevronRight, Cloud, DatabaseBackup, Network, Plus, Server as ServerIcon, ShieldCheck, X } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, KpiStrip, LoadingBlock, SegmentBar } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, KpiStrip, LoadingBlock } from "../page";
 import { agoText, StatusIcon, type Tone } from "../status";
-import { BarList, Disclose } from "../aws/kit";
-import { LineChart } from "../charts";
+import { Disclose } from "../aws/kit";
 import { fieldCls } from "./SplunkConfig";
-import { bytes, JobsPanel, KeysPanel, PackagesPanel, StoragePanel, type JobRow } from "./RecoveryExport";
+import { bytes } from "./RecoveryExport";
 import { Explain } from "../explain";
 import { SendToManagerButton } from "../send-to-manager";
+import { Glyph, PartsBar, Pill } from "../workspace";
+import { attention, byGroup, good, money, OPSX, TONE, WORD, type Breakdown, type Item, type Other, type Schedule, type Sel, type Server, type State, type Workspace } from "../recovery/types";
+import { StorageView } from "../recovery/storage-view";
+import { ScheduleCards, ScheduleForm } from "../recovery/schedules";
+import { ActivityView } from "../recovery/history";
+import { SettingsView } from "../recovery/settings";
 
 // Recovery & Portability (ADR-0026; final improvements part 1, owner 11 Dec): environment backup management,
 // visualisation and storage monitoring. Five views instead of stacked sections:
@@ -28,41 +33,7 @@ import { SendToManagerButton } from "../send-to-manager";
 // (docs/runbooks/recovery.md: AWS, Restic, the recovery keys). Owner API: /api/recovery/workspace, /backup, /schedules,
 // /storage/breakdown.
 
-type State = "saving" | "failed" | "gaps" | "checking" | "stale" | "saved" | "scheduled" | "not_saved";
-interface Item {
-  serverId: string; key: string; name: string; category: string; size: number | null; custom: boolean; method: string; consistent: boolean; notes: string[]; contains: string[];
-  status: { state: State; label: string; why: string }; lastAt: string | null; lastGoodAt: string | null; nextRunAt: string | null; storedBytes: number | null;
-  packageId: string | null; missing: Array<{ name: string; detail: string }>; schedules: string[];
-  job: { id: string; state: string; progress: Record<string, unknown> | null; error: string | null; at: string } | null;
-}
-interface Server { id: string; name: string; group: string; customer: string | null; environment: string | null; os: string | null; arch: string | null; provider: string | null;
-  agentVersion: string | null; discoveredAt: string | null; discovery: string; problems: string[]; ready: boolean }
-interface Other { serverId: string; name: string; kind: string; state: "excluded" | "needs_method" | "unknown"; why: string }
-interface Sel { all?: boolean; groups?: string[]; servers?: string[]; targets?: Array<{ serverId: string; key: string }>; exclude?: Array<{ serverId: string; key: string }>; opsx?: boolean }
-interface Schedule { id: string; name: string; selection: Sel; schedule: { kind: string; everyHours?: number; times?: string[]; weekdays?: number[]; monthDays?: number[]; tz: string };
-  backupType: string; keepLast: number; includeSecrets: boolean; state: string; nextRunAt: string | null; lastRunAt: string | null; lastState: string | null; covers: number;
-  skipped: Array<{ serverName: string; key: string | null; why: string }> }
-interface Workspace {
-  setup: { storage: { bucket: string; region: string; tested: boolean; state: string } | null; primaryKey: boolean; breakGlassKey: boolean; ready: boolean };
-  categories: Array<{ id: string; label: string }>; groups: Array<{ id: string; label: string }>; servers: Server[]; items: Item[]; other: Other[];
-  notConnected: Array<{ id: string; name: string }>; schedules: Schedule[]; storage: { s3Bytes: number; estimatedMonthlyCost: number; unmeasuredRepositories: number };
-  activity: JobRow[];
-}
-interface Breakdown {
-  total: { s3Bytes: number; estimatedMonthlyCost: number; priceGbMonth: number; repositories: number; unmeasured: number; oldestMeasurement: string | null; lastGoodAt: string | null; backups: number };
-  owners: Array<{ id: string; label: string; s3Bytes: number; repositories: number; unmeasured: number; backups: number; originalBytes: number; lastGoodAt: string | null; servers: number; estimatedMonthlyCost: number }>;
-  repositories: Array<{ id: string; serverId: string | null; server: string; appKey: string; owner: { id: string; label: string }; s3Bytes: number | null; s3Objects: number | null; resticBytes: number | null;
-    originalBytes: number | null; backups: number; lastGoodAt: string | null; firstAt: string | null; measuredAt: string | null; measureError: string | null; retired: boolean }>;
-  growth: Array<{ day: string; owner: string; bytes: number }>;
-  retention: { policies: Array<{ name: string; keepLast: number; state: string }>; olderVersionsDays: number; orphansAfterDays: number };
-}
-
-const TONE: Record<State, Tone> = { saving: "info", failed: "bad", gaps: "warn", checking: "info", stale: "warn", saved: "ok", scheduled: "unk", not_saved: "unk" };
-const OPSX = "opsx";
 const OPSX_SERVER: Server = { id: OPSX, name: "OpsX", group: "internal", customer: null, environment: null, os: null, arch: null, provider: null, agentVersion: null, discoveredAt: null, discovery: "done", problems: [], ready: true };
-const good = (s: State) => s === "saved" || s === "checking";
-const attention = (s: State) => s === "failed" || s === "gaps" || s === "stale";
-const money = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString("en-US")}`;
 
 // ---- Selection: what is ticked, kept the way the server stores it (a ticked parent stays live) ------------------------
 
@@ -120,7 +91,7 @@ function TriBox({ state, onChange, label, disabled }: { state: "on" | "off" | "s
 
 const stateOf = (n: number, of: number): "on" | "off" | "some" => (of && n === of ? "on" : n ? "some" : "off");
 
-function Pill({ state, label }: { state: State; label: string }) {
+function StatePill({ state, label }: { state: State; label: string }) {
   return <span className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground"><StatusIcon tone={TONE[state]} className="size-3.5" /><span className={state === "failed" ? "text-status-bad" : state === "gaps" || state === "stale" ? "text-status-warn" : undefined}>{label}</span></span>;
 }
 
@@ -154,6 +125,7 @@ export function RecoveryWorkspace() {
   const openGroup = sp.get("group");
   const [sel, setSel] = useState<Selection>(Selection.empty);
   const [scheduling, setScheduling] = useState(false);
+  const [fromTicks, setFromTicks] = useState(false);
   const [editing, setEditing] = useState<Schedule | null>(null);
   const [msg, setMsg] = useState<{ tone: Tone; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -256,13 +228,12 @@ export function RecoveryWorkspace() {
             <Options type={type} setType={setType} secrets={secrets} setSecrets={setSecrets} decider={decider} />
             {secrets && <Input type="password" className="h-8 w-40" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password (secrets)" />}
             <Button size="sm" disabled={busy || sel.isEmpty() || !w.setup.ready || (secrets && !pw)} onClick={() => void backUp(sel.s)}>Back up now</Button>
-            <Button size="sm" variant="outline" disabled={busy || sel.isEmpty()} onClick={() => { setEditing(null); setScheduling(!scheduling); }}>Save schedule</Button>
+            <Button size="sm" variant="outline" disabled={busy || sel.isEmpty()} onClick={() => { setEditing(null); setFromTicks(true); setScheduling(true); }}>Save schedule</Button>
             {!sel.isEmpty() && (
               <SendToManagerButton target={() => ({ kind: "proposed", title: `Back up ${picked.length} item(s) on ${pickedServers.size} server(s)`, context: { action: "recovery.backup", details: { items: picked.slice(0, 20).map((i) => i.name), backupType: type, includeSecrets: secrets } } })} variant="ghost" />
             )}
             {!sel.isEmpty() && <Button size="sm" variant="ghost" onClick={() => { setSel(Selection.empty); setEditing(null); }}>Clear</Button>}
           </div>
-          {scheduling && <ScheduleForm sel={sel} editing={editing} type={type} secrets={secrets} decider={decider} onDone={(t) => { setScheduling(false); setEditing(null); setMsg({ tone: "ok", text: t }); d.reload(); }} onCancel={() => { setScheduling(false); setEditing(null); }} />}
           {openGroup && w.groups.some((g) => g.id === openGroup) ? (
             <GroupDetail w={w} id={openGroup} store={store.data ?? null} sel={sel} setSel={setSel} grp={grp} reload={d.reload} onBack={() => go({ group: null })} />
           ) : (
@@ -270,30 +241,19 @@ export function RecoveryWorkspace() {
           )}
         </>
       )}
-      {view === "storage" && <StorageView b={store.data ?? null} error={store.error} groups={w.groups} />}
+      {view === "storage" && <StorageView b={store.data ?? null} error={store.error} items={w.items} />}
       {view === "schedules" && (
-        <div className="space-y-4">
-          {editing && <ScheduleForm sel={sel} editing={editing} type={type} secrets={secrets} decider={decider} onDone={(t) => { setEditing(null); setMsg({ tone: "ok", text: t }); d.reload(); }} onCancel={() => setEditing(null)} />}
-          <section className="rounded-[14px] border bg-sidebar p-4">
-            <Schedules list={w.schedules} reload={d.reload} edit={(s) => { setSel(new Selection(s.selection)); setEditing(s); setType(s.backupType); setSecrets(s.includeSecrets); }} />
-            <p className="mt-3 text-xs text-muted-foreground">A new schedule starts from what you tick in Environment (Save schedule). What appears later inside it is included automatically.</p>
-          </section>
-        </div>
+        <ScheduleCards w={w} reload={d.reload}
+          onNew={() => { setEditing(null); setFromTicks(false); setScheduling(true); }}
+          onEdit={(s) => { setEditing(s); setType(s.backupType); setSecrets(s.includeSecrets); setScheduling(true); }} />
       )}
-      {view === "activity" && (
-        <div className="space-y-5">
-          <section className="rounded-[14px] border bg-sidebar p-4" aria-label="Running and recent backups">
-            <p className="mb-2 font-heading text-base font-medium">Running and recent</p>
-            <JobsPanel rows={w.activity} reload={d.reload} />
-          </section>
-          <section className="rounded-[14px] border bg-sidebar p-4" aria-label="Backup history">
-            <p className="mb-2 font-heading text-base font-medium">History</p>
-            <p className="mb-3 text-xs text-muted-foreground">Every backup kept in S3 with its result, what it left out and why, and its integrity check.</p>
-            <PackagesPanel bare />
-          </section>
-        </div>
+      {view === "activity" && <ActivityView w={w} reload={d.reload} />}
+      {view === "settings" && <SettingsView w={w} reload={d.reload} />}
+      {scheduling && (
+        <ScheduleForm key={editing?.id ?? (fromTicks ? "ticks" : "new")} open={scheduling} onOpenChange={(o) => { if (!o) { setScheduling(false); setEditing(null); } }} w={w}
+          selection={editing ? null : fromTicks ? sel.s : null} editing={editing} type={type} secrets={secrets} decider={decider}
+          onDone={(t) => { setScheduling(false); setEditing(null); setMsg({ tone: "ok", text: t }); d.reload(); }} />
       )}
-      {view === "settings" && <section className="rounded-[14px] border bg-sidebar p-4"><Settings w={w} reload={d.reload} /></section>}
     </div>
   );
 }
@@ -304,18 +264,24 @@ function iconOf(id: string) {
   return id.startsWith("customer:") ? Building2 : id === "internal" ? ShieldCheck : id === "shared" ? Network : Boxes;
 }
 
+/** Saved, incomplete, failed and missing, each its own colour and count (part 3: they must read apart). */
 function Coverage({ items }: { items: Item[] }) {
   const n = (f: (s: State) => boolean) => items.filter((i) => f(i.status.state)).length;
+  const parts: Array<{ value: number; tone: Tone; label: string }> = [
+    { value: n(good), tone: "ok", label: "Saved" },
+    { value: n((s) => s === "saving"), tone: "info", label: "Saving" },
+    { value: n((s) => s === "gaps" || s === "stale"), tone: "warn", label: "Incomplete or out of date" },
+    { value: n((s) => s === "failed"), tone: "bad", label: "Failed" },
+    { value: n((s) => s === "not_saved" || s === "scheduled"), tone: "unk", label: "Missing" },
+  ];
   return (
-    <SegmentBar
-      label="Protection"
-      parts={([
-        { value: n(good), tone: "ok", name: "backed up" },
-        { value: n((s) => s === "saving"), tone: "info", name: "saving" },
-        { value: n(attention), tone: "warn", name: "need attention" },
-        { value: n((s) => s === "not_saved" || s === "scheduled"), tone: "unk", name: "not backed up" },
-      ] as Array<{ value: number; tone: Tone; name: string }>).filter((p) => p.value > 0 || p.name === "backed up")}
-    />
+    <div className="space-y-2">
+      <PartsBar className="h-2" parts={parts} />
+      <div className="flex flex-wrap gap-1.5">
+        {parts.filter((p) => p.value > 0).map((p) => <Pill key={p.label} tone={p.tone}>{p.value} {p.label.toLowerCase()}</Pill>)}
+        {!items.length && <span className="text-xs text-muted-foreground">Nothing discovered yet</span>}
+      </div>
+    </div>
   );
 }
 
@@ -326,7 +292,7 @@ function GroupCards({ w, store, sel, setSel, grp, open }: { w: Workspace; store:
   return (
     <>
       <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3" aria-label="Environments">
-        {w.groups.map((g) => {
+        {[...w.groups].sort(byGroup).map((g) => {
           const servers = w.servers.filter((s) => s.group === g.id);
           const items = w.items.filter((i) => grp(i) === g.id);
           const Icon = iconOf(g.id);
@@ -340,7 +306,7 @@ function GroupCards({ w, store, sel, setSel, grp, open }: { w: Workspace; store:
           return (
             <li key={g.id} className="group/card relative flex flex-col gap-3 rounded-[14px] border bg-sidebar p-4 transition-[border-color,background-color] duration-(--dur-1) hover:border-primary/40">
               <div className="flex items-start gap-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Icon className="size-[18px]" /></span>
+                <Glyph icon={Icon} accent={g.id.startsWith("customer:") ? "customer" : g.id === "internal" ? "backup" : "neutral"} />
                 <button type="button" className="min-w-0 flex-1 text-left after:absolute after:inset-0 after:rounded-[14px] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring" onClick={() => open(g.id)}>
                   <span className="block truncate font-heading text-[15px] font-medium text-foreground">{g.label}</span>
                   <span className="block text-xs text-muted-foreground">{serverN} server{serverN === 1 ? "" : "s"} · {items.length} item{items.length === 1 ? "" : "s"}</span>
@@ -353,11 +319,7 @@ function GroupCards({ w, store, sel, setSel, grp, open }: { w: Workspace; store:
                 <div><dt className="text-muted-foreground">In S3</dt><dd className="font-mono text-sm text-foreground tabular-nums">{bytes(s3)}</dd></div>
                 <div><dt className="text-muted-foreground">Last backup</dt><dd className="truncate text-sm text-foreground">{last ? agoText(last) : "never"}</dd></div>
               </dl>
-              <p className={cn("flex items-center gap-1.5 text-xs", bad ? "text-status-warn" : none ? "text-muted-foreground" : "text-status-ok")}>
-                <StatusIcon tone={bad ? "warn" : none ? "unk" : items.length ? "ok" : "unk"} className="size-3.5" />
-                {bad ? `${bad} need${bad === 1 ? "s" : ""} attention` : none ? `${none} not backed up` : items.length ? "Everything here is backed up" : "No item discovered here yet"}
-                {owner ? <span className="ml-auto text-muted-foreground">{money(owner.estimatedMonthlyCost)}/month</span> : null}
-              </p>
+              {owner ? <p className="text-xs text-muted-foreground">About {money(owner.estimatedMonthlyCost)} a month in S3{bad ? <span className="text-status-warn"> · {bad} need{bad === 1 ? "s" : ""} attention</span> : null}{none ? ` · ${none} missing` : ""}</p> : null}
               <ChevronRight className="pointer-events-none absolute top-5 right-12 size-4 text-muted-foreground opacity-0 transition-opacity duration-(--dur-1) group-hover/card:opacity-100" aria-hidden />
             </li>
           );
@@ -436,7 +398,7 @@ function ServerCard({ server: s, items, other, w, sel, setSel, grp, reload }: { 
           </p>
         </div>
         <div className="text-right text-xs">
-          <Pill state={r.state} label={r.text} />
+          <StatePill state={r.state} label={r.text} />
           <p className="mt-0.5 font-mono text-muted-foreground tabular-nums">{bytes(onServer)} on server · {bytes(s3)} in S3</p>
         </div>
       </div>
@@ -447,7 +409,7 @@ function ServerCard({ server: s, items, other, w, sel, setSel, grp, reload }: { 
           if (!list.length) return null;
           return (
             <div key={c.id} className="py-1">
-              <p className="flex items-center gap-2 px-4 pt-1.5 pb-1 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              <p className="flex items-center gap-2 px-4 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
                 {c.label} <span className="font-mono font-normal tabular-nums">{list.length}</span>
               </p>
               {list.map((i) => <ItemLine key={i.key} it={i} checked={sel.checked(i, grp(i))} onToggle={() => setSel(sel.toggleItem(i, grp(i)))} reload={reload} />)}
@@ -481,100 +443,10 @@ function ItemLine({ it, checked, onToggle, reload }: { it: Item; checked: boolea
         <span className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
           {it.status.state === "saving" && p.bytesIn != null && <span>{bytes(Number(p.bytesIn))}{p.bytesTotal ? ` of ${bytes(Number(p.bytesTotal))}` : ""}</span>}
           <span className="hidden font-mono sm:inline" title="On the server · in S3">{it.size != null ? bytes(it.size) : "—"} · {it.storedBytes != null ? bytes(it.storedBytes) : "—"}</span>
-          <Pill state={it.status.state} label={it.lastGoodAt && good(it.status.state) ? `saved ${agoText(it.lastGoodAt)}` : it.status.label} />
+          <StatePill state={it.status.state} label={it.lastGoodAt && good(it.status.state) ? `saved ${agoText(it.lastGoodAt)}` : it.status.label} />
         </span>
       </div>
       {open && <ItemDetails it={it} reload={reload} />}
-    </div>
-  );
-}
-
-// ---- Storage ------------------------------------------------------------------------------------------------------------
-
-function StorageView({ b, error, groups }: { b: Breakdown | null; error: unknown; groups: Array<{ id: string; label: string }> }) {
-  const [owner, setOwner] = useState<string | null>(null);
-  if (error) return <ErrorBlock error={error} what="the storage measurements" />;
-  if (!b) return <LoadingBlock rows={5} />;
-  const t = b.total;
-  const original = b.owners.reduce((m, o) => m + o.originalBytes, 0);
-  const days = [...new Set(b.growth.map((g) => g.day))].sort();
-  const byDay = (o?: string) => days.map((day) => ({ t: new Date(`${day}T00:00:00Z`).getTime(), v: b.growth.filter((g) => g.day === day && (!o || g.owner === o)).reduce((m, g) => m + g.bytes, 0) / 1e9 }));
-  const repos = b.repositories.filter((r) => !owner || r.owner.id === owner);
-  const label = (id: string) => b.owners.find((o) => o.id === id)?.label ?? groups.find((g) => g.id === id)?.label ?? id;
-  if (!b.repositories.length)
-    return <EmptyNote title="Nothing stored in S3 yet">The first backup creates its repository in your bucket; OpsX measures it straight after and every day.</EmptyNote>;
-  return (
-    <div className="space-y-5">
-      <KpiStrip>
-        <Kpi label="Stored in S3" value={bytes(t.s3Bytes)} note={`measured in the bucket, every version${t.unmeasured ? ` · ${t.unmeasured} not measured yet` : ""}`} />
-        <Kpi label="Estimated cost" value={money(t.estimatedMonthlyCost)} unit="a month" note={`S3 Standard at $${t.priceGbMonth}/GB-month; requests not included`} />
-        <Kpi label="Original size" value={bytes(original)} note={original && t.s3Bytes ? `one copy of everything; S3 holds ${(t.s3Bytes / original).toFixed(2)}× that with all kept versions` : "newest complete backup of each item"} />
-        <Kpi label="Backups kept" value={t.backups} note={`${t.repositories} repositor${t.repositories === 1 ? "y" : "ies"} · newest complete ${t.lastGoodAt ? agoText(t.lastGoodAt) : "—"}`} />
-      </KpiStrip>
-      <div className="grid gap-5 xl:grid-cols-5">
-        <section className="rounded-[14px] border bg-sidebar p-4 xl:col-span-3" aria-label="Storage over time">
-          <p className="font-heading text-base font-medium">Growth{owner ? ` · ${label(owner)}` : ""}</p>
-          <p className="mb-3 text-xs text-muted-foreground">One measurement a day, GB in S3. {days.length < 2 ? `Growth shows from the second day of measurements (first: ${days[0] ?? "none yet"}).` : `${days.length} days measured.`}</p>
-          {days.length >= 2 ? <LineChart label="Stored in S3 per day" unit="GB" height={180} series={[{ name: owner ? label(owner) : "Everything", tone: "primary", points: byDay(owner ?? undefined) }]} /> : (
-            <div className="grid h-[180px] place-items-center rounded-lg border border-dashed text-sm text-muted-foreground">{days.length ? `${bytes(byDay(owner ?? undefined)[0]!.v * 1e9)} on ${days[0]}` : "No measurement yet"}</div>
-          )}
-        </section>
-        <section className="rounded-[14px] border bg-sidebar p-4 xl:col-span-2" aria-label="By customer">
-          <p className="font-heading text-base font-medium">By customer</p>
-          <p className="mb-3 text-xs text-muted-foreground">Select one to see its servers and applications below.</p>
-          <BarList
-            label="S3 storage by customer"
-            selected={owner}
-            onSelect={setOwner}
-            items={b.owners.map((o) => ({ key: o.id, label: o.label, value: o.s3Bytes, text: bytes(o.s3Bytes), sub: `${money(o.estimatedMonthlyCost)}/month · ${o.servers} server${o.servers === 1 ? "" : "s"} · ${o.backups} backups`, tone: "info" as Tone }))}
-          />
-        </section>
-      </div>
-      <section className="overflow-hidden rounded-[14px] border bg-sidebar" aria-label="By server and application">
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
-          <p className="font-heading text-base font-medium">By server and application{owner ? ` · ${label(owner)}` : ""}</p>
-          {owner && <Button size="xs" variant="ghost" onClick={() => setOwner(null)}><X className="size-3.5" /> All</Button>}
-          <p className="w-full text-xs text-muted-foreground"><Explain>{"In S3 is what the bucket holds for the application, every version included; Restic's own figure is the deduplicated, compressed data it keeps. Original is the newest complete backup before deduplication. Nothing is counted twice: each application has its own repository."}</Explain></p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="border-y bg-card/60 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-4 py-2 font-medium">Server · application</th>
-                <th className="px-3 py-2 font-medium">Customer</th>
-                <th className="px-3 py-2 text-right font-medium">In S3</th>
-                <th className="px-3 py-2 text-right font-medium">Restic data</th>
-                <th className="px-3 py-2 text-right font-medium">Original</th>
-                <th className="px-3 py-2 text-right font-medium">Backups</th>
-                <th className="px-4 py-2 font-medium">Newest complete</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {repos.map((r) => (
-                <tr key={r.id} className="hover:bg-accent/40">
-                  <td className="max-w-[340px] px-4 py-2"><span className="block truncate font-medium text-foreground">{r.server}</span><span className="block truncate font-mono text-xs text-muted-foreground" title={r.appKey}>{r.appKey}{r.retired ? " · no longer used" : ""}</span></td>
-                  <td className="px-3 py-2 text-muted-foreground">{r.owner.label}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums" title={r.measureError ?? (r.measuredAt ? `measured ${when(r.measuredAt)}` : undefined)}>{r.s3Bytes != null ? bytes(r.s3Bytes) : r.measureError ? "error" : "—"}</td>
-                  <td className="px-3 py-2 text-right font-mono text-muted-foreground tabular-nums">{r.resticBytes != null ? bytes(r.resticBytes) : "—"}</td>
-                  <td className="px-3 py-2 text-right font-mono text-muted-foreground tabular-nums">{r.originalBytes != null ? bytes(r.originalBytes) : "—"}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">{r.backups}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{r.lastGoodAt ? agoText(r.lastGoodAt) : "none"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section className="rounded-[14px] border bg-sidebar p-4" aria-label="Versions and retention">
-        <p className="font-heading text-base font-medium">Versions and retention</p>
-        <ul className="mt-2 grid gap-x-8 gap-y-1.5 text-[13px] md:grid-cols-2">
-          {b.retention.policies.map((p) => <li key={p.name}><HardDrive className="mr-1.5 inline size-3.5 text-muted-foreground" />{p.name}: keeps the newest {p.keepLast} backup{p.keepLast === 1 ? "" : "s"}{p.state !== "active" ? ` (${p.state})` : ""}</li>)}
-          <li>Older S3 object versions are removed by the bucket after {b.retention.olderVersionsDays} days; nobody can delete a version by request.</li>
-          <li>Leftovers of failed or cancelled runs are forgotten {b.retention.orphansAfterDays} day later by the daily upkeep.</li>
-          <li>The newest usable backup of an item is always kept, whatever happens to later runs.</li>
-          <li>Measured {t.oldestMeasurement ? `since ${when(t.oldestMeasurement)} at the oldest` : "after each backup"}; every repository again each day.</li>
-        </ul>
-      </section>
     </div>
   );
 }
@@ -682,137 +554,5 @@ function AddPath({ serverId, reload }: { serverId: string; reload: () => void })
       <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
       <ErrorBlock error={err} what="the path" />
     </div>
-  );
-}
-
-// ---- Schedules ----------------------------------------------------------------------------------------------------------
-
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const whenText = (s: Schedule["schedule"]) =>
-  s.kind === "interval" ? `every ${s.everyHours} h` : `${s.kind === "daily" ? "daily" : s.kind === "weekly" ? (s.weekdays ?? []).map((d) => DAYS[d - 1]).join(", ") : `on day ${(s.monthDays ?? []).join(", ")} of each month`} at ${(s.times ?? []).join(", ")} ${s.tz}`;
-
-function ScheduleForm({ sel, editing, type, secrets, decider, onDone, onCancel }: { sel: Selection; editing: Schedule | null; type: string; secrets: boolean; decider: boolean;
-  onDone: (text: string) => void; onCancel: () => void }) {
-  const s0 = editing?.schedule;
-  const [f, setF] = useState({ name: editing?.name ?? "", kind: s0?.kind ?? "daily", times: (s0?.times ?? ["02:00"]).join(", "), weekdays: s0?.weekdays ?? [7], monthDays: (s0?.monthDays ?? [1]).join(", "),
-    everyHours: s0?.everyHours ?? 6, tz: s0?.tz ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"), keepLast: editing?.keepLast ?? 7 });
-  const [pw, setPw] = useState("");
-  const [err, setErr] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
-  const withSecrets = secrets;
-  const save = async () => {
-    setBusy(true); setErr(null);
-    const body = { name: f.name || undefined, selection: sel.s, backupType: type, keepLast: f.keepLast, includeSecrets: withSecrets, ...(withSecrets ? { password: pw } : {}),
-      schedule: f.kind === "interval" ? { kind: "interval", everyHours: f.everyHours, tz: f.tz }
-        : { kind: f.kind, times: f.times.split(",").map((t) => t.trim()).filter(Boolean), tz: f.tz, ...(f.kind === "weekly" ? { weekdays: f.weekdays } : {}), ...(f.kind === "monthly" ? { monthDays: f.monthDays.split(",").map(Number) } : {}) } };
-    try {
-      const r = editing ? await api.put<{ nextRunAt: string | null }>(`/recovery/schedules/${editing.id}`, body) : await api.post<{ nextRunAt: string | null }>("/recovery/schedules", body);
-      onDone(`Schedule saved. Next run ${r.nextRunAt ? when(r.nextRunAt) : "when resumed"}. What appears later inside what you ticked is included automatically.`);
-    } catch (e) {
-      setErr(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="space-y-3 rounded-xl border bg-card p-4 text-sm" aria-label="Schedule">
-      <p className="font-medium">{editing ? `Edit "${editing.name}"` : "Save a schedule for what is ticked"}</p>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1">How often
-          <select className={fieldCls} value={f.kind} onChange={(e) => set({ kind: e.target.value })}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="interval">Every few hours</option></select>
-        </label>
-        {f.kind === "interval"
-          ? <label className="flex flex-col gap-1">Every (hours)<Input className="h-8 w-24" type="number" min={1} max={720} value={f.everyHours} onChange={(e) => set({ everyHours: Number(e.target.value) })} /></label>
-          : <label className="flex flex-col gap-1">At (HH:MM)<Input className="h-8 w-32" value={f.times} onChange={(e) => set({ times: e.target.value })} /></label>}
-        {f.kind === "weekly" && <fieldset className="flex flex-wrap gap-2"><legend className="mb-1">On</legend>{DAYS.map((d, i) => <label key={d} className="flex items-center gap-1"><input type="checkbox" checked={f.weekdays.includes(i + 1)} onChange={(e) => set({ weekdays: e.target.checked ? [...f.weekdays, i + 1] : f.weekdays.filter((x) => x !== i + 1) })} />{d}</label>)}</fieldset>}
-        {f.kind === "monthly" && <label className="flex flex-col gap-1">Day(s) of the month<Input className="h-8 w-28" value={f.monthDays} onChange={(e) => set({ monthDays: e.target.value })} /></label>}
-        <label className="flex flex-col gap-1">Time zone<Input className="h-8 w-44" value={f.tz} onChange={(e) => set({ tz: e.target.value })} /></label>
-        <label className="flex flex-col gap-1">Keep<span className="flex items-center gap-1"><Input className="h-8 w-20" type="number" min={1} max={365} value={f.keepLast} onChange={(e) => set({ keepLast: Number(e.target.value) })} />copies</span></label>
-        <label className="flex flex-col gap-1">Name (optional)<Input className="h-8 w-48" value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nightly" /></label>
-        {withSecrets && decider && <label className="flex flex-col gap-1">Your password (secrets)<Input type="password" className="h-8 w-40" value={pw} onChange={(e) => setPw(e.target.value)} /></label>}
-      </div>
-      <p className="text-xs text-muted-foreground"><Explain>{"The newest usable copy is always kept, whatever happens to later runs. Failed runs are retried; one backup per server runs at a time."}</Explain></p>
-      <ErrorBlock error={err} what="the schedule" />
-      <div className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => void save()}>{editing ? "Save changes" : "Save schedule"}</Button><Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button></div>
-    </section>
-  );
-}
-
-function Schedules({ list, reload, edit }: { list: Schedule[]; reload: () => void; edit: (s: Schedule) => void }) {
-  const [err, setErr] = useState<unknown>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-  const act = (f: () => Promise<unknown>, done?: string) => f().then(() => { setMsg(done ?? null); reload(); }, setErr);
-  if (!list.length) return <p className="text-sm text-muted-foreground">No schedule yet: tick what to keep, then Save schedule.</p>;
-  return (
-    <div className="space-y-2">
-      <ErrorBlock error={err} what="the schedule" />
-      {msg && <p className="text-sm">{msg}</p>}
-      <ul className="divide-y text-sm">
-        {list.map((s) => (
-          <li key={s.id} className="flex flex-wrap items-center gap-2 py-2">
-            <Pill state={s.state === "active" ? "saved" : "not_saved"} label={s.state === "active" ? "On" : s.state === "waiting" ? "Waiting for approval" : "Paused"} />
-            <span className="font-medium">{s.name}</span>
-            <span className="text-muted-foreground">{whenText(s.schedule)} · {s.covers} item(s) · keep {s.keepLast}{s.includeSecrets ? " · with secrets" : ""}{s.nextRunAt ? ` · next ${when(s.nextRunAt)}` : ""}{s.lastRunAt ? ` · last ${agoText(s.lastRunAt)}${s.lastState ? ` (${s.lastState})` : ""}` : ""}</span>
-            <span className="ml-auto flex gap-1">
-              <Button size="xs" variant="outline" onClick={() => act(() => api.post(`/recovery/schedules/${s.id}/run`), "Started.")}>Run now</Button>
-              <Button size="xs" variant="ghost" onClick={() => edit(s)}>Edit</Button>
-              <Button size="xs" variant="ghost" onClick={() => act(() => api.post(`/recovery/schedules/${s.id}/state`, { state: s.state === "active" ? "paused" : "active" }))}>{s.state === "active" ? "Pause" : "Resume"}</Button>
-              <Button size="xs" variant="ghost" onClick={() => { if (window.confirm(`Remove the schedule "${s.name}"? Its backups stay.`)) void act(() => api.del(`/recovery/schedules/${s.id}`), "Removed; its backups stay."); }}>Remove</Button>
-            </span>
-            {s.skipped.length > 0 && <p className="w-full text-xs text-status-warn">Not covered now: {s.skipped.slice(0, 4).map((x) => `${x.serverName}${x.key ? ` ${x.key}` : ""} (${x.why})`).join("; ")}</p>}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-// ---- Settings -----------------------------------------------------------------------------------------------------------
-
-interface Sig { id: string; name: string; match: { exe?: string; image?: string; unit?: string }; category: string; method: string; builtin: boolean }
-
-function Settings({ w, reload }: { w: Workspace; reload: () => void }) {
-  const admin = useAuth().me?.user.role === "admin";
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<unknown>(null);
-  return (
-    <div className="space-y-4">
-      <StoragePanel />
-      <KeysPanel />
-      <section className="space-y-2 text-sm">
-        <p className="font-medium">Discovery</p>
-        <p className="text-muted-foreground"><Explain>{"Every server with the agent is discovered again each day on its own; new servers and applications appear in the tree. Run the connection command on a new server to add it."}</Explain></p>
-        <Button size="sm" variant="outline" onClick={() => api.post<{ started: number }>("/recovery/environment/discover").then((r) => { setMsg(`Discovering ${r.started} server(s), one after another.`); reload(); }, setErr)}>Discover everything now</Button>
-        {msg && <p>{msg}</p>}
-        <ErrorBlock error={err} what="the discovery" />
-        {w.notConnected.length > 0 && <p className="text-status-warn">Without the agent (not discovered): {w.notConnected.map((s) => s.name).join(", ")}.</p>}
-      </section>
-      <SignaturesPanel admin={admin} />
-    </div>
-  );
-}
-
-function SignaturesPanel({ admin }: { admin: boolean }) {
-  const d = useLoad(() => api.get<Sig[]>("/recovery/signatures"), []);
-  const [f, setF] = useState({ name: "", exe: "", image: "", method: "files", category: "application" });
-  const [err, setErr] = useState<unknown>(null);
-  const mine = (d.data ?? []).filter((s) => !s.builtin);
-  return (
-    <section className="space-y-2 text-sm">
-      <p className="font-medium">Program signatures</p>
-      <p className="text-muted-foreground"><Explain>{`How OpsX recognises a program it finds running, and whether a live copy of its files is safe. ${(d.data ?? []).length - mine.length} built in${mine.length ? `, ${mine.length} of yours` : ""}.`}</Explain></p>
-      <ul className="text-xs">{mine.map((s) => <li key={s.id}>{s.name} · {Object.values(s.match).filter(Boolean).join(", ")} · {s.method}{admin && <button type="button" className="ml-2 underline" onClick={() => api.del(`/recovery/signatures/${s.id}`).then(d.reload, setErr)}>remove</button>}</li>)}</ul>
-      {admin && (
-        <div className="flex flex-wrap items-end gap-2 text-xs">
-          <Input className="h-7 w-36" placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-          <Input className="h-7 w-40" placeholder="Program path (regex)" value={f.exe} onChange={(e) => setF({ ...f, exe: e.target.value })} />
-          <Input className="h-7 w-40" placeholder="Container image (regex)" value={f.image} onChange={(e) => setF({ ...f, image: e.target.value })} />
-          <select className={fieldCls} value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option value="files">Live copy is safe</option><option value="maintenance">Only when stopped</option><option value="none">Keeps nothing</option></select>
-          <Button size="xs" disabled={f.name.length < 2 || (!f.exe && !f.image)} onClick={() => api.post("/recovery/signatures", { name: f.name, match: { exe: f.exe, image: f.image }, method: f.method, category: f.category }).then(() => { setF({ ...f, name: "", exe: "", image: "" }); d.reload(); }, setErr)}>Add</Button>
-        </div>
-      )}
-      <ErrorBlock error={err} what="the signature" />
-    </section>
   );
 }

@@ -1,13 +1,13 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
-import { ChevronRight, Network, RefreshCw } from "lucide-react";
+import { History, Network, RefreshCw, ShieldAlert, Workflow, Wrench } from "lucide-react";
 import { api } from "../../api";
 import { PathDiagram, type PathData, type QueueItem } from "../../console/ops";
 import { usePageControls, useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { typeLabel } from "../../pages/AwsDiscovery";
 import { NextSteps, ManagePanel, type NextStep } from "../../pages/AwsControl";
-import { Monitoring, Security, Storage, Summary, type R360 } from "../../pages/AwsResource360";
+import { Security, type R360 } from "../../pages/AwsResource360";
 import { NetworkPanel } from "../aws/network-rules";
 import { ActivityV3, RelationsV3 } from "../aws/resource-parts";
 import { ResourceWorkspace } from "../../pages/AwsResourceWorkspace";
@@ -15,9 +15,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page, MoreLink } from "../page";
+import { Box, Drawer, Facts, Glyph, TwoStacks } from "../workspace";
+import { Attention, ConfigBox, concernsOf, HealthBox, IdentityBox, lookOfType, OpsxBox, Signals, StorageBox } from "../aws/resource-boxes";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
-import { FindingGroups, groupFindings, type IndicatorLike } from "../aws/findings";
 
 // AWS Resource 360° and investigation (V3).
 // Resource 360° (/aws/resource/:rowId): "What is this resource, how does it fit, is it healthy, what changed, and what
@@ -28,16 +29,6 @@ import { FindingGroups, groupFindings, type IndicatorLike } from "../aws/finding
 // GET /api/aws/command-center. What AWS proves and what OpsX can't confirm stay separate.
 
 const DECK: Record<string, Tone> = { ok: "ok", warn: "warn", bad: "bad", unk: "unk", info: "info", muted: "unk" };
-
-function Tile({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone }) {
-  return (
-    <div className="rounded-lg border bg-card px-3 py-2">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn("truncate font-heading text-lg font-medium", tone === "bad" ? "text-status-bad" : tone === "warn" ? "text-status-warn" : "text-foreground")}>{value}</dd>
-      {sub && <dd className="truncate text-xs text-muted-foreground">{sub}</dd>}
-    </div>
-  );
-}
 
 export function AwsResourcePage() {
   const { rowId } = useParams();
@@ -83,7 +74,7 @@ function Resource({ x }: { x: R360 }) {
     <V3Page>
       <PageHeader
         eyebrow={`${typeLabel(r.type)}${r.config.instanceType ? ` · ${r.config.instanceType}` : ""} · ${x.network?.zone ?? r.region} · ${x.account.name}${x.account.awsAccount ? ` (${x.account.awsAccount})` : ""}`}
-        title={r.name}
+        title={<span className="flex min-w-0 items-center gap-3"><Glyph icon={lookOfType(r.type).icon} accent={lookOfType(r.type).accent} size="lg" /><span className="min-w-0 break-words">{r.name}</span></span>}
         tone={tone}
         sub={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -103,14 +94,7 @@ function Resource({ x }: { x: R360 }) {
           </>
         }
       />
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Tile label="State" value={r.state ?? "—"} sub={x.health.source.kind === "aws" ? `AWS · ${x.health.source.call}` : x.health.source.kind === "unknown" ? `Unknown: ${x.health.source.why}` : "OpsX analysis"} />
-        {x.network && <Tile label="Placement" value={x.network.zone ?? r.region} sub={x.network.subnet ? `${x.network.subnet.name} · ${x.network.tier.tier}` : "no subnet"} />}
-        {x.network?.privateIp && <Tile label="Private IP" value={x.network.privateIp} sub={`public address: ${x.network.publicIp}`} />}
-        {x.storage && <Tile label="Volumes" value={x.storage.volumes.length} sub={`${x.storage.volumes.reduce((m, v) => m + (v.sizeGiB ?? 0), 0)} GiB read`} />}
-        <Tile label="Alarms" value={x.monitoring.alarmsSource.kind === "unknown" ? "Unknown" : `${inAlarm} in alarm`} tone={inAlarm ? "bad" : undefined} sub={x.monitoring.alarmsSource.kind === "unknown" ? "alarms not read" : `${x.monitoring.alarms.length} defined`} />
-        <Tile label="Open problems in OpsX" value={x.opsx?.issues.length ?? 0} tone={x.opsx?.issues.length ? "bad" : undefined} sub={x.opsx?.issues[0]?.title ?? "none"} />
-      </dl>
+      <Signals x={x} concerns={concernsOf(x)} />
       {scope && x.customer.id !== scope && (
         <p className="flex items-start gap-2 rounded-lg border border-status-warn/40 bg-status-warn/8 px-3 py-2 text-sm">
           <StatusIcon tone="warn" className="mt-0.5" />
@@ -145,90 +129,62 @@ function Resource({ x }: { x: R360 }) {
   );
 }
 
-// Phase 5 rebuild, stage C2 (PHASE5_AWS_REVIEW.md §4): one page instead of ten tabs. What matters first (risks, what
-// changed, actions), then the network as boxes (part 2: placement, one permitted-traffic table, routes, ACL,
-// interfaces), how it connects beside health and metrics, storage, and every raw field on demand. No cost here: cost
-// analysis lives in Cloud › Cost. The sections are the same
-// components as before, so nothing is lost; an old ?tab= link opens and scrolls to its section.
+// Part 3 (owner review): the resource as open boxes in two independent columns, so a short box never leaves a gap beside
+// a long one. What needs attention comes first, in four layers (what, why, what to do, evidence). Network, storage, how it
+// connects and what changed on the left; health, actions, identity, security, OpsX and the configuration on the right.
+// Raw AWS records and the full security evidence open in drawers. An old ?tab= link scrolls to its box.
 function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string | null; canManage: boolean; canvas: string | null; note: (k: string) => number | undefined }) {
   const r = x.resource;
-  const open = (k: string) => asked === k;
+  const [sec, setSec] = useState(false);
   useEffect(() => {
     if (asked) document.getElementById(`r360-${asked}`)?.scrollIntoView({ block: "start" });
   }, [asked]);
-  const Fold = ({ id, title, sub, children }: { id: string; title: string; sub?: ReactNode; children: ReactNode }) => (
-    <details id={`r360-${id}`} open={open(id) || undefined} className="group scroll-mt-20 rounded-[14px] border bg-sidebar">
-      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-[14px] px-5 py-3.5 transition-colors select-none hover:bg-accent/40 [&::-webkit-details-marker]:hidden">
-        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) group-open:rotate-90" />
-        <span className="flex-1 font-heading text-base font-medium">{title}</span>
-        <span className="truncate text-sm text-muted-foreground">{sub}</span>
-      </summary>
-      <div className="legacy border-t px-5 py-4">{children}</div>
-    </details>
-  );
+  const concerns = concernsOf(x);
+  const enc = x.security.encryption;
   return (
-    <div className="space-y-[22px]">
-      <div className="grid gap-[22px] xl:grid-cols-12">
-        <div className="min-w-0 space-y-[22px] xl:col-span-8">
-          <div id="r360-security">
-            <Section title="Risks" description={note("security") ? `${note("security")} security indicator${note("security") === 1 ? "" : "s"} or findings` : "No security indicator for this resource"}>
-              {/* The same grouped rows as AWS › Security; the full security evidence opens below. */}
-              <FindingGroups groups={groupFindings(x.security.indicators as unknown as IndicatorLike[])} all={x.security.indicators as unknown as IndicatorLike[]} empty="No security indicator for this resource in what OpsX could read." />
-              {x.security.findings.length > 0 && <p className="mt-2 text-sm text-muted-foreground">Plus {x.security.findings.length} finding{x.security.findings.length === 1 ? "" : "s"} from AWS security services (security detail below).</p>}
-              <details className="mt-3">
-                <summary className="cursor-pointer text-sm text-muted-foreground select-none">Security detail: every rule, finding and source</summary>
-                <div className="legacy mt-2"><Security x={x} /></div>
-              </details>
-            </Section>
-          </div>
-          <div id="r360-activity">
-            <Section title="What changed" description="Configuration changes first; AWS API calls on it below." action={<MoreLink to="/activity">Activity log</MoreLink>}>
+    <div className="space-y-5">
+      <Attention items={concerns} />
+      <TwoStacks
+        left={
+          <>
+            {x.network && (
+              <Box id="r360-network" icon={Network} accent="network" title="Network" sub="Where it sits and what traffic its configuration permits">
+                <NetworkPanel n={x.network} />
+              </Box>
+            )}
+            <div id="r360-storage" className="scroll-mt-20 empty:hidden"><StorageBox x={x} /></div>
+            <Box id="r360-relations" icon={Workflow} accent="neutral" title="How it connects" sub={note("relations") ? `${note("relations")} thing${note("relations") === 1 ? "" : "s"} depend on it` : "What it uses and what uses it, each link with its evidence"}
+              action={canvas ? <Button asChild size="sm" variant="ghost"><Link to={canvas}>Open canvas</Link></Button> : undefined}>
+              <RelationsV3 x={x} />
+            </Box>
+            <Box id="r360-activity" icon={History} accent="neutral" title="What changed" sub="Configuration changes first; AWS API calls on it below" action={<MoreLink to="/activity">Activity log</MoreLink>}>
               <ActivityV3 x={x} />
-            </Section>
-          </div>
-        </div>
-        <div className="min-w-0 space-y-[22px] xl:col-span-4">
-          <div id="r360-manage">
-            <Section title="Actions" description="Each one is previewed, approved where policy says, and verified by reading AWS again.">
+            </Box>
+          </>
+        }
+        right={
+          <>
+            <div id="r360-monitoring" className="scroll-mt-20"><HealthBox x={x} /></div>
+            <Box id="r360-manage" icon={Wrench} accent="compute" title="Actions" sub="Previewed, approved where policy says, verified by reading AWS again">
               {canManage && r.row ? <div className="legacy"><ManagePanel rowId={r.row} /></div> : <p className="text-sm text-muted-foreground">OpsX has no approved operation for this resource type.</p>}
-            </Section>
-          </div>
-          {canvas && (
-            <Section title="Relationship canvas" description="Every link around this resource on one canvas, with its inspector.">
-              <Button asChild variant="outline" size="sm"><Link to={canvas}>Open the canvas</Link></Button>
-            </Section>
-          )}
-        </div>
-      </div>
-      {x.network && (
-        <div id="r360-network" className="scroll-mt-20">
-          <Section title="Network" description="Where it sits and what traffic its configuration permits">
-            <NetworkPanel n={x.network} />
-          </Section>
-        </div>
-      )}
-      <div className="grid gap-[22px] xl:grid-cols-2">
-        <div id="r360-relations" className="min-w-0 scroll-mt-20">
-          <Section title="How it connects" description={note("relations") ? `${note("relations")} thing${note("relations") === 1 ? "" : "s"} depend on it` : "What it uses and what uses it, each link with its evidence"}>
-            <RelationsV3 x={x} />
-          </Section>
-        </div>
-        <div id="r360-monitoring" className="min-w-0 scroll-mt-20">
-          <Section title="Health and metrics" description={`${x.monitoring.alarms.length} alarm${x.monitoring.alarms.length === 1 ? "" : "s"} defined · CloudWatch`}>
-            <div className="legacy"><Monitoring x={x} /></div>
-          </Section>
-        </div>
-      </div>
-      {x.storage && (
-        <div id="r360-storage" className="scroll-mt-20">
-          <Section title="Storage" description={`${x.storage.volumes.length} volume${x.storage.volumes.length === 1 ? "" : "s"} attached`}>
-            <div className="legacy"><Storage x={x} /></div>
-          </Section>
-        </div>
-      )}
-      <Fold id="summary" title="Evidence: every field read from AWS" sub="with its source and read time">
-        <Summary x={x} />
-      </Fold>
+            </Box>
+            <IdentityBox x={x} />
+            <Box id="r360-security" icon={ShieldAlert} accent="security" title="Security" sub="OpsX rules over the configuration, and AWS security services"
+              action={<Button size="sm" variant="ghost" onClick={() => setSec(true)}>Evidence</Button>}>
+              <Facts cols={enc ? 3 : 2} items={[
+                { label: "OpsX indicators", value: x.security.indicators.length || "None", tone: x.security.indicators.length ? "warn" : undefined },
+                { label: "AWS findings", value: x.security.findings.length || "None", tone: x.security.findings.length ? "warn" : undefined },
+                ...(enc ? [{ label: "Encryption at rest", value: enc.encrypted === null ? "Not read" : enc.encrypted ? "On" : "Off", tone: (enc.encrypted === false ? "warn" : undefined) as Tone | undefined }] : []),
+              ]} />
+            </Box>
+            <OpsxBox x={x} />
+            <ConfigBox x={x} />
+          </>
+        }
+      />
+      <Drawer open={sec} onOpenChange={setSec} title="Security evidence" description="Every rule, finding and source for this resource" size="xl">
+        <div className="legacy"><Security x={x} /></div>
+      </Drawer>
     </div>
   );
 }

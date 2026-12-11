@@ -221,20 +221,21 @@ export function RelationsV3({ x }: { x: R360 }) {
   const r = x.resource;
   const tone = x.goneAt ? "unk" : (TONE[x.health.tone] ?? "unk");
   return (
-    <div className="space-y-4">
-      {/* Left to right: what it relies on → this resource → what relies on it (the potential blast radius). */}
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,15rem)_auto_minmax(0,1fr)]">
+    <div className="@container space-y-4">
+      {/* Left to right: what it relies on → this resource → what relies on it (the potential blast radius). Laid out by
+          the box's own width (container query), so it stays readable in a half-width column too. */}
+      <div className="grid grid-cols-1 items-start gap-3 @2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,13rem)_auto_minmax(0,1fr)]">
         <Column title="Depends on" items={rel.dependsOn} empty="No dependency read." />
-        <ArrowRight aria-hidden className="mx-auto hidden size-4 self-center text-muted-foreground/70 lg:block" />
-        <div className="space-y-2 lg:self-center">
-          <h3 className="text-xs font-medium text-muted-foreground lg:text-center">This resource</h3>
+        <ArrowRight aria-hidden className="mx-auto hidden size-4 self-center text-muted-foreground/70 @2xl:block" />
+        <div className="space-y-2 @2xl:self-center">
+          <h3 className="text-xs font-medium text-muted-foreground @2xl:text-center">This resource</h3>
           <div className="rounded-xl border-2 border-primary/60 bg-primary/5 px-3 py-3 text-center">
             <p className="text-sm font-medium break-words text-foreground">{r.name}</p>
             <p className="text-xs text-muted-foreground">{typeLabel(r.type)}</p>
             <StatusBadge tone={tone} label={x.goneAt ? "Deleted" : x.health.word} className="mt-1.5" />
           </div>
         </div>
-        <ArrowRight aria-hidden className="mx-auto hidden size-4 self-center text-muted-foreground/70 lg:block" />
+        <ArrowRight aria-hidden className="mx-auto hidden size-4 self-center text-muted-foreground/70 @2xl:block" />
         <div className="min-w-0 space-y-2">
           <Column title="Potential blast radius" items={rel.impacted} empty="Nothing OpsX read depends on this resource." />
           <div className="pt-0.5"><SrcV3 s={rel.impactSource} /></div>

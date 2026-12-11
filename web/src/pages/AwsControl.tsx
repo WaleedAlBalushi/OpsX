@@ -215,93 +215,57 @@ export function ManagePanel({ rowId }: { rowId: string }) {
     cat.reload();
     ops.reload();
   };
+  // Part 3 (owner): one reason when every action is blocked the same way (it was repeated under each action), then
+  // compact rows: risk, name, what it needs, Preview.
+  const why = (a: CatalogAction) =>
+    cat.data!.paused
+      ? "Paused by an admin: nothing new can be requested or run."
+      : a.connection === "missing"
+        ? "No change connection for this account: OpsX can only read it. An admin adds one in AWS › Accounts › Management."
+        : a.connection === "disabled"
+          ? "The change connection for this account is switched off."
+          : a.policy.decision === "deny"
+            ? a.policy.reason
+            : null;
+  const acts = cat.data?.actions ?? [];
+  const reasons = [...new Set(acts.map(why))];
+  const shared = acts.length > 1 && reasons.length === 1 ? reasons[0] : null;
   return (
-    <div className="dk-page">
-      <Card
-        title="What you can do here"
-        tag={
-          <span className="dk-note">
-            every change is previewed, verified and logged
-          </span>
-        }
-        wide
-      >
-        <ErrorNote error={cat.error} />
-        {!cat.data && !cat.error && <Loading />}
-        {cat.data?.paused && (
-          <p className="aws-topo-fresh">
-            <Tag tone="warn">Paused</Tag>
-            <span>
-              An admin paused all operations. Nothing new can be requested or
-              run.
-            </span>
-          </p>
-        )}
-        {cat.data?.busy && (
-          <p className="dk-note">
-            Operation #{cat.data.busy.number} on this resource is{" "}
-            {STATUS[cat.data.busy.status]?.[0].toLowerCase()}; a new one waits
-            until it ends.
-          </p>
-        )}
-        {cat.data && !cat.data.actions.length && (
-          <p className="dk-note"><Explain>{"OpsX can't change this kind of resource yet. Supported: EC2 instances and EBS volumes."}</Explain></p>
-        )}
-        {cat.data && cat.data.actions.length > 0 && (
-          <ul className="dk-lines aws-timeline">
-            {cat.data.actions.map((a) => {
-              const blocked = cat.data!.paused
-                ? "Paused by an admin."
-                : a.connection === "missing"
-                  ? `No ${a.tier}-tier change connection for this account (an admin adds one in Accounts & Regions › Control Center).`
-                  : a.connection === "disabled"
-                    ? "The change connection for this account is switched off."
-                    : a.policy.decision === "deny"
-                      ? a.policy.reason
-                      : null;
-              return (
-                <li key={a.id}>
-                  <Tag tone={RISK_TONE[a.risk] ?? "unk"}>{a.risk} risk</Tag>
-                  <span style={{ flex: 1, minWidth: 0, whiteSpace: "normal" }}>
-                    <b>{a.label}</b>
-                    <br />
-                    <span className="dk-note">
-                      {blocked ??
-                        (a.policy.decision === "approve"
-                          ? `Needs ${a.policy.approvals === 2 ? "two approvals" : "approval"}. ${a.policy.reason}`
-                          : a.policy.reason)}
-                    </span>
+    <div className="space-y-3 text-sm">
+      <ErrorNote error={cat.error} />
+      {!cat.data && !cat.error && <Loading />}
+      {cat.data?.busy && (
+        <p className="text-muted-foreground">
+          Operation #{cat.data.busy.number} on this resource is {STATUS[cat.data.busy.status]?.[0].toLowerCase()}; a new one waits until it ends.
+        </p>
+      )}
+      {cat.data && !acts.length && <p className="text-muted-foreground">OpsX can't change this kind of resource yet. Supported: EC2 instances and EBS volumes.</p>}
+      {shared && <p className="rounded-lg border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-[13px]">{shared}</p>}
+      {acts.length > 0 && (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {acts.map((a) => {
+            const blocked = why(a);
+            const tone = RISK_TONE[a.risk] ?? "unk";
+            return (
+              <li key={a.id} className="flex items-center gap-3 px-3 py-2">
+                <span title={`${a.risk} risk`} className={`size-2 shrink-0 rounded-full ${tone === "bad" ? "bg-status-bad" : tone === "warn" ? "bg-status-warn" : "bg-status-ok"}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{a.label}</span>
+                  <span className="block truncate text-xs text-muted-foreground" title={(shared ? null : blocked) ?? a.policy.reason}>
+                    {a.risk} risk · {shared ? "unavailable" : blocked ?? (a.policy.decision === "approve" ? `needs ${a.policy.approvals === 2 ? "two approvals" : "approval"}` : a.policy.reason)}
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={!!blocked}
-                    onClick={() => setAction(a)}
-                  >
-                    Preview
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Card>
-      <Card
-        title="Operations on this resource"
-        tag={
-          <Link to={`/activity?resource=${rowId}`} className="dk-note">
-            Activity Log
-          </Link>
-        }
-        wide
-      >
-        <OpsList
-          rows={ops.data}
-          error={ops.error}
-          onOpen={setOpen}
-          empty="No operation on this resource yet."
-        />
-      </Card>
+                </span>
+                <button type="button" className="btn btn-sm" disabled={!!blocked} onClick={() => setAction(a)}>Preview</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <span className="text-xs font-medium text-muted-foreground">Operations on this resource</span>
+        <Link to={`/activity?resource=${rowId}`} className="text-xs text-primary hover:underline">Activity Log</Link>
+      </div>
+      <OpsList rows={ops.data} error={ops.error} onOpen={setOpen} empty="None yet." />
       {action && (
         <RequestDrawer
           target={{ resourceRow: rowId }}

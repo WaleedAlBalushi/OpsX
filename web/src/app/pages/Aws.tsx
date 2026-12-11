@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronRight, Cloud } from "lucide-react";
 import { api } from "../../api";
@@ -9,11 +9,10 @@ import { AccountsView, instanceView, MOVED, type Account, type Resource } from "
 import { COV, ReadGaps, ResourceDrawer, type Gap } from "../../pages/AwsDiscovery";
 import { Inventory } from "./AwsInventory";
 import { AwsTopologyView } from "../../pages/AwsTopology";
-import { ControlCenterSetup, NextSteps, OperationsView, type NextStep } from "../../pages/AwsControl";
+import { NextSteps, OperationsView, type NextStep } from "../../pages/AwsControl";
 import { AwsCostV3 } from "./AwsCost";
 import { TemplatesWorkspace } from "../../pages/AwsRecovery";
-import { RegionsMap } from "./AwsRegions";
-import { OrgAccountsV3, TagRulesV3 } from "../aws/admin-parts";
+import { AccountWorkspace } from "../aws/account-workspace";
 import {
   EXPOSURE_INPUTS,
   FINDING_INPUTS,
@@ -41,7 +40,6 @@ import { Disclose, HowTo, Panel, Ring, Stack, Switch, Tile, TileRow } from "../a
 import { FindingGroups, groupFindings } from "../aws/findings";
 import { CloudBar, useCloudAccount } from "../cloud";
 import { Explain } from "../explain";
-import { MatrixLegend, StateMatrix, type MatrixState } from "../matrix";
 
 // Infrastructure & Cloud · AWS (V3). Read-only: OpsX never changes AWS from these views; every number was read from
 // AWS by OpsX, nothing is sampled. Command Center: "What in this AWS account needs me now, and what is it touching?"
@@ -288,102 +286,22 @@ function SecurityV3({ list }: { list: Account[] }) {
 // Administration: IAM policy, customer tag rules, control set-up. Regions: the map. An SCP is never "add an IAM
 // permission" (causes come from AWS's own error text, server aws/denial.ts).
 
-interface CovRow {
-  region: string;
-  collector: string;
-  state: string;
-  error: string | null;
-  missing_action: string | null;
-  last_success: string | null;
-  denial: { cause: string; label: string; fix: string; iamFixes: boolean } | null;
-}
-const WHO_FIXES: Record<string, string> = {
-  missing_allow: "You: add the action to the OpsX read-only IAM policy",
-  explicit_identity: "An IAM administrator: remove or narrow the Deny",
-  scp: "Your AWS Organizations administrators: an SCP, which IAM can't override",
-  rcp: "Your AWS Organizations administrators (an RCP)",
-  boundary: "An IAM administrator: change the permissions boundary",
-  session: "Whoever set the session policy for the OpsX role",
-  resource_policy: "The resource's owner",
-  endpoint_policy: "The network team (VPC endpoint policy)",
-  not_enabled: "Nobody, unless you want this service read: then enable it in AWS",
-  unknown: "Check IAM, SCPs and boundaries before changing anything",
-  failed: "OpsX retries by itself; if it keeps failing, see the error",
-  temporary: "Nobody: OpsX retries on its own schedule",
-  plan_required: "Your AWS account owner, only if AWS Health data is wanted: it needs a Business or Enterprise support plan (OpsX never changes it)",
-};
-// Part 2 (owner, 11 Dec): one account workspace in three areas instead of five tabs. Overview answers "is it
-// connected, what does it cover, what needs action" with the Doctor's summary and the problems first. Coverage &
-// permissions groups the reads by service category with a Region matrix, search and filters, and the evidence of each
-// failed read (AWS's own words, the cause and who fixes it). Connection & settings holds everything that changes the
-// connection: settings and collectors, Regions, the IAM policy, tag rules, organization accounts and Control set-up.
-const ACC_AREAS = ["overview", "coverage", "settings"] as const;
-type AccArea = (typeof ACC_AREAS)[number];
-const ACC_LABEL: Record<AccArea, string> = { overview: "Overview", coverage: "Coverage & permissions", settings: "Connection & settings" };
-const ACC_OLD: Record<string, AccArea> = { connection: "overview", admin: "settings", regions: "settings" };
-const CATEGORY: Record<string, string> = {
-  vpc: "Networking", route53: "Networking", cloudfront: "Networking", elb: "Networking", apigateway: "Networking",
-  ec2: "Compute", autoscaling: "Compute", lambda: "Compute", ecs: "Compute", eks: "Compute",
-  s3: "Storage", efs: "Storage", backup: "Storage",
-  rds: "Databases", dynamodb: "Databases",
-  iam: "Security", accessanalyzer: "Security", securityhub: "Security", guardduty: "Security", inspector: "Security", kms: "Security", wafv2: "Security",
-  cloudwatch: "Monitoring", cloudtrail: "Monitoring", health: "Monitoring", config: "Monitoring",
-  organizations: "Account", re: "Account",
-};
-const CATEGORIES = ["Networking", "Compute", "Storage", "Databases", "Security", "Monitoring", "Account", "Other"];
-const categoryOf = (collector: string) => CATEGORY[collector.split(".")[0]!] ?? "Other";
-// How a read's state counts: what needs someone, what is fine, what is off by design.
-const COV_MATRIX: Record<string, MatrixState> = {
-  complete: { word: "Read in full", means: COV.complete.means, cls: "bg-status-ok/75 text-white", mark: "✓" },
-  partial: { word: "Partial", means: COV.partial.means, cls: "bg-status-warn text-white", mark: "~" },
-  denied: { word: "Refused", means: COV.denied.means, cls: "bg-status-bad text-white", mark: "✕" },
-  failed: { word: "Read failed", means: COV.failed.means, cls: "bg-status-bad/70 text-white", mark: "!" },
-  not_enabled: { word: "Not enabled / not available", means: COV.not_enabled.means, cls: "border-[1.5px] border-dashed border-muted-foreground/60 bg-transparent", mark: "" },
-  not_supported: { word: "Region not available", means: COV.not_supported.means, cls: "bg-muted", mark: "" },
-  never: { word: "Not read yet", means: COV.never.means, cls: "bg-status-unknown/50", mark: "?" },
-};
-const COV_TONE: Record<string, Tone> = { complete: "ok", partial: "warn", denied: "bad", failed: "bad", not_enabled: "unk", not_supported: "unk", never: "unk" };
-const COV_ORDER = ["denied", "failed", "partial", "never", "not_enabled", "not_supported", "complete"];
-const worstOf = (states: string[]) => COV_ORDER.find((s) => states.includes(s)) ?? states[0] ?? "never";
-
-function useCoverage(id: string | undefined) {
-  const c = useLoad(() => (id ? api.get<{ rows: CovRow[] }>(`/aws/accounts/${id}/coverage`) : Promise.resolve({ rows: [] as CovRow[] })), [id]);
-  const rows = c.data?.rows ?? [];
-  const count = (s: string) => rows.filter((r) => r.state === s).length;
-  const needs = rows.filter((r) => r.state === "denied" || r.state === "failed" || r.state === "not_enabled");
-  const groups = new Map<string, { label: string; fix: string; who: string; items: CovRow[] }>();
-  for (const r of needs) {
-    const key = r.denial?.cause ?? (r.state === "failed" ? "failed" : "unknown");
-    const g = groups.get(key) ?? {
-      label: r.denial?.label ?? (r.state === "failed" ? "Read failed" : "Refused, cause not stated"),
-      fix: r.denial?.fix ?? r.error ?? "",
-      who: WHO_FIXES[key] ?? WHO_FIXES.unknown!,
-      items: [],
-    };
-    g.items.push(r);
-    groups.set(key, g);
-  }
-  // Worst first: what someone must act on, then what only informs (not enabled, a support plan, temporary).
-  const info = (k: string) => ["not_enabled", "plan_required", "temporary"].includes(k);
-  const causes = [...groups.entries()].sort(([a], [b]) => Number(info(a)) - Number(info(b)));
-  return { c, rows, count, causes, total: rows.length, toFix: needs.filter((r) => !info(r.denial?.cause ?? (r.state === "failed" ? "failed" : "unknown"))).length };
-}
-
+// Accounts (final improvements part 3, owner review of part 2): one account workspace of compact boxes instead of three
+// areas (app/aws/account-workspace.tsx). Old links keep working: ?area=coverage scrolls to the coverage, ?area=settings
+// (and the older connection/admin/regions views) opens the Regions and collectors drawer.
 function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
-  const { pathname } = useLocation();
-  const [params] = useSearchParams();
-  const asked = params.get("area") ?? (params.get("view") === "regions" ? "regions" : "");
-  const area: AccArea = (ACC_AREAS as readonly string[]).includes(asked) ? (asked as AccArea) : (ACC_OLD[asked] ?? "overview");
+  const [params, setParams] = useSearchParams();
   const [a] = useCloudAccount(list);
-  const cov = useCoverage(a?.id);
-  const to = (k: AccArea) => {
-    const p = new URLSearchParams(params);
-    p.delete("view");
-    if (k === "overview") p.delete("area");
-    else p.set("area", k);
-    const s = p.toString();
-    return `${pathname}${s ? `?${s}` : ""}`;
-  };
+  const asked = params.get("area") ?? params.get("view");
+  useEffect(() => {
+    if (!asked) return;
+    const n = new URLSearchParams(params);
+    n.delete("area");
+    n.delete("view");
+    if (["settings", "admin", "regions"].includes(asked)) n.set("panel", "scope");
+    setParams(n, { replace: true });
+    if (asked === "coverage") window.setTimeout(() => document.getElementById("coverage")?.scrollIntoView({ block: "start" }), 400);
+  }, [asked, params, setParams]);
   if (!a)
     return (
       <AwsFrame title="Connect an AWS account" tone="unk" sub="OpsX reads AWS through a read-only role. Nothing is shown until an account is connected and its Doctor passes.">
@@ -397,316 +315,12 @@ function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {
   const ok = a.status === "ok" || a.status === "partial";
   return (
     <AwsFrame
-      title={!ok ? `${a.name} is not connected` : cov.toFix ? `${a.name}: ${cov.toFix} read${cov.toFix === 1 ? "" : "s"} need action` : `${a.name} is connected and readable`}
-      tone={!ok ? "bad" : cov.toFix ? "warn" : "ok"}
-      sub={`AWS account ${a.account_id ?? "not read"} · ${a.region_mode === "all" ? "all enabled Regions" : a.regions.join(", ")} · last successful collection ${agoText(a.last_success) ?? "never"}`}
-      actions={<Switch label="Account areas" options={ACC_AREAS.map((k) => ({ label: ACC_LABEL[k], to: to(k), active: k === area, count: k === "coverage" && cov.toFix ? cov.toFix : undefined }))} />}
+      title={a.name}
+      tone={!ok ? "bad" : a.status === "partial" ? "warn" : "ok"}
+      sub={`AWS account ${a.account_id ?? "not read"} · ${a.resources} resources · last collection ${agoText(a.last_success) ?? "never"}`}
     >
-      {area === "overview" && <AccountOverview a={a} cov={cov} to={to} reload={reload} />}
-      {area === "coverage" && <AccountCoverage a={a} cov={cov} to={to} />}
-      {area === "settings" && <AccountSettings a={a} list={list} reload={reload} />}
+      <AccountWorkspace a={a} list={list} reload={reload} />
     </AwsFrame>
-  );
-}
-
-type Cov = ReturnType<typeof useCoverage>;
-
-function CoverageRing({ cov, size = 72 }: { cov: Cov; size?: number }) {
-  return (
-    <Ring size={size} parts={[{ value: cov.count("complete"), tone: "ok" }, { value: cov.count("partial"), tone: "warn" }, { value: cov.count("denied") + cov.count("failed"), tone: "bad" }, { value: cov.count("not_enabled") + cov.count("never"), tone: "unk" }]}>
-      <span className="text-sm font-medium tabular-nums">{cov.total ? `${Math.round((cov.count("complete") / cov.total) * 100)}%` : "—"}</span>
-    </Ring>
-  );
-}
-
-const causeBadge = (k: string): [Tone, string] =>
-  k === "missing_allow" ? ["warn", "You can fix: IAM"] : k === "temporary" ? ["unk", "Retries by itself"] : k === "not_enabled" || k === "plan_required" ? ["unk", "Informational"] : ["bad", "Someone else fixes"];
-
-/** Problems first, each with AWS's own words one click away. */
-function Causes({ cov, compact }: { cov: Cov; compact?: boolean }) {
-  return (
-    <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-      {cov.causes.map(([k, g]) => {
-        const [tone, word] = causeBadge(k);
-        return (
-          <li key={k}>
-            <details className="group">
-              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-accent/40 [&::-webkit-details-marker]:hidden">
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-(--dur-1) group-open:rotate-90" aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{g.label}</span>
-                  <span className="block truncate text-sm text-muted-foreground">{[...new Set(g.items.map((r) => r.collector))].slice(0, 4).join(", ")}{g.items.length > 4 ? "…" : ""}</span>
-                </span>
-                <span className="tabular-nums text-sm text-muted-foreground">{g.items.length} read{g.items.length === 1 ? "" : "s"}</span>
-                <StatusBadge tone={tone} label={word} />
-              </summary>
-              <div className="space-y-2 border-t bg-background/40 px-4 py-3 text-sm">
-                <p><span className="font-medium">Who fixes it:</span> {g.who}.</p>
-                {g.fix && <p className="text-muted-foreground">{g.fix}</p>}
-                <ul className="space-y-1.5">
-                  {g.items.slice(0, compact ? 6 : 50).map((r) => (
-                    <li key={`${r.region}/${r.collector}`} className="rounded-lg border bg-card px-3 py-2">
-                      <span className="font-mono text-xs">{r.collector}</span> <span className="text-xs text-muted-foreground">· {r.region}{r.missing_action ? ` · needs ${r.missing_action}` : ""} · last success {agoText(r.last_success) ?? "never"}</span>
-                      {r.error && <span className="mt-1 block font-mono text-[11px] break-words text-muted-foreground" title="AWS's own error">{r.error}</span>}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </details>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function AccountOverview({ a, cov, to, reload }: { a: Account; cov: Cov; to: (k: AccArea) => string; reload: () => void }) {
-  const ok = a.status === "ok" || a.status === "partial";
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
-  const steps = a.doctor ?? [];
-  const n = (s: string) => steps.filter((x) => x.state === s).length;
-  const failing = steps.filter((s) => s.state === "fail" || s.state === "warn");
-  const servers = useLoad(() => api.get<Array<{ aws_instance_id: string | null; customer_name: string | null; tags: Record<string, string> }>>("/servers").catch(() => []), []);
-  const owners = new Map<string, number>();
-  for (const s of servers.data ?? []) if (s.aws_instance_id) owners.set(s.customer_name ?? (s.tags?.["opsx:owner"] === "opsx" ? "OpsX itself" : "Shared"), (owners.get(s.customer_name ?? "Shared") ?? 0) + 1);
-  const run = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      await api.post(`/aws/accounts/${a.id}/doctor`);
-      reload();
-    } catch (e) {
-      setErr(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <TileRow>
-        <Tile label="Connection" value={ok ? "Connected" : "Not connected"} tone={ok ? "ok" : "bad"} foot={`${a.auth_mode === "default_chain" ? "instance role" : "assumed role"} · ${a.account_id ?? "account not read"}`} />
-        <Tile label="Coverage" value={cov.total ? `${cov.count("complete")} of ${cov.total}` : "—"} tone={cov.toFix ? "warn" : undefined} foot={cov.toFix ? `${cov.toFix} need action` : "reads complete or off by design"} to={to("coverage")}>
-          {cov.total > 0 && <CoverageRing cov={cov} size={48} />}
-        </Tile>
-        <Tile label="Regions" value={a.region_mode === "all" ? "All enabled" : a.regions.length} foot={a.region_mode === "all" ? "every Region the account enables" : a.regions.join(", ")} to={to("settings")} />
-        <Tile label="Resources" value={a.resources} foot={`${a.instances} instance${a.instances === 1 ? "" : "s"} · ${a.volumes} volume${a.volumes === 1 ? "" : "s"} · collected ${agoText(a.last_success) ?? "never"}`} to="/aws/explore" />
-      </TileRow>
-      <div className="grid gap-5 xl:grid-cols-12">
-        <div className="min-w-0 space-y-5 xl:col-span-8">
-          <Panel title="Needs attention" note={cov.causes.length ? "Grouped by cause. Open one for AWS's own error and who fixes it." : undefined} action={cov.causes.length ? <MoreLink to={to("coverage")}>Coverage</MoreLink> : undefined}>
-            <ErrorBlock error={cov.c.error} what="this account's coverage" />
-            {!cov.c.data && !cov.c.error ? <LoadingBlock rows={2} /> : cov.causes.length === 0 ? <p className="text-sm text-muted-foreground">Nothing: every read is complete.</p> : <Causes cov={cov} compact />}
-          </Panel>
-          <Panel
-            title="Connection checks"
-            note={a.doctor_at ? `Doctor run ${agoText(a.doctor_at)}${Date.now() - new Date(a.doctor_at).getTime() > 7 * 864e5 ? " · over a week old" : ""}` : "Doctor not run yet"}
-            action={<Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>{busy ? "Checking…" : "Run the Doctor"}</Button>}
-          >
-            <ErrorBlock error={err} what="the Doctor" />
-            {steps.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Run the Doctor to check credentials, identity, account and each read.</p>
-            ) : (
-              <>
-                <dl className="mb-3 grid grid-cols-4 overflow-hidden rounded-lg border bg-card text-center">
-                  {([["ok", "Passed", "ok"], ["fail", "Failed", "bad"], ["warn", "Warnings", "warn"], ["skip", "Skipped / off", "unk"]] as const).map(([k, l, t]) => (
-                    <div key={k} className="px-2 py-2 shadow-[1px_0_0_var(--border)]">
-                      <dt className="text-xs text-muted-foreground">{l}</dt>
-                      <dd className={cn("font-heading text-lg tabular-nums", n(k) && t !== "ok" ? (t === "bad" ? "text-status-bad" : t === "warn" ? "text-status-warn" : "") : "")}>{n(k)}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {failing.length > 0 && (
-                  <ul className="mb-3 space-y-2">
-                    {failing.map((s) => (
-                      <li key={s.name} className={cn("rounded-lg border px-3 py-2 text-sm", s.state === "warn" ? "border-status-warn/30 bg-status-warn/5" : "border-status-bad/30 bg-status-bad/5")}>
-                        <span className="flex items-start gap-2 font-medium"><StatusIcon tone={s.state === "warn" ? "warn" : "bad"} className="mt-0.5" />{s.name}</span>
-                        <span className="mt-0.5 block text-muted-foreground">{s.fix ?? s.detail}</span>
-                        {s.fix && s.detail && (
-                          <details className="mt-1">
-                            <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">AWS response</summary>
-                            <p className="mt-1 font-mono text-xs break-all text-muted-foreground">{s.detail}</p>
-                          </details>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <Disclose title={`All ${steps.length} checks`}>
-                  <ul className="space-y-1">
-                    {steps.map((s) => (
-                      <li key={s.name} className="flex items-start gap-2">
-                        <StatusIcon tone={s.state === "ok" ? "ok" : s.state === "skip" ? "unk" : s.state === "warn" ? "warn" : "bad"} className="mt-0.5" />
-                        <span className="min-w-0"><span className="font-medium">{s.name}</span> <span className="text-muted-foreground">{s.detail}</span></span>
-                      </li>
-                    ))}
-                  </ul>
-                </Disclose>
-              </>
-            )}
-          </Panel>
-        </div>
-        <div className="min-w-0 space-y-5 xl:col-span-4">
-          <Panel title="Identity">
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">Account</dt>
-              <dd className="font-mono">{a.account_id ?? "not read"}{a.expected_account_id && a.account_id && a.expected_account_id !== a.account_id ? " (doesn't match the registered one)" : ""}</dd>
-              <dt className="text-muted-foreground">Sign-in</dt>
-              <dd>{a.auth_mode === "default_chain" ? "Instance role (no stored keys)" : "Assumed role"}</dd>
-              <dt className="text-muted-foreground">Identity</dt>
-              <dd className="font-mono text-xs break-all">{a.identity ?? "not read"}</dd>
-            </dl>
-          </Panel>
-          <Panel title="Ownership" note="Who the resources in this account belong to" action={<MoreLink to={to("settings")}>Tag rules</MoreLink>}>
-            <p className="text-sm">
-              {a.customers.length ? <>Default owner: {a.customers.map((c, i) => <span key={c.id}>{i ? ", " : ""}<Link to={`/customers/${c.id}`} className="font-medium hover:underline">{c.name}</Link></span>)}</> : "No default owner: resources are shared or unattributed until a tag rule or a registered server says otherwise."}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {a.customers.length === 1
-                ? "The account link only sets the default. A resource claimed by a tag rule or a registered server keeps that owner, so other customers' servers and OpsX's own stay theirs."
-                : "With several or no linked customers, only tag rules and registered servers attribute resources."}
-            </p>
-            {owners.size > 0 && (
-              <ul className="mt-3 space-y-1 text-sm">
-                {[...owners].sort((x, y) => y[1] - x[1]).map(([o, k]) => (
-                  <li key={o} className="flex justify-between gap-2"><span className="truncate">{o}</span><span className="tabular-nums text-muted-foreground">{k} registered server{k === 1 ? "" : "s"}</span></li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-        </div>
-      </div>
-    </>
-  );
-}
-
-function AccountCoverage({ a, cov, to }: { a: Account; cov: Cov; to: (k: AccArea) => string }) {
-  const [cat, setCat] = useState("");
-  const [state, setState] = useState("");
-  const [term, setTerm] = useState("");
-  const [sel, setSel] = useState<{ row: string | null; col: string | null }>({ row: null, col: null });
-  const q = term.trim().toLowerCase();
-  const rows = cov.rows.filter((r) => (!cat || categoryOf(r.collector) === cat) && (!q || `${r.collector} ${r.region}`.toLowerCase().includes(q)) && (!state || (state === "gap" ? ["denied", "failed", "partial"].includes(r.state) : state === "off" ? ["not_enabled", "not_supported"].includes(r.state) : r.state === state)));
-  const regions = [...new Set(cov.rows.map((r) => r.region))].sort((x, y) => (x === "global" ? -1 : y === "global" ? 1 : x.localeCompare(y)));
-  const collectors = [...new Set(rows.map((r) => r.collector))].sort((x, y) => CATEGORIES.indexOf(categoryOf(x)) - CATEGORIES.indexOf(categoryOf(y)) || x.localeCompare(y));
-  const at = new Map(cov.rows.map((r) => [`${r.collector}|${r.region}`, r]));
-  const picked = sel.row && sel.col ? at.get(`${sel.row}|${sel.col}`) : null;
-  const catCount = (c: string) => cov.rows.filter((r) => categoryOf(r.collector) === c);
-  return (
-    <>
-      <ErrorBlock error={cov.c.error} what="this account's coverage" />
-      {!cov.c.data && !cov.c.error && <LoadingBlock rows={4} />}
-      {cov.c.data && (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
-            {CATEGORIES.filter((c) => catCount(c).length).map((c) => {
-              const list = catCount(c);
-              const done = list.filter((r) => r.state === "complete").length;
-              const gaps = list.filter((r) => ["denied", "failed"].includes(r.state)).length;
-              return (
-                <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(cat === c ? "" : c)} className={cn("rounded-xl border bg-card px-3 py-2.5 text-left transition-colors hover:border-primary/50", cat === c && "border-primary/60 bg-primary/5")}>
-                  <span className="block text-xs text-muted-foreground">{c}</span>
-                  <span className="block font-heading text-lg tabular-nums">{done}/{list.length}</span>
-                  <span className={cn("block text-xs", gaps ? "text-status-bad" : "text-muted-foreground")}>{gaps ? `${gaps} refused or failed` : "no gap"}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-            <Panel title="Coverage by Region" note={`${collectors.length} read${collectors.length === 1 ? "" : "s"} × ${regions.length} Region${regions.length === 1 ? "" : "s"}`}>
-              <StateMatrix
-                label={`AWS coverage for ${a.name}`}
-                rowHead="Read (collector)"
-                rows={collectors.map((c) => {
-                  const mine = cov.rows.filter((r) => r.collector === c);
-                  return { key: c, label: c, group: categoryOf(c), problem: mine.some((r) => r.state === "denied" || r.state === "failed"), sub: `${mine.filter((r) => r.state === "complete").length}/${mine.length} complete` };
-                })}
-                cols={regions.map((r) => ({ key: r, label: r }))}
-                cellAt={(c, r) => at.get(`${c}|${r}`)?.state ?? null}
-                states={COV_MATRIX}
-                notApplicable="not collected in this Region"
-                sel={sel}
-                onCell={(row, col) => setSel({ row, col })}
-                onRow={(row) => setSel({ row, col: null })}
-                onCol={(col) => setSel({ row: null, col })}
-                toolbar={
-                  <>
-                    <Input type="search" aria-label="Search reads" placeholder="Search reads or Regions" className="h-8 w-52" value={term} onChange={(e) => setTerm(e.target.value)} />
-                    <select aria-label="State" className="h-8 rounded-md border bg-transparent px-2 text-sm" value={state} onChange={(e) => setState(e.target.value)}>
-                      <option value="">Any state</option>
-                      <option value="gap">Refused, failed or partial</option>
-                      <option value="complete">Complete</option>
-                      <option value="off">Not enabled or not available</option>
-                      <option value="never">Not read yet</option>
-                    </select>
-                    {cat && <Button size="sm" variant="ghost" onClick={() => setCat("")}>{cat} · clear</Button>}
-                  </>
-                }
-              />
-              <div className="mt-3"><MatrixLegend states={COV_MATRIX} order={COV_ORDER} notApplicable="Not collected in this Region" /></div>
-            </Panel>
-            <div className="min-w-0 space-y-5 xl:sticky xl:top-4 xl:self-start">
-              <Panel title={picked ? `${picked.collector} · ${picked.region}` : sel.row ?? "Selected read"}>
-                {picked ? (
-                  <div className="space-y-2 text-sm">
-                    <StatusBadge tone={COV_TONE[picked.state] ?? "unk"} label={COV[picked.state as keyof typeof COV]?.word ?? picked.state} />
-                    <p className="text-muted-foreground">{COV[picked.state as keyof typeof COV]?.means}</p>
-                    {picked.denial && <p><span className="font-medium">{picked.denial.label}.</span> {picked.denial.fix}</p>}
-                    {picked.missing_action && <p>Needs <span className="font-mono text-xs">{picked.missing_action}</span></p>}
-                    <p className="text-xs text-muted-foreground">Last success {agoText(picked.last_success) ?? "never"}</p>
-                    {picked.error && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-[11px] whitespace-pre-wrap">{picked.error}</pre>}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Select a square for that read's state, AWS's own error and who fixes it.</p>
-                )}
-              </Panel>
-              <Panel title="Gaps by cause" action={<MoreLink to={to("settings")}>IAM policy</MoreLink>}>
-                {cov.causes.length ? <Causes cov={cov} compact /> : <p className="text-sm text-muted-foreground">No gaps.</p>}
-              </Panel>
-            </div>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
-function AccountSettings({ a, list, reload }: { a: Account; list: Account[]; reload: () => void }) {
-  const p = useLoad(() => api.get<{ document: unknown; lines: Array<{ action: string; why: string }> | string[]; regions: string[] | null }>(`/aws/accounts/${a.id}/policy`), [a.id]);
-  const [copied, setCopied] = useState(false);
-  const doc = p.data ? JSON.stringify(p.data.document, null, 2) : "";
-  return (
-    <>
-      <Panel title="Connection, Regions and collectors" note="Change how OpsX signs in, which Regions it reads and which reads are on. Then run the Doctor from Overview.">
-        <div className="legacy">
-          <AccountsView list={list} reload={reload} />
-        </div>
-      </Panel>
-      <div className="grid gap-5 xl:grid-cols-12">
-        <Panel
-          className="xl:col-span-6"
-          title="Read-only IAM policy"
-          note="Exactly the reads switched on, for the Regions in scope. OpsX never changes IAM: an administrator applies it."
-          action={p.data ? <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(doc).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy JSON"}</Button> : undefined}
-        >
-          <ErrorBlock error={p.error} what="the IAM policy" />
-          {!p.data && !p.error && <LoadingBlock rows={2} />}
-          {p.data && (
-            <Disclose title="Show the policy document">
-              <pre className="max-h-96 overflow-auto rounded-lg bg-background p-3 font-mono text-xs">{doc}</pre>
-            </Disclose>
-          )}
-        </Panel>
-        <OrgAccountsV3 className="xl:col-span-6" registered={list.map((x) => x.account_id)} />
-      </div>
-      <TagRulesV3 accounts={list} />
-      <Disclose title="Regions on the map">
-        <RegionsMap />
-      </Disclose>
-      <div className="legacy dk-page flex flex-col gap-4">
-        <ControlCenterSetup accounts={list} />
-      </div>
-    </>
   );
 }
 

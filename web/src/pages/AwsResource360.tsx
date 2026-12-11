@@ -279,6 +279,13 @@ export interface R360 {
     readable: boolean;
     volumes: Array<{ volume: string; last: string | null; snapshots: number; snapshot_row: string | null; tested_at: string | null; tested_ok: boolean | null }>;
   };
+  /** Filesystem use measured inside the server by the recovery agent (part 3); null without an agent. */
+  filesystems?: null | {
+    server: string;
+    at: string | null;
+    mounts: Array<{ mount: string; device: string | null; fstype: string | null; sizeBytes: number; usedBytes: number | null }>;
+    source: Source;
+  };
   customer: {
     id: string | null;
     name: string | null;

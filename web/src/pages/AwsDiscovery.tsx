@@ -23,7 +23,7 @@ export interface Collector {
   actions: string[];
   intervalMin: number;
 }
-interface CoverageRow {
+export interface CoverageRow {
   region: string;
   collector: string;
   state: CovState;
@@ -42,7 +42,7 @@ export interface Denial {
   fix: string;
   iamFixes: boolean;
 }
-type CovState =
+export type CovState =
   | "complete"
   | "partial"
   | "denied"
@@ -50,7 +50,7 @@ type CovState =
   | "not_supported"
   | "failed"
   | "never";
-interface Coverage {
+export interface Coverage {
   regions: string[];
   regionMode: "all" | "list";
   enabledRegions: string[] | null;

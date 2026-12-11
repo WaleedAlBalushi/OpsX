@@ -310,9 +310,32 @@ export class AwsIntelController {
         }
       : null;
 
+    // Filesystem use inside the server (part 3): EBS says what is allocated, not what is used. When the instance is a
+    // registered server with the recovery agent, its last discovery measured each local filesystem. Shown with that
+    // source and time; never mapped to a volume OpsX can't prove, never invented when there is no agent.
+    const instanceId = t.type === "ec2_instance" ? t.resource_id : t.type === "ebs_volume" ? ((t.config.attachments ?? []) as Array<{ instanceId?: string }>)[0]?.instanceId ?? null : null;
+    const fsRow = instanceId
+      ? await one<{ name: string; discovered_at: string | null; mounts: Array<Record<string, unknown>> | null }>(
+          `SELECT s.name, a.discovered_at, a.inventory->'mounts' AS mounts FROM servers s JOIN recovery_agents a ON a.server_id = s.id
+           WHERE s.aws_instance_id = $1 AND s.deleted_at IS NULL ORDER BY a.discovered_at DESC NULLS LAST LIMIT 1`,
+          [instanceId],
+        ).catch(() => null)
+      : null;
+    const filesystems = fsRow?.mounts
+      ? {
+          server: fsRow.name,
+          at: fsRow.discovered_at,
+          mounts: fsRow.mounts
+            .filter((m) => !m.network && Number(m.sizeBytes) > 0)
+            .map((m) => ({ mount: String(m.target ?? ""), device: (m.source as string) ?? null, fstype: (m.fstype as string) ?? null, sizeBytes: Number(m.sizeBytes), usedBytes: m.usedBytes == null ? null : Number(m.usedBytes) })),
+          source: { kind: "opsx", rule: "Measured by the OpsX recovery agent on the server at its last discovery" },
+        }
+      : null;
+
     return {
       ...x,
       backup,
+      filesystems,
       account: {
         id: a.id,
         name: meta?.name ?? "",

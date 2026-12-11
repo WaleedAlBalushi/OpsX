@@ -32,7 +32,7 @@ const RESULTS: Array<[ResultKey, string]> = [["executed", "Run finished"], ["sto
 const RESULT_TONE: Record<string, Tone> = { passed: "ok", failed: "bad", pending: "info", not_done: "unk" };
 
 /** The six results of a backup, each on its own (ADR-0026 §5): none implies another. */
-function Results({ p }: { p: PackageRow }) {
+export function Results({ p }: { p: PackageRow }) {
   if (!p.results) return null;
   return (
     <ul className="mt-2 grid gap-1 sm:grid-cols-2">
@@ -47,7 +47,7 @@ function Results({ p }: { p: PackageRow }) {
 }
 
 /** An engineer restored this backup on a separate machine: record the result (OpsX restores nothing itself). */
-function RestoreTest({ p, busy, act }: { p: PackageRow; busy: boolean; act: Act }) {
+export function RestoreTest({ p, busy, act }: { p: PackageRow; busy: boolean; act: Act }) {
   const [summary, setSummary] = useState("recovered");
   const [destination, setDestination] = useState("");
   const [evidenceText, setEvidence] = useState("");
@@ -74,12 +74,12 @@ export interface JobRow {
   requested_by: string | null; decided_by: string | null; store: string | null; admin_override: boolean; downtime: string | null; estimate_bytes: string | null;
   components: Array<{ name: string }> | null; policy?: string | null; attempt: number; target?: { name?: string } | null;
 }
-interface Setup {
+export interface Setup {
   keys: Array<{ id: string; name: string; public_key: string; role: string; created_at: string; retired_at: string | null }>;
   signingKey: { pem: string; keyId: string };
   s3: S3Usage | null;
 }
-interface S3Usage { storedBytes: number; logicalBytes: number; repositories: number; backups: number; priceGbMonth: number; monthlyCost: number }
+export interface S3Usage { storedBytes: number; logicalBytes: number; repositories: number; backups: number; priceGbMonth: number; monthlyCost: number }
 const TYPES: Array<[string, string]> = [["complete", "Complete application"], ["config", "Configuration only"], ["data", "Data only"]];
 const typeWord = (t: string | null | undefined) => (TYPES.find(([k]) => k === t)?.[1] ?? "Complete application").toLowerCase();
 
@@ -96,7 +96,7 @@ export const bytes = (n: number | string | null | undefined) => {
   return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`;
 };
 const RISK: Record<string, Tone> = { low: "ok", medium: "warn", high: "bad" };
-const STATE: Record<string, [string, Tone]> = {
+export const STATE: Record<string, [string, Tone]> = {
   pending_approval: ["Waiting for approval", "info"], approved: ["Queued", "info"], preparing: ["Preparing", "info"], running: ["Running", "info"],
   waiting: ["Waiting for you", "warn"], done: ["Done", "ok"], failed: ["Failed", "bad"], rejected: ["Rejected", "unk"], cancelled: ["Cancelled", "unk"],
   interrupted: ["Interrupted", "warn"],
@@ -114,7 +114,7 @@ export function evidence(p: { status: PackageStatus; store_kind: string }): [str
   }
 }
 
-function useAct(reload: () => void) {
+export function useAct(reload: () => void) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -274,9 +274,9 @@ export function PackagesPanel({ serverId, appKey: app, bare, openFirst, servers 
   return bare ? <div className="space-y-2">{body}</div> : <Panel title="History" note="Open a backup for its results (each failed check with its reason), its files with their SHA-256, verification and restore tests.">{body}</Panel>;
 }
 
-type Act = (f: () => Promise<unknown>, done?: string) => Promise<void>;
+export type Act = (f: () => Promise<unknown>, done?: string) => Promise<void>;
 
-function S3BackupActions({ p, busy, act, role }: { p: PackageRow; busy: boolean; act: Act; role: string }) {
+export function S3BackupActions({ p, busy, act, role }: { p: PackageRow; busy: boolean; act: Act; role: string }) {
   const files = useLoad(() => api.get<Array<{ name: string; bytes: number; sha256: string; snapshot: string }>>(`/recovery/packages/${p.id}/files`), [p.id]);
   const [pw, setPw] = useState("");
   const decider = role === "soc_lead" || role === "admin";
@@ -312,7 +312,7 @@ function S3BackupActions({ p, busy, act, role }: { p: PackageRow; busy: boolean;
 }
 
 /** A package made before backups moved to S3: kept as it was (format opsx-recovery/1, opened with opsx-restore). */
-function OlderPackage({ p, busy, act, role }: { p: PackageRow; busy: boolean; act: Act; role: string }) {
+export function OlderPackage({ p, busy, act, role }: { p: PackageRow; busy: boolean; act: Act; role: string }) {
   const [pw, setPw] = useState("");
   const decider = role === "soc_lead" || role === "admin";
   return (
@@ -438,8 +438,8 @@ export function KeysPanel() {
 
 // ---- Backup storage (S3) ------------------------------------------------------------------------------------------------
 
-interface StorageCheck { name: string; state: "ok" | "fail" | "warn"; detail: string }
-interface StorageView {
+export interface StorageCheck { name: string; state: "ok" | "fail" | "warn"; detail: string }
+export interface StorageView {
   configured: boolean; bucket?: string; region?: string; accountId?: string; testState?: "never" | "running" | "passed" | "failed";
   testedAt?: string | null; testData?: boolean; stale?: boolean; usage?: S3Usage | null;
   testResult?: { checks: StorageCheck[]; recovery?: { command: string } } | null;
@@ -449,7 +449,7 @@ const CHECK_TONE: Record<StorageCheck["state"], Tone> = { ok: "ok", warn: "warn"
 
 /** Repositories whose item is gone from discovery: kept until an admin retires one, which OpsX allows only after proving
  *  every file of it is in a newer backup of the item that holds it now. */
-function Obsolete({ list, admin, reload }: { list: NonNullable<StorageView["obsolete"]>; admin: boolean; reload: () => void }) {
+export function Obsolete({ list, admin, reload }: { list: NonNullable<StorageView["obsolete"]>; admin: boolean; reload: () => void }) {
   const [pw, setPw] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [res, setRes] = useState<Record<string, { retired: boolean; detail: string; missing?: string[] }>>({});
