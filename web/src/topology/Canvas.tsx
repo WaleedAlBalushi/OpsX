@@ -402,13 +402,16 @@ export function Canvas({
             return (
               <g
                 key={l.key}
-                className={`tp-link${near ? " hot" : ""}${onPath ? " flow" : ""}${lit && !onPath ? " faded" : ""}${l.evidence === "configured" ? " configured" : ""}${l.logical ? " logical" : ""}${l.state && l.state !== "arriving" ? ` st-${l.state}` : ""}`}
+                className={`tp-link${near ? " hot" : ""}${onPath ? " flow" : ""}${lit && !onPath ? " faded" : ""}${l.evidence === "configured" ? " configured" : ""}${l.logical ? " logical" : ""}${l.state ? ` st-${l.state}` : ""}`}
               >
                 <path d={d} markerEnd="url(#tp-arrow)">
                   <title>
                     {`${byKey.get(l.from)?.name ?? l.from} ${l.label} ${byKey.get(l.to)?.name ?? l.to} · ${LINK_EVIDENCE[l.evidence]}${l.logical ? ", logical (not a recorded network path)" : ""}${l.state ? ` · ${HOP_WORD[l.state]}` : ""}`}
                   </title>
                 </path>
+                {/* Data moving along the line only where a check proves it arrives (final improvements part 1): late
+                    data moves slower and amber; a stopped or unverified hop never moves. */}
+                {(l.state === "arriving" || l.state === "late") && <path d={d} className="tp-flow" aria-hidden />}
                 {named && (
                   <text x={mid.x} y={mid.y - 5} textAnchor="middle">
                     {l.label}
@@ -565,9 +568,9 @@ export function CanvasLegend() {
       <span><i className="tp-swatch observed" /> Observed · seen, no check</span>
       <span><i className="tp-swatch configured" /> Configured · recorded by a person, health unknown</span>
       <span>··· Logical: logs arrive here, the path isn't recorded</span>
-      <span><i className="tp-swatch-line late" /> Late or partial · <i className="tp-swatch-line stopped" /> Not arriving · <i className="tp-swatch-line unknown" /> Can't be verified (source → Splunk only, from the source's checks)</span>
+      <span><i className="tp-swatch-line arriving" /> Arriving (moving: checks prove data arrives) · <i className="tp-swatch-line late" /> Late or partial (slower) · <i className="tp-swatch-line stopped" /> Not arriving · <i className="tp-swatch-line unknown" /> Can't be verified (source → Splunk only, from the source's checks)</span>
       <span>✓ Healthy · ! Degraded · ✕ Broken · ? Unknown · – Not checked</span>
-      <span>Hover a box: its connections and how OpsX knows each one; its upstream and downstream path stays lit. Click selects, double-click opens. Other links show a relationship, never a health, and never animate: OpsX doesn't measure traffic.</span>
+      <span>Hover a box: its connections and how OpsX knows each one; its upstream and downstream path stays lit. Click selects, double-click opens. Other links show a relationship, never a health, and never move: only a measured delivery does.</span>
     </div>
     </details>
   );

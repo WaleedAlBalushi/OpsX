@@ -177,6 +177,12 @@ export async function measureRepo(r: RepoRow, st: Storage, m?: Creds): Promise<{
       } while (token);
     }
     await query("UPDATE backup_repos SET s3_bytes = $2, s3_objects = $3, measured_at = NOW(), measure_error = NULL WHERE id = $1", [r.id, bytes, objects]);
+    // One sample a day for the growth chart (the day's last measurement wins).
+    await query(
+      `INSERT INTO backup_storage_samples (day, repo_id, s3_bytes, s3_objects) VALUES (CURRENT_DATE, $1, $2, $3)
+       ON CONFLICT (day, repo_id) DO UPDATE SET s3_bytes = EXCLUDED.s3_bytes, s3_objects = EXCLUDED.s3_objects, measured_at = NOW()`,
+      [r.id, bytes, objects],
+    );
     return { bytes, objects };
   } catch (e) {
     await query("UPDATE backup_repos SET measure_error = $2, measured_at = NOW() WHERE id = $1", [r.id, (e as Error).message.slice(0, 300)]);

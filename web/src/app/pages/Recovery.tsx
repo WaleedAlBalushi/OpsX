@@ -15,7 +15,7 @@ import { JobsPanel, PackagesPanel } from "./RecoveryExport";
 import { RecoveryWorkspace } from "./RecoveryWorkspace";
 
 // Infrastructure › Recovery & Portability (ADR-0016, ADR-0026 amendment 1). One workspace: the environment as a tree to
-// tick, Back up now, Save schedule, Retrieve (RecoveryWorkspace.tsx). /recovery/:id keeps one server's discovery details
+// tick, Back up now, Save schedule, storage (RecoveryWorkspace.tsx). /recovery/:id keeps one server's discovery details
 // and agent set-up. OpsX restores nothing: an engineer restores from S3 on their own. Owner API: /api/recovery.
 
 interface AppBrief { name: string; adapter: string; support: string; version: string | null; bytes: number | null; partial: boolean }
@@ -90,7 +90,7 @@ export function RecoveryPage() {
 function Readiness() {
   return (
     <V3Page>
-      <PageHeader title="Recovery & Portability" sub="Tick what to keep in your environment, then back it up now or on a schedule. Everything goes straight from each server to your S3 bucket, encrypted. When you move, export it to S3 as ordinary files or retrieve it onto any machine." />
+      <PageHeader title="Recovery & Portability" sub="What exists in your environment, what is backed up and what isn't, and what it costs in S3. Backups go straight from each server to your bucket, encrypted; recovering without OpsX needs only AWS, Restic and your recovery key (docs/runbooks/recovery.md)." />
       <RecoveryWorkspace />
     </V3Page>
   );

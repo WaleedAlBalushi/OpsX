@@ -33,7 +33,7 @@ import { EmptyNote, ErrorBlock, HealthStrip, InWorkspace, Initials, Kpi, LinkTab
 import { Posture, type PostureEnv } from "../ds";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type PipState, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
-import { DeliveryLine } from "../delivery-line";
+import { DeliveryLine, HopLegend } from "../delivery-line";
 import { Explain } from "../explain";
 
 const PIP_OF_TONE: Record<Tone, PipState> = { ok: "healthy", warn: "degraded", bad: "broken", unk: "unknown", info: "unknown" };
@@ -1057,12 +1057,14 @@ function Overview({ customerId }: { customerId: string }) {
           <DeliveryLine
             label="This customer's data path"
             stations={path.map((node) => ({ label: node.kind, state: PIP_OF_TONE[node.tone], value: node.value, note: node.state, to: node.to }))}
-            hops={path.slice(1).map((node, i) =>
-              i === 0
-                ? { s: "unknown" as const, label: "collection not observed" }
-                : { s: node.tone === "unk" || path[i]!.tone === "unk" ? ("unknown" as const) : ("ok" as const), label: undefined },
-            )}
+            hops={path.slice(1).map((node, i) => {
+              if (i === 0) return { s: "unknown" as const, label: "collection not observed" };
+              // A hop moves only when both ends are verified healthy; a degraded end slows it; anything else stays still.
+              const ends = [node.tone, path[i]!.tone];
+              return { s: ends.every((t) => t === "ok") ? ("ok" as const) : ends.some((t) => t === "unk" || t === "bad") ? ("unknown" as const) : ("degraded" as const), label: undefined };
+            })}
           />
+          <div className="mt-4 border-t border-border/60 pt-3"><HopLegend show={["ok", "degraded", "unknown"]} /></div>
         </Section>
         <Section
           title="Ingestion today"

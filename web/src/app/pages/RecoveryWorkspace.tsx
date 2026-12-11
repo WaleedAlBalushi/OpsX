@@ -1,21 +1,32 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Copy, Plus, X } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { ArrowLeft, Boxes, Building2, ChevronDown, ChevronRight, Cloud, DatabaseBackup, HardDrive, Network, Plus, Server as ServerIcon, ShieldCheck, X } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, KpiStrip, LoadingBlock } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, KpiStrip, LoadingBlock, SegmentBar } from "../page";
 import { agoText, StatusIcon, type Tone } from "../status";
-import { Disclose } from "../aws/kit";
+import { BarList, Disclose } from "../aws/kit";
+import { LineChart } from "../charts";
 import { fieldCls } from "./SplunkConfig";
 import { bytes, JobsPanel, KeysPanel, PackagesPanel, StoragePanel, type JobRow } from "./RecoveryExport";
 import { Explain } from "../explain";
+import { SendToManagerButton } from "../send-to-manager";
 
-// Recovery workspace (ADR-0026 amendments 1–2): Discover → Select → Save → Schedule → Monitor → Export or Retrieve. The environment
-// as one tree: tick what to keep, then "Back up now" or "Save schedule". Each item shows one plain status; details,
-// history, storage and settings open on demand. Owner API: /api/recovery/workspace, /backup, /schedules, /retrieve, /exports.
+// Recovery & Portability (ADR-0026; final improvements part 1, owner 11 Dec): environment backup management,
+// visualisation and storage monitoring. Five views instead of stacked sections:
+//  - Environment: one card per customer, shared infrastructure and OpsX itself, each saying what exists, what is
+//    backed up and what is missing; opening one shows its servers as cards, every item with its status, its size on
+//    the server and in S3. Tick items (or a whole card) to back them up now or on a schedule;
+//  - Storage: what S3 really holds (measured over all object versions), the monthly estimate, by customer and by
+//    server and application, growth from the daily measurements, versions and retention;
+//  - Schedules, Activity & history, Settings.
+// Export to S3 and Retrieve are no longer in the workspace (owner): recovery without OpsX stays documented
+// (docs/runbooks/recovery.md: AWS, Restic, the recovery keys). Owner API: /api/recovery/workspace, /backup, /schedules,
+// /storage/breakdown.
 
 type State = "saving" | "failed" | "gaps" | "checking" | "stale" | "saved" | "scheduled" | "not_saved";
 interface Item {
@@ -34,13 +45,24 @@ interface Schedule { id: string; name: string; selection: Sel; schedule: { kind:
 interface Workspace {
   setup: { storage: { bucket: string; region: string; tested: boolean; state: string } | null; primaryKey: boolean; breakGlassKey: boolean; ready: boolean };
   categories: Array<{ id: string; label: string }>; groups: Array<{ id: string; label: string }>; servers: Server[]; items: Item[]; other: Other[];
-  notConnected: Array<{ id: string; name: string }>; schedules: Schedule[]; storage: { s3Bytes: number; estimatedMonthlyCost: number; unmeasuredRepositories: number;  };
+  notConnected: Array<{ id: string; name: string }>; schedules: Schedule[]; storage: { s3Bytes: number; estimatedMonthlyCost: number; unmeasuredRepositories: number };
   activity: JobRow[];
+}
+interface Breakdown {
+  total: { s3Bytes: number; estimatedMonthlyCost: number; priceGbMonth: number; repositories: number; unmeasured: number; oldestMeasurement: string | null; lastGoodAt: string | null; backups: number };
+  owners: Array<{ id: string; label: string; s3Bytes: number; repositories: number; unmeasured: number; backups: number; originalBytes: number; lastGoodAt: string | null; servers: number; estimatedMonthlyCost: number }>;
+  repositories: Array<{ id: string; serverId: string | null; server: string; appKey: string; owner: { id: string; label: string }; s3Bytes: number | null; s3Objects: number | null; resticBytes: number | null;
+    originalBytes: number | null; backups: number; lastGoodAt: string | null; firstAt: string | null; measuredAt: string | null; measureError: string | null; retired: boolean }>;
+  growth: Array<{ day: string; owner: string; bytes: number }>;
+  retention: { policies: Array<{ name: string; keepLast: number; state: string }>; olderVersionsDays: number; orphansAfterDays: number };
 }
 
 const TONE: Record<State, Tone> = { saving: "info", failed: "bad", gaps: "warn", checking: "info", stale: "warn", saved: "ok", scheduled: "unk", not_saved: "unk" };
 const OPSX = "opsx";
-const k = (serverId: string, key: string) => `${serverId}|${key}`;
+const OPSX_SERVER: Server = { id: OPSX, name: "OpsX", group: "internal", customer: null, environment: null, os: null, arch: null, provider: null, agentVersion: null, discoveredAt: null, discovery: "done", problems: [], ready: true };
+const good = (s: State) => s === "saved" || s === "checking";
+const attention = (s: State) => s === "failed" || s === "gaps" || s === "stale";
+const money = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString("en-US")}`;
 
 // ---- Selection: what is ticked, kept the way the server stores it (a ticked parent stays live) ------------------------
 
@@ -113,12 +135,25 @@ function rollup(items: Item[]): { state: State; text: string } {
 
 // ---- The page ---------------------------------------------------------------------------------------------------------
 
+const VIEWS = [
+  ["environment", "Environment"],
+  ["storage", "Storage"],
+  ["schedules", "Schedules"],
+  ["activity", "Activity & history"],
+  ["settings", "Settings"],
+] as const;
+type View = (typeof VIEWS)[number][0];
+
 export function RecoveryWorkspace() {
   const me = useAuth().me?.user;
   const decider = me?.role === "soc_lead" || me?.role === "admin";
   const d = useLoad(() => api.get<Workspace>("/recovery/workspace"), []);
+  const store = useLoad(() => api.get<Breakdown>("/recovery/storage/breakdown").catch(() => null), []);
+  const [sp, setSp] = useSearchParams();
+  const view: View = (VIEWS.find(([v]) => v === sp.get("view"))?.[0] ?? "environment") as View;
+  const openGroup = sp.get("group");
   const [sel, setSel] = useState<Selection>(Selection.empty);
-  const [panel, setPanel] = useState<null | "schedule" | "retrieve">(null);
+  const [scheduling, setScheduling] = useState(false);
   const [editing, setEditing] = useState<Schedule | null>(null);
   const [msg, setMsg] = useState<{ tone: Tone; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,6 +169,11 @@ export function RecoveryWorkspace() {
     const t = window.setInterval(() => d.reload(), 5000);
     return () => window.clearInterval(t);
   }, [live, d]);
+  const go = (p: Record<string, string | null>) => {
+    const n = new URLSearchParams(sp);
+    for (const [k, v] of Object.entries(p)) if (v) n.set(k, v); else n.delete(k);
+    setSp(n);
+  };
 
   const groupOfServer = useMemo(() => new Map((w?.servers ?? []).map((s) => [s.id, s.group])), [w]);
   const grp = (it: Item) => (it.serverId === OPSX ? "internal" : groupOfServer.get(it.serverId) ?? "unassigned");
@@ -146,73 +186,400 @@ export function RecoveryWorkspace() {
       const r = await f();
       setMsg({ tone, text: done(r) });
       d.reload();
+      store.reload();
     } catch (e) {
       setErr(e);
     } finally {
       setBusy(false);
     }
   };
-  const backUpNow = () => run(() => api.post<{ queued: number; skipped: Array<{ server: string; item: string | null; why: string }> }>("/recovery/backup",
-    { selection: sel.s, backupType: type, includeSecrets: secrets, ...(secrets ? { password: pw } : {}) }), (r) => {
+  const started = (r: unknown) => {
     const x = r as { queued: number; skipped: Array<{ server: string; item: string | null; why: string }> };
-    return <>Started {x.queued} backup(s); they run one per server at a time.{x.skipped.length ? <> Not started: {x.skipped.slice(0, 4).map((s) => `${s.server}${s.item ? ` · ${s.item}` : ""}: ${s.why}`).join("; ")}{x.skipped.length > 4 ? "…" : ""}</> : null}</>;
-  });
+    return <>Started {x.queued} backup{x.queued === 1 ? "" : "s"}; they run one per server at a time.{x.skipped.length ? <> Not started: {x.skipped.slice(0, 4).map((s) => `${s.server}${s.item ? ` · ${s.item}` : ""}: ${s.why}`).join("; ")}{x.skipped.length > 4 ? "…" : ""}</> : null}</>;
+  };
+  const backUp = (selection: Sel) => run(() => api.post("/recovery/backup", { selection, backupType: type, includeSecrets: secrets, ...(secrets ? { password: pw } : {}) }), started);
 
   if (d.error) return <ErrorBlock error={d.error} what="the recovery workspace" />;
   if (!w) return <LoadingBlock rows={6} />;
-  // How it stands, as figures (owner review 11 Dec: one grey line was hard to read).
-  const savedN = w.items.filter((i) => i.status.state === "saved" || i.status.state === "checking").length;
-  const failingN = w.items.filter((i) => ["failed", "gaps", "stale"].includes(i.status.state)).length;
+  const savedN = w.items.filter((i) => good(i.status.state)).length;
+  const failingN = w.items.filter((i) => attention(i.status.state)).length;
+  const unprotected = w.items.length - savedN;
   const activeSchedules = w.schedules.filter((s) => s.state === "active");
   const nextRun = activeSchedules.map((s) => s.nextRunAt).filter((x): x is string => !!x).sort()[0] ?? null;
+  const lastGood = w.items.map((i) => i.lastGoodAt).filter((x): x is string => !!x).sort().at(-1) ?? null;
+  const total = store.data?.total;
   return (
     <div className="space-y-5">
       <KpiStrip>
-        <Kpi label="Saved" value={`${savedN}/${w.items.length}`} tone={!w.items.length ? undefined : failingN ? "warn" : savedN === w.items.length ? "ok" : "warn"} note={failingN ? `${failingN} failed, incomplete or out of date` : saving ? "saving now" : savedN === w.items.length && w.items.length ? "every discovered item has a usable backup" : "items without a usable backup yet"} />
-        <Kpi label="In S3" value={bytes(w.storage.s3Bytes)} note={`about $${w.storage.estimatedMonthlyCost.toFixed(2)} a month`} />
+        <Kpi label="Protected" value={`${savedN}/${w.items.length}`} tone={!w.items.length ? undefined : failingN ? "warn" : unprotected ? "warn" : "ok"}
+          note={failingN ? `${failingN} failed, incomplete or out of date` : unprotected ? `${unprotected} item${unprotected === 1 ? "" : "s"} without a usable backup` : w.items.length ? "every discovered item has a usable backup" : "nothing discovered yet"} />
+        <Kpi label="Stored in S3" value={bytes(total?.s3Bytes ?? w.storage.s3Bytes)} note={`about ${money(total?.estimatedMonthlyCost ?? w.storage.estimatedMonthlyCost)} a month · measured, all versions`} />
+        <Kpi label="Last successful backup" value={lastGood ? (agoText(lastGood) ?? "—") : "—"} tone={!lastGood ? "unk" : Date.now() - new Date(lastGood).getTime() > 2 * 864e5 ? "warn" : undefined} note={lastGood ? when(lastGood) : "no complete backup yet"} />
         <Kpi label="Schedules" value={activeSchedules.length} unit={`of ${w.schedules.length} on`} note={nextRun ? `next run ${when(nextRun)}` : "none planned"} />
-        <Kpi label="Servers" value={w.servers.length} unit="with the agent" tone={w.notConnected.length ? "warn" : undefined} note={w.notConnected.length ? `${w.notConnected.length} without the agent: not discovered` : "all discovered"} />
       </KpiStrip>
       {!w.setup.ready && <SetupNote w={w} reload={d.reload} />}
 
-      {/* What is ticked, and what to do with it. */}
-      <div className="sticky top-16 z-10 flex flex-wrap items-center gap-2 rounded-[14px] border bg-sidebar/95 px-4 py-3 backdrop-blur-sm">
-        <span className="mr-auto flex items-center gap-2 text-sm">
-          {sel.isEmpty() ? (
-            <span className="text-muted-foreground">Tick what to keep, then back it up now or on a schedule</span>
-          ) : (
-            <>
-              <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-2 font-mono text-xs font-medium text-primary-foreground tabular-nums">{picked.length}</span>
-              <span>item{picked.length === 1 ? "" : "s"} on {pickedServers.size} server{pickedServers.size === 1 ? "" : "s"} ticked{sel.s.all ? <span className="text-muted-foreground"> · everything, also what appears later</span> : null}</span>
-            </>
-          )}
-        </span>
-        <Options type={type} setType={setType} secrets={secrets} setSecrets={setSecrets} decider={decider} />
-        {secrets && <Input type="password" className="h-8 w-40" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password (secrets)" />}
-        <Button size="sm" disabled={busy || sel.isEmpty() || !w.setup.ready || (secrets && !pw)} onClick={() => void backUpNow()}>Back up now</Button>
-        <Button size="sm" variant="outline" disabled={busy || sel.isEmpty()} onClick={() => { setEditing(null); setPanel(panel === "schedule" ? null : "schedule"); }}>Save schedule</Button>
-        {decider && <Button size="sm" variant="outline" disabled={busy || sel.isEmpty()} onClick={() => setPanel(panel === "retrieve" ? null : "retrieve")}>Retrieve</Button>}
-        {!sel.isEmpty() && <Button size="sm" variant="ghost" onClick={() => { setSel(Selection.empty); setEditing(null); }}>Clear</Button>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="Recovery views" className="flex flex-wrap items-center gap-1 rounded-lg border bg-sidebar p-1">
+          {VIEWS.map(([v, label]) => (
+            <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => go({ view: v === "environment" ? null : v, group: v === "environment" ? openGroup : null })}
+              className={cn("h-8 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground", view === v && "bg-card text-foreground shadow-sm ring-1 ring-border")}>
+              {label}
+              {v === "schedules" && w.schedules.length > 0 && <span className="ml-1.5 font-mono text-xs text-muted-foreground tabular-nums">{w.schedules.length}</span>}
+              {v === "activity" && live && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-status-info align-middle" aria-label="running" />}
+            </button>
+          ))}
+        </div>
+        {view === "environment" && (
+          <Button size="sm" variant="outline" disabled={busy || !w.setup.ready || !w.items.length} onClick={() => void backUp({ all: true })} title="Every discovered item, now">
+            <DatabaseBackup /> Back up everything now
+          </Button>
+        )}
       </div>
       <ErrorBlock error={err} what="the action" />
       {msg && <Note tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Note>}
-      {panel === "schedule" && <ScheduleForm sel={sel} editing={editing} type={type} secrets={secrets} decider={decider} onDone={(t) => { setPanel(null); setEditing(null); setMsg({ tone: "ok", text: t }); d.reload(); }} onCancel={() => { setPanel(null); setEditing(null); }} />}
-      {panel === "retrieve" && <RetrievePanel sel={sel} onClose={() => setPanel(null)} />}
 
-      {/* The environment. */}
-      <Tree w={w} sel={sel} setSel={setSel} grp={grp} reload={d.reload} />
-
-      {/* Everything else, folded. */}
-      <h2 className="pt-2 font-heading text-base font-medium text-foreground">Activity, schedules and settings</h2>
-      <Disclose title={`Activity${saving ? " — saving now" : ""}`} open={saving}><JobsPanel rows={w.activity} reload={d.reload} /></Disclose>
-      <Disclose title={`Schedules (${w.schedules.length})`}>
-        <Schedules list={w.schedules} reload={d.reload} edit={(s) => { setSel(new Selection(s.selection)); setEditing(s); setType(s.backupType); setSecrets(s.includeSecrets); setPanel("schedule"); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
-      </Disclose>
-      <Disclose title="History"><PackagesPanel bare /></Disclose>
-      <Disclose title="Settings: storage, recovery keys, discovery, program signatures"><Settings w={w} reload={d.reload} /></Disclose>
+      {view === "environment" && (
+        <>
+          {/* What is ticked, and what to do with it. */}
+          <div className="sticky top-16 z-10 flex flex-wrap items-center gap-2 rounded-[14px] border bg-sidebar/95 px-4 py-2.5 backdrop-blur-sm">
+            <span className="mr-auto flex items-center gap-2 text-sm">
+              {sel.isEmpty() ? (
+                <span className="text-muted-foreground">Tick a card, a server or single items to back them up now or on a schedule</span>
+              ) : (
+                <>
+                  <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-2 font-mono text-xs font-medium text-primary-foreground tabular-nums">{picked.length}</span>
+                  <span>item{picked.length === 1 ? "" : "s"} on {pickedServers.size} server{pickedServers.size === 1 ? "" : "s"}{sel.s.all ? <span className="text-muted-foreground"> · everything, also what appears later</span> : null}</span>
+                </>
+              )}
+            </span>
+            <Options type={type} setType={setType} secrets={secrets} setSecrets={setSecrets} decider={decider} />
+            {secrets && <Input type="password" className="h-8 w-40" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password (secrets)" />}
+            <Button size="sm" disabled={busy || sel.isEmpty() || !w.setup.ready || (secrets && !pw)} onClick={() => void backUp(sel.s)}>Back up now</Button>
+            <Button size="sm" variant="outline" disabled={busy || sel.isEmpty()} onClick={() => { setEditing(null); setScheduling(!scheduling); }}>Save schedule</Button>
+            {!sel.isEmpty() && (
+              <SendToManagerButton target={() => ({ kind: "proposed", title: `Back up ${picked.length} item(s) on ${pickedServers.size} server(s)`, context: { action: "recovery.backup", details: { items: picked.slice(0, 20).map((i) => i.name), backupType: type, includeSecrets: secrets } } })} variant="ghost" />
+            )}
+            {!sel.isEmpty() && <Button size="sm" variant="ghost" onClick={() => { setSel(Selection.empty); setEditing(null); }}>Clear</Button>}
+          </div>
+          {scheduling && <ScheduleForm sel={sel} editing={editing} type={type} secrets={secrets} decider={decider} onDone={(t) => { setScheduling(false); setEditing(null); setMsg({ tone: "ok", text: t }); d.reload(); }} onCancel={() => { setScheduling(false); setEditing(null); }} />}
+          {openGroup && w.groups.some((g) => g.id === openGroup) ? (
+            <GroupDetail w={w} id={openGroup} store={store.data ?? null} sel={sel} setSel={setSel} grp={grp} reload={d.reload} onBack={() => go({ group: null })} />
+          ) : (
+            <GroupCards w={w} store={store.data ?? null} sel={sel} setSel={setSel} grp={grp} open={(id) => go({ group: id })} />
+          )}
+        </>
+      )}
+      {view === "storage" && <StorageView b={store.data ?? null} error={store.error} groups={w.groups} />}
+      {view === "schedules" && (
+        <div className="space-y-4">
+          {editing && <ScheduleForm sel={sel} editing={editing} type={type} secrets={secrets} decider={decider} onDone={(t) => { setEditing(null); setMsg({ tone: "ok", text: t }); d.reload(); }} onCancel={() => setEditing(null)} />}
+          <section className="rounded-[14px] border bg-sidebar p-4">
+            <Schedules list={w.schedules} reload={d.reload} edit={(s) => { setSel(new Selection(s.selection)); setEditing(s); setType(s.backupType); setSecrets(s.includeSecrets); }} />
+            <p className="mt-3 text-xs text-muted-foreground">A new schedule starts from what you tick in Environment (Save schedule). What appears later inside it is included automatically.</p>
+          </section>
+        </div>
+      )}
+      {view === "activity" && (
+        <div className="space-y-5">
+          <section className="rounded-[14px] border bg-sidebar p-4" aria-label="Running and recent backups">
+            <p className="mb-2 font-heading text-base font-medium">Running and recent</p>
+            <JobsPanel rows={w.activity} reload={d.reload} />
+          </section>
+          <section className="rounded-[14px] border bg-sidebar p-4" aria-label="Backup history">
+            <p className="mb-2 font-heading text-base font-medium">History</p>
+            <p className="mb-3 text-xs text-muted-foreground">Every backup kept in S3 with its result, what it left out and why, and its integrity check.</p>
+            <PackagesPanel bare />
+          </section>
+        </div>
+      )}
+      {view === "settings" && <section className="rounded-[14px] border bg-sidebar p-4"><Settings w={w} reload={d.reload} /></section>}
     </div>
   );
 }
+
+// ---- Environment: one card per customer, shared infrastructure and OpsX ----------------------------------------------
+
+function iconOf(id: string) {
+  return id.startsWith("customer:") ? Building2 : id === "internal" ? ShieldCheck : id === "shared" ? Network : Boxes;
+}
+
+function Coverage({ items }: { items: Item[] }) {
+  const n = (f: (s: State) => boolean) => items.filter((i) => f(i.status.state)).length;
+  return (
+    <SegmentBar
+      label="Protection"
+      parts={([
+        { value: n(good), tone: "ok", name: "backed up" },
+        { value: n((s) => s === "saving"), tone: "info", name: "saving" },
+        { value: n(attention), tone: "warn", name: "need attention" },
+        { value: n((s) => s === "not_saved" || s === "scheduled"), tone: "unk", name: "not backed up" },
+      ] as Array<{ value: number; tone: Tone; name: string }>).filter((p) => p.value > 0 || p.name === "backed up")}
+    />
+  );
+}
+
+function GroupCards({ w, store, sel, setSel, grp, open }: { w: Workspace; store: Breakdown | null; sel: Selection; setSel: (s: Selection) => void; grp: (i: Item) => string; open: (id: string) => void }) {
+  if (!w.servers.length && !w.items.length)
+    return <EmptyNote title="Nothing discovered yet">Run OpsX's connection command on your servers: each one is then discovered on its own and appears here. OpsX itself can be backed up already.</EmptyNote>;
+  const count = (l: Item[]) => l.filter((i) => sel.checked(i, grp(i))).length;
+  return (
+    <>
+      <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3" aria-label="Environments">
+        {w.groups.map((g) => {
+          const servers = w.servers.filter((s) => s.group === g.id);
+          const items = w.items.filter((i) => grp(i) === g.id);
+          const Icon = iconOf(g.id);
+          const owner = store?.owners.find((o) => o.id === g.id);
+          const s3 = owner?.s3Bytes ?? items.reduce((m, i) => m + (i.storedBytes ?? 0), 0);
+          const saved = items.filter((i) => good(i.status.state)).length;
+          const bad = items.filter((i) => attention(i.status.state)).length;
+          const none = items.filter((i) => i.status.state === "not_saved" || i.status.state === "scheduled").length;
+          const last = items.map((i) => i.lastGoodAt).filter((x): x is string => !!x).sort().at(-1) ?? null;
+          const serverN = servers.length + (g.id === "internal" ? 1 : 0);
+          return (
+            <li key={g.id} className="group/card relative flex flex-col gap-3 rounded-[14px] border bg-sidebar p-4 transition-[border-color,background-color] duration-(--dur-1) hover:border-primary/40">
+              <div className="flex items-start gap-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Icon className="size-[18px]" /></span>
+                <button type="button" className="min-w-0 flex-1 text-left after:absolute after:inset-0 after:rounded-[14px] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring" onClick={() => open(g.id)}>
+                  <span className="block truncate font-heading text-[15px] font-medium text-foreground">{g.label}</span>
+                  <span className="block text-xs text-muted-foreground">{serverN} server{serverN === 1 ? "" : "s"} · {items.length} item{items.length === 1 ? "" : "s"}</span>
+                </button>
+                <span className="relative z-[1]"><TriBox label={`Tick all of ${g.label}`} state={stateOf(count(items), items.length)} disabled={!items.length} onChange={(on) => setSel(sel.toggleGroup(g.id, on, servers.map((s) => s.id), w.items))} /></span>
+              </div>
+              <Coverage items={items} />
+              <dl className="grid grid-cols-3 gap-2 text-xs">
+                <div><dt className="text-muted-foreground">Backed up</dt><dd className="font-mono text-sm text-foreground tabular-nums">{saved}/{items.length}</dd></div>
+                <div><dt className="text-muted-foreground">In S3</dt><dd className="font-mono text-sm text-foreground tabular-nums">{bytes(s3)}</dd></div>
+                <div><dt className="text-muted-foreground">Last backup</dt><dd className="truncate text-sm text-foreground">{last ? agoText(last) : "never"}</dd></div>
+              </dl>
+              <p className={cn("flex items-center gap-1.5 text-xs", bad ? "text-status-warn" : none ? "text-muted-foreground" : "text-status-ok")}>
+                <StatusIcon tone={bad ? "warn" : none ? "unk" : items.length ? "ok" : "unk"} className="size-3.5" />
+                {bad ? `${bad} need${bad === 1 ? "s" : ""} attention` : none ? `${none} not backed up` : items.length ? "Everything here is backed up" : "No item discovered here yet"}
+                {owner ? <span className="ml-auto text-muted-foreground">{money(owner.estimatedMonthlyCost)}/month</span> : null}
+              </p>
+              <ChevronRight className="pointer-events-none absolute top-5 right-12 size-4 text-muted-foreground opacity-0 transition-opacity duration-(--dur-1) group-hover/card:opacity-100" aria-hidden />
+            </li>
+          );
+        })}
+      </ul>
+      {w.notConnected.length > 0 && (
+        <p className="text-sm text-status-warn">Without the recovery agent, so not discovered and not protected: {w.notConnected.map((s) => s.name).join(", ")}. Run OpsX's connection command on them.</p>
+      )}
+    </>
+  );
+}
+
+function GroupDetail({ w, id, store, sel, setSel, grp, reload, onBack }: { w: Workspace; id: string; store: Breakdown | null; sel: Selection; setSel: (s: Selection) => void; grp: (i: Item) => string; reload: () => void; onBack: () => void }) {
+  const g = w.groups.find((x) => x.id === id)!;
+  const [text, setText] = useState("");
+  const servers = [...(id === "internal" ? [OPSX_SERVER] : []), ...w.servers.filter((s) => s.group === id)];
+  const match = (s: string) => !text || s.toLowerCase().includes(text.toLowerCase());
+  const all = w.items.filter((i) => grp(i) === id);
+  const items = all.filter((i) => match(`${i.name} ${i.key} ${servers.find((s) => s.id === i.serverId)?.name ?? ""}`));
+  const owner = store?.owners.find((o) => o.id === id);
+  const missing = all.filter((i) => !good(i.status.state) && i.status.state !== "saving");
+  const other = w.other.filter((o) => servers.some((s) => s.id === o.serverId));
+  const Icon = iconOf(id);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" variant="ghost" onClick={onBack}><ArrowLeft /> All environments</Button>
+        <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary"><Icon className="size-4" /></span>
+        <h2 className="font-heading text-lg font-medium text-foreground">{g.label}</h2>
+        <Input className="ml-auto h-9 w-full sm:w-72" placeholder="Find a server, application or path" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find" />
+      </div>
+      <KpiStrip>
+        <Kpi label="Backed up" value={`${all.filter((i) => good(i.status.state)).length}/${all.length}`} tone={missing.length ? "warn" : all.length ? "ok" : undefined} note={missing.length ? `${missing.length} not protected` : "everything discovered here"} />
+        <Kpi label="In S3" value={bytes(owner?.s3Bytes ?? all.reduce((m, i) => m + (i.storedBytes ?? 0), 0))} note={owner ? `about ${money(owner.estimatedMonthlyCost)} a month` : "measured per application"} />
+        <Kpi label="Original size" value={owner ? bytes(owner.originalBytes) : "—"} note="newest backup of each item, before dedup and compression" />
+        <Kpi label="Backups kept" value={owner?.backups ?? 0} note={owner?.lastGoodAt ? `newest complete ${agoText(owner.lastGoodAt)}` : "none complete yet"} />
+      </KpiStrip>
+      {missing.length > 0 && (
+        <section className="rounded-[14px] border border-status-warn/30 bg-status-warn/[0.04] p-4" aria-label="Not protected">
+          <p className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground"><StatusIcon tone="warn" className="size-4" /> Not protected yet ({missing.length})</p>
+          <ul className="grid gap-x-6 gap-y-1 text-[13px] md:grid-cols-2">
+            {missing.slice(0, 12).map((i) => (
+              <li key={`${i.serverId}|${i.key}`} className="flex min-w-0 gap-2">
+                <span className="truncate font-medium text-foreground">{i.name}</span>
+                <span className="truncate text-muted-foreground">{servers.find((s) => s.id === i.serverId)?.name} · {i.status.label}</span>
+              </li>
+            ))}
+          </ul>
+          {missing.length > 12 && <p className="mt-1 text-xs text-muted-foreground">and {missing.length - 12} more below.</p>}
+        </section>
+      )}
+      <ul className="grid grid-cols-1 gap-4 xl:grid-cols-2" aria-label={`Servers of ${g.label}`}>
+        {servers.map((s) => (
+          <ServerCard key={s.id} server={s} items={items.filter((i) => i.serverId === s.id)} other={other.filter((o) => o.serverId === s.id && match(o.name))} w={w} sel={sel} setSel={setSel} grp={grp} reload={reload} />
+        ))}
+        {!servers.length && <li className="text-sm text-muted-foreground">No server here yet.</li>}
+      </ul>
+    </div>
+  );
+}
+
+function ServerCard({ server: s, items, other, w, sel, setSel, grp, reload }: { server: Server; items: Item[]; other: Other[]; w: Workspace; sel: Selection; setSel: (s: Selection) => void; grp: (i: Item) => string; reload: () => void }) {
+  const n = items.filter((i) => sel.checked(i, grp(i))).length;
+  const r = rollup(items);
+  const s3 = items.reduce((m, i) => m + (i.storedBytes ?? 0), 0);
+  const onServer = items.reduce((m, i) => m + (i.size ?? 0), 0);
+  return (
+    <li className="flex min-w-0 flex-col rounded-[14px] border bg-sidebar">
+      <div className="flex flex-wrap items-start gap-3 border-b px-4 py-3">
+        <TriBox label={`Tick all of ${s.name}`} state={stateOf(n, items.length)} disabled={!items.length} onChange={(on) => setSel(sel.toggleServer(s.id, on, items))} />
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">{s.id === OPSX ? <ShieldCheck className="size-4" /> : s.provider === "aws" ? <Cloud className="size-4" /> : <ServerIcon className="size-4" />}</span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-foreground">{s.name}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {s.id === OPSX ? "This OpsX: its database, settings and evidence" : [s.os, s.arch, s.provider && s.provider !== "unknown" ? s.provider.toUpperCase() : null, s.environment, s.discoveredAt ? `discovered ${agoText(s.discoveredAt)}` : null].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        <div className="text-right text-xs">
+          <Pill state={r.state} label={r.text} />
+          <p className="mt-0.5 font-mono text-muted-foreground tabular-nums">{bytes(onServer)} on server · {bytes(s3)} in S3</p>
+        </div>
+      </div>
+      {s.problems.length > 0 && <div className="space-y-0.5 border-b px-4 py-2">{s.problems.map((p) => <p key={p} className="text-[13px] text-status-warn">{p}</p>)}</div>}
+      <div className="flex flex-col py-1">
+        {w.categories.map((c) => {
+          const list = items.filter((i) => i.category === c.id);
+          if (!list.length) return null;
+          return (
+            <div key={c.id} className="py-1">
+              <p className="flex items-center gap-2 px-4 pt-1.5 pb-1 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                {c.label} <span className="font-mono font-normal tabular-nums">{list.length}</span>
+              </p>
+              {list.map((i) => <ItemLine key={i.key} it={i} checked={sel.checked(i, grp(i))} onToggle={() => setSel(sel.toggleItem(i, grp(i)))} reload={reload} />)}
+            </div>
+          );
+        })}
+        {!items.length && <p className="px-4 py-3 text-sm text-muted-foreground">{s.discovery === "done" ? "Nothing to back up was found." : "Not discovered yet."}</p>}
+      </div>
+      {(other.length > 0 || s.id !== OPSX) && (
+        <div className="mt-auto space-y-1 border-t px-4 py-2">
+          {other.length > 0 && <OtherList list={other} />}
+          {s.id !== OPSX && <AddPath serverId={s.id} reload={reload} />}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function ItemLine({ it, checked, onToggle, reload }: { it: Item; checked: boolean; onToggle: () => void; reload: () => void }) {
+  const [open, setOpen] = useState(false);
+  const p = (it.job?.progress ?? {}) as Record<string, unknown>;
+  return (
+    <div className={cn("transition-colors duration-(--dur-1)", checked && "bg-primary/[0.05]")}>
+      <div className="grid grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-1.5 hover:bg-accent/50">
+        <input type="checkbox" className="size-4 accent-primary" checked={checked} onChange={onToggle} aria-label={it.name} />
+        <button type="button" className="group/it flex min-w-0 items-center gap-1.5 text-left text-sm text-foreground" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="min-w-0 truncate group-hover/it:underline group-hover/it:underline-offset-4" title={it.name}>{it.name}</span>
+          {!it.consistent && <span className="shrink-0 text-xs text-muted-foreground">· files only</span>}
+          <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) ease-(--ease-out)", !open && "-rotate-90")} />
+        </button>
+        <span className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
+          {it.status.state === "saving" && p.bytesIn != null && <span>{bytes(Number(p.bytesIn))}{p.bytesTotal ? ` of ${bytes(Number(p.bytesTotal))}` : ""}</span>}
+          <span className="hidden font-mono sm:inline" title="On the server · in S3">{it.size != null ? bytes(it.size) : "—"} · {it.storedBytes != null ? bytes(it.storedBytes) : "—"}</span>
+          <Pill state={it.status.state} label={it.lastGoodAt && good(it.status.state) ? `saved ${agoText(it.lastGoodAt)}` : it.status.label} />
+        </span>
+      </div>
+      {open && <ItemDetails it={it} reload={reload} />}
+    </div>
+  );
+}
+
+// ---- Storage ------------------------------------------------------------------------------------------------------------
+
+function StorageView({ b, error, groups }: { b: Breakdown | null; error: unknown; groups: Array<{ id: string; label: string }> }) {
+  const [owner, setOwner] = useState<string | null>(null);
+  if (error) return <ErrorBlock error={error} what="the storage measurements" />;
+  if (!b) return <LoadingBlock rows={5} />;
+  const t = b.total;
+  const original = b.owners.reduce((m, o) => m + o.originalBytes, 0);
+  const days = [...new Set(b.growth.map((g) => g.day))].sort();
+  const byDay = (o?: string) => days.map((day) => ({ t: new Date(`${day}T00:00:00Z`).getTime(), v: b.growth.filter((g) => g.day === day && (!o || g.owner === o)).reduce((m, g) => m + g.bytes, 0) / 1e9 }));
+  const repos = b.repositories.filter((r) => !owner || r.owner.id === owner);
+  const label = (id: string) => b.owners.find((o) => o.id === id)?.label ?? groups.find((g) => g.id === id)?.label ?? id;
+  if (!b.repositories.length)
+    return <EmptyNote title="Nothing stored in S3 yet">The first backup creates its repository in your bucket; OpsX measures it straight after and every day.</EmptyNote>;
+  return (
+    <div className="space-y-5">
+      <KpiStrip>
+        <Kpi label="Stored in S3" value={bytes(t.s3Bytes)} note={`measured in the bucket, every version${t.unmeasured ? ` · ${t.unmeasured} not measured yet` : ""}`} />
+        <Kpi label="Estimated cost" value={money(t.estimatedMonthlyCost)} unit="a month" note={`S3 Standard at $${t.priceGbMonth}/GB-month; requests not included`} />
+        <Kpi label="Original size" value={bytes(original)} note={original && t.s3Bytes ? `one copy of everything; S3 holds ${(t.s3Bytes / original).toFixed(2)}× that with all kept versions` : "newest complete backup of each item"} />
+        <Kpi label="Backups kept" value={t.backups} note={`${t.repositories} repositor${t.repositories === 1 ? "y" : "ies"} · newest complete ${t.lastGoodAt ? agoText(t.lastGoodAt) : "—"}`} />
+      </KpiStrip>
+      <div className="grid gap-5 xl:grid-cols-5">
+        <section className="rounded-[14px] border bg-sidebar p-4 xl:col-span-3" aria-label="Storage over time">
+          <p className="font-heading text-base font-medium">Growth{owner ? ` · ${label(owner)}` : ""}</p>
+          <p className="mb-3 text-xs text-muted-foreground">One measurement a day, GB in S3. {days.length < 2 ? `Growth shows from the second day of measurements (first: ${days[0] ?? "none yet"}).` : `${days.length} days measured.`}</p>
+          {days.length >= 2 ? <LineChart label="Stored in S3 per day" unit="GB" height={180} series={[{ name: owner ? label(owner) : "Everything", tone: "primary", points: byDay(owner ?? undefined) }]} /> : (
+            <div className="grid h-[180px] place-items-center rounded-lg border border-dashed text-sm text-muted-foreground">{days.length ? `${bytes(byDay(owner ?? undefined)[0]!.v * 1e9)} on ${days[0]}` : "No measurement yet"}</div>
+          )}
+        </section>
+        <section className="rounded-[14px] border bg-sidebar p-4 xl:col-span-2" aria-label="By customer">
+          <p className="font-heading text-base font-medium">By customer</p>
+          <p className="mb-3 text-xs text-muted-foreground">Select one to see its servers and applications below.</p>
+          <BarList
+            label="S3 storage by customer"
+            selected={owner}
+            onSelect={setOwner}
+            items={b.owners.map((o) => ({ key: o.id, label: o.label, value: o.s3Bytes, text: bytes(o.s3Bytes), sub: `${money(o.estimatedMonthlyCost)}/month · ${o.servers} server${o.servers === 1 ? "" : "s"} · ${o.backups} backups`, tone: "info" as Tone }))}
+          />
+        </section>
+      </div>
+      <section className="overflow-hidden rounded-[14px] border bg-sidebar" aria-label="By server and application">
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
+          <p className="font-heading text-base font-medium">By server and application{owner ? ` · ${label(owner)}` : ""}</p>
+          {owner && <Button size="xs" variant="ghost" onClick={() => setOwner(null)}><X className="size-3.5" /> All</Button>}
+          <p className="w-full text-xs text-muted-foreground"><Explain>{"In S3 is what the bucket holds for the application, every version included; Restic's own figure is the deduplicated, compressed data it keeps. Original is the newest complete backup before deduplication. Nothing is counted twice: each application has its own repository."}</Explain></p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="border-y bg-card/60 text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2 font-medium">Server · application</th>
+                <th className="px-3 py-2 font-medium">Customer</th>
+                <th className="px-3 py-2 text-right font-medium">In S3</th>
+                <th className="px-3 py-2 text-right font-medium">Restic data</th>
+                <th className="px-3 py-2 text-right font-medium">Original</th>
+                <th className="px-3 py-2 text-right font-medium">Backups</th>
+                <th className="px-4 py-2 font-medium">Newest complete</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {repos.map((r) => (
+                <tr key={r.id} className="hover:bg-accent/40">
+                  <td className="max-w-[340px] px-4 py-2"><span className="block truncate font-medium text-foreground">{r.server}</span><span className="block truncate font-mono text-xs text-muted-foreground" title={r.appKey}>{r.appKey}{r.retired ? " · no longer used" : ""}</span></td>
+                  <td className="px-3 py-2 text-muted-foreground">{r.owner.label}</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums" title={r.measureError ?? (r.measuredAt ? `measured ${when(r.measuredAt)}` : undefined)}>{r.s3Bytes != null ? bytes(r.s3Bytes) : r.measureError ? "error" : "—"}</td>
+                  <td className="px-3 py-2 text-right font-mono text-muted-foreground tabular-nums">{r.resticBytes != null ? bytes(r.resticBytes) : "—"}</td>
+                  <td className="px-3 py-2 text-right font-mono text-muted-foreground tabular-nums">{r.originalBytes != null ? bytes(r.originalBytes) : "—"}</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums">{r.backups}</td>
+                  <td className="px-4 py-2 text-muted-foreground">{r.lastGoodAt ? agoText(r.lastGoodAt) : "none"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section className="rounded-[14px] border bg-sidebar p-4" aria-label="Versions and retention">
+        <p className="font-heading text-base font-medium">Versions and retention</p>
+        <ul className="mt-2 grid gap-x-8 gap-y-1.5 text-[13px] md:grid-cols-2">
+          {b.retention.policies.map((p) => <li key={p.name}><HardDrive className="mr-1.5 inline size-3.5 text-muted-foreground" />{p.name}: keeps the newest {p.keepLast} backup{p.keepLast === 1 ? "" : "s"}{p.state !== "active" ? ` (${p.state})` : ""}</li>)}
+          <li>Older S3 object versions are removed by the bucket after {b.retention.olderVersionsDays} days; nobody can delete a version by request.</li>
+          <li>Leftovers of failed or cancelled runs are forgotten {b.retention.orphansAfterDays} day later by the daily upkeep.</li>
+          <li>The newest usable backup of an item is always kept, whatever happens to later runs.</li>
+          <li>Measured {t.oldestMeasurement ? `since ${when(t.oldestMeasurement)} at the oldest` : "after each backup"}; every repository again each day.</li>
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+// ---- Shared parts ------------------------------------------------------------------------------------------------------
 
 function Note({ tone, children, onClose }: { tone: Tone; children: ReactNode; onClose?: () => void }) {
   return (
@@ -257,166 +624,7 @@ function Options({ type, setType, secrets, setSecrets, decider }: { type: string
   );
 }
 
-// ---- The tree ---------------------------------------------------------------------------------------------------------
-
-function Tree({ w, sel, setSel, grp, reload }: { w: Workspace; sel: Selection; setSel: (s: Selection) => void; grp: (i: Item) => string; reload: () => void }) {
-  const [open, setOpen] = useState<Set<string>>(() => new Set(["all", ...w.groups.map((g) => g.id)]));
-  const [text, setText] = useState("");
-  const tog = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const match = (s: string) => !text || s.toLowerCase().includes(text.toLowerCase());
-  const items = w.items.filter((i) => match(`${i.name} ${i.key} ${w.servers.find((s) => s.id === i.serverId)?.name ?? "OpsX"}`));
-  const count = (l: Item[]) => l.filter((i) => sel.checked(i, grp(i))).length;
-  return (
-    <>
-    {!w.servers.length && <EmptyNote title="No server discovered yet">Run OpsX's connection command on your servers: each one is then discovered on its own and appears here. OpsX itself can be backed up already.</EmptyNote>}
-    <section className="overflow-hidden rounded-[14px] border bg-sidebar" aria-label="Environment">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3">
-        <TriBox label="Everything" state={stateOf(count(w.items), w.items.length)} onChange={(on) => setSel(sel.toggleAll(on))} />
-        <span className="min-w-0">
-          <span className="block font-heading text-base font-medium text-foreground">Everything</span>
-          <span className="block text-xs text-muted-foreground">Current and future: new servers and applications are included as they are discovered</span>
-        </span>
-        <Input className="ml-auto h-9 w-full sm:w-72" placeholder="Find a server, application or path" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find" />
-      </div>
-      <ul>
-        {w.groups.map((g) => {
-          const servers = w.servers.filter((s) => s.group === g.id);
-          const gItems = items.filter((i) => grp(i) === g.id);
-          const r = rollup(gItems);
-          const isOpen = open.has(g.id) || !!text;
-          return (
-            <li key={g.id} className="border-b last:border-0">
-              <Row depth={0} open={isOpen} onToggle={() => tog(g.id)}
-                box={<TriBox label={g.label} state={stateOf(count(gItems), gItems.length)} onChange={(on) => setSel(sel.toggleGroup(g.id, on, servers.map((s) => s.id), w.items))} />}
-                title={g.label} meta={<><Pill state={r.state} label={r.text} /><span className="text-xs text-muted-foreground">{servers.length + (g.id === "internal" ? 1 : 0)} server(s)</span></>} />
-              {isOpen && (
-                <ul>
-                  {g.id === "internal" && (
-                    <ServerNode key="opsx" server={{ id: OPSX, name: "OpsX", group: "internal", customer: null, environment: null, os: null, arch: null, provider: null, agentVersion: null, discoveredAt: null, discovery: "done", problems: [], ready: true }}
-                      items={items.filter((i) => i.serverId === OPSX)} other={[]} w={w} sel={sel} setSel={setSel} grp={grp} open={open} tog={tog} reload={reload} forceOpen={!!text} />
-                  )}
-                  {servers.map((s) => (
-                    <ServerNode key={s.id} server={s} items={items.filter((i) => i.serverId === s.id)} other={w.other.filter((o) => o.serverId === s.id && match(o.name))} w={w}
-                      sel={sel} setSel={setSel} grp={grp} open={open} tog={tog} reload={reload} forceOpen={!!text} />
-                  ))}
-                  {!servers.length && g.id !== "internal" && <li className="px-12 py-2 text-sm text-muted-foreground">No server here yet.</li>}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-    </>
-  );
-}
-
-// One level of the tree: one row height and one indent step per level; a thin guide line marks each level, so you
-// can follow a branch down (the delivery line's language, in grey). The chevron rotates rather than swapping icons.
-const INDENT = 1.5; // rem per level
-function Guides({ depth }: { depth: number }) {
-  return (
-    <>
-      {Array.from({ length: depth }, (_, i) => (
-        <span key={i} aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-border" style={{ left: `${1.5 + i * INDENT}rem` }} />
-      ))}
-    </>
-  );
-}
-function Row({ depth, open, onToggle, box, title, meta, children }: { depth: number; open?: boolean; onToggle?: () => void; box: ReactNode; title: ReactNode; meta?: ReactNode; children?: ReactNode }) {
-  return (
-    <div
-      className={cn("relative flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-4 transition-colors duration-(--dur-1) hover:bg-accent/50", depth === 0 && "bg-card/40")}
-      style={{ paddingLeft: `${1 + depth * INDENT}rem` }}
-    >
-      <Guides depth={depth} />
-      {onToggle ? (
-        <button type="button" className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground" aria-expanded={!!open} aria-label={open ? "Close" : "Open"} onClick={onToggle}>
-          <ChevronRight className={cn("size-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />
-        </button>
-      ) : <span className="w-6 shrink-0" />}
-      {box}
-      <span className={cn("min-w-0 flex-1 basis-40 break-words text-foreground", depth === 0 ? "text-[15px] font-medium" : depth === 1 ? "text-sm font-medium" : "text-sm")}>{title}</span>
-      <span className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">{meta}</span>
-      {children}
-    </div>
-  );
-}
-
-function ServerNode({ server: s, items, other, w, sel, setSel, grp, open, tog, reload, forceOpen }: { server: Server; items: Item[]; other: Other[]; w: Workspace; sel: Selection;
-  setSel: (s: Selection) => void; grp: (i: Item) => string; open: Set<string>; tog: (id: string) => void; reload: () => void; forceOpen: boolean }) {
-  const isOpen = open.has(s.id) || forceOpen;
-  const r = rollup(items);
-  const n = items.filter((i) => sel.checked(i, grp(i))).length;
-  return (
-    <li className="border-t">
-      <Row depth={1} open={isOpen} onToggle={() => tog(s.id)}
-        box={<TriBox label={s.name} state={stateOf(n, items.length)} disabled={!items.length} onChange={(on) => setSel(sel.toggleServer(s.id, on, items))} />}
-        title={<>{s.name}{s.id !== OPSX && <span className="ml-2 text-xs font-normal text-muted-foreground">{[s.os, s.arch, s.provider && s.provider !== "unknown" ? s.provider.toUpperCase() : null, s.environment].filter(Boolean).join(" · ")}</span>}</>}
-        meta={<>{s.problems.length > 0 && <Pill state="stale" label={`${s.problems.length} note(s)`} />}<Pill state={r.state} label={r.text} /></>} />
-      {isOpen && (
-        <div className="relative pb-2">
-          {(s.problems.length > 0 || (s.id !== OPSX && s.discoveredAt)) && (
-            <div className="relative space-y-0.5 pr-4 pb-1" style={{ paddingLeft: `${1 + 2 * INDENT + 1.5 + 0.75}rem` }}>
-              <Guides depth={2} />
-              {s.problems.map((p) => <p key={p} className="text-[13px] text-status-warn">{p}</p>)}
-              {s.id !== OPSX && s.discoveredAt && <p className="text-[13px] text-muted-foreground"><Explain>{`Discovered ${agoText(s.discoveredAt)}. Its system information (OS, packages, services, network, firewall) is saved with every backup of it.`}</Explain></p>}
-            </div>
-          )}
-          {w.categories.map((c) => {
-            const list = items.filter((i) => i.category === c.id);
-            if (!list.length) return null;
-            const id = `${s.id}:${c.id}`;
-            const cOpen = open.has(id) || forceOpen || list.length <= 3;
-            const cn2 = list.filter((i) => sel.checked(i, grp(i))).length;
-            const cr = rollup(list);
-            return (
-              <div key={c.id}>
-                <Row depth={2} open={cOpen} onToggle={() => tog(id)}
-                  box={<TriBox label={c.label} state={stateOf(cn2, list.length)} onChange={(on) => { let x = sel; for (const i of list) if (sel.checked(i, grp(i)) !== on) x = x.toggleItem(i, grp(i)); setSel(x); }} />}
-                  title={<span className="font-normal">{c.label}</span>} meta={<Pill state={cr.state} label={cr.text} />} />
-                {cOpen && list.map((i) => <ItemRow key={i.key} it={i} checked={sel.checked(i, grp(i))} onToggle={() => setSel(sel.toggleItem(i, grp(i)))} reload={reload} />)}
-              </div>
-            );
-          })}
-          {other.length > 0 && <OtherList list={other} />}
-          {s.id !== OPSX && <AddPath serverId={s.id} reload={reload} />}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function ItemRow({ it, checked, onToggle, reload }: { it: Item; checked: boolean; onToggle: () => void; reload: () => void }) {
-  const [open, setOpen] = useState(false);
-  const p = (it.job?.progress ?? {}) as Record<string, unknown>;
-  return (
-    <div className={cn("relative transition-colors duration-(--dur-1)", checked && "bg-primary/[0.04]")}>
-      <Guides depth={3} />
-      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pr-4 transition-colors duration-(--dur-1) hover:bg-accent/50" style={{ paddingLeft: `${1 + 3 * INDENT}rem` }}>
-        <span className="w-6 shrink-0" />
-        <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={checked} onChange={onToggle} aria-label={it.name} />
-        <button type="button" className="group/it flex min-w-0 flex-1 basis-40 items-center gap-1.5 text-left text-sm text-foreground" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className="min-w-0 break-words group-hover/it:underline group-hover/it:underline-offset-4">{it.name}</span>
-          {!it.consistent && <span className="shrink-0 text-xs text-muted-foreground">· files only</span>}
-          <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) ease-(--ease-out)", !open && "-rotate-90")} />
-        </button>
-        <span className="flex flex-wrap items-center gap-x-4 text-[13px] text-muted-foreground tabular-nums">
-          <Pill state={it.status.state} label={it.status.label} />
-          {it.status.state === "saving" && p.bytesIn != null && <span className="tabular-nums">{bytes(Number(p.bytesIn))}{p.bytesTotal ? ` of ${bytes(Number(p.bytesTotal))}` : ""}{p.rate ? ` · ${bytes(Number(p.rate))}/s` : ""}</span>}
-          {it.lastGoodAt && <span>saved {agoText(it.lastGoodAt)}</span>}
-          {it.nextRunAt && <span>next {when(it.nextRunAt)}</span>}
-          {it.storedBytes != null && <span>{bytes(it.storedBytes)} in S3</span>}
-        </span>
-      </div>
-      {open && <ItemDetails it={it} reload={reload} />}
-    </div>
-  );
-}
-
 function ItemDetails({ it, reload }: { it: Item; reload: () => void }) {
-  const me = useAuth().me?.user;
-  const decider = me?.role === "soc_lead" || me?.role === "admin";
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const job = it.job;
@@ -430,7 +638,7 @@ function ItemDetails({ it, reload }: { it: Item; reload: () => void }) {
     ...(it.notes.length ? [["Notes", it.notes.join(" ")] as [string, ReactNode]] : []),
   ];
   return (
-    <div className="relative space-y-2 pr-4 pb-3 text-[13px]" style={{ paddingLeft: `${1 + 3 * INDENT + 3.5}rem` }}>
+    <div className="space-y-2 px-4 pb-3 pl-11 text-[13px]">
       <dl className="grid gap-x-4 gap-y-1 rounded-[10px] border bg-card px-3 py-2.5 sm:grid-cols-[10rem_1fr]">{lines.map(([kk, v]) => <Fragment key={kk}><dt className="text-muted-foreground">{kk}</dt><dd>{v}</dd></Fragment>)}</dl>
       {it.missing.length > 0 && (
         <div><p className="font-medium text-status-warn">Not in the last backup</p><ul className="list-disc pl-4">{it.missing.map((m) => <li key={m.name}><span className="font-medium">{m.name}</span>: {m.detail}</li>)}</ul></div>
@@ -442,29 +650,7 @@ function ItemDetails({ it, reload }: { it: Item; reload: () => void }) {
         {job && ["pending_approval", "approved", "preparing", "running", "interrupted"].includes(job.state) && (
           <Button size="xs" variant="outline" disabled={busy} onClick={() => { setBusy(true); api.post(`/recovery/jobs/${job.id}/cancel`).then(reload, setErr).finally(() => setBusy(false)); }}>Stop</Button>
         )}
-        {it.packageId && decider && <Downloads packageId={it.packageId} />}
       </div>
-    </div>
-  );
-}
-
-function Downloads({ packageId }: { packageId: string }) {
-  const [open, setOpen] = useState(false);
-  const [pw, setPw] = useState("");
-  const [err, setErr] = useState<unknown>(null);
-  const files = useLoad(() => (open ? api.get<Array<{ name: string; bytes: number; folder: boolean; downloadable: boolean; files: number | null }>>(`/recovery/packages/${packageId}/files`) : Promise.resolve(null)), [open, packageId]);
-  if (!open) return <Button size="xs" variant="outline" onClick={() => setOpen(true)}>Download files</Button>;
-  return (
-    <div className="w-full space-y-1 rounded border p-2">
-      <Input type="password" className="h-7 w-48" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password to download" />
-      <ErrorBlock error={err} what="the download" />
-      <ul>{(files.data ?? []).map((f) => (
-        <li key={f.name} className="flex flex-wrap items-center gap-2">
-          <span>{f.folder ? `${f.name} (${f.files ?? "?"} files, as one .tar)` : f.name}</span><span className="text-muted-foreground">{bytes(f.bytes)}</span>
-          {f.downloadable ? <Button size="xs" variant="ghost" disabled={!pw} onClick={() => api.post<{ url: string }>(`/recovery/packages/${packageId}/download`, { password: pw, file: f.name }).then((r) => { window.location.href = r.url; }, setErr)}>Download</Button>
-            : <span className="text-muted-foreground">too large here: use Retrieve</span>}
-        </li>
-      ))}</ul>
     </div>
   );
 }
@@ -472,7 +658,7 @@ function Downloads({ packageId }: { packageId: string }) {
 function OtherList({ list }: { list: Other[] }) {
   const word = { excluded: "Left out (secret)", needs_method: "Needs its own tool", unknown: "Not recognised" } as const;
   return (
-    <Disclose title={`Not saved as files (${list.length})`} className="mt-2 mr-4 ml-[5.75rem]">
+    <Disclose title={`Not saved as files (${list.length})`}>
       <p className="mb-1 text-xs text-muted-foreground"><Explain>{"Listed so nothing is hidden. Secrets go in only when a SOC lead or admin includes them; programs that need their own tool can't be copied consistently while running; unknown programs can be saved through their folders (Files and directories) or recognised with a signature (Settings)."}</Explain></p>
       <ul className="text-xs">{list.map((o) => <li key={`${o.kind}${o.name}`} className="py-0.5"><span className="font-medium">{o.name}</span> — {word[o.state]}: {o.why}</li>)}</ul>
     </Disclose>
@@ -485,12 +671,12 @@ function AddPath({ serverId, reload }: { serverId: string; reload: () => void })
   const [err, setErr] = useState<unknown>(null);
   if (!open)
     return (
-      <div style={{ paddingLeft: `${1 + 2 * INDENT + 1.5 + 0.75}rem` }} className="pt-1">
+      <div>
         <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" onClick={() => setOpen(true)}><Plus className="size-3.5" />Add a folder or file</Button>
       </div>
     );
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-2 pr-4 text-[13px]" style={{ paddingLeft: `${1 + 2 * INDENT + 1.5 + 0.75}rem` }}>
+    <div className="flex flex-wrap items-center gap-2 text-[13px]">
       <Input className="h-7 w-72" placeholder="/opt/myapp/data or /etc/myapp.conf" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Path" />
       <Button size="xs" disabled={!path.startsWith("/")} onClick={() => api.post(`/recovery/servers/${serverId}/paths`, { path }).then(() => { setOpen(false); setPath(""); reload(); }, setErr)}>Add</Button>
       <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
@@ -579,42 +765,6 @@ function Schedules({ list, reload, edit }: { list: Schedule[]; reload: () => voi
         ))}
       </ul>
     </div>
-  );
-}
-
-// ---- Retrieve -----------------------------------------------------------------------------------------------------------
-
-function RetrievePanel({ sel, onClose }: { sel: Selection; onClose: () => void }) {
-  const [os, setOs] = useState<"linux" | "windows">("linux");
-  const [pw, setPw] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
-  const [res, setRes] = useState<{ script: string; expires: string | null; items: number; notSaved: Array<{ server: string; item: string; why: string }> } | null>(null);
-  return (
-    <section className="space-y-3 rounded-xl border bg-card p-4 text-sm" aria-label="Retrieve">
-      <p className="font-medium">Retrieve what is ticked onto another machine</p>
-      <p className="text-xs text-muted-foreground"><Explain>{"One command, run on the machine that needs the content: it fetches the newest saved copy of each item straight from S3 (nothing passes through OpsX or this computer), checks it, and writes RETRIEVAL.md with what was saved, what is missing and why, and each server's description. Any provider or machine: you choose later."}</Explain></p>
-      {!res && (
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1">For<select className={fieldCls} value={os} onChange={(e) => setOs(e.target.value as "linux" | "windows")}><option value="linux">Linux or macOS (bash)</option><option value="windows">Windows (PowerShell)</option></select></label>
-          <label className="flex flex-col gap-1">Your password<Input type="password" className="h-8 w-44" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
-          <Button size="sm" disabled={busy || !pw} onClick={() => { setBusy(true); setErr(null); api.post<typeof res>("/recovery/retrieve", { selection: sel.s, os, password: pw }).then(setRes, setErr).finally(() => setBusy(false)); }}>Make the command</Button>
-          <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      )}
-      <ErrorBlock error={err} what="the retrieval command" />
-      {res && (
-        <div className="space-y-2">
-          <p>{res.items} item(s). The command holds read-only sessions valid until {res.expires ? when(res.expires) : "one hour from now"} (AWS's limit for OpsX's sessions). If it stops (also when they expire), make a new command here and run it in the same folder: what is finished isn't fetched again. For very large moves, Export to S3 and your own AWS access have no time limit.</p>
-          {res.notSaved.length > 0 && <p className="text-status-warn">Not included: {res.notSaved.slice(0, 6).map((n) => `${n.server} · ${n.item}: ${n.why}`).join("; ")}</p>}
-          <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs">{res.script.slice(0, 3000)}{res.script.length > 3000 ? "\n…" : ""}</pre>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => void navigator.clipboard.writeText(res.script)}><Copy className="size-3.5" />Copy the command</Button>
-            <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
-          </div>
-        </div>
-      )}
-    </section>
   );
 }
 

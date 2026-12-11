@@ -233,6 +233,22 @@
   select option, select optgroup { background-color: var(--card); color: var(--fg); }
   select optgroup { color: var(--muted-fg); font-weight: 600; font-style: normal; }
 }
+/* Data moving along a verified hop (delivery-line.tsx): a strip of small dots, wider than the hop by one spacing, slid
+   by exactly that spacing, so the loop is seamless. Transform only. Amber and slower on a late or partial hop. */
+@layer components {
+  .ox-hop-flow { position: absolute; inset: 0; pointer-events: none; }
+  .ox-hop-flow::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: -24px; width: calc(100% + 24px);
+    background: radial-gradient(circle at 3px 50%, rgb(150 240 244 / 95%) 0 1.6px, transparent 2px) 0 0 / 24px 100% repeat-x;
+    animation: ox-hop 1.4s linear infinite;
+  }
+  .ox-hop-flow.slow::before { background-image: radial-gradient(circle at 3px 50%, rgb(255 224 150 / 95%) 0 1.6px, transparent 2px); animation-duration: 3.2s; }
+  .ox-hop-flow.v::before { left: 0; right: 0; top: -24px; bottom: auto; width: auto; height: calc(100% + 24px); background-position: 0 0; background-size: 100% 24px; background-repeat: repeat-y;
+    background-image: radial-gradient(circle at 50% 3px, rgb(150 240 244 / 95%) 0 1.6px, transparent 2px); animation-name: ox-hop-v; }
+  .ox-hop-flow.v.slow::before { background-image: radial-gradient(circle at 50% 3px, rgb(255 224 150 / 95%) 0 1.6px, transparent 2px); }
+}
+@keyframes ox-hop { to { transform: translateX(24px); } }
+@keyframes ox-hop-v { to { transform: translateY(24px); } }
 @keyframes ox-spin { to { transform: rotate(360deg); } }
 @keyframes ox-beat { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 55%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @keyframes ox-grow { from { transform: scaleY(0.05); } to { transform: scaleY(1); } }

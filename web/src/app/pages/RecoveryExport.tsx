@@ -215,7 +215,7 @@ export function JobsPanel({ serverId, servers = null, rows: given, reload: given
   );
 }
 
-// ---- History: verify, download, retrieve, delete ------------------------------------------------------------------------
+// ---- History: verify, hold, delete -------------------------------------------------------------------------------------
 
 /** Backup history. `servers`: only these servers' backups (the environment selector); null = all, OpsX's own included. */
 export function PackagesPanel({ serverId, appKey: app, bare, openFirst, servers = null }: { serverId?: string; appKey?: string; bare?: boolean; openFirst?: boolean; servers?: Set<string> | null }) {
@@ -271,7 +271,7 @@ export function PackagesPanel({ serverId, appKey: app, bare, openFirst, servers 
       {rows.length > limit && <Button size="xs" variant="ghost" onClick={() => setLimit(limit + 50)}>Show {Math.min(50, rows.length - limit)} more</Button>}
     </>
   );
-  return bare ? <div className="space-y-2">{body}</div> : <Panel title="History" note="Open a backup for its six results (each failed check with its reason), verification, export, retrieval and restore tests.">{body}</Panel>;
+  return bare ? <div className="space-y-2">{body}</div> : <Panel title="History" note="Open a backup for its results (each failed check with its reason), its files with their SHA-256, verification and restore tests.">{body}</Panel>;
 }
 
 type Act = (f: () => Promise<unknown>, done?: string) => Promise<void>;
@@ -279,8 +279,6 @@ type Act = (f: () => Promise<unknown>, done?: string) => Promise<void>;
 function S3BackupActions({ p, busy, act, role }: { p: PackageRow; busy: boolean; act: Act; role: string }) {
   const files = useLoad(() => api.get<Array<{ name: string; bytes: number; sha256: string; snapshot: string }>>(`/recovery/packages/${p.id}/files`), [p.id]);
   const [pw, setPw] = useState("");
-  const [os, setOs] = useState<"linux" | "windows">("linux");
-  const [script, setScript] = useState<{ text: string; expires: string | null } | null>(null);
   const decider = role === "soc_lead" || role === "admin";
   return (
     <div className="mt-2 space-y-3 rounded-xl border bg-card p-3">
@@ -296,36 +294,15 @@ function S3BackupActions({ p, busy, act, role }: { p: PackageRow; busy: boolean;
             <li key={f.name} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
               <span className="min-w-48 break-all font-mono">{f.name}</span>
               <span className="text-muted-foreground tabular-nums">{bytes(f.bytes)}</span>
-              {decider && <Button size="xs" variant="outline" className="ml-auto" disabled={busy || !pw} title={pw ? undefined : "Enter your password below first"} onClick={() => void act(async () => {
-                const r = await api.post<{ url: string }>(`/recovery/packages/${p.id}/download`, { password: pw, file: f.name });
-                window.location.assign(r.url);
-              })}>Download</Button>}
+              <span className="ml-auto font-mono text-[11px] text-muted-foreground" title={f.sha256}>sha256 {f.sha256.slice(0, 12)}</span>
             </li>
           ))}
         </ul>
       )}
-      {decider && (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input className="h-8 w-44" type="password" placeholder="Your password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />
-            <select className={fieldCls} value={os} onChange={(e) => setOs(e.target.value as "linux" | "windows")} aria-label="Operating system of the other machine">
-              <option value="linux">Linux</option><option value="windows">Windows (PowerShell)</option>
-            </select>
-            <Button size="sm" variant="outline" disabled={busy || !pw} onClick={() => void act(async () => {
-              const r = await api.post<{ script: string; expires: string | null }>(`/recovery/packages/${p.id}/retrieve`, { password: pw, os });
-              setScript({ text: r.script, expires: r.expires });
-            })}>Retrieval command</Button>
-          </div>
-          <p className="text-xs text-muted-foreground">Downloads come from S3 through OpsX, one file at a time; nothing is kept in OpsX. For large backups or another server, use the retrieval command: it fetches straight from S3 with a read-only session for this application only, checks every SHA-256, and installs nothing.</p>
-          {script && (
-            <div className="space-y-1">
-              <pre className="max-h-64 overflow-auto rounded-lg border bg-muted/40 p-2 font-mono text-[11px]">{script.text}</pre>
-              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><CopyButton text={script.text} label="Copy the command" /> Start it before {script.expires ? when(script.expires) : "one hour from now"}. It holds this backup's password: don't share it.</p>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Final improvements part 1 (owner): no download or retrieval here. Recovering without OpsX uses AWS, Restic and
+          the recovery key (docs/runbooks/recovery.md). */}
       <div className="flex flex-wrap items-center gap-2">
+        {role === "admin" && !p.held && <Input className="h-8 w-44" type="password" placeholder="Your password (to delete)" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => { await api.post(`/recovery/packages/${p.id}/verify`); }, "Reading every file back from S3; the result shows here when done.")}>Verify now</Button>
         {decider && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/hold`, { held: !p.held }))}>{p.held ? "Release hold" : "Hold"}</Button>}
         {role === "admin" && !p.held && <Button size="sm" variant="ghost" className="text-status-bad" disabled={busy || !pw} onClick={() => void act(() => api.post(`/recovery/packages/${p.id}/delete`, { password: pw }), "Deleted: its snapshots are forgotten; OpsX's upkeep frees the space.")}>Delete (password)</Button>}

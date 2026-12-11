@@ -18,7 +18,7 @@ import { EmptyNote, ErrorBlock, LoadingBlock, V3Page } from "../page";
 import { AddConnection } from "../add-connection";
 import { ago, agoText, pipOf, StatusPip, type PipState } from "../status";
 import { areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from "../ds";
-import { DeliveryLine } from "../delivery-line";
+import { DeliveryLine, HopLegend } from "../delivery-line";
 import { Explain } from "../explain";
 
 // Home · Command Center, in the OpsX design language (docs/design/DESIGN_LANGUAGE.md). Approved prototype:
@@ -374,17 +374,33 @@ export function PathView({ rows, envOf, portfolio, problems }: { rows: Overview[
                   },
                   { label: "OpsX", state: null, self: true, value: pf ? `${pf.checks.total} checks` : "—", note: pf ? (pf.status === "live" ? (pf.checks.unknown ? `${pf.checks.unknown} cannot be evaluated` : "all evaluated") : "onboarding: no alerts sent") : "" },
                 ]}
+                // Only a verified hop moves (owner, 11 Dec). Healthy checks prove data from the sources reaches Splunk,
+                // through collection; degraded checks prove it arrives late or partly. OpsX's own reads prove the last hop.
                 hops={[
-                  { s: telemetryBroken && env?.reachable ? "suspect" : "unknown", label: telemetryBroken && env?.reachable ? "probable break" : undefined },
-                  { s: env ? (env.reachable ? "ok" : "unknown") : "none", label: env ? (env.reachable ? "Splunk answers" : "no answer") : undefined },
-                  { s: env ? (freshRead ? "ok" : "unknown") : "none", label: env?.lastRead ? `read ${agoText(env.lastRead)}` : undefined },
+                  telemetryBroken && env?.reachable
+                    ? { s: "suspect", label: "probable break" }
+                    : { s: m.telemetry.condition === "healthy" ? "ok" : m.telemetry.condition === "degraded" ? "degraded" : "unknown" },
+                  !env
+                    ? { s: "none" }
+                    : m.telemetry.condition === "healthy"
+                      ? { s: "ok", label: "data arriving" }
+                      : m.telemetry.condition === "degraded"
+                        ? { s: "degraded", label: "late or partial" }
+                        : { s: "unknown", label: telemetryBroken ? "not arriving" : undefined },
+                  !env
+                    ? { s: "none" }
+                    : !env.reachable
+                      ? { s: "down", label: "no answer" }
+                      : freshRead
+                        ? { s: "ok", label: env.lastRead ? `read ${agoText(env.lastRead)}` : undefined }
+                        : { s: "degraded", label: env.lastRead ? `last read ${agoText(env.lastRead)}` : "not read yet" },
                 ]}
               />
             </div>
           );
         })}
       </div>
-      <p className="mt-3 px-0.5 text-xs text-muted-foreground"><Explain>{"Teal: observed and working. Purple dashes: where OpsX thinks the break is, a hypothesis until a person confirms it. Grey dashes: a hop OpsX can't observe directly."}</Explain></p>
+      <div className="mt-4 border-t border-border/60 pt-3"><HopLegend /></div>
     </>
   );
 }

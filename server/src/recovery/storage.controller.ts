@@ -3,7 +3,7 @@ import { GetBucketLocationCommand } from "@aws-sdk/client-s3";
 import { audit, clientIp } from "../audit";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query } from "../db";
-import { backupStorage, maintainRepo, usage, type RepoRow } from "./backup";
+import { backupStorage, maintainRepo, PRICE_GB_MONTH, usage, type RepoRow } from "./backup";
 import { assume, BUCKET, REGION, s3Client, whoAmI, type Storage } from "./s3";
 import { removeTestData, runStorageTest, type TestResult } from "./storage-test";
 import { passwordOk } from "./exports.controller";
@@ -90,6 +90,103 @@ export class BackupStorageController {
     const result = r.test_result && req.auth.user.role !== "admin" ? { checks: r.test_result.checks } : r.test_result; // the test password: admins only
     return { configured: true, bucket: r.bucket, region: r.region, accountId: r.account_id, testState: stale ? "failed" : r.test_state, testResult: result, testedAt: r.tested_at, testData: r.test_data, stale,
       usage: r.test_state === "passed" ? await usage() : null, obsolete: r.test_state === "passed" ? await obsoleteRepos() : [] };
+  }
+
+  /**
+   * Where the S3 storage goes (final improvements part 1, owner 11 Dec): every repository with what OpsX measured in S3
+   * (all object versions: the physical size, deduplicated and compressed by Restic, so nothing is counted twice), the
+   * original size of its newest complete backup, how many backups it holds, the newest complete one; totals by customer;
+   * and the daily measurements (growth). A person limited to some customers sees only theirs. Nothing is estimated
+   * except the monthly cost (S3 Standard price per GB-month).
+   */
+  @Get("breakdown")
+  @Roles("viewer", "engineer", "soc_lead", "admin")
+  async breakdown(@Req() req: AuthedRequest) {
+    const mine = req.auth.customers ? [...req.auth.customers] : null;
+    const repos = await query<{
+      id: string; server_id: string | null; server: string | null; app_key: string; customer_id: string; customer: string | null; s3_bytes: string | null;
+      s3_objects: string | null; stored_bytes: string | null; measured_at: Date | null; measure_error: string | null; retired_at: Date | null;
+      backups: number; original_bytes: string | null; last_good_at: Date | null; first_at: Date | null;
+    }>(
+      `SELECT r.id, r.server_id, s.name AS server, r.app_key, r.customer_id, c.name AS customer, r.s3_bytes, r.s3_objects, r.stored_bytes, r.measured_at,
+         r.measure_error, r.retired_at,
+         (SELECT count(*)::int FROM recovery_packages p WHERE p.repo_id = r.id AND p.deleted_at IS NULL) AS backups,
+         (SELECT p.bytes FROM recovery_packages p WHERE p.repo_id = r.id AND p.deleted_at IS NULL AND p.state = 'complete' ORDER BY p.created_at DESC LIMIT 1) AS original_bytes,
+         (SELECT max(p.created_at) FROM recovery_packages p WHERE p.repo_id = r.id AND p.deleted_at IS NULL AND p.state = 'complete' AND p.integrity_ok IS NOT FALSE) AS last_good_at,
+         (SELECT min(p.created_at) FROM recovery_packages p WHERE p.repo_id = r.id AND p.deleted_at IS NULL) AS first_at
+       FROM backup_repos r LEFT JOIN servers s ON s.id = r.server_id LEFT JOIN customers c ON c.id = r.customer_id
+       WHERE r.initialized_at IS NOT NULL AND ($1::uuid[] IS NULL OR r.customer_id = ANY($1::uuid[]))
+       ORDER BY r.s3_bytes DESC NULLS LAST`,
+      [mine],
+    );
+    const n = (v: string | null) => (v == null ? null : Number(v));
+    const owner = (r: (typeof repos)[number]) =>
+      r.customer ? { id: `customer:${r.customer_id}`, label: r.customer } : r.server_id ? { id: "shared", label: "Shared infrastructure" } : { id: "internal", label: "OpsX itself" };
+    const rows = repos.map((r) => ({
+      id: r.id,
+      serverId: r.server_id,
+      server: r.server ?? (r.server_id ? "Removed server" : "OpsX"),
+      appKey: r.app_key,
+      owner: owner(r),
+      s3Bytes: n(r.s3_bytes),
+      s3Objects: n(r.s3_objects),
+      resticBytes: n(r.stored_bytes),
+      originalBytes: n(r.original_bytes),
+      backups: r.backups,
+      lastGoodAt: r.last_good_at,
+      firstAt: r.first_at,
+      measuredAt: r.measured_at,
+      measureError: r.measure_error,
+      retired: !!r.retired_at,
+    }));
+    const byOwner = new Map<string, { id: string; label: string; s3Bytes: number; repositories: number; unmeasured: number; backups: number; originalBytes: number; lastGoodAt: Date | null; servers: Set<string> }>();
+    for (const r of rows) {
+      const o = byOwner.get(r.owner.id) ?? { ...r.owner, s3Bytes: 0, repositories: 0, unmeasured: 0, backups: 0, originalBytes: 0, lastGoodAt: null, servers: new Set<string>() };
+      o.s3Bytes += r.s3Bytes ?? 0;
+      o.repositories++;
+      if (r.s3Bytes == null) o.unmeasured++;
+      o.backups += r.backups;
+      o.originalBytes += r.originalBytes ?? 0;
+      if (r.lastGoodAt && (!o.lastGoodAt || r.lastGoodAt > o.lastGoodAt)) o.lastGoodAt = r.lastGoodAt;
+      o.servers.add(r.server);
+      byOwner.set(r.owner.id, o);
+    }
+    const price = (b: number) => Math.round((b / 1024 ** 3) * PRICE_GB_MONTH * 100) / 100;
+    const owners = [...byOwner.values()]
+      .map((o) => ({ ...o, servers: o.servers.size, estimatedMonthlyCost: price(o.s3Bytes) }))
+      .sort((a, b) => b.s3Bytes - a.s3Bytes);
+    const ids = repos.map((r) => r.id);
+    const samples = ids.length
+      ? await query<{ day: string; owner: string; bytes: string }>(
+          `SELECT x.day::text AS day, CASE WHEN c.id IS NOT NULL THEN 'customer:' || c.id WHEN r.server_id IS NOT NULL THEN 'shared' ELSE 'internal' END AS owner,
+             sum(x.s3_bytes)::text AS bytes
+           FROM backup_storage_samples x JOIN backup_repos r ON r.id = x.repo_id LEFT JOIN customers c ON c.id = r.customer_id
+           WHERE x.repo_id = ANY($1::uuid[]) AND x.day > CURRENT_DATE - 180 GROUP BY 1, 2 ORDER BY 1`,
+          [ids],
+        )
+      : [];
+    const policies = await query<{ name: string; keep_last: number; state: string }>("SELECT name, keep_last, state FROM backup_policies ORDER BY created_at").catch(() => []);
+    const total = rows.reduce((m, r) => m + (r.s3Bytes ?? 0), 0);
+    return {
+      total: {
+        s3Bytes: total,
+        estimatedMonthlyCost: price(total),
+        priceGbMonth: PRICE_GB_MONTH,
+        repositories: rows.length,
+        unmeasured: rows.filter((r) => r.s3Bytes == null).length,
+        oldestMeasurement: rows.map((r) => r.measuredAt).filter(Boolean).sort((a, b) => +a! - +b!)[0] ?? null,
+        lastGoodAt: rows.map((r) => r.lastGoodAt).filter(Boolean).sort((a, b) => +b! - +a!)[0] ?? null,
+        backups: rows.reduce((m, r) => m + r.backups, 0),
+      },
+      owners,
+      repositories: rows,
+      growth: samples.map((s) => ({ day: s.day, owner: s.owner, bytes: Number(s.bytes) })),
+      retention: {
+        policies: policies.map((p) => ({ name: p.name, keepLast: p.keep_last, state: p.state })),
+        olderVersionsDays: 30,
+        orphansAfterDays: 1,
+      },
+    };
   }
 
   /** Retires a repository no longer used, once OpsX has proved its files are in a newer backup of the item holding them
