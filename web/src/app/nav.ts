@@ -125,7 +125,6 @@ export const WORKSPACES: Workspace[] = [
         views: [
           { label: "Environments", to: "/splunk" },
           { label: "Server performance", to: "/splunk/performance" },
-          { label: "Splunk diagnostics", to: "/splunk/diagnostics" },
           { label: "Scheduled searches", to: "/splunk/searches" },
           { label: "Forwarders", to: "/splunk/forwarders" },
         ],

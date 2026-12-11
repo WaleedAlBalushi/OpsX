@@ -224,7 +224,7 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
             {t.self && <Row k="Note" v="This is the machine OpsX runs on: OpsX won't stop or restart Splunk here." />}
           </dl>
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" variant="outline"><Link to={`/splunk/diagnostics?server=${splunkId}`}><FileText /> Splunk diagnostics</Link></Button>
+            <Button asChild size="sm" variant="outline"><Link to={`/infrastructure/${splunkId}?tab=diagnostics`}><FileText /> Diagnostics</Link></Button>
             <Button asChild size="sm" variant="outline"><Link to="/aws/operations"><ShieldCheck /> Operations queue</Link></Button>
           </div>
           {admin && <SetupInline splunkId={splunkId} t={t} onDone={s.reload} />}

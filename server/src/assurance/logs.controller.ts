@@ -78,6 +78,9 @@ export class LogsController {
       return {
         ...base,
         error: `${read.patterns.kind.replace("_", " ")}: ${read.patterns.detail}`,
+        // Part 2: the kind on its own, so the page says which of connection, sign-in, permission, slow search or
+        // missing data it was, and what to do.
+        errorKind: read.patterns.kind,
       };
     const now = new Date();
     const patterns = rankPatterns(

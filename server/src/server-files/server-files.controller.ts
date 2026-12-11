@@ -73,8 +73,10 @@ export class ServerFilesController {
     const rows = await query<{
       id: string; name: string; os: string; address: string | null; instance_id: string | null; customer: string | null;
       view_roles: string[] | null; enabled: boolean | null; connection: string | null; host: string | null; os_name: string | null;
+      connection_kind: string | null;
     }>(
       `SELECT s.id, s.name, s.os, s.address, s.aws_instance_id AS instance_id, c.name AS customer, a.view_roles, a.enabled, k.name AS connection,
+         k.kind::text AS connection_kind,
          a.last_info->>'host' AS host, a.last_info->>'os' AS os_name
        FROM servers s LEFT JOIN customers c ON c.id = s.customer_id
        LEFT JOIN server_file_access a ON a.server_id = s.id LEFT JOIN connections k ON k.id = a.connection_id
@@ -86,6 +88,9 @@ export class ServerFilesController {
         id: r.id, name: r.name, os: r.os, address: r.address, instanceId: r.instance_id, customer: r.customer,
         configured: !!r.connection, connection: role === "admin" ? r.connection : null, enabled: r.enabled ?? false,
         viewRoles: r.view_roles ?? [], host: r.host, osName: r.os_name,
+        // How file reads reach the server (aws_ssm / ssh). Not a secret; part 2 shows it so "files readable" and "runs
+        // commands" (workflow execution bindings, a separate set-up) are never confused.
+        via: r.connection_kind,
         canView: !!r.connection && !!r.enabled && canView(role, { viewRoles: r.view_roles ?? [] }),
       })),
     };

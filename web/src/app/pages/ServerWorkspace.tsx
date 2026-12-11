@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from "react";
+import { LayoutGrid, Rows3, Server as ServerIcon } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { useLoad } from "../../ui";
@@ -6,9 +9,9 @@ import { useInScope } from "../../scope";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCrumb } from "../crumbs";
-import { EmptyNote, ErrorBlock, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ViewTabs } from "../page";
+import { EmptyNote, ErrorBlock, FilterChips, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ViewTabs } from "../page";
 import { ActivityPage } from "./Operations";
-import { StatusBadge } from "../status";
+import { StatusBadge, StatusIcon, type Tone } from "../status";
 import { EffectiveView, FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
 
 // Server workspace (IA restructure S1, docs/rebuild/IA_RESTRUCTURE.md §3): one place per machine. A server is
@@ -38,6 +41,8 @@ interface FileTarget {
   canView: boolean;
   customer: string | null;
   osName: string | null;
+  enabled?: boolean;
+  via?: string | null;
 }
 type CfgTarget = ConfigTarget & { serverId: string | null; instanceId: string | null };
 interface AwsRow {
@@ -56,46 +61,138 @@ function useServerFacts() {
   return { servers, splunkOf, filesOf, ready: !!servers.data && !!cfg.data && !!files.data };
 }
 
-function ServerTable({ rows, splunkOf, filesOf, showCustomer, linkFor = (s) => `/servers/${s.id}` }: { rows: ServerRow[]; splunkOf: (s: ServerRow) => CfgTarget | null; filesOf: (s: ServerRow) => FileTarget | null; showCustomer: boolean; linkFor?: (s: ServerRow) => string }) {
+const VIA: Record<string, string> = { aws_ssm: "AWS SSM", ssh: "SSH" };
+// Part 2: what OpsX can do with a server, as three separate answers. Reading files (the server's file-access
+// connection) and running approved commands (Automation's execution bindings) are different set-ups; a server can be
+// readable and still have no command route, and that is not "unreachable".
+function accessOf(s: ServerRow, f: FileTarget | null) {
+  const execVia = [...new Set(s.routes.filter((r) => r.usable).map((r) => VIA[r.kind] ?? r.kind))];
+  const files: { tone: Tone; word: string; detail: string } = !f?.configured
+    ? { tone: "unk", word: "Not set up", detail: "No file-access connection" }
+    : !f.enabled
+      ? { tone: "unk", word: "Switched off", detail: "Set up, switched off by an admin" }
+      : { tone: "ok", word: f.canView ? "Readable" : "Readable, not for your role", detail: `via ${VIA[f.via ?? ""] ?? "its connection"}` };
+  const commands: { tone: Tone; word: string; detail: string } = s.capability.available
+    ? { tone: "ok", word: "Available", detail: `via ${execVia.join(" and ") || "its route"}, each command still needs its rule and approval` }
+    : s.routes.length
+      ? { tone: "warn", word: "Blocked", detail: s.capability.why }
+      : { tone: "unk", word: "Not set up", detail: "No execution route in Automation › Access" };
+  const via = [...new Set([...(f?.configured && f.enabled && f.via ? [VIA[f.via] ?? f.via] : []), ...execVia])];
+  return { files, commands, via };
+}
+
+function ServerCards({ rows, splunkOf, filesOf, showCustomer, linkFor = (s) => `/servers/${s.id}`, title }: { rows: ServerRow[]; splunkOf: (s: ServerRow) => CfgTarget | null; filesOf: (s: ServerRow) => FileTarget | null; showCustomer: boolean; linkFor?: (s: ServerRow) => string; title?: string }) {
+  const [term, setTerm] = useState("");
+  const [focus, setFocus] = useState("");
+  const [compact, setCompact] = useState(rows.length > 24);
+  const [limit, setLimit] = useState(24);
+  const q = term.trim().toLowerCase();
+  const list = rows.filter((s) => {
+    const a = accessOf(s, filesOf(s));
+    if (q && !`${s.name} ${s.customer_name ?? "shared"} ${s.address ?? ""} ${s.aws_instance_id ?? ""} ${splunkOf(s)?.name ?? ""}`.toLowerCase().includes(q)) return false;
+    if (focus === "shared") return !s.customer_id;
+    if (focus === "nofiles") return a.files.tone !== "ok";
+    if (focus === "nocmd") return a.commands.tone !== "ok";
+    if (focus === "splunk") return !!splunkOf(s);
+    return true;
+  });
+  const count = (f: (s: ServerRow) => boolean) => rows.filter(f).length;
+  const shown = list.slice(0, limit);
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="pl-5">Server</TableHead>
-          {showCustomer && <TableHead>Customer</TableHead>}
-          <TableHead>Splunk</TableHead>
-          <TableHead>Files</TableHead>
-          <TableHead className="pr-5">Reachable by OpsX</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((s) => {
-          const sp = splunkOf(s);
-          const f = filesOf(s);
-          return (
-            <TableRow key={s.id}>
-              <TableCell className="pl-5">
-                <Link to={linkFor(s)} className="font-mono text-sm text-primary hover:underline">
-                  {s.name}
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {title && <h2 className="mr-2 font-heading text-base font-medium">{title}</h2>}
+        <FilterChips
+          label="Show servers"
+          value={focus}
+          onChange={setFocus}
+          options={[
+            { key: "", label: "All", count: rows.length },
+            { key: "splunk", label: "With Splunk", count: count((s) => !!splunkOf(s)) },
+            { key: "nofiles", label: "Files not readable", count: count((s) => accessOf(s, filesOf(s)).files.tone !== "ok"), tone: "unk" },
+            { key: "nocmd", label: "No command route", count: count((s) => accessOf(s, filesOf(s)).commands.tone !== "ok"), tone: "unk" },
+            ...(showCustomer ? [{ key: "shared", label: "Shared", count: count((s) => !s.customer_id) }] : []),
+          ]}
+        />
+        <Input type="search" aria-label="Search servers" placeholder="Search name, address, instance" className="ml-auto h-8 w-60" value={term} onChange={(e) => setTerm(e.target.value)} />
+        <div role="group" aria-label="Layout" className="inline-flex h-8 rounded-md border p-0.5">
+          <button type="button" aria-pressed={!compact} onClick={() => setCompact(false)} title="Cards" className={cn("grid w-8 place-items-center rounded text-muted-foreground hover:text-foreground", !compact && "bg-accent text-foreground")}><LayoutGrid className="size-4" /><span className="sr-only">Cards</span></button>
+          <button type="button" aria-pressed={compact} onClick={() => setCompact(true)} title="Compact list" className={cn("grid w-8 place-items-center rounded text-muted-foreground hover:text-foreground", compact && "bg-accent text-foreground")}><Rows3 className="size-4" /><span className="sr-only">Compact list</span></button>
+        </div>
+      </div>
+      {list.length === 0 && <p className="text-sm text-muted-foreground">No server matches.</p>}
+      {compact ? (
+        <div className="overflow-x-auto rounded-xl border bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-4">Server</TableHead>
+                {showCustomer && <TableHead>Owner</TableHead>}
+                <TableHead>Splunk</TableHead>
+                <TableHead>Files</TableHead>
+                <TableHead>Commands</TableHead>
+                <TableHead className="pr-4">Connected via</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.map((s) => {
+                const a = accessOf(s, filesOf(s));
+                return (
+                  <TableRow key={s.id}>
+                    <TableCell className="max-w-64 pl-4"><Link to={linkFor(s)} className="block truncate font-mono text-sm text-foreground hover:underline" title={s.name}>{s.name}</Link><span className="text-xs text-muted-foreground">{s.os === "linux" ? "Linux" : "Windows"}{s.environment ? ` · ${s.environment}` : ""}</span></TableCell>
+                    {showCustomer && <TableCell className="text-sm">{s.customer_name ?? <span className="text-muted-foreground">Shared</span>}</TableCell>}
+                    <TableCell className="max-w-48 truncate text-sm">{splunkOf(s)?.name ?? <span className="text-muted-foreground">—</span>}</TableCell>
+                    <TableCell><StatusBadge tone={a.files.tone} label={a.files.word} /></TableCell>
+                    <TableCell title={a.commands.detail}><StatusBadge tone={a.commands.tone} label={a.commands.word} /></TableCell>
+                    <TableCell className="pr-4 text-sm">{a.via.join(", ") || <span className="text-muted-foreground">nothing set up</span>}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          {shown.map((s) => {
+            const sp = splunkOf(s);
+            const a = accessOf(s, filesOf(s));
+            const line = (label: string, x: { tone: Tone; word: string; detail: string }) => (
+              <div className="grid grid-cols-[84px_minmax(0,1fr)] items-start gap-2">
+                <dt className="pt-0.5 text-xs text-muted-foreground">{label}</dt>
+                <dd className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-sm"><StatusIcon tone={x.tone} />{x.word}</span>
+                  <span className="block truncate text-xs text-muted-foreground" title={x.detail}>{x.detail}</span>
+                </dd>
+              </div>
+            );
+            return (
+              <li key={s.id}>
+                <Link to={linkFor(s)} className="group/card flex h-full flex-col gap-3 rounded-xl border bg-card p-4 transition-colors duration-(--dur-1) hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-muted-foreground"><ServerIcon className="size-4" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-sm font-medium text-foreground" title={s.name}>{s.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{s.os === "linux" ? "Linux" : "Windows"}{s.environment ? ` · ${s.environment}` : ""}{s.address ? ` · ${s.address}` : ""}</span>
+                    </span>
+                    {showCustomer && <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[11px]", s.customer_id ? "text-foreground" : "border-dashed text-muted-foreground")} title={s.customer_id ? "Belongs to this customer" : "Serves several customers"}>{s.customer_name ?? "Shared"}</span>}
+                  </div>
+                  <dl className="flex flex-col gap-2">
+                    {line("Splunk", sp ? { tone: "ok", word: sp.name, detail: s.splunk_host ? `host ${s.splunk_host}` : "Splunk on this server" } : { tone: "unk", word: "None linked", detail: "No Splunk environment on this server" })}
+                    {line("Files", a.files)}
+                    {line("Commands", a.commands)}
+                  </dl>
+                  <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2.5 text-xs text-muted-foreground">
+                    <span className="truncate">{a.via.length ? `Connected via ${a.via.join(" and ")}` : "No connection set up"}{s.aws_instance_id ? ` · ${s.aws_instance_id}` : ""}</span>
+                    <span className="shrink-0 text-primary opacity-0 transition-opacity group-hover/card:opacity-100">Open</span>
+                  </div>
                 </Link>
-                <div className="text-xs text-muted-foreground">
-                  {/* The environment label (production, lab) is optional; unset it is left out, not "no environment". */}
-                  {s.environment ? `${s.environment} · ` : ""}{s.os === "linux" ? "Linux" : "Windows"}
-                  {s.aws_instance_id ? ` · ${s.aws_instance_id}` : ""}
-                </div>
-              </TableCell>
-              {showCustomer && <TableCell className="text-sm">{s.customer_name ?? <span className="text-muted-foreground">Shared</span>}</TableCell>}
-              <TableCell className="text-sm">{sp ? sp.name : <span className="text-muted-foreground">—</span>}</TableCell>
-              <TableCell className="text-sm">{f?.configured ? (f.canView ? "Readable" : "Set up, not for your role") : <span className="text-muted-foreground">Not set up</span>}</TableCell>
-              <TableCell className="max-w-72 pr-5 whitespace-normal">
-                <StatusBadge tone={s.capability.available ? "ok" : "unk"} label={s.capability.available ? "Yes" : "No"} />
-                <div className="mt-1 text-xs text-muted-foreground">{s.capability.why}</div>
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {list.length > limit && <Button size="sm" variant="ghost" className="self-start" onClick={() => setLimit(limit + 48)}>Show {Math.min(48, list.length - limit)} more of {list.length - limit}</Button>}
+    </div>
   );
 }
 
@@ -109,7 +206,7 @@ export function ServersPage() {
     <V3Page>
       <PageHeader
         title={servers.data ? `${list.length} registered server${list.length === 1 ? "" : "s"}` : "Servers"}
-        sub="Every machine OpsX knows, with its customer (or shared), its Splunk and its file reader. Open one for its workspace: health, Splunk control, files and configuration."
+        sub="Every machine OpsX knows: who owns it, its Splunk, whether OpsX can read its files and whether it can run approved commands on it. Open one for its workspace."
         actions={<Button asChild size="sm" variant="outline"><Link to="/workflows/servers">Register servers</Link></Button>}
       />
       <ViewTabs />
@@ -121,9 +218,7 @@ export function ServersPage() {
         </EmptyNote>
       )}
       {ready && list.length > 0 && (
-        <Section title="Servers" description="Shared servers serve several customers and are never counted as one customer's." flush>
-          <ServerTable rows={list} splunkOf={splunkOf} filesOf={filesOf} showCustomer />
-        </Section>
+        <ServerCards rows={list} splunkOf={splunkOf} filesOf={filesOf} showCustomer />
       )}
     </V3Page>
   );
@@ -143,11 +238,10 @@ export function CustomerServers({ customerId }: { customerId: string }) {
           No server registered for this customer yet. Register servers in <Link to="/workflows/servers" className="text-primary hover:underline">Automation › Access › Servers</Link>.
         </p>
       )}
-      {ready && mine.length > 0 && <ServerTable rows={mine} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} linkFor={(s) => `/customers/${customerId}/environment?server=${s.id}`} />}
+      {ready && mine.length > 0 && <div className="px-5"><ServerCards rows={mine} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} linkFor={(s) => `/customers/${customerId}/environment?server=${s.id}`} /></div>}
       {ready && shared.length > 0 && (
-        <div className="mt-4 space-y-2">
-          <p className="px-5 text-xs font-medium text-muted-foreground">Shared servers (not this customer's alone)</p>
-          <ServerTable rows={shared} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} linkFor={(s) => `/customers/${customerId}/environment?server=${s.id}`} />
+        <div className="mt-5 px-5">
+          <ServerCards title="Shared servers it relies on" rows={shared} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} linkFor={(s) => `/customers/${customerId}/environment?server=${s.id}`} />
         </div>
       )}
     </Section>
@@ -234,7 +328,7 @@ export function EmbeddedServer({ id, tab, mode, hrefFor }: { id: string; tab: st
       <div className="min-w-0">
         <h2 className="flex flex-wrap items-center gap-2 font-heading text-lg font-medium">
           <span className="font-mono">{v.s.name}</span>
-          <StatusBadge tone={v.s.capability.available ? "ok" : "unk"} label={v.s.capability.available ? "Reachable by OpsX" : "Not reachable by OpsX"} />
+          <StatusBadge tone={v.s.capability.available ? "ok" : "unk"} label={v.s.capability.available ? "Commands available" : "No command route"} />
         </h2>
         <p className="text-sm text-muted-foreground">
           Server · {v.s.environment ? `${v.s.environment} · ` : ""}{v.s.os === "linux" ? "Linux" : "Windows"}
@@ -291,12 +385,21 @@ function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTa
           ))}
         </dl>
       </Section>
-      <Section className="xl:col-span-5" title="How OpsX reaches it" description="Reaching a server allows nothing by itself: each action has its own rule and approvals.">
+      <Section className="xl:col-span-5" title="How OpsX reaches it" description="Reading files and running commands are separate set-ups. Reaching a server allows nothing by itself: each action has its own rule and approvals.">
         <div className="space-y-3 text-sm">
-          <p className="flex flex-wrap items-center gap-2">
-            <StatusBadge tone={s.capability.available ? "ok" : "unk"} label={s.capability.available ? "Reachable" : "Not reachable"} />
-            <span className="text-muted-foreground">{s.capability.why}</span>
-          </p>
+          {(() => {
+            const a = accessOf(s, fileT);
+            return (
+              <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2">
+                <dt className="text-muted-foreground">Files</dt>
+                <dd className="flex flex-wrap items-center gap-2"><StatusBadge tone={a.files.tone} label={a.files.word} /><span className="text-muted-foreground">{a.files.detail}</span></dd>
+                <dt className="text-muted-foreground">Commands</dt>
+                <dd className="flex flex-wrap items-center gap-2"><StatusBadge tone={a.commands.tone} label={a.commands.word} /><span className="text-muted-foreground">{a.commands.detail}</span></dd>
+                <dt className="text-muted-foreground">Connected via</dt>
+                <dd>{a.via.join(", ") || <span className="text-muted-foreground">nothing set up</span>}</dd>
+              </dl>
+            );
+          })()}
           {s.routes.length > 0 && (
             <ul className="divide-y rounded-lg border bg-card">
               {s.routes.map((r) => (

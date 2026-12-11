@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { LineChart } from "../charts";
+import { SplunkDiagnostics } from "./SplunkOps";
 import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
@@ -310,6 +311,8 @@ const VIEWS = [
   { key: "health", label: "Health & queues" },
   // Phase 2 (ADR-0011): service status, start/stop/restart, splunkd.log, through the operations engine.
   { key: "control", label: "Control" },
+  // Part 2: splunkd.log diagnostics live here, with the server they read (was a shared tab).
+  { key: "diagnostics", label: "Diagnostics" },
 ] as const;
 
 // A Splunk environment. A customer's own Splunk always opens inside that customer's workspace (IA restructure: one place
@@ -359,6 +362,7 @@ export function EnvironmentPage({ envId, embedded = false }: { envId?: string; e
       )}
       {view === "performance" && <Performance d={data} hours={hours} setHours={setHours} host={host} now={now} notGreen={notGreen} />}
       {view === "control" && <SplunkControl splunkId={id} />}
+      {view === "diagnostics" && <SplunkDiagnostics server={id} />}
     </>
   );
   if (embedded)
@@ -690,7 +694,7 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
         <Section
           title="Internal diagnostics"
           description="splunkd.log, last 24 h, read-only"
-          action={<MoreLink to={`/splunk/diagnostics?server=${e.id}`}>Diagnostics</MoreLink>}
+          action={<MoreLink to={`/infrastructure/${e.id}?tab=diagnostics`}>Diagnostics</MoreLink>}
           className={worth.some((p) => p.level === "ERROR" || p.level === "FATAL") ? "border-status-warn/40" : undefined}
         >
           {diag.error || diag.data?.error ? (

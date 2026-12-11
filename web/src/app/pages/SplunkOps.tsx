@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ChevronRight, Copy, ScrollText } from "lucide-react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
@@ -544,6 +544,7 @@ interface Summary {
   readAt: string;
   source: string;
   error: string | null;
+  errorKind?: string;
   totals?: { errors: number; warnings: number; patterns: number; worth: number; fresh: number; hidden: number };
   capped?: boolean;
   chart?: Array<Record<string, number | string>> | null;
@@ -576,13 +577,43 @@ const TEXT_OK = /^[A-Za-z0-9 .:/=-]{0,60}$/;
 const rangeLabel = (r: string) => (r === "4h" ? "last 4 hours" : `last ${r.replace("d", "")} day${r === "1d" ? "" : "s"}`);
 const at = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—");
 const levelTone = (l: string): Tone => (l === "WARN" ? "warn" : "bad");
+// What a failed read means, by the connector's failure kind (connectors/http.ts), and the next step for each.
+const READ_FAILURE: Record<string, [string, string]> = {
+  unreachable: ["no connection", "OpsX couldn't open a connection to the Splunk management port (8089). Check the network path, security group or firewall, and the tunnel if one is used; run the Connection Doctor."],
+  timeout: ["the search didn't answer in time", "Splunk accepted the connection but the search took longer than 30 s. Try a shorter range; check whether splunkd is overloaded."],
+  auth_failed: ["sign-in refused", "Splunk rejected OpsX's token or account. Renew it in Settings › Connections."],
+  permission_denied: ["missing permission", "OpsX's Splunk role can't search the _internal index. Add it to the role's allowed indexes."],
+  untrusted_certificate: ["certificate not trusted", "The server's certificate changed or isn't trusted. Review and trust it in Settings › Connections."],
+  unavailable: ["Splunk unavailable", "Splunk answered that the service is unavailable (restarting or overloaded)."],
+  bad_response: ["unexpected answer", "Splunk answered with something OpsX couldn't read."],
+};
 
+// Part 2 (owner): diagnostics live with the Splunk server they read, as its Diagnostics view (EnvironmentPage), where
+// the engineer already has the server in context. The old shared address opens the chosen server's view.
 export function DiagnosticsPage() {
   const inScope = useInScope();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const servers = useLoad(() => api.get<Array<{ id: string; name: string; customer_id: string | null; customer_name: string | null }>>("/infrastructure"));
   const list = (servers.data ?? []).filter((s) => inScope(s.customer_id));
   const server = list.find((s) => s.id === params.get("server"))?.id ?? list[0]?.id ?? "";
+  if (servers.data && server) {
+    const p = new URLSearchParams(params);
+    p.delete("server");
+    p.set("tab", "diagnostics");
+    return <Navigate to={`/infrastructure/${server}?${p}`} replace />;
+  }
+  return (
+    <SplunkFrame title="Splunk diagnostics" sub="Diagnostics open from a Splunk server's own page.">
+      <ErrorBlock error={servers.error} what="the Splunk servers" />
+      {!servers.data && !servers.error && <LoadingBlock rows={3} />}
+      {servers.data && list.length === 0 && <EmptyNote title="No Splunk connection">No Splunk connection for this customer yet.</EmptyNote>}
+    </SplunkFrame>
+  );
+}
+
+/** splunkd.log diagnostics for one Splunk server: patterns, new or rising errors, where they come from, the real lines. */
+export function SplunkDiagnostics({ server }: { server: string }) {
+  const [params, setParams] = useSearchParams();
   const range = /^(4h|([1-9]|[12][0-9]|30)d)$/.test(params.get("range") ?? "") ? params.get("range")! : "1d";
   const [days, setDays] = useState(range.endsWith("d") ? range.replace("d", "") : "");
   useEffect(() => setDays(range.endsWith("d") ? range.replace("d", "") : ""), [range]);
@@ -623,19 +654,17 @@ export function DiagnosticsPage() {
   const view = (p: Pattern) => setLines({ title: p.pattern, level: p.level, component: p.component, pattern: p.id });
   const t = d?.totals;
   return (
-    <SplunkFrame
-      title={!t ? "Splunk diagnostics" : t.fresh ? `${t.fresh} new or rising error pattern${t.fresh > 1 ? "s" : ""}` : t.worth ? `${t.worth} pattern${t.worth > 1 ? "s" : ""} worth a look, none new` : "Nothing worth a look"}
-      tone={!t ? undefined : t.fresh ? "bad" : t.worth ? "warn" : "ok"}
-      sub="What went wrong inside Splunk (splunkd.log), grouped into patterns, with the noise folded away. Read-only: nothing runs on the server."
-      actions={d && !d.error && <Button onClick={() => setLines({ title: `All errors · ${rangeLabel(range)}`, level: "errors" })}><ScrollText /> All errors</Button>}
-    >
-      <ErrorBlock error={servers.error} what="the Splunk servers" />
-      {servers.data && list.length === 0 && <EmptyNote title="No Splunk connection">No Splunk connection for this customer yet.</EmptyNote>}
-      {list.length > 0 && (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="flex items-center gap-2 font-heading text-base font-medium">
+          {t && <StatusIcon tone={t.fresh ? "bad" : t.worth ? "warn" : "ok"} />}
+          {!t ? "Splunk diagnostics" : t.fresh ? `${t.fresh} new or rising error pattern${t.fresh > 1 ? "s" : ""}` : t.worth ? `${t.worth} pattern${t.worth > 1 ? "s" : ""} worth a look, none new` : "Nothing worth a look"}
+        </h3>
+        <span className="text-sm text-muted-foreground">splunkd.log, grouped into patterns, noise folded away. Read-only.</span>
+        {d && !d.error && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setLines({ title: `All errors · ${rangeLabel(range)}`, level: "errors" })}><ScrollText /> All errors</Button>}
+      </div>
+      {server && (
         <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Splunk server" value={server} onChange={(e) => set("server", e.target.value)} className="h-9 rounded-md border bg-transparent px-2 text-sm">
-            {list.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.customer_name ?? "shared"}</option>)}
-          </select>
           <Seg label="Time range" value={PRESETS.some(([k]) => k === range) ? range : ""} onChange={(v) => set("range", v)} options={PRESETS} />
           <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
             Last
@@ -664,7 +693,9 @@ export function DiagnosticsPage() {
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-status-bad/30 bg-status-bad/8 px-4 py-3 text-sm">
           <StatusIcon tone="bad" className="mt-0.5" />
           <span>
-            <strong>Couldn't read splunkd.log from {d.connection.name}.</strong> {d.error}. The OpsX role needs read access to the <code>_internal</code> index (see the Splunk integration guide). This says nothing about whether Splunk itself is healthy.
+            <strong>Couldn't read splunkd.log from {d.connection.name}: {READ_FAILURE[d.errorKind ?? ""]?.[0] ?? "the read failed"}.</strong> {READ_FAILURE[d.errorKind ?? ""]?.[1] ?? "See the detail below."}{" "}
+            This says nothing about whether Splunk itself is healthy.
+            <span className="mt-1 block font-mono text-xs text-muted-foreground">{d.error}</span>
           </span>
         </div>
       )}
@@ -740,7 +771,7 @@ export function DiagnosticsPage() {
         </>
       )}
       <LinesSheet server={server} serverName={d?.connection.name ?? ""} range={range} filter={lines} onClose={() => setLines(null)} />
-    </SplunkFrame>
+    </div>
   );
 }
 
