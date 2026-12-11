@@ -16,6 +16,7 @@ import { CopyButton } from "./SplunkConfig";
 import { CustomerAllowanceSheet } from "./CustomerAllowance";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { Explain } from "../explain";
 
 // Administration · Connections (V3). Onboarding & doctor, the connections themselves, notifications and the
 // integration catalog. Owner APIs: /api/connections (+ /test, /discover, /notify-test, /trust-certificate),
@@ -303,7 +304,7 @@ export function OnboardingPage() {
               </Section>
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">Read-only accounts only. Secrets are kept encrypted and never displayed. Add, trust certificates, discover or delete under Connections.</p>
+          <p className="text-xs text-muted-foreground"><Explain>{"Read-only accounts only. Secrets are kept encrypted and never displayed. Add, trust certificates, discover or delete under Connections."}</Explain></p>
         </>
       )}
     </ConnectionsFrame>
@@ -723,7 +724,7 @@ export function IntegrationsPage() {
           })}
         </ul>
       )}
-      <p className="text-xs text-muted-foreground">Reading is always read-only. Commands use a separate role and pass the allow-list and, where the policy says so, an approval.</p>
+      <p className="text-xs text-muted-foreground"><Explain>{"Reading is always read-only. Commands use a separate role and pass the allow-list and, where the policy says so, an approval."}</Explain></p>
     </ConnectionsFrame>
   );
 }

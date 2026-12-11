@@ -12,6 +12,7 @@ import {
   ViewTabs,
 } from "../console/ds";
 import { Card, Meter, Tag, type DeckTone } from "../console/deck";
+import { Explain } from "../app/explain";
 
 // Cost & Budgets (B1): what the account costs, whether a budget is close, and where money may be wasted. Every amount
 // is AWS's own (Cost Explorer, Budgets, Cost Optimization Hub, Free Tier). OpsX adds only comparisons of those numbers
@@ -547,14 +548,7 @@ function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
                   }
                 >
                   {anomalies.length === 0 && s.increases.length === 0 ? (
-                    <p className="dk-note">
-                      No anomaly reported by AWS Cost Anomaly Detection
-                      {parts.anomalies && parts.anomalies.state !== "ok"
-                        ? ` (${PART_WORD[parts.anomalies.state][0].toLowerCase()})`
-                        : ""}
-                      , and no service whose last 7 days clearly grew against
-                      the 7 before.
-                    </p>
+                    <p className="dk-note"><Explain>{`No anomaly reported by AWS Cost Anomaly Detection${parts.anomalies && parts.anomalies.state !== "ok" ? ` (${PART_WORD[parts.anomalies.state][0].toLowerCase()})` : ""}, and no service whose last 7 days clearly grew against the 7 before.`}</Explain></p>
                   ) : (
                     <ul className="dk-lines aws-timeline">
                       {anomalies.map((a) => (
@@ -640,15 +634,7 @@ function CostBody({ b, reload }: { b: Billing; reload: () => void }) {
                     </ul>
                   )}
                   {recs.length === 0 && (
-                    <p className="dk-note">
-                      {parts.recommendations?.state === "not_enabled"
-                        ? "Cost Optimization Hub isn't enabled for this account (no additional charge to enable; OpsX never enables it)."
-                        : parts.recommendations?.state === "ok"
-                          ? "AWS has no savings recommendation for this account."
-                          : parts.recommendations
-                            ? `AWS recommendations: ${PART_WORD[parts.recommendations.state][0].toLowerCase()}.`
-                            : "AWS recommendations not read yet."}
-                    </p>
+                    <p className="dk-note"><Explain>{parts.recommendations?.state === "not_enabled" ? "Cost Optimization Hub isn't enabled for this account (no additional charge to enable; OpsX never enables it)." : parts.recommendations?.state === "ok" ? "AWS has no savings recommendation for this account." : parts.recommendations ? `AWS recommendations: ${PART_WORD[parts.recommendations.state][0].toLowerCase()}.` : "AWS recommendations not read yet."}</Explain></p>
                   )}
                   {c.data.idle.length > 0 && (
                     <ul className="dk-lines aws-timeline">
@@ -1238,10 +1224,7 @@ export function PolicyCard() {
       title="Read-only billing policy"
       note={`${p.data.lines.length} actions`}
     >
-      <p className="dk-note">
-        Attach to the billing role. Cost Explorer actions are charged per
-        request by AWS; the others are free reads.
-      </p>
+      <p className="dk-note"><Explain>{"Attach to the billing role. Cost Explorer actions are charged per request by AWS; the others are free reads."}</Explain></p>
       <pre className="aws-pre">{JSON.stringify(p.data.document, null, 2)}</pre>
       <ul className="dk-lines aws-timeline">
         {p.data.lines.map((l) => (
@@ -1467,10 +1450,7 @@ export function Increases({ c }: { c: Cost }) {
                 Resources OpsX saw change in the window (OpsX correlation)
               </h3>
               {x.changesNear.length === 0 ? (
-                <p className="dk-note">
-                  None of the resource types this service bills was created,
-                  deleted or resized.
-                </p>
+                <p className="dk-note"><Explain>{"None of the resource types this service bills was created, deleted or resized."}</Explain></p>
               ) : (
                 <ul className="dk-lines aws-timeline">
                   {x.changesNear.map((ch) => (

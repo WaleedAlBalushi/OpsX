@@ -21,6 +21,7 @@ import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Meter, More
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
 import { SplunkControl } from "./SplunkControl";
+import { Explain } from "../explain";
 
 // Infrastructure & Cloud · Splunk (V3). Environments: "Is each customer's Splunk reachable and working?" Environment:
 // "What does OpsX read from this Splunk, and why is it under pressure?" Lost access is "Integration unavailable",
@@ -583,7 +584,7 @@ function Performance({
                 ))}
               </ul>
             )}
-            <p className="border-t pt-3 text-xs text-muted-foreground">Sources: Splunk _introspection (Hostwide, Partitions) and server/health/splunkd. The 5 GB line is Splunk's default minFreeSpace, not read from this server.</p>
+            <p className="border-t pt-3 text-xs text-muted-foreground"><Explain>{"Sources: Splunk _introspection (Hostwide, Partitions) and server/health/splunkd. The 5 GB line is Splunk's default minFreeSpace, not read from this server."}</Explain></p>
           </div>
         </Section>
       </div>

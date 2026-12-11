@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { ErrorBlock } from "../page";
 import { agoText } from "../status";
 import { logFilterFor, logTokens } from "../conf-text";
+import { Explain } from "../explain";
 
 // Phase 4 additions to the explorers: what a setting means (from the server's own Splunk spec file), the Splunk
 // service as Splunk Control last read it, related splunkd.log lines, and Save as evidence to an investigation.
@@ -64,7 +65,7 @@ export function SettingMeaning({ base, conf, keyName, stanza }: { base: string; 
   const { v, err, busy } = useExplain(base, conf, keyName, stanza);
   return (
     <section className="flex flex-col gap-1.5">
-      <h3 className="flex items-center gap-1 text-[11px] font-semibold tracking-[0.05em] text-muted-foreground uppercase">
+      <h3 className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
         <BookOpen className="size-3" aria-hidden /> What {keyName} means
       </h3>
       {busy && <p className="text-xs text-muted-foreground">Reading {conf}.conf.spec on the server… (first time per file)</p>}
@@ -250,7 +251,7 @@ export function EvidenceButton({ url, body, label, situation, compact = false }:
       {open && (
         <div className="absolute top-full right-0 z-40 mt-1 flex w-80 flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg">
           <p className="font-medium">Save {label} to an investigation</p>
-          <p className="text-muted-foreground">OpsX reads it again on the server and keeps that copy, with the file's hash and change time. It can't be changed afterwards.</p>
+          <p className="text-muted-foreground"><Explain>{"OpsX reads it again on the server and keeps that copy, with the file's hash and change time. It can't be changed afterwards."}</Explain></p>
           <ErrorBlock error={listErr} what="investigations" />
           {list && list.length === 0 && <p className="text-status-warn">No open investigation to attach it to.</p>}
           {list && list.length > 0 && (

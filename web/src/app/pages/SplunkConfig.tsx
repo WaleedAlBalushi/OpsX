@@ -53,6 +53,7 @@ import {
 } from "../conf-text";
 import { ChangesView, ConfigEditor } from "./SplunkConfigEdit";
 import { EvidenceButton, KeyWithMeaning, RelatedLogs, ServiceStrip, SettingMeaning, type ServiceInfo } from "./SplunkConfigExtras";
+import { Explain } from "../explain";
 
 // Platforms › Splunk configuration (Phase 4, ADR-0014). Read-only. One question per view:
 // Explorer: "What do this Splunk's configuration files and logs say?" · Effective: "Which settings does Splunk end up
@@ -544,7 +545,7 @@ export function FileExplorer({ base, mode, splunkId, onActive }: { base: string;
       <ReaderStrip mode={mode} info={info} infoAt={infoAt} checking={checking} onCheck={check} error={checkErr} />
       <div
         className={cn(
-          "flex overflow-hidden rounded-2xl border bg-sidebar max-lg:flex-col",
+          "flex overflow-hidden rounded-[14px] border bg-sidebar max-lg:flex-col",
           full ? "fixed inset-2 z-50" : "h-[calc(100vh-15rem)] min-h-[560px] max-lg:h-auto max-lg:min-h-0",
         )}
       >
@@ -1167,7 +1168,7 @@ function Details({ base, splunkMode = true, win, line, onJump, onOpen, onCompare
 function PanelPart({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-1.5">
-      <h3 className="text-[11px] font-semibold tracking-[0.05em] text-muted-foreground uppercase">{title}</h3>
+      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -1599,7 +1600,7 @@ function AccessForm({ x, initial, onDone }: { x: Target; initial: Summary | null
         ))}
       </div>
       <div className="flex flex-col gap-2 rounded-lg border border-dashed p-2">
-        <p className="text-xs text-muted-foreground">Editing (optional): proposing changes to local .conf files. Every change is an operation that someone else approves (or an Admin Override where permitted), applied through a separate apply channel.</p>
+        <p className="text-xs text-muted-foreground"><Explain>{"Editing (optional): proposing changes to local .conf files. Every change is an operation that someone else approves (or an Admin Override where permitted), applied through a separate apply channel."}</Explain></p>
         <label className="flex flex-wrap items-center gap-2">
           <span className="w-28 text-muted-foreground">Apply channel</span>
           <select className={cn(fieldCls, "min-w-56")} value={applierId} onChange={(e) => setApplierId(e.target.value)}>
@@ -1659,8 +1660,11 @@ function InstallBlock() {
         </ol>
         <label className="flex items-center gap-2"><input type="checkbox" checked={ssh} onChange={(e) => setSsh(e.target.checked)} /> Use SSH instead of AWS SSM</label>
         {ssh && <Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="ssh-ed25519 AAAA… (public key for the opsx-splunkconf user)" className="font-mono text-xs" />}
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} /> Also install the apply step (editing local .conf files through approved operations; its own channel: SSM document <code>OpsX-SplunkConfigApply</code>, file <code>deploy/splunk-config/OpsX-SplunkConfigApply.ssm.json</code>)
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-0.5" checked={apply} onChange={(e) => setApply(e.target.checked)} />
+          <span className="min-w-0">
+            Also install the apply step: editing local .conf files through approved operations, on its own channel (SSM document <code className="font-mono text-xs">OpsX-SplunkConfigApply</code>, file <code className="font-mono text-xs break-all">deploy/splunk-config/OpsX-SplunkConfigApply.ssm.json</code>)
+          </span>
         </label>
         {ssh && apply && <Input value={applyKey} onChange={(e) => setApplyKey(e.target.value)} placeholder="ssh-ed25519 AAAA… (a different key, for the opsx-splunkapply user)" className="font-mono text-xs" />}
         <div><Button size="sm" variant="outline" disabled={(ssh && !key.trim()) || (ssh && apply && !applyKey.trim())} onClick={show}>Show the command</Button></div>

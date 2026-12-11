@@ -1,5 +1,6 @@
 import { Bars } from "../kit";
 import { RankBars } from "../console/ds";
+import { Explain } from "../app/explain";
 // What makes up today's usage for an allowance (licence page every day, and the issue page), compared with the same time yesterday,
 // and when it arrived. All values are measured from Splunk's licence usage log — nothing is projected.
 
@@ -119,11 +120,7 @@ export function UsageWhyView({
       <div className="flush-table" style={{ margin: 0 }}>
         <Top title="Hosts" list={why.hosts} />
       </div>
-      <p className="small muted">
-        Source: Splunk's licence usage log on the customer's Splunk. Same window
-        both days: local midnight to the check time, and the same hours
-        yesterday.
-      </p>
+      <p className="small muted"><Explain>{"Source: Splunk's licence usage log on the customer's Splunk. Same window both days: local midnight to the check time, and the same hours yesterday."}</Explain></p>
     </div>
   );
 }

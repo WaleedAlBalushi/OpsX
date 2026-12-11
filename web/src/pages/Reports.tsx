@@ -308,11 +308,9 @@ export function Doc({
   return (
     <section className="card stack report doc">
       <div className="section-head">
-        <span
-          className="small muted"
-          style={{ fontWeight: 600, letterSpacing: "0.05em" }}
-        >
-          {kicker}
+        {/* Sentence case (Phase 7): kickers are written in capitals by the callers. */}
+        <span className="small muted" style={{ fontWeight: 500 }}>
+          {kicker.charAt(0) + kicker.slice(1).toLowerCase()}
         </span>
         <span className="row no-print" style={{ gap: 8 }}>
           <button className="btn btn-sm" onClick={() => window.print()}>

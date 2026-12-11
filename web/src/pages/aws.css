@@ -3,7 +3,7 @@
 
 .aws-cov { display: grid; gap: 12px; }
 .aws-matrix td, .aws-matrix th { white-space: nowrap; vertical-align: top; }
-.aws-matrix-cat th { text-align: left; color: var(--muted-fg); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 14px; }
+.aws-matrix-cat th { text-align: left; color: var(--muted-fg); font-size: 12.5px; font-weight: 500; padding-top: 14px; }
 .aws-miss { display: block; color: var(--bad); }
 .aws-pre {
   background: var(--canvas); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 8px 0;

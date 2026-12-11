@@ -6,6 +6,7 @@ import { useAuth } from "../auth";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Section, StateBadge, toneOf, Topbar, Verdict } from "../kit";
 import { ago } from "./Baseline";
+import { Explain } from "../app/explain";
 
 // Connections area: Onboarding & doctor · Integrations · Notifications · Manage connections.
 
@@ -382,11 +383,7 @@ export function Onboarding() {
               </Section>
             </div>
           </div>
-          <p className="muted small">
-            Read-only accounts only. Secrets are kept encrypted and never
-            displayed. Add, trust certificates, discover or delete under
-            "Manage".
-          </p>
+          <p className="muted small"><Explain>{"Read-only accounts only. Secrets are kept encrypted and never displayed. Add, trust certificates, discover or delete under \"Manage\"."}</Explain></p>
         </>
       )}
     </>
@@ -552,10 +549,7 @@ export function Integrations() {
           );
         })}
       </div>
-      <p className="muted small">
-        Reading is always read-only. Commands would use a separate role and need
-        approval. Planned items are not built yet.
-      </p>
+      <p className="muted small"><Explain>{"Reading is always read-only. Commands would use a separate role and need approval. Planned items are not built yet."}</Explain></p>
     </>
   );
 }

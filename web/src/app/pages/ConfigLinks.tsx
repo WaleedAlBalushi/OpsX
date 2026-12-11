@@ -126,7 +126,7 @@ const OP_TONE: Record<string, "ok" | "bad" | "warn" | "unk"> = { succeeded: "ok"
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-1.5">
-      <h3 className="text-[11px] font-semibold tracking-[0.05em] text-muted-foreground uppercase">{title}</h3>
+      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
       {children}
     </section>
   );

@@ -5,6 +5,7 @@ import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Segmented } from "../kit";
 import { Tag } from "../console/deck";
 import { fmt } from "./ChangeShared";
+import { Explain } from "../app/explain";
 
 // Email accounts (Change Management C7). My account: add your own mailbox, used only when you send change emails:
 // with an app password (Gmail, Microsoft 365 or another SMTP server; no admin step), or by OAuth when an admin set
@@ -70,11 +71,7 @@ export function MailAccountsCard({ canSend }: { canSend: boolean }) {
   return (
     <section className="card stack grow">
       <h2>Email accounts</h2>
-      <p className="muted small">
-        Send change requests and notifications from your own mailbox. OpsX only
-        sends with it, never reads your mail. Without one, emails come from the
-        organization's sender.
-      </p>
+      <p className="muted small"><Explain>{"Send change requests and notifications from your own mailbox. OpsX only sends with it, never reads your mail. Without one, emails come from the organization's sender."}</Explain></p>
       <ErrorNote error={d.error ?? error} />
       {!d.data && !d.error && <Loading />}
       {d.data && d.data.accounts.length === 0 && (

@@ -3,6 +3,7 @@ import type { PortfolioRow } from "../portfolio";
 import type { Problem } from "./problems";
 import { cn } from "@/lib/utils";
 import { ago, pipOf, StatusPip } from "./status";
+import { Explain } from "./explain";
 
 // Shared building blocks of the OpsX design language (docs/design/DESIGN_LANGUAGE.md §6), first built for Home and
 // used on every page that shows the same kind of thing: panels, tags, a ranked problem row, a customer posture card.
@@ -24,10 +25,10 @@ export interface PostureEnv {
 
 export function Panel({ title, sub, right, className, delay = 0, children }: { title: string; sub?: ReactNode; right?: ReactNode; className?: string; delay?: number; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn("ox-rise min-w-0 rounded-2xl border bg-sidebar p-4 sm:p-[18px]", className)} style={{ animationDelay: `${delay}s` }}>
-      <div className="mb-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-0.5">
-        <h2 className="font-heading text-base font-semibold text-foreground">{title}</h2>
-        {sub && <span className="text-[12.5px] text-muted-foreground">{sub}</span>}
+    <section aria-label={title} className={cn("ox-rise min-w-0 rounded-[14px] border bg-sidebar p-4 sm:p-5", className)} style={{ animationDelay: `${delay}s` }}>
+      <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-0.5">
+        <h2 className="font-heading text-base font-medium text-foreground">{title}</h2>
+        {sub && <span className="text-[12.5px] text-muted-foreground"><Explain>{sub}</Explain></span>}
         {right && <span className="ml-auto text-xs text-muted-foreground">{right}</span>}
       </div>
       {children}
@@ -44,15 +45,17 @@ export function ProblemRow({ p, selected, onOpen }: { p: Problem; selected: bool
   const rec = p.state === "recovering";
   return (
             <button type="button" onClick={() => onOpen(p.key)} aria-label={`${p.title}, ${WORD[p.condition] ?? "Unknown"}, ${p.customer}, open ${ago(p.opened) ?? "now"}`}
-              className={cn("group relative grid w-full grid-cols-1 items-center gap-x-[18px] gap-y-1.5 overflow-hidden rounded-xl border border-transparent bg-card py-[13px] pr-4 pl-5 text-left transition-[background-color,border-color,transform] duration-(--dur-2) hover:translate-x-0.5 hover:border-input hover:bg-accent sm:grid-cols-[minmax(0,1fr)_auto]", selected && "border-primary/50 bg-primary/8")}>
+              className={cn("group relative grid w-full grid-cols-1 items-center gap-x-[18px] gap-y-1.5 overflow-hidden rounded-[10px] border border-transparent bg-card py-3 pr-4 pl-5 text-left transition-[background-color,border-color] duration-(--dur-1) hover:border-input hover:bg-accent sm:grid-cols-[minmax(0,1fr)_auto]", selected && "border-primary/50 bg-primary/8")}>
               <span className={cn("absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r", p.condition === "broken" ? "bg-status-bad" : p.condition === "degraded" ? "bg-status-warn" : "ox-spine-unknown")} />
               <span className="flex min-w-0 flex-col gap-[5px]">
-                <span className="flex min-w-0 items-center gap-2.5"><StatusPip state={pipOf(p.condition, rec)} /><span className="truncate text-[14.5px] font-semibold text-foreground">{p.title}</span></span>
-                <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <Tag>{p.customerId ? p.customer : `Shared · ${p.customer.replace(/^Shared · /, "")}`}</Tag>
-                  <Tag>{areaWord(p)}</Tag>
-                  <Tag className={rec ? "border-status-ok/30 bg-status-ok/10 text-status-ok" : p.owner ? "" : p.acknowledged ? "" : "border-status-warn/30 bg-status-warn/10 text-status-warn"}>{rec ? "Recovering · not verified" : p.owner ? `With ${p.owner}` : p.acknowledged ? "Acknowledged" : "Not acknowledged"}</Tag>
-                  {p.alarms.length > 1 && <span>{plural(p.alarms.length, "alarm")}</span>}
+                <span className="flex min-w-0 items-center gap-2.5"><StatusPip state={pipOf(p.condition, rec)} /><span className="truncate text-[14.5px] font-medium text-foreground">{p.title}</span></span>
+                {/* Where and what as quiet text; only the work state is a tag, because it asks for something. */}
+                <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                  <span>{p.customerId ? p.customer : `Shared · ${p.customer.replace(/^Shared · /, "")}`}</span>
+                  <span aria-hidden>·</span>
+                  <span>{areaWord(p)}</span>
+                  {p.alarms.length > 1 && <><span aria-hidden>·</span><span className="font-mono">{plural(p.alarms.length, "alarm")}</span></>}
+                  <Tag className={cn("ml-1", rec ? "border-status-ok/30 text-status-ok" : p.owner || p.acknowledged ? "" : "border-status-warn/30 text-status-warn")}>{rec ? "Recovering · not verified" : p.owner ? `With ${p.owner}` : p.acknowledged ? "Acknowledged" : "Not acknowledged"}</Tag>
                 </span>
                 {p.cause && <span className="truncate text-[12.5px] text-muted-foreground"><span className={p.cause.confirmed ? "text-status-ok" : "text-hypothesis"}>{p.cause.confirmed ? "cause" : "probably"}</span> {p.cause.text}</span>}
               </span>
@@ -87,13 +90,14 @@ export function Posture({ c, env, problems, selected, onPick, pickLabel }: { c: 
     <article className={cn("rounded-[14px] border border-transparent bg-card p-3.5 pb-3 transition-colors duration-(--dur-2) hover:border-input", selected && "border-primary/50")}>
       <button type="button" onClick={onPick} className="flex w-full items-center gap-2.5 text-left" aria-pressed={pickLabel ? undefined : selected} aria-label={pickLabel ?? (selected ? `Show all customers` : `Scope the page to ${c.name}`)}>
         <StatusPip state={pipOf(c.overall)} />
-        <span className="flex min-w-0 flex-col"><span className="truncate font-heading text-[15.5px] font-semibold">{c.name}</span><span className="text-[11.5px] text-muted-foreground">{c.status === "live" ? "Live · alerts on" : "Onboarding · shadow mode, no alerts sent"}</span></span>
+        <span className="flex min-w-0 flex-col"><span className="truncate font-heading text-[15.5px] font-medium">{c.name}</span><span className="text-[11.5px] text-muted-foreground">{c.status === "live" ? "Live · alerts on" : "Onboarding · shadow mode, no alerts sent"}</span></span>
         <span className="ml-auto flex items-baseline gap-1.5"><b className={cn("font-heading text-[22px] font-semibold", problems ? TEXT[c.overall ?? "unknown"] : "text-foreground")}>{problems}</b><span className="text-muted-foreground">{problems === 1 ? "problem" : "problems"}</span></span>
       </button>
-      <div className="my-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+      {/* Four areas as a quiet row of readings, not four boxes inside the card. */}
+      <div className="my-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
         {areas.map(([label, cond, title]) => (
-          <span key={label} title={title} className="flex min-w-0 flex-col gap-[3px] rounded-[9px] border bg-background/25 px-2.5 py-2">
-            <span className="text-[11px] text-muted-foreground">{label}</span>
+          <span key={label} title={title} className="flex min-w-0 flex-col gap-[3px]">
+            <span className="text-[11.5px] text-muted-foreground">{label}</span>
             <span className="flex items-center gap-1.5 text-[12.5px] font-medium"><StatusPip state={cond ? pipOf(cond) : "none"} /><span className={TEXT[cond ?? "unknown"]}>{cond ? (WORD[cond] ?? "Unknown") : "None"}</span></span>
           </span>
         ))}

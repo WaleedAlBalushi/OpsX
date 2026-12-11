@@ -13,7 +13,7 @@ import { ControlCenterSetup, NextSteps, OperationsView, type NextStep } from "..
 import { AwsCostV3 } from "./AwsCost";
 import { TemplatesWorkspace } from "../../pages/AwsRecovery";
 import { RegionsMap } from "./AwsRegions";
-import { OrgSuggestions, TagRulesCard } from "../../pages/AwsAccountsExtra";
+import { OrgAccountsV3, TagRulesV3 } from "../aws/admin-parts";
 import {
   EXPOSURE_INPUTS,
   FINDING_INPUTS,
@@ -40,6 +40,7 @@ import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, HowTo, Panel, Ring, Stack, Switch, Tile, TileRow } from "../aws/kit";
 import { FindingGroups, groupFindings } from "../aws/findings";
 import { CloudBar, useCloudAccount } from "../cloud";
+import { Explain } from "../explain";
 
 // Infrastructure & Cloud · AWS (V3). Read-only: OpsX never changes AWS from these views; every number was read from
 // AWS by OpsX, nothing is sampled. Command Center: "What in this AWS account needs me now, and what is it touching?"
@@ -244,7 +245,7 @@ function SecurityV3({ list }: { list: Account[] }) {
                 )}
               </Panel>
               {unread.length > 0 && (
-                <Panel title="Not visible to OpsX" note="Unknown, not safe. Accounts lists why and who can fix it." action={<Link to="/aws/accounts" className="text-sm text-primary hover:underline">Accounts</Link>}>
+                <Panel title="Not visible to OpsX" note="Unknown, not safe. Accounts lists why and who can fix it." action={<MoreLink to="/aws/accounts">Accounts</MoreLink>}>
                   <ul className="flex flex-wrap gap-1.5">
                     {unread.map(([id, label]) => (
                       <li key={id} className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground" title={COV[sourceState(x, id)].means}>
@@ -405,7 +406,7 @@ function AccountOverview({ a, cov, to }: { a: Account; cov: Cov; to: (k: AccArea
         <Tile label="Resources" value={a.resources} foot={`${a.instances} instance${a.instances === 1 ? "" : "s"} · ${a.volumes} volume${a.volumes === 1 ? "" : "s"} · read ${agoText(a.last_success) ?? "never"}`} to="/aws/explore" />
       </TileRow>
       <div className="grid gap-5 xl:grid-cols-12">
-        <Panel className="xl:col-span-8" title="Needs attention" note={cov.causes.length ? "Grouped by cause, with who can fix each." : undefined} action={cov.causes.length ? <Link to={to("coverage")} className="text-sm text-primary hover:underline">All gaps</Link> : undefined}>
+        <Panel className="xl:col-span-8" title="Needs attention" note={cov.causes.length ? "Grouped by cause, with who can fix each." : undefined} action={cov.causes.length ? <MoreLink to={to("coverage")}>All gaps</MoreLink> : undefined}>
           <ErrorBlock error={cov.c.error} what="this account's coverage" />
           {!cov.c.data && !cov.c.error ? (
             <LoadingBlock rows={2} />
@@ -428,7 +429,7 @@ function AccountOverview({ a, cov, to }: { a: Account; cov: Cov; to: (k: AccArea
             </ul>
           )}
         </Panel>
-        <Panel className="xl:col-span-4" title="Customers" note="Whose resources these are." action={<Link to={to("admin")} className="text-sm text-primary hover:underline">Tag rules</Link>}>
+        <Panel className="xl:col-span-4" title="Customers" note="Whose resources these are." action={<MoreLink to={to("admin")}>Tag rules</MoreLink>}>
           {a.customers.length ? (
             <ul className="space-y-1 text-sm">
               {a.customers.map((c) => (
@@ -679,13 +680,15 @@ function AccountAdmin({ a, list }: { a: Account; list: Account[] }) {
           </Disclose>
         )}
       </Panel>
-      <Panel title="Customer attribution, control set-up and organisation" note="Tag rules decide whose resources are whose; control set-up lets approved operations reach instances.">
-        <div className="legacy dk-page flex flex-col gap-4">
-          <TagRulesCard accounts={list} />
-          <ControlCenterSetup accounts={list} />
-          <OrgSuggestions registered={list.map((x) => x.account_id)} />
-        </div>
-      </Panel>
+      {/* Owner review 11 Dec: three cards inside one box of text became three panels with one job each. */}
+      <div className="grid gap-5 xl:grid-cols-12">
+        <TagRulesV3 className="xl:col-span-8" accounts={list} />
+        <OrgAccountsV3 className="xl:col-span-4" registered={list.map((x) => x.account_id)} />
+      </div>
+      {/* Control Center keeps its own reviewed card (approvals, pause, change connections); no second title around it. */}
+      <div className="legacy dk-page flex flex-col gap-4">
+        <ControlCenterSetup accounts={list} />
+      </div>
     </>
   );
 }
@@ -834,7 +837,7 @@ function CommandCenter({ list }: { list: Account[] }) {
         </Section>
       ) : (
         <Section title="Nothing needs attention" className="border-status-ok/40">
-          <p className="text-sm text-muted-foreground">{visible ? `${visible.value} of ${visible.of} checks are visible; parts OpsX can't read stay unknown, not safe.` : "Parts OpsX can't read stay unknown, not safe."}</p>
+          <p className="text-sm text-muted-foreground"><Explain>{visible ? `${visible.value} of ${visible.of} checks are visible; parts OpsX can't read stay unknown, not safe.` : "Parts OpsX can't read stay unknown, not safe."}</Explain></p>
         </Section>
       )}
 
@@ -1073,7 +1076,7 @@ function Compute({ rows }: { rows: Resource[] }) {
         <Kpi label="Status checks failing" value={views.filter((v) => v.tone === "bad").length} tone={views.some((v) => v.tone === "bad") ? "bad" : "ok"} note="as AWS reports them" />
         <Kpi label="Evidence old or unread" value={views.filter((v) => v.tone === "unk").length} tone={views.some((v) => v.tone === "unk") ? "unk" : undefined} note="current state unknown" />
       </KpiStrip>
-      <p className="text-sm text-muted-foreground">Each instance as AWS reports it, with CPU from CloudWatch. Open one for its Resource 360° (network, storage, role, alarms, metrics, cost, activity, dependencies).</p>
+      <p className="text-sm text-muted-foreground"><Explain>{"Each instance as AWS reports it, with CPU from CloudWatch. Open one for its Resource 360\u00b0 (network, storage, role, alarms, metrics, cost, activity, dependencies)."}</Explain></p>
       {shown.length === 0 ? (
         <EmptyNote title="No instance stored">Check Accounts & Regions: if the inventory read failed or hasn't run, this says nothing about AWS.</EmptyNote>
       ) : (

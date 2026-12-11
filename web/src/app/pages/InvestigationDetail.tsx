@@ -7,19 +7,19 @@ import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
 import { firstSentence, readResult } from "../../facts";
 import { healthMeaningOf } from "../../meaning";
-import { BeforeAfter, EvidenceLanes } from "../../console/EvidenceTimeline";
-import { TimeChart } from "../../console/TimeChart";
-import { CauseForm, SeenBefore, SIDE_LABEL, type CauseOption, type CauseSide, type SeenBeforeData } from "../../pages/Known";
-import { CauseMap, Observed, type IssueData } from "../../pages/IssueWhy";
+import { SIDE_LABEL, type CauseOption, type CauseSide, type SeenBeforeData } from "../../pages/Known";
+import type { IssueData } from "../../pages/IssueWhy";
 import { LEVEL_LABEL, ref, type Situation } from "../../pages/Situations";
-import { ImpactPanel } from "../../pages/Topology";
 import { downloadCsv } from "../../pages/Reports";
+import { LineChart } from "../charts";
+import { BeforeAfterV3, CauseFormV3, CauseMapV3, EvidenceLanesV3, ObservedV3, SeenBeforeV3 } from "../investigation-parts";
+import { ImpactSection } from "./Topology";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page, MoreLink } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
 
@@ -29,7 +29,8 @@ import { useCrumb } from "../crumbs";
 // ruled out, and has it recovered?" GET /api/situations/:id, /api/issues/:root, /api/issues/:root/volume.
 // Writes (engineers and up): acknowledge, assign, merge, split, notes, confirmed cause, re-run the read-only
 // investigation. Causes come from explicit rules, never AI, and stay hypotheses until an engineer confirms them.
-// The evidence lanes, before/after, impact panel and cause map are the existing views, embedded (class "legacy").
+// Evidence lanes, before/after, cause map, seen before and the cause form are V3 parts (../investigation-parts.tsx);
+// the impact diagram is the Topology Impact view's own section.
 
 const at = (iso: string | null | undefined, tz?: string) =>
   iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", ...(tz ? { timeZone: tz } : {}) }) : "—";
@@ -242,7 +243,7 @@ export function AlarmPage() {
           )}
           {!closed && (grouped?.cause || inv) && (
             <div className="rounded-xl border border-hypothesis/35 bg-hypothesis/8 px-3.5 py-3 text-sm">
-              <div className="mb-1 inline-flex rounded-md border border-hypothesis/35 bg-hypothesis/10 px-1.5 py-0.5 text-[10.5px] font-semibold tracking-[0.07em] text-hypothesis uppercase">Probable cause · not confirmed</div>
+              <div className="mb-1 inline-flex rounded-md border border-hypothesis/35 bg-hypothesis/10 px-1.5 py-0.5 text-[11.5px] font-medium text-hypothesis">Probable cause · not confirmed</div>
               {grouped?.cause ? `${cap(grouped.cause)}.` : firstSentence(inv!.conclusion)}
             </div>
           )}
@@ -253,7 +254,7 @@ export function AlarmPage() {
             </p>
           )}
           {!closed && data.situation?.seen_before ? (
-            <div className="legacy"><SeenBefore data={data.situation.seen_before as SeenBeforeData} /></div>
+            <SeenBeforeV3 data={data.situation.seen_before as SeenBeforeData} framed />
           ) : null}
         </div>
       </Section>
@@ -272,7 +273,7 @@ export function AlarmPage() {
             )}
             <p className="px-5 pt-3 text-xs text-muted-foreground">Not observed means the check didn't find it in the period it read. It doesn't prove it can't happen.</p>
           </Section>
-          <div className="legacy flex flex-col gap-4"><Observed d={data} /></div>
+          <ObservedV3 d={data} />
         </div>
         <div className="flex min-w-0 flex-col gap-5">
           <Section title="Impact" description={data.sameCause > 0 ? `${data.sameCause} more alarm${data.sameCause === 1 ? "" : "s"} in the same situation` : undefined}>
@@ -304,7 +305,7 @@ export function AlarmPage() {
               ))}
             </ol>
           </Section>
-          <Section title="Suggested next checks" action={<Link className="text-xs text-muted-foreground hover:text-foreground" to="/playbooks">Save as a playbook →</Link>}>
+          <Section title="Suggested next checks" action={<MoreLink to="/playbooks">Save as a playbook</MoreLink>}>
             {inv?.next?.length ? (
               <ol className="list-decimal space-y-1 pl-5 text-sm">{inv.next.map((n) => <li key={n}>{n}</li>)}</ol>
             ) : (
@@ -313,7 +314,7 @@ export function AlarmPage() {
           </Section>
         </div>
       </div>
-      {data.map && <div className="legacy"><CauseMap m={data.map} /></div>}
+      {data.map && <CauseMapV3 m={data.map} />}
     </V3Page>
   );
 }
@@ -515,7 +516,7 @@ export function SituationPage() {
               <div className="space-y-3 text-sm">
                 {confirms.length ? <ul className="list-disc space-y-1 pl-5">{confirms.map((e) => <li key={e}>{firstSentence(e)}</li>)}</ul> : <p className="text-muted-foreground">The failed check itself. No further supporting observation recorded.</p>}
                 <div className={cn("rounded-xl border px-3.5 py-3", s.cause ? "border-status-ok/35 bg-status-ok/8" : "border-hypothesis/35 bg-hypothesis/8")}>
-                  <div className={cn("mb-1 inline-flex rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold tracking-[0.07em] uppercase", s.cause ? "border-status-ok/35 text-status-ok" : "border-hypothesis/35 bg-hypothesis/10 text-hypothesis")}>{s.cause ? "Cause · confirmed by an engineer" : "Suspected cause · not proven"}</div>
+                  <div className={cn("mb-1 inline-flex rounded-md border px-1.5 py-0.5 text-[11.5px] font-medium", s.cause ? "border-status-ok/35 text-status-ok" : "border-hypothesis/35 bg-hypothesis/10 text-hypothesis")}>{s.cause ? "Cause · confirmed by an engineer" : "Suspected cause · not proven"}</div>
                   {s.cause ?? (a.cause ? cap(a.cause) : "Not worked out yet")}
                 </div>
               </div>
@@ -542,19 +543,17 @@ export function SituationPage() {
           <SavedEvidence items={s.evidence ?? []} />
           {(points?.length ?? 0) > 0 && (
             <Section title="Events received around the start" description={`Events per 5 minutes · ${volume.data?.source ?? "Splunk"}`}>
-              <div className="legacy">
-                <TimeChart
-                  label="Events received over 24 hours, with the problem start marked"
-                  unit="events"
-                  height={200}
-                  series={[{ name: "Events", points: (points ?? []).map((p) => ({ t: new Date(p.start).getTime(), v: p.count })) }]}
-                  marker={{ t: new Date(r?.lastEvent ?? s.opened_at).getTime(), label: "Stopped" }}
-                  limits={volume.data?.band ? [{ value: volume.data.band.low, label: "Normal low", tone: "muted" }] : []}
-                />
-              </div>
+              <LineChart
+                label="Events received over 24 hours, with the problem start marked"
+                unit="events"
+                height={200}
+                series={[{ name: "Events", tone: "primary", points: (points ?? []).map((p) => ({ t: new Date(p.start).getTime(), v: p.count })) }]}
+                marker={{ t: new Date(r?.lastEvent ?? s.opened_at).getTime(), label: "Stopped" }}
+                limits={volume.data?.band ? [{ value: volume.data.band.low, label: "Normal low", tone: "unk" }] : []}
+              />
             </Section>
           )}
-          {rootId && <div className="legacy"><EvidenceLanes issueId={rootId} /></div>}
+          {rootId && <EvidenceLanesV3 issueId={rootId} />}
           <Section
             title={`Alarms (${s.members.length})`}
             description="Each alarm keeps its own full evidence."
@@ -614,7 +613,7 @@ export function SituationPage() {
               <p className="px-5 pt-3 text-xs text-muted-foreground">Not observed means the check didn't find it in the queried period. It doesn't prove it can't happen.</p>
             </Section>
             <Section title="Known problems" description={a.seenBefore ? "Context, not proof of this cause" : "None matched"}>
-              {a.seenBefore ? <div className="legacy"><SeenBefore data={a.seenBefore} /></div> : <p className="text-sm text-muted-foreground">OpsX has not seen this problem before.</p>}
+              {a.seenBefore?.matches.length ? <SeenBeforeV3 data={a.seenBefore} /> : <p className="text-sm text-muted-foreground">OpsX has not seen this problem before.</p>}
             </Section>
             <RelatedPanel situationId={s.id} />
             <Section title="Changes" description="Linked, or within 2 hours of the start">
@@ -666,8 +665,8 @@ export function SituationPage() {
 
       {show("impact") && (
         <div className="flex flex-col gap-5">
-          {r?.map ? <div className="legacy"><CauseMap m={r.map} /></div> : <Chain s={s} />}
-          {s.customer_id && rootId && !s.closed_at && <div className="legacy"><ImpactPanel customerId={s.customer_id} issue={rootId} compact /></div>}
+          {r?.map ? <CauseMapV3 m={r.map} /> : <Chain s={s} />}
+          {s.customer_id && rootId && !s.closed_at && <ImpactSection customerId={s.customer_id} issue={rootId} node={null} compact />}
           {a.potential?.total ? <p className="text-sm text-muted-foreground">{a.potential.total} more possibly affected: {a.potential.why}</p> : null}
         </div>
       )}
@@ -750,7 +749,7 @@ export function SituationPage() {
               </ul>
             )}
           </Section>
-          {rootId && <div className="legacy"><BeforeAfter issueId={rootId} needed={needed} /></div>}
+          {rootId && <BeforeAfterV3 issueId={rootId} needed={needed} />}
         </div>
       )}
     </V3Page>
@@ -778,17 +777,17 @@ function Chain({ s }: { s: Detail }) {
     <Section title="Causal chain" description="Left to right, the way harm travels. Only links OpsX has evidence for; dashed = no alarm yet.">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="space-y-2">
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Probable root cause</div>
+          <div className="text-xs font-medium text-muted-foreground">Probable root cause</div>
           {root ? node(root.title, `${root.levelLabel} · ${root.condition} since ${at(root.openedAt)}`, toneOf(root.condition), `/issues/${root.issueId}`, LEVEL_LABEL[s.analysis.level ?? root.level]) : <EmptyNote title="Not worked out yet" />}
         </div>
         <div className="space-y-2">
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Effects ({effects.length})</div>
+          <div className="text-xs font-medium text-muted-foreground">Effects ({effects.length})</div>
           {effects.length === 0 && <p className="text-sm text-muted-foreground">No other alarm on this path: a single alarm.</p>}
           {effects.slice(0, 8).map((c) => node(c.title, `${c.levelLabel} · ${c.condition} since ${at(c.openedAt)}`, toneOf(c.condition), `/issues/${c.issueId}`, c.link))}
           {effects.length > 8 && <p className="text-xs text-muted-foreground">+{effects.length - 8} more in the Evidence view</p>}
         </div>
         <div className="space-y-2">
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Potentially affected ({potential?.total ?? 0})</div>
+          <div className="text-xs font-medium text-muted-foreground">Potentially affected ({potential?.total ?? 0})</div>
           {!potential?.total && <p className="text-sm text-muted-foreground">{s.analysis.level === "access" || s.analysis.level === "opsx" ? "Not known: OpsX cannot read this Splunk." : "No other check on this path."}</p>}
           {potential?.top.map((p) => node(p.what, p.note, "unk", undefined, "no alarm yet"))}
           {potential && potential.total > potential.top.length && <p className="text-xs text-muted-foreground">+{potential.total - potential.top.length} more</p>}
@@ -858,15 +857,13 @@ function WorkOnIt({ s, reload }: { s: Detail; reload: () => void }) {
           </div>
         )}
         {canAct && !open && !s.merged_into && s.analysis.closedBy === "verified" && (
-          <div className="legacy">
-            <CauseForm
-              key={`${s.cause}|${s.cause_side}|${s.cause_note}`}
-              situationId={s.id}
-              causes={s.causes}
-              current={{ cause: s.cause, side: s.cause_side ?? null, note: s.cause_note ?? null }}
-              onSaved={reload}
-            />
-          </div>
+          <CauseFormV3
+            key={`${s.cause}|${s.cause_side}|${s.cause_note}`}
+            situationId={s.id}
+            causes={s.causes}
+            current={{ cause: s.cause, side: s.cause_side ?? null, note: s.cause_note ?? null }}
+            onSaved={reload}
+          />
         )}
         {canAct && (
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (note.trim()) act(`/situations/${s.id}/notes`, { text: note }).then((ok) => ok && setNote("")); }}>

@@ -22,6 +22,7 @@ import {
   type Preview,
   type Recipients,
 } from "./ChangeNotify";
+import { Explain } from "../app/explain";
 
 // Change Management › New change request / edit (C2). One job: describe a change well enough for a manager to decide.
 // Sections in the order of the process: what and why → where → evidence (current or past) → impact and risk → when
@@ -352,11 +353,7 @@ function Form({
         <div className="page-head">
           <div>
             <h1>{e ? `Edit ${ref(e.number)}` : "New change request"}</h1>
-            <p className="muted small">
-              Explain the work so your manager can decide without asking.
-              Evidence is optional; a clear justification is enough. OpsX never
-              carries out the change.
-            </p>
+            <p className="muted small"><Explain>{"Explain the work so your manager can decide without asking. Evidence is optional; a clear justification is enough. OpsX never carries out the change."}</Explain></p>
           </div>
         </div>
         {returned && (
@@ -462,12 +459,7 @@ function Form({
         ) : (
           <section className="card stack" id="evidence">
             <h2>3 · Evidence (optional)</h2>
-            <p className="muted small">
-              Attach a problem OpsX recorded (open, recovered or long past),
-              what OpsX saw in a past period even if everything is healthy now,
-              the state now, files or links. Each item is frozen with its dates.
-              Evidence is kept on the request, so it is saved as a draft first.
-            </p>
+            <p className="muted small"><Explain>{"Attach a problem OpsX recorded (open, recovered or long past), what OpsX saw in a past period even if everything is healthy now, the state now, files or links. Each item is frozen with its dates. Evidence is kept on the request, so it is saved as a draft first."}</Explain></p>
             <div>
               <button
                 type="button"
@@ -522,10 +514,7 @@ function Form({
             </button>
           </div>
           {report === null && (
-            <p className="muted small">
-              OpsX has no report for these resources (no customer or Splunk
-              environment among them).
-            </p>
+            <p className="muted small"><Explain>{"OpsX has no report for these resources (no customer or Splunk environment among them)."}</Explain></p>
           )}
           {report && (
             <div className="cm-report">
@@ -583,12 +572,7 @@ function Form({
           </label>
           {f.suppress && (
             <div className="stack" style={{ gap: 6 }}>
-              <p className="muted small">
-                Only these checks, only inside the approved window. Slack stays
-                quiet for problems that come only from them; every other alert
-                still goes out. OpsX keeps checking and recording evidence the
-                whole time.
-              </p>
+              <p className="muted small"><Explain>{"Only these checks, only inside the approved window. Slack stays quiet for problems that come only from them; every other alert still goes out. OpsX keeps checking and recording evidence the whole time."}</Explain></p>
               {!targets.length && (
                 <p className="small">Add the affected resources first.</p>
               )}
@@ -752,11 +736,7 @@ function Form({
 
         <section className="card stack" id="notify">
           <h2>7 · Approval & notifications</h2>
-          <p className="muted small">
-            Only an OpsX SOC lead or admin, signed in to OpsX, can approve.
-            People you notify receive the request to read; they get no decision
-            buttons and no approval rights.
-          </p>
+          <p className="muted small"><Explain>{"Only an OpsX SOC lead or admin, signed in to OpsX, can approve. People you notify receive the request to read; they get no decision buttons and no approval rights."}</Explain></p>
           <RecipientsEditor
             value={rcp}
             onChange={setRcp}

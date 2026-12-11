@@ -32,6 +32,7 @@ import {
   type TopoNode,
   type Vocabulary,
 } from "../topology/model";
+import { Explain } from "../app/explain";
 
 function Inspector({
   title,
@@ -842,10 +843,7 @@ export function ImpactPanel({
   if (!start || !drawing)
     return (
       <Panel>
-        <p className="muted small">
-          This problem isn't tied to a resource on the topology yet, so OpsX
-          can't show what it could reach.
-        </p>
+        <p className="muted small"><Explain>{"This problem isn't tied to a resource on the topology yet, so OpsX can't show what it could reach."}</Explain></p>
       </Panel>
     );
   const startNode = graph.data.nodes.find((n) => n.key === start);

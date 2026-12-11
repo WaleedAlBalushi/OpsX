@@ -45,7 +45,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { AddConnection } from "./add-connection";
-import { allowed, locate, searchPages, WORKSPACES, type Counter } from "./nav";
+import { allowed, headerControls, locate, searchPages, WORKSPACES, type Counter } from "./nav";
 import { CrumbProvider, Crumbs } from "./crumbs";
 import { useEnter } from "./motion";
 import { PROBLEM_DEFINITION, openCount } from "./problems";
@@ -224,7 +224,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
           <SidebarMenuItem>
             <SidebarMenuButton tooltip="Search (Ctrl K)" onClick={onSearch} className="text-muted-foreground">
               <Search />
-              <span className="flex-1">Search everything…</span>
+              <span className="flex-1">Search</span>
               <kbd className="rounded border px-1.5 font-mono text-[10px] group-data-[collapsible=icon]:hidden">
                 Ctrl K
               </kbd>
@@ -514,8 +514,10 @@ function Header({ onSearch }: { onSearch: () => void }) {
   }, [scope, tick]);
   const age = ago(env?.last);
   const fresh = !!env?.last && Date.now() - new Date(env.last).getTime() < 15 * 60_000;
-  const customerOff = !!controls && !controls.customer;
-  const timeOff = !!controls && !controls.time;
+  // A page may declare its controls (usePageControls); otherwise the route decides (headerControls).
+  const byRoute = headerControls(pathname);
+  const customerOff = controls ? !controls.customer : !byRoute.customer;
+  const timeOff = controls ? !controls.time : !byRoute.time;
   // A person's choice goes into the address as a new history entry, so Back undoes it. On a customer's own page the
   // picker moves between customers in the same step.
   const pick = (id: string) => {
@@ -529,43 +531,40 @@ function Header({ onSearch }: { onSearch: () => void }) {
       <Crumbs />
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <AddConnection variant="outline" short />
-        {rows?.length ? (
+        {/* Phase 7: a control shows only where it changes the page. A page that isn't split by customer or uses its own
+            periods says so itself; the header no longer carries a greyed-out picker there. */}
+        {rows?.length && !customerOff ? (
           <CustomerPicker
             rows={rows}
             scope={scope}
-            off={customerOff}
-            note={customerOff ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}` : undefined}
+            off={false}
             openOf={(id) => byCustomer.get(id)?.open ?? 0}
             total={[...byCustomer.values()].reduce((a, b) => a + b.open, 0)}
             onPick={pick}
           />
         ) : null}
-        <div
-          role="group"
-          aria-label="Time window"
-          className={cn("flex h-8 items-center rounded-md border p-0.5", timeOff && "opacity-60")}
-          title={timeOff ? (controls?.note ?? "This page uses its own periods") : "Time window for every page"}
-        >
-          {WINDOWS.map((w) => (
-            <button
-              key={w.hours}
-              type="button"
-              disabled={timeOff}
-              aria-pressed={hours === w.hours}
-              onClick={() => setHours(w.hours, "push")}
-              className={cn(
-                "h-full rounded px-2 text-xs text-muted-foreground transition-colors",
-                hours === w.hours && !timeOff && "bg-accent text-foreground",
-              )}
-            >
-              {w.label}
-            </button>
-          ))}
-        </div>
+        {!timeOff && (
+          <div role="group" aria-label="Time window" className="flex h-8 items-center rounded-md border p-0.5" title="Time window for every page">
+            {WINDOWS.map((w) => (
+              <button
+                key={w.hours}
+                type="button"
+                aria-pressed={hours === w.hours}
+                onClick={() => setHours(w.hours, "push")}
+                className={cn(
+                  "h-full rounded px-2 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground",
+                  hours === w.hours && "bg-accent text-foreground",
+                )}
+              >
+                {w.label}
+              </button>
+            ))}
+          </div>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="hidden h-8 items-center gap-2 rounded-full border px-2.5 text-xs whitespace-nowrap text-muted-foreground lg:flex">
-              <span className={cn("size-2 rounded-full", fresh ? "ox-beat bg-status-ok" : "border-[1.5px] border-dashed border-muted-foreground")} />
+              <span className={cn("size-2 rounded-full", fresh ? "bg-status-ok" : "border-[1.5px] border-dashed border-muted-foreground")} />
               Checks <b className="font-medium text-foreground">{env?.last ? (age === "now" ? "read just now" : `read ${age} ago`) : "not read yet"}</b>
             </span>
           </TooltipTrigger>

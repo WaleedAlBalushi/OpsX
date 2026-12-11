@@ -178,7 +178,7 @@ function IndexAllowances({ rows: all, fleet, sel, setSel, compact }: { rows: All
   if (!focus) return null;
   return (
     <>
-      <h2 className="pt-2 font-heading text-base font-semibold">Index allowances <span className="text-sm font-normal text-muted-foreground">· optional, inside the customer allowance</span></h2>
+      <h2 className="pt-2 font-heading text-base font-medium">Index allowances <span className="text-sm font-normal text-muted-foreground">· optional, inside the customer allowance</span></h2>
       {rows.length > 1 && <AllowancePicker rows={rows} value={focus.id} onChange={setSel} />}
       <AllowanceFocus key={focus.id} r={focus} licenceMib={licenceOf(fleet, focus)} compact={compact} />
       {rows.length > 1 && !compact && <AllowanceTable rows={rows} selected={focus.id} onSelect={setSel} />}

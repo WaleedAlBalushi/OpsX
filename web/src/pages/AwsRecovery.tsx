@@ -13,6 +13,7 @@ import {
 import { Card, Tag, type DeckTone } from "../console/deck";
 import { OperationDrawer, RequestDrawer, type OpTarget } from "./AwsControl";
 import "./aws.css";
+import { Explain } from "../app/explain";
 
 // Templates & Migration (Cloud Operations Phases 4–5, docs/CLOUD_OPERATIONS_PLAN.md). The AWS Backup & Recovery workspace
 // was retired (recovery lives in Recovery, ADR-0016). Owner API: /api/aws/templates. Plans never act by themselves:
@@ -271,12 +272,7 @@ function Templates({ accounts }: { accounts: Acc[] }) {
         }
         wide
       >
-        <p className="dk-note">
-          Generated from what OpsX discovered in one VPC: network, routes,
-          security groups and instances, as a CloudFormation template. Anything
-          that can't be expressed safely is listed as a manual step. No secret
-          is ever included.
-        </p>
+        <p className="dk-note"><Explain>{"Generated from what OpsX discovered in one VPC: network, routes, security groups and instances, as a CloudFormation template. Anything that can't be expressed safely is listed as a manual step. No secret is ever included."}</Explain></p>
         <form className="aws-filters" onSubmit={(e) => void make(e)}>
           <AccountPick
             accounts={accounts}
@@ -498,10 +494,7 @@ function TemplateDrawer({
                 Prepare deployment
               </button>
             </div>
-            <p className="dk-note">
-              First a change set (AWS lists what it would create; nothing
-              changes), then Execute, approved separately.
-            </p>
+            <p className="dk-note"><Explain>{"First a change set (AWS lists what it would create; nothing changes), then Execute, approved separately."}</Explain></p>
           </Card>
           <Disclosure title="Template JSON">
             <pre className="mono small">
@@ -595,12 +588,7 @@ function ClonePlans({ accounts }: { accounts: Acc[] }) {
         tag={<span className="dk-note">image + template, step by step</span>}
         wide
       >
-        <p className="dk-note">
-          Recreate an environment in another account or Region: images of the
-          servers, copied and shared where needed, then the template deployed
-          with those images. Each step is an operation you request; the source
-          is never changed or deleted.
-        </p>
+        <p className="dk-note"><Explain>{"Recreate an environment in another account or Region: images of the servers, copied and shared where needed, then the template deployed with those images. Each step is an operation you request; the source is never changed or deleted."}</Explain></p>
         <form className="aws-filters" onSubmit={(e) => void make(e)}>
           <input
             aria-label="Plan name"
@@ -643,10 +631,7 @@ function ClonePlans({ accounts }: { accounts: Acc[] }) {
         </form>
         <ErrorNote error={d.error ?? err} />
         {d.data && !d.data.length && (
-          <p className="dk-note">
-            No clone plan yet. The destination account must be connected to OpsX
-            (read-only) and have a build change connection.
-          </p>
+          <p className="dk-note"><Explain>{"No clone plan yet. The destination account must be connected to OpsX (read-only) and have a build change connection."}</Explain></p>
         )}
         <ul className="dk-lines aws-timeline">
           {(d.data ?? []).map((c) => (

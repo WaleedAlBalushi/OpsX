@@ -3,22 +3,15 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
-import {
-  Breakdown,
-  ConnectionCard,
-  Increases,
-  NewBilling,
-  PolicyCard,
-  Reconcile,
-  type Billing,
-  type Cost,
-} from "../../pages/AwsCost";
+import { ConnectionCard, NewBilling, type Billing, type Cost } from "../../pages/AwsCost";
+import { BreakdownV3, IncreasesV3, PolicyCardV3, ReconcileV3 } from "../aws/cost-parts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useSlots, ChartTip } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, Meter, Section, StatStrip } from "../page";
 import { BarList, Columns, Disclose, Gauge, HowTo, Panel, Stack, Switch, Tile, TileRow } from "../aws/kit";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { Explain } from "../explain";
 
 // Platforms › AWS › Cost (Phase 5, Cloud Financial Intelligence). "What does AWS cost us, what is covered, what will
 // we pay, and whose is it?" Every amount is AWS's own number (Cost Explorer, Budgets, the Billing API, Cost
@@ -135,7 +128,7 @@ function Kind({ k }: { k: "aws" | "opsx" | "estimate" }) {
   return (
     <span
       className={cn(
-        "ml-1.5 rounded px-1 py-px align-middle text-[10.5px] font-semibold tracking-[0.06em] uppercase",
+        "ml-1.5 rounded px-1 py-px align-middle text-[11.5px] font-medium",
         k === "aws" ? "bg-status-info/12 text-status-info" : k === "opsx" ? "bg-accent text-muted-foreground" : "bg-status-warn/12 text-status-warn",
       )}
     >
@@ -172,9 +165,7 @@ export function AwsCostV3({ Frame }: { Frame: Frame }) {
             <NewBilling onDone={list.reload} />
           </div>
         )}
-        <div className="legacy">
-          <PolicyCard />
-        </div>
+        <PolicyCardV3 />
       </Frame>
     );
   return (
@@ -878,9 +869,7 @@ function Trends({ d, c, cError }: { d: Finance; c: Cost | undefined; cError: unk
         {!c && !cError ? (
           <LoadingBlock rows={3} />
         ) : c ? (
-          <div className="legacy">
-            <Increases c={c} />
-          </div>
+          <IncreasesV3 c={c} />
         ) : null}
       </Section>
     </div>
@@ -897,9 +886,7 @@ function BreakdownView({ d, c, cError }: { d: Finance; c: Cost | undefined; cErr
         {!c && !cError ? (
           <LoadingBlock rows={4} />
         ) : c ? (
-          <div className="legacy">
-            <Breakdown c={c} />
-          </div>
+          <BreakdownV3 c={c} />
         ) : null}
       </Section>
       {d.unavailable.map((x) => (
@@ -986,7 +973,7 @@ function Customers({ d }: { d: Finance }) {
                 </p>
               )}
               {a.customers.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No cost is attributed to a customer this month. An AWS account that belongs to one customer, or an approved tag rule, attributes cost.</p>
+                <p className="text-sm text-muted-foreground"><Explain>{"No cost is attributed to a customer this month. An AWS account that belongs to one customer, or an approved tag rule, attributes cost."}</Explain></p>
               ) : (
                 <ul className="space-y-3">
                   {a.customers.map((x) => (
@@ -1107,11 +1094,7 @@ function Savings({ c, cError, unit }: { c: Cost | undefined; cError: unknown; un
         description="From AWS Cost Optimization Hub. Each saving is AWS's own estimate for the resource, shown with what AWS bases it on. OpsX changes nothing."
       >
         {part?.state !== "ok" ? (
-          <p className="text-sm text-muted-foreground">
-            {part?.state === "not_enabled"
-              ? "Cost Optimization Hub isn't enabled for this account. Enabling it is free, and OpsX never enables it."
-              : `AWS recommendations: ${(STATE_WORD[part?.state ?? "never"] ?? STATE_WORD.never!)[0].toLowerCase()}${part?.error ? ` (${part.error})` : ""}.`}
-          </p>
+          <p className="text-sm text-muted-foreground"><Explain>{part?.state === "not_enabled" ? "Cost Optimization Hub isn't enabled for this account. Enabling it is free, and OpsX never enables it." : `AWS recommendations: ${(STATE_WORD[part?.state ?? "never"] ?? STATE_WORD.never!)[0].toLowerCase()}${part?.error ? ` (${part.error})` : ""}.`}</Explain></p>
         ) : recs.length === 0 ? (
           <p className="text-sm text-muted-foreground">AWS has no savings recommendation for this account.</p>
         ) : (
@@ -1218,16 +1201,17 @@ function DataView({ d, c, b, reload }: { d: Finance | undefined; c: Cost | undef
       )}
       {c && (
         <Section title="Reconcile the figures" description="Why month to date, charge types, budgets and the forecast differ, with each figure's definition and source.">
-          <div className="legacy">
-            <Reconcile c={c} />
-          </div>
+          <ReconcileV3 c={c} />
         </Section>
       )}
       <Section title="Billing connection" description={b.name}>
-        <div className="legacy space-y-3">
-          <ConnectionCard b={b} reload={reload} />
-          {admin && <NewBilling onDone={reload} />}
-          <PolicyCard />
+        <div className="space-y-3">
+          {/* The connection settings and the new-connection form (credentials) stay the existing, reviewed forms. */}
+          <div className="legacy space-y-3">
+            <ConnectionCard b={b} reload={reload} />
+            {admin && <NewBilling onDone={reload} />}
+          </div>
+          <PolicyCardV3 />
         </div>
       </Section>
     </div>

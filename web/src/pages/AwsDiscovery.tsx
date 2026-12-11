@@ -6,6 +6,7 @@ import { sinceAgo } from "../console/ui";
 import { DataTable, Disclosure, Drawer, EmptyState } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import "./aws.css";
+import { Explain } from "../app/explain";
 
 // AWS Account Intelligence A1: coverage (what OpsX can see), the generated IAM policy, and the Resource Explorer.
 // Owner APIs: /api/aws/collectors, /api/aws/accounts/:id/coverage, /policy, /scope, /api/aws/inventory.
@@ -304,9 +305,7 @@ function MissingPermissions({ accountId, identity, denied, actions, total }: { a
           <p>
             <Tag tone="unk">Refused, cause not stated</Tag> <b>{[...new Set(unknown.map((r) => r.title))].join(", ")}</b>
           </p>
-          <p className="dk-note">
-            AWS didn't say which policy refused it. It may be a missing IAM permission (actions below), an SCP or a boundary: check before changing IAM.
-          </p>
+          <p className="dk-note"><Explain>{"AWS didn't say which policy refused it. It may be a missing IAM permission (actions below), an SCP or a boundary: check before changing IAM."}</Explain></p>
           <Disclosure title="AWS's own error">
             {unknown.map((r) => (
               <p key={`${r.title}${r.region}`} className="mono small aws-err">
@@ -352,7 +351,7 @@ function MissingPermissions({ accountId, identity, denied, actions, total }: { a
         </Disclosure>
       )}
       <ErrorNote error={err} />
-      <p className="dk-note">A read you don't want can be switched off under Scope instead. OpsX never enables an AWS service and never changes IAM or SCPs.</p>
+      <p className="dk-note"><Explain>{"A read you don't want can be switched off under Scope instead. OpsX never enables an AWS service and never changes IAM or SCPs."}</Explain></p>
     </Card>
   );
 }
@@ -658,13 +657,7 @@ function PolicyView({ accountId }: { accountId: string }) {
   const text = JSON.stringify(p.data.document, null, 2);
   return (
     <>
-      <p className="dk-note">
-        Attach this to the OpsX role (instance role or assumed role). Describe /
-        List / Get-metadata actions only: no data, object, secret or log reads.{" "}
-        {p.data.regions
-          ? `Regional reads are limited to ${p.data.regions.join(", ")}.`
-          : "Regional reads aren't limited to Regions until the enabled Regions are known."}
-      </p>
+      <p className="dk-note"><Explain>{`Attach this to the OpsX role (instance role or assumed role). Describe / List / Get-metadata actions only: no data, object, secret or log reads. ${p.data.regions ? `Regional reads are limited to ${p.data.regions.join(", ")}.` : "Regional reads aren't limited to Regions until the enabled Regions are known."}`}</Explain></p>
       <button
         type="button"
         className="btn btn-sm"

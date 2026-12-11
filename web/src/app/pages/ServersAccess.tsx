@@ -340,13 +340,13 @@ function ServerDetail({ s, lead, admin, customers, onRemoved, onChange }: { s: S
         ) : (
           <>
             <div className="space-y-1.5">
-              <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Can run commands</h3>
+              <h3 className="text-xs font-medium text-muted-foreground">Can run commands</h3>
               <p className="flex flex-wrap items-center gap-2 text-sm">
                 <StatusBadge tone={s.capability.available ? "ok" : "unk"} label={s.capability.available ? "Reachable" : "Not reachable"} /> {s.capability.why}
               </p>
             </div>
             <div className="space-y-1.5">
-              <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Ways to reach it, best first</h3>
+              <h3 className="text-xs font-medium text-muted-foreground">Ways to reach it, best first</h3>
               {s.routes.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No binding applies to this server.</p>
               ) : (

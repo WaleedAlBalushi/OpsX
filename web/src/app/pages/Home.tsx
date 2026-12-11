@@ -7,6 +7,7 @@ import type { QueueItem } from "../../console/ops";
 import { usePortfolio, type PortfolioRow } from "../../portfolio";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
+import { useAuth } from "../../auth";
 import { awsOwnership, awsSplit, splitOpen, type Problem } from "../problems";
 import { useProblems } from "../problems-context";
 import { ProblemPanel } from "./ProblemPanel";
@@ -17,6 +18,8 @@ import { EmptyNote, ErrorBlock, LoadingBlock, V3Page } from "../page";
 import { AddConnection } from "../add-connection";
 import { ago, agoText, pipOf, StatusPip, type PipState } from "../status";
 import { areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from "../ds";
+import { DeliveryLine } from "../delivery-line";
+import { Explain } from "../explain";
 
 // Home · Command Center, in the OpsX design language (docs/design/DESIGN_LANGUAGE.md). Approved prototype:
 // canvas "OpsX Home — Command Center prototype" (26 Nov 2026). Question: "What is happening, what matters, and what
@@ -118,8 +121,15 @@ export function HomePage() {
         blind={blind}
         onOpen={openPanel}
       />
+      <PlatformRow
+        envs={ov.data?.environments ?? null}
+        envError={ov.error}
+        aws={awsData}
+        awsState={accounts.error || aws.error ? "error" : accounts.data && !account ? "none" : aws.data && "notAttributed" in aws.data ? "other" : awsData ? "ok" : "loading"}
+        scope={scope}
+      />
       <div className="grid grid-cols-12 gap-[22px]">
-        <Panel className="col-span-12 xl:col-span-7" title="Needs you now" sub={list.length ? `${plural(list.length, "problem")}${scope ? ` for ${customer?.name ?? "this customer"}` : ""}` : "nothing open"} right="worst first, then impact" delay={0.05}>
+        <Panel className="col-span-12 xl:col-span-7" title="Needs you now" sub={list.length ? `${plural(list.length, "problem")}${scope ? ` for ${customer?.name ?? "this customer"}` : ""}` : prob.rows ? "nothing open" : prob.error ? "couldn't read problems" : "reading…"} right="worst first, then impact" delay={0.05}>
           <Queue list={list} loading={!prob.rows && !prob.error} selected={openKey} onOpen={openPanel} scoped={!!scope} />
         </Panel>
         <Panel className="col-span-12 xl:col-span-5" title="Customers" sub={scope ? "select again for all customers" : "select one to scope the page"} right="14 days · share of checks healthy" delay={0.1}>
@@ -162,13 +172,66 @@ export function HomePage() {
 
 // ---------------------------------------------------------------------------------------------------------------
 
+// Phase 7 · the platform at a glance (from the approved canvas): Splunk, backups and AWS spend, one tile each, every
+// figure from a real read with its own empty, error and permission state. Each tile opens its workspace.
+interface RecoveryLite {
+  servers: Array<{ id: string; group: string }>;
+  items: Array<{ serverId: string; status: { state: string } }>;
+  setup: { ready: boolean };
+}
+function PlatformRow({ envs, envError, aws, awsState, scope }: { envs: Env[] | null; envError: unknown; aws: AwsCC | null; awsState: "ok" | "loading" | "error" | "none" | "other"; scope: string | null }) {
+  const { me } = useAuth();
+  const engineer = !!me && me.user.role !== "viewer";
+  const rec = useLoad(() => (engineer ? api.get<RecoveryLite>("/recovery/workspace") : Promise.resolve(null)), [engineer]);
+  const mine = (envs ?? []).filter((e) => !scope || e.customerId === scope || e.customerId === null);
+  const reach = mine.filter((e) => e.reachable).length;
+  const healthy = mine.filter((e) => e.reachable && e.health === "healthy").length;
+  // A customer's backups are the items on that customer's servers; with All customers, everything OpsX can back up.
+  const servers = new Set((rec.data?.servers ?? []).filter((s) => !scope || s.group === `customer:${scope}`).map((s) => s.id));
+  const items = (rec.data?.items ?? []).filter((i) => !scope || servers.has(i.serverId));
+  const saved = items.filter((i) => i.status.state === "saved" || i.status.state === "scheduled").length;
+  const failing = items.filter((i) => ["failed", "gaps", "stale"].includes(i.status.state)).length;
+  const budget = aws?.cost?.budget ?? aws?.cost?.budgets?.[0] ?? null;
+  return (
+    <div className="grid grid-cols-1 gap-[22px] md:grid-cols-3">
+      <Tile to="/splunk" label="Splunk" state={envError ? "unknown" : !envs ? null : !mine.length ? "none" : reach < mine.length ? "broken" : healthy < mine.length ? "degraded" : "healthy"}
+        value={envError ? "—" : !envs ? null : mine.length ? `${healthy}/${mine.length}` : "—"} unit={mine.length ? "healthy" : undefined}
+        note={envError ? "Couldn't read the environments" : !envs ? "" : !mine.length ? "No Splunk connected" : reach < mine.length ? `${mine.length - reach} not answering · integration, not the customer` : `${reach} answering`} />
+      <Tile to="/recovery" label="Backups" state={!engineer ? "none" : rec.error ? "unknown" : !rec.data ? null : !items.length ? "none" : failing ? "degraded" : saved < items.length ? "degraded" : "healthy"}
+        value={!engineer || rec.error ? "—" : !rec.data ? null : items.length ? `${saved}/${items.length}` : "—"} unit={items.length ? "saved" : undefined}
+        note={!engineer ? "Engineers and up see backups" : rec.error ? "Couldn't read Recovery" : !rec.data ? "" : !rec.data.setup.ready ? "Backup storage or recovery key not set up" : !items.length ? "Nothing discovered yet" : failing ? `${failing} failed, incomplete or out of date` : saved < items.length ? `${items.length - saved} not saved yet` : "Every discovered item has a usable backup"} />
+      <Tile to="/aws/cost" label="AWS spend this month"
+        state={awsState === "loading" ? null : awsState !== "ok" || !aws ? (awsState === "error" ? "unknown" : "none") : !aws.cost ? "unknown" : budget?.limit && budget.actual != null ? (budget.actual >= budget.limit ? "broken" : budget.actual >= budget.limit * 0.8 ? "degraded" : "healthy") : "none"}
+        value={awsState === "loading" ? null : awsState !== "ok" || !aws?.cost ? "—" : Math.round(aws.cost.mtd).toLocaleString("en-GB")} unit={awsState === "ok" ? aws?.cost?.unit : undefined}
+        note={awsState === "loading" ? "" : awsState === "error" ? "Couldn't read the AWS account" : awsState === "none" ? "No AWS account connected" : awsState === "other" ? "The account belongs to other customers" : !aws?.cost ? "No billing read yet" : budget?.limit ? `${Math.round(((budget.actual ?? 0) / budget.limit) * 100)}% of the ${budget.name} budget` : "No AWS budget set"} />
+    </div>
+  );
+}
+
+function Tile({ to, label, state, value, unit, note }: { to: string; label: string; state: PipState | null; value: string | null; unit?: string; note: string }) {
+  return (
+    <Link to={to} className="group/tile ox-rise flex min-w-0 flex-col gap-1.5 rounded-[14px] border bg-sidebar px-5 py-4 transition-colors duration-(--dur-1) hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      <span className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
+        <span className="flex items-center gap-2">{state && <StatusPip state={state} />}{label}</span>
+        <ArrowRight className="size-3.5 opacity-0 transition-[opacity,transform] duration-(--dur-1) group-hover/tile:translate-x-0.5 group-hover/tile:opacity-100" aria-hidden />
+      </span>
+      {value === null ? (
+        <span className="mt-1 h-7 w-24 animate-pulse rounded-md bg-card" aria-label={`Reading ${label}`} />
+      ) : (
+        <span className="flex items-baseline gap-1.5"><b className="font-heading text-[26px] leading-tight font-medium tabular-nums">{value}</b>{unit && <span className="text-sm text-muted-foreground">{unit}</span>}</span>
+      )}
+      <span className="truncate text-xs text-muted-foreground" title={note}>{note || " "}</span>
+    </Link>
+  );
+}
+
 // Splunk freshness is in the shell header; these are the reads only Home depends on.
 function Freshness({ problemsAt, awsAt, hasAws, licenceUnknown }: { problemsAt: string | null; awsAt: string | null; hasAws: boolean; licenceUnknown: boolean }) {
   const pill = (label: string, at: string | null, title: string) => {
     const fresh = minutesSince(at) <= STALE_MIN;
     return (
       <span key={label} title={title} className="inline-flex h-[30px] items-center gap-2 rounded-full border px-2.5 text-xs whitespace-nowrap text-muted-foreground">
-        <span className={cn("size-2 rounded-full", fresh ? "ox-beat bg-status-ok" : "border-[1.5px] border-dashed border-muted-foreground")} />
+        <span className={cn("size-2 rounded-full", fresh ? "bg-status-ok" : "border-[1.5px] border-dashed border-muted-foreground")} />
         {label} <span className="font-medium text-foreground">{at ? `read ${agoText(at)}` : "not read yet"}</span>
       </span>
     );
@@ -191,7 +254,7 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
   loading: boolean; error: unknown; list: Problem[]; counted: Problem[]; scopeName: string | null; portfolio: PortfolioRow[]; awsCount: number | null; unknownChecks: number; blind: string | null; onOpen: (k: string) => void;
 }) {
   if (error) return <ErrorBlock error={error} what="open problems" />;
-  if (loading) return <div className="h-[178px] animate-pulse rounded-[18px] border bg-sidebar" aria-label="Reading open problems" />;
+  if (loading) return <div className="h-[178px] animate-pulse rounded-[14px] border bg-sidebar" aria-label="Reading open problems" />;
   const lead = list[0] ?? null;
   const broken = counted.filter((p) => p.condition === "broken").length;
   type Chip = { n: number; text: string; s: PipState; title: string };
@@ -205,42 +268,41 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
   if (awsCount) chips.push({ n: awsCount, text: "AWS conditions · counted apart", s: "degraded", title: "The AWS account is counted once, in the AWS panel, never as a customer's problem" });
   if (unknownChecks) chips.push({ n: unknownChecks, text: unknownChecks === 1 ? "check cannot be evaluated" : "checks cannot be evaluated", s: "unknown", title: "Evidence missing or stale for these checks" });
   const share = counted.length ? broken / counted.length : 0;
-  const tint = lead ? (lead.condition === "broken" ? "var(--bad)" : lead.condition === "degraded" ? "var(--warn)" : "var(--dim)") : blind ? "var(--dim)" : "var(--ok)";
   const mode = lead?.customerId ? portfolio.find((c) => c.id === lead.customerId)?.status : null;
   return (
-    <section aria-label="What matters now" className="ox-rise relative grid grid-cols-1 items-center gap-x-7 gap-y-4 overflow-hidden rounded-[18px] border p-5 md:p-6 xl:grid-cols-[minmax(0,1fr)_auto]"
-      style={{ background: `radial-gradient(120% 140% at 0% 0%, color-mix(in oklab, ${tint} 14%, var(--canvas)) 0%, var(--canvas) 55%)` }}>
+    // Phase 7: a quiet panel; the ring and the state word carry the colour, not a tinted wash.
+    <section aria-label="What matters now" className="ox-rise relative grid grid-cols-1 items-center gap-x-7 gap-y-4 overflow-hidden rounded-[14px] border bg-sidebar p-5 md:p-6 xl:grid-cols-[minmax(0,1fr)_auto]">
       <div className="flex min-w-0 items-center gap-5">
         {/* 88 px so the word under the number fits inside the ring (it was clipped at 76 px). */}
         <div className="relative grid size-[88px] flex-none place-items-center" aria-hidden>
           <svg viewBox="0 0 76 76" className="absolute inset-0"><circle cx="38" cy="38" r="33" fill="none" stroke="var(--muted)" strokeWidth="5" /><circle cx="38" cy="38" r="33" fill="none" stroke={broken ? "var(--bad)" : counted.length ? "var(--warn)" : blind ? "var(--dim)" : "var(--ok)"} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(Math.max(counted.length ? share : 1, 0.08) * 207.3).toFixed(1)} 207.3`} transform="rotate(-90 38 38)" className="transition-[stroke-dasharray] duration-(--dur-3)" /></svg>
-          <span className="flex flex-col items-center"><span className="font-heading text-[30px] leading-none font-semibold">{counted.length}</span><span className="mt-1 text-[9px] tracking-[0.04em] text-muted-foreground uppercase">{counted.length === 1 ? "problem" : "problems"}</span></span>
+          <span className="flex flex-col items-center"><span className="font-heading text-[30px] leading-none font-semibold">{counted.length}</span><span className="mt-1 text-[10px] text-muted-foreground">{counted.length === 1 ? "problem" : "problems"}</span></span>
         </div>
         <div className="min-w-0">
           {lead ? (
             <>
               <p className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                <span className={cn("text-[11px] font-semibold tracking-[0.06em] uppercase", TEXT[lead.condition])}>{lead.state === "recovering" ? "Broken · recovering" : WORD[lead.condition] ?? "Unknown"}</span>
+                <span className={cn("text-xs font-medium", TEXT[lead.condition])}>{lead.state === "recovering" ? "Broken · recovering" : WORD[lead.condition] ?? "Unknown"}</span>
                 <span>·</span><span>{lead.customer}</span><span>·</span><span>{areaWord(lead)}</span>
                 {mode && <><span>·</span><span>{mode === "live" ? "live customer" : "onboarding, no alerts sent"}</span></>}
               </p>
               <h1 className="font-heading text-[21px] leading-tight font-medium text-foreground md:text-[26px]">{lead.title}<span className="text-muted-foreground"> · open {ago(lead.opened) ?? "now"}</span></h1>
               {lead.cause && (
                 <p className="mt-2 flex flex-wrap items-baseline gap-2 text-sm text-muted-foreground">
-                  <span className={cn("rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold tracking-[0.07em] uppercase", lead.cause.confirmed ? "border-status-ok/30 bg-status-ok/10 text-status-ok" : "border-hypothesis/35 bg-hypothesis/10 text-hypothesis")}>{lead.cause.confirmed ? "Confirmed cause" : "Hypothesis"}</span>
+                  <span className={cn("rounded-md border px-1.5 py-0.5 text-[11.5px] font-medium", lead.cause.confirmed ? "border-status-ok/30 bg-status-ok/10 text-status-ok" : "border-hypothesis/35 bg-hypothesis/10 text-hypothesis")}>{lead.cause.confirmed ? "Confirmed cause" : "Hypothesis"}</span>
                   <span>{lead.cause.text}</span>
                 </p>
               )}
             </>
           ) : blind ? (
             <>
-              <p className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-status-unknown uppercase">Unknown</p>
+              <p className="mb-1.5 text-xs font-medium text-status-unknown">Unknown</p>
               <h1 className="font-heading text-[21px] leading-tight font-medium md:text-[26px]">{blind}{scopeName ? ` for ${scopeName}` : ""}</h1>
               <p className="mt-2 text-sm text-muted-foreground">OpsX can't say that all is well until it has read evidence.</p>
             </>
           ) : (
             <>
-              <p className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-status-ok uppercase">Clear</p>
+              <p className="mb-1.5 text-xs font-medium text-status-ok">Clear</p>
               <h1 className="font-heading text-[21px] leading-tight font-medium md:text-[26px]">Nothing needs you{scopeName ? ` for ${scopeName}` : ""}</h1>
               <p className="mt-2 text-sm text-muted-foreground">No open problem. Unknown checks and AWS conditions, if any, are listed below.</p>
             </>
@@ -286,7 +348,7 @@ export function PathView({ rows, envOf, portfolio, problems }: { rows: Overview[
   if (!rows.length) return <EmptyNote title="No customer connected">Connect a customer's Splunk to see its data path.</EmptyNote>;
   return (
     <>
-      <div className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-6">
         {rows.map((m) => {
           const env = envOf(m.id);
           const pf = portfolio.find((c) => c.id === m.id);
@@ -297,43 +359,33 @@ export function PathView({ rows, envOf, portfolio, problems }: { rows: Overview[
           const freshRead = minutesSince(env?.lastRead) <= STALE_MIN;
           const res = env?.resources;
           return (
-            <div key={m.id} className="ox-rise flex flex-col gap-2">
-              <span className="flex items-center gap-2 text-xs text-muted-foreground"><StatusPip state={pipOf(m.telemetry.condition)} />{m.name}</span>
-              <div className="grid grid-cols-1 items-center gap-1.5 md:grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)_56px_minmax(0,1fr)_56px_minmax(0,1fr)] md:gap-0">
-                <Node cond={m.telemetry.condition} label="Sources" value={m.telemetry.note || "No checks"} note={telemetryBroken ? "stopped, see Needs you now" : "as the checks report"} />
-                <LinkLine s={telemetryBroken && env?.reachable ? "suspect" : "none"} label={telemetryBroken && env?.reachable ? "probable break" : ""} />
-                <Node cond="unknown" dashed label="Collection" value="Not observed" note="network, collector or forwarder: no direct check" />
-                <LinkLine s={env?.reachable ? "ok" : "unknown"} label={env ? (env.reachable ? "Splunk answers" : "no answer") : ""} />
-                <Node cond={splunkCond} label={env?.name ?? m.splunk ?? "Splunk"} value={env ? (env.reachable ? `Reachable · ${(WORD[env.health] ?? "unknown").toLowerCase()}` : "Integration unavailable") : "Not connected"}
-                  note={res ? `CPU ${Math.round(res.cpuPercent ?? 0)}% · mem ${Math.round(res.memPercent ?? 0)}% · disk ${Math.round(res.disk?.usedPercent ?? 0)}%` : env ? "no resource reading" : "connect in Settings"} />
-                <LinkLine s={env ? (freshRead ? "ok" : "unknown") : "none"} label={env?.lastRead ? `read ${agoText(env.lastRead)}` : ""} />
-                <Node cond={null} self label="OpsX" value={pf ? `${pf.checks.total} checks` : "—"} note={pf ? (pf.status === "live" ? (pf.checks.unknown ? `${pf.checks.unknown} cannot be evaluated` : "all evaluated") : "onboarding: no alerts sent") : ""} />
-              </div>
+            <div key={m.id} className="ox-rise flex flex-col gap-1">
+              <span className="flex items-center gap-2 text-sm font-medium text-foreground"><StatusPip state={pipOf(m.telemetry.condition)} />{m.name}</span>
+              <DeliveryLine
+                label={`${m.name}: delivery from sources to OpsX`}
+                stations={[
+                  { label: "Sources", state: pipOf(m.telemetry.condition), value: m.telemetry.note || "No checks", note: telemetryBroken ? "stopped, see Needs you now" : "as the checks report" },
+                  { label: "Collection", state: "unknown", value: "Not observed", note: "network, collector or forwarder: no direct check" },
+                  {
+                    label: env?.name ?? m.splunk ?? "Splunk",
+                    state: splunkCond ? pipOf(splunkCond) : null,
+                    value: env ? (env.reachable ? `Reachable · ${(WORD[env.health] ?? "unknown").toLowerCase()}` : "Integration unavailable") : "Not connected",
+                    note: res ? `CPU ${Math.round(res.cpuPercent ?? 0)}% · mem ${Math.round(res.memPercent ?? 0)}% · disk ${Math.round(res.disk?.usedPercent ?? 0)}%` : env ? "no resource reading" : "connect in Settings",
+                  },
+                  { label: "OpsX", state: null, self: true, value: pf ? `${pf.checks.total} checks` : "—", note: pf ? (pf.status === "live" ? (pf.checks.unknown ? `${pf.checks.unknown} cannot be evaluated` : "all evaluated") : "onboarding: no alerts sent") : "" },
+                ]}
+                hops={[
+                  { s: telemetryBroken && env?.reachable ? "suspect" : "unknown", label: telemetryBroken && env?.reachable ? "probable break" : undefined },
+                  { s: env ? (env.reachable ? "ok" : "unknown") : "none", label: env ? (env.reachable ? "Splunk answers" : "no answer") : undefined },
+                  { s: env ? (freshRead ? "ok" : "unknown") : "none", label: env?.lastRead ? `read ${agoText(env.lastRead)}` : undefined },
+                ]}
+              />
             </div>
           );
         })}
       </div>
-      <p className="mt-3 px-0.5 text-xs text-muted-foreground">Purple dashes: where OpsX thinks the break is, a hypothesis until a person confirms it. Collection is dashed grey because OpsX has no direct check there.</p>
+      <p className="mt-3 px-0.5 text-xs text-muted-foreground"><Explain>{"Teal: observed and working. Purple dashes: where OpsX thinks the break is, a hypothesis until a person confirms it. Grey dashes: a hop OpsX can't observe directly."}</Explain></p>
     </>
-  );
-}
-
-function Node({ cond, label, value, note, dashed, self }: { cond: string | null; label: string; value: string; note: string; dashed?: boolean; self?: boolean }) {
-  return (
-    <div className={cn("min-w-0 rounded-[11px] border bg-card px-[11px] py-2.5",
-      cond === "broken" && "border-status-bad/40 bg-status-bad/8", cond === "degraded" && "border-status-warn/40 bg-status-warn/8", dashed && "border-dashed border-input", self && "border-primary/30")}>
-      <span className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">{cond && <StatusPip state={pipOf(cond)} />}{label}</span>
-      <span className="mt-1 block text-[13px] leading-snug font-semibold">{value}</span>
-      <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">{note}</span>
-    </div>
-  );
-}
-
-function LinkLine({ s, label }: { s: "ok" | "suspect" | "unknown" | "none"; label: string }) {
-  return (
-    <div className="ox-link mx-1 hidden md:block" data-s={s === "none" ? undefined : s}>
-      {label && <span className={cn("absolute bottom-[7px] left-1/2 -translate-x-1/2 text-[10.5px] whitespace-nowrap", s === "suspect" ? "text-hypothesis" : "text-muted-foreground")}>{label}</span>}
-    </div>
   );
 }
 

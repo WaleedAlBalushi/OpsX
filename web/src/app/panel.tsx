@@ -118,7 +118,7 @@ export function PanelBlock({ title, children, action }: { title: string; childre
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+        <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
         {action}
       </div>
       {children}

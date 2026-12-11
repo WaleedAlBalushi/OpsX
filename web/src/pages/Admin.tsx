@@ -22,6 +22,7 @@ function AdminBar({ here }: { here: string }) {
 }
 import { ChangePasswordForm } from "./AuthPages";
 import { MailAccountsCard, MailApps } from "./MailAccounts";
+import { Explain } from "../app/explain";
 
 interface User {
   id: string;
@@ -119,10 +120,7 @@ export function Users() {
         <div className="card stack" role="status">
           <strong>Temporary password for {secret.who} — shown once</strong>
           <div className="secret-once">{secret.password}</div>
-          <p className="muted small">
-            Give it to the user through a safe channel. It stops working once
-            they set their own.
-          </p>
+          <p className="muted small"><Explain>{"Give it to the user through a safe channel. It stops working once they set their own."}</Explain></p>
           <div>
             <button className="btn btn-sm" onClick={() => setSecret(null)}>
               I have copied it
@@ -501,10 +499,7 @@ export function Platform() {
                 {data.database.size} · {data.migrations.length} migrations
               </span>
             </div>
-            <p className="small muted">
-              Watchdog: a check result older than 15 min counts as Unknown ·
-              Stale — never left showing Healthy.
-            </p>
+            <p className="small muted"><Explain>{"Watchdog: a check result older than 15 min counts as Unknown \u00b7 Stale \u2014 never left showing Healthy."}</Explain></p>
           </Section>
           {!data.worker.ok && (
             <div className="alert alert-bad">

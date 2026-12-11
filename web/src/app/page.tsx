@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { ChartTip, useSlots } from "./charts";
 import { locate, viewAt } from "./nav";
 import { StatusIcon, StatusPip, toneText, type Tone } from "./status";
+import { Explain } from "./explain";
 
 // V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers
 // the page's question, sections as cards, figures with a unit and a source, and the four non-happy states
@@ -17,7 +18,9 @@ export function V3Page({ children, className }: { children: ReactNode; className
   const inner = useContext(InWorkspace);
   // Inside a customer workspace the page is a section of it: no second page width or margins.
   if (inner) return <div className={cn("v3 flex w-full flex-col gap-5", className?.replace(/max-w-\S+/g, ""))}>{children}</div>;
-  return <div className={cn("v3 mx-auto flex w-full max-w-[1500px] flex-col gap-5", className)}>{children}</div>;
+  // Wide screens are used (owner review 11 Dec: a 1500 px column left large empty sides); reading text inside a
+  // section keeps its own measure.
+  return <div className={cn("v3 mx-auto flex w-full max-w-[1840px] flex-col gap-5", className)}>{children}</div>;
 }
 
 /**
@@ -51,30 +54,26 @@ export function PageHeader({
             {tone && tone !== "info" && <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />}
             <span className="text-foreground">{title}</span>
           </h2>
-          {sub && <OneLine>{sub}</OneLine>}
+          {sub && <OneLine><Explain>{sub}</Explain></OneLine>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
     );
-  // The brief (design language §6): the page's answer as a band, tinted faintly by its state, the severity word
-  // above the headline, actions on the right. Every page that uses PageHeader gets it.
-  const tint = tone === "bad" ? "var(--bad)" : tone === "warn" ? "var(--warn)" : tone === "ok" ? "var(--ok)" : tone === "info" ? "var(--info)" : "var(--dim)";
+  // Phase 7: the page's answer as a quiet heading on the page itself (no tinted band, no shouting label): the state as
+  // a sentence-case word with its shape, the title, one line of scope and freshness, actions on the right.
   return (
-    <div
-      className="ox-rise flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[18px] border px-5 py-4 md:px-6 md:py-5"
-      style={{ background: `radial-gradient(120% 160% at 0% 0%, color-mix(in oklab, ${tint} ${tone ? 12 : 6}%, var(--canvas)) 0%, var(--canvas) 55%)` }}
-    >
+    <div className="ox-rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-1 pb-1">
       {/* The title keeps at least 20rem (or the full width on a phone); the actions wrap below it instead of
           squeezing it into a narrow column. */}
       <div className="min-w-[min(100%,20rem)] flex-1 space-y-1">
         {tone && tone !== "info" && (
-          <p className={cn("flex items-center gap-2 text-[11px] font-semibold tracking-[0.06em] uppercase", toneText(tone))}>
+          <p className={cn("flex items-center gap-2 text-[13px] font-medium", toneText(tone))}>
             <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />
             {tone === "ok" ? "Healthy" : tone === "warn" ? "Needs attention" : tone === "bad" ? "Broken" : "Unknown"}
           </p>
         )}
-        <h1 className="font-heading text-[21px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
-        {sub && <OneLine>{sub}</OneLine>}
+        <h1 className="font-heading text-[22px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
+        {sub && <OneLine><Explain>{sub}</Explain></OneLine>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -107,14 +106,21 @@ function OneLine({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * A section's way to its full view (owner review 11 Dec: a plain teal link read as loose text). A quiet button: the
+ * label in secondary text, the arrow in a small round chip; on hover the row lifts to the hover surface, the chip
+ * turns teal and the arrow nudges forward, so the target reads as "go there" without shouting at rest.
+ */
 export function MoreLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link
       to={to}
-      className="group/more inline-flex items-center gap-1 text-sm whitespace-nowrap text-primary underline-offset-4 hover:underline"
+      className="group/more -my-1 -mr-1.5 inline-flex h-7 items-center gap-1.5 rounded-full py-0.5 pr-0.5 pl-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color] duration-(--dur-1) ease-(--ease-out) hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.97]"
     >
       {children}
-      <ArrowRight className="size-3.5 transition-transform duration-(--dur-1) group-hover/more:translate-x-0.5" aria-hidden />
+      <span aria-hidden className="grid size-6 place-items-center rounded-full bg-accent text-muted-foreground transition-[background-color,color] duration-(--dur-1) ease-(--ease-out) group-hover/more:bg-primary group-hover/more:text-primary-foreground">
+        <ArrowRight className="size-3.5 transition-transform duration-(--dur-2) ease-(--ease-out) group-hover/more:translate-x-0.5" />
+      </span>
     </Link>
   );
 }
@@ -137,10 +143,10 @@ export function Section({
 }) {
   return (
     // A panel (design language §6): the panel colour, a hairline, generous radius; rows and tiles inside sit on bg-card.
-    <Card className={cn("gap-4 rounded-2xl bg-sidebar py-[18px] shadow-none", className)}>
+    <Card className={cn("gap-4 rounded-[14px] bg-sidebar py-[18px] shadow-none", className)}>
       <CardHeader className="px-5">
-        <CardTitle className="font-heading text-base font-semibold">{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
+        <CardTitle className="font-heading text-base font-medium">{title}</CardTitle>
+        {description && <CardDescription><Explain>{description}</Explain></CardDescription>}
         {action && <CardAction>{action}</CardAction>}
       </CardHeader>
       <CardContent className={cn("px-5", flush && "px-0")}>{children}</CardContent>
@@ -194,7 +200,7 @@ export function Kpi({
           {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
         </div>
         {children}
-        {note && <p className="text-xs leading-snug text-muted-foreground">{note}</p>}
+        {note && <p className="text-xs leading-snug text-muted-foreground"><Explain>{note}</Explain></p>}
       </CardContent>
     </Card>
   );
@@ -220,7 +226,7 @@ export function KpiStrip({ children, className }: { children: ReactNode; classNa
       <div
         className={cn(
           "grid overflow-hidden rounded-xl border bg-card",
-          n >= 5 ? "grid-cols-2 lg:grid-cols-5" : n === 4 ? "grid-cols-2 lg:grid-cols-4" : n === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
+          n >= 7 ? "grid-cols-2 md:grid-cols-4 2xl:grid-cols-7" : n === 6 ? "grid-cols-2 md:grid-cols-3 2xl:grid-cols-6" : n === 5 ? "grid-cols-2 lg:grid-cols-5" : n === 4 ? "grid-cols-2 lg:grid-cols-4" : n === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
           className,
         )}
       >

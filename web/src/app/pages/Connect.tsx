@@ -13,6 +13,7 @@ import { OwnerForm } from "../owner";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page";
 import { agoText, StatusBadge, type Tone } from "../status";
 import { Panel } from "../aws/kit";
+import { Explain } from "../explain";
 
 // Add connection (ADR-0021). One question: "What is OpsX connecting right now, and does it need me?"
 // One button, one command. The command finds out where it runs; this page only follows and asks when a person is needed.
@@ -212,7 +213,7 @@ function Found({ c, busy, act, reload }: { c: Detail; busy: boolean; act: ViewPr
   const now = nowOf(c.steps);
   const waiting = c.steps.find((s) => s.state === "needs_you");
   return (
-    <article className="space-y-3 rounded-2xl border bg-card p-4">
+    <article className="space-y-3 rounded-[14px] border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <h3 className="truncate text-sm font-medium"><Link to={`/connect/${c.id}`} className="hover:underline">{c.name}</Link></h3>
@@ -377,7 +378,7 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
     }
   };
   return (
-    <section role="status" className="space-y-4 rounded-2xl border border-primary/40 bg-primary/5 p-5">
+    <section role="status" className="space-y-4 rounded-[14px] border border-primary/40 bg-primary/5 p-5">
       {again && <p className="flex items-start gap-2 text-sm"><CircleAlert className="mt-0.5 size-4 shrink-0 text-status-warn" aria-hidden /> {step.detail}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" size="default" onClick={() => void get("short")}>{done?.ok && done.which === "short" ? <Check aria-hidden /> : <Copy aria-hidden />} {done?.ok && done.which === "short" ? "Copied" : "Copy the command"}</Button>
@@ -398,7 +399,7 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
         <dt className="font-medium">Anything in AWS</dt><dd className="text-muted-foreground">Once, in AWS CloudShell, signed in as an administrator. Not on the servers: it connects the account, its servers and their Splunk together, with nothing to copy back.</dd>
         <dt className="font-medium">A Linux server elsewhere</dt><dd className="text-muted-foreground">A terminal on that server. At the end it prints one line; press Ctrl+V on this page.</dd>
       </dl>
-      <p className="text-sm text-muted-foreground">It downloads OpsX's connection files from GitHub, checks their signature, shows everything it will change and asks first. This page then follows by itself. Start it within an hour: it holds a one-time code for this connection.</p>
+      <p className="text-sm text-muted-foreground"><Explain>{"It downloads OpsX's connection files from GitHub, checks their signature, shows everything it will change and asks first. This page then follows by itself. Start it within an hour: it holds a one-time code for this connection."}</Explain></p>
       <p className="text-sm"><button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void get("offline")}>No internet there? Copy the offline command</button> <span className="text-muted-foreground">(it carries the files itself, in two pastes; slower)</span></p>
       <ErrorBlock error={err} what="the command" />
       {!again && (
@@ -416,7 +417,7 @@ function CommandCard({ id, step, busy, onLine }: { id: string; step: Step; busy:
           </form>
         </details>
       )}
-      <p className="text-xs text-muted-foreground">Azure, Google Cloud, Splunk Cloud and Microsoft Sentinel aren't built yet; the command says so there and changes nothing.</p>
+      <p className="text-xs text-muted-foreground"><Explain>{"Azure, Google Cloud, Splunk Cloud and Microsoft Sentinel aren't built yet; the command says so there and changes nothing."}</Explain></p>
     </section>
   );
 }
@@ -425,14 +426,14 @@ function HelpCard({ title, h, id, onDone }: { title: string; h: Help; id?: strin
   const [copied, copy] = useCopy();
   if (h.owner && id)
     return (
-      <section role="status" className="space-y-3 rounded-2xl border border-primary/40 bg-primary/5 p-4">
+      <section role="status" className="space-y-3 rounded-[14px] border border-primary/40 bg-primary/5 p-4">
         <h4 className="font-heading text-sm font-medium">{title}</h4>
         <p className="text-sm text-muted-foreground">{h.why} OpsX goes on by itself after this.</p>
         <OwnerForm path={`/enrollments/${id}/owner`} current={h.owner.suggested} askControl={h.owner.askControl} submit="Confirm" onDone={onDone ?? (() => undefined)} />
       </section>
     );
   return (
-    <section role="status" className="space-y-3 rounded-2xl border border-status-warn/50 bg-status-warn/5 p-4">
+    <section role="status" className="space-y-3 rounded-[14px] border border-status-warn/50 bg-status-warn/5 p-4">
       <h4 className="flex items-center gap-2 font-heading text-sm font-medium"><CircleAlert className="size-4 text-status-warn" aria-hidden /> Needs you: {title}</h4>
       <p className="text-sm">{h.why}</p>
       {h.where && <p className="text-sm text-muted-foreground">Where: <span className="text-foreground">{h.where}</span></p>}

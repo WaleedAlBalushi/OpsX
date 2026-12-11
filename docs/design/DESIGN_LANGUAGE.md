@@ -59,15 +59,21 @@ acknowledged is not recovered, no fake data.
 All colours come from the existing tokens (`web/src/styles.css`, mapped for Tailwind in `web/src/app/app.css`).
 Never write a hex value in a page; use the token or the Tailwind class.
 
+**World (owner's choice, 10–11 Dec 2026): "Delivery lines" in OpsX colours.** The OpsX night navy in three steps
+(page < panel < row), the deepest navy for the rail, the brand teal as the accent and the line colour, and each
+customer's delivery drawn as a line with stations (section 6a). The owner tried neutral graphite and asked for the
+OpsX navy back ("use our colors"). Pages use the screen up to 1840 px wide.
+
 | Role | Token | Tailwind | Used for |
 |---|---|---|---|
-| Page | `--bg` | `bg-background` | the page behind panels |
-| Panel | `--canvas` | `bg-sidebar` | panels, rail, drawer |
+| Rail | `--rail` (deepest navy, both themes) | inside `[data-sidebar]` | the navigation rail only |
+| Page | `--bg` | `bg-background` | the page behind panels (navy) |
+| Panel | `--canvas` | `bg-sidebar` | panels, drawer |
 | Raised | `--card` | `bg-card` | rows, nodes, tiles inside a panel |
 | Hover / selected | `--muted` mixed | `bg-accent` | hover; selected adds a primary ring |
 | Border | `--border`, `--border-strong` | `border`, `border-input` | hairlines only, never heavy |
 | Text | `--fg`, `--fg-2`, `--muted-fg` | `text-foreground`, `text-muted-foreground` | body, secondary, labels |
-| Accent | `--primary` (#00B0B9) | `bg-primary`, `text-primary` | one primary action per view, selection, focus |
+| Accent | `--primary` (#00B0B9 dark, #00838A light for 4.5:1) | `bg-primary`, `text-primary` | one primary action per view, selection, focus, an observed-working hop on a delivery line |
 | Broken | `--bad` | `text-status-bad` | a promise is not met now |
 | Degraded | `--warn` | `text-status-warn` | working, outside what was approved |
 | Healthy | `--ok` | `text-status-ok` | met, with fresh evidence |
@@ -85,14 +91,17 @@ Rules:
 
 | Use | Font | Size / weight |
 |---|---|---|
-| Headline (brief) | Kanit (`font-heading`) | 26 px, 500 (21 px on a phone) |
-| Panel title | Kanit | 16 px, 600 |
-| Big number | Kanit | 20–30 px, 600, tabular |
-| Body | Titillium Web (`font-sans`) | 15 px, 400 |
-| Label, meta | Titillium Web | 12–12.5 px, muted |
-| IDs, times, data | Geist Mono (`font-mono`) | 11.5–12.5 px |
+| Headline (brief) | Geist (`font-heading`) | 26 px, 500 (21 px on a phone) |
+| Panel title | Geist | 16 px, 500 |
+| Big number | Geist | 20–30 px, 500, tabular |
+| Body | Geist (`font-sans`) | 15 px, 400 |
+| Label, meta | Geist | 12–12.5 px, muted |
+| IDs, times, counts, data | Geist Mono (`font-mono`) | 11.5–12.5 px |
 
-- Sentence case everywhere. Uppercase only for tiny tags (10.5 px, letter-spacing .06em).
+- One family (Geist) for the interface, Geist Mono for figures and identifiers. Hierarchy from size and colour; 600
+  only for rare emphasis.
+- Sentence case everywhere, no uppercase tracked labels.
+- Radii: controls 8–10 px, rows 10 px, panels 14 px. Buttons press to 0.97; transitions name their properties.
 - Numbers that change are tabular (`tabular-nums`).
 
 ## 5. Status shapes
@@ -147,6 +156,34 @@ Each has one job. Build new pages from these; add a new component only when none
 - **Empty, loading, error, stale, not connected** — every panel has all five. Empty says why and what to do;
   loading keeps the panel's shape (skeleton); error names what failed and that it is not the customer's outage;
   stale shows the age and turns the freshness pill dashed; not connected links to Settings › Connections.
+
+## 6a. The delivery line (signature)
+
+`web/src/app/delivery-line.tsx`. A customer's delivery drawn as one line with stations: sources → collection →
+Splunk → OpsX (Home "Where the data stops", Telemetry, and the customer's Data path). Each station carries its status
+shape on the line; each hop says what OpsX knows about it:
+
+| Hop | Look | Meaning |
+|---|---|---|
+| Observed working | solid teal | OpsX sees this hop work now |
+| Suspected break | purple dashes, labelled | a hypothesis until a person confirms it |
+| Not observable | grey dashes | OpsX has no direct check of this hop |
+| Not connected | faint hairline | nothing to observe |
+
+Below md the line turns vertical with the readings beside each station. `MiniLine` is the one-row version for lists.
+The line appears only where a path is shown; it is never decoration.
+
+## 6b. Hover, links and browser controls (owner review 11 Dec)
+
+- **Hover:** anything you can point at answers within 120 ms with a colour or surface change on the one easing curve
+  (`--ease-out`); a press shrinks to 0.97. Nothing jumps; only an arrow may nudge 2 px. Old sections get the same
+  through `.legacy` rules in `app/app.css`. On the delivery line, pointing at a station grows its stop and brings its
+  reading forward.
+- **Section links** (`MoreLink`): label in secondary text, the arrow in a small round chip that turns teal on hover.
+  Never a bare teal link in a section header. Links inside sentences stay text links.
+- **Browser controls:** checkboxes, radios, the caret, text selection and scrollbars take the palette (`accent-color`
+  teal). A checkbox sits on its label's first line; a label that mixes text with code wraps the text in one span.
+- **Rail:** the active item carries a 2 px teal line on its left edge.
 
 ## 7. Interaction and motion
 

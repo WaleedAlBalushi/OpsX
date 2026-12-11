@@ -14,6 +14,7 @@ import { BandBars } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, Section } from "../page";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
 import { TelemetryFrame } from "./Telemetry";
+import { Explain } from "../explain";
 
 // Delivery check (V3). "Did we receive this source's logs between T1 and T2, and what proves it?" Owner APIs:
 // GET /api/delivery/sources, POST /api/delivery (engineers and up), GET /api/delivery, GET /api/delivery/:id,
@@ -422,7 +423,7 @@ function ProofView({ p }: { p: Proof }) {
             {r.queries.map((q) => <code key={q} className="block rounded-md bg-muted/50 p-2 font-mono text-xs break-all whitespace-pre-wrap">{q}</code>)}
           </div>
         </details>
-        <p className="text-xs text-muted-foreground">Every number comes from read-only searches on the customer's own Splunk, shown above. Time the index no longer keeps is reported as not verifiable, never as zero.</p>
+        <p className="text-xs text-muted-foreground"><Explain>{"Every number comes from read-only searches on the customer's own Splunk, shown above. Time the index no longer keeps is reported as not verifiable, never as zero."}</Explain></p>
       </div>
     </Section>
   );

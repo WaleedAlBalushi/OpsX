@@ -10,7 +10,8 @@ import { useLoad } from "../../ui";
 import { CustomerBaseline } from "./Baselines";
 import { CustomerSplunkV3 } from "./Splunk";
 import { CustomerIngestion } from "./Ingestion";
-import { GapDoc, type GapCustomer } from "../../pages/Reports";
+import type { GapCustomer } from "../../pages/Reports";
+import { GapDocV3 } from "../report-docs";
 import { CustomerTopologyV3, FlowPage, ImpactPage } from "./Topology";
 import { CustomerServers, EmbeddedServer } from "./ServerWorkspace";
 import { EnvironmentPage } from "./Splunk";
@@ -28,10 +29,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { Runway } from "../charts";
 import { useProblems } from "../problems-context";
+import { splitOpen } from "../problems";
 import { EmptyNote, ErrorBlock, HealthStrip, InWorkspace, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { Posture, type PostureEnv } from "../ds";
-import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { ago, agoText, StatusBadge, StatusIcon, toneOf, type PipState, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { DeliveryLine } from "../delivery-line";
+import { Explain } from "../explain";
+
+const PIP_OF_TONE: Record<Tone, PipState> = { ok: "healthy", warn: "degraded", bad: "broken", unk: "unknown", info: "unknown" };
 
 // Customers & Services (V3): the customer list and Customer 360°.
 // List: GET /api/portfolio (via usePortfolio) + /api/console/overview (areas per customer). Add: POST /api/customers.
@@ -620,13 +626,16 @@ export function CustomerPage() {
       )}
       {tab === "evidence" && mode !== "report" && <CustomerEvidence customerId={id} />}
       {tab === "evidence" && mode === "report" && (
-        <div className="legacy flex flex-col gap-4">
-          <div className="v3 flex flex-wrap gap-2">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/reports?report=gaps&customer=${id}&days=30`}>Last 30 days</Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link to={`/reports?customer=${id}`}>All report types for this customer</Link>
             </Button>
           </div>
-          <GapDoc customer={c as unknown as GapCustomer} />
+          <GapDocV3 customer={c as unknown as GapCustomer} period={7} />
         </div>
       )}
       </InWorkspace.Provider>
@@ -671,9 +680,7 @@ function CustomerEvidence({ customerId }: { customerId: string }) {
       <ErrorBlock error={ev.error} what="the evidence" />
       {!ev.data && !ev.error && <div className="px-5"><LoadingBlock rows={4} /></div>}
       {ev.data && ev.data.length === 0 && (
-        <p className="px-5 text-sm text-muted-foreground">
-          No evidence collected yet. In an investigation, open a server's file or effective settings and use Save as evidence.
-        </p>
+        <p className="px-5 text-sm text-muted-foreground"><Explain>{"No evidence collected yet. In an investigation, open a server's file or effective settings and use Save as evidence."}</Explain></p>
       )}
       {ev.data && ev.data.length > 0 && (
         <Table>
@@ -900,6 +907,7 @@ function Overview({ customerId }: { customerId: string }) {
     [customerId],
   );
   const [showHealthy, setShowHealthy] = useState(false);
+  const extra = useCustomerExtras(customerId);
   if (prof.error) return <ErrorBlock error={prof.error} what="this customer's profile" />;
   const data = prof.data;
   if (!data) return <LoadingBlock rows={6} />;
@@ -1028,7 +1036,25 @@ function Overview({ customerId }: { customerId: string }) {
           unit="in 7 days"
           note="each closed by fresh healthy checks; a flapping source counts every time"
         />
+        <Kpi
+          label="Backups"
+          to="/recovery"
+          value={extra.backup.value}
+          unit={extra.backup.unit}
+          tone={extra.backup.tone}
+          note={extra.backup.note}
+        />
+        <Kpi
+          label="AWS cost this month"
+          to="/aws/cost"
+          value={extra.cost.value}
+          unit={extra.cost.unit}
+          tone={extra.cost.tone}
+          note={extra.cost.note}
+          title="AWS cost before credits, attributed by OpsX rules (an account of this customer or an approved tag rule). Not what the customer is charged."
+        />
       </KpiStrip>
+      <CustomerProblemsAndServers customerId={id} backups={extra} />
       {/* No row of links here: every other view of this customer is a tab above, already scoped to them. */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         <Section
@@ -1037,30 +1063,16 @@ function Overview({ customerId }: { customerId: string }) {
           description="Where this customer's telemetry goes, and the state of each step."
           action={<MoreLink to={`/customers/${id}/map`}>Map</MoreLink>}
         >
-          <ol className="flex flex-col gap-2 md:flex-row md:items-stretch">
-            {path.map((node, i) => (
-              <li key={`${node.kind}${i}`} className="flex flex-1 flex-col items-stretch gap-2 md:flex-row md:items-center">
-                <Link
-                  to={node.to}
-                  className={cn(
-                    "flex flex-1 flex-col gap-1 rounded-lg border p-3 transition-colors hover:bg-accent",
-                    node.tone === "bad" && "border-status-bad/40",
-                    node.tone === "warn" && "border-status-warn/40",
-                  )}
-                >
-                  <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    {node.kind}
-                    <StatusIcon tone={node.tone} />
-                  </span>
-                  <b className="truncate font-heading text-base font-medium text-foreground">{node.value}</b>
-                  <span className="line-clamp-2 text-xs text-muted-foreground">{node.state}</span>
-                </Link>
-                {i < path.length - 1 && (
-                  <ArrowRight aria-hidden className="mx-auto size-4 shrink-0 rotate-90 text-muted-foreground md:rotate-0" />
-                )}
-              </li>
-            ))}
-          </ol>
+          {/* The delivery line: each step's state on the line; a hop is teal only where OpsX observes it working. */}
+          <DeliveryLine
+            label="This customer's data path"
+            stations={path.map((node) => ({ label: node.kind, state: PIP_OF_TONE[node.tone], value: node.value, note: node.state, to: node.to }))}
+            hops={path.slice(1).map((node, i) =>
+              i === 0
+                ? { s: "unknown" as const, label: "collection not observed" }
+                : { s: node.tone === "unk" || path[i]!.tone === "unk" ? ("unknown" as const) : ("ok" as const), label: undefined },
+            )}
+          />
         </Section>
         <Section
           title="Ingestion today"
@@ -1313,6 +1325,172 @@ function Overview({ customerId }: { customerId: string }) {
   );
 }
 const EXPECT_ROWS = 10;
+
+// --- Phase 7: what a customer overview was missing — backups, attributable cost, problems with their causes --------
+// Backups: GET /api/recovery/workspace (engineers and up; the server already limits it to the person's customers), the
+// items on this customer's servers. Cost: GET /api/aws/billing + /api/aws/billing/:id/finance, the customer's line of
+// OpsX's attribution (never a guessed split). A person limited to some customers doesn't read the account-wide finance
+// view at all, so no other customer's figure reaches the browser.
+interface RecServer { id: string; name: string; group: string; environment: string | null; os: string | null }
+interface RecItem { serverId: string; name: string; status: { state: string; label: string; why: string }; lastGoodAt: string | null }
+const SAVED = new Set(["saved", "scheduled"]);
+const FAILING = new Set(["failed", "gaps", "stale"]);
+interface Extras {
+  servers: Array<RecServer & { items: RecItem[] }> | null;
+  backupError: unknown;
+  engineer: boolean;
+  backup: { value: ReactNode; unit?: string; tone: Tone; note: string };
+  cost: { value: ReactNode; unit?: string; tone?: Tone; note: string };
+}
+function useCustomerExtras(customerId: string): Extras {
+  const { me } = useAuth();
+  const engineer = !!me && me.user.role !== "viewer";
+  const limited = !!me?.limited;
+  const rec = useLoad(
+    () => (engineer ? api.get<{ servers: RecServer[]; items: RecItem[]; setup: { ready: boolean } }>("/recovery/workspace") : Promise.resolve(null)),
+    [engineer],
+  );
+  const billing = useLoad(() => (limited ? Promise.resolve(null) : api.get<Array<{ id: string }>>("/aws/billing")), [limited]);
+  const bid = billing.data?.[0]?.id ?? null;
+  const fin = useLoad(
+    () =>
+      bid
+        ? api.get<{ unit: string; allocation: { estimated: boolean; customers: Array<{ id: string; amount: number }> } }>(`/aws/billing/${bid}/finance`)
+        : Promise.resolve(null),
+    [bid],
+  );
+  const servers = rec.data
+    ? rec.data.servers.filter((s) => s.group === `customer:${customerId}`).map((s) => ({ ...s, items: rec.data!.items.filter((i) => i.serverId === s.id) }))
+    : null;
+  const items = (servers ?? []).flatMap((s) => s.items);
+  const saved = items.filter((i) => SAVED.has(i.status.state)).length;
+  const failing = items.filter((i) => FAILING.has(i.status.state)).length;
+  const backup: Extras["backup"] = !engineer
+    ? { value: "—", tone: "unk", note: "Engineers and up see backups" }
+    : rec.error
+      ? { value: "—", tone: "unk", note: "Couldn't read Recovery" }
+      : !rec.data
+        ? { value: "—", tone: "unk", note: "Reading…" }
+        : !servers?.length
+          ? { value: "—", tone: "unk", note: "No server of this customer has the recovery agent" }
+          : !items.length
+            ? { value: "—", tone: "unk", note: "Nothing discovered on its servers yet" }
+            : {
+                value: `${saved}/${items.length}`,
+                unit: "saved",
+                tone: failing ? "warn" : saved === items.length ? "ok" : "warn",
+                note: failing ? `${failing} failed, incomplete or out of date` : saved < items.length ? `${items.length - saved} not saved yet` : "Every discovered item has a usable backup",
+              };
+  const line = fin.data?.allocation.customers.find((c) => c.id === customerId) ?? null;
+  const cost: Extras["cost"] = limited
+    ? { value: "—", note: "Not shown to accounts limited to some customers" }
+    : billing.error || fin.error
+      ? { value: "—", tone: "unk", note: "Couldn't read AWS billing" }
+      : !billing.data
+        ? { value: "—", note: "Reading…" }
+        : !bid
+          ? { value: "—", note: "No AWS billing connection" }
+          : !fin.data
+            ? { value: "—", note: "Reading…" }
+            : !line
+              ? { value: "—", note: "No cost attributed: no account or tag rule for this customer" }
+              : {
+                  value: Math.round(line.amount).toLocaleString("en-GB"),
+                  unit: fin.data.unit,
+                  note: `${fin.data.allocation.estimated ? "Estimated, " : ""}by OpsX's attribution rules, before credits`,
+                };
+  return { servers, backupError: rec.error, engineer, backup, cost };
+}
+
+const rankP = (p: { condition: string; state: string }) => (p.condition === "broken" && p.state === "active" ? 0 : p.condition === "broken" ? 1 : p.condition === "degraded" ? 2 : 3);
+
+/** This customer's own open problems with their probable cause, and its servers with what is backed up on each. */
+function CustomerProblemsAndServers({ customerId, backups }: { customerId: string; backups: Extras }) {
+  const { rows } = useProblems();
+  // The one definition of an open problem (app/problems.ts), the same as the header count and the Problems queue.
+  const own = [...splitOpen(rows ?? [], customerId).own].sort((a, b) => rankP(a) - rankP(b) || b.impact - a.impact);
+  return (
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      <Section
+        title="Open problems and their causes"
+        description={rows ? (own.length ? `${own.length} open, worst first · a cause is a hypothesis until a person confirms it` : undefined) : undefined}
+        action={<MoreLink to={`/customers/${customerId}/problems`}>Problems</MoreLink>}
+        flush
+      >
+        {!rows ? (
+          <div className="px-5"><LoadingBlock rows={3} /></div>
+        ) : own.length === 0 ? (
+          <div className="px-5"><EmptyNote title="Nothing open">No open problem of this customer's own. Checks without fresh evidence are Unknown, listed under Needs attention.</EmptyNote></div>
+        ) : (
+          <ul className="divide-y">
+            {own.slice(0, 6).map((p) => (
+              <li key={p.key}>
+                <Link to={p.to} className="flex items-start gap-3 px-5 py-2.5 transition-colors duration-(--dur-1) hover:bg-accent">
+                  <StatusIcon tone={toneOf(p.condition)} className="mt-0.5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-foreground">{p.title}</span>
+                    <span className="mt-0.5 flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
+                      {p.cause ? (
+                        <>
+                          <span className={cn("shrink-0 rounded border px-1 text-[11px]", p.cause.confirmed ? "border-status-ok/30 text-status-ok" : "border-hypothesis/35 text-hypothesis")}>
+                            {p.cause.confirmed ? "Confirmed cause" : "Hypothesis"}
+                          </span>
+                          <span className="truncate">{p.cause.text}</span>
+                        </>
+                      ) : (
+                        <span className="truncate">{p.area} · no cause suggested yet</span>
+                      )}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{p.state === "recovering" ? "recovering" : `open ${ago(p.opened) ?? "now"}`}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+      <Section
+        title="Servers and backups"
+        description={backups.servers?.length ? `${backups.servers.length} server${backups.servers.length === 1 ? "" : "s"} with the recovery agent` : "What OpsX can back up on this customer's servers"}
+        action={<MoreLink to={`/customers/${customerId}/environment`}>Environment</MoreLink>}
+        flush
+      >
+        {!backups.engineer ? (
+          <p className="px-5 text-sm text-muted-foreground">Backup status is shown to engineers, SOC leads and admins.</p>
+        ) : backups.backupError ? (
+          <div className="px-5"><ErrorBlock error={backups.backupError} what="backups" /></div>
+        ) : !backups.servers ? (
+          <div className="px-5"><LoadingBlock rows={3} /></div>
+        ) : backups.servers.length === 0 ? (
+          <div className="px-5"><EmptyNote title="No server with the recovery agent">Connect the customer's servers with the connection command; Recovery then discovers what to back up.</EmptyNote></div>
+        ) : (
+          <ul className="divide-y">
+            {backups.servers.map((s) => {
+              const ok = s.items.filter((i) => SAVED.has(i.status.state)).length;
+              const bad = s.items.filter((i) => FAILING.has(i.status.state));
+              const tone: Tone = !s.items.length ? "unk" : bad.length ? "warn" : ok === s.items.length ? "ok" : "warn";
+              return (
+                <li key={s.id}>
+                  <Link to={`/customers/${customerId}/environment?server=${s.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 transition-colors duration-(--dur-1) hover:bg-accent">
+                    <StatusIcon tone={tone} />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-foreground">{s.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {[s.environment, s.os].filter(Boolean).join(" · ") || "server"}
+                        {bad[0] ? ` · ${bad[0].name}: ${bad[0].status.label.toLowerCase()}` : ""}
+                      </span>
+                    </span>
+                    <span className="text-right text-xs text-muted-foreground tabular-nums">{s.items.length ? `${ok}/${s.items.length} saved` : "nothing found"}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Section>
+    </div>
+  );
+}
 
 // --- Setup tab ----------------------------------------------------------------------------------------------------
 

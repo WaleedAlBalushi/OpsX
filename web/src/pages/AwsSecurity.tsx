@@ -13,6 +13,7 @@ import {
   typeLabel,
   type AccountLite,
 } from "./AwsDiscovery";
+import { Explain } from "../app/explain";
 
 // Security & IAM (B2): which identities, policies and controls exist, what is configured as exposed, and what AWS's
 // own security services found. Every indicator names the AWS configuration it comes from and what it doesn't prove.
@@ -695,11 +696,7 @@ export function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => vo
     iso ? `${Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)} d` : "—";
   return (
     <>
-      <p className="dk-note">
-        Attached policies are shown as written. OpsX doesn't compute effective
-        access: SCPs, permission boundaries, resource policies, session policies
-        and explicit denies all change it. Open a policy for its document.
-      </p>
+      <p className="dk-note"><Explain>{"Attached policies are shown as written. OpsX doesn't compute effective access: SCPs, permission boundaries, resource policies, session policies and explicit denies all change it. Open a policy for its document."}</Explain></p>
       {id.account && (
         <div className="dk-tiles">
           <span className="dk-tile">

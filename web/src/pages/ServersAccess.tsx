@@ -5,6 +5,7 @@ import { KeyValues, Topbar } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { DataTable, Drawer, EmptyState, SummaryCards } from "../console/ds";
 import { Tag } from "../console/deck";
+import { Explain } from "../app/explain";
 
 // Workflow Studio › Servers & access (U3). One question: which servers can workflows run commands on, and through
 // which execution connection? Reaching a server is not permission to run anything: what may run is decided per
@@ -158,11 +159,7 @@ export function ServersAccess() {
         <div className="page-head">
           <div>
             <h1>Which servers can workflows run commands on?</h1>
-            <p className="muted small">
-              A server is reached through an execution connection (SSH or AWS
-              SSM), never through a monitoring connection. Reaching it doesn't
-              allow anything by itself: each command must pass the allow-list.
-            </p>
+            <p className="muted small"><Explain>{"A server is reached through an execution connection (SSH or AWS SSM), never through a monitoring connection. Reaching it doesn't allow anything by itself: each command must pass the allow-list."}</Explain></p>
           </div>
           {lead && (
             <button className="btn btn-primary" onClick={() => setAdding(true)}>
@@ -379,11 +376,7 @@ function Bindings({
       <div className="section-head">
         <div>
           <h2>How servers are reached</h2>
-          <p className="muted small">
-            Each line binds an execution connection to one server or to a rule.
-            A server uses the first line that works: its own binding first, then
-            rules by priority (lower first). Only admins change these.
-          </p>
+          <p className="muted small"><Explain>{"Each line binds an execution connection to one server or to a rule. A server uses the first line that works: its own binding first, then rules by priority (lower first). Only admins change these."}</Explain></p>
         </div>
         {admin && conns.length > 0 && (
           <button className="btn" onClick={onAdd}>
@@ -800,10 +793,7 @@ function AddServers({
                 </li>
               ))}
             </ul>
-            <p className="muted small">
-              Added from AWS without an address: reachable through SSM, or add
-              an address for SSH.
-            </p>
+            <p className="muted small"><Explain>{"Added from AWS without an address: reachable through SSM, or add an address for SSH."}</Explain></p>
           </details>
           <details>
             <summary>
@@ -812,10 +802,7 @@ function AddServers({
                 ({cands.data.splunk.length} not added yet)
               </span>
             </summary>
-            <p className="muted small">
-              The name Splunk reports isn't always a reachable address. It is
-              used as the address; check it before binding SSH.
-            </p>
+            <p className="muted small"><Explain>{"The name Splunk reports isn't always a reachable address. It is used as the address; check it before binding SSH."}</Explain></p>
             <ul className="dk-lines">
               {cands.data.splunk.map((h) => {
                 const k = `${h.customer_id}|${h.host}`;
@@ -1002,10 +989,7 @@ function AddBinding({
             <input value={f.note} onChange={set("note")} />
           </label>
         </div>
-        <p className="muted small">
-          A rule needs at least one condition. A connection that belongs to a
-          customer never reaches another customer's servers.
-        </p>
+        <p className="muted small"><Explain>{"A rule needs at least one condition. A connection that belongs to a customer never reaches another customer's servers."}</Explain></p>
         <ErrorNote error={error} />
         <div>
           <button className="btn btn-primary">Save binding</button>

@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { SidePanel } from "../panel";
 import { EmptyNote, ErrorBlock, FilterChips, LoadingBlock, PageHeader, Section, V3Page, ViewTabs } from "../page";
 import { agoText, StatusBadge, type Tone } from "../status";
+import { Explain } from "../explain";
 
 // Platforms › Search studio (Phase 3, ADR-0012). One question per view:
 // Search: "What does this search return on each Splunk, right now?" · Library: "Which searches can we reuse, and which
@@ -253,7 +254,7 @@ function SearchView({ t }: { t: Targets }) {
                     ))}
                   </div>
                 )}
-                <p className="text-xs text-muted-foreground">Splunk macros (`name`) are expanded by OpsX with each Splunk's own definitions, then checked. OpsX shortcuts are plain text, not Splunk macros.</p>
+                <p className="text-xs text-muted-foreground"><Explain>{"Splunk macros (`name`) are expanded by OpsX with each Splunk's own definitions, then checked. OpsX shortcuts are plain text, not Splunk macros."}</Explain></p>
               </>
             )}
             <div className="flex flex-wrap items-end gap-4">
@@ -553,7 +554,7 @@ function ApproveButton({ id, version, own = false, onDone }: { id: string; versi
   if (own && open)
     return (
       <div className="flex w-full flex-col gap-2 rounded-lg border border-status-warn/40 bg-status-warn/5 p-2 text-sm">
-        <p className="text-xs text-muted-foreground">Your own version: recorded as an Admin Override, not an independent approval. It runs on several Splunks only in permitted environments (lab by default).</p>
+        <p className="text-xs text-muted-foreground"><Explain>{"Your own version: recorded as an Admin Override, not an independent approval. It runs on several Splunks only in permitted environments (lab by default)."}</Explain></p>
         <Input placeholder="Reason (at least 10 characters)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I approve my own v{version} with Admin Override</label>
         <div className="flex gap-2">
@@ -747,7 +748,7 @@ function MacrosView({ t }: { t: Targets }) {
       {d && (
         <div className="flex flex-col gap-3">
           {d.error && <p role="alert" className="rounded-lg border border-status-warn/40 bg-status-warn/10 px-3 py-2 text-sm">Splunk didn't list its macros: {d.error}. The list below is empty because it couldn't be read, not because there are none.</p>}
-          {!d.changes.enabled && <p className="text-sm text-muted-foreground">Read-only here: no macro-change token is stored for this Splunk. An admin can add one in the Access view (owner decision, ADR-0012).</p>}
+          {!d.changes.enabled && <p className="text-sm text-muted-foreground"><Explain>{"Read-only here: no macro-change token is stored for this Splunk. An admin can add one in the Access view (owner decision, ADR-0012)."}</Explain></p>}
           {!d.error && (
             <div className="flex flex-wrap items-center gap-3">
               <Input className="h-8 max-w-60" placeholder="Filter" value={text} onChange={(e) => setText(e.target.value)} aria-label="Filter macros" />
@@ -1005,7 +1006,7 @@ function AccessCard({ x, admin, onDone }: { x: Target; admin: boolean; onDone: (
         )}
         {showToken && admin && (
           <div className="mt-2 flex flex-col gap-2">
-            <p className="text-xs text-muted-foreground">A separate Splunk token, never the read connector's. Splunk requires admin_all_objects to add a macro stanza through its REST API, so store one only if the owner agrees. It's encrypted, never shown again and never logged.</p>
+            <p className="text-xs text-muted-foreground"><Explain>{"A separate Splunk token, never the read connector's. Splunk requires admin_all_objects to add a macro stanza through its REST API, so store one only if the owner agrees. It's encrypted, never shown again and never logged."}</Explain></p>
             <Input type="password" autoComplete="off" placeholder="Splunk authentication token" value={token} onChange={(e) => setToken(e.target.value)} />
             <Input placeholder="Splunk user it belongs to (optional, for the record)" value={user} onChange={(e) => setUser(e.target.value)} />
             <div><Button size="sm" disabled={busy || !token.trim()} onClick={() => void act(async () => { await api.put(`/splunk/search/access/${x.id}/macro-token`, { token, username: user || undefined }); setToken(""); setShowToken(false); })}>Store token</Button></div>

@@ -356,8 +356,7 @@ export const REDIRECTS: Array<[from: string, to: string]> = [
 export const SEARCH_EXTRA: Array<{ label: string; to: string; group: string; roles?: Role[] }> = [
   { label: "New change request", to: "/changes/new", group: "Changes" },
   { label: "New workflow", to: "/workflows?new=1", group: "Automation" },
-  { label: "Classic overview (old OpsX, for comparison)", to: "/classic/overview", group: "Home" },
-  { label: "Classic customers (old OpsX, for comparison)", to: "/classic/customers", group: "Customers" },
+  // Phase 7: the /classic comparison pages stay reachable by address only; search offers the current product.
 ];
 
 /** Every destination search offers: sidebar items, each item's views, then SEARCH_EXTRA. Allowed for `role` only. */
@@ -434,3 +433,19 @@ export function crumbsFor(path: string, object?: string | null): Crumb[] {
 }
 
 export const allowed = (i: { roles?: Role[] }, role: string) => !i.roles || (i.roles as string[]).includes(role);
+
+/**
+ * Which shared header controls change the page at this address (Phase 7, owner: "do not place customer selectors or
+ * global controls on pages where they have no meaningful purpose"). The time window feeds only the pages that read
+ * `hours` (Home, problems, telemetry, the timeline, a customer's sections, AWS); the customer filter is left out of
+ * pages that are not split by customer (settings, automation, configuration and file explorers, Recovery with its own
+ * customer tree, a single change). A page may still declare its own controls (usePageControls), which wins.
+ */
+export function headerControls(path: string): { customer: boolean; time: boolean } {
+  const under = (p: string) => path === p || path.startsWith(`${p}/`);
+  const time = path === "/" || path.startsWith("/customers/") || ["/home", "/issues", "/telemetry", "/aws"].some(under);
+  const noCustomer =
+    ["/admin", "/account", "/lab", "/settings", "/recovery", "/workflows", "/splunk/config", "/servers/files", "/connect", "/changes/new", "/changes/decide"].some(under) ||
+    /^\/changes\/[0-9a-f-]{36}(\/edit)?$/.test(path);
+  return { customer: !noCustomer, time };
+}

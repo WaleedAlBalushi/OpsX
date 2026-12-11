@@ -17,40 +17,50 @@
   --surface-2: rgb(var(--line) / 3%);
   --k: 1;
   --line: 255 255 255;
-  --bg: rgb(19 26 44);
-  --canvas: rgb(24 32 53);
-  --card: rgb(32 42 68);
-  --muted: rgb(47 59 92);
+  /* OpsX colours (owner, 11 Dec 2026: "use our colors"): the OpsX night navy in three steps (page < panel < row)
+     with quiet hairlines, the brand teal as the accent and the delivery line's colour. The rail is the deepest navy
+     (--rail), so the shell reads as one piece with the page. */
+  --bg: rgb(15 21 36);
+  --canvas: rgb(20 27 45);
+  --card: rgb(28 37 60);
+  --muted: rgb(39 50 79);
   --fg: rgb(244 246 250);
   --fg-2: rgb(206 212 226);
-  --muted-fg: rgb(163 172 194);
-  --dim: rgb(116 126 150);
-  --border: rgb(var(--line) / 10%);
-  --border-strong: rgb(var(--line) / 18%);
+  --muted-fg: rgb(158 168 192);
+  --dim: rgb(120 130 154);
+  --border: rgb(var(--line) / 8%);
+  --border-strong: rgb(var(--line) / 15%);
   --primary: #00b0b9;
-  --primary-fg: #0b1222;
+  --primary-fg: #06191b;
+  --rail: rgb(10 15 28);
   --ok: oklch(calc(0.696 * var(--k)) 0.17 162.48);
   --warn: oklch(calc(0.769 * var(--k)) 0.188 70.08);
   --bad: oklch(calc(0.704 * var(--k)) 0.191 22.216);
   --info: oklch(calc(0.75 * var(--k)) 0.11 230);
   --shadow: oklch(calc(0.627 * var(--k)) 0.265 303.9);
-  --radius: 12px;
-  --font: "Titillium Web", system-ui, sans-serif;
-  --font-head: Kanit, "Titillium Web", system-ui, sans-serif;
+  --radius: 10px;
+  --font: Geist, system-ui, sans-serif;
+  --font-head: Geist, system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
   --k: 0.78;
-  --line: 32 42 68;
-  --bg: rgb(243 245 248);
-  --canvas: rgb(235 238 244);
+  --line: 22 30 50;
+  --bg: rgb(243 245 249);
+  --canvas: rgb(250 251 253);
   --card: rgb(255 255 255);
-  --muted: rgb(230 234 241);
-  --fg: rgb(32 42 68);
-  --fg-2: rgb(52 62 88);
-  --muted-fg: rgb(88 98 122);
-  --dim: rgb(125 134 154);
+  --muted: rgb(232 236 243);
+  --fg: rgb(22 30 50);
+  --fg-2: rgb(50 60 86);
+  --muted-fg: rgb(84 94 118);
+  --dim: rgb(122 131 151);
+  /* The brand teal as ink on white must reach 4.5:1; the same hue, darker. */
+  --primary: #00838a;
+  --primary-fg: #ffffff;
+  /* Light needs firmer lines: on white a field's edge has to stay visible. */
+  --border: rgb(var(--line) / 10%);
+  --border-strong: rgb(var(--line) / 24%);
   color-scheme: light;
 }
 
@@ -280,7 +290,7 @@ p {
   border: 1px solid var(--border-strong);
   background: transparent;
   color: var(--fg);
-  font: 600 14px var(--font);
+  font: 500 14px var(--font);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -288,6 +298,10 @@ p {
   gap: 8px;
   text-decoration: none;
   white-space: nowrap;
+  transition: background-color 120ms cubic-bezier(0.22, 1, 0.36, 1), border-color 120ms cubic-bezier(0.22, 1, 0.36, 1), color 120ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .btn:hover {
   background: rgb(var(--line) / 6%);
@@ -302,7 +316,7 @@ p {
   color: var(--primary-fg);
 }
 .btn-primary:hover {
-  background: #12c2cb;
+  background: color-mix(in oklab, var(--primary) 88%, var(--fg));
 }
 .btn-danger {
   border-color: color-mix(in oklab, var(--bad) 50%, transparent);

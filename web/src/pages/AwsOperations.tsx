@@ -31,6 +31,7 @@ import { AwsCostView } from "./AwsCost";
 import { AwsSecurityView } from "./AwsSecurity";
 import { TimeChart } from "../console/TimeChart";
 import { Card, Go, Meter, Tag, type DeckTone } from "../console/deck";
+import { Explain } from "../app/explain";
 
 // AWS Operations, Stage 4a: what exists in the authorized AWS accounts and what AWS itself reports about it.
 // Read-only: OpsX never changes anything in AWS. Every number here was read from AWS by OpsX; nothing is sampled.
@@ -499,10 +500,7 @@ export function InstanceCharts({
       </span>
       <ErrorNote error={error} />
       {data && series("cpu").length === 0 ? (
-        <p className="dk-note">
-          No CloudWatch points stored for this window yet. OpsX reads them every
-          5 minutes; an empty chart is never drawn as zero.
-        </p>
+        <p className="dk-note"><Explain>{"No CloudWatch points stored for this window yet. OpsX reads them every 5 minutes; an empty chart is never drawn as zero."}</Explain></p>
       ) : data ? (
         <>
           <TimeChart
@@ -553,11 +551,7 @@ function ComputeView({
   const shown = rows.filter((r) => !r.gone_at);
   return (
     <>
-      <p className="dk-note">
-        Each instance as AWS reports it, with CPU from CloudWatch. Open one for
-        its Resource 360° view (network, storage, role, alarms, metrics, cost,
-        activity and dependencies).
-      </p>
+      <p className="dk-note"><Explain>{"Each instance as AWS reports it, with CPU from CloudWatch. Open one for its Resource 360\u00b0 view (network, storage, role, alarms, metrics, cost, activity and dependencies)."}</Explain></p>
       <div
         className="dk-srcs"
         style={{ gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))" }}
@@ -665,10 +659,7 @@ function StorageView({
   const total = live.reduce((a, r) => a + (num(r.config.sizeGiB) ?? 0), 0);
   return (
     <>
-      <p className="dk-note">
-        Volumes, size, type and what they're attached to, as AWS reports them.
-        Space used inside the filesystem needs the CloudWatch Agent.
-      </p>
+      <p className="dk-note"><Explain>{"Volumes, size, type and what they're attached to, as AWS reports them. Space used inside the filesystem needs the CloudWatch Agent."}</Explain></p>
       <div className="dk-page">
         <div className="dk-kpis">
           <span>

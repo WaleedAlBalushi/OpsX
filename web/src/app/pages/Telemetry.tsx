@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { BandBars, Legend, LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, MoreLink, PageHeader, Section, StatStrip, V3Page, FilterChips, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { Explain } from "../explain";
 
 // Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Rebuilt here: Matrix, History,
 // Volume & quality, Blind spots. Sources (the main list with its approval actions) is the existing view inside
@@ -682,7 +683,7 @@ export function VolumeQualityPage() {
                   ]}
                   limits={i.expected_value ? [{ value: i.expected_value, label: `allowed ${i.expected_value} min`, tone: "bad" }] : []}
                 />
-                <p className="text-xs text-muted-foreground">Minutes between an event's own time and when Splunk indexed it. Late events can be missed by searches that run on event time.</p>
+                <p className="text-xs text-muted-foreground"><Explain>{"Minutes between an event's own time and when Splunk indexed it. Late events can be missed by searches that run on event time."}</Explain></p>
               </div>
               <dl className="grid grid-cols-2 gap-2 lg:grid-cols-1">
                 {[
