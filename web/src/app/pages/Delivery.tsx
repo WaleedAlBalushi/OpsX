@@ -218,7 +218,7 @@ export function DeliveryPage() {
                       type="button"
                       aria-pressed={kind === k}
                       onClick={() => { setKind(k); setSubject(""); }}
-                      className={cn("rounded px-2 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", kind === k && "bg-accent font-medium text-foreground")}
+                      className="ox-seg h-auto justify-center px-2 text-xs"
                     >
                       {KIND_LABEL[k]} <span className="tabular-nums text-muted-foreground">{(sources.data?.sources ?? []).filter((s) => s.kind === k).length}</span>
                     </button>

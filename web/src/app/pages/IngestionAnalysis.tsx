@@ -151,7 +151,7 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <div role="group" aria-label="Group by" className="inline-flex h-8 rounded-md border p-0.5">
                     {(["sourcetypes", "hosts", "indexes"] as By[]).map((k) => (
-                      <button key={k} type="button" aria-pressed={by === k} onClick={() => { setBy(k); setAll(false); }} className={cn("rounded px-3 text-xs text-muted-foreground hover:text-foreground", by === k && "bg-accent font-medium text-foreground")}>
+                      <button key={k} type="button" aria-pressed={by === k} onClick={() => { setBy(k); setAll(false); }} className="ox-seg h-7 px-3 text-xs">
                         {k === "indexes" ? "Indexes" : `${BY_LABEL[k]}s`}
                       </button>
                     ))}

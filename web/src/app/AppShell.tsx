@@ -575,10 +575,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
                 type="button"
                 aria-pressed={hours === w.hours}
                 onClick={() => setHours(w.hours, "push")}
-                className={cn(
-                  "h-full rounded px-2 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground",
-                  hours === w.hours && "bg-accent text-foreground",
-                )}
+                className="ox-seg h-full px-2 text-xs"
               >
                 {w.label}
               </button>

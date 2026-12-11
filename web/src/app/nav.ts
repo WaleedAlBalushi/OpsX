@@ -1,7 +1,5 @@
 import {
-  Activity,
   BookOpen,
-  Layers,
   Building2,
   CalendarClock,
   Cloud,
@@ -79,6 +77,11 @@ export interface Workspace {
   items: NavItem[];
   /** Drawn at the bottom of the rail (Settings), apart from the working sections. */
   bottom?: boolean;
+  /**
+   * Items (by `to`) drawn as one tab row on their own pages, in this order; the item's views become pills under it.
+   * Customers uses it: the portfolio list and the fleet summaries across customers (Part 5).
+   */
+  tabRow?: string[];
 }
 
 const LEADS: Role[] = ["soc_lead", "admin"];
@@ -105,10 +108,49 @@ export const WORKSPACES: Workspace[] = [
     question: "What did we promise each customer, and is it delivered?",
     icon: Building2,
     group: "Workspace",
+    // Part 5 (owner, 12 Dec): Customers is the one workspace for the portfolio. Its tab row holds the fleet summaries
+    // across every customer; any customer in them opens that customer's own workspace at the matching section, the same
+    // page as reached from the customer. A customer's server or Splunk opens inside that customer
+    // (/customers/:id/environment/server|splunk/:rid); shared, internal and unassigned ones keep /servers/:id, /splunk/:id.
+    tabRow: ["/customers", "/servers", "/splunk", "/telemetry", "/ingestion", "/connections/baselines"],
     items: [
-      // A customer opens its own workspace: Overview, Environment, Telemetry, Problems, Changes, Map, Evidence, Setup.
-      // Its servers, Splunk and AWS resources are listed in Environment and open their own workspaces (Part 4).
       { label: "Customers", to: "/customers", icon: Building2 },
+      { label: "Servers", to: "/servers", hidden: true, searchable: true },
+      {
+        label: "Splunk",
+        to: "/splunk",
+        hidden: true,
+        searchable: true,
+        match: ["/splunk", "/infrastructure", "/siem"],
+        views: [
+          { label: "Environments", to: "/splunk" },
+          { label: "Server performance", to: "/splunk/performance" },
+          { label: "Scheduled searches", to: "/splunk/searches" },
+          { label: "Forwarders", to: "/splunk/forwarders" },
+        ],
+      },
+      {
+        label: "Telemetry",
+        to: "/telemetry",
+        hidden: true,
+        searchable: true,
+        views: [
+          { label: "Overview", to: "/telemetry" },
+          { label: "Volume & quality", to: "/telemetry/volume" },
+          { label: "Blind spots", to: "/telemetry/blindspots" },
+        ],
+      },
+      {
+        label: "Ingestion & licence",
+        to: "/ingestion",
+        hidden: true,
+        searchable: true,
+        views: [
+          { label: "All customers", to: "/ingestion" },
+          { label: "Capacity warnings", to: "/ingestion/capacity" },
+        ],
+      },
+      { label: "Baselines", to: "/connections/baselines", hidden: true, searchable: true },
     ],
   },
   {
@@ -144,47 +186,6 @@ export const WORKSPACES: Workspace[] = [
       { label: "Situations & maintenance", to: "/issues/situations", icon: CalendarClock },
       // An AWS problem opens its investigation here, wherever it was listed (Home, AWS overview, AWS Security).
       { label: "AWS problems", to: "/aws/investigate", hidden: true, crumbTo: "/aws" },
-    ],
-  },
-  {
-    // Part 4 (owner, 12 Dec): every service and machine has one workspace, whichever page it is reached from. These
-    // fleet pages answer "what exists, what is healthy, which one do I open"; each row opens the canonical workspace
-    // (/splunk/:id, /servers/:id). The header's customer narrows the fleet lists; it never moves you into a customer.
-    id: "services",
-    label: "Services",
-    question: "Which Splunk, server or telemetry feed needs attention, across every customer?",
-    icon: Layers,
-    items: [
-      {
-        label: "Splunk",
-        to: "/splunk",
-        icon: Layers,
-        // /splunk/:id is one Splunk environment (its own views); /infrastructure/:id is its old address.
-        match: ["/splunk", "/infrastructure", "/siem"],
-        views: [
-          { label: "Environments", to: "/splunk" },
-          { label: "Server performance", to: "/splunk/performance" },
-          { label: "Scheduled searches", to: "/splunk/searches" },
-          { label: "Forwarders", to: "/splunk/forwarders" },
-        ],
-      },
-      // Every registered server, the customer's, shared and internal ones; each opens its workspace.
-      { label: "Servers", to: "/servers", icon: Server },
-      {
-        label: "Telemetry",
-        to: "/telemetry",
-        icon: Activity,
-        // Across customers: overview and priority. A customer's matrix, history and delivery check live in its workspace.
-        match: ["/telemetry", "/ingestion", "/connections/baselines"],
-        views: [
-          { label: "Overview", to: "/telemetry" },
-          { label: "Volume & quality", to: "/telemetry/volume" },
-          { label: "Blind spots", to: "/telemetry/blindspots" },
-          { label: "Ingestion & licence", to: "/ingestion" },
-          { label: "Capacity warnings", to: "/ingestion/capacity" },
-          { label: "Baselines", to: "/connections/baselines" },
-        ],
-      },
     ],
   },
   {
@@ -422,9 +423,12 @@ export interface Crumb {
  * Where a path sits: section › item › view, then the object's own name when the page set one. The last crumb has no
  * link (it is the current page). A section with one item doesn't repeat its name (Customers › Customers).
  */
-export function crumbsFor(path: string, object?: string | null): Crumb[] {
+export function crumbsFor(path: string, trail?: string | Crumb[] | null): Crumb[] {
+  // A trail (Part 5: customer › section › resource) is several crumbs after the item; its last one is the page.
+  const extra: Crumb[] = !trail ? [] : typeof trail === "string" ? [{ label: trail }] : trail.map((c) => ({ ...c }));
+  const object = extra.length ? extra[extra.length - 1]!.label : null;
   const here = locate(path);
-  if (!here) return object ? [{ label: object }] : [];
+  if (!here) return extra;
   const { workspace: w, item } = here;
   const visible = w.items.filter((i) => !i.hidden);
   const first = visible[0] ?? item;
@@ -436,7 +440,7 @@ export function crumbsFor(path: string, object?: string | null): Crumb[] {
   if (view && view.to !== item.to && view.label !== item.label) out.push({ label: view.label, to: view.to });
   // A page under the item that isn't one of its views (an object, a form) names itself.
   const atItemOrView = path === item.to || !!view;
-  if (object && !atItemOrView) out.push({ label: object });
+  if (object && !atItemOrView) out.push(...extra);
   // The current page is not a link.
   const last = out[out.length - 1]!;
   if (last.to === path || (!object && atItemOrView)) delete last.to;

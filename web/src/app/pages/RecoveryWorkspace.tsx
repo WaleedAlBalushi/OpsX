@@ -192,10 +192,10 @@ export function RecoveryWorkspace() {
       {!w.setup.ready && <SetupNote w={w} reload={d.reload} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Recovery views" className="flex flex-wrap items-center gap-1 rounded-lg border bg-sidebar p-1">
+        <div role="tablist" aria-label="Recovery views" className="flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1">
           {VIEWS.map(([v, label]) => (
             <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => go({ view: v === "environment" ? null : v, group: v === "environment" ? openGroup : null })}
-              className={cn("h-8 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground", view === v && "bg-card text-foreground shadow-sm ring-1 ring-border")}>
+              className="ox-seg">
               {label}
               {v === "schedules" && w.schedules.length > 0 && <span className="ml-1.5 font-mono text-xs text-muted-foreground tabular-nums">{w.schedules.length}</span>}
               {v === "activity" && live && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-status-info align-middle" aria-label="running" />}

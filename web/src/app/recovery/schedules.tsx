@@ -185,7 +185,7 @@ export function ScheduleForm({ open, onOpenChange, w, selection, editing, type, 
             <p className={lbl}>How often</p>
             <div role="radiogroup" className="inline-flex flex-wrap gap-0.5 rounded-lg border bg-card p-0.5">
               {FREQ.map(([k, l]) => (
-                <button key={k} type="button" role="radio" aria-checked={f.kind === k} onClick={() => set({ kind: k })} className={cn("rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground", f.kind === k && "bg-accent font-medium text-foreground")}>{l}</button>
+                <button key={k} type="button" role="radio" aria-checked={f.kind === k} onClick={() => set({ kind: k })} className="ox-seg">{l}</button>
               ))}
             </div>
           </div>

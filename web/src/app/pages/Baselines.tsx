@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { usePortfolio } from "../../portfolio";
-import { useScope } from "../../scope";
+import { useInScope, useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { levelLabel } from "../../pages/LevelEditor";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,10 @@ const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 
 
 export function BaselinesPage() {
   const { rows, error } = usePortfolio();
-  const list = [...(rows ?? [])].sort((a, b) => (b.next ? 1 : 0) - (a.next ? 1 : 0) || a.name.localeCompare(b.name));
+  const inScope = useInScope();
+  // Part 5: each customer opens its own Baselines (Customers › <customer> › Telemetry › Baselines).
+  const from = { label: "Baselines · all customers", to: "/connections/baselines" };
+  const list = [...(rows ?? [])].filter((r) => inScope(r.id, true)).sort((a, b) => (b.next ? 1 : 0) - (a.next ? 1 : 0) || a.name.localeCompare(b.name));
   const waiting = list.filter((r) => r.next).length;
   return (
     <V3Page>
@@ -41,7 +44,7 @@ export function BaselinesPage() {
       <ViewTabs />
       <VisibilityPanel />
       <ChangedExpectations />
-      <Section title="By customer" description="Open a customer's Setup tab to review, approve or add expectations." flush>
+      <Section title="By customer" description="Open a customer's Baselines to review, approve or add expectations." flush>
         <ErrorBlock error={error} what="customers" />
         {!rows && !error && <div className="px-5"><LoadingBlock rows={4} /></div>}
         {rows && rows.length === 0 && <div className="px-5"><EmptyNote title="No customers yet">Add a customer first.</EmptyNote></div>}
@@ -58,7 +61,7 @@ export function BaselinesPage() {
               {list.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="pl-5">
-                    <Link to={`/customers/${r.id}?tab=setup`} className="font-medium text-foreground hover:underline">{r.name}</Link>
+                    <Link to={`/customers/${r.id}/telemetry?mode=baselines`} state={{ from }} className="font-medium text-foreground hover:underline">{r.name}</Link>
                   </TableCell>
                   <TableCell>
                     {r.checks.total ? (
@@ -102,7 +105,7 @@ export function VisibilityPanel({ customerId }: { customerId?: string }) {
         { name: "Degraded or broken", value: c.not_reporting, tone: "bad" as const, to: "/issues" },
         { name: "Can't be evaluated now", value: c.cannot_evaluate, tone: "unk" as const, to: "/telemetry/blindspots" },
         { name: "Approved, no working check", value: c.no_check, tone: "warn" as const, to: "/telemetry/blindspots" },
-        { name: "Waiting for approval", value: c.proposed, tone: "info" as const, to: only ? `/customers/${only}?tab=setup` : "/connections/baselines" },
+        { name: "Waiting for approval", value: c.proposed, tone: "info" as const, to: only ? `/customers/${only}/telemetry?mode=baselines` : "/connections/baselines" },
         {
           name: "Discovered, no decision",
           value: c.undecided,

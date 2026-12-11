@@ -119,7 +119,7 @@ export function ConfigEditor({ splunkId, path, onClose, onChanged }: { splunkId:
         </span>
         <div className="ml-auto flex items-center gap-1" role="tablist" aria-label="Editor view">
           {(["edit", "diff"] as const).map((m) => (
-            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn("rounded px-2 py-0.5", mode === m ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className="ox-seg h-6 px-2 text-xs">
               {m === "edit" ? "Edit" : "Changes"}
             </button>
           ))}

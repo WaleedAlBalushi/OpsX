@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { LayoutGrid, Rows3, Server as ServerIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { useLoad } from "../../ui";
 import { useInScope } from "../../scope";
@@ -14,6 +14,8 @@ import { ActivityPage } from "./Operations";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
 import { FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
 import type { CameFrom } from "../AppShell";
+import { InCustomerFrame } from "./Splunk";
+import { FROM_SERVER_LIST, serverHref, splunkHref } from "../resource-links";
 
 // Server workspace (IA restructure S1, docs/rebuild/IA_RESTRUCTURE.md §3): one place per machine. A server is
 // registered once (the server registry, /api/servers); its Splunk, its files (both readers, kept separate on the server)
@@ -89,7 +91,7 @@ export function ownerOf(s: { customer_name: string | null; tags: Record<string, 
 }
 
 function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { rows: ServerRow[]; splunkOf: (s: ServerRow) => CfgTarget | null; filesOf: (s: ServerRow) => FileTarget | null; showCustomer: boolean; title?: string; from?: CameFrom }) {
-  const linkFor = (s: ServerRow) => `/servers/${s.id}`;
+  const linkFor = (s: ServerRow) => serverHref(s.id, s.customer_id);
   const state = from && { from };
   const [term, setTerm] = useState("");
   const [focus, setFocus] = useState("");
@@ -229,7 +231,7 @@ export function ServersPage() {
         </EmptyNote>
       )}
       {ready && list.length > 0 && (
-        <ServerCards rows={list} splunkOf={splunkOf} filesOf={filesOf} showCustomer />
+        <ServerCards rows={list} splunkOf={splunkOf} filesOf={filesOf} showCustomer from={FROM_SERVER_LIST} />
       )}
     </V3Page>
   );
@@ -301,28 +303,49 @@ function useServer(id: string) {
   };
 }
 
-// /servers/:id/<section>: the one workspace for a server, whoever owns it and wherever the link came from (the server
-// list, a customer's Environment, a Splunk, a problem, search). Part 4: a customer's server no longer opens inside the
-// customer; the header names the owner (a link) and the shell's "Back to…" returns to where you were.
+// /servers/:id/<section>. Part 5: a customer's server lives inside that customer's workspace
+// (/customers/:cid/environment/server/:id?tab=), whichever page links to it; this address forwards there with its view,
+// file and "Back to". Shared, internal and unassigned servers have this page.
 export function ServerWorkspacePage() {
   const { id = "", section = "" } = useParams();
+  const location = useLocation();
+  const owner = useLoad(() => api.get<ServerRow>(`/servers/${id}`), [id]);
+  if (owner.error) return <V3Page><ErrorBlock error={owner.error} what="this server" /></V3Page>;
+  if (!owner.data) return <V3Page><LoadingBlock rows={6} /></V3Page>;
+  if (owner.data.customer_id) {
+    const p = new URLSearchParams(location.search);
+    if (section) p.set("tab", section);
+    return <Navigate to={`/customers/${owner.data.customer_id}/environment/server/${id}${p.size ? `?${p}` : ""}`} state={location.state} replace />;
+  }
+  return <ServerWorkspace id={id} view={section} hrefFor={(k) => `/servers/${id}${k ? `/${k}` : ""}`} />;
+}
+
+const WidePage = ({ children }: { children: ReactNode }) => <V3Page className="max-w-[1800px]">{children}</V3Page>;
+
+/** One server: its one implementation, standalone or inside its customer's workspace (`inCustomer`). */
+export function ServerWorkspace({ id, view, hrefFor, inCustomer }: { id: string; view: string; hrefFor: (k: string) => string; inCustomer?: { id: string; name: string } }) {
   const [params] = useSearchParams();
   const v = useServer(id);
-  useCrumb(v.s?.name);
+  useCrumb(
+    !v.s ? null : inCustomer ? [{ label: inCustomer.name, to: `/customers/${inCustomer.id}` }, { label: "Environment", to: `/customers/${inCustomer.id}/environment` }, { label: v.s.name }] : v.s.name,
+  );
+  const Wrap = inCustomer ? InCustomerFrame : WidePage;
   if (v.error)
     return (
-      <V3Page>
+      <Wrap>
         <ErrorBlock error={v.error} what="this server" />
-      </V3Page>
+      </Wrap>
     );
   if (!v.ready || !v.s)
     return (
-      <V3Page>
+      <Wrap>
         <LoadingBlock rows={6} />
-      </V3Page>
+      </Wrap>
     );
-  const here = SERVER_SECTIONS.find(([k]) => k === section)?.[0];
-  if (here === undefined) return <Navigate to={`/servers/${id}`} replace />;
+  // Never under a customer that doesn't own it: an edited or stale address goes to this server's own home.
+  if (inCustomer && v.s.customer_id !== inCustomer.id) return <Navigate to={`/servers/${id}`} replace />;
+  const here = SERVER_SECTIONS.find(([k]) => k === view)?.[0];
+  if (here === undefined) return <Navigate to={hrefFor("")} replace />;
   const s = v.s;
   // An old link to the Splunk configuration pills of this server: that configuration lives in the Splunk workspace now.
   const oldSplunk = params.get("splunkconfig");
@@ -333,9 +356,8 @@ export function ServerWorkspacePage() {
     if (oldSplunk === "effective") p.set("mode", "effective");
     return <Navigate to={`/splunk/${v.splunk.id}?${p}`} replace />;
   }
-  const hrefFor = (k: string) => `/servers/${id}${k ? `/${k}` : ""}`;
   return (
-    <V3Page className="max-w-[1800px]">
+    <Wrap>
       <PageHeader
         identity={
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
@@ -348,7 +370,7 @@ export function ServerWorkspacePage() {
         tone={s.capability.available ? undefined : "unk"}
         sub={`${s.environment ? `${s.environment} · ` : ""}${s.os === "linux" ? "Linux" : "Windows"}${s.address ? ` · ${s.address}` : ""}`}
       />
-      <LinkTabs label="Server views" tabs={SERVER_SECTIONS.map(([k, label]) => ({ label, to: k === "activity" ? withParam(hrefFor(k), "q", s.name) : hrefFor(k), active: here === k }))} />
+      <LinkTabs label="Server views" variant={inCustomer ? "pills" : "tabs"} tabs={SERVER_SECTIONS.map(([k, label]) => ({ label, to: k === "activity" ? withParam(hrefFor(k), "q", s.name) : hrefFor(k), active: here === k }))} />
       {here === "" && <ServerOverview s={s} splunk={v.splunk} fileT={v.fileT} ec2={v.ec2} />}
       {here === "files" && <ServerFiles id={id} fileT={v.fileT} splunk={v.splunk} />}
       {here === "logs" && <ServerLogs fileT={v.fileT} splunk={v.splunk} filesHref={hrefFor("files")} />}
@@ -359,7 +381,7 @@ export function ServerWorkspacePage() {
           <ActivityPage />
         </InWorkspace.Provider>
       )}
-    </V3Page>
+    </Wrap>
   );
 }
 function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTarget | null; fileT: FileTarget | null; ec2: AwsRow | null }) {

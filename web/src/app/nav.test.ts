@@ -24,8 +24,8 @@ const ROUTES = [...MAIN.slice(MAIN.indexOf("<AppShell>")).matchAll(/<Route\s+pat
 const items = WORKSPACES.flatMap((w) => w.items.map((i) => ({ w, i })));
 
 describe("V3 navigation registry: one home per capability", () => {
-  it("has nine working sections plus Settings, and no duplicate sidebar destination", () => {
-    expect(WORKSPACES.length).toBe(10);
+  it("has eight working sections plus Settings, and no duplicate sidebar destination", () => {
+    expect(WORKSPACES.length).toBe(9);
     const all = items.map(({ i }) => i.to);
     expect(new Set(all).size).toBe(all.length);
   });
@@ -61,10 +61,10 @@ describe("V3 navigation registry: one home per capability", () => {
     expect(at("/issues/situations/42")).toBe("problems / Situations & maintenance");
     expect(at("/aws/investigate/abc")).toBe("problems / AWS problems");
     expect(at("/changes/0b9f-change")).toBe("changes / Change history");
-    expect(at("/telemetry/matrix")).toBe("services / Telemetry");
-    expect(at("/telemetry/delivery")).toBe("services / Telemetry");
-    expect(at("/connections/baselines")).toBe("services / Telemetry");
-    expect(at("/ingestion/capacity")).toBe("services / Telemetry");
+    expect(at("/telemetry/matrix")).toBe("customers / Telemetry");
+    expect(at("/telemetry/delivery")).toBe("customers / Telemetry");
+    expect(at("/connections/baselines")).toBe("customers / Baselines");
+    expect(at("/ingestion/capacity")).toBe("customers / Ingestion & licence");
     expect(at("/connections/manage")).toBe("settings / Connections");
     expect(at("/customers/abc")).toBe("customers / Customers");
     expect(at("/topology/flow")).toBe("infrastructure / Fleet map");
@@ -109,25 +109,28 @@ describe("V3 navigation registry: one home per capability", () => {
     const missing = WORKSPACES.flatMap((w) => w.items.filter((i) => !i.hidden && !i.icon).map((i) => i.to));
     expect(missing).toEqual([]);
     const headings = [...new Set(WORKSPACES.map((w) => w.group ?? w.label))];
-    expect(headings).toEqual(["Workspace", "Problems", "Services", "Infrastructure", "Changes", "Automation", "Reporting", "Settings"]);
+    expect(headings).toEqual(["Workspace", "Problems", "Infrastructure", "Changes", "Automation", "Reporting", "Settings"]);
   });
 
-  it("opens one workspace per Splunk and per server, whatever the entry point (Part 4)", () => {
-    expect(at("/splunk/0b9f-env")).toBe("services / Splunk");
-    expect(at("/servers/0b9f-srv/files")).toBe("services / Servers");
-    // Fleet views and the search studio keep their own homes beside the workspace addresses.
-    expect(at("/splunk/performance")).toBe("services / Splunk");
+  it("keeps the portfolio in Customers: one sidebar entry, fleet summaries as its tab row (Part 5)", () => {
+    const customers = WORKSPACES.find((w) => w.id === "customers")!;
+    expect(customers.items.filter((i) => !i.hidden).map((i) => i.to)).toEqual(["/customers"]);
+    expect(customers.tabRow).toEqual(["/customers", "/servers", "/splunk", "/telemetry", "/ingestion", "/connections/baselines"]);
+    expect(WORKSPACES.some((w) => w.id === "services")).toBe(false);
+    // A customer's own server or Splunk is inside that customer; a shared one keeps its page under the summary.
+    expect(at("/customers/c1/environment/splunk/s1")).toBe("customers / Customers");
+    expect(at("/customers/c1/environment/server/s1")).toBe("customers / Customers");
+    expect(at("/splunk/0b9f-env")).toBe("customers / Splunk");
+    expect(at("/servers/0b9f-srv/files")).toBe("customers / Servers");
+    expect(at("/splunk/performance")).toBe("customers / Splunk");
     expect(at("/splunk/search/runs")).toBe("search / Search studio");
     expect(at("/splunk/config/access")).toBe("settings / Splunk configuration access");
     expect(at("/servers/files/access")).toBe("settings / Server file access");
-    // Splunk, Servers and Telemetry are sidebar entries, no longer hidden tabs under Customers.
-    const visible = WORKSPACES.flatMap((w) => w.items.filter((i) => !i.hidden).map((i) => i.to));
-    for (const to of ["/splunk", "/servers", "/telemetry"]) expect(visible.includes(to)).toBe(true);
   });
 
   it("keeps old addresses working", () => {
-    expect(at("/infrastructure/abc")).toBe("services / Splunk");
-    expect(at("/servers")).toBe("services / Servers");
+    expect(at("/infrastructure/abc")).toBe("customers / Splunk");
+    expect(at("/servers")).toBe("customers / Servers");
     expect(at("/changes/decide/token")).toBe("changes / Change requests");
     expect(at("/account")).toBe("settings / My account");
   });
@@ -178,10 +181,10 @@ describe("Routes in main.tsx against the registry", () => {
 describe("Breadcrumbs", () => {
   it("names section, item and view; the current page is not a link", () => {
     expect(trail("/")).toBe("Home");
-    expect(trail("/telemetry")).toBe("Services › Telemetry");
-    expect(trail("/telemetry/volume")).toBe("Services › Telemetry→/telemetry › Volume & quality");
+    expect(trail("/telemetry")).toBe("Customers › Telemetry");
+    expect(trail("/telemetry/volume")).toBe("Customers › Telemetry→/telemetry › Volume & quality");
     // Part 2: the matrix is per customer; its old shared address has a home but no view of its own.
-    expect(trail("/telemetry/matrix")).toBe("Services › Telemetry→/telemetry");
+    expect(trail("/telemetry/matrix")).toBe("Customers › Telemetry→/telemetry");
     expect(trail("/customers")).toBe("Customers");
     expect(trail("/aws/explore")).toBe("Infrastructure › Cloud→/aws › Resources");
     expect(trail("/changes/history")).toBe("Changes › Change requests→/changes/requests › Decided");
@@ -191,8 +194,11 @@ describe("Breadcrumbs", () => {
     expect(trail("/customers/abc", "Aster")).toBe("Customers→/customers › Aster");
     expect(trail("/issues/abc", "Host not reporting")).toBe("Problems › Queue→/issues › Host not reporting");
     expect(trail("/aws/investigate/x", "Instance down")).toBe("Problems › AWS problems→/aws › Instance down");
-    expect(trail("/splunk/env1", "opsx-splunk-01")).toBe("Services › Splunk→/splunk › opsx-splunk-01");
-    expect(trail("/servers/s1", "aster-splunk-01")).toBe("Services › Servers→/servers › aster-splunk-01");
+    expect(trail("/splunk/env1", "shared-search-hub")).toBe("Customers › Splunk→/splunk › shared-search-hub");
+    expect(trail("/servers/s1", "opsx-01")).toBe("Customers › Servers→/servers › opsx-01");
+    // Part 5: a customer's own resource names the customer and the section it sits in.
+    const inCustomer = crumbsFor("/customers/c1/environment/server/s1", [{ label: "Aster", to: "/customers/c1" }, { label: "Environment", to: "/customers/c1/environment" }, { label: "aster-splunk-01" }]);
+    expect(inCustomer.map((c) => (c.to ? `${c.label}→${c.to}` : c.label)).join(" › ")).toBe("Customers→/customers › Aster→/customers/c1 › Environment→/customers/c1/environment › aster-splunk-01");
     // While the object loads, the trail ends at its list, still a link back.
     expect(trail("/issues/abc")).toBe("Problems › Queue→/issues");
   });

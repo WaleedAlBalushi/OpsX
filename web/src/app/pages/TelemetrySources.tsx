@@ -245,7 +245,7 @@ export function TelemetrySourcesPage() {
       )}
       {data && (sources.length > 0 || logTypes.length > 0) && (
         <>
-          <div role="tablist" aria-label="Source views" className="flex flex-wrap gap-1.5">
+          <div role="tablist" aria-label="Source views" className="flex w-fit flex-wrap gap-1 rounded-lg border bg-card p-1">
             {(
               [
                 ["sources", "Sources", null],
@@ -259,10 +259,7 @@ export function TelemetrySourcesPage() {
                 role="tab"
                 aria-selected={view === k}
                 onClick={() => setView(k)}
-                className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm text-muted-foreground transition-colors hover:text-foreground",
-                  view === k && "border-primary/60 bg-primary/10 text-foreground",
-                )}
+                className="ox-seg gap-1.5"
               >
                 {label}
                 {count !== null && <Badge variant="outline" className="h-5 px-1.5 text-[11px]">{count}</Badge>}

@@ -35,7 +35,7 @@ function Windows<K extends string>({ label, value, onChange, options }: { label:
           type="button"
           aria-pressed={value === o.key}
           onClick={() => onChange(o.key)}
-          className={cn("rounded px-2 py-0.5 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", value === o.key && "bg-accent font-medium text-foreground")}
+          className="ox-seg h-6 px-2 text-xs"
         >
           {o.label}
         </button>

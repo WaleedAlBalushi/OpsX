@@ -12,7 +12,8 @@ import { CustomerIngestion } from "./Ingestion";
 import type { GapCustomer } from "../../pages/Reports";
 import { GapDocV3 } from "../report-docs";
 import { CustomerTopologyV3, FlowPage, ImpactPage } from "./Topology";
-import { CustomerServers } from "./ServerWorkspace";
+import { CustomerServers, ServerWorkspace } from "./ServerWorkspace";
+import { SplunkWorkspace } from "./Splunk";
 import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./Telemetry";
 import { TelemetrySourcesPage } from "./TelemetrySources";
 import { DeliveryPage } from "./Delivery";
@@ -473,10 +474,13 @@ const MODES: Record<string, Array<[string, string]>> = {
 };
 
 export function CustomerPage() {
-  const { id = "", section = "" } = useParams();
+  // Part 5: /customers/:id/environment/server|splunk/:rid is a resource of this customer, inside its Environment.
+  const { id = "", section: sec = "", kind, rid } = useParams();
+  const section = kind ? "environment" : sec;
   const canEdit = useCanEdit();
   const customer = useLoad(() => api.get<CustomerRecord>(`/customers/${id}`), [id]);
-  useCrumb(customer.data?.id === id ? customer.data.name : null);
+  // With a resource open, the resource names the trail (customer › Environment › resource).
+  useCrumb(rid ? false : customer.data?.id === id ? customer.data.name : null);
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { rows: all, reload: reloadPortfolio } = usePortfolio();
@@ -566,7 +570,7 @@ export function CustomerPage() {
         />
       )}
       {tab === "" && <Overview customerId={id} />}
-      {tab === "environment" && <CustomerEnvironment customerId={id} name={c.name} />}
+      {tab === "environment" && <CustomerEnvironment customerId={id} name={c.name} kind={kind} rid={rid} />}
       {tab === "telemetry" &&
         (mode === "matrix" ? <MatrixPage /> : mode === "history" ? <HistoryPage /> : mode === "volume" ? <VolumeQualityPage /> : mode === "blindspots" ? <BlindSpotsPage /> : mode === "delivery" ? <DeliveryPage /> : mode === "ingestion" ? <CustomerIngestion customerId={id} /> : mode === "baselines" ? <CustomerBaseline customerId={c.id} customerName={c.name} canEdit={canEdit} /> : <TelemetrySourcesPage />)}
       {tab === "problems" && (mode === "situations" ? <SituationsPage /> : <AlarmsPage />)}
@@ -691,14 +695,18 @@ function CustomerEvidence({ customerId }: { customerId: string }) {
 }
 
 // --- Environment: what this customer runs on ------------------------------------------------------------------------
-// Its servers (and the shared ones it relies on), its Splunk environments, and its AWS resources. Each opens its own
-// workspace; shared infrastructure is marked, never counted as this customer's alone.
-function CustomerEnvironment({ customerId, name }: { customerId: string; name: string }) {
+// Its servers (and the shared ones it relies on), its Splunk environments, and its AWS resources. Part 5: the customer's
+// own server or Splunk opens here, under Environment, with the customer's sections still above it; a shared one opens
+// its own page. Shared infrastructure is marked, never counted as this customer's alone.
+function CustomerEnvironment({ customerId, name, kind, rid }: { customerId: string; name: string; kind?: string; rid?: string }) {
   const [params] = useSearchParams();
   const splunk = params.get("splunk");
   const server = params.get("server");
-  // Part 4: a server or a Splunk opens its own workspace, the same one from every entry point. Old addresses that
-  // opened them inside the customer (?splunk=, ?server=&tab=) forward there with their view and file.
+  const me = { id: customerId, name };
+  if (kind === "splunk" && rid) return <SplunkWorkspace key={rid} id={rid} inCustomer={me} />;
+  if (kind === "server" && rid) return <ServerWorkspace key={rid} id={rid} view={params.get("tab") ?? ""} hrefFor={(k) => `/customers/${customerId}/environment/server/${rid}${k ? `?tab=${k}` : ""}`} inCustomer={me} />;
+  if (kind) return <Navigate to={`/customers/${customerId}/environment`} replace />;
+  // Older addresses (?splunk=, ?server=&tab=) forward to the one address of that resource, with their view and file.
   if (splunk) {
     const p = new URLSearchParams(params);
     p.delete("splunk");
@@ -717,11 +725,10 @@ function CustomerEnvironment({ customerId, name }: { customerId: string; name: s
     const qs = p.toString();
     return <Navigate to={`/servers/${server}${tab ? `/${tab}` : ""}${qs ? `?${qs}` : ""}`} replace />;
   }
-  const from = { label: `${name} · Environment`, to: `/customers/${customerId}/environment` };
   return (
     <div className="flex flex-col gap-[22px]">
-      <CustomerServers customerId={customerId} from={from} />
-      <CustomerSplunkV3 customerId={customerId} from={from} />
+      <CustomerServers customerId={customerId} />
+      <CustomerSplunkV3 customerId={customerId} />
       <CustomerAws customerId={customerId} />
     </div>
   );

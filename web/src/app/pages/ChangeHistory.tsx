@@ -113,13 +113,13 @@ export function ChangeHistoryPage() {
           <Tile to="/changes?tab=shared" n={s.inbox} label="Shared with me, not opened" note="sent by engineers" icon={<Inbox />} tone={s.inbox ? "info" : undefined} />
         </div>
       )}
-      <div role="tablist" aria-label="Change history views" className="flex w-fit items-center gap-1 rounded-lg border bg-sidebar p-1">
+      <div role="tablist" aria-label="Change history views" className="flex w-fit items-center gap-1 rounded-lg border bg-card p-1">
         {[
           ["all", "All changes"],
           ["shared", `Shared with me${s?.inbox ? ` · ${s.inbox}` : ""}`],
           ["sent", "Sent by me"],
         ].map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k!)} className={cn("h-8 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground", tab === k && "bg-card text-foreground shadow-sm ring-1 ring-border")}>
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k!)} className="ox-seg">
             {l}
           </button>
         ))}

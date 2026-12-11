@@ -45,6 +45,12 @@
   --chart-3: var(--ok);
   --chart-4: var(--warn);
   --chart-5: var(--bad);
+  /* Part 5: where you are, the same everywhere (sidebar, primary tab rows, secondary pill rows): a soft surface step,
+     the strongest text, and a thin teal line. No glow, no shadow. */
+  --nav-active-line: var(--primary);
+  --nav-active-bg: color-mix(in oklab, var(--primary) 10%, transparent);
+  --nav-active-fg: var(--fg);
+  --nav-hover-bg: color-mix(in oklab, var(--fg) 5%, transparent);
 }
 
 /* The rail: the one committed surface of the shell, deep ink in both themes, so the page itself stays neutral. Its
@@ -66,7 +72,35 @@
   --input: rgb(255 255 255 / 14%);
   --primary: #00b0b9;
   --ring: #00b0b9;
+  --nav-active-line: #22c3cc;
+  --nav-active-bg: rgb(255 255 255 / 8%);
+  --nav-active-fg: rgb(248 250 252);
+  --nav-hover-bg: rgb(255 255 255 / 4.5%);
   color-scheme: dark;
+}
+
+/* The two in-page navigation rows, drawn by LinkTabs (and any role="tab" group): one look for "you are here".
+   .ox-tab: the page's one primary row (underlined by its container). .ox-seg: a secondary row of views inside it. */
+@layer components {
+  .ox-tab, .ox-seg {
+    position: relative; display: inline-flex; align-items: center; white-space: nowrap; font-size: 14px;
+    color: var(--muted-foreground); border-radius: 6px;
+    transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+  }
+  .ox-tab { height: 38px; padding-inline: 12px; border-radius: 6px 6px 0 0; }
+  .ox-seg { height: 28px; padding-inline: 12px; }
+  @media (hover: hover) and (pointer: fine) {
+    .ox-tab:hover, .ox-seg:hover { color: var(--foreground); background: var(--nav-hover-bg); }
+  }
+  .ox-tab:focus-visible, .ox-seg:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  :is(.ox-tab, .ox-seg):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"]) {
+    color: var(--nav-active-fg); font-weight: 500; background: var(--nav-active-bg);
+  }
+  :is(.ox-tab, .ox-seg):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"])::after {
+    content: ""; position: absolute; left: 10px; right: 10px; height: 2px; border-radius: 2px; background: var(--nav-active-line);
+  }
+  .ox-tab:is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"])::after { bottom: -1px; }
+  .ox-seg:is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"])::after { bottom: 2px; }
 }
 
 @theme inline {
@@ -185,15 +219,15 @@
   [data-sidebar="sidebar"] .ox-nav-item { position: relative; height: 32px; gap: 10px; padding-inline: 10px; border-radius: 6px; font-size: 13.5px; color: rgb(200 208 226 / 86%); }
   [data-sidebar="sidebar"] .ox-nav-item > svg { width: 16px; height: 16px; stroke-width: 1.75; color: rgb(140 151 178); transition: color var(--dur-1) var(--ease-out); }
   @media (hover: hover) and (pointer: fine) {
-    [data-sidebar="sidebar"] .ox-nav-item:hover { background: rgb(255 255 255 / 4.5%); color: rgb(240 243 248); }
+    [data-sidebar="sidebar"] .ox-nav-item:hover { background: var(--nav-hover-bg); color: rgb(240 243 248); }
     [data-sidebar="sidebar"] .ox-nav-item:hover > svg { color: rgb(208 215 230); }
   }
   [data-sidebar="sidebar"] .ox-nav-item:focus-visible { outline: 2px solid rgb(0 176 185 / 70%); outline-offset: -2px; }
-  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] { background: rgb(255 255 255 / 8%); color: rgb(248 250 252); font-weight: 500; }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] { background: var(--nav-active-bg); color: var(--nav-active-fg); font-weight: 500; }
   [data-sidebar="sidebar"] .ox-nav-item[data-active="true"]::before {
-    content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 0 2px 2px 0; background: #22c3cc;
+    content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 0 2px 2px 0; background: var(--nav-active-line);
   }
-  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] > svg { color: #4fd6dd; }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] > svg { color: var(--nav-active-line); }
   /* Settings: the folding row, its chevron, and its pages indented on a hairline guide. */
   .ox-nav-chevron { width: 14px !important; height: 14px !important; margin-left: auto; transition: transform var(--dur-1) var(--ease-out); }
   .ox-nav-within > svg:first-child { color: #4fd6dd !important; }

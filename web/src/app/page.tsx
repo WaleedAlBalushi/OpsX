@@ -53,6 +53,7 @@ export function PageHeader({
     return (
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <div className="min-w-[min(100%,20rem)] flex-1 space-y-0.5">
+          {identity && <p className="text-[13px] text-muted-foreground">{identity}</p>}
           <h2 className={cn("flex items-center gap-2 font-heading text-lg leading-tight font-medium", tone && tone !== "info" ? toneText(tone) : "text-foreground")}>
             {tone && tone !== "info" && <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />}
             <span className="text-foreground">{title}</span>
@@ -120,10 +121,11 @@ function OneLine({ children }: { children: ReactNode }) {
  * label in secondary text, the arrow in a small round chip; on hover the row lifts to the hover surface, the chip
  * turns teal and the arrow nudges forward, so the target reads as "go there" without shouting at rest.
  */
-export function MoreLink({ to, children }: { to: string; children: ReactNode }) {
+export function MoreLink({ to, children, state }: { to: string; children: ReactNode; state?: unknown }) {
   return (
     <Link
       to={to}
+      state={state}
       className="group/more -my-1 -mr-1.5 inline-flex h-7 items-center gap-1.5 rounded-full py-0.5 pr-0.5 pl-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color] duration-(--dur-1) ease-(--ease-out) hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.97]"
     >
       {children}
@@ -401,6 +403,18 @@ export function ViewTabs() {
   const views = here.item.views;
   const current = viewAt(pathname);
   const filter = here.item.viewStyle === "filter";
+  // A section with a tab row (nav.ts `tabRow`, Customers): its items are the tabs, the item's own views pills under
+  // them. Only on the item's list pages, never on one resource's page under it.
+  const row = here.workspace.tabRow;
+  if (row?.includes(here.item.to) && (pathname === here.item.to || current)) {
+    const tabs = row.map((to) => here.workspace.items.find((i) => i.to === to)).filter((i): i is NonNullable<typeof i> => !!i);
+    return (
+      <>
+        <LinkTabs label={`${here.workspace.label} views`} tabs={tabs.map((i) => ({ label: i.label, to: i.to, active: i === here.item }))} />
+        {views && views.length > 1 && <LinkTabs label={`${here.item.label} views`} variant="pills" tabs={views.map((v) => ({ label: v.label, to: v.to, active: v === current }))} />}
+      </>
+    );
+  }
   if (!views?.length) return null;
   return (
     <LinkTabs
@@ -418,34 +432,17 @@ export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ labe
     return (
       <nav aria-label={label} className="v3-noscrollbar flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
         {tabs.map((t) => (
-          <Link
-            key={t.to}
-            to={t.to}
-            aria-current={t.active ? "page" : undefined}
-            className={cn(
-              "rounded-md px-3 py-1 text-sm whitespace-nowrap text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground",
-              t.active && "bg-accent font-medium text-foreground",
-            )}
-          >
+          <Link key={t.to} to={t.to} aria-current={t.active ? "page" : undefined} className="ox-seg">
             {t.label}
           </Link>
         ))}
       </nav>
     );
+  // Part 5: "you are here" is drawn by .ox-tab / .ox-seg (app.css), the same as the sidebar's.
   return (
     <nav aria-label={label} className="v3-noscrollbar -mx-1 flex gap-1 overflow-x-auto overflow-y-hidden border-b px-1">
       {tabs.map((t) => (
-        <Link
-          key={t.to}
-          to={t.to}
-          aria-current={t.active ? "page" : undefined}
-          className={cn(
-            "-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors",
-            t.active
-              ? "border-primary font-medium text-foreground"
-              : "border-transparent text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground",
-          )}
-        >
+        <Link key={t.to} to={t.to} aria-current={t.active ? "page" : undefined} className="ox-tab">
           {t.label}
         </Link>
       ))}

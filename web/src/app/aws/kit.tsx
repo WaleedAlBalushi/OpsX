@@ -324,14 +324,9 @@ export function Sev({ level }: { level: "high" | "medium" | "low" | "info" | str
 /** A segmented switch whose options are links (the choice lives in the address). */
 export function Switch({ options, label }: { options: Array<{ label: string; to: string; active: boolean; count?: number | string }>; label: string }) {
   return (
-    <nav aria-label={label} className="v3-noscrollbar flex max-w-full gap-0.5 overflow-x-auto rounded-lg border bg-card p-0.5">
+    <nav aria-label={label} className="v3-noscrollbar flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
       {options.map((o) => (
-        <Link
-          key={o.to}
-          to={o.to}
-          aria-current={o.active ? "page" : undefined}
-          className={cn("rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground", o.active && "bg-accent font-medium text-foreground")}
-        >
+        <Link key={o.to} to={o.to} aria-current={o.active ? "page" : undefined} className="ox-seg">
           {o.label}
           {o.count !== undefined && <span className="ml-1.5 tabular-nums text-muted-foreground">{o.count}</span>}
         </Link>

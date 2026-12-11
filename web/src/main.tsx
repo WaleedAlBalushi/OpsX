@@ -26,7 +26,6 @@ import { TelemetryFleetPage, BlindSpotsPage, HistoryPage, MatrixPage, VolumeQual
 import { TelemetrySourcesPage } from "./app/pages/TelemetrySources";
 import { SourceDetailPage } from "./app/pages/SourceDetail";
 import { CapacityPage, IngestionPage } from "./app/pages/Ingestion";
-import { IngestionDetailPage } from "./app/pages/IngestionDetail";
 import { BaselinesPage } from "./app/pages/Baselines";
 import { AlarmsPage, SituationsPage } from "./app/pages/Investigations";
 import { AlarmPage, SituationPage } from "./app/pages/InvestigationDetail";
@@ -228,6 +227,8 @@ function Routed() {
         <Route path="/customers/:id" element={<CustomerPage />} />
         {/* Customer workspace sections (IA restructure S1). */}
         <Route path="/customers/:id/:section" element={<CustomerPage />} />
+        {/* Part 5: a customer's server or Splunk, inside that customer's workspace (its one address). */}
+        <Route path="/customers/:id/environment/:kind/:rid" element={<CustomerPage />} />
         <Route path="/classic/customers" element={<Customers />} />
         <Route path="/classic/customers/:id" element={<CustomerDetail />} />
         <Route path="/telemetry" element={<TelemetryFleetPage />} />

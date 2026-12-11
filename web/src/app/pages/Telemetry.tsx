@@ -1139,14 +1139,17 @@ export function TelemetryFleetPage({ mode }: { mode?: "matrix" | "history" | "de
   // A customer chosen in the header: the per-customer views open in its workspace (overview → investigation).
   // An address that says "all customers" wins over the header's previous choice (it is applied a moment later).
   const askedAll = new URLSearchParams(useLocation().search).get("customer") === "all";
+  // Only an old per-customer address (/telemetry/matrix, history, delivery) moves into the customer's workspace; the
+  // overview itself stays the fleet summary and the header's customer narrows it (Part 5).
   useEffect(() => {
-    if (scope && !askedAll) navigate(`/customers/${scope}/telemetry${mode ? `?mode=${mode}` : ""}`, { replace: true });
+    if (mode && scope && !askedAll) navigate(`/customers/${scope}/telemetry?mode=${mode}`, { replace: true });
   }, [scope, mode, navigate, askedAll]);
   const { data, error } = useLoad(() => api.get<FleetRow[]>("/telemetry/fleet"), []);
   const [term, setTerm] = useState("");
   const [focus, setFocus] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  const rows = data ?? [];
+  const rows = (data ?? []).filter((r) => !scope || r.id === scope);
+  const from = { label: "Telemetry · all customers", to: "/telemetry" };
   const q = term.trim().toLowerCase();
   const list = rows.filter((r) => (!q || r.name.toLowerCase().includes(q) || r.missing_hosts.some((h) => h.toLowerCase().includes(q))) && (!focus || fleetState(r).tone === focus));
   const t = useTable(list, (r, k) => (k === "name" ? r.name.toLowerCase() : k === "state" ? fleetState(r).rank * 1e6 + r.hosts_bad + r.types_bad : k === "hosts" ? r.hosts_bad : k === "types" ? r.types_bad : k === "last" ? (r.last_at ?? "") : 0), {
@@ -1212,7 +1215,7 @@ export function TelemetryFleetPage({ mode }: { mode?: "matrix" | "history" | "de
                   return (
                     <TableRow key={r.id} className={cn(st.tone === "bad" && "bg-status-bad/[0.03]")}>
                       <TableCell className="max-w-64 pl-4">
-                        <Link to={`/customers/${r.id}/telemetry${mode ? `?mode=${mode}` : ""}`} className="block truncate font-medium text-foreground hover:underline" title={r.name}>{r.name}</Link>
+                        <Link to={`/customers/${r.id}/telemetry${mode ? `?mode=${mode}` : ""}`} state={{ from }} className="block truncate font-medium text-foreground hover:underline" title={r.name}>{r.name}</Link>
                         <span className="block text-xs text-muted-foreground">{r.status === "live" ? "Live" : `${r.status} · no alerts`}{r.proposed ? ` · ${r.proposed} waiting for approval` : ""}</span>
                       </TableCell>
                       <TableCell><StatusBadge tone={st.tone} label={st.word} /></TableCell>
@@ -1237,7 +1240,7 @@ export function TelemetryFleetPage({ mode }: { mode?: "matrix" | "history" | "de
                         <span className="inline-flex gap-1">
                           {(["matrix", "history", "delivery"] as const).map((m) => (
                             <Button key={m} asChild size="xs" variant={m === target && mode ? "default" : "ghost"}>
-                              <Link to={`/customers/${r.id}/telemetry?mode=${m}`}>{m === "matrix" ? "Matrix" : m === "history" ? "History" : "Delivery"}</Link>
+                              <Link to={`/customers/${r.id}/telemetry?mode=${m}`} state={{ from }}>{m === "matrix" ? "Matrix" : m === "history" ? "History" : "Delivery"}</Link>
                             </Button>
                           ))}
                         </span>

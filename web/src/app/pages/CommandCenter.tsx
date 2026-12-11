@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { splunkHref } from "../resource-links";
 import { Cloud, Radio } from "lucide-react";
 import { api } from "../../api";
 import { crossingTime, size } from "../../console/deck";
@@ -608,7 +609,7 @@ export function CommandCenter() {
               return (
                 <TableRow key={e.id}>
                   <TableCell className="pl-5 font-medium">
-                    <Link className="hover:underline" to={`/splunk/${e.id}`}>{e.name}</Link>
+                    <Link className="hover:underline" to={splunkHref(e.id, e.customerId)}>{e.name}</Link>
                     <div className="text-xs font-normal text-muted-foreground">{e.lastRead ? `read ${agoText(e.lastRead)}` : "never read"}</div>
                   </TableCell>
                   <TableCell title={e.healthNote ?? undefined}>

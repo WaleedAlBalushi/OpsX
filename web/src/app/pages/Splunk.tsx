@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { FROM_SPLUNK_LIST, splunkHref } from "../resource-links";
 import { ChevronRight, LayoutGrid, Rows3, Server, Wrench } from "lucide-react";
 import { api } from "../../api";
 import { siemVerdict } from "../../facts";
@@ -138,7 +139,7 @@ export function EnvironmentsPage() {
           ) : shown === "cards" ? (
             <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))] gap-4">
               {visible.map((e) => (
-                <EnvCard key={e.id} e={e} customer={customer(e)} notGreen={infra.data?.find((x) => x.id === e.id)?.health?.notGreen ?? []} sched={sched.data?.servers.find((x) => x.id === e.id)?.scheduler ?? null} />
+                <EnvCard key={e.id} e={e} from={FROM_SPLUNK_LIST} customer={customer(e)} notGreen={infra.data?.find((x) => x.id === e.id)?.health?.notGreen ?? []} sched={sched.data?.servers.find((x) => x.id === e.id)?.scheduler ?? null} />
               ))}
             </ul>
           ) : (
@@ -158,8 +159,8 @@ export function EnvironmentsPage() {
                 </TableHeader>
                 <TableBody>
                   {visible.map((e) => (
-                    <TableRow key={e.id} className="cursor-pointer" onClick={() => navigate(`/splunk/${e.id}`)}>
-                      <TableCell className="pl-5"><Link to={`/splunk/${e.id}`} className="font-medium hover:underline" onClick={(ev) => ev.stopPropagation()}>{e.name}</Link></TableCell>
+                    <TableRow key={e.id} className="cursor-pointer" onClick={() => navigate(splunkHref(e.id, e.customerId), { state: { from: FROM_SPLUNK_LIST } })}>
+                      <TableCell className="pl-5"><Link to={splunkHref(e.id, e.customerId)} state={{ from: FROM_SPLUNK_LIST }} className="font-medium hover:underline" onClick={(ev) => ev.stopPropagation()}>{e.name}</Link></TableCell>
                       <TableCell>{customer(e)}</TableCell>
                       <TableCell><StatusBadge tone={e.reachable ? "ok" : "unk"} label={e.reachable ? "Reachable" : "Unavailable"} /></TableCell>
                       <TableCell><StatusBadge condition={e.reachable ? e.health : "unknown"} /></TableCell>
@@ -216,7 +217,7 @@ function EnvCard({ e, customer, notGreen, sched, from }: { e: Env; customer: str
       <div className="flex items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"><Server className="size-4" /></span>
         <div className="min-w-0 flex-1">
-          <Link to={`/splunk/${e.id}`} state={from && { from }} className="block truncate font-heading text-base font-medium text-foreground hover:underline" title={e.name}>{e.name}</Link>
+          <Link to={splunkHref(e.id, e.customerId)} state={from && { from }} className="block truncate font-heading text-base font-medium text-foreground hover:underline" title={e.name}>{e.name}</Link>
           <div className="truncate text-xs text-muted-foreground">{customer}</div>
         </div>
         <StatusBadge tone={e.reachable ? "ok" : "unk"} label={e.reachable ? "Connected" : "Unavailable"} />
@@ -252,7 +253,7 @@ function EnvCard({ e, customer, notGreen, sched, from }: { e: Env; customer: str
       )}
       <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
         <span className="text-xs text-muted-foreground">{e.lastRead ? `Read ${agoText(e.lastRead)}` : "Never read"}</span>
-        <Button asChild size="sm" variant="outline"><Link to={`/splunk/${e.id}`} state={from && { from }}>Open Splunk <ChevronRight /></Link></Button>
+        <Button asChild size="sm" variant="outline"><Link to={splunkHref(e.id, e.customerId)} state={from && { from }}>Open Splunk <ChevronRight /></Link></Button>
       </div>
     </li>
   );
@@ -324,11 +325,24 @@ const CONFIG_MODES = [
   ["changes", "Changes"],
 ] as const;
 
-// One Splunk environment: the one workspace for this Splunk application, whichever page it was opened from (the Splunk
-// list, a customer's Environment, a server, a problem, search). Part 4: it never moves into the customer's workspace
-// any more; the header names the customer and the server it runs on, each a link, and the shell's "Back to…" returns.
+// /splunk/:id. Part 5: a customer's Splunk lives inside that customer's workspace
+// (/customers/:cid/environment/splunk/:id), whichever page links to it (the Splunk list, the server it runs on, a
+// problem, search); this address forwards there with its view, file and "Back to". A shared Splunk has this page.
 export function EnvironmentPage() {
   const id = useParams().id ?? "";
+  const location = useLocation();
+  const envs = useLoad(() => api.get<{ environments: Env[] }>("/console/overview"), [id]);
+  const owner = envs.data?.environments.find((e) => e.id === id)?.customerId ?? null;
+  if (!envs.data && !envs.error) return <V3Page><LoadingBlock rows={8} /></V3Page>;
+  if (owner) return <Navigate to={`/customers/${owner}/environment/splunk/${id}${location.search}`} state={location.state} replace />;
+  return <SplunkWorkspace id={id} />;
+}
+
+/**
+ * One Splunk environment: its one implementation. Standalone for a shared Splunk; inside the customer's workspace for
+ * a customer's own (`inCustomer`), where the customer's sections stay above it and its views are the second row.
+ */
+export function SplunkWorkspace({ id, inCustomer }: { id: string; inCustomer?: { id: string; name: string } }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -336,7 +350,9 @@ export function EnvironmentPage() {
   const view = VIEWS.some((v) => v.key === asked) ? asked! : "overview";
   const [hours, setHours] = useState<6 | 24 | 168>(24);
   const { data, error } = useLoad(() => api.get<ServerData>(`/infrastructure/${id}?hours=${hours}`), [id, hours]);
-  useCrumb(data?.name);
+  useCrumb(
+    !data ? null : inCustomer ? [{ label: inCustomer.name, to: `/customers/${inCustomer.id}` }, { label: "Environment", to: `/customers/${inCustomer.id}/environment` }, { label: data.name }] : data.name,
+  );
   const envs = useLoad(() => api.get<{ environments: Env[] }>("/console/overview"), [id]);
   const env = envs.data?.environments.find((e) => e.id === id) ?? null;
   // The configuration reader names the server this Splunk runs on (servers are registered once).
@@ -355,18 +371,21 @@ export function EnvironmentPage() {
     }
     return `${pathname}?${p}`;
   };
-  if (error) return <V3Page><ErrorBlock error={error} what="this Splunk environment" /></V3Page>;
-  if (!data) return <V3Page><LoadingBlock rows={8} /></V3Page>;
+  const Wrap = inCustomer ? InCustomerFrame : V3Page;
+  if (error) return <Wrap><ErrorBlock error={error} what="this Splunk environment" /></Wrap>;
+  if (!data) return <Wrap><LoadingBlock rows={8} /></Wrap>;
   const now = data.metrics?.value.hosts[0];
   const host = now?.host ?? data.history?.resources[0]?.host;
   const notGreen = data.health?.value.notGreen ?? [];
   const condition = env && !env.reachable ? "unknown" : (data.health?.value.condition ?? "unknown");
   const customer = env?.customerId ? rows?.find((r) => r.id === env.customerId) : null;
+  // Never under a customer that doesn't own it: an edited or stale address goes to this Splunk's own home.
+  if (inCustomer && env && env.customerId !== inCustomer.id) return <Navigate to={`/splunk/${id}?${params}`} replace />;
   const mode = params.get("mode") ?? "";
   const configMode = CONFIG_MODES.some(([k]) => k === mode) ? mode : "";
   const here = { label: data.name, to: `/splunk/${id}` };
   return (
-    <V3Page>
+    <Wrap>
       <PageHeader
         identity={
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
@@ -393,7 +412,7 @@ export function EnvironmentPage() {
         }
         actions={<Button variant="outline" size="sm" asChild><Link to={`/changes/new?title=${encodeURIComponent(`Change on ${data.name}`)}`}><Wrench /> Request a change</Link></Button>}
       />
-      <LinkTabs label="Splunk views" tabs={VIEWS.map((v) => ({ label: v.label, to: tabTo(v.key, v.key === "config" ? "" : undefined), active: v.key === view }))} />
+      <LinkTabs label="Splunk views" variant={inCustomer ? "pills" : "tabs"} tabs={VIEWS.map((v) => ({ label: v.label, to: tabTo(v.key, v.key === "config" ? "" : undefined), active: v.key === view }))} />
       {view === "overview" && (env ? <EnvOverview e={env} here /> : envs.error ? <ErrorBlock error={envs.error} what="the environment summary" /> : <LoadingBlock rows={5} />)}
       {view === "health" && (
         <div className="legacy legacy-noverdict">
@@ -424,8 +443,13 @@ export function EnvironmentPage() {
             )}
           </div>
         ))}
-    </V3Page>
+    </Wrap>
   );
+}
+
+// A resource shown inside a customer's workspace: the customer page already draws the page frame.
+export function InCustomerFrame({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col gap-4">{children}</div>;
 }
 
 function Performance({
@@ -654,13 +678,13 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
     .sort((x, y) => y.count - x.count)
     .slice(0, 3);
   const open = d.data?.issues.filter((i) => !i.closed_at) ?? [];
-  const toTab = (t: string) => `/splunk/${e.id}?tab=${t}`;
+  const toTab = (t: string) => `${splunkHref(e.id, e.customerId)}?tab=${t}`;
   const problemsTo = e.customerId ? `/issues?customer=${e.customerId}` : "/issues";
   return (
     <div className="flex flex-col gap-5">
       <Section
         title={here ? "What OpsX reads from this Splunk" : e.name}
-        action={here ? <StatusBadge tone={e.reachable ? "ok" : "unk"} label={e.reachable ? "Connected" : "Integration unavailable"} /> : <MoreLink to={`/splunk/${e.id}`}>View environment</MoreLink>}
+        action={here ? <StatusBadge tone={e.reachable ? "ok" : "unk"} label={e.reachable ? "Connected" : "Integration unavailable"} /> : <MoreLink to={splunkHref(e.id, e.customerId)}>View environment</MoreLink>}
         className={app === "bad" || srv === "bad" ? "border-status-bad/40" : app === "warn" || srv === "warn" ? "border-status-warn/40" : undefined}
       >
         <div className="space-y-4">
@@ -708,7 +732,7 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
         <Section
           title="Internal diagnostics"
           description="splunkd.log, last 24 h, read-only"
-          action={<MoreLink to={`/splunk/${e.id}?tab=diagnostics`}>Diagnostics</MoreLink>}
+          action={<MoreLink to={`${splunkHref(e.id, e.customerId)}?tab=diagnostics`}>Diagnostics</MoreLink>}
           className={worth.some((p) => p.level === "ERROR" || p.level === "FATAL") ? "border-status-warn/40" : undefined}
         >
           {diag.error || diag.data?.error ? (

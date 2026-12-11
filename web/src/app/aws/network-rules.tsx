@@ -77,7 +77,7 @@ export function NetworkPanel({ n }: { n: Net }) {
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Direction" className="inline-flex h-8 rounded-md border p-0.5">
             {([["", `All ${rules.length}`], ["in", `Inbound ${rules.filter((x) => x.dir === "in").length}`], ["out", `Outbound ${rules.filter((x) => x.dir === "out").length}`]] as const).map(([k, l]) => (
-              <button key={k} type="button" aria-pressed={dir === k} onClick={() => setDir(k)} className={cn("rounded px-3 text-xs text-muted-foreground hover:text-foreground", dir === k && "bg-accent font-medium text-foreground")}>{l}</button>
+              <button key={k} type="button" aria-pressed={dir === k} onClick={() => setDir(k)} className="ox-seg h-7 px-3 text-xs">{l}</button>
             ))}
           </div>
           {openIn > 0 && <StatusBadge tone="warn" label={`${openIn} inbound rule${openIn > 1 ? "s" : ""} open to the internet`} />}

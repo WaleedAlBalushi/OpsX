@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { daysToFloor } from "../../forecast";
 import { crossingTime, licencePercent, size, sizeOfBytes } from "../../console/deck";
 import { useScope } from "../../scope";
+import { usePortfolio } from "../../portfolio";
 import { useLoad } from "../../ui";
 import type { UsageWhy } from "../../pages/Why";
 import { Button } from "@/components/ui/button";
@@ -95,15 +96,20 @@ const licenceOf = (fleet: Fleet, r: Allowance) => {
 // ---------------------------------------------------------------------------------------------------------------
 // All customers
 
+// A customer's ingestion analysis: its own workspace section (Customers › <customer> › Telemetry › Ingestion & licence).
+const customerIngestion = (id: string) => `/customers/${id}/telemetry?mode=ingestion`;
+const FROM_INGESTION = { label: "Ingestion & licence · all customers", to: "/ingestion" };
+
 export function IngestionPage() {
   const { scope } = useScope();
   const { data, error } = useLoad(() => api.get<Fleet>(`/ingestion/fleet${scope ? `?customerId=${scope}` : ""}`), [scope]);
-  const [sel, setSel] = useState<string | null>(null);
+  const { rows: portfolio } = usePortfolio();
   const rows = [...(data?.allowances ?? [])].sort((a, b) => riskOf(b) - riskOf(a) || (b.percent ?? -1) - (a.percent ?? -1));
+  // Customers with no approved allowance are named too, so none silently drops out of the fleet view.
+  const unset = (portfolio ?? []).filter((c) => (!scope || c.id === scope) && !rows.some((a) => a.customerId === c.id));
   const over = rows.filter((r) => (r.percent ?? 0) >= 100).length;
   const passing = rows.filter((r) => r.projection && r.projection.value > r.allowedMib && (r.percent ?? 0) < 100).length;
   const abnormal = rows.filter((r) => r.signal === "high" || r.signal === "low").length;
-  const focus = rows.find((r) => r.id === sel) ?? rows[0];
   const title = over
     ? `${over} over allowance today`
     : passing
@@ -121,13 +127,15 @@ export function IngestionPage() {
     >
       <ErrorBlock error={error} what="ingestion" />
       {!data && !error && <LoadingBlock rows={6} />}
-      {data && rows.length === 0 && !scope && (
+      {data && rows.length === 0 && (
         <EmptyNote title="No allowance approved yet" action={<Button asChild size="sm" variant="outline"><Link to="/connections">Set it in onboarding</Link></Button>}>
-          OpsX can only compare usage once a customer's daily allowance is set. Pick a customer to see its usage history.
+          OpsX can only compare usage once a customer's daily allowance is set. Open a customer's Ingestion & licence for its usage history.
         </EmptyNote>
       )}
-      {data && focus && !scope && rows.length > 1 && (
-        <Section title="Today across customers" description="Closest to its allowance first · solid = measured, light = estimate to midnight." flush>
+      {/* Part 5: always the fleet summary. A customer opens its own Ingestion & licence section (the same page as from
+          the customer), never a reduced copy here. */}
+      {data && rows.length > 0 && (
+        <Section title="Today across customers" description="Closest to its allowance first · solid = measured, light = estimate to midnight. Open a customer for its analysis." flush>
           <ul className="divide-y">
             {rows.map((r) => {
               const risk = riskOf(r);
@@ -136,7 +144,7 @@ export function IngestionPage() {
               return (
                 <li key={r.id} className="grid grid-cols-1 items-center gap-3 px-5 py-3 md:grid-cols-[180px_1fr_110px_130px_110px_auto]">
                   <span className="min-w-0">
-                    <span className="block truncate font-medium text-foreground">{r.customer}</span>
+                    <Link to={customerIngestion(r.customerId)} state={{ from: FROM_INGESTION }} className="block truncate font-medium text-foreground hover:underline">{r.customer}</Link>
                     <span className="block truncate text-xs text-muted-foreground">{whatOf(r)} · {SIGNAL[r.signal]}</span>
                   </span>
                   <Runway used={r.usedMib} estimate={r.projection?.value ?? null} allowance={r.allowedMib} licence={null} format={size} legend={false} />
@@ -149,7 +157,7 @@ export function IngestionPage() {
                     <span className="text-xs text-muted-foreground">{r.projection ? (cross ? `passes ≈ ${cross}` : "by midnight") : "too early to estimate"}</span>
                   </span>
                   <Spark r={r} />
-                  <MoreLink to={`/ingestion?customer=${r.customerId}`}>Analysis</MoreLink>
+                  <MoreLink to={customerIngestion(r.customerId)} state={{ from: FROM_INGESTION }}>Analysis</MoreLink>
                 </li>
               );
             })}
@@ -157,13 +165,14 @@ export function IngestionPage() {
           <div className="px-5 pt-3">
             <Legend items={[{ tone: "info", name: "Used so far" }, { tone: "info", name: "Estimate to midnight (light)" }, { tone: "bad", name: "Approved allowance", kind: "limit" }]} />
           </div>
+          {unset.length > 0 && (
+            <p className="mx-5 mt-3 border-t pt-3 text-sm text-muted-foreground">
+              No approved allowance, so no comparison: {unset.slice(0, 12).map((c, i) => (
+                <span key={c.id}>{i ? ", " : ""}<Link to={customerIngestion(c.id)} state={{ from: FROM_INGESTION }} className="text-foreground hover:underline">{c.name}</Link></span>
+              ))}{unset.length > 12 ? ` and ${unset.length - 12} more` : ""}.
+            </p>
+          )}
         </Section>
-      )}
-      {data && (scope || rows.length === 1) && (scope ?? focus?.customerId) && (
-        <>
-          <CustomerAllowancePanel customerId={(scope ?? focus?.customerId)!} />
-          <IndexAllowances rows={rows} fleet={data} sel={sel} setSel={setSel} />
-        </>
       )}
       {data && rows.length > 0 && <CapacityTable capacity={data.capacity} />}
     </IngestionFrame>
@@ -291,7 +300,6 @@ export function AllowanceFocus({ r, licenceMib, compact }: { r: Allowance; licen
         action={
           <div className="flex items-center gap-2">
             <StatusBadge tone={tone} label={risk >= 3 ? "Over the allowance" : risk === 2 ? (cross ? `May pass ≈ ${cross}` : "May pass today") : risk ? "Watch" : "Within allowance"} />
-            {compact && <MoreLink to={`/ingestion?customer=${r.customerId}`}>Full analysis</MoreLink>}
           </div>
         }
         className={tone === "bad" ? "border-status-bad/40" : tone === "warn" ? "border-status-warn/40" : undefined}
