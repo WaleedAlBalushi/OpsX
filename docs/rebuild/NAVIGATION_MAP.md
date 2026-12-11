@@ -14,6 +14,112 @@ breadcrumbs (`crumbsFor`), search (`searchPages`) and old addresses (`REDIRECTS`
 
 If this file and `nav.ts` disagree, `nav.ts` is right, and you update this file in the same change.
 
+## 0. Final improvements part 4 (12 Dec 2026): one workspace per resource
+
+This section is the current structure. The older sections below are history where they differ (the sidebar in §2b, the
+Customers tab row, "a customer's server opens inside the customer").
+
+### What was wrong (audit of the running platform)
+
+| # | Problem | Cause in code |
+|---|---|---|
+| A | A customer's Splunk opened **inside** the customer (Customers › Aster › Environment, then a second row Overview · Performance · Health & queues · Control · Diagnostics); a shared Splunk opened its own page; the Splunk list led to the same Splunk by a third path | `EnvironmentPage` redirected a customer's Splunk to `/customers/:id/environment?splunk=` and drew itself `embedded` |
+| B | A customer's server opened inside the customer with yet another row (Overview · Files · Logs · Activity), and Files had a third level (Files · Splunk configuration · Effective settings) | `ServerWorkspacePage` redirected to `?server=…&tab=`; `ServerFiles` pills |
+| C | The breadcrumb of an embedded Splunk or server said only "Customers › Aster Finance" | embedded pages set no crumb |
+| D | Opening a customer set the header's customer filter for every page: Cloud then showed "This AWS account isn't attributed to Aster Finance" and nothing else | `CustomerPage` called `setScope(id)`; every address carried `?customer=` |
+| E | The lab AWS account (Aster's, Cedar's and OpsX's own servers) was "Cedar's": every untagged resource was attributed to Cedar | `customerFor` used the account's one linked customer as owner |
+| F | Splunk, Servers, Telemetry, Ingestion and Baselines were hidden tabs under Customers, not sidebar entries | `tabRow` on the Customers section |
+| G | Playbooks had a sidebar workspace although every playbook runs by itself when a problem opens | — |
+| H | Two fleet "explorer" pages (Splunk configuration, Server files) duplicated what each Splunk and server shows | `/splunk/config`, `/servers/files` |
+
+Playbooks: all of them run automatically (`assurance/runner.ts` runs the issue's playbook when an issue opens or gets
+worse); the only manual runs are "Re-run" on a problem (`POST /issues/:id/investigate`, engineer and up) and the
+catalogue's test run on a past problem (`POST /playbooks/:id/dry-run`). Both kept.
+
+### Navigation map, before → after
+
+Before (11 Dec): **Workspace** Home · Customers (tab row: Customers · Servers · Splunk · Telemetry · Ingestion &
+licence · Baselines) · Search — **Problems** Queue · Situations — **Infrastructure** Cloud · Fleet map · Recovery —
+**Changes** Change history — **Automation** Workflows · Playbooks · Access — **Reporting** Reports — **Settings** (8).
+
+After: **Workspace** Home · Customers · Search — **Problems** Queue · Situations & maintenance — **Services** Splunk ·
+Servers · Telemetry — **Infrastructure** Cloud · Fleet map · Recovery & Portability — **Changes** Change history —
+**Automation** Workflows — **Reporting** Reports — **Settings** Add connection · Connections · Integrations & access ·
+Automation access · Automatic investigations · Users & roles · Email sign-in · Audit log · Platform health · Lab.
+
+Resource hierarchy, and the one workspace for each:
+
+| Thing | Workspace (canonical address) | Its views (one row) | Reached from |
+|---|---|---|---|
+| Customer | `/customers/:id/:section` | Overview · Environment · Telemetry · Problems · Changes · Map · Evidence · Setup | Customers, Home, search, any owner link |
+| Splunk application | `/splunk/:id?tab=` (old `/infrastructure/:id` forwards) | Overview · Performance · Health & queues · Control · Diagnostics · Configuration (Files · Effective settings · Changes) | Services › Splunk, a customer's Environment, the server it runs on, a problem, search |
+| Server | `/servers/:id/:section` | Overview (applications on it) · Files · Logs · Activity | Services › Servers, a customer's Environment, its Splunk, its EC2 instance |
+| AWS account | `/aws/accounts` | (Part 3 workspace) | Cloud |
+| AWS resource | `/aws/resource/:rowId` | (Part 3) | Cloud, a server's EC2 link, a customer's Environment |
+| Problem | `/issues/:id`, `/issues/situations/:id` | — | Queue, Home, a customer, a Splunk |
+
+Every page names what it is above its title: "Splunk application · Aster Finance · runs on aster-splunk-01", "Server ·
+Aster Finance", "EC2 instance · eu-north-1a · AWS lab" (`PageHeader identity`). A link from one workspace to another
+says where it came from (`Link state={{ from }}`), and the shell shows "Back to Aster Finance · Environment"
+(`ContextBar` in `AppShell.tsx`); the browser's Back and Forward keep it.
+
+### Pages removed, consolidated or moved
+
+| Was | Now |
+|---|---|
+| Customer › Environment › embedded Splunk (`?splunk=`) | The Splunk workspace `/splunk/:id`; the old address forwards with its tab |
+| Customer › Environment › embedded server (`?server=&tab=&mode=`) | The server workspace `/servers/:id/:section`; `mode=splunk/effective` forwards to the Splunk's Configuration |
+| Server › Files › Splunk configuration / Effective settings | Splunk › Configuration (Files · Effective settings · Changes); the server's Files links there for a `.conf` |
+| `/splunk/config`, `/splunk/config/effective`, `/splunk/config/changes` (explorer with a Splunk picker) | Forward to that Splunk's Configuration (or the Splunk list); `/splunk/config/access` stays (Settings) |
+| `/servers/files` (explorer with a server picker) | Forwards to that server's Files (or the server list); `/servers/files/access` stays (Settings) |
+| Automation › Playbooks (`/playbooks`) | Settings › Automatic investigations (`/settings/playbooks`); findings on every problem and in its side panel |
+| Automation › Access | Settings › Automation access (same three views) |
+| Customers tab row (Servers, Splunk, Telemetry, Ingestion, Baselines) | Services › Splunk, Servers, Telemetry (Ingestion & licence, Capacity warnings and Baselines are Telemetry views) |
+| A customer's Environment drawing every Splunk's full overview | One card per Splunk opening its workspace; shared servers folded behind one line |
+
+### Feature → its one workspace
+
+| Feature | Workspace |
+|---|---|
+| Splunk health, performance, queues, splunkd diagnostics, start/stop/restart, configuration files, effective settings, configuration changes | Splunk application workspace |
+| Server registry facts, how OpsX reaches it, set-up steps, file tree, system and Splunk logs, activity | Server workspace |
+| Applications on a server | Server › Overview (Splunk → its workspace; everything the recovery agent found → Recovery for that server) |
+| Fleet health of every Splunk, server CPU/disk, scheduler, forwarders | Services › Splunk (global) |
+| Every machine, owner, file and command access | Services › Servers (global) |
+| Telemetry overview, volume, blind spots, ingestion, capacity, baselines | Services › Telemetry (global); one customer's matrix, history, delivery: that customer › Telemetry |
+| Automatic investigation of a problem | The problem (steps, evidence, Re-run) and its side panel (conclusion) |
+| Playbook catalogue and test run | Settings › Automatic investigations |
+| Who owns an AWS resource | The resource (owned by / shared / internal / unassigned, with the evidence); the account's Ownership box |
+
+### Header filters: where each applies
+
+Rule (`nav.ts` `headerControls`, the same rule in the scope provider for data): the customer filter exists only on fleet
+lists split by customer; elsewhere it is neither shown nor applied, and the address carries no `?customer=`. A choice is
+remembered and comes back on those lists. Opening a customer no longer changes it.
+
+| Page | Customer filter | Time window | Its own filters |
+|---|---|---|---|
+| Home, Queue, Situations, Telemetry views | yes | yes | — |
+| Splunk list and its views, Servers, Change history and change requests, Fleet map views, Reports, Search | yes | no | status, search |
+| A customer's workspace | no (the customer is the page) | yes | per section |
+| One Splunk, one server, one problem, one change | no | no | — |
+| Cloud (all AWS views) | no | overview only | provider, account, Region, resource type |
+| Recovery & Portability | no | no | its own customer, server, kind, state filters |
+| Settings, Automation | no | no | — |
+
+When the customer filter narrows a page, the line under the header says "Showing Aster Finance and the shared
+infrastructure it relies on · Show all customers", so a short list is never mistaken for the whole fleet. The filter is
+a view of the page only: what a user may see is still decided by the API (customer scope per user, fail closed).
+
+### Ownership of AWS resources (migration `202612311400_aws_account_ownership.sql`)
+
+An account is **dedicated** (one customer), **shared** or **internal**; existing accounts became shared. A resource's
+owner comes from evidence, in this order: an approved tag rule; the OpsX server registered on that instance (its
+customer, or shared/internal by its `ownership` tag); a dedicated account's customer. Otherwise it is **unassigned**,
+never guessed. Admins change an account in Cloud › Accounts › Ownership (`PATCH /api/aws/accounts/:id/ownership`,
+audited). Everything that attributed by account (resource page, a customer's AWS resources, AWS problems, activity log,
+operations, change targets, server suggestions) reads the view `aws_account_owners`.
+
 ## 1. Rules
 
 | Kind | Used for | Drawn as |

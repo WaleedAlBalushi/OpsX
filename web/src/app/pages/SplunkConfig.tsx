@@ -223,44 +223,6 @@ export function SplunkConfigPage() {
   );
 }
 
-/**
- * The target picker with a customer filter (customer relationships): whose Splunk or server you are in is always
- * shown, and with several customers you can narrow the list. "Shared" is a Splunk or server without one customer.
- */
-export function CustomerPicker({ items, pickedId, onPick, what }: { items: Array<{ id: string; name: string; customer: string | null }>; pickedId: string; onPick: (id: string) => void; what: string }) {
-  const customers = [...new Set(items.map((x) => x.customer ?? "Shared"))].sort();
-  const current = items.find((x) => x.id === pickedId);
-  const [cust, setCust] = useState(current?.customer ?? (customers.length > 1 ? "" : ""));
-  const list = cust ? items.filter((x) => (x.customer ?? "Shared") === cust) : items;
-  return (
-    <>
-      {customers.length > 1 && (
-        <label className="flex items-center gap-2">
-          <span className="text-muted-foreground">Customer</span>
-          <select
-            className={fieldCls}
-            value={cust}
-            onChange={(e) => {
-              setCust(e.target.value);
-              const first = items.find((x) => !e.target.value || (x.customer ?? "Shared") === e.target.value);
-              if (first && first.id !== pickedId) onPick(first.id);
-            }}
-          >
-            <option value="">All customers</option>
-            {customers.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </label>
-      )}
-      <label className="flex items-center gap-2">
-        <span className="text-muted-foreground">{what}</span>
-        <select className={cn(fieldCls, "min-w-56")} value={pickedId} onChange={(e) => onPick(e.target.value)}>
-          {list.map((x) => <option key={x.id} value={x.id}>{x.name}{customers.length > 1 && !cust ? ` · ${x.customer ?? "Shared"}` : ""}</option>)}
-        </select>
-      </label>
-    </>
-  );
-}
-
 // ---- Explorer --------------------------------------------------------------------------------------------------------
 
 interface DirState { entries?: Entry[]; loading?: boolean; error?: unknown; more?: boolean; skipped?: number; hiddenNotShown?: number }
@@ -1605,7 +1567,7 @@ function InstallBlock() {
         <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
           <li>Show the command, copy it and paste it on the Splunk server.</li>
           <li>AWS: create the SSM document <code>OpsX-SplunkConfig</code> from <code>deploy/splunk-config/OpsX-SplunkConfig.ssm.json</code>, allow OpsX's role to send it to the server, and add an SSM connection with that document. SSH: use the key's user <code>opsx-splunkconf</code>.</li>
-          <li>Bind that connection to the server in Automation › Access › Servers & access and run Check access.</li>
+          <li>Bind that connection to the server in Settings › Automation access and run Check access.</li>
           <li>Connect it here (Connect), pick who may view, then Check reader.</li>
         </ol>
         <label className="flex items-center gap-2"><input type="checkbox" checked={ssh} onChange={(e) => setSsh(e.target.checked)} /> Use SSH instead of AWS SSM</label>

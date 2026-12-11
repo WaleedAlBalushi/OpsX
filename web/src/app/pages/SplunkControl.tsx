@@ -702,7 +702,7 @@ function SetupForm({ splunkId, initial, onDone, onCancel }: { splunkId: string; 
           <option value="">Choose…</option>
           {linux.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.aws_instance_id ?? x.address ?? "no address"}</option>)}
         </select>
-        {linux.length === 0 && <span className="text-xs text-muted-foreground">No Linux server registered. <Link className="text-primary" to="/workflows/servers">Register it in Automation › Access</Link>.</span>}
+        {linux.length === 0 && <span className="text-xs text-muted-foreground">No Linux server registered. <Link className="text-primary" to="/workflows/servers">Register it in Settings › Automation access</Link>.</span>}
       </label>
       <label className="flex flex-col gap-1">
         <span className="font-medium">Control channel</span>

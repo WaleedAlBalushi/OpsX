@@ -458,7 +458,7 @@ function InstallPanel() {
         <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
           <li>Choose what may ever be exported (empty = the whole file system; /proc /sys /dev /run never are) and show the command.</li>
           <li>AWS: create the SSM document <code>OpsX-RecoveryExport</code> from <code>deploy/recovery/OpsX-RecoveryExport.ssm.json</code>, allow OpsX's role to send it to the server, and add an SSM connection with that document. SSH: use the key's user <code>opsx-recover</code>.</li>
-          <li>Bind that connection to the server in Automation › Access › Servers & access and run Check access.</li>
+          <li>Bind that connection to the server in Settings › Automation access and run Check access.</li>
           <li>Open the server here, connect it in Set-up, Check agent, then Discover.</li>
         </ol>
         <label className="flex flex-col gap-1">

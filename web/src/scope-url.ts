@@ -44,11 +44,17 @@ export function withScope(search: string, customer: string | null, hours: number
   return s ? `?${s}` : "";
 }
 
-/** If the URL is missing a value the page uses, the search string that fills it in; otherwise null. */
+/**
+ * The search string that makes the address carry exactly what the page uses: fills a missing customer or window, and
+ * drops one the page doesn't use (a stale ?customer= on an AWS or resource page). Null when nothing changes.
+ */
 export function fillScope(search: string, customer: string | null, hours: number, uses: Uses = BOTH): string | null {
   const p = new URLSearchParams(search);
   const needCustomer = uses.customer && customerOf(p) === undefined;
   const needTime = uses.time && hoursOf(p) === undefined;
-  if (!needCustomer && !needTime) return null;
-  return withScope(search, customerOf(p) === undefined ? customer : (customerOf(p) ?? null), hoursOf(p) ?? hours, uses);
+  const extra = (!uses.customer && p.has("customer")) || (!uses.time && p.has("hours"));
+  if (!needCustomer && !needTime && !extra) return null;
+  if (!uses.customer) p.delete("customer");
+  if (!uses.time) p.delete("hours");
+  return withScope(p.toString(), customerOf(p) === undefined ? customer : (customerOf(p) ?? null), hoursOf(p) ?? hours, uses);
 }

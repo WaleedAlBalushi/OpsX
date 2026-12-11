@@ -77,7 +77,7 @@ function accessOf(s: ServerRow, f: FileTarget | null) {
     ? { tone: "ok", word: "Available", detail: `via ${execVia.join(" and ") || "its route"}, each command still needs its rule and approval` }
     : s.routes.length
       ? { tone: "warn", word: "Blocked", detail: s.capability.why }
-      : { tone: "unk", word: "Not set up", detail: "No execution route in Automation › Access" };
+      : { tone: "unk", word: "Not set up", detail: "No execution route in Settings › Automation access" };
   const via = [...new Set([...(f?.configured && f.enabled && f.via ? [VIA[f.via] ?? f.via] : []), ...execVia])];
   return { files, commands, via };
 }
@@ -242,6 +242,7 @@ export function CustomerServers({ customerId, from }: { customerId: string; from
   const mine = (servers.data ?? []).filter((s) => s.customer_id === customerId);
   // Shared servers only: the provider's internal machines are not something this customer relies on.
   const shared = (servers.data ?? []).filter((s) => !s.customer_id && ownerOf(s) === "Shared");
+  const [showShared, setShowShared] = useState(false);
   return (
     <Section title="Servers" description="Each opens its own workspace: what runs on it, files, logs and activity." flush>
       <ErrorBlock error={servers.error} what="the servers" />
@@ -252,9 +253,18 @@ export function CustomerServers({ customerId, from }: { customerId: string; from
         </p>
       )}
       {ready && mine.length > 0 && <div className="px-5"><ServerCards rows={mine} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} from={from} /></div>}
+      {/* Shared servers aren't this customer's: one line, opened on request (with 100 customers they'd repeat on every
+          customer's page otherwise). */}
       {ready && shared.length > 0 && (
-        <div className="mt-5 px-5">
-          <ServerCards title="Shared servers it relies on" rows={shared} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} from={from} />
+        <div className={cn("px-5", mine.length > 0 && "mt-5")}>
+          {showShared ? (
+            <ServerCards title="Shared servers (several customers)" rows={shared} splunkOf={splunkOf} filesOf={filesOf} showCustomer={false} from={from} />
+          ) : (
+            <button type="button" onClick={() => setShowShared(true)} className="flex w-full items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent">
+              <span><span className="font-medium">{shared.length} shared server{shared.length === 1 ? "" : "s"}</span> <span className="text-muted-foreground">serve several customers and are not this customer's</span></span>
+              <span className="text-primary">Show</span>
+            </button>
+          )}
         </div>
       )}
     </Section>
@@ -327,7 +337,7 @@ export function ServerWorkspacePage() {
   return (
     <V3Page className="max-w-[1800px]">
       <PageHeader
-        eyebrow={
+        identity={
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             <span>Server</span>
             <span aria-hidden>·</span>

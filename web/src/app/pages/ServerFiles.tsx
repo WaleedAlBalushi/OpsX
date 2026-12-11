@@ -212,7 +212,7 @@ function InstallBlock() {
         <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
           <li>Choose the scope (empty = the whole file system; /proc /sys /dev /run are always excluded) and show the command.</li>
           <li>AWS: create the SSM document <code>OpsX-FileRead</code> from <code>deploy/server-files/OpsX-FileRead.ssm.json</code>, allow OpsX's role to send it to the server, and add an SSM connection with that document. SSH: use the key's user <code>opsx-fsread</code>.</li>
-          <li>Bind that connection to the server in Automation › Access › Servers & access and run Check access.</li>
+          <li>Bind that connection to the server in Settings › Automation access and run Check access.</li>
           <li>Connect it here, pick who may browse, then Check reader.</li>
         </ol>
         <label className="flex flex-col gap-1">

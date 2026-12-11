@@ -98,6 +98,11 @@ shown for them. Lists and security counters say **Unknown** for what wasn't read
   on discovered resources, chooses the OpsX customer, presses **Preview matches**, then **Approve rule**. Matching
   resources show under that customer (issues, Resource 360°, the customer's AWS tab). Remove a rule to undo; nothing
   changes in AWS.
+- **What the account is (part 4):** Cloud › Accounts › Ownership › **Change** (admin). *Dedicated* = one customer owns
+  the account; *shared* = it serves several customers; *internal* = the provider's own. Each resource's owner comes from
+  an approved tag rule, then the OpsX server registered on that instance, then (dedicated accounts only) the account's
+  customer; anything else shows as **unassigned**. Accounts that existed before part 4 start as shared: if one really is
+  a single customer's, declare it dedicated. Recorded in the audit log; nothing changes in AWS.
 - **Accounts in your AWS organization:** read from the management account only. Accounts not monitored are suggestions;
   register each with its own read-only role.
 - **AWS Config history:** Resource 360° › Activity › **Load AWS Config history**. Works only where AWS Config records the

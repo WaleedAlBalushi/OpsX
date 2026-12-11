@@ -36,6 +36,9 @@ export interface AwsCheckInput {
   }>;
   // Admin-approved customer tag rules: a resource's own tag decides its customer before the account's.
   rules?: TagRule[];
+  // Part 4: the customer of the OpsX server registered on an instance (instance id → customer), after a tag rule and
+  // before a dedicated account; the same order as the resource page (tag-rules.ts resourceOwner).
+  serverCustomers?: Record<string, string>;
   coverage: Array<{
     accountId: string;
     region: string;
@@ -124,11 +127,13 @@ export function awsIssues(input: AwsCheckInput): AwsIssue[] {
     const a = acct.get(r.accountId);
     const label = r.name ? `${r.name} (${r.id})` : r.id;
     const subject = subjectOf(r);
-    const cust = customerFor(
+    const owner = customerFor(
       { account_id: r.accountId, tags: subject?.tags ?? null },
       input.rules ?? [],
       a?.customers ?? [],
-    ).customerId;
+    );
+    const viaServer = subject?.type === "ec2_instance" ? input.serverCustomers?.[subject.id] : undefined;
+    const cust = owner.how === "tag_rule" || owner.how === "conflict" || !viaServer ? owner.customerId : viaServer;
     const base = {
       accountId: r.accountId,
       region: r.region,
@@ -350,7 +355,11 @@ export async function loadAwsCheckInput(
   const rules = await query<TagRule>(
     "SELECT id, account_id, tag_key, tag_value, customer_id FROM aws_customer_tag_rules",
   );
-  return { now, accounts, resources, coverage, budgets, rules };
+  const registered = await query<{ aws_instance_id: string; customer_id: string }>(
+    "SELECT aws_instance_id, customer_id FROM servers WHERE deleted_at IS NULL AND aws_instance_id IS NOT NULL AND customer_id IS NOT NULL",
+  );
+  const serverCustomers = Object.fromEntries(registered.map((s) => [s.aws_instance_id, s.customer_id]));
+  return { now, accounts, resources, coverage, budgets, rules, serverCustomers };
 }
 
 // Worker job "aws-checks" (every 5 min): evaluate, keep issues current, and let issues whose AWS condition is no longer

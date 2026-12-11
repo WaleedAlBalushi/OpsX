@@ -38,6 +38,20 @@ describe("resource owner from evidence only (part 4)", () => {
     expect(resourceOwner({ customerId: "cedar", how: "tag_rule", rules: [{ tag_key: "customer", tag_value: "cedar" }] }, "Cedar", [], server("aster"), "shared")).toMatchObject({ id: "cedar", kind: "customer" });
     expect(resourceOwner({ customerId: null, how: "conflict", rules: [] }, null, [], server("aster"), "shared")).toMatchObject({ id: null, kind: "unassigned" });
   });
+  it("AWS problems use the same order: tag rule, then the registered server, never a shared account's customer", () => {
+    const base = {
+      now: new Date("2026-12-12T08:00:00Z"),
+      accounts: [{ id: "acc-1", name: "Lab", customers: [] }], // shared account: no owner from aws_account_owners
+      coverage: [],
+      budgets: [],
+      serverCustomers: { "i-a": "cu-aster" },
+    };
+    const inst = (id: string, tags: Record<string, string>) => ({ accountId: "acc-1", region: "eu-north-1", type: "ec2_instance", id, name: id, state: "running", config: {}, status: { instanceStatus: "impaired", systemStatus: "ok" }, statusAt: "2026-12-12T07:59:00Z", tags });
+    const of = (rules: TagRule[], tags: Record<string, string>, id = "i-a") => awsIssues({ ...base, rules, resources: [inst(id, tags)] }).find((i) => i.key.includes(":status:"))?.customerId;
+    expect(of([], {})).toBe("cu-aster");
+    expect(of([rule("Customer", "cedar", "cu-cedar")], { Customer: "cedar" })).toBe("cu-cedar");
+    expect(of([], {}, "i-unregistered") ?? null).toBeNull();
+  });
   it("a dedicated account still attributes by account; an internal account makes it internal", () => {
     expect(resourceOwner({ customerId: "aster", how: "account", rules: [] }, "Aster", [], null, "dedicated")).toMatchObject({ id: "aster", kind: "customer" });
     expect(resourceOwner(none, null, [], null, "internal")).toMatchObject({ id: null, kind: "internal" });

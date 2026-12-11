@@ -94,7 +94,17 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
             <PanelBlock title="Where">
               <dl className="grid gap-1.5 text-sm">
                 {data.issue.customer_name && <Row label="Customer" value={data.issue.customer_name} />}
-                {data.issue.connection_name && <Row label="Splunk" value={data.issue.connection_name} />}
+                {data.issue.connection_name &&
+                  (data.issue.connection_id ? (
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-muted-foreground">Splunk</dt>
+                      <dd className="min-w-0 truncate text-right">
+                        <Link to={`/splunk/${data.issue.connection_id}`} className="text-primary hover:underline">{data.issue.connection_name}</Link>
+                      </dd>
+                    </div>
+                  ) : (
+                    <Row label="Splunk" value={data.issue.connection_name} />
+                  ))}
                 {data.issue.subject && (
                   <div className="flex items-start justify-between gap-3">
                     <dt className="text-muted-foreground">Checked item</dt>

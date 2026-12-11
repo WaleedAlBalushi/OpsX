@@ -368,7 +368,7 @@ export function EnvironmentPage() {
   return (
     <V3Page>
       <PageHeader
-        eyebrow={
+        identity={
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             <span>Splunk application</span>
             <span aria-hidden>·</span>

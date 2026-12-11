@@ -38,12 +38,15 @@ export function PageHeader({
   sub,
   tone,
   actions,
+  identity,
 }: {
   eyebrow?: ReactNode;
   title: ReactNode;
   sub?: ReactNode;
   tone?: Tone;
   actions?: ReactNode;
+  /** Part 4: on a resource's workspace, what it is and whose (e.g. "Server · Aster Finance"), beside its state. */
+  identity?: ReactNode;
 }) {
   const inner = useContext(InWorkspace);
   if (inner)
@@ -66,10 +69,16 @@ export function PageHeader({
       {/* The title keeps at least 20rem (or the full width on a phone); the actions wrap below it instead of
           squeezing it into a narrow column. */}
       <div className="min-w-[min(100%,20rem)] flex-1 space-y-1">
-        {tone && tone !== "info" && (
-          <p className={cn("flex items-center gap-2 text-[13px] font-medium", toneText(tone))}>
-            <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />
-            {tone === "ok" ? "Healthy" : tone === "warn" ? "Needs attention" : tone === "bad" ? "Broken" : "Unknown"}
+        {((tone && tone !== "info") || identity) && (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+            {identity && <span className="text-muted-foreground">{identity}</span>}
+            {identity && tone && tone !== "info" && <span aria-hidden className="text-muted-foreground">·</span>}
+            {tone && tone !== "info" && (
+              <span className={cn("inline-flex items-center gap-2 font-medium", toneText(tone))}>
+                <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />
+                {tone === "ok" ? "Healthy" : tone === "warn" ? "Needs attention" : tone === "bad" ? "Broken" : "Unknown"}
+              </span>
+            )}
           </p>
         )}
         <h1 className="font-heading text-[22px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>

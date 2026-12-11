@@ -3,7 +3,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import { History, Network, RefreshCw, ShieldAlert, Workflow, Wrench } from "lucide-react";
 import { api } from "../../api";
 import { PathDiagram, type PathData, type QueueItem } from "../../console/ops";
-import { usePageControls, useScope } from "../../scope";
+import { usePageControls } from "../../scope";
 import { useLoad } from "../../ui";
 import { typeLabel } from "../../pages/AwsDiscovery";
 import { NextSteps, ManagePanel, type NextStep } from "../../pages/AwsControl";
@@ -73,7 +73,7 @@ function Resource({ x }: { x: R360 }) {
   return (
     <V3Page>
       <PageHeader
-        eyebrow={`${typeLabel(r.type)}${r.config.instanceType ? ` · ${r.config.instanceType}` : ""} · ${x.network?.zone ?? r.region} · ${x.account.name}${x.account.awsAccount ? ` (${x.account.awsAccount})` : ""}`}
+        identity={`${typeLabel(r.type)}${r.config.instanceType ? ` · ${r.config.instanceType}` : ""} · ${x.network?.zone ?? r.region} · ${x.account.name}${x.account.awsAccount ? ` (${x.account.awsAccount})` : ""}`}
         title={<span className="flex min-w-0 items-center gap-3"><Glyph icon={lookOfType(r.type).icon} accent={lookOfType(r.type).accent} size="lg" /><span className="min-w-0 break-words">{r.name}</span></span>}
         tone={tone}
         sub={

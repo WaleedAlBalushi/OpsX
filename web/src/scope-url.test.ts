@@ -38,6 +38,9 @@ describe("customer and time window in the address", () => {
     expect(fillScope("", ID, 24, { customer: false, time: true })).toBe("?hours=24");
     expect(fillScope("?view=x", ID, 24, { customer: false, time: false })).toBe(null);
     expect(fillScope("?hours=6", ID, 24, { customer: false, time: true })).toBe(null);
+    // A stale value the page doesn't use leaves the address; the page's own parameters stay.
+    expect(fillScope(`?tab=config&customer=${ID}&hours=24`, null, 24, { customer: false, time: false })).toBe("?tab=config");
+    expect(fillScope(`?customer=${ID}`, null, 24, { customer: false, time: true })).toBe("?hours=24");
     expect(withScope("?tab=a", ID, 6, { customer: true, time: false })).toBe(`?tab=a&customer=${ID}`);
     expect(withScope("", ID, 6, { customer: false, time: false })).toBe("");
   });

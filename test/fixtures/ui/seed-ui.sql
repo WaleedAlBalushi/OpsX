@@ -188,4 +188,36 @@ SELECT n, s::jsonb, 'complete', sc::jsonb, k, st, u, now(), u, nx, lr FROM (SELE
   ('Every 6 h · Cedar shop database', '{"level":"selection","selection":{"targets":[{"serverId":"5e000000-0000-4000-8000-0000000000c1","key":"compose:shop"}]}}', '{"kind":"interval","everyHours":6,"tz":"UTC"}', 28, 'paused', NULL, now() - interval '3 days')
 ) v(n, s, sc, k, st, nx, lr)
 WHERE NOT EXISTS (SELECT 1 FROM backup_policies);
+
+-- ---- Part 4: one Splunk per customer plus a shared one, each on its registered server (TEST DATA ONLY) ---------------
+-- Hosts end in .invalid: nothing is ever reached. They let every entry point (Splunk list, a customer's Environment, a
+-- server, a problem) be checked to open the same Splunk workspace, and the AWS account (linked to Cedar only) to show
+-- Aster's, Cedar's, OpsX's own and an unregistered instance each with its real owner instead of "Cedar".
+INSERT INTO connections (id, name, kind, host, port, customer_id) VALUES
+  ('5b000000-0000-4000-8000-0000000000a1', 'aster-splunk', 'splunk', 'aster-splunk.fixture.invalid', 8089, 'a5000000-0000-4000-8000-000000000001'),
+  ('5b000000-0000-4000-8000-0000000000c1', 'cedar-splunk', 'splunk', 'cedar-splunk.fixture.invalid', 8089, 'c3000000-0000-4000-8000-000000000002'),
+  ('5b000000-0000-4000-8000-0000000000f1', 'shared-search-hub', 'splunk', 'shared-hub.fixture.invalid', 8089, NULL)
+ON CONFLICT DO NOTHING;
+INSERT INTO splunk_config_access (splunk_connection_id, server_id, reader_connection_id, environment, view_roles, updated_by)
+SELECT s, v, 'aa000000-0000-4000-8000-000000000002', 'lab', '{engineer,soc_lead,admin}', (SELECT id FROM users ORDER BY created_at LIMIT 1)
+FROM (VALUES
+  ('5b000000-0000-4000-8000-0000000000a1'::uuid, '5e000000-0000-4000-8000-0000000000a1'::uuid),
+  ('5b000000-0000-4000-8000-0000000000c1'::uuid, '5e000000-0000-4000-8000-0000000000c1'::uuid)
+) x(s, v)
+ON CONFLICT DO NOTHING;
+-- One open problem on Aster's Splunk with the automatic investigation OpsX recorded for it (TEST DATA ONLY), so the
+-- playbook evidence can be checked where problems are listed (queue side panel, the problem page, Aster's Problems).
+INSERT INTO issues (key, customer_id, connection_id, title, condition, evidence, explanation, opened_at, last_seen_at, investigation)
+SELECT 'fixture:aster:wineventlog', 'a5000000-0000-4000-8000-000000000001', '5b000000-0000-4000-8000-0000000000a1',
+  'Windows event logs stopped arriving', 'broken', 'fresh', 'No new events in index wineventlog from host ASTER-DC01 for 52 minutes; expected every 5.',
+  now() - interval '52 minutes', now() - interval '2 minutes',
+  jsonb_build_object('playbook', 'source_silent', 'title', 'Source Not Reporting', 'ranAt', to_char(now() - interval '50 minutes', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'conclusion', 'Only ASTER-DC01 stopped; the rest of index wineventlog still arrives and Splunk reports healthy. Most likely the forwarder on ASTER-DC01 (a hypothesis until an engineer confirms it).',
+    'steps', jsonb_build_array(
+      jsonb_build_object('name', 'Last event from ASTER-DC01', 'state', 'fail', 'detail', '52 minutes ago (expected every 5)'),
+      jsonb_build_object('name', 'Rest of index wineventlog', 'state', 'ok', 'detail', '14 other hosts sent events in the last 15 minutes'),
+      jsonb_build_object('name', 'Splunk health report', 'state', 'ok', 'detail', 'green'),
+      jsonb_build_object('name', 'splunkd.log around the start', 'state', 'skip', 'detail', 'No splunkd.log lines matched the window')),
+    'next', jsonb_build_array('Check the Splunk Universal Forwarder service on ASTER-DC01', 'Look for a firewall change between ASTER-DC01 and the indexer on port 9997'))
+WHERE NOT EXISTS (SELECT 1 FROM issues WHERE key = 'fixture:aster:wineventlog' AND closed_at IS NULL);
 COMMIT;

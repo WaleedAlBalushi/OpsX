@@ -447,6 +447,10 @@ check "aws inventory empty without an account" '"rows":[]' "$(call "$JAR" GET /a
 check "aws inventory reports unread parts with the list" '"gaps":[]' "$(call "$JAR" GET /aws/inventory)"
 check "aws inventory needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/inventory)"
 check "aws scope change on unknown account refused" 'HTTP404' "$(call "$JAR" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/scope '{"regionMode":"all"}')"
+# Part 4: what an account is to customers is an admin's decision; resources never take a customer from a shared account.
+check "aws ownership change on unknown account refused" 'HTTP404' "$(call "$JAR" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/ownership '{"ownership":"shared","customers":[]}')"
+check "engineer cannot change aws account ownership" 'HTTP403' "$(call "$JAR2" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/ownership '{"ownership":"shared","customers":[]}')"
+check "aws account owners view exists (dedicated accounts only)" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM aws_account_owners")"
 check "aws topology needs an account" 'HTTP400' "$(call "$JAR" GET /aws/topology)"
 check "aws topology of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aws/topology?accountId=00000000-0000-0000-0000-000000000000')"
 check "aws layout save refuses a bad view name" 'HTTP400' "$(call "$JAR" POST /aws/topology/layout '{"accountId":"00000000-0000-0000-0000-000000000000","view":"../x","positions":{}}')"
