@@ -35,7 +35,7 @@ const S3_ENDPOINT = (process.env.OPSX_S3_ENDPOINT ?? "").replace(/\/+$/, "");
 const STS_ENDPOINT = (process.env.OPSX_STS_ENDPOINT ?? "").replace(/\/+$/, "");
 export const stsClient = (region: string, credentials?: Creds) =>
   new STSClient({ region, requestHandler: HTTP, maxAttempts: 2, ...(STS_ENDPOINT ? { endpoint: STS_ENDPOINT } : {}), ...(credentials ? { credentials } : {}) });
-export const s3Client = (region: string, credentials?: Creds | (() => Promise<Creds>), followRegionRedirects = false) =>
+export const s3Client = (region: string, credentials?: Creds, followRegionRedirects = false) =>
   new S3Client({ region, requestHandler: HTTP, maxAttempts: 2, ...(S3_ENDPOINT ? { endpoint: S3_ENDPOINT, forcePathStyle: true } : {}), ...(credentials ? { credentials } : {}), followRegionRedirects });
 
 function checkScope(s: Scope): void {
@@ -65,18 +65,28 @@ export function sealFor(spkiB64: string, value: unknown): string[] {
   return out;
 }
 
-/** Narrows a writer or reader session to one application's repository plus its server's exports. */
+/** Narrows a writer or reader session to one application's repository. */
 export function sessionPolicy(st: Storage, role: "Writer" | "Reader", s: Scope): string {
   const b = `arn:aws:s3:::${st.bucket}`;
   const repo = repoPrefix(s);
-  const exp = `exports/${s.customer}/${s.server}`;
   const statements: object[] = [
-    { Effect: "Allow", Action: "s3:ListBucket", Resource: b, Condition: { StringLike: { "s3:prefix": [`${repo}/*`, `${exp}/*`] } } },
+    { Effect: "Allow", Action: "s3:ListBucket", Resource: b, Condition: { StringLike: { "s3:prefix": [`${repo}/*`] } } },
     { Effect: "Allow", Action: "s3:GetBucketLocation", Resource: b },
-    { Effect: "Allow", Action: role === "Writer" ? ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"] : ["s3:GetObject"], Resource: [`${b}/${repo}/*`, `${b}/${exp}/*`] },
+    { Effect: "Allow", Action: role === "Writer" ? ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"] : ["s3:GetObject"], Resource: `${b}/${repo}/*` },
   ];
   if (role === "Writer") statements.push({ Effect: "Allow", Action: "s3:DeleteObject", Resource: `${b}/${repo}/locks/*` });
   return JSON.stringify({ Version: "2012-10-17", Statement: statements });
+}
+
+/** Narrows an upkeep (maintainer) session to the folders one task needs: a repository and its escrowed password. A leaked
+ *  session can't reach any other repository; permanent deletion of object versions is refused by the bucket policy. */
+export function maintainerPolicy(st: Storage, prefixes: string[]): string {
+  const b = `arn:aws:s3:::${st.bucket}`;
+  return JSON.stringify({ Version: "2012-10-17", Statement: [
+    { Effect: "Allow", Action: ["s3:ListBucket", "s3:ListBucketVersions"], Resource: b, Condition: { StringLike: { "s3:prefix": prefixes.map((p) => `${p}*`) } } },
+    { Effect: "Allow", Action: "s3:GetBucketLocation", Resource: b },
+    { Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"], Resource: prefixes.map((p) => `${b}/${p}*`) },
+  ] });
 }
 
 /** OpsX's own AWS identity (default chain). */

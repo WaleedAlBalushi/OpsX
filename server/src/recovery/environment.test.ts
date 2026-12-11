@@ -6,6 +6,8 @@ import { planExport, targetsOf } from "./planner";
 import { everyHoursOf, expandScope, expandSelection, groupOf, nextRun, parseSchedule, retentionVictims, zonedTime, type Schedule } from "./policies";
 import { retrievalDoc, retrievalScript } from "./retrieval";
 import { simpleStatus, type ItemStatus } from "./status";
+import { maintainerPolicy, sessionPolicy } from "./s3";
+import { exportsCleanupPolicy } from "./retire-exports";
 import { buildWorkspace, categoryOf } from "./workspace";
 import { protectionOf, resourcesOf, summarise, type TargetStatus } from "./resources";
 import { BUILTIN_SIGNATURES, customSignature, recognise } from "./signatures";
@@ -347,5 +349,27 @@ describe("no content stored twice (amendment 2)", () => {
     const p = planExport(inv2, { apps: ["dir:/home/ubuntu"], linux: false });
     expect(p.exclusions).toContainEqual({ path: "/home/ubuntu/pg", why: "saved as its own item (an application or compose project)" });
     expect(p.components[0]!.warnings.join()).toMatch(/saved as their own items: \/home\/ubuntu\/pg/);
+  });
+});
+
+describe("sessions narrowed to what a task needs (amendment 3)", () => {
+  const st = { bucket: "b", region: "eu-north-1", accountId: "1" };
+  const sc = { customer: "00000000-0000-4000-8000-0000000000a1", server: "00000000-0000-4000-8000-0000000000a2", app: "splunk-opt-splunk-1a2b3c4d" };
+  it("a server's writer and reader reach its one repository, nothing under exports/", () => {
+    for (const role of ["Writer", "Reader"] as const) {
+      const p = sessionPolicy(st, role, sc);
+      expect(p).not.toContain("exports/");
+      expect(p).toContain(`arn:aws:s3:::b/repos/${sc.customer}/${sc.server}/${sc.app}/*`);
+    }
+  });
+  it("an upkeep session reaches one repository and its escrowed password, never the bucket as a whole", () => {
+    const p = JSON.parse(maintainerPolicy(st, ["repos/c/s/app/", "escrow/c/s/app.age"])) as { Statement: Array<{ Action: string | string[]; Resource: string | string[] }> };
+    expect(p.Statement[2]!.Resource).toEqual(["arn:aws:s3:::b/repos/c/s/app/*", "arn:aws:s3:::b/escrow/c/s/app.age*"]);
+    expect(JSON.stringify(p)).not.toMatch(/DeleteObjectVersion|PutBucket|"arn:aws:s3:::b\/\*"/);
+  });
+  it("the exports clean-up session can only list and delete under exports/", () => {
+    const p = exportsCleanupPolicy(st);
+    expect(p).toContain("arn:aws:s3:::b/exports/*");
+    expect(p).not.toMatch(/repos|escrow|PutObject|DeleteObjectVersion/);
   });
 });

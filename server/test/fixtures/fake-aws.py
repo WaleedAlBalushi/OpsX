@@ -73,6 +73,12 @@ if op == "s3api get-bucket-lifecycle-configuration":
 if op == "s3api put-bucket-lifecycle-configuration":
     W.setdefault("lifecycle", {})[bucket] = json.loads(arg("--lifecycle-configuration"))["Rules"]
     out({})
+if op == "s3api get-bucket-versioning":
+    v = W.get("versioning", {}).get(bucket)
+    out({"Status": v} if v else {})
+if op == "s3api put-bucket-versioning":
+    W.setdefault("versioning", {})[bucket] = arg("--versioning-configuration").split("=", 1)[1]
+    out({})
 if op == "s3api get-public-access-block":
     out({"PublicAccessBlockConfiguration": {k: True for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")}})
 if op == "s3api put-object":

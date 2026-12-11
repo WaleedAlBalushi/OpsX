@@ -1,6 +1,6 @@
 import { maintainOne } from "./backup";
 import { discoverDue } from "./discovery";
-import { exportTick } from "./export";
+import { retireExports } from "./retire-exports";
 import { expirePackages, pollJob, recheckIntegrity } from "./jobs";
 import { query } from "../db";
 import { retentionSweep, retryOrNotify, runDuePolicies, startQueued } from "./policy-run";
@@ -24,7 +24,7 @@ export async function recoveryTick(): Promise<void> {
   await startQueued();
   await retryOrNotify();
   await expirePackages();
-  await exportTick().catch((e) => console.error(`exports: ${(e as Error).message}`));
+  await retireExports().catch((e) => console.error(`exports clean-up: ${(e as Error).message}`));
   if (Date.now() - lastIntegrity > 3_600_000) {
     lastIntegrity = Date.now();
     await recheckIntegrity();

@@ -90,7 +90,7 @@ export function RecoveryPage() {
 function Readiness() {
   return (
     <V3Page className="max-w-[1400px]">
-      <PageHeader title="Recovery & Portability" sub="Tick what to keep in your environment, then back it up now or on a schedule. Everything goes straight from each server to your S3 bucket, encrypted. When you move, export it to S3 as ordinary files or retrieve it onto any machine." />
+      <PageHeader title="Recovery & Portability" sub="Tick what to keep in your environment, then back it up now or on a schedule. Everything goes straight from each server to your S3 bucket, encrypted, and can be retrieved onto any machine." />
       <RecoveryWorkspace />
     </V3Page>
   );

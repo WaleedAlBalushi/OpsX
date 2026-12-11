@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
+import { ListObjectVersionsCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
 import { audit } from "../audit";
 import { one, query } from "../db";
 import { open, seal } from "../security/secretbox";
-import { assume, repoPrefix, repoUrl, restic, resticStream, RESTIC_SHA256, RESTIC_VERSION, s3Client, sessionPolicy, type Creds, type Scope, type Storage } from "./s3";
+import { assume, isDenied, maintainerPolicy, repoPrefix, repoUrl, restic, resticStream, RESTIC_SHA256, RESTIC_VERSION, s3Client, sessionPolicy, type Creds, type Scope, type Storage } from "./s3";
 import { BUNZIP } from "./storage-test";
 
 // Backups in S3 (ADR-0016 amendment 4, ADR-0026): one Restic repository per target (or OpsX itself). OpsX makes it (maintainer role), keeps its
@@ -108,10 +108,16 @@ function ageEncrypt(text: string, keys: string[]): Promise<Buffer> {
   });
 }
 
+/** The escrowed password's object of a repository. */
+const escrowKey = (r: RepoRow) => { const sc = scopeOf(r); return `escrow/${sc.customer}/${sc.server}/${sc.app}.age`; };
+
+/** An upkeep session for one repository only (and its escrowed password): never the whole bucket. */
+export const upkeepFor = (r: RepoRow, st: Storage) => assume(st, "Maintainer", null, maintainerPolicy(st, [`${repoPrefix(scopeOf(r))}/`, escrowKey(r)]));
+
 /** Makes the repository (once) and keeps its escrowed password current with the recovery keys. */
 export async function ensureRepo(r: RepoRow, st: Storage): Promise<void> {
   const password = open(r.password_sealed);
-  const m = await assume(st, "Maintainer", null, null);
+  const m = await upkeepFor(r, st);
   if (!r.initialized_at) {
     const res = await restic(["init"], repoUrl(st, scopeOf(r)), password, m, st.region);
     if (res.code !== 0 && !/already (exists|initialized)/i.test(res.err)) throw new Error(`Restic couldn't make the repository: ${res.err.trim().slice(-300)}`);
@@ -122,37 +128,54 @@ export async function ensureRepo(r: RepoRow, st: Storage): Promise<void> {
   if (!keys.length) throw new Error("No recovery key is registered (Recovery › Advanced › Keys): without one the backup's password couldn't be recovered without OpsX.");
   if (r.escrowed_at && [...r.escrow_keys].sort().join() === keys.join()) return;
   const body = await ageEncrypt(`${password}\n`, keys);
-  const sc = scopeOf(r);
-  await s3(st, m).send(new PutObjectCommand({ Bucket: st.bucket, Key: `escrow/${sc.customer}/${sc.server}/${sc.app}.age`, Body: body }));
+  await s3(st, m).send(new PutObjectCommand({ Bucket: st.bucket, Key: escrowKey(r), Body: body }));
   await query("UPDATE backup_repos SET escrow_keys = $2, escrowed_at = NOW() WHERE id = $1", [r.id, keys]);
-  await audit(SYSTEM, "backup.password.escrowed", { type: "backup_repo", id: r.id }, { keys: keys.map((k) => k.slice(0, 16)), object: `escrow/${sc.customer}/${sc.server}/${sc.app}.age` });
+  await audit(SYSTEM, "backup.password.escrowed", { type: "backup_repo", id: r.id }, { keys: keys.map((k) => k.slice(0, 16)), object: escrowKey(r) });
 }
 
 /** Any secret text, encrypted to the active recovery keys and put under escrow/ (OpsX's master key, for example). */
 export async function escrowText(st: Storage, key: string, text: string): Promise<string[]> {
   const keys = (await query<{ public_key: string }>("SELECT public_key FROM recovery_keys WHERE retired_at IS NULL ORDER BY public_key")).map((k) => k.public_key);
   if (!keys.length) throw new Error("No recovery key is registered: generate one first (Recovery › Settings › Recovery keys).");
-  const m = await assume(st, "Maintainer", null, null);
+  const m = await assume(st, "Maintainer", null, maintainerPolicy(st, [`escrow/${key}`]));
   await s3(st, m).send(new PutObjectCommand({ Bucket: st.bucket, Key: `escrow/${key}`, Body: await ageEncrypt(text, keys) }));
   return keys;
 }
 
-/** The real size of a repository in S3: the sum of its objects (what is billed), not an estimate. */
+/** The real size of a repository in S3, what is billed: every version of its objects (with versioning on, a replaced or
+ *  deleted object is kept 30 days as an older version), not an estimate. Without the right to list versions (a bucket not
+ *  updated yet), the current objects. */
 export async function measureRepo(r: RepoRow, st: Storage, m?: Creds): Promise<{ bytes: number; objects: number } | null> {
   try {
-    const creds = m ?? (await assume(st, "Maintainer", null, null));
+    const creds = m ?? (await upkeepFor(r, st));
     const prefix = `${repoPrefix(scopeOf(r))}/`;
-    let token: string | undefined;
     let bytes = 0;
     let objects = 0;
-    do {
-      const out = await s3(st, creds).send(new ListObjectsV2Command({ Bucket: st.bucket, Prefix: prefix, ContinuationToken: token, MaxKeys: 1000 }));
-      for (const o of out.Contents ?? []) {
-        bytes += o.Size ?? 0;
-        objects++;
-      }
-      token = out.IsTruncated ? out.NextContinuationToken : undefined;
-    } while (token);
+    try {
+      let key: string | undefined;
+      let ver: string | undefined;
+      do {
+        const out = await s3(st, creds).send(new ListObjectVersionsCommand({ Bucket: st.bucket, Prefix: prefix, KeyMarker: key, VersionIdMarker: ver, MaxKeys: 1000 }));
+        for (const o of out.Versions ?? []) {
+          bytes += o.Size ?? 0;
+          if (o.IsLatest) objects++;
+        }
+        [key, ver] = out.IsTruncated ? [out.NextKeyMarker, out.NextVersionIdMarker] : [undefined, undefined];
+      } while (key);
+    } catch (e) {
+      if (!isDenied((e as Error).message ?? String(e))) throw e;
+      bytes = 0;
+      objects = 0;
+      let token: string | undefined;
+      do {
+        const out = await s3(st, creds).send(new ListObjectsV2Command({ Bucket: st.bucket, Prefix: prefix, ContinuationToken: token, MaxKeys: 1000 }));
+        for (const o of out.Contents ?? []) {
+          bytes += o.Size ?? 0;
+          objects++;
+        }
+        token = out.IsTruncated ? out.NextContinuationToken : undefined;
+      } while (token);
+    }
     await query("UPDATE backup_repos SET s3_bytes = $2, s3_objects = $3, measured_at = NOW(), measure_error = NULL WHERE id = $1", [r.id, bytes, objects]);
     return { bytes, objects };
   } catch (e) {
@@ -186,7 +209,7 @@ export async function forgetBackup(repoId: string, jobId: string): Promise<numbe
   const st = await backupStorage();
   const r = await repoOf(repoId);
   if (!st || !r) throw new Error("The backup storage or the repository is gone.");
-  const m = await assume(st, "Maintainer", null, null);
+  const m = await upkeepFor(r, st);
   const url = repoUrl(st, scopeOf(r));
   const pw = open(r.password_sealed);
   const list = await restic(["snapshots", "--json", "--no-lock", "--tag", `opsx-job=${jobId}`], url, pw, m, st.region);
@@ -364,7 +387,7 @@ export async function maintainOne(): Promise<void> {
   const st = await backupStorage();
   if (!st) return;
   const r = await one<RepoRow>(
-    `SELECT * FROM backup_repos r WHERE initialized_at IS NOT NULL AND bucket = $1
+    `SELECT * FROM backup_repos r WHERE initialized_at IS NOT NULL AND bucket = $1 AND retired_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM recovery_jobs j WHERE j.state IN ('preparing', 'running', 'waiting') AND j.progress->>'repo' = r.id::text)
        AND (stats_at IS NULL OR stats_at < NOW() - INTERVAL '24 hours'
          OR (forgotten_at IS NOT NULL AND (pruned_at IS NULL OR pruned_at < forgotten_at) AND forgotten_at < NOW() - INTERVAL '10 minutes'))
@@ -372,13 +395,44 @@ export async function maintainOne(): Promise<void> {
   if (r) await maintainRepo(r, st);
 }
 
+/** Snapshots no backup needs: what a failed or cancelled run had already sent (it never became a backup, and a retry
+ *  makes its own), and what is left of a deleted backup. Forgotten so the next prune frees their data. Snapshots of
+ *  kept, running, interrupted or unknown runs are never touched. Returns how many were forgotten. */
+export async function forgetOrphans(r: RepoRow, url: string, pw: string, m: Creds, region: string): Promise<number> {
+  const list = await restic(["snapshots", "--json", "--no-lock"], url, pw, m, region, 5 * 60_000);
+  if (list.code !== 0) return 0;
+  const snaps = JSON.parse(list.out || "[]") as Array<{ id: string; tags?: string[] }>;
+  const byJob = new Map<string, string[]>();
+  for (const x of snaps) {
+    const job = (x.tags ?? []).find((t) => t.startsWith("opsx-job="))?.slice(9);
+    if (job && /^[0-9a-f-]{36}$/.test(job)) byJob.set(job, [...(byJob.get(job) ?? []), x.id]);
+  }
+  if (!byJob.size) return 0;
+  const rows = await query<{ id: string; state: string; finished_at: string | null; pkg: boolean | null; deleted: boolean | null }>(
+    `SELECT j.id, j.state, j.finished_at, p.id IS NOT NULL AS pkg, p.deleted_at IS NOT NULL AS deleted
+     FROM recovery_jobs j LEFT JOIN recovery_packages p ON p.id = j.id WHERE j.id = ANY($1::uuid[])`, [[...byJob.keys()]]);
+  const dayAgo = Date.now() - 86_400_000;
+  const gone = rows.filter((j) => (j.pkg && j.deleted)
+    || (!j.pkg && ["failed", "cancelled", "rejected"].includes(j.state) && !!j.finished_at && Date.parse(j.finished_at) < dayAgo));
+  const ids = gone.flatMap((j) => byJob.get(j.id) ?? []);
+  if (!ids.length) return 0;
+  const f = await restic(["forget", "--retry-lock", "2m", ...ids], url, pw, m, region, 5 * 60_000);
+  if (f.code !== 0) return 0;
+  await query("UPDATE backup_repos SET forgotten_at = NOW() WHERE id = $1", [r.id]);
+  await audit(SYSTEM, "backup.repository.orphans_forgotten", { type: "backup_repo", id: r.id }, { snapshots: ids.length, runs: gone.map((j) => j.id).slice(0, 20) });
+  return ids.length;
+}
+
 /** Prune (when something was forgotten), check, S3 size and Restic statistics for one repository, now. */
-export async function maintainRepo(r: RepoRow, st: Storage): Promise<{ stored: number | null; check: string }> {
+export async function maintainRepo(repo: RepoRow, st: Storage): Promise<{ stored: number | null; check: string }> {
+  let r = repo;
   if (await busyRepo(r.id)) return { stored: r.s3_bytes != null ? Number(r.s3_bytes) : null, check: "Skipped: a backup is writing to this repository; checked after it ends." };
-  const m = await assume(st, "Maintainer", null, null);
+  const m = await upkeepFor(r, st);
   const url = repoUrl(st, scopeOf(r));
   const pw = open(r.password_sealed);
   await restic(["unlock"], url, pw, m, st.region); // only stale locks (a killed backup's); live ones stay
+  const orphans = await forgetOrphans(r, url, pw, m, st.region);
+  if (orphans) r = (await repoOf(r.id)) ?? r;
   if (r.forgotten_at && (!r.pruned_at || r.pruned_at < r.forgotten_at)) {
     const p = await restic(["prune"], url, pw, m, st.region, 30 * 60_000);
     if (p.code === 0) {

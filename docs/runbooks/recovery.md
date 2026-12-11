@@ -1,9 +1,10 @@
-# Recovery: back up the whole environment, export or retrieve it (ADR-0016, ADR-0026 + amendments 1–2)
+# Recovery: back up the whole environment, retrieve it anywhere (ADR-0016, ADR-0026 + amendments 1–3)
 
-**Discover → Select → Save → Schedule → Monitor → Export or Retrieve.** OpsX discovers everything on every connected server,
+**Discover → Select → Save → Schedule → Monitor → Retrieve.** OpsX discovers everything on every connected server,
 whatever its customer. Each item is saved **straight from its server to one S3 bucket** with Restic: encrypted,
-compressed, deduplicated, incremental. OpsX checks every copy, keeps retention and storage use, prepares any selection
-as ordinary files in S3 (**Export to S3**) and gives a command that retrieves any selection onto another machine. OpsX doesn't restore, install or migrate: engineers do, with what it saved.
+compressed, deduplicated, incremental. OpsX checks every copy, keeps retention and storage use, and gives a command
+that retrieves any selection onto another machine. OpsX doesn't restore, install or migrate: engineers do, with what
+it saved. Full migration onto new servers is tested in Phase 9.
 
 Home: Infrastructure › **Recovery & Portability** (`/recovery`; `/aws/recovery` leads here). `/recovery/<server>` keeps
 one server's discovery details and agent set-up.
@@ -25,7 +26,7 @@ Everything (current and future)
 
 - **Tick** any level. A ticked parent stays live: what discovery finds inside it later is included. Unticking an item
   under a ticked parent records an exclusion. Partly ticked parents show a dash.
-- **Back up now** (engineer and up) and **Save schedule** act on what is ticked; so do *Retrieve* and *Export to S3* (SOC lead, admin).
+- **Back up now** (engineer and up) and **Save schedule** act on what is ticked; so does *Retrieve* (SOC lead, admin).
 - Options next to them: *Everything*, *Configuration only* or *Data only*; *Include secrets* (SOC lead or admin, password).
 - **Each item has one status**: Not saved, Scheduled, Queued, Saving… (with bytes and rate), Saved, Saved — being checked,
   Saved with gaps, Last backup failed, Out of date. Open it for why, how it is saved, what it holds, what was missing in
@@ -33,7 +34,7 @@ Everything (current and future)
 - **Not saved as files** (per server) lists what isn't an item and why: secrets left out, programs that need their own
   tool (MongoDB, Elasticsearch, Kafka…), programs OpsX doesn't recognise (save them through their folders, or add a
   signature in Settings).
-- Folded below: **Activity** (queued, running and recent backups; the same data and refresh as the tree), **Exports**, **Schedules**, **History** (every backup with its six results,
+- Folded below: **Activity** (queued, running and recent backups; the same data and refresh as the tree), **Schedules**, **History** (every backup with its six results,
   restore tests, deletion), **Settings** (storage and upkeep, recovery keys, discovery, program signatures).
 
 Discovery runs on its own: every server again after 24 hours (`OPSX_DISCOVERY_HOURS`), or now (*Settings › Discover
@@ -75,8 +76,8 @@ downtime and is approved each time, never scheduled.
 
 **Secrets are left out unless a backup includes them** (SOC lead or admin): TLS and SSH private keys, cloud and
 registry credentials, `.pgpass`/`.netrc` in home folders, compose `.env` files, Wazuh keys and `splunk.secret`. Each is
-named on its item ("Left out unless a backup includes secrets"), under *Not saved as files*, and in every export's and
-retrieval's document. `splunk.secret` matters: Splunk encrypts its stored passwords with it, so a Splunk rebuilt without
+named on its item ("Left out unless a backup includes secrets"), under *Not saved as files*, and in every retrieval's
+RETRIEVAL.md. `splunk.secret` matters: Splunk encrypts its stored passwords with it, so a Splunk rebuilt without
 it needs those passwords entered again. Programs that need their own tool (MongoDB, Elasticsearch, Kafka…) and programs
 OpsX doesn't recognise are listed there too, with what to do.
 
@@ -97,8 +98,15 @@ Tick, then **Save schedule**: daily, weekly or monthly at given times, or every 
 - One backup per server at a time, at most `OPSX_BACKUP_CONCURRENCY` (default 3) at once; nothing queued twice.
 - Failed runs are retried with a growing wait; an interrupted run resumes. After the last retry a notice goes to Slack
   and the audit log.
-- **Retention never removes the last usable copy.** Only complete, checked copies count; a manual backup is never
-  removed by a schedule's retention.
+- **Retention: keep N copies per item** (default 7). Only complete, checked copies count, so failed or incomplete newer
+  runs never push out the last good one, and the last usable copy is never removed. Copies made with *Back up now* are
+  kept until deleted by hand (History): someone made them on purpose. Retention never runs in a repository a backup is
+  writing to; the hourly sweep does it later.
+- **Snapshots are not backups:** one backup of an item is several Restic snapshots, one per part (each folder, each
+  database dump, APPLICATION.md, manifest.json, SERVER.md, server.json). Seven backups of an application are therefore
+  35–50 snapshots in its repository; that is expected.
+- **Leftovers of runs that never became a backup** (failed or cancelled after sending some parts) are forgotten by the
+  daily upkeep a day later, and pruned. Snapshots of kept, running, interrupted or unknown runs are never touched.
 
 ## Checking, storage and cost
 
@@ -109,41 +117,6 @@ After each backup OpsX checks the copy in S3 without reading everything back thr
 Daily upkeep, one repository at a time, never while a backup writes to it: prune what was forgotten, Restic's `check`
 re-reading a rotating 1/30 of the data (so every byte is re-read each month), and the size S3 reports (**measured**,
 what is billed). **Estimated** cost = measured × $0.023/GB-month (no requests or downloads).
-
-## Export to S3
-
-Tick anything (an item, a server, a customer, everything, OpsX itself) › **Export to S3** (SOC lead or admin, password)
-› *newest usable backup* or *as of a date and time* › keep it 1–30 days › **Check what it holds** › **Prepare the export**.
-The check lists each item's backup, what is incomplete (with the missing part) and what has no backup; nothing incomplete
-is ever presented as complete.
-
-OpsX reads the saved backups (nothing is backed up again; the repositories are only read) and writes a folder of ordinary
-files to `s3://<bucket>/exports/<date>-<id>/`:
-
-```
-README.txt                     plain: how to use it without OpsX
-SHA256SUMS                     plain: SHA-256 of every encrypted file
-ENVIRONMENT.md.age             every server and item, backup dates, gaps, what isn't included and why, how to use each file
-manifest.json.age              the same as data (versions, paths, checksums)
-CHECKSUMS.sha256.age           SHA-256 of every decrypted file
-<customer or group>/<server>/SERVER.md.age, server.json.age
-<customer or group>/<server>/<Applications|Databases|Configurations|Containers-and-volumes|Files-and-directories>/<item>/
-    <part>.tar.gz.age          a folder snapshot: original paths, owners, permissions (tar -xpzf as root)
-    postgresql.<db>.dump.age   a database dump (pg_restore); MySQL/MariaDB dumps (mysql < file); Splunk's own PostgreSQL (psql -f)
-    APPLICATION.md.age, manifest.json.age
-```
-
-- **How it runs:** in the OpsX worker, one export at a time, item by item: Restic dump → gzip (folders) → age (to your
-  recovery keys) → S3 multipart upload, then each object is read back and its SHA-256 compared. Nothing is stored on
-  OpsX's disk (memory holds one 64 MiB part); data goes S3 → OpsX → S3 inside the Region (AWS doesn't charge data
-  transfer between EC2 and S3 in the same Region; S3 request charges apply). Sessions renew themselves, so large exports aren't limited
-  to an hour. Interrupted (OpsX restarted): it continues by itself at the first unfinished item (three attempts), or with
-  *Continue*. *Stop* and *Delete* (password) are under Exports.
-- **Storage:** an export is extra storage (shown apart: "exports … more"). OpsX deletes it when it expires; the bucket's
-  rule deletes anything under `exports/` after 30 days at the latest. Exports are never made automatically.
-- **Getting it:** *Get it* › your own AWS access: `aws s3 sync s3://<bucket>/exports/<name>/ <name>/` and README.txt; or a
-  command for any Linux or macOS machine (curl and `age`) that downloads with links valid for an hour, checks, decrypts
-  with `OPSX_RECOVERY_KEY=/path/to/recovery.key` and checks the content again. Run a new command to continue after an hour.
 
 ## Retrieve
 
@@ -156,8 +129,8 @@ Windows › copy the command, run it on the machine that needs the content. It:
 - writes `RETRIEVAL.md`: what was saved and when, gaps and why, what was selected but not saved (secrets included).
 
 **Sessions last one hour** (AWS's limit for sessions OpsX makes from its own role). If they expire mid-way the command
-stops and says so: make a new command (same selection) and run it in the same folder; finished items are skipped. For a
-very large move, Export to S3 plus your own AWS access has no time limit. Small files (and folders up to 2 GiB, as one
+stops and says so: make a new command (same selection) and run it in the same folder; finished items are skipped. With your own
+AWS access and a recovery key, Restic has no time limit (*Without OpsX*). Small files (and folders up to 2 GiB, as one
 `.tar`) can also be downloaded from an item's details.
 
 ## OpsX itself
@@ -188,11 +161,22 @@ cli/opsxctl restart
 | Back up now, save/edit/pause/run a schedule, add a path | engineer and up | — |
 | Include secrets | SOC lead, admin | password |
 | Downtime (two-pass) | approved by another SOC lead or admin, each time | never scheduled |
-| Download, retrieve, export, get or delete an export | SOC lead, admin | password |
+| Download, retrieve | SOC lead, admin | password |
+| Remove a repository no longer used (after OpsX's proof) | admin | password |
 | Delete a backup | admin | password |
 
 - **No stored keys:** a backup gets a one-hour writer session for one item's folder (`repos/<customer>/<server>/<item>/`),
-  renewed while it runs; it can't delete backups.
+  tagged with its customer and server (AWS refuses a session without them and any folder outside them), renewed while it
+  runs. It can't delete backups, only Restic's lock files.
+- **A compromised server can't destroy backups:** its sessions write only into its own items' folders and can't delete;
+  with versioning on, an object it overwrites keeps its earlier version for 30 days (Restic's check finds the damage; the
+  earlier version brings the data back). It never gets another server's or another customer's session.
+- **OpsX's upkeep role is narrowed per task:** each upkeep session (create, forget, prune, check, measure, escrow) reaches
+  one repository and its escrowed password only. Nobody, OpsX included, can delete an object's versions by a request: only
+  the bucket's lifecycle rule removes older versions, after 30 days. OpsX's roles can't change the bucket's versioning,
+  lifecycle, policy, encryption or public access. The role can be taken only by OpsX's own server role.
+- **Encryption:** Restic encrypts everything on the server before it leaves; each repository's password and OpsX's master
+  key are escrowed in the bucket for the recovery keys (age; OpsX holds only their public halves). S3 also encrypts at rest.
 - **Sealed secrets:** sessions and passwords reach a server encrypted to that server's own key.
 - **Agent limits:** it runs only plans signed by OpsX, writes only to the bucket its `recovery.conf` names, and runs
   Splunk's PostgreSQL tools only from inside that Splunk installation.
@@ -207,6 +191,21 @@ export RESTIC_REPOSITORY=s3:s3.<region>.amazonaws.com/<bucket>/repos/<customer>/
 restic snapshots --tag opsx-job=<backup id>             # each part of a backup is one snapshot
 restic restore <snapshot> --target .                    # then pg_restore, mysql < dump.sql, …
 ```
+
+## Repositories no longer used
+
+When an item disappears from discovery (a folder now saved inside another one, an application removed), its repository
+is listed under *Settings › Backup storage › Repositories no longer used*, with the item that holds its files now. Its
+backups are kept. An admin may press *Check and remove*: OpsX compares, with Restic's own listings, every file of its
+newest backup with a newer complete, checked backup of the holding item. Only if every file is there are its snapshots
+forgotten and pruned (its backups leave History; the row stays as history). If any file is only in the old repository
+(deleted from the server since), nothing is removed and the files are named.
+
+## Export to S3 (removed)
+
+Removed in amendment 3: Retrieve is the portability path. After the update the worker deletes, once, whatever an export
+left under `exports/` in the bucket (with a session that reaches nothing else); the bucket's lifecycle rule removes
+anything still there within a day. No backup, schedule or key is touched.
 
 ## Older backups
 
@@ -231,5 +230,8 @@ After editing `deploy/recovery/*`, run `deploy/splunk-control/bundle.sh`, then:
 - `deploy/recovery/test-s3.sh`: the agent against an S3 gateway (native folder snapshots, incremental runs, sealed
   secrets, renewal, interruption, Splunk, Splunk's PostgreSQL via `.pgpass`, MariaDB, SERVER.md);
 - `deploy/recovery/test-opsx-flow.sh`: everything through a throwaway OpsX (selection, back up now, queue and Activity,
-  schedules and new items, retention, retrieval and its continuation on another machine, Export to S3 with download and
-  decryption on another machine, expiry and deletion, OpsX itself, isolation).
+  schedules and new items, retention, leftovers of a cancelled run, removing a repository no longer used, the exports
+  clean-up, retrieval and its continuation on another machine, OpsX itself, isolation).
+- *Settings › Backup storage › Test again*: the same rules proven against the real bucket (tags required, other customer
+  refused, one repository per session, no deletes by a backup job, upkeep narrowed to one repository, no permanent
+  deletes, versioning on).

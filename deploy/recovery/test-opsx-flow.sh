@@ -193,43 +193,6 @@ check "…the server's description with each item" 'SERVER.md' "$TREE"
 check "run again (a new command after the sessions expired): finished items aren't fetched again" 'already here' "$(docker exec opsx-p6-dst bash -c 'cd /root && bash retrieve.sh 2>&1 | grep -m1 "already here"')"
 check "a Windows command is offered too" 'Get-FileHash' "$(call "$L" POST /recovery/retrieve "{\"selection\":{\"targets\":[{\"serverId\":\"$SID\",\"key\":\"$APP\"}]},\"password\":\"sam-own-password-1\",\"os\":\"windows\"}")"
 
-echo "Export to S3: prepared from the saved backups (nothing backed up again), encrypted, checked; then fetched and decrypted on another machine"
-check "an engineer can't export" 'HTTP403' "$(call "$E" POST /recovery/exports/preview "{\"selection\":{\"servers\":[\"$SID\"]}}")"
-PV=$(call "$L" POST /recovery/exports/preview "{\"selection\":{\"servers\":[\"$SID\"],\"opsx\":true}}")
-check "the preview names each item's backup, complete and checked" '"usable": true' "$(json 'json.dumps(d["items"])' <<<"$PV")"
-check "…and what has no backup, with the reason" 'not saved yet' "$(json 'json.dumps(d["notSaved"])' <<<"$PV")"
-check "an export needs the password" 'HTTP401' "$(call "$L" POST /recovery/exports "{\"selection\":{\"servers\":[\"$SID\"]},\"keepDays\":7,\"password\":\"wrong\"}")"
-SNAPS0=$(docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG RESTIC_PASSWORD='$RPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 snapshots --no-lock --no-cache --json" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
-EX=$(call "$L" POST /recovery/exports "{\"selection\":{\"servers\":[\"$SID\"]},\"keepDays\":7,\"password\":\"sam-own-password-1\"}")
-check "a SOC lead starts it; what isn't in it is said up front" 'not saved yet' "$EX"
-EID=$(id_of "$EX")
-for _ in $(seq 1 90); do ES=$(sql "SELECT state FROM recovery_exports WHERE id = '$EID'"); case "$ES" in done|failed|interrupted|cancelled) break ;; esac; sleep 3; done
-check "the export is ready" 'done' "$ES $(sql "SELECT COALESCE(error, '') FROM recovery_exports WHERE id = '$EID'")"
-check "the workspace lists it, with its size in S3 counted apart from the backups" 'True' "$(call "$L" GET /recovery/workspace | json "str(any(e['id']=='$EID' and int(e['s3_bytes'])>0 for e in d['exports']) and d['storage']['exportBytes']>0)")"
-SNAPS1=$(docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG RESTIC_PASSWORD='$RPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 snapshots --no-lock --no-cache --json" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
-check "the backup repository is unchanged by the export" "$SNAPS0" "$SNAPS1"
-EPREFIX=$(sql "SELECT prefix FROM recovery_exports WHERE id = '$EID'")
-KEYS=$(docker exec opsx-p6-src curl -fsS "http://s3:8333/$BUCKET?list-type=2&prefix=$EPREFIX" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g')
-check "plain README.txt and SHA256SUMS; everything else encrypted (.age)" 'ok' "$( [ -n "$KEYS" ] && [ -z "$(grep -v -e 'README.txt$' -e 'SHA256SUMS$' -e '\.age$' <<<"$KEYS")" ] && echo ok || echo "$KEYS")"
-check "…laid out as group / server / category / item" "Unassigned/opsx-p6-src/Databases/" "$KEYS"
-check "…with the server's description in its folder" "Unassigned/opsx-p6-src/SERVER.md.age" "$KEYS"
-check "nothing in the export is readable without a recovery key" '0' "$(docker exec opsx-p6-src bash -c "curl -fsS http://s3:8333/$BUCKET/${EPREFIX}ENVIRONMENT.md.age | grep -c opsx-p6-src" || true)"
-check "an engineer can't get an export's command" 'HTTP403' "$(call "$E" POST "/recovery/exports/$EID/command" '{"password":"eve-own-password-1"}')"
-call "$L" POST "/recovery/exports/$EID/command" '{"password":"sam-own-password-1"}' | json 'd["script"]' > "$W/get-export.sh"
-check "the command holds expiring links, never a session key" '0' "$(grep -c -e 'AWS_SECRET_ACCESS_KEY' -e 'fake-secret-' "$W/get-export.sh" || true)"
-docker exec opsx-p6-dst bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get install -y -qq age >/dev/null'
-docker cp "$W/get-export.sh" opsx-p6-dst:/root/get-export.sh; docker cp "$W/glass.key" opsx-p6-dst:/root/recovery.key
-OUT=$(docker exec opsx-p6-dst bash -c 'cd /root && OPSX_RECOVERY_KEY=/root/recovery.key bash get-export.sh 2>&1 | tail -3')
-check "fetched and decrypted on another machine with the recovery key; every file's content checked" 'Done: every file decrypted' "$OUT"
-XD=$(docker exec opsx-p6-dst bash -c 'ls -d /root/20*' | head -1)
-check "ENVIRONMENT.md says what isn't there and why" 'Not included' "$(docker exec opsx-p6-dst cat "$XD/ENVIRONMENT.md")"
-check "the database dump, usable by pg_restore" 'TABLE DATA public orders' "$(docker exec opsx-p6-dst bash -c "pg_restore --list \$(find $XD -name 'postgresql.db-shop.dump' | head -1)")"
-check "the custom file, in a tar.gz with its original path" 'var/custom/app.ini' "$(docker exec opsx-p6-dst bash -c "tar -tzf \$(find $XD -path '*Files-and-directories*' -name '*.tar.gz' | head -1)")"
-check "…and its content" 'token-free settings' "$(docker exec opsx-p6-dst bash -c "mkdir -p /tmp/x && tar -xzf \$(find $XD -path '*Files-and-directories*' -name '*.tar.gz' | head -1) -C /tmp/x && cat /tmp/x/var/custom/app.ini")"
-check "an engineer can't delete an export" 'HTTP403' "$(call "$E" POST "/recovery/exports/$EID/delete" '{"password":"eve-own-password-1"}')"
-check "a SOC lead deletes it (password); the backups stay" '"deleted":true' "$(call "$L" POST "/recovery/exports/$EID/delete" '{"password":"sam-own-password-1"}')"
-check "…its objects are gone from S3" '0' "$(docker exec opsx-p6-src curl -fsS "http://s3:8333/$BUCKET?list-type=2&prefix=$EPREFIX" | grep -c '<Key>' || true)"
-
 echo "Schedule: an engineer saves one for the whole server; active at once; runs by itself; keeps the last usable copy"
 SBODY="{\"name\":\"Nightly src\",\"selection\":{\"servers\":[\"$SID\"]},\"schedule\":{\"kind\":\"daily\",\"times\":[\"02:00\"],\"tz\":\"Asia/Muscat\"},\"keepLast\":1}"
 check "an engineer saves it, no approval" '"nextRunAt":"' "$(call "$E" POST /recovery/schedules "$SBODY")"
@@ -293,6 +256,50 @@ for _ in $(seq 1 40); do U=$(sql "SELECT (pruned_at IS NOT NULL)::text || ' ' ||
 check "pruned, Restic's check (with a slice of the data re-read) passed, size measured from S3's objects" 'true true true' "$U"
 check "each item shows what it holds in S3" 'True' "$(call "$E" GET /recovery/workspace | json "str(any(i['storedBytes'] for i in d['items'] if i['key']=='$APP'))")"
 
+echo "Upkeep forgets what a cancelled backup had already sent (it never became a backup)"
+snaps_of() { docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG RESTIC_PASSWORD='$RPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 snapshots --no-lock --no-cache --tag opsx-job=$1 --json" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
+docker exec opsx-p6-src bash -c 'echo "RATE_LIMIT=200000" >> /etc/opsx/recovery.conf'
+call "$E" POST /recovery/backup "{\"selection\":{\"targets\":[{\"serverId\":\"$SID\",\"key\":\"$APP\"}]}}" >/dev/null
+CJ=$(job_of "$APP")
+for _ in $(seq 1 60); do [ "$(snaps_of "$CJ")" -ge 1 ] && break; sleep 2; done
+check "a slow backup has sent its first parts" 'yes' "$( [ "$(snaps_of "$CJ")" -ge 1 ] && echo yes || echo no)"
+call "$E" POST "/recovery/jobs/$CJ/cancel" >/dev/null
+for _ in $(seq 1 30); do [ "$(sql "SELECT state FROM recovery_jobs WHERE id = '$CJ'")" = cancelled ] && break; sleep 2; done
+docker exec opsx-p6-src sed -i '/^RATE_LIMIT=/d' /etc/opsx/recovery.conf
+check "cancelled: it never became a backup" 'cancelled ' "$(sql "SELECT j.state || ' ' || COALESCE(p.id::text, '') FROM recovery_jobs j LEFT JOIN recovery_packages p ON p.id = j.id WHERE j.id = '$CJ'")"
+# "A day later": the stopped run's lock (left by the killed Restic) is long stale by then; here it is removed by hand.
+sql "UPDATE recovery_jobs SET finished_at = NOW() - INTERVAL '2 days' WHERE id = '$CJ'" >/dev/null
+docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$SID/$SLUG RESTIC_PASSWORD='$RPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 unlock --remove-all --no-cache" >/dev/null 2>&1 || true
+call "$A" POST /recovery/storage/maintain '{}' >/dev/null
+# Upkeep goes through every repository in turn (a check each): up to ten minutes.
+for _ in $(seq 1 150); do [ "$(snaps_of "$CJ")" = 0 ] && break; sleep 4; done
+check "upkeep forgot its parts (a day after it stopped); kept backups untouched" '0 1' "$(snaps_of "$CJ") $( [ "$(snaps_of "$LJ")" -ge 1 ] && echo 1 || echo 0)"
+[ "$(snaps_of "$CJ")" = 0 ] || echo "    upkeep said: $(dc logs worker api 2>/dev/null | grep -iE 'upkeep|restic|orphan' | tail -5 | cut -c1-300 | tr '\n' ' ')"
+idle
+
+echo "A repository no longer used: removed only after OpsX proves its files are in a newer backup"
+docker exec opsx-p6-src bash -c 'mkdir -p /srv/newsite/inner && echo one > /srv/newsite/inner/a.txt'
+call "$E" POST "/recovery/servers/$SID/paths" '{"path":"/srv/newsite/inner"}' >/dev/null
+call "$E" POST /recovery/backup "{\"selection\":{\"targets\":[{\"serverId\":\"$SID\",\"key\":\"dir:/srv/newsite/inner\"}]}}" >/dev/null
+IJ=$(job_of dir:/srv/newsite/inner); check "a folder saved on its own" 'done None' "$(wait_job "$IJ")"; wait_verified "$IJ" >/dev/null
+call "$E" DELETE "/recovery/servers/$SID/paths?path=/srv/newsite/inner" >/dev/null
+OBS=$(call "$A" GET /recovery/storage | json "[o['id'] for o in d['obsolete'] if o['key']=='dir:/srv/newsite/inner'][0]")
+check "listed as no longer used, its files now in /srv/newsite" 'dir:/srv/newsite' "$(call "$A" GET /recovery/storage | json "[o['coveredBy'] for o in d['obsolete'] if o['id']=='$OBS'][0]")"
+check "an engineer can't remove it" 'HTTP403' "$(call "$E" POST "/recovery/storage/repositories/$OBS/retire" '{"password":"eve-own-password-1"}')"
+check "refused while /srv/newsite has no newer backup (nothing removed)" '"retired":false' "$(call "$A" POST "/recovery/storage/repositories/$OBS/retire" '{"password":"long-password-123"}')"
+call "$E" POST /recovery/backup "{\"selection\":{\"targets\":[{\"serverId\":\"$SID\",\"key\":\"dir:/srv/newsite\"}]}}" >/dev/null
+NJ=$(job_of dir:/srv/newsite); check "/srv/newsite backed up" 'done None' "$(wait_job "$NJ")"; wait_verified "$NJ" >/dev/null
+check "then every file is found in it, and the repository is removed" '"retired":true' "$(call "$A" POST "/recovery/storage/repositories/$OBS/retire" '{"password":"long-password-123"}')"
+check "…its backups leave History; the row stays as history" 't t' "$(sql "SELECT (retired_at IS NOT NULL)::text::char || ' ' || (NOT EXISTS (SELECT 1 FROM recovery_packages WHERE repo_id = '$OBS' AND deleted_at IS NULL))::text::char FROM backup_repos WHERE id = '$OBS'")"
+
+echo "Export to S3 removed: what it left under exports/ goes once, after the update"
+docker exec opsx-p6-src curl -fsS -X PUT --data-binary 'left over' "http://s3:8333/$BUCKET/exports/2026-12-10-0123abcd/README.txt" >/dev/null
+sql "UPDATE opsx_installation SET exports_retired_at = NULL" >/dev/null
+dc restart worker >/dev/null 2>&1
+for _ in $(seq 1 60); do [ "$(sql "SELECT (exports_retired_at IS NOT NULL)::text FROM opsx_installation")" = true ] && break; sleep 3; done
+check "cleaned up once, by the worker" 'true' "$(sql "SELECT (exports_retired_at IS NOT NULL)::text FROM opsx_installation")"
+check "nothing left under exports/; repositories untouched" '0 yes' "$(docker exec opsx-p6-src curl -fsS "http://s3:8333/$BUCKET?list-type=2&prefix=exports/" | grep -c '<Key>' || true) $( [ "$(snaps_of "$LJ")" -ge 1 ] && echo yes || echo no)"
+
 echo "OpsX itself: ticked like anything else; database and settings to its own repository; readable with the recovery key alone"
 check "an engineer backs up OpsX itself" '"queued":1' "$(call "$E" POST /recovery/backup '{"selection":{"opsx":true}}')"
 for _ in $(seq 1 60); do OJ=$(sql "SELECT id FROM recovery_packages WHERE target_key = 'opsx:self' ORDER BY created_at DESC LIMIT 1"); [ -n "$OJ" ] && break; sleep 2; done
@@ -310,13 +317,6 @@ check "OpsX's database dump, fetched with the recovery key only, holds its table
 ENVMD=$(docker exec opsx-p6-src bash -c "RESTIC_REPOSITORY=s3:http://s3:8333/$BUCKET/repos/00000000-0000-0000-0000-000000000000/$INST/opsx-self RESTIC_PASSWORD='$SPW' AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y /var/lib/opsx-recover/bin/restic-0.19.1 dump --no-lock --no-cache --path /ENVIRONMENT.md latest /ENVIRONMENT.md")
 check "…and the environment's description names this server" '## opsx-p6-src' "$ENVMD"
 
-EX2=$(id_of "$(call "$L" POST /recovery/exports '{"selection":{"opsx":true},"keepDays":1,"password":"sam-own-password-1"}')")
-for _ in $(seq 1 60); do [ "$(sql "SELECT state FROM recovery_exports WHERE id = '$EX2'")" = done ] && break; sleep 3; done
-check "OpsX itself exports like any item" 'done' "$(sql "SELECT state FROM recovery_exports WHERE id = '$EX2'")"
-sql "UPDATE recovery_exports SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = '$EX2'" >/dev/null
-for _ in $(seq 1 40); do [ "$(sql "SELECT state FROM recovery_exports WHERE id = '$EX2'")" = expired ] && break; sleep 3; done
-check "an expired export is deleted by OpsX" 'expired' "$(sql "SELECT state FROM recovery_exports WHERE id = '$EX2'")"
-
 echo "Customer isolation: a user limited to another customer sees none of this"
 CU=$(id_of "$(call "$A" POST /customers '{"code":"other-co","name":"Other Co"}')")
 U=$(call "$A" POST /users '{"name":"Iso Lead","username":"iso","role":"soc_lead"}'); IID=$(id_of "$U"); T=$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$U")
@@ -324,7 +324,7 @@ I=$(mktemp); call "$I" POST /auth/login "{\"username\":\"iso\",\"password\":\"$T
 call "$A" PATCH "/users/$IID" "{\"customers\":[\"$CU\"]}" >/dev/null
 call "$I" POST /auth/login '{"username":"iso","password":"iso-own-password-1"}' >/dev/null
 # The platform's guard keeps limited accounts out of Recovery altogether; the per-customer filters are a second layer.
-for r in 'GET /recovery/workspace' 'GET /recovery/packages' 'GET /recovery/jobs' 'POST /recovery/exports/preview'; do
+for r in 'GET /recovery/workspace' 'GET /recovery/packages' 'GET /recovery/jobs'; do
   check "limited account refused: $r" 'HTTP403' "$(call "$I" ${r% *} "${r#* }")"
 done
 check "limited account can't back up another customer's server" 'HTTP403' "$(call "$I" POST /recovery/backup "{\"selection\":{\"servers\":[\"$SID\"]}}")"
@@ -333,7 +333,7 @@ check "limited account can't save a schedule" 'HTTP403' "$(call "$I" POST /recov
 
 echo "Audit"
 AUD=$(call "$A" GET "/audit?limit=500")
-for a in recovery.path.added recovery.export.requested recovery.export.done backup.repository.created backup.password.escrowed backup.verified backup.retrieval_command recovery.package.download_link backup.schedule.saved backup.schedule.changed backup.policy.queued backup.policy.run recovery.export.continued recovery.package.restore_tested backup.opsx.done recovery.package.deleted backup.repository.pruned recovery.export.requested recovery.export.done recovery.export.download_command recovery.export.deleted recovery.export.expired; do check "audited: $a" "$a" "$AUD"; done
+for a in recovery.path.added recovery.export.requested recovery.export.done backup.repository.created backup.password.escrowed backup.verified backup.retrieval_command recovery.package.download_link backup.schedule.saved backup.schedule.changed backup.policy.queued backup.policy.run recovery.export.continued recovery.package.restore_tested backup.opsx.done recovery.package.deleted backup.repository.pruned backup.repository.orphans_forgotten backup.repository.retired recovery.exports.retired; do check "audited: $a" "$a" "$AUD"; done
 check "no session secret anywhere in the audit log" '0' "$(grep -c 'fake-secret-' <<<"$AUD" || true)"
 
 echo

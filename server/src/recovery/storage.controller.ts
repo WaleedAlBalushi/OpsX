@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Post, Put, Req } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Put, Req } from "@nestjs/common";
 import { GetBucketLocationCommand } from "@aws-sdk/client-s3";
 import { audit, clientIp } from "../audit";
 import { Roles, type AuthedRequest } from "../auth/guard";
@@ -6,6 +6,9 @@ import { one, query } from "../db";
 import { backupStorage, maintainRepo, usage, type RepoRow } from "./backup";
 import { assume, BUCKET, REGION, s3Client, whoAmI, type Storage } from "./s3";
 import { removeTestData, runStorageTest, type TestResult } from "./storage-test";
+import { passwordOk } from "./exports.controller";
+import { obsoleteRepos, retireRepo } from "./obsolete";
+import { uuid } from "../validate";
 
 // Backup storage (ADR-0016 amendment 4): the S3 bucket, found roles, and its real test. Home: Recovery › Advanced.
 // An admin sets it once (bucket name only; account and region are found) and tests it; everyone else reads the result.
@@ -86,7 +89,18 @@ export class BackupStorageController {
     const stale = r.test_state === "running" && Date.now() - new Date(r.updated_at).getTime() > 10 * 60_000;
     const result = r.test_result && req.auth.user.role !== "admin" ? { checks: r.test_result.checks } : r.test_result; // the test password: admins only
     return { configured: true, bucket: r.bucket, region: r.region, accountId: r.account_id, testState: stale ? "failed" : r.test_state, testResult: result, testedAt: r.tested_at, testData: r.test_data, stale,
-      usage: r.test_state === "passed" ? await usage() : null };
+      usage: r.test_state === "passed" ? await usage() : null, obsolete: r.test_state === "passed" ? await obsoleteRepos() : [] };
+  }
+
+  /** Retires a repository no longer used, once OpsX has proved its files are in a newer backup of the item holding them
+   *  (nothing is removed otherwise). Admins, with the password. */
+  @Post("repositories/:id/retire")
+  @Roles("admin")
+  async retire(@Param("id") id: string, @Body() b: Record<string, unknown> | undefined, @Req() req: AuthedRequest) {
+    await passwordOk(req, b);
+    const r = await retireRepo(uuid(id), req.auth.user);
+    await audit(req.auth.user, r.retired ? "backup.repository.retire_done" : "backup.repository.retire_refused", { type: "backup_repo", id }, { detail: r.detail.slice(0, 300) }, clientIp(req));
+    return r;
   }
 
   /** Upkeep of every repository now (prune what was forgotten, check, statistics), in the background. Admins. */
@@ -95,7 +109,7 @@ export class BackupStorageController {
   async maintain(@Req() req: AuthedRequest) {
     const st = await backupStorage();
     if (!st) throw new ConflictException("The backup storage isn't tested yet.");
-    const repos = await query<RepoRow>("SELECT * FROM backup_repos WHERE initialized_at IS NOT NULL AND bucket = $1", [st.bucket]);
+    const repos = await query<RepoRow>("SELECT * FROM backup_repos WHERE initialized_at IS NOT NULL AND bucket = $1 AND retired_at IS NULL", [st.bucket]);
     await audit(req.auth.user, "backup.upkeep_requested", { type: "backup_storage", id: st.bucket }, { repositories: repos.length }, clientIp(req));
     void (async () => {
       for (const r of repos) await maintainRepo(r, st).catch((e: unknown) => console.error(`backup upkeep ${r.id}: ${e instanceof Error ? e.message : String(e)}`));

@@ -466,8 +466,45 @@ interface StorageView {
   configured: boolean; bucket?: string; region?: string; accountId?: string; testState?: "never" | "running" | "passed" | "failed";
   testedAt?: string | null; testData?: boolean; stale?: boolean; usage?: S3Usage | null;
   testResult?: { checks: StorageCheck[]; recovery?: { command: string } } | null;
+  obsolete?: Array<{ id: string; serverName: string; key: string; lastBackupAt: string | null; s3Bytes: number | null; coveredBy: string | null }>;
 }
 const CHECK_TONE: Record<StorageCheck["state"], Tone> = { ok: "ok", warn: "warn", fail: "bad" };
+
+/** Repositories whose item is gone from discovery: kept until an admin retires one, which OpsX allows only after proving
+ *  every file of it is in a newer backup of the item that holds it now. */
+function Obsolete({ list, admin, reload }: { list: NonNullable<StorageView["obsolete"]>; admin: boolean; reload: () => void }) {
+  const [pw, setPw] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [res, setRes] = useState<Record<string, { retired: boolean; detail: string; missing?: string[] }>>({});
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="space-y-1 rounded-lg border px-3 py-2 text-xs">
+      <p className="font-medium">Repositories no longer used ({list.length})</p>
+      <p className="text-muted-foreground">Their item isn't in the newest discovery (for example a folder now saved inside another one). Their backups are kept until an admin removes them; OpsX removes one only after proving every file of it is in a newer complete backup.</p>
+      <ErrorBlock error={err} what="the check" />
+      <ul className="divide-y">
+        {list.map((o) => (
+          <li key={o.id} className="space-y-1 py-1.5">
+            <p className="flex flex-wrap items-center gap-2"><span className="font-medium">{o.serverName} · {o.key}</span>
+              <span className="text-muted-foreground">{o.s3Bytes != null ? `${bytes(o.s3Bytes)} in S3` : ""}{o.lastBackupAt ? ` · last backup ${agoText(o.lastBackupAt)}` : ""} · {o.coveredBy ? `its files are now in ${o.coveredBy}` : "no other item holds its files"}</span>
+              {admin && o.coveredBy && !res[o.id]?.retired && <Button size="xs" variant="ghost" onClick={() => setOpen(open === o.id ? null : o.id)}>Check and remove</Button>}
+            </p>
+            {open === o.id && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Input type="password" className="h-7 w-44" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />
+                <Button size="xs" disabled={busy || !pw} onClick={() => { setBusy(true); setErr(null);
+                  api.post<{ retired: boolean; detail: string; missing?: string[] }>(`/recovery/storage/repositories/${o.id}/retire`, { password: pw })
+                    .then((r) => { setRes({ ...res, [o.id]: r }); if (r.retired) { setOpen(null); reload(); } }, setErr).finally(() => setBusy(false)); }}>Compare, then remove</Button>
+              </div>
+            )}
+            {res[o.id] && <p className={res[o.id]!.retired ? "text-status-ok" : "text-status-warn"}>{res[o.id]!.detail}{res[o.id]!.missing?.length ? ` Only here: ${res[o.id]!.missing!.slice(0, 5).join(", ")}…` : ""}</p>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export function StoragePanel() {
   const admin = useAuth().me?.user.role === "admin";
@@ -520,6 +557,7 @@ export function StoragePanel() {
               {admin && <Button size="xs" variant="ghost" className="ml-auto" disabled={busy} onClick={() => void act(() => api.post("/recovery/storage/maintain", {}), "Upkeep runs now: prune, check and statistics per repository.")}>Run upkeep now</Button>}
             </div>
           )}
+          {(s.obsolete ?? []).length > 0 && <Obsolete list={s.obsolete!} admin={admin} reload={d.reload} />}
           {admin && (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" disabled={busy || running} onClick={() => void act(() => api.post("/recovery/storage/test", {}), "The test is running.")}>Test again</Button>

@@ -9,9 +9,10 @@ import {
   GetBucketVersioningCommand,
   GetPublicAccessBlockCommand,
   ListObjectsV2Command,
+  PutBucketVersioningCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
-import { assume, backupSummary, isDenied, repoPrefix, repoUrl, restic, RESTIC_SHA256, RESTIC_VERSION, s3Client, sessionPolicy, whoAmI, type Creds, type Scope, type Storage } from "./s3";
+import { assume, backupSummary, isDenied, maintainerPolicy, repoPrefix, repoUrl, restic, RESTIC_SHA256, RESTIC_VERSION, s3Client, sessionPolicy, whoAmI, type Creds, type Scope, type Storage } from "./s3";
 
 // The real test of the backup storage: every check runs against AWS, and a check is "ok" only when AWS answered as
 // expected. "Denied" checks pass only on an AccessDenied answer, never on any other error. Test data lives under two
@@ -50,7 +51,7 @@ export async function deletePrefix(st: Storage, c: Creds, prefix: string): Promi
 export async function removeTestData(st: Storage): Promise<number> {
   const m = await assume(st, "Maintainer", null, null);
   let n = 0;
-  for (const p of [`repos/${TEST_A.customer}/`, `repos/${TEST_B.customer}/`, `exports/${TEST_A.customer}/`, "probe/"]) n += await deletePrefix(st, m, p);
+  for (const p of [`repos/${TEST_A.customer}/`, `repos/${TEST_B.customer}/`, "probe/"]) n += await deletePrefix(st, m, p);
   return n;
 }
 
@@ -125,9 +126,21 @@ async function testSteps(st: Storage, checks: Check[]): Promise<TestResult> {
     if (missing.length) throw new Error(`The bucket policy lacks ${missing.join(" and ")}.`);
     return "Both statements are in the bucket policy.";
   });
+  let policy = "";
+  try {
+    policy = (await mc.send(new GetBucketPolicyCommand({ Bucket: st.bucket }))).Policy ?? "";
+  } catch {
+    /* reported just above */
+  }
+  const hardened = ["OpsXBackupNoPermanentDelete", "OpsXBackupRolesCantChangeBucket"].every((x) => policy.includes(x));
+  add("Bucket policy: no permanent deletes, OpsX can't change the bucket", hardened, hardened ? "Both statements are in the bucket policy."
+    : "Not yet: run OpsX's connection command once to add them (versioning protection and a bucket OpsX's roles can't reconfigure).", true);
+  let versioned = false;
   try {
     const v = (await mc.send(new GetBucketVersioningCommand({ Bucket: st.bucket }))).Status;
-    add("Versioning", v === "Enabled", v === "Enabled" ? "On: overwritten or deleted objects can be brought back." : "Off (accepted for the lab): an overwritten object would be found by Restic's check, but not undone.", true);
+    versioned = v === "Enabled";
+    add("Versioning", versioned, versioned ? "On: an overwritten or deleted backup object is kept as an older version for 30 days and can be brought back."
+      : "Off: an overwritten backup object would be found by Restic's check, but not undone. Run OpsX's connection command once to turn it on.", true);
   } catch (e) {
     add("Versioning", false, errText(e));
   }
@@ -180,6 +193,21 @@ async function testSteps(st: Storage, checks: Check[]): Promise<TestResult> {
     if (!isDenied(r.err)) throw new Error(`Failed, but not because AWS refused: ${r.err.trim().slice(-300)}`);
     return "Refused by AWS: deleting snapshots needs OpsX's upkeep role.";
   });
+
+  // Upkeep sessions are narrowed to one repository; nobody deletes an object's versions; OpsX can't turn versioning off.
+  await refused("An upkeep session reaches one repository only", "OpsX's upkeep session for test customer A writing into test customer B's repository", async () => {
+    const one = await assume(st, "Maintainer", null, maintainerPolicy(st, [`${repoPrefix(TEST_A)}/`]));
+    await s3(st, one).send(new PutObjectCommand({ Bucket: st.bucket, Key: `${repoPrefix(TEST_B)}/data/x`, Body: "x" }));
+  });
+  if (hardened) {
+    const put = await mc.send(new PutObjectCommand({ Bucket: st.bucket, Key: "probe/version-check.txt", Body: "OpsX: nobody may delete this object's versions." }));
+    await refused("Backups can't be removed for good, by OpsX either", "OpsX's upkeep role deleting an object version", () =>
+      mc.send(new DeleteObjectCommand({ Bucket: st.bucket, Key: "probe/version-check.txt", VersionId: put.VersionId ?? "null" })));
+    // Asked with the state the bucket already has: even if AWS wrongly allowed it, nothing would change.
+    if (versioned)
+      await refused("OpsX can't change versioning", "OpsX's upkeep role setting the bucket's versioning", () =>
+        mc.send(new PutBucketVersioningCommand({ Bucket: st.bucket, VersioningConfiguration: { Status: "Enabled" } })));
+  }
 
   // 5. Reader: retrieval reads, can't write; another customer's session can't open the repository.
   const rA = await assume(st, "Reader", TEST_A, sessionPolicy(st, "Reader", TEST_A));

@@ -10,7 +10,7 @@ import { outOfScope, OPSX_AGENT, BACKUP_TYPES, type BackupType } from "./planner
 import { expandSelection, nextRun, parseSchedule, type Selection } from "./policies";
 import { runPolicy, scopeServers, startQueued, type PolicyRow } from "./policy-run";
 import { retrievalDoc, retrievalScript, type NotSaved, type RetrievalItem } from "./retrieval";
-import { deleteExportObjects, downloadScript, exportBytes, exportLinks, exportPrefix, layout, pickPackages, usable } from "./export";
+import { pickPackages } from "./pick";
 import { repoUrl } from "./s3";
 import { runSelfBackup } from "./self";
 import { OPSX_SERVER, itemStatuses, signatures, tkey } from "./status";
@@ -89,18 +89,9 @@ export class RecoveryWorkspaceController {
       categories: CATEGORIES.map(([id, label]) => ({ id, label })),
       groups, servers: ws.servers, items: ws.items, other: ws.other, notConnected,
       schedules: await this.scheduleList(policies, base),
-      storage: { ...(await usage()), exportBytes: req.auth.customers ? 0 : await exportBytes() },
+      storage: await usage(),
       // One source for the tree and Activity: the same refresh shows both.
       activity: await jobList(req.auth.customers ? [...req.auth.customers] : null, { recentOnly: true }),
-      exports: req.auth.customers ? [] : await query(
-        `SELECT e.id, e.name, e.prefix, e.state, e.as_of, e.keep_days, e.expires_at, e.requested_at, e.started_at, e.finished_at, e.bytes_planned, e.bytes_done, e.s3_bytes,
-           e.progress, e.not_included, e.error, e.deleted_at, u.name AS requested_by,
-           (SELECT COUNT(*) FROM recovery_export_items i WHERE i.export_id = e.id)::int AS items,
-           (SELECT COUNT(*) FROM recovery_export_items i WHERE i.export_id = e.id AND i.state = 'done')::int AS items_done,
-           (SELECT COALESCE(json_agg(json_build_object('label', i.label, 'error', i.error)), '[]') FROM recovery_export_items i WHERE i.export_id = e.id AND i.state = 'failed') AS failed,
-           (SELECT COALESCE(json_agg(i.label), '[]') FROM recovery_export_items i WHERE i.export_id = e.id AND NOT i.complete) AS incomplete
-         FROM recovery_exports e LEFT JOIN users u ON u.id = e.requested_by
-         WHERE e.deleted_at IS NULL OR e.deleted_at > NOW() - INTERVAL '7 days' ORDER BY e.requested_at DESC LIMIT 20`),
     };
   }
 
@@ -302,7 +293,7 @@ export class RecoveryWorkspaceController {
     const os = b?.os === "windows" ? "windows" : "linux";
     const st = await backupStorage();
     if (!st) throw new BadRequestException("The backup storage isn't connected.");
-    const picked = await pickPackages(sel, { customers: req.auth.customers, role: req.auth.user.role }, null);
+    const picked = await pickPackages(sel, { customers: req.auth.customers, role: req.auth.user.role });
     const items: RetrievalItem[] = [];
     const notSaved: NotSaved[] = picked.notSaved;
     let expires: Date | null = null;
@@ -326,114 +317,4 @@ export class RecoveryWorkspaceController {
       { os, items: items.map((i) => `${i.server} · ${i.item}`).slice(0, 50), notRetrieved: notSaved.length, sessionUntil: expires }, clientIp(req));
     return { script: retrievalScript(os, items, doc, expires), expires, os, items: items.length, notSaved };
   }
-
-  // ---- Export to S3 ------------------------------------------------------------------------------------------------
-
-  /** What an export of this selection would hold: the backup of each item, what is incomplete, what has none. */
-  @Post("exports/preview")
-  @Roles(...DECIDERS)
-  async exportPreview(@Body() b: B, @Req() req: AuthedRequest) {
-    if (req.auth.customers) throw new ForbiddenException("Exports aren't available to accounts limited to some customers.");
-    const sel = parseSelection(b?.selection);
-    if (empty(sel)) throw new BadRequestException("Tick what to export.");
-    const asOf = asOfOf(b?.asOf);
-    const p = await pickPackages(sel, { customers: null, role: req.auth.user.role }, asOf);
-    return {
-      asOf, notSaved: p.notSaved,
-      items: p.items.map((i) => ({ label: `${i.server} · ${i.name}`, at: i.pkg.created_at, complete: i.pkg.state === "complete", verified: i.pkg.integrity_ok, usable: usable(i.pkg),
-        missing: i.missing, bytes: (i.pkg.index.files ?? []).reduce((m, f) => m + Number(f.bytes ?? 0), 0) })),
-    };
-  }
-
-  /** Prepares the selection as encrypted ordinary files in S3 (exports/<date>-<id>/), from the saved backups. */
-  @Post("exports")
-  @Roles(...DECIDERS)
-  async exportStart(@Body() b: B, @Req() req: AuthedRequest) {
-    if (req.auth.customers) throw new ForbiddenException("Exports aren't available to accounts limited to some customers.");
-    const sel = parseSelection(b?.selection);
-    if (empty(sel)) throw new BadRequestException("Tick what to export.");
-    await passwordOk(req, b);
-    const keepDays = Number(b?.keepDays ?? 7);
-    if (![1, 3, 7, 14, 30].includes(keepDays)) throw new BadRequestException("Keep an export 1, 3, 7, 14 or 30 days.");
-    if (!(await backupStorage())) throw new BadRequestException("The backup storage isn't connected.");
-    if (!(await one("SELECT 1 FROM recovery_keys WHERE retired_at IS NULL"))) throw new BadRequestException("Make a recovery key first (Settings): exports are encrypted to it.");
-    const asOf = asOfOf(b?.asOf);
-    const p = await pickPackages(sel, { customers: null, role: req.auth.user.role }, asOf);
-    if (!p.items.length) throw new BadRequestException(`Nothing to export: ${p.notSaved.slice(0, 3).map((n) => `${n.server} · ${n.item}: ${n.why}`).join("; ") || "nothing saved in that selection"}.`);
-    const id = (await one<{ id: string }>("SELECT gen_random_uuid() AS id"))!.id;
-    const prefix = exportPrefix(id);
-    const name = prefix.slice("exports/".length, -1);
-    const folders = layout(p.items.map((i) => ({ groupName: i.groupName, server: i.server, category: i.category, name: i.name, key: i.key })));
-    const planned = p.items.reduce((m, i) => m + (i.pkg.index.files ?? []).reduce((n, f) => n + Number(f.bytes ?? 0), 0), 0);
-    await query(
-      `INSERT INTO recovery_exports (id, name, prefix, selection, as_of, keep_days, expires_at, requested_by, bytes_planned, not_included)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(days => $6), $7, $8, $9)`,
-      [id, name, prefix, JSON.stringify(sel), asOf, keepDays, req.auth.user.id, planned, JSON.stringify(p.notSaved)]);
-    for (const [n, i] of p.items.entries())
-      await query("INSERT INTO recovery_export_items (export_id, seq, server_id, target_key, label, folder, package_id, complete) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        [id, n, i.serverId, i.key, `${i.server} · ${i.name}`, folders[n], i.pkg.id, usable(i.pkg)]);
-    await audit(req.auth.user, "recovery.export.requested", { type: "recovery_export", id }, { name, items: p.items.length, notIncluded: p.notSaved.length, asOf, keepDays }, clientIp(req));
-    return { id, name, items: p.items.length, notIncluded: p.notSaved, incomplete: p.items.filter((i) => !usable(i.pkg)).map((i) => `${i.server} · ${i.name}`) };
-  }
-
-  @Post("exports/:id/cancel")
-  @Roles(...DECIDERS)
-  async exportCancel(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const e = await one<{ id: string; name: string }>("UPDATE recovery_exports SET state = 'cancelled', finished_at = NOW() WHERE id = $1 AND state IN ('queued', 'running', 'interrupted') RETURNING id, name", [uuid(id)]);
-    if (!e) throw new BadRequestException("Only a waiting or running export can be stopped.");
-    await audit(req.auth.user, "recovery.export.cancelled", { type: "recovery_export", id: e.id }, { name: e.name }, clientIp(req));
-    return { cancelled: true };
-  }
-
-  /** Runs again what didn't finish (failed items, or a stopped export); finished items aren't sent again. */
-  @Post("exports/:id/continue")
-  @Roles(...DECIDERS)
-  async exportContinue(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const e = await one<{ id: string; name: string }>(
-      "UPDATE recovery_exports SET state = 'queued', attempt = 0, error = NULL, finished_at = NULL WHERE id = $1 AND state IN ('failed', 'interrupted', 'cancelled') AND deleted_at IS NULL RETURNING id, name", [uuid(id)]);
-    if (!e) throw new BadRequestException("Only a failed, stopped or interrupted export can be continued.");
-    await query("UPDATE recovery_export_items SET state = 'pending', error = NULL WHERE export_id = $1 AND state <> 'done'", [e.id]);
-    await audit(req.auth.user, "recovery.export.continued", { type: "recovery_export", id: e.id }, { name: e.name }, clientIp(req));
-    return { continued: true };
-  }
-
-  /** Deletes an export's files from S3 (the backups stay). SOC lead or admin, with the password. */
-  @Post("exports/:id/delete")
-  @Roles(...DECIDERS)
-  async exportDelete(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
-    await passwordOk(req, b);
-    const e = await one<{ id: string; name: string; prefix: string; state: string }>("SELECT id, name, prefix, state FROM recovery_exports WHERE id = $1 AND deleted_at IS NULL", [uuid(id)]);
-    if (!e) throw new NotFoundException();
-    if (["queued", "running"].includes(e.state)) throw new BadRequestException("Stop the export first.");
-    const st = await backupStorage();
-    if (!st) throw new BadRequestException("The backup storage isn't connected.");
-    const n = await deleteExportObjects(st, e.prefix);
-    await query("UPDATE recovery_exports SET state = 'deleted', deleted_at = NOW(), deleted_by = $2 WHERE id = $1", [e.id, req.auth.user.id]);
-    await audit(req.auth.user, "recovery.export.deleted", { type: "recovery_export", id: e.id }, { name: e.name, objects: n }, clientIp(req));
-    return { deleted: true, objects: n };
-  }
-
-  /** A command that downloads, checks and decrypts an export on any machine (links valid for an hour). */
-  @Post("exports/:id/command")
-  @Roles(...DECIDERS)
-  async exportCommand(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
-    if (req.auth.customers) throw new ForbiddenException("Exports aren't available to accounts limited to some customers.");
-    await passwordOk(req, b);
-    const e = await one<{ id: string; name: string; prefix: string; state: string }>("SELECT id, name, prefix, state FROM recovery_exports WHERE id = $1 AND deleted_at IS NULL", [uuid(id)]);
-    if (!e) throw new NotFoundException();
-    if (!["done", "failed"].includes(e.state)) throw new BadRequestException("The export isn't ready yet.");
-    const st = await backupStorage();
-    if (!st) throw new BadRequestException("The backup storage isn't connected.");
-    const l = await exportLinks(st, e.prefix);
-    await audit(req.auth.user, "recovery.export.download_command", { type: "recovery_export", id: e.id }, { name: e.name, files: l.files.length, linksUntil: l.until }, clientIp(req));
-    return { script: downloadScript(e.name, l.files, l.until), until: l.until, files: l.files.length, bucket: st.bucket, prefix: e.prefix };
-  }
-}
-
-/** "As of" a time, or null for the newest usable backup. */
-function asOfOf(v: unknown): Date | null {
-  if (v == null || v === "") return null;
-  const d = new Date(String(v));
-  if (Number.isNaN(d.getTime()) || d.getTime() > Date.now() + 60_000) throw new BadRequestException("Give a past date and time for the backup to use.");
-  return d;
 }

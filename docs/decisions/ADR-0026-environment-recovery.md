@@ -127,3 +127,27 @@ reason shown only in a separate list. Decisions:
    outside the usual folders (`/etc/environment`) go with the system settings.
 8. New table `recovery_exports` and `recovery_export_items` (migration `202612301000`); no existing table changes.
 
+## Amendment 3 (2026-12-10): Phase 6 closed — simpler, safer storage
+
+After the real AWS test the owner decided Retrieve is the portability path. Decisions:
+
+1. **Export to S3 is removed** (API, worker, page, permissions, tables; migration `202612311000`). Once after the update
+   the worker aborts unfinished uploads and deletes what exports left under `exports/`, with an upkeep session narrowed to
+   `exports/`; the bucket's lifecycle rule for `exports/` (now 1 day) removes anything left. Writer and reader roles no
+   longer reach `exports/`.
+2. **Versioning on** (the connection command, with the owner's yes): a replaced or deleted backup object stays as an older
+   version for 30 days, then the lifecycle rule removes it (and empty delete markers). Nobody deletes an object version by
+   a request, OpsX's upkeep included; OpsX's three roles can't change the bucket's versioning, lifecycle, policy,
+   encryption or public access (bucket policy). A compromised server can therefore not destroy existing backups: its
+   sessions can't delete, and what it overwrites keeps its earlier version.
+3. **Upkeep sessions are narrowed per task** (session policy): one repository and its escrowed password. Storage is
+   measured over all object versions (what is billed) once the role may list them.
+4. **Retention counts backups, not snapshots** (one backup = one snapshot per part). Leftovers of runs that never became a
+   backup (failed or cancelled after sending parts) are forgotten by the daily upkeep a day later, then pruned. Backups
+   made by hand stay until deleted by hand.
+5. **Repositories no longer used** are listed with the item that holds their files now; an admin may remove one only
+   after OpsX proved, from Restic's listings, that every file of its newest backup is in a newer complete, checked backup
+   of that item. Nothing is removed automatically.
+6. The storage test (real AWS) proves the new rules: upkeep narrowed to one repository, no permanent deletes, OpsX can't
+   change versioning, versioning on.
+
