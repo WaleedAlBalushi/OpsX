@@ -203,8 +203,8 @@ export function PlaybooksPage() {
   };
   return (
     <AutomationFrame
-      title="Playbooks"
-      sub="Your troubleshooting guides. OpsX runs each step for you, read-only, and saves the evidence: finding → read-only steps → evidence → hypothesis → you confirm."
+      title="Automatic investigations"
+      sub="What OpsX checks by itself, read-only, the moment a problem opens. The findings show on the problem itself (and in its side panel wherever it is listed), where an engineer can also run them again. This page is the catalogue and a test run on a past problem."
     >
       <ErrorBlock error={all.error} what="playbooks" />
       {!data && !all.error && <LoadingBlock rows={6} />}

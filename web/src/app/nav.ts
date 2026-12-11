@@ -1,5 +1,7 @@
 import {
+  Activity,
   BookOpen,
+  Layers,
   Building2,
   CalendarClock,
   Cloud,
@@ -77,11 +79,6 @@ export interface Workspace {
   items: NavItem[];
   /** Drawn at the bottom of the rail (Settings), apart from the working sections. */
   bottom?: boolean;
-  /**
-   * Items (by `to`) drawn as one tab row on their own pages, in this order; the item's views become pills under it.
-   * The Customers section uses it: with "All customers" chosen, its tabs mirror a customer workspace's sections.
-   */
-  tabRow?: string[];
 }
 
 const LEADS: Role[] = ["soc_lead", "admin"];
@@ -108,52 +105,10 @@ export const WORKSPACES: Workspace[] = [
     question: "What did we promise each customer, and is it delivered?",
     icon: Building2,
     group: "Workspace",
-    // One tab row: the list, then the same things a customer workspace shows, across customers. The header's customer
-    // only filters these pages; they never redirect into the workspace (owner decision, 30 Nov).
-    tabRow: ["/customers", "/servers", "/splunk", "/telemetry", "/ingestion", "/connections/baselines"],
     items: [
       // A customer opens its own workspace: Overview, Environment, Telemetry, Problems, Changes, Map, Evidence, Setup.
+      // Its servers, Splunk and AWS resources are listed in Environment and open their own workspaces (Part 4).
       { label: "Customers", to: "/customers", icon: Building2 },
-      // Every registered server, shared ones too; each opens its workspace (Overview, Splunk, Files, Logs, Activity).
-      { label: "Servers", to: "/servers", hidden: true, searchable: true },
-      {
-        label: "Splunk",
-        to: "/splunk",
-        hidden: true,
-        searchable: true,
-        match: ["/splunk", "/infrastructure", "/siem"],
-        views: [
-          { label: "Environments", to: "/splunk" },
-          { label: "Server performance", to: "/splunk/performance" },
-          { label: "Scheduled searches", to: "/splunk/searches" },
-          { label: "Forwarders", to: "/splunk/forwarders" },
-        ],
-      },
-      {
-        label: "Telemetry",
-        to: "/telemetry",
-        hidden: true,
-        searchable: true,
-        views: [
-          // Part 2 (owner): across customers = overview and priority. Matrix, history and delivery check are per
-          // customer (its workspace); their old addresses open the overview to pick one, or the chosen customer's view.
-          { label: "Overview", to: "/telemetry" },
-          { label: "Volume & quality", to: "/telemetry/volume" },
-          { label: "Blind spots", to: "/telemetry/blindspots" },
-        ],
-      },
-      {
-        label: "Ingestion & licence",
-        to: "/ingestion",
-        hidden: true,
-        searchable: true,
-        views: [
-          // Part 2: one customer's detail and analysis live in its workspace (Telemetry › Ingestion & licence).
-          { label: "All customers", to: "/ingestion" },
-          { label: "Capacity warnings", to: "/ingestion/capacity" },
-        ],
-      },
-      { label: "Baselines", to: "/connections/baselines", hidden: true, searchable: true },
     ],
   },
   {
@@ -192,35 +147,52 @@ export const WORKSPACES: Workspace[] = [
     ],
   },
   {
+    // Part 4 (owner, 12 Dec): every service and machine has one workspace, whichever page it is reached from. These
+    // fleet pages answer "what exists, what is healthy, which one do I open"; each row opens the canonical workspace
+    // (/splunk/:id, /servers/:id). The header's customer narrows the fleet lists; it never moves you into a customer.
+    id: "services",
+    label: "Services",
+    question: "Which Splunk, server or telemetry feed needs attention, across every customer?",
+    icon: Layers,
+    items: [
+      {
+        label: "Splunk",
+        to: "/splunk",
+        icon: Layers,
+        // /splunk/:id is one Splunk environment (its own views); /infrastructure/:id is its old address.
+        match: ["/splunk", "/infrastructure", "/siem"],
+        views: [
+          { label: "Environments", to: "/splunk" },
+          { label: "Server performance", to: "/splunk/performance" },
+          { label: "Scheduled searches", to: "/splunk/searches" },
+          { label: "Forwarders", to: "/splunk/forwarders" },
+        ],
+      },
+      // Every registered server, the customer's, shared and internal ones; each opens its workspace.
+      { label: "Servers", to: "/servers", icon: Server },
+      {
+        label: "Telemetry",
+        to: "/telemetry",
+        icon: Activity,
+        // Across customers: overview and priority. A customer's matrix, history and delivery check live in its workspace.
+        match: ["/telemetry", "/ingestion", "/connections/baselines"],
+        views: [
+          { label: "Overview", to: "/telemetry" },
+          { label: "Volume & quality", to: "/telemetry/volume" },
+          { label: "Blind spots", to: "/telemetry/blindspots" },
+          { label: "Ingestion & licence", to: "/ingestion" },
+          { label: "Capacity warnings", to: "/ingestion/capacity" },
+          { label: "Baselines", to: "/connections/baselines" },
+        ],
+      },
+    ],
+  },
+  {
     id: "infrastructure",
     label: "Infrastructure",
-    question: "What do we run, for whom, and is it healthy?",
-    icon: Server,
+    question: "What runs in the cloud, how is it connected, and can we recover it?",
+    icon: Cloud,
     items: [
-      // Servers and Splunk live under Customers (its tab row with "All customers"; a customer's Environment tab).
-      // Both explorers now open inside a server's Files section; their fleet pages stay reachable (and for set-up).
-      {
-        label: "Configuration",
-        to: "/splunk/config",
-        hidden: true,
-        searchable: true,
-        views: [
-          { label: "Explorer", to: "/splunk/config" },
-          { label: "Effective", to: "/splunk/config/effective" },
-          { label: "Changes", to: "/splunk/config/changes" },
-          { label: "Access", to: "/splunk/config/access" },
-        ],
-      },
-      {
-        label: "Server files",
-        to: "/servers/files",
-        hidden: true,
-        searchable: true,
-        views: [
-          { label: "Explorer", to: "/servers/files" },
-          { label: "Access", to: "/servers/files/access" },
-        ],
-      },
       {
         // Infrastructure › Cloud (ADR-0020): the provider and account are picked on the page. AWS keeps its addresses.
         label: "Cloud",
@@ -299,19 +271,7 @@ export const WORKSPACES: Workspace[] = [
           { label: "Runs & approvals", to: "/workflows/activity" },
         ],
       },
-      { label: "Playbooks", to: "/playbooks", icon: BookOpen },
-      {
-        // Servers, commands and APIs automation may reach (moves to Settings › Integrations & access in S5).
-        label: "Access",
-        to: "/workflows/servers",
-        icon: KeyRound,
-        match: ["/workflows/servers", "/workflows/commands", "/workflows/integrations"],
-        views: [
-          { label: "Servers & access", to: "/workflows/servers" },
-          { label: "Allowed commands", to: "/workflows/commands" },
-          { label: "API integrations", to: "/workflows/integrations" },
-        ],
-      },
+      // Part 4: Playbooks and Access are set-up, not daily work; they moved to Settings.
     ],
   },
   {
@@ -346,6 +306,25 @@ export const WORKSPACES: Workspace[] = [
       },
       // S5: one list of every read / run / send set-up; each keeps its own page.
       { label: "Integrations & access", to: "/settings/access", icon: KeyRound },
+      {
+        // Servers, commands and APIs automation may reach (was Automation › Access).
+        label: "Automation access",
+        to: "/workflows/servers",
+        icon: Server,
+        match: ["/workflows/servers", "/workflows/commands", "/workflows/integrations"],
+        views: [
+          { label: "Servers & access", to: "/workflows/servers" },
+          { label: "Allowed commands", to: "/workflows/commands" },
+          { label: "API integrations", to: "/workflows/integrations" },
+        ],
+      },
+      // Part 4: playbooks run by themselves when a problem opens; their findings show on the problem (and in the side
+      // panel wherever it is listed). This is only their catalogue and a test run on a past problem.
+      { label: "Automatic investigations", to: "/settings/playbooks", icon: BookOpen },
+      // Who may use the two read-only readers. One Splunk's configuration opens in its workspace (Configuration) and one
+      // server's files in the server's (Files); the old explorer addresses forward there.
+      { label: "Splunk configuration access", to: "/splunk/config/access", match: ["/splunk/config"], hidden: true, searchable: true },
+      { label: "Server file access", to: "/servers/files/access", match: ["/servers/files"], hidden: true, searchable: true },
       { label: "Users & roles", to: "/admin/users", roles: ["admin"], icon: UserCog },
       { label: "Email sign-in", to: "/admin/email", roles: ["admin"], icon: Mail },
       { label: "Audit log", to: "/admin/audit", roles: LEADS, icon: ScrollText },
@@ -378,6 +357,9 @@ export const REDIRECTS: Array<[from: string, to: string]> = [
   // Change History replaced the timeline and the activity log (filters in the address are kept).
   ["/issues/changed", "/changes"],
   ["/activity", "/changes"],
+  // Part 4: the playbook catalogue is a setting; one Splunk's configuration and one server's files open in their
+  // workspaces (SplunkConfigPage / ServerFilesPage move a link that names the Splunk or server there).
+  ["/playbooks", "/settings/playbooks"],
 ];
 
 // Pages that search (Ctrl K) finds besides the sidebar items: every view of every item is added automatically
@@ -463,18 +445,52 @@ export function crumbsFor(path: string, object?: string | null): Crumb[] {
 
 export const allowed = (i: { roles?: Role[] }, role: string) => !i.roles || (i.roles as string[]).includes(role);
 
+// Part 4 (owner): the header's customer filter exists only on fleet lists that are split by customer. Everywhere else
+// it is not shown and not applied: an object page already knows its customer, a customer's workspace is that customer,
+// and account-level pages (AWS, Recovery with its own customer filter, settings, automation) are not customer lists.
+// An explicit list, so a new page starts without the filter instead of silently inheriting it.
+const CUSTOMER_LISTS = [
+  "/",
+  "/issues",
+  "/issues/situations",
+  "/telemetry",
+  "/telemetry/volume",
+  "/telemetry/blindspots",
+  "/telemetry/matrix",
+  "/telemetry/history",
+  "/telemetry/delivery",
+  "/ingestion",
+  "/ingestion/capacity",
+  "/connections/baselines",
+  "/splunk",
+  "/splunk/performance",
+  "/splunk/searches",
+  "/splunk/forwarders",
+  "/splunk/diagnostics",
+  "/servers",
+  "/changes",
+  "/changes/requests",
+  "/changes/scheduled",
+  "/changes/history",
+  "/topology",
+  "/topology/architecture",
+  "/topology/flow",
+  "/topology/impact",
+  "/topology/relationships",
+  "/reports",
+];
+const CUSTOMER_PATH = /^\/customers\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/|$)/i;
+
+/** The customer a customer-workspace address is about (/customers/<id>/…), else null. */
+export const workspaceCustomer = (path: string): string | null => CUSTOMER_PATH.exec(path)?.[1]?.toLowerCase() ?? null;
+
 /**
- * Which shared header controls change the page at this address (Phase 7, owner: "do not place customer selectors or
- * global controls on pages where they have no meaningful purpose"). The time window feeds only the pages that read
- * `hours` (Home, problems, telemetry, the timeline, a customer's sections, AWS); the customer filter is left out of
- * pages that are not split by customer (settings, automation, configuration and file explorers, Recovery with its own
- * customer tree, a single change). A page may still declare its own controls (usePageControls), which wins.
+ * Which shared header controls apply at this address. `customer`: the header's customer filter narrows this page.
+ * `time`: the page reads the shared time window. Both are false where they would change nothing.
  */
 export function headerControls(path: string): { customer: boolean; time: boolean } {
   const under = (p: string) => path === p || path.startsWith(`${p}/`);
-  const time = path === "/" || path.startsWith("/customers/") || ["/home", "/issues", "/telemetry", "/aws"].some(under);
-  const noCustomer =
-    ["/admin", "/account", "/lab", "/settings", "/recovery", "/workflows", "/splunk/config", "/servers/files", "/connect", "/changes/new", "/changes/decide"].some(under) ||
-    /^\/changes\/[0-9a-f-]{36}(\/edit)?$/.test(path);
-  return { customer: !noCustomer, time };
+  const customer = CUSTOMER_LISTS.includes(path) || under("/splunk/search");
+  const time = path === "/" || path === "/aws" || !!workspaceCustomer(path) || ["/home", "/issues", "/telemetry"].some(under);
+  return { customer, time };
 }

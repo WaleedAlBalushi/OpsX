@@ -6,6 +6,7 @@ import {
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
+import { usePortfolio } from "../../portfolio";
 import { NewAccount, type Account } from "../../pages/AwsOperations";
 import type { Collector, Coverage } from "../../pages/AwsDiscovery";
 import { ControlCenterSetup } from "../../pages/AwsControl";
@@ -83,7 +84,7 @@ export function AccountWorkspace({ a, list, reload }: { a: Account; list: Accoun
       <div className="grid items-start gap-5 lg:grid-cols-2 2xl:grid-cols-4">
         <Regions a={a} c={c} svc={svc} admin={admin} open={() => open("scope")} />
         <Collectors svc={svc} cols={cols.data} admin={admin} open={() => open("scope")} />
-        <Ownership a={a} open={() => open("ownership")} />
+        <Ownership a={a} open={() => open("ownership")} admin={admin} reload={reload} />
         <Management a={a} open={(p) => open(p)} />
       </div>
 
@@ -502,28 +503,93 @@ function Collectors({ svc, cols, admin, open }: { svc: Service[]; cols: Collecto
   );
 }
 
-function Ownership({ a, open }: { a: Account; open: () => void }) {
+const OWNERSHIP_WORD = { dedicated: "Dedicated to one customer", shared: "Shared by several customers", internal: "Internal (the provider's own)" } as const;
+
+// Part 4: what the account is (dedicated, shared, internal) is said once, by an admin; each resource's owner then comes
+// from evidence. Only a dedicated account gives its untagged resources to its customer; otherwise they stay unassigned.
+function Ownership({ a, open, admin, reload }: { a: Account; open: () => void; admin: boolean; reload: () => void }) {
   const servers = useLoad(() => api.get<Array<{ aws_instance_id: string | null; customer_name: string | null; tags: Record<string, unknown> }>>("/servers").catch(() => []), []);
+  const { rows: customers } = usePortfolio();
+  const kind = a.ownership ?? "shared";
+  const [edit, setEdit] = useState<{ kind: string; ids: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
   const owners = new Map<string, number>();
   for (const s of servers.data ?? []) {
     if (!s.aws_instance_id) continue;
     const o = String(s.tags?.ownership ?? "").toLowerCase();
-    const k = s.customer_name ?? (o === "internal" ? "Internal (OpsX)" : o === "shared" ? "Shared" : "Unassigned");
+    const k = s.customer_name ?? (o === "internal" ? "Internal (OpsX)" : "Shared");
     owners.set(k, (owners.get(k) ?? 0) + 1);
   }
+  const problem = !edit ? null : edit.kind === "dedicated" && edit.ids.length !== 1 ? "A dedicated account belongs to exactly one customer." : edit.kind === "internal" && edit.ids.length ? "An internal account serves no customer directly: clear the customers." : null;
+  const save = async () => {
+    if (!edit || problem) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.patch(`/aws/accounts/${a.id}/ownership`, { ownership: edit.kind, customers: edit.ids });
+      setEdit(null);
+      reload();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <Box icon={Users} accent="customer" title="Ownership" sub="Who the resources here belong to" action={<Button size="sm" variant="ghost" onClick={open}>Tag rules</Button>}>
+    <Box
+      icon={Users}
+      accent="customer"
+      title="Ownership"
+      sub="Whose the resources here are, from evidence only"
+      status={<Pill tone={kind === "dedicated" ? "ok" : "info"}>{OWNERSHIP_WORD[kind]}</Pill>}
+      action={<div className="flex gap-1">{admin && !edit && <Button size="sm" variant="ghost" onClick={() => setEdit({ kind, ids: a.customers.map((c) => c.id) })}>Change</Button>}<Button size="sm" variant="ghost" onClick={open}>Tag rules</Button></div>}
+    >
       <div className="space-y-3 text-sm">
-        <div>
-          <p className="text-xs text-muted-foreground">Default owner</p>
-          <p className="mt-0.5">
-            {a.customers.length ? a.customers.map((c, i) => <Fragment key={c.id}>{i ? ", " : ""}<Link to={`/customers/${c.id}`} className="font-medium hover:underline">{c.name}</Link></Fragment>) : <span className="text-muted-foreground">None: shared or unattributed</span>}
-          </p>
-        </div>
+        {!edit ? (
+          <div>
+            <p className="text-xs text-muted-foreground">{kind === "dedicated" ? "Belongs to" : "Serves"}</p>
+            <p className="mt-0.5">
+              {a.customers.length ? a.customers.map((c, i) => <Fragment key={c.id}>{i ? ", " : ""}<Link to={`/customers/${c.id}`} className="font-medium hover:underline">{c.name}</Link></Fragment>) : <span className="text-muted-foreground">{kind === "internal" ? "No customer directly" : "No customer linked"}</span>}
+            </p>
+          </div>
+        ) : (
+          <fieldset className="space-y-2 rounded-lg border p-3">
+            <legend className="px-1 text-xs text-muted-foreground">What this account is</legend>
+            {(Object.keys(OWNERSHIP_WORD) as Array<keyof typeof OWNERSHIP_WORD>).map((k) => (
+              <label key={k} className="flex items-center gap-2">
+                <input type="radio" name={`own-${a.id}`} checked={edit.kind === k} onChange={() => setEdit({ ...edit, kind: k, ids: k === "internal" ? [] : edit.ids })} />
+                {OWNERSHIP_WORD[k]}
+              </label>
+            ))}
+            {edit.kind !== "internal" && (
+              <div className="max-h-44 space-y-1 overflow-y-auto border-t pt-2">
+                <p className="text-xs text-muted-foreground">{edit.kind === "dedicated" ? "Its one customer" : "Customers it serves"}</p>
+                {(customers ?? []).map((c) => (
+                  <label key={c.id} className="flex items-center gap-2">
+                    <input
+                      type={edit.kind === "dedicated" ? "radio" : "checkbox"}
+                      name={`own-c-${a.id}`}
+                      checked={edit.ids.includes(c.id)}
+                      onChange={(e) => setEdit({ ...edit, ids: edit.kind === "dedicated" ? [c.id] : e.target.checked ? [...edit.ids, c.id] : edit.ids.filter((x) => x !== c.id) })}
+                    />
+                    <span className="truncate">{c.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            {problem && <p className="text-xs text-status-warn">{problem}</p>}
+            <ErrorBlock error={err} what="the change" />
+            <div className="flex gap-2">
+              <Button size="sm" disabled={busy || !!problem} onClick={save}>{busy ? "Saving…" : "Save"}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button>
+            </div>
+          </fieldset>
+        )}
         <ol className="space-y-1 text-xs text-muted-foreground">
-          <li><span className="text-foreground">1.</span> A registered server keeps its customer.</li>
-          <li><span className="text-foreground">2.</span> A tag rule claims what it matches.</li>
-          <li><span className="text-foreground">3.</span> Only the rest takes the default owner.</li>
+          <li><span className="text-foreground">1.</span> An approved tag rule claims what it matches.</li>
+          <li><span className="text-foreground">2.</span> An OpsX server registered on an instance gives it that server's owner.</li>
+          <li><span className="text-foreground">3.</span> {kind === "dedicated" ? "The rest belongs to the account's customer." : kind === "internal" ? "The rest is internal." : "The rest stays unassigned: OpsX doesn't guess."}</li>
         </ol>
         {owners.size > 0 && (
           <ul className="space-y-1 border-t pt-2">

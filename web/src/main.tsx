@@ -13,6 +13,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useParams,
 } from "react-router-dom";
 import "./app/app.css"; // first: declares the CSS layer order (old styles lowest)
 import { AuthProvider, useAuth } from "./auth";
@@ -145,6 +146,13 @@ function Redirect({ to }: { to: string }) {
   new URLSearchParams(search).forEach((v, k) => merged.set(k, v));
   const qs = merged.toString();
   return <Navigate to={`${path}${qs ? `?${qs}` : ""}`} replace />;
+}
+
+// /infrastructure/:id was a Splunk environment's address; the workspace is /splunk/:id (filters and view kept).
+function ToSplunk() {
+  const { id = "" } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={`/splunk/${encodeURIComponent(id)}${search}`} replace />;
 }
 
 function Routed() {
@@ -306,11 +314,13 @@ function Routed() {
         />
         <Route path="/classic/topology/impact" element={<ImpactView />} />
         <Route path="/classic/topology/flow" element={<TelemetryFlow />} />
-        <Route path="/infrastructure/:id" element={<EnvironmentPage />} />
+        {/* One Splunk environment's workspace (Part 4: the same page from every entry point); its old address forwards. */}
+        <Route path="/splunk/:id" element={<EnvironmentPage />} />
+        <Route path="/infrastructure/:id" element={<ToSplunk />} />
         <Route path="/classic/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/classic/reports" element={<Reports />} />
-        <Route path="/playbooks" element={<PlaybooksPage />} />
+        <Route path="/settings/playbooks" element={<PlaybooksPage />} />
         <Route path="/classic/playbooks" element={<Playbooks />} />
         <Route path="/classic/activity" element={<Activity />} />
         {/* Change History: every change made in OpsX, recorded centrally; change requests keep their own pages. */}

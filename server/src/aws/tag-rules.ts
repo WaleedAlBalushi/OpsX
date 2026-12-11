@@ -71,6 +71,49 @@ export function attribution(
   return { id: owner.customerId, name: ownerName, how: owner.how, rules, note };
 }
 
+// Part 4 (owner, 12 Dec): every AWS resource is one of four things, from evidence only:
+//   customer    an approved tag rule, the OpsX server registered on this instance, or a dedicated account
+//   shared      the server registered on it serves several customers
+//   internal    the provider's own (a registered server tagged ownership=internal, or an internal account)
+//   unassigned  nothing says whose it is: shown as such, never guessed from the account
+export type OwnerKind = "customer" | "shared" | "internal" | "unassigned";
+export interface RegisteredServer {
+  name: string;
+  customerId: string | null;
+  customer: string | null;
+  ownership: string | null; // the server's `ownership` tag
+}
+export function resourceOwner(
+  owner: { customerId: string | null; how: string; rules: Array<{ tag_key: string; tag_value: string }> },
+  ownerName: string | null,
+  links: Array<{ connection: { name: string; customer: string | null; customerId: string | null } }>,
+  server: RegisteredServer | null,
+  accountKind: string,
+): ReturnType<typeof attribution> & { kind: OwnerKind } {
+  if (owner.how === "tag_rule") return { ...attribution(owner, ownerName, links), kind: "customer" };
+  if (owner.how === "conflict") return { ...attribution(owner, ownerName, links), kind: "unassigned" };
+  const rules: string[] = [];
+  if (server) {
+    if (server.customerId)
+      return { id: server.customerId, name: server.customer, how: "server", rules, note: `OpsX server ${server.name}, registered to ${server.customer ?? "this customer"}, runs on this instance.`, kind: "customer" };
+    const internal = (server.ownership ?? "").toLowerCase() === "internal";
+    return { id: null, name: null, how: "server", rules, note: `OpsX server ${server.name} runs on this instance and is registered as ${internal ? "internal (the provider's own)" : "shared by several customers"}.`, kind: internal ? "internal" : "shared" };
+  }
+  if (owner.how === "account") {
+    const a = attribution(owner, ownerName, links);
+    return { ...a, note: a.how === "account" ? "The AWS account is declared dedicated to this customer." : a.note, kind: a.id ? "customer" : "unassigned" };
+  }
+  if (accountKind === "internal") return { id: null, name: null, how: "account", rules, note: "The AWS account is declared the provider's own (internal).", kind: "internal" };
+  return {
+    id: null,
+    name: null,
+    how: "unassigned",
+    rules,
+    note: "Nothing says whose it is: no approved tag rule matches, no OpsX server is registered on it, and the account is not dedicated to one customer. Add a tag rule or register the server.",
+    kind: "unassigned",
+  };
+}
+
 export function customerFor(
   r: Tagged,
   rules: TagRule[],

@@ -146,7 +146,7 @@ export function AlarmPage() {
                   <div className="font-mono text-xs">{p.pattern}</div>
                 </div>
               ))}
-              {inv.log.connectionId && <Link className="text-primary hover:underline" to={`/infrastructure/logs?server=${inv.log.connectionId}&range=1d`}>Open Splunk logs →</Link>}
+              {inv.log.connectionId && <Link className="text-primary hover:underline" to={`/splunk/${inv.log.connectionId}?tab=diagnostics&range=1d`}>Open Splunk logs →</Link>}
             </div>
           ) : undefined,
           query: st.query,
@@ -262,7 +262,7 @@ export function AlarmPage() {
         <div className="flex min-w-0 flex-col gap-5 xl:col-span-2">
           <Section
             title="What OpsX checked"
-            description={inv ? `Playbook "${inv.title}" · read-only · ran ${at(inv.ranAt, tz)}` : "Not investigated yet"}
+            description={inv ? `Automatic investigation "${inv.title}" · read-only · ran ${at(inv.ranAt, tz)}` : "Not investigated yet"}
             action={canAct && <Button size="sm" variant="outline" disabled={busy} onClick={() => act(`/issues/${i.id}/investigate`)}><RefreshCw className={cn(busy && "animate-spin")} /> {busy ? "Running…" : "Re-run"}</Button>}
             flush
           >
@@ -305,7 +305,7 @@ export function AlarmPage() {
               ))}
             </ol>
           </Section>
-          <Section title="Suggested next checks" action={<MoreLink to="/playbooks">Save as a playbook</MoreLink>}>
+          <Section title="Suggested next checks">
             {inv?.next?.length ? (
               <ol className="list-decimal space-y-1 pl-5 text-sm">{inv.next.map((n) => <li key={n}>{n}</li>)}</ol>
             ) : (
@@ -599,7 +599,7 @@ export function SituationPage() {
       {show("investigate") && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
           <div className="flex min-w-0 flex-col gap-5 xl:col-span-2">
-            <Section title="Automated findings" description={inv ? `Playbook "${inv.title}", read-only, ran ${at(inv.ranAt)}` : "Not investigated yet"} flush>
+            <Section title="Automated findings" description={inv ? `Automatic investigation "${inv.title}", read-only, ran ${at(inv.ranAt)}` : "Not investigated yet"} flush>
               {inv?.steps?.length ? (
                 <ul className="divide-y border-t">
                   {inv.steps.map((st) => {
@@ -706,7 +706,7 @@ export function SituationPage() {
             action={
               s.connection_id ? (
                 <Button asChild size="sm" variant="outline">
-                  <Link to={`/infrastructure/${s.connection_id}?tab=control&situation=${s.id}`}>Splunk control</Link>
+                  <Link to={`/splunk/${s.connection_id}?tab=control&situation=${s.id}`}>Splunk control</Link>
                 </Button>
               ) : undefined
             }

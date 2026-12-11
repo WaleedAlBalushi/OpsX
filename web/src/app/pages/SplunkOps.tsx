@@ -179,7 +179,7 @@ export function ServerPerformancePage() {
                 ))}
                 {picked.resources?.error && <p className="flex items-start gap-2 text-status-warn"><StatusIcon tone="warn" className="mt-0.5" />{picked.resources.error}</p>}
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" asChild><Link to={`/infrastructure/${picked.id}?tab=performance`}>Why? CPU · memory · disk</Link></Button>
+                  <Button size="sm" asChild><Link to={`/splunk/${picked.id}?tab=performance`}>Why? CPU · memory · disk</Link></Button>
                   <Button size="sm" variant="outline" asChild><Link to="/topology">On the map</Link></Button>
                   <Button size="sm" variant="outline" asChild><Link to={`/changes/new?title=${encodeURIComponent(`Change on ${picked.name}`)}`}>Request a change</Link></Button>
                 </div>
@@ -268,7 +268,7 @@ export function ForwardersPage() {
                   {rows.map((f) => (
                     <TableRow key={`${f.connection_id}${f.name}`}>
                       <TableCell className="pl-5 font-mono text-xs">{f.name}</TableCell>
-                      <TableCell><Link to={`/infrastructure/${f.connection_id}`} className="hover:underline">{f.connection}</Link></TableCell>
+                      <TableCell><Link to={`/splunk/${f.connection_id}`} className="hover:underline">{f.connection}</Link></TableCell>
                       <TableCell>{f.customer ?? "Shared"}</TableCell>
                       <TableCell>
                         {f.condition ? (
@@ -396,7 +396,7 @@ export function ScheduledSearchesPage() {
                 {servers.map((x) => (
                   <li key={x.id} className="flex flex-wrap items-start gap-3 px-5 py-2.5 text-sm">
                     <span className="min-w-40">
-                      <Link to={`/infrastructure/${x.id}`} className="font-medium hover:underline">{x.name}</Link>
+                      <Link to={`/splunk/${x.id}`} className="font-medium hover:underline">{x.name}</Link>
                       <span className="block text-xs text-muted-foreground">{x.customer_name ?? "shared"}</span>
                     </span>
                     <StatusBadge condition={x.scheduler && fresh(x.observed_at) ? x.scheduler.condition : "unknown"} />
@@ -600,7 +600,7 @@ export function DiagnosticsPage() {
     const p = new URLSearchParams(params);
     p.delete("server");
     p.set("tab", "diagnostics");
-    return <Navigate to={`/infrastructure/${server}?${p}`} replace />;
+    return <Navigate to={`/splunk/${server}?${p}`} replace />;
   }
   return (
     <SplunkFrame title="Splunk diagnostics" sub="Diagnostics open from a Splunk server's own page.">

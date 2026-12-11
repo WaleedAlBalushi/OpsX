@@ -183,10 +183,10 @@ const EFFECT_CLS: Record<MapNode["tone"], string> = {
 };
 
 export function CauseMapV3({ m }: { m: IssueData["map"] }) {
-  const logs = m.server ? `/infrastructure/logs?server=${m.server.id}&range=1d` : undefined;
+  const logs = m.server ? `/splunk/${m.server.id}?tab=diagnostics&range=1d` : undefined;
   const cols: Array<{ title: string; empty: string; nodes: Array<MapNode & { effect?: string; to?: string }> }> = [
     { title: "Found", empty: "No cause found on the data path", nodes: m.cause.map((n) => (n.label.startsWith("splunkd.log") ? { ...n, to: logs } : n)) },
-    { title: "Where", empty: "No Splunk server linked", nodes: m.server ? [{ ...m.server, to: `/infrastructure/${m.server.id}` }] : [] },
+    { title: "Where", empty: "No Splunk server linked", nodes: m.server ? [{ ...m.server, to: `/splunk/${m.server.id}` }] : [] },
     { title: "Carries", empty: "No index seen by discovery", nodes: m.carries },
     { title: "Who is harmed", empty: "No customer uses this server", nodes: m.harmed.map((h) => ({ ...h, to: `/customers/${h.id}` })) },
   ];

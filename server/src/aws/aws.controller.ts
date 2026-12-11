@@ -76,7 +76,7 @@ export class AwsController {
     return query(
       `SELECT a.id, k.name, a.auth_mode, a.regions, a.expected_account_id, a.account_id, a.identity, a.doctor, a.doctor_at,
          a.last_read, a.created_at, k.status, a.region_mode, a.excluded_regions, a.enabled_regions, a.enabled_regions_at,
-         a.collectors_off,
+         a.collectors_off, a.ownership,
          (SELECT count(*)::int FROM aws_resources r WHERE r.account_id = a.id AND r.gone_at IS NULL) AS resources,
          (SELECT json_object_agg(state, n) FROM (SELECT state, count(*)::int AS n FROM aws_coverage c WHERE c.account_id = a.id GROUP BY state) x) AS coverage,
          (SELECT max(last_success) FROM aws_coverage c WHERE c.account_id = a.id) AS last_success,
@@ -269,6 +269,45 @@ export class AwsController {
   }
 
   // Region scope and collectors switched off. Admin only; never enables anything in AWS.
+  // Part 4: what this account is to OpsX's customers. `customers` are the customers it serves; `ownership` says whether
+  // the account itself is one customer's (dedicated: exactly one customer), shared, or the provider's own (internal).
+  // Only a dedicated account attributes its resources by account (view aws_account_owners); the others use evidence.
+  @Patch("accounts/:id/ownership")
+  @Roles("admin")
+  async ownership(
+    @Param("id") id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthedRequest,
+  ) {
+    const accountId = uuid(id);
+    const before = await one<{ ownership: string }>("SELECT ownership FROM aws_accounts WHERE id = $1", [accountId]);
+    if (!before) throw new NotFoundException();
+    const ownership = oneOf(body, "ownership", ["dedicated", "shared", "internal"]);
+    if (!Array.isArray(body?.customers)) throw new BadRequestException("customers: give the list of customers this account serves (it may be empty).");
+    const customers = [...new Set((body.customers as unknown[]).map((c) => uuid(String(c))))];
+    if (customers.length > 500) throw new BadRequestException("At most 500 customers.");
+    if (ownership === "dedicated" && customers.length !== 1)
+      throw new BadRequestException("A dedicated account belongs to exactly one customer. Choose one, or call it shared.");
+    if (ownership === "internal" && customers.length)
+      throw new BadRequestException("An internal account is the provider's own: it serves no customer directly.");
+    const known = await query<{ id: string }>("SELECT id FROM customers WHERE id = ANY($1::uuid[])", [customers]);
+    if (known.length !== customers.length) throw new BadRequestException("One of the customers doesn't exist.");
+    await tx(async (c) => {
+      await c.query("UPDATE aws_accounts SET ownership = $2 WHERE id = $1", [accountId, ownership]);
+      await c.query("DELETE FROM aws_account_customers WHERE account_id = $1 AND NOT (customer_id = ANY($2::uuid[]))", [accountId, customers]);
+      for (const cust of customers)
+        await c.query("INSERT INTO aws_account_customers (account_id, customer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [accountId, cust]);
+    });
+    await audit(
+      req.auth.user,
+      "aws_account.ownership_changed",
+      { type: "aws_account", id: accountId },
+      { from: before.ownership, to: ownership, customers: customers.length },
+      clientIp(req),
+    );
+    return { ownership, customers };
+  }
+
   @Patch("accounts/:id/scope")
   @Roles("admin")
   async scope(

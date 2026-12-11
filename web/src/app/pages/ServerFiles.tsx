@@ -6,9 +6,9 @@ import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page, ViewTabs } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { agoText, StatusBadge } from "../status";
-import { CopyButton, CustomerPicker, FileExplorer, fieldCls } from "./SplunkConfig";
+import { CopyButton, fieldCls } from "./SplunkConfig";
 
 // Platforms › Server files (ADR-0015). One question per view:
 // Explorer: "What is on this server's disk: files, contents, owners and permissions?" · Access: "Which servers have
@@ -30,55 +30,31 @@ export function ServerFilesPage() {
   const { pathname } = useLocation();
   const view = pathname.replace(/\/$/, "").split("/")[3] ?? "explorer";
   const t = useLoad(() => api.get<{ targets: Target[] }>("/server-files/targets"), []);
-  const [params, setParams] = useSearchParams();
-  const admin = useAuth().me?.user.role === "admin";
-  const viewable = (t.data?.targets ?? []).filter((x) => x.canView);
-  const picked = viewable.find((x) => x.id === params.get("server")) ?? viewable[0] ?? null;
-  // A link to a customer's server files opens them inside the customer's workspace, with the same file and
-  // investigation (IA restructure: stay in the customer). A shared server, and the Access view, keep this page.
-  const servers = useLoad(() => api.get<Array<{ id: string; customer_id: string | null }>>("/servers").catch(() => []), []);
-  const askedId = params.get("server");
-  const owner = askedId ? (servers.data?.find((s) => s.id === askedId)?.customer_id ?? null) : null;
-  if (owner && askedId && view !== "access") {
+  const [params] = useSearchParams();
+  // Part 4: one server's files live in its workspace (Files). A link here opens them there with the same file and
+  // investigation; without a server named, the server list. Only Access (who may browse which server) stays a page.
+  if (view !== "access") {
     const p = new URLSearchParams(params);
+    const id = p.get("server");
+    p.delete("server");
     p.delete("customer");
-    p.set("tab", "files");
-    p.delete("mode");
-    return <Navigate to={`/customers/${owner}/environment?${p}`} replace />;
+    const qs = p.toString();
+    return <Navigate to={id ? `/servers/${id}/files${qs ? `?${qs}` : ""}` : "/servers"} replace />;
   }
   return (
     <V3Page className="max-w-[1800px]">
       <PageHeader
-        title={view === "access" ? "Who may browse which server" : "Server files"}
-        sub="Read-only file browsing on any registered Linux server, through a separate reader that runs as an unprivileged user. Keys, credentials and secret values never leave the server."
+        title="Who may browse which server"
+        sub="The read-only file reader on each server (it runs as an unprivileged user; keys, credentials and secret values never leave the server), and which roles may use it. Each server's files open in its workspace (Files)."
       />
-      <ViewTabs />
       <ErrorBlock error={t.error} what="the server list" />
       {!t.data && !t.error && <LoadingBlock rows={6} />}
       {t.data && t.data.targets.length === 0 && (
         <EmptyNote title="No registered servers" action={<Button asChild variant="outline"><Link to="/workflows/servers">Servers & access</Link></Button>}>
-          Register a server in Automation › Access › Servers & access first.
+          Register a server in Settings › Automation access first.
         </EmptyNote>
       )}
-      {t.data && t.data.targets.length > 0 && view === "access" && <AccessView targets={t.data.targets} reload={t.reload} />}
-      {t.data && t.data.targets.length > 0 && view !== "access" && !picked && (
-        <EmptyNote title="No server you may browse yet" action={<Button asChild variant="outline"><Link to="/servers/files/access">{admin ? "Set up access" : "See who may browse"}</Link></Button>}>
-          {t.data.targets.some((x) => x.configured)
-            ? "File access is set up, but not for your role. An admin allows roles per server in Server files › Access."
-            : "No server has the file reader yet. An admin installs it on a server (one paste) and connects it in Server files › Access."}
-        </EmptyNote>
-      )}
-      {picked && view !== "access" && (
-        <>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-            <CustomerPicker items={viewable} pickedId={picked.id} what="Server" onPick={(id) => setParams((p) => { p.set("server", id); p.delete("path"); return p; }, { replace: true })} />
-            <span className="text-muted-foreground">{picked.customer ?? "Shared"}</span>
-            {picked.osName && <span className="text-muted-foreground">{picked.osName}</span>}
-            <span className="font-mono text-xs text-muted-foreground">{picked.instanceId ?? picked.address}</span>
-          </div>
-          <FileExplorer key={picked.id} base={`/server-files/${picked.id}`} mode="server" />
-        </>
-      )}
+      {t.data && t.data.targets.length > 0 && <AccessView targets={t.data.targets} reload={t.reload} />}
     </V3Page>
   );
 }

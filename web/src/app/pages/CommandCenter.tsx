@@ -608,7 +608,7 @@ export function CommandCenter() {
               return (
                 <TableRow key={e.id}>
                   <TableCell className="pl-5 font-medium">
-                    <Link className="hover:underline" to={`/infrastructure/${e.id}`}>{e.name}</Link>
+                    <Link className="hover:underline" to={`/splunk/${e.id}`}>{e.name}</Link>
                     <div className="text-xs font-normal text-muted-foreground">{e.lastRead ? `read ${agoText(e.lastRead)}` : "never read"}</div>
                   </TableCell>
                   <TableCell title={e.healthNote ?? undefined}>

@@ -87,8 +87,10 @@ function AwsFrame({ title, tone, sub, actions, children }: { title: ReactNode; t
 }
 
 function AwsV3({ tab }: { tab: string | undefined }) {
-  // Only the Command Center follows the global time window and customer filter; Explore shows the whole account.
-  usePageControls(tab ? { time: false, customer: false, note: "this AWS section shows the whole account, with its own periods" } : { time: true, customer: true });
+  // Part 4: AWS works per provider, account, Region and resource; the header's customer filter never applies here
+  // (it emptied the overview when a customer had been picked elsewhere). Who owns each resource is shown on it.
+  // Only the overview follows the shared time window.
+  usePageControls(tab ? { time: false, customer: false, note: "this AWS section shows the whole account, with its own periods" } : { time: true, customer: false });
   const accounts = useLoad(() => api.get<Account[]>("/aws/accounts"));
   const resources = useLoad(() => api.get<Resource[]>("/aws/resources"));
   const list = accounts.data ?? [];

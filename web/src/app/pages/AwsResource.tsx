@@ -48,7 +48,6 @@ export function AwsResourcePage() {
 function Resource({ x }: { x: R360 }) {
   const { pathname } = useLocation();
   const [params] = useSearchParams();
-  const { scope, customer } = useScope();
   const r = x.resource;
   const canWork = !!r.row && !x.goneAt;
   const views = [
@@ -65,7 +64,8 @@ function Resource({ x }: { x: R360 }) {
   // Old links: ?mode=evidence opens the summary, ?view=… a given evidence view; otherwise the workspace when there is one.
   const asked = params.get("tab") ?? params.get("view") ?? (params.get("mode") === "evidence" ? "summary" : null);
   const view = asked && views.includes(asked) ? asked : views[0]!;
-  usePageControls(view === "workspace" ? { time: true, customer: true } : { time: false, customer: false, note: "evidence shows the stored AWS records with their own read times" });
+  usePageControls(view === "workspace" ? { time: true, customer: false } : { time: false, customer: false, note: "evidence shows the stored AWS records with their own read times" });
+  const owner = x.customer as { id: string | null; name: string | null; how?: string; kind?: string; note?: string };
   const tone: Tone = x.goneAt ? "unk" : (DECK[x.health.tone] ?? "unk");
   const inAlarm = x.monitoring.alarms.filter((a) => a.state === "ALARM").length;
   const note = (k: string) =>
@@ -81,8 +81,20 @@ function Resource({ x }: { x: R360 }) {
             <StatusBadge tone={tone} label={x.goneAt ? "Deleted" : x.health.word} />
             <span className="font-mono text-xs">{r.id}</span>
             <span>· read {agoText(r.observedAt)}</span>
-            <span title={(x.customer as { note?: string }).note}>
-              · {x.customer.name ? `customer ${x.customer.name}` : (x.customer as { how?: string }).how === "evidence_conflict" ? "customer unclear" : "no customer attributed"}
+            {/* Part 4: whose resource this is, and only from evidence: a customer's, shared, internal or unassigned. */}
+            <span title={owner.note}>
+              ·{" "}
+              {owner.id && owner.name ? (
+                <>owned by <Link to={`/customers/${owner.id}/environment`} className="hover:text-foreground hover:underline">{owner.name}</Link></>
+              ) : owner.kind === "internal" ? (
+                "internal (the provider's own)"
+              ) : owner.kind === "shared" ? (
+                "shared by several customers"
+              ) : owner.how === "evidence_conflict" || owner.how === "conflict" ? (
+                "owner unclear"
+              ) : (
+                "unassigned"
+              )}
             </span>
             <span>· {x.opsx?.connections.length ? `monitored by OpsX (${x.opsx.connections.map((c) => c.connection.name).join(", ")})` : "not monitored by OpsX"}</span>
           </span>
@@ -95,12 +107,6 @@ function Resource({ x }: { x: R360 }) {
         }
       />
       <Signals x={x} concerns={concernsOf(x)} />
-      {scope && x.customer.id !== scope && (
-        <p className="flex items-start gap-2 rounded-lg border border-status-warn/40 bg-status-warn/8 px-3 py-2 text-sm">
-          <StatusIcon tone="warn" className="mt-0.5" />
-          You filtered on {customer?.name ?? "a customer"}, but this resource is {x.customer.name ? `attributed to ${x.customer.name}` : "not attributed to any customer"}.
-        </p>
-      )}
       {x.gaps.length > 0 && (
         <p className="flex items-start gap-2 rounded-lg border border-status-warn/40 bg-status-warn/8 px-3 py-2 text-sm">
           <StatusIcon tone="warn" className="mt-0.5" />

@@ -11,6 +11,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { openOf, usePortfolio, type PortfolioRow } from "./portfolio";
 import { toneOf } from "./kit";
 import { customerOf, fillScope, hoursOf, withScope } from "./scope-url";
+import { headerControls, workspaceCustomer } from "./app/nav";
 
 // Customer scope for the whole app: "All customers" (summary of everyone) or one customer.
 // Remembered per browser; pages filter their own rows with inScope().
@@ -81,8 +82,8 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
     const l = here.current;
     const target = to
       ? // `to` moves to another page in the same step (the picker on a customer's own page goes to the next customer).
-        { pathname: to, search: withScope("", customer, h) }
-      : { pathname: l.pathname, search: withScope(l.search, customer, h), hash: l.hash };
+        { pathname: to, search: withScope("", customer, h, headerControls(to)) }
+      : { pathname: l.pathname, search: withScope(l.search, customer, h, headerControls(l.pathname)), hash: l.hash };
     if (!to && target.search === l.search) return; // already there: no navigation, no history entry
     nav.current(target, { replace: mode === "replace", state: to ? undefined : l.state });
   }, []);
@@ -104,25 +105,31 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
     },
     [go],
   );
-  // Address → choice: a link with ?customer=<id> (a customer card), Back and Forward.
+  // Part 4: what this address uses. The customer filter applies only to fleet lists split by customer; a customer's
+  // workspace is scoped by its own address; every other page sees no customer filter (and its address carries none),
+  // so a choice made on one page can't empty an unrelated one. The choice is remembered and comes back on the lists.
+  const uses = headerControls(location.pathname);
+  const own = workspaceCustomer(location.pathname);
+  // Address → choice: a link with ?customer=<id> (a customer card), Back and Forward, on a page that uses it.
   useEffect(() => {
     const p = new URLSearchParams(location.search);
     const c = customerOf(p);
-    if (c !== undefined && c !== rawRef.current) apply(c);
+    if (uses.customer && c !== undefined && c !== rawRef.current) apply(c);
     const h = hoursOf(p);
     if (h !== undefined && h !== hoursRef.current) setHoursRaw(h);
-  }, [location.search, apply]);
+  }, [location.search, uses.customer, apply]);
   // Choice → address: a page address without them gets them, replacing the entry (no extra Back step).
   useEffect(() => {
     // A page that redirected in this same render (its <Navigate> effect runs before this one) has already moved the
     // browser on: filling the old address now would undo that redirect. The new address gets filled on its own render.
     if (window.location.pathname !== location.pathname) return;
-    const next = fillScope(location.search, raw, hours);
+    const next = fillScope(location.search, raw, hours, headerControls(location.pathname));
     if (next !== null) nav.current({ pathname: location.pathname, search: next, hash: location.hash }, { replace: true, state: location.state });
   }, [location.pathname, location.search, location.hash, location.state, raw, hours]);
   // A remembered customer that no longer exists falls back to All.
-  const customer = rows?.find((r) => r.id === raw) ?? null;
-  const scope = rows ? (customer?.id ?? null) : raw;
+  const chosen = rows ? (rows.find((r) => r.id === raw)?.id ?? null) : raw;
+  const scope = own ?? (uses.customer ? chosen : null);
+  const customer = rows?.find((r) => r.id === scope) ?? null;
   // ...and leaves the address too, since some pages read it there. Only when the list first loads: a customer created
   // later can be chosen before the list knows it.
   const checked = useRef(false);

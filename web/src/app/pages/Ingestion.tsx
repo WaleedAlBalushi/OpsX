@@ -629,7 +629,7 @@ export function CapacityPage() {
                 <ul className="space-y-3">
                   {envs.map((e) => (
                     <li key={e.id} className="text-sm">
-                      <Link to={`/infrastructure/${e.id}`} className="font-medium text-foreground hover:underline">{e.name}</Link>
+                      <Link to={`/splunk/${e.id}`} className="font-medium text-foreground hover:underline">{e.name}</Link>
                       <span className="block text-xs text-muted-foreground">
                         {e.note ??
                           (e.days !== null

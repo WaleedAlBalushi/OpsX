@@ -23,7 +23,7 @@ import { accounts, authOf, scopeRegions } from "./inventory";
 import { configHistory } from "./config-history";
 import { compareSince, correlateIssues, type ChangeRow } from "./investigate";
 import { buildResource360, type OpsxContext, type Unread } from "./resource360";
-import { attribution, customerFor, type TagRule } from "./tag-rules";
+import { customerFor, resourceOwner, type TagRule } from "./tag-rules";
 import { health, type Link, type Row } from "./topology";
 
 // AWS intelligence views built on the discovered graph (plan §14): the account Overview and Resource 360°.
@@ -207,20 +207,29 @@ export class AwsIntelController {
       [a.id],
     );
     const ctx = await loadOpsx(a.id);
-    // Which OpsX customer this resource belongs to: an admin-approved tag rule first, else the account's customer.
+    // Whose resource this is (Part 4), from evidence only: an approved tag rule, the OpsX server registered on this
+    // instance, or the account's one owner when the account is declared dedicated. Otherwise unassigned.
     const rules = await query<TagRule & { customer: string }>(
       "SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id",
     );
-    const owner = customerFor(
-      { account_id: a.id, tags: t.tags },
-      rules,
-      ctx.accountCustomers.map((x) => x.id),
+    const acct = await one<{ ownership: string }>("SELECT ownership FROM aws_accounts WHERE id = $1", [a.id]);
+    const dedicated = await query<{ id: string; name: string }>(
+      "SELECT c.id, c.name FROM aws_account_owners o JOIN customers c ON c.id = o.customer_id WHERE o.account_id = $1",
+      [a.id],
     );
+    const owner = customerFor({ account_id: a.id, tags: t.tags }, rules, dedicated.map((x) => x.id));
     const ownerName = owner.customerId
-      ? (rules.find((r) => r.customer_id === owner.customerId)?.customer ??
-        ctx.accountCustomers.find((x) => x.id === owner.customerId)?.name ??
-        null)
+      ? (rules.find((r) => r.customer_id === owner.customerId)?.customer ?? dedicated.find((x) => x.id === owner.customerId)?.name ?? null)
       : null;
+    const registered =
+      t.type === "ec2_instance"
+        ? await one<{ name: string; customer_id: string | null; customer: string | null; ownership: string | null }>(
+            `SELECT s.name, s.customer_id, c.name AS customer, s.tags->>'ownership' AS ownership
+             FROM servers s LEFT JOIN customers c ON c.id = s.customer_id
+             WHERE s.deleted_at IS NULL AND s.aws_instance_id = $1 LIMIT 1`,
+            [t.resource_id],
+          )
+        : null;
     const x = buildResource360(t, rows, links, {
       unread: unreadFrom(cov, a.collectors_off),
       indicators: indicators(
@@ -355,7 +364,13 @@ export class AwsIntelController {
       activity: { changes, events, trailGap: trail },
       cost,
       costConnected: !!c,
-      customer: attribution(owner, ownerName, x.opsx?.connections ?? []),
+      customer: resourceOwner(
+        owner,
+        ownerName,
+        x.opsx?.connections ?? [],
+        registered ? { name: registered.name, customerId: registered.customer_id, customer: registered.customer, ownership: registered.ownership } : null,
+        acct?.ownership ?? "shared",
+      ),
     };
   }
 
@@ -367,9 +382,15 @@ export class AwsIntelController {
   @Get("customers/:id/owned-resources") // "/resources" is the tag-rule view (tag-rules.controller.ts)
   async customerResources(@Param("id") id: string) {
     const cid = uuid(id);
-    const accts = await query<{ id: string; customers: string[] }>(
-      `SELECT a.id, COALESCE(array_agg(ac.customer_id::text) FILTER (WHERE ac.customer_id IS NOT NULL), '{}') AS customers
+    // Part 4: `served` = customers linked to the account; `owners` = its one owner only when declared dedicated.
+    const accts = await query<{ id: string; ownership: string; served: string[]; owners: string[] }>(
+      `SELECT a.id, a.ownership,
+         COALESCE(array_agg(ac.customer_id::text) FILTER (WHERE ac.customer_id IS NOT NULL), '{}') AS served,
+         COALESCE((SELECT array_agg(o.customer_id::text) FROM aws_account_owners o WHERE o.account_id = a.id), '{}') AS owners
        FROM aws_accounts a LEFT JOIN aws_account_customers ac ON ac.account_id = a.id GROUP BY a.id`,
+    );
+    const registered = await query<{ name: string; aws_instance_id: string; customer_id: string | null; ownership: string | null }>(
+      "SELECT name, aws_instance_id, customer_id, tags->>'ownership' AS ownership FROM servers WHERE deleted_at IS NULL AND aws_instance_id IS NOT NULL",
     );
     const rules = await query<TagRule & { customer: string }>(
       "SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id",
@@ -385,16 +406,18 @@ export class AwsIntelController {
     );
     const out = [];
     for (const r of rows) {
-      const owners = accts.find((a) => a.id === r.account_id)?.customers ?? [];
-      const owner = customerFor({ account_id: r.account_id, tags: r.tags ?? {} }, rules, owners);
+      const acct = accts.find((a) => a.id === r.account_id);
+      const owner = customerFor({ account_id: r.account_id, tags: r.tags ?? {} }, rules, acct?.owners ?? []);
       const ip = typeof r.config?.privateIp === "string" ? r.config.privateIp : null;
       const serves = ip ? conns.filter((c) => c.host === ip && c.customer_id) : [];
+      const srv = r.type === "ec2_instance" ? registered.find((s) => s.aws_instance_id === r.resource_id) : undefined;
+      const links = serves.map((c) => ({ connection: { name: c.name, customer: null, customerId: c.customer_id } }));
+      const res = resourceOwner(owner, null, links, srv ? { name: srv.name, customerId: srv.customer_id, customer: null, ownership: srv.ownership } : null, acct?.ownership ?? "shared");
       let how: string | null = null;
-      if (owner.how === "tag_rule" && owner.customerId === cid) how = "tag rule";
-      else if (owner.how === "account" && serves.some((c) => c.customer_id !== owner.customerId))
-        how = serves.some((c) => c.customer_id === cid) ? `runs ${serves.find((c) => c.customer_id === cid)!.name}` : null;
-      else if (owner.how === "account" && owner.customerId === cid) how = "account";
-      else if (owner.how === "shared" && owners.includes(cid)) how = "shared";
+      if (res.id === cid) how = res.how === "tag_rule" ? "tag rule" : res.how === "server" ? `server ${srv?.name ?? ""}`.trim() : "account";
+      // An OpsX connection of this customer runs on an instance nothing else attributes: evidence it serves them.
+      else if (!res.id && res.kind === "unassigned" && serves.some((c) => c.customer_id === cid)) how = `runs ${serves.find((c) => c.customer_id === cid)!.name}`;
+      else if (!res.id && res.kind === "shared" && (acct?.served ?? []).includes(cid)) how = "shared";
       if (!how) continue;
       out.push({ id: r.id, type: r.type, resourceId: r.resource_id, name: r.name, state: r.state, region: r.region, account: r.account, how, shared: how === "shared", observedAt: r.observed_at });
     }

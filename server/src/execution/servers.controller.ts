@@ -114,8 +114,9 @@ export class ServersController {
       customer: string | null;
     }>(
       `SELECT r.resource_id AS instance_id, r.name, r.region, r.state,
-         (SELECT ac.customer_id FROM aws_account_customers ac WHERE ac.account_id = r.account_id LIMIT 1) AS customer_id,
-         (SELECT c.name FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = r.account_id LIMIT 1) AS customer
+         -- Part 4: a suggested owner only when the account is dedicated to one customer (was: any linked customer).
+         (SELECT ac.customer_id FROM aws_account_owners ac WHERE ac.account_id = r.account_id) AS customer_id,
+         (SELECT c.name FROM aws_account_owners ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = r.account_id) AS customer
        FROM aws_resources r
        WHERE r.type = 'ec2_instance' AND r.gone_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.deleted_at IS NULL AND s.aws_instance_id = r.resource_id)

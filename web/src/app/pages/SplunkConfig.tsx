@@ -30,7 +30,7 @@ import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page, ViewTabs } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { agoText, StatusBadge } from "../status";
 import {
   confTokens,
@@ -51,7 +51,7 @@ import {
   type DiffOp,
   type Token,
 } from "../conf-text";
-import { ChangesView, ConfigEditor } from "./SplunkConfigEdit";
+import { ConfigEditor } from "./SplunkConfigEdit";
 import { EvidenceButton, KeyWithMeaning, RelatedLogs, ServiceStrip, SettingMeaning, type ServiceInfo } from "./SplunkConfigExtras";
 import { Explain } from "../explain";
 
@@ -192,35 +192,25 @@ export function SplunkConfigPage() {
   const { pathname } = useLocation();
   const view = pathname.replace(/\/$/, "").split("/")[3] ?? "explorer";
   const t = useLoad(() => api.get<{ targets: Target[] }>("/splunk/config/targets"), []);
-  const [params, setParams] = useSearchParams();
-  const viewable = (t.data?.targets ?? []).filter((x) => x.canView);
-  const picked = viewable.find((x) => x.id === params.get("splunk")) ?? viewable[0] ?? null;
-  const pick = (id: string) => setParams((p) => { p.set("splunk", id); p.delete("path"); return p; }, { replace: true });
-  const navigate = useNavigate();
-  const titles: Record<string, string> = { explorer: "Splunk configuration", effective: "Effective configuration", changes: "Configuration changes", access: "Who may view or change configuration" };
-  // A link to a customer's Splunk configuration (an investigation's "Configuration that may explain it", splunkd.log,
-  // the environment's buttons) opens that server's Files inside the customer's workspace, with the same file, settings
-  // and investigation, so Save as evidence still goes to it (IA restructure: stay in the customer). A shared server,
-  // and the Changes and Access views, keep this page.
-  const servers = useLoad(() => api.get<Array<{ id: string; customer_id: string | null }>>("/servers").catch(() => []), []);
-  const asked = t.data?.targets.find((x) => x.id === params.get("splunk")) as (Target & { serverId?: string | null }) | undefined;
-  const owner = asked?.serverId ? (servers.data?.find((s) => s.id === asked.serverId)?.customer_id ?? null) : null;
-  if (owner && asked?.serverId && (view === "explorer" || view === "effective")) {
+  const [params] = useSearchParams();
+  // Part 4: one Splunk's configuration lives in its workspace (Configuration view). A link here (an investigation's
+  // "Configuration that may explain it", splunkd.log, a change) opens it there with the same file, settings and
+  // investigation; without a Splunk named, the Splunk list. Only Access (who may use the reader) stays a page.
+  if (view !== "access") {
     const p = new URLSearchParams(params);
+    const id = p.get("splunk");
     p.delete("splunk");
     p.delete("customer");
-    p.set("server", asked.serverId);
-    p.set("tab", "files");
-    p.set("mode", view === "effective" ? "effective" : "splunk");
-    return <Navigate to={`/customers/${owner}/environment?${p}`} replace />;
+    p.set("tab", "config");
+    if (view === "effective" || view === "changes") p.set("mode", view);
+    return <Navigate to={id ? `/splunk/${id}?${p}` : "/splunk"} replace />;
   }
   return (
     <V3Page className="max-w-[1800px]">
       <PageHeader
-        title={titles[view] ?? titles.explorer}
-        sub="Read-only: files, merged settings and logs from each Splunk server through a separate reader. Secret values are hidden on the server; nothing here changes Splunk."
+        title="Who may view or change Splunk configuration"
+        sub="The read-only configuration reader on each Splunk server, and which roles may use it. Each Splunk's files, effective settings and configuration changes open in its workspace (Configuration)."
       />
-      <ViewTabs />
       <ErrorBlock error={t.error} what="the Splunk list" />
       {!t.data && !t.error && <LoadingBlock rows={6} />}
       {t.data && t.data.targets.length === 0 && (
@@ -228,20 +218,7 @@ export function SplunkConfigPage() {
           The Configuration Explorer works on the Splunk connections OpsX already has. Add one in Settings › Connections first.
         </EmptyNote>
       )}
-      {t.data && t.data.targets.length > 0 && view === "access" && <AccessView targets={t.data.targets} reload={t.reload} />}
-      {t.data && t.data.targets.length > 0 && view !== "access" && !picked && <NotConnected targets={t.data.targets} />}
-      {picked && view !== "access" && (
-        <>
-          <TargetBar targets={viewable} picked={picked} onPick={pick} />
-          {view === "effective" ? (
-            <EffectiveView key={picked.id} splunk={picked} />
-          ) : view === "changes" ? (
-            <ChangesView key={picked.id} splunkId={picked.id} onOpenFile={(p, edit) => navigate(`/splunk/config?splunk=${picked.id}&path=${enc(p)}${edit ? "&edit=1" : ""}`)} />
-          ) : (
-            <FileExplorer key={picked.id} base={`/splunk/config/${picked.id}`} mode="splunk" splunkId={picked.id} />
-          )}
-        </>
-      )}
+      {t.data && t.data.targets.length > 0 && <AccessView targets={t.data.targets} reload={t.reload} />}
     </V3Page>
   );
 }
@@ -281,33 +258,6 @@ export function CustomerPicker({ items, pickedId, onPick, what }: { items: Array
         </select>
       </label>
     </>
-  );
-}
-
-function NotConnected({ targets }: { targets: Target[] }) {
-  const { admin } = useRole();
-  const configured = targets.filter((x) => x.configured);
-  return (
-    <EmptyNote
-      title={configured.length ? "No Splunk configuration you may view" : "Not connected yet"}
-      action={<Button asChild variant="outline"><Link to="/splunk/config/access">{admin ? "Set up access" : "See who may view"}</Link></Button>}
-    >
-      {configured.length
-        ? "Configuration access is set up, but not for your role. An admin allows roles per Splunk in Configuration › Access."
-        : "No Splunk server has the read-only configuration reader yet. An admin installs it on the Splunk server (one paste) and connects it in Configuration › Access."}
-    </EmptyNote>
-  );
-}
-
-function TargetBar({ targets, picked, onPick }: { targets: Target[]; picked: Target; onPick: (id: string) => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-      <CustomerPicker items={targets} pickedId={picked.id} onPick={onPick} what="Splunk" />
-      <span className="text-muted-foreground">{picked.customer ?? "Shared"}</span>
-      {picked.environment && <StatusBadge tone={picked.environment === "production" ? "warn" : "info"} label={picked.environment} />}
-      {picked.server && <span className="text-muted-foreground">server <span className="text-foreground">{picked.server}</span></span>}
-      {picked.version && <span className="text-muted-foreground">Splunk {picked.version}</span>}
-    </div>
   );
 }
 

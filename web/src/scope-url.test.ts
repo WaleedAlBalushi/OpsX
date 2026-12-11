@@ -34,6 +34,13 @@ describe("customer and time window in the address", () => {
     expect(fillScope("?view=quality", null, 168)).toBe("?view=quality&customer=all&hours=168");
     expect(fillScope(`?customer=${ID}&hours=6`, null, 24)).toBe(null);
   });
+  it("adds only what the page uses (Part 4: no customer on AWS, nothing on settings)", () => {
+    expect(fillScope("", ID, 24, { customer: false, time: true })).toBe("?hours=24");
+    expect(fillScope("?view=x", ID, 24, { customer: false, time: false })).toBe(null);
+    expect(fillScope("?hours=6", ID, 24, { customer: false, time: true })).toBe(null);
+    expect(withScope("?tab=a", ID, 6, { customer: true, time: false })).toBe(`?tab=a&customer=${ID}`);
+    expect(withScope("", ID, 6, { customer: false, time: false })).toBe("");
+  });
   it("keeps what the address already says when filling the rest (a link from a customer card)", () => {
     expect(fillScope(`?customer=${ID}`, null, 24)).toBe(`?customer=${ID}&hours=24`);
     expect(fillScope("?hours=6", ID, 24)).toBe(`?hours=6&customer=${ID}`);

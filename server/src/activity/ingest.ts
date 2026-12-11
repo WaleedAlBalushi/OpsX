@@ -461,7 +461,7 @@ async function owners(): Promise<Owners> {
     "SELECT id, account_id, tag_key, tag_value, customer_id FROM aws_customer_tag_rules",
   );
   const ac = await query<{ account_id: string; customer_id: string }>(
-    "SELECT account_id, customer_id FROM aws_account_customers",
+    "SELECT account_id, customer_id FROM aws_account_owners", // Part 4: only a dedicated account's one owner
   );
   const byAccount = new Map<string, string[]>();
   for (const x of ac)

@@ -79,6 +79,8 @@ export interface Account {
   last_read: Record<string, { at: string; ok: boolean; error: string | null }>;
   status: string | null;
   customers: Array<{ id: string; name: string }>;
+  /** Part 4: dedicated to its one customer, shared by several, or the provider's own. */
+  ownership?: "dedicated" | "shared" | "internal";
   instances: number;
   volumes: number;
   resources: number;

@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronLeft, ChevronRight, Plug, Plus } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { crossingTime, size } from "../../console/deck";
 import { typing, usePortfolio, type PortfolioRow } from "../../portfolio";
-import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { CustomerBaseline } from "./Baselines";
 import { CustomerSplunkV3 } from "./Splunk";
@@ -13,8 +12,7 @@ import { CustomerIngestion } from "./Ingestion";
 import type { GapCustomer } from "../../pages/Reports";
 import { GapDocV3 } from "../report-docs";
 import { CustomerTopologyV3, FlowPage, ImpactPage } from "./Topology";
-import { CustomerServers, EmbeddedServer } from "./ServerWorkspace";
-import { EnvironmentPage } from "./Splunk";
+import { CustomerServers } from "./ServerWorkspace";
 import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./Telemetry";
 import { TelemetrySourcesPage } from "./TelemetrySources";
 import { DeliveryPage } from "./Delivery";
@@ -474,18 +472,6 @@ const MODES: Record<string, Array<[string, string]>> = {
   ],
 };
 
-// The shared (all customers) page for a customer section, used when "All customers" is chosen in the header.
-function sharedPageFor(section: string, mode: string): string {
-  const telemetry: Record<string, string> = { "": "/telemetry", matrix: "/telemetry/matrix", history: "/telemetry/history", volume: "/telemetry/volume", blindspots: "/telemetry/blindspots", delivery: "/telemetry/delivery", ingestion: "/ingestion", baselines: "/connections/baselines" };
-  if (section === "telemetry") return telemetry[mode] ?? "/telemetry";
-  if (section === "changes") return "/changes";
-  if (section === "problems") return mode === "situations" ? "/issues/situations" : "/issues";
-  if (section === "environment") return "/splunk";
-  if (section === "map") return "/topology";
-  if (section === "evidence") return "/reports";
-  return "/customers";
-}
-
 export function CustomerPage() {
   const { id = "", section = "" } = useParams();
   const canEdit = useCanEdit();
@@ -494,26 +480,8 @@ export function CustomerPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { rows: all, reload: reloadPortfolio } = usePortfolio();
-  // Opening a customer makes it the customer shown on every page (header → Clear undoes it).
-  const { scope, setScope } = useScope();
-  useEffect(() => setScope(id), [id, setScope]);
-  // The header's customer choice and this workspace are one thing: choosing another customer opens the same section of
-  // that customer; choosing "All customers" opens the shared page for the same thing.
-  const seenId = useRef(id);
-  const synced = useRef(false);
-  useEffect(() => {
-    if (seenId.current !== id) {
-      seenId.current = id;
-      synced.current = false;
-    }
-    if (scope === id) {
-      synced.current = true;
-      return;
-    }
-    if (!synced.current) return;
-    const m = params.get("mode") ?? "";
-    navigate(scope ? `/customers/${scope}${section ? `/${section}` : ""}${m ? `?mode=${m}` : ""}` : sharedPageFor(section, m), { replace: true });
-  }, [scope, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Part 4: this workspace is scoped by its own address (the scope provider reads the id from it). Opening a customer no
+  // longer changes the header's customer filter, so it can't follow the engineer onto unrelated pages.
   const order = all ?? [];
   const at = order.findIndex((x) => x.id === id);
   const me = at >= 0 ? order[at] : null;
@@ -598,7 +566,7 @@ export function CustomerPage() {
         />
       )}
       {tab === "" && <Overview customerId={id} />}
-      {tab === "environment" && <CustomerEnvironment customerId={id} />}
+      {tab === "environment" && <CustomerEnvironment customerId={id} name={c.name} />}
       {tab === "telemetry" &&
         (mode === "matrix" ? <MatrixPage /> : mode === "history" ? <HistoryPage /> : mode === "volume" ? <VolumeQualityPage /> : mode === "blindspots" ? <BlindSpotsPage /> : mode === "delivery" ? <DeliveryPage /> : mode === "ingestion" ? <CustomerIngestion customerId={id} /> : mode === "baselines" ? <CustomerBaseline customerId={c.id} customerName={c.name} canEdit={canEdit} /> : <TelemetrySourcesPage />)}
       {tab === "problems" && (mode === "situations" ? <SituationsPage /> : <AlarmsPage />)}
@@ -725,46 +693,35 @@ function CustomerEvidence({ customerId }: { customerId: string }) {
 // --- Environment: what this customer runs on ------------------------------------------------------------------------
 // Its servers (and the shared ones it relies on), its Splunk environments, and its AWS resources. Each opens its own
 // workspace; shared infrastructure is marked, never counted as this customer's alone.
-function CustomerEnvironment({ customerId }: { customerId: string }) {
+function CustomerEnvironment({ customerId, name }: { customerId: string; name: string }) {
   const [params] = useSearchParams();
   const splunk = params.get("splunk");
   const server = params.get("server");
-  const home = `/customers/${customerId}/environment`;
-  const back = (
-    <Link to={home} className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
-      <ChevronLeft className="size-4" /> All of this customer's environment
-    </Link>
-  );
-  // A Splunk environment or a server opens here, in the customer's workspace, with all its views.
-  if (splunk)
-    return (
-      <div className="flex flex-col gap-4">
-        {back}
-        <EnvironmentPage key={splunk} envId={splunk} embedded />
-      </div>
-    );
-  if (server)
-    return (
-      <div className="flex flex-col gap-4">
-        {back}
-        <EmbeddedServer
-          key={server}
-          id={server}
-          tab={params.get("tab") ?? ""}
-          mode={params.get("mode")}
-          hrefFor={(k, m) => {
-            const p = new URLSearchParams({ server });
-            if (k) p.set("tab", k);
-            if (m) p.set("mode", m);
-            return `${home}?${p}`;
-          }}
-        />
-      </div>
-    );
+  // Part 4: a server or a Splunk opens its own workspace, the same one from every entry point. Old addresses that
+  // opened them inside the customer (?splunk=, ?server=&tab=) forward there with their view and file.
+  if (splunk) {
+    const p = new URLSearchParams(params);
+    p.delete("splunk");
+    p.delete("customer");
+    return <Navigate to={`/splunk/${splunk}?${p}`} replace />;
+  }
+  if (server) {
+    const p = new URLSearchParams(params);
+    const tab = p.get("tab") ?? "";
+    for (const k of ["server", "tab", "customer"]) p.delete(k);
+    if (tab === "files" && (p.get("mode") === "splunk" || p.get("mode") === "effective")) {
+      // The Splunk configuration pills moved to the Splunk workspace; the server page finds its Splunk.
+      p.set("splunkconfig", p.get("mode")!);
+    }
+    p.delete("mode");
+    const qs = p.toString();
+    return <Navigate to={`/servers/${server}${tab ? `/${tab}` : ""}${qs ? `?${qs}` : ""}`} replace />;
+  }
+  const from = { label: `${name} · Environment`, to: `/customers/${customerId}/environment` };
   return (
     <div className="flex flex-col gap-[22px]">
-      <CustomerServers customerId={customerId} />
-      <CustomerSplunkV3 customerId={customerId} />
+      <CustomerServers customerId={customerId} from={from} />
+      <CustomerSplunkV3 customerId={customerId} from={from} />
       <CustomerAws customerId={customerId} />
     </div>
   );
@@ -967,7 +924,7 @@ function Overview({ customerId }: { customerId: string }) {
           value: e.name,
           state: e.reachable ? (e.health === "healthy" ? "Healthy" : (e.healthNote ?? e.health)) : "Integration unavailable",
           tone: (e.reachable ? toneOf(e.health) : "unk") as Tone,
-          to: `/customers/${id}/environment?splunk=${e.id}`,
+          to: `/splunk/${e.id}`,
         }))
       : [{ kind: "Splunk", value: "—", state: "Not connected", tone: "unk" as Tone, to: "/connections" }]),
     {
@@ -1137,7 +1094,7 @@ function Overview({ customerId }: { customerId: string }) {
                 {envs.map((e) => (
                   <TableRow key={e.id}>
                     <TableCell className="pl-5">
-                      <Link to={`/infrastructure/${e.id}`} className="font-medium hover:underline">{e.name}</Link>
+                      <Link to={`/splunk/${e.id}`} className="font-medium hover:underline">{e.name}</Link>
                       <div className="mt-1"><StatusBadge condition={e.reachable ? e.health : "unknown"} label={e.reachable ? undefined : "Integration unavailable"} /></div>
                     </TableCell>
                     {[e.resources?.cpuPercent, e.resources?.memPercent, e.resources?.disk?.usedPercent].map((v, i) => (
@@ -1425,7 +1382,7 @@ function CustomerProblemsAndServers({ customerId, backups }: { customerId: strin
               const tone: Tone = !s.items.length ? "unk" : bad.length ? "warn" : ok === s.items.length ? "ok" : "warn";
               return (
                 <li key={s.id}>
-                  <Link to={`/customers/${customerId}/environment?server=${s.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 transition-colors duration-(--dur-1) hover:bg-accent">
+                  <Link to={`/recovery/${s.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 transition-colors duration-(--dur-1) hover:bg-accent">
                     <StatusIcon tone={tone} />
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-foreground">{s.name}</span>

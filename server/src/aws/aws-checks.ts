@@ -319,7 +319,7 @@ export async function loadAwsCheckInput(
     `SELECT a.id, COALESCE(k.name, a.account_id, a.id::text) AS name,
        COALESCE(array_agg(ac.customer_id::text) FILTER (WHERE ac.customer_id IS NOT NULL), '{}') AS customers
      FROM aws_accounts a JOIN connections k ON k.id = a.connection_id
-     LEFT JOIN aws_account_customers ac ON ac.account_id = a.id GROUP BY a.id, k.name`,
+     LEFT JOIN aws_account_owners ac ON ac.account_id = a.id GROUP BY a.id, k.name`, // Part 4: owners, not every linked customer
   );
   const resources = await query<AwsCheckInput["resources"][number]>(
     `SELECT account_id AS "accountId", region, type, resource_id AS id, name, state, config, status, status_at AS "statusAt", tags

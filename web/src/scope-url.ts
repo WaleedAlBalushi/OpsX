@@ -28,17 +28,27 @@ export function hoursOf(params: URLSearchParams): number | undefined {
   return (WINDOW_HOURS as readonly number[]).includes(n) ? n : undefined;
 }
 
-/** The search string with the customer and window set to these values. */
-export function withScope(search: string, customer: string | null, hours: number): string {
+/** Which of the two a page uses (nav.ts headerControls). Part 4: a page only carries the ones it uses. */
+export interface Uses {
+  customer: boolean;
+  time: boolean;
+}
+const BOTH: Uses = { customer: true, time: true };
+
+/** The search string with the customer and window set to these values (only the ones the page uses). */
+export function withScope(search: string, customer: string | null, hours: number, uses: Uses = BOTH): string {
   const p = new URLSearchParams(search);
-  p.set("customer", customer ?? ALL);
-  p.set("hours", String(hours));
-  return `?${p.toString()}`;
+  if (uses.customer) p.set("customer", customer ?? ALL);
+  if (uses.time) p.set("hours", String(hours));
+  const s = p.toString();
+  return s ? `?${s}` : "";
 }
 
-/** If the URL is missing the customer or the window, the search string that fills them in; otherwise null. */
-export function fillScope(search: string, customer: string | null, hours: number): string | null {
+/** If the URL is missing a value the page uses, the search string that fills it in; otherwise null. */
+export function fillScope(search: string, customer: string | null, hours: number, uses: Uses = BOTH): string | null {
   const p = new URLSearchParams(search);
-  if (customerOf(p) !== undefined && hoursOf(p) !== undefined) return null;
-  return withScope(search, customerOf(p) === undefined ? customer : (customerOf(p) ?? null), hoursOf(p) ?? hours);
+  const needCustomer = uses.customer && customerOf(p) === undefined;
+  const needTime = uses.time && hoursOf(p) === undefined;
+  if (!needCustomer && !needTime) return null;
+  return withScope(search, customerOf(p) === undefined ? customer : (customerOf(p) ?? null), hoursOf(p) ?? hours, uses);
 }

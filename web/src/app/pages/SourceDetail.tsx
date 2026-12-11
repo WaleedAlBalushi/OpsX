@@ -768,7 +768,7 @@ function Related({ d }: { d: Detail }) {
       <Section title="Splunk environment" action={<MoreLink to={`/topology?customer=${d.customer.id}`}>Topology</MoreLink>}>
         <ul className="space-y-1.5 text-sm">
           {d.connections.map((c) => (
-            <li key={c.id}><Link to={`/infrastructure/${c.id}`} className="hover:underline">{c.name}</Link></li>
+            <li key={c.id}><Link to={`/splunk/${c.id}`} className="hover:underline">{c.name}</Link></li>
           ))}
         </ul>
         <p className="mt-2 text-xs text-muted-foreground">Relationships come from approved expectations, not from inferred topology links.</p>

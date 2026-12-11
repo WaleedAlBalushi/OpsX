@@ -105,6 +105,16 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
             </PanelBlock>
           )}
 
+          {/* Part 4: what OpsX's automatic investigation found, here wherever the problem is listed (no Playbooks page). */}
+          {data?.issue.investigation?.conclusion && (
+            <PanelBlock title="What OpsX checked by itself">
+              <p className="text-sm text-foreground">{data.issue.investigation.conclusion}</p>
+              <p className="text-xs text-muted-foreground">
+                Automatic investigation "{data.issue.investigation.title}", read-only, ran {agoText(data.issue.investigation.ranAt) ?? "—"}. The steps and their evidence are on the full investigation.
+              </p>
+            </PanelBlock>
+          )}
+
           {(r.cause || data?.issue.investigation?.next?.length) && (
             <PanelBlock title="Probable cause and next checks">
               {r.cause && (

@@ -1,7 +1,7 @@
 import type React from "react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
 import { api, ROLE_LABEL } from "../api";
 import { TopbarOff } from "../kit";
 import { useAuth, useTheme } from "../auth";
@@ -178,6 +178,7 @@ function Frame({ children }: { children: ReactNode }) {
             Your account is limited to some customers. Pages that can't keep customers apart yet are closed to you.
           </div>
         )}
+        <ContextBar />
         <header className="topbar">
           <div id="topbar-slot" />
         </header>
@@ -188,6 +189,39 @@ function Frame({ children }: { children: ReactNode }) {
       {searching && <Palette pages={pages} onClose={() => setSearching(false)} />}
       <SendToManagerHost />
     </>
+  );
+}
+
+// Part 4: where you came from and what is filtered, in one thin line under the header. "Back to …" appears when a
+// link said where it came from (Link state `from`, e.g. a customer's Environment opening a server); the filter note
+// appears whenever the header's customer narrows this page, so a short list is never mistaken for the whole fleet.
+export interface CameFrom {
+  label: string;
+  to: string;
+}
+function ContextBar() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { scope, customer, setScope } = useScope();
+  const from = (location.state as { from?: CameFrom } | null)?.from;
+  const filtered = !!scope && headerControls(location.pathname).customer;
+  if (!from && !filtered) return null;
+  return (
+    <div className="v3 flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-card/40 px-4 py-1.5 text-xs text-muted-foreground">
+      {from && (
+        <button type="button" onClick={() => navigate(-1)} className="inline-flex items-center gap-1 text-primary hover:underline">
+          <ChevronLeft className="size-3.5" /> Back to {from.label}
+        </button>
+      )}
+      {filtered && (
+        <span className="inline-flex items-center gap-2">
+          Showing <b className="font-medium text-foreground">{customer?.name ?? "one customer"}</b> and the shared infrastructure it relies on
+          <button type="button" onClick={() => setScope(null, "push")} className="text-primary hover:underline">
+            Show all customers
+          </button>
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -506,16 +540,13 @@ function Header({ onSearch }: { onSearch: () => void }) {
   }, [scope, tick]);
   const age = ago(env?.last);
   const fresh = !!env?.last && Date.now() - new Date(env.last).getTime() < 15 * 60_000;
-  // A page may declare its controls (usePageControls); otherwise the route decides (headerControls).
+  // The route decides whether the customer filter exists here (headerControls; the scope provider applies the same
+  // rule to the data), and a page may only switch it off. The time window: a page's own declaration wins.
   const byRoute = headerControls(pathname);
-  const customerOff = controls ? !controls.customer : !byRoute.customer;
+  const customerOff = !byRoute.customer || (!!controls && !controls.customer);
   const timeOff = controls ? !controls.time : !byRoute.time;
-  // A person's choice goes into the address as a new history entry, so Back undoes it. On a customer's own page the
-  // picker moves between customers in the same step.
-  const pick = (id: string) => {
-    const next = id || null;
-    setScope(next, "push", pathname.startsWith("/customers/") ? (next ? `/customers/${next}` : "/customers") : undefined);
-  };
+  // A person's choice goes into the address as a new history entry, so Back undoes it.
+  const pick = (id: string) => setScope(id || null, "push");
   return (
     <header className="v3 sticky top-0 z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <SidebarTrigger className="-ml-1" />

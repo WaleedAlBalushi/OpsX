@@ -119,7 +119,7 @@ export function ServiceStrip({ service, version, health, startedAt, restOk, splu
         </>
       ) : (
         <span className="text-muted-foreground">
-          process not watched: Splunk Control isn't set up for this Splunk (<a className="text-primary hover:underline" href={`/infrastructure/${splunkId}?tab=control`}>set up</a>)
+          process not watched: Splunk Control isn't set up for this Splunk (<a className="text-primary hover:underline" href={`/splunk/${splunkId}?tab=control`}>set up</a>)
         </span>
       )}
       <span className={restOk ? "" : "text-status-warn"}>

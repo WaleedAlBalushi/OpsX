@@ -36,10 +36,10 @@ export function ExplorerButtons({ splunkId, instanceId, legacy = false, customer
   const serverId = sp?.serverId ?? null;
   const fs = t.files.find((x) => (serverId ? x.id === serverId : !!instanceId && x.instanceId === instanceId) && x.canView);
   if (!sp && !fs) return null;
-  const inCustomer = (server: string, mode?: string) => `/customers/${customerId}/environment?server=${server}&tab=files${mode ? `&mode=${mode}` : ""}`;
+  void customerId; // Part 4: a Splunk's configuration and a server's files have one home each, whoever owns them.
   const links = [
-    sp && { to: customerId && sp.serverId ? inCustomer(sp.serverId, "splunk") : `/splunk/config?splunk=${sp.id}`, label: "Splunk configuration", icon: <FileCog aria-hidden /> },
-    fs && { to: customerId ? inCustomer(fs.id) : `/servers/files?server=${fs.id}`, label: "Server files", icon: <FolderTree aria-hidden /> },
+    sp && { to: `/splunk/${sp.id}?tab=config`, label: "Splunk configuration", icon: <FileCog aria-hidden /> },
+    fs && { to: `/servers/${fs.id}/files`, label: "Server files", icon: <FolderTree aria-hidden /> },
   ].filter(Boolean) as Array<{ to: string; label: string; icon: ReactNode }>;
   if (legacy)
     return (
@@ -178,7 +178,7 @@ export function RelatedPanel({ situationId }: { situationId: string }) {
                   {d.control.pid && <span className="text-xs text-muted-foreground">pid {d.control.pid}</span>}
                   {d.control.since && <span className="text-xs text-muted-foreground">up since {new Date(d.control.since).toLocaleString()}</span>}
                   <span className="text-xs text-muted-foreground">as Splunk Control last read it {agoText(d.control.readAt) ?? "(never read)"}</span>
-                  <Link to={`/infrastructure/${d.splunk.id}?tab=control&situation=${situationId}`} className="text-xs text-primary hover:underline">Splunk control</Link>
+                  <Link to={`/splunk/${d.splunk.id}?tab=control&situation=${situationId}`} className="text-xs text-primary hover:underline">Splunk control</Link>
                 </p>
               ) : (
                 <p className="text-muted-foreground">Splunk Control isn't set up for this Splunk, so its service state isn't watched.</p>

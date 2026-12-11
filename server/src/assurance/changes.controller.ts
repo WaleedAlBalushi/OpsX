@@ -207,8 +207,8 @@ async function knownTargets(kind: TargetKind): Promise<TargetIn[]> {
       customer_name: string | null;
     }>(
       `SELECT r.id, r.type, r.resource_id, r.name, r.state, r.region, COALESCE(a.account_id, k.name) AS account,
-         (SELECT CASE WHEN count(*) = 1 THEN min(ac.customer_id::text) END FROM aws_account_customers ac WHERE ac.account_id = a.id) AS customer_id,
-         (SELECT CASE WHEN count(*) = 1 THEN min(c.name) END FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = a.id) AS customer_name
+         (SELECT min(ac.customer_id::text) FROM aws_account_owners ac WHERE ac.account_id = a.id) AS customer_id,
+         (SELECT min(c.name) FROM aws_account_owners ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = a.id) AS customer_name
        FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id JOIN connections k ON k.id = a.connection_id
        WHERE r.gone_at IS NULL AND r.type NOT LIKE '%_finding' AND r.type NOT IN ('health_event', 'iam_credentials', 'aws_other')
        ORDER BY r.type, COALESCE(r.name, r.resource_id) LIMIT 1000`,
