@@ -45,6 +45,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { AddConnection } from "./add-connection";
+import { PageSendToManager, SendToManagerHost } from "./send-to-manager";
 import { allowed, headerControls, locate, searchPages, WORKSPACES, type Counter } from "./nav";
 import { CrumbProvider, Crumbs } from "./crumbs";
 import { useEnter } from "./motion";
@@ -64,10 +65,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <ProblemsProvider>
           <ControlsProvider>
             <CrumbProvider>
-            {/* The navigation is an icon rail by default (docs/design/DESIGN_LANGUAGE.md §2, §6); a person who widens it
-                keeps it wide (the sidebar remembers its state in a cookie). */}
+            {/* The navigation is open by default, its headings and every link visible (owner, 11 Dec); a person who
+                folds it to the icon rail keeps it folded (the sidebar remembers its state in a cookie). */}
             <SidebarProvider
-              defaultOpen={typeof document !== "undefined" && document.cookie.includes("sidebar_state=true")}
+              defaultOpen={typeof document === "undefined" || !document.cookie.includes("sidebar_state=false")}
               style={{ "--sidebar-width-icon": "4.25rem" } as React.CSSProperties}
             >
               <Frame>{children}</Frame>
@@ -190,6 +191,7 @@ function Frame({ children }: { children: ReactNode }) {
         </main>
       </SidebarInset>
       {searching && <Palette pages={pages} onClose={() => setSearching(false)} />}
+      <SendToManagerHost />
     </>
   );
 }
@@ -204,6 +206,15 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const rail = state === "collapsed" && !isMobile;
   if (!me) return null;
   const role = me.user.role;
+  const groups: Array<{ label: string; items: Array<{ w: (typeof WORKSPACES)[number]; i: (typeof WORKSPACES)[number]["items"][number]; first: boolean }> }> = [];
+  for (const w of WORKSPACES) {
+    const items = w.items.filter((i) => allowed(i, role) && !i.hidden).map((i, n) => ({ w, i, first: n === 0 }));
+    if (!items.length) continue;
+    const label = w.group ?? w.label;
+    const last = groups[groups.length - 1];
+    if (last?.label === label) last.items.push(...items);
+    else groups.push({ label, items });
+  }
   return (
     <Sidebar collapsible="icon" className="v3 [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:mx-auto [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:size-11! [&_[data-sidebar=menu-button]]:group-data-[collapsible=icon]:justify-center [&_[data-sidebar=menu-button]>svg]:group-data-[collapsible=icon]:size-5 [&_[data-sidebar=menu-button]>span:not(:first-child)]:group-data-[collapsible=icon]:hidden [&_[data-sidebar=menu-button]>svg:not(:first-child)]:group-data-[collapsible=icon]:hidden">
       <SidebarHeader>
@@ -232,117 +243,41 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup className="flex-1">
-          <SidebarGroupLabel>Workspaces</SidebarGroupLabel>
-          {/* Settings sits at the bottom of the rail (nav.ts `bottom`), apart from the working sections. */}
-          <SidebarMenu className="flex-1">
-            {WORKSPACES.map((w) => {
-              const items = w.items.filter((i) => allowed(i, role) && !i.hidden);
-              if (!items.length) return null;
-              const active = here?.workspace.id === w.id;
-              const total = items.reduce((n, i) => n + (i.counter ? counters[i.counter] : 0), 0);
-              // One entry: the section is the link (no fold-out list that repeats its own name).
-              if (items.length === 1)
+      <SidebarContent className="ox-nav gap-0 py-1">
+        {/* Static headings with every destination listed under them (owner, 11 Dec: nothing folds). A page that has
+            no sidebar entry of its own (a server, a change request) lights the first entry of its section. */}
+        {groups.map((g) => (
+          <SidebarGroup key={g.label} className="px-2 py-1.5">
+            <SidebarGroupLabel className="ox-nav-heading">{g.label}</SidebarGroupLabel>
+            <SidebarMenu className="gap-0.5">
+              {g.items.map(({ w, i, first }) => {
+                const n = i.counter ? counters[i.counter] : 0;
+                const label = i.navLabel ?? i.label;
+                const Icon = i.icon ?? w.icon;
+                const active = here?.item === i || (!!here?.item.hidden && here.workspace === w && first);
                 return (
-                  <SidebarMenuItem key={w.id} className={cn(w.bottom && "mt-auto")}>
-                    <SidebarMenuButton asChild tooltip={w.label} isActive={active}>
-                      <NavLink to={items[0]!.to} end={items[0]!.to === "/"}>
-                        <w.icon />
-                        <span>{w.label}</span>
+                  <SidebarMenuItem key={i.to}>
+                    <SidebarMenuButton asChild tooltip={n ? `${label} · ${n}` : label} isActive={active} className="ox-nav-item">
+                      <NavLink to={i.to} end={i.to === "/"} aria-label={n ? `${label}, ${n} need attention` : undefined}>
+                        <Icon />
+                        <span className="truncate">{label}</span>
                       </NavLink>
                     </SidebarMenuButton>
-                    {total > 0 && <SidebarMenuBadge className="text-status-bad">{total}</SidebarMenuBadge>}
-                  </SidebarMenuItem>
-                );
-              if (rail)
-                return (
-                  <SidebarMenuItem key={w.id} className={cn(w.bottom && "mt-auto")}>
-                    {/* Non-modal: a modal menu locks scrolling with an injected <style>, which the CSP blocks. */}
-                    <DropdownMenu modal={false}>
-                      <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton tooltip={w.label} isActive={active} aria-label={total ? `${w.label}, ${total} need attention` : w.label}>
-                          <w.icon />
-                          <span>{w.label}</span>
-                        </SidebarMenuButton>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent side="right" align="start" sideOffset={10} className="v3 w-60">
-                        <DropdownMenuLabel className="font-heading text-sm font-medium">{w.label}</DropdownMenuLabel>
-                        <div className="px-2 pb-1.5 text-xs text-muted-foreground">{w.question}</div>
-                        <DropdownMenuSeparator />
-                        {items.map((i) => {
-                          const n = i.counter ? counters[i.counter] : 0;
-                          return (
-                            <DropdownMenuItem key={i.to} asChild className={cn(here?.item === i && "bg-accent font-medium")}>
-                              <NavLink to={i.to} end={i.to === "/"}>
-                                <span className="flex-1">{i.label}</span>
-                                {n > 0 && <span className={cn("font-mono text-xs", i.counter === "issues" ? "text-status-bad" : "text-status-warn")}>{n}</span>}
-                              </NavLink>
-                            </DropdownMenuItem>
-                          );
-                        })}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    {total > 0 && (
-                      <span className="pointer-events-none absolute top-0.5 right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-status-bad px-1 text-[10px] font-bold text-background">
-                        {total}
-                      </span>
-                    )}
-                  </SidebarMenuItem>
-                );
-              return (
-                <Collapsible key={w.id} asChild defaultOpen={active} className={cn("group/ws", w.bottom && "mt-auto")}>
-                  <SidebarMenuItem>
-                    <CollapsibleTrigger asChild>
-                      <SidebarMenuButton tooltip={w.label} isActive={active}>
-                        <w.icon />
-                        <span>{w.label}</span>
-                        <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/ws:rotate-90" />
-                      </SidebarMenuButton>
-                    </CollapsibleTrigger>
-                    {total > 0 && (
-                      <SidebarMenuBadge className="mr-5 text-status-bad group-data-[state=open]/ws:hidden">
-                        {total}
+                    {n > 0 && (
+                      <SidebarMenuBadge
+                        title={i.counter === "issues" ? `${n} open problem${n === 1 ? "" : "s"}, all customers and shared. ${PROBLEM_DEFINITION}` : undefined}
+                        className={cn("ox-nav-count font-mono tabular-nums", i.counter === "issues" ? "text-status-bad" : "text-status-warn")}
+                      >
+                        {n}
                       </SidebarMenuBadge>
                     )}
-                    <CollapsibleContent>
-                      <SidebarMenuSub>
-                        {items.map((i) => {
-                          const n = i.counter ? counters[i.counter] : 0;
-                          return (
-                            <SidebarMenuSubItem key={i.to}>
-                              <SidebarMenuSubButton asChild isActive={here?.item === i}>
-                                <NavLink to={i.to} end={i.to === "/"}>
-                                  <span>{i.label}</span>
-                                  {n > 0 && (
-                                    <Badge
-                                      variant="outline"
-                                      title={
-                                        i.counter === "issues"
-                                          ? `${n} open problem${n === 1 ? "" : "s"}, all customers and shared. ${PROBLEM_DEFINITION}`
-                                          : undefined
-                                      }
-                                      className={cn(
-                                        "ml-auto h-5 px-1.5 text-[11px]",
-                                        i.counter === "issues" ? "text-status-bad" : "text-status-warn",
-                                      )}
-                                    >
-                                      {n}
-                                    </Badge>
-                                  )}
-                                </NavLink>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                          );
-                        })}
-                      </SidebarMenuSub>
-                    </CollapsibleContent>
+                    {n > 0 && rail && <span aria-hidden className={cn("ox-nav-dot", i.counter === "issues" ? "bg-status-bad" : "bg-status-warn")} />}
                   </SidebarMenuItem>
-                </Collapsible>
-              );
-            })}
-          </SidebarMenu>
-        </SidebarGroup>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
       <SidebarFooter>
         <UserMenu />
@@ -531,6 +466,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
       <Crumbs />
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <AddConnection variant="outline" short />
+        <PageSendToManager />
         {/* Phase 7: a control shows only where it changes the page. A page that isn't split by customer or uses its own
             periods says so itself; the header no longer carries a greyed-out picker there. */}
         {rows?.length && !customerOff ? (

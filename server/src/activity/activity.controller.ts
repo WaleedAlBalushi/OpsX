@@ -117,6 +117,14 @@ export function filters(
   const cat = pick(q.category, CATEGORIES, "category");
   if (cat.length) add("e.category = ANY(?)", cat);
   if (!lead) w.push("e.category <> 'access'");
+  // Change History (final improvements part 1): changes only, not resources looked at or sign-ins and sign-outs.
+  if (q.kind === "changes") w.push("e.category <> 'view' AND e.action NOT LIKE 'auth.%'");
+  else if (q.kind) throw new BadRequestException("kind is changes.");
+  // One recorded OpsX action by its audit entry (the id the change recorder returns in X-OpsX-Change).
+  if (q.audit) {
+    if (!/^\d{1,18}$/.test(q.audit)) throw new BadRequestException("Invalid audit id.");
+    add("e.source = 'opsx' AND e.source_event_id = ?", q.audit);
+  }
   const res = pick(q.result, RESULTS, "result");
   if (res.length) add("e.result = ANY(?)", res);
   if (q.platform)

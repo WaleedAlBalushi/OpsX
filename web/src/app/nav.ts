@@ -1,11 +1,27 @@
 import {
+  BookOpen,
   Building2,
+  CalendarClock,
+  Cloud,
+  DatabaseBackup,
   FileText,
+  FlaskConical,
+  HeartPulse,
+  History,
+  House,
+  KeyRound,
   LayoutDashboard,
+  ListTodo,
+  Mail,
+  Network,
+  PlugZap,
+  ScrollText,
   SearchCode,
   Server,
   Settings,
   Siren,
+  Cable,
+  UserCog,
   Workflow,
   Wrench,
   type LucideIcon,
@@ -48,12 +64,17 @@ export interface NavItem {
   viewStyle?: "tabs" | "filter";
   /** Where the breadcrumb for this item links, when `to` is only a prefix and not a page of its own. */
   crumbTo?: string;
+  /** Sidebar icon and name, when they differ from the section's (the sidebar lists every visible item flat). */
+  icon?: LucideIcon;
+  navLabel?: string;
 }
 export interface Workspace {
   id: string;
   label: string;
   question: string;
   icon: LucideIcon;
+  /** The static sidebar heading this section is listed under (consecutive sections share one). Defaults to label. */
+  group?: string;
   items: NavItem[];
   /** Drawn at the bottom of the rail (Settings), apart from the working sections. */
   bottom?: boolean;
@@ -75,8 +96,9 @@ export const WORKSPACES: Workspace[] = [
     label: "Home",
     question: "What needs me now, across every customer?",
     icon: LayoutDashboard,
+    group: "Workspace",
     items: [
-      { label: "Shift board", to: "/" },
+      { label: "Shift board", to: "/", navLabel: "Home", icon: House },
       // The previous Home, kept for side-by-side comparison only (no sidebar entry).
       { label: "Previous Home", to: "/home/previous", hidden: true },
     ],
@@ -86,12 +108,13 @@ export const WORKSPACES: Workspace[] = [
     label: "Customers",
     question: "What did we promise each customer, and is it delivered?",
     icon: Building2,
+    group: "Workspace",
     // One tab row: the list, then the same things a customer workspace shows, across customers. The header's customer
     // only filters these pages; they never redirect into the workspace (owner decision, 30 Nov).
     tabRow: ["/customers", "/servers", "/splunk", "/telemetry", "/ingestion", "/connections/baselines"],
     items: [
       // A customer opens its own workspace: Overview, Environment, Telemetry, Problems, Changes, Map, Evidence, Setup.
-      { label: "Customers", to: "/customers" },
+      { label: "Customers", to: "/customers", icon: Building2 },
       // Every registered server, shared ones too; each opens its workspace (Overview, Splunk, Files, Logs, Activity).
       { label: "Servers", to: "/servers", hidden: true, searchable: true },
       {
@@ -137,13 +160,36 @@ export const WORKSPACES: Workspace[] = [
     ],
   },
   {
+    id: "search",
+    label: "Search",
+    question: "What does the data say, in one or many Splunks?",
+    icon: SearchCode,
+    group: "Workspace",
+    items: [
+      // Phase 3 (ADR-0012): shared across customers; opened from a customer it starts on that customer's Splunks.
+      {
+        label: "Search studio",
+        to: "/splunk/search",
+        navLabel: "Search",
+        icon: SearchCode,
+        views: [
+          { label: "Search", to: "/splunk/search" },
+          { label: "Library", to: "/splunk/search/library" },
+          { label: "Macros", to: "/splunk/search/macros" },
+          { label: "Runs", to: "/splunk/search/runs" },
+          { label: "Access", to: "/splunk/search/access" },
+        ],
+      },
+    ],
+  },
+  {
     id: "problems",
     label: "Problems",
     question: "What is wrong across the fleet, why, and is it fixed?",
     icon: Siren,
     items: [
-      { label: "Queue", to: "/issues", counter: "issues" },
-      { label: "Situations & maintenance", to: "/issues/situations" },
+      { label: "Queue", to: "/issues", counter: "issues", icon: Siren },
+      { label: "Situations & maintenance", to: "/issues/situations", icon: CalendarClock },
       // An AWS problem opens its investigation here, wherever it was listed (Home, AWS overview, AWS Security).
       { label: "AWS problems", to: "/aws/investigate", hidden: true, crumbTo: "/aws" },
     ],
@@ -182,6 +228,7 @@ export const WORKSPACES: Workspace[] = [
         // Infrastructure › Cloud (ADR-0020): the provider and account are picked on the page. AWS keeps its addresses.
         label: "Cloud",
         to: "/aws",
+        icon: Cloud,
         // One AWS workspace (Phase 5 rebuild): five questions, one tab row. Pages switch their own views in the header.
         views: [
           { label: "Overview", to: "/aws" },
@@ -194,6 +241,7 @@ export const WORKSPACES: Workspace[] = [
       {
         label: "Fleet map",
         to: "/topology",
+        icon: Network,
         views: [
           { label: "Fleet", to: "/topology" },
           { label: "Architecture", to: "/topology/architecture" },
@@ -204,60 +252,37 @@ export const WORKSPACES: Workspace[] = [
         ],
       },
       // Recovery & Portability (ADR-0016, ADR-0026): the whole environment's protection and migration preparation.
-      { label: "Recovery & Portability", to: "/recovery" },
+      { label: "Recovery & Portability", to: "/recovery", icon: DatabaseBackup },
     ],
   },
   {
-    id: "search",
-    label: "Search",
-    question: "What does the data say, in one or many Splunks?",
-    icon: SearchCode,
-    items: [
-      // Phase 3 (ADR-0012): shared across customers; opened from a customer it starts on that customer's Splunks.
-      {
-        label: "Search studio",
-        to: "/splunk/search",
-        views: [
-          { label: "Search", to: "/splunk/search" },
-          { label: "Library", to: "/splunk/search/library" },
-          { label: "Macros", to: "/splunk/search/macros" },
-          { label: "Runs", to: "/splunk/search/runs" },
-          { label: "Access", to: "/splunk/search/access" },
-        ],
-      },
-    ],
-  },
-  {
+    // Final improvements part 1 (owner, 11 Dec): one Change History replaces Change requests, Operations and Timeline.
+    // Every change made anywhere in OpsX is recorded centrally (server/src/change-recorder.ts) and shows here; any of
+    // them, or one still to be done, can be sent to a manager from where the engineer works (SendToManager).
+    // Change requests and the operations queue keep their pages: critical and production work still needs their
+    // approval, and email decision links open them.
     id: "changes",
     label: "Changes",
-    question: "What is changing, is it approved, and did it work?",
+    question: "What changed, who did it, and did it work?",
     icon: Wrench,
     items: [
+      { label: "Change history", to: "/changes", counter: "changes", icon: History },
       {
         label: "Change requests",
-        to: "/changes",
-        counter: "changes",
-        // Waiting, scheduled and done are one list filtered by status.
+        to: "/changes/requests",
+        hidden: true,
+        searchable: true,
+        match: ["/changes/requests", "/changes/scheduled", "/changes/history", "/changes/new", "/changes/decide"],
+        // Waiting, scheduled and decided are one list filtered by status.
         viewStyle: "filter",
         views: [
-          { label: "Waiting for a decision", to: "/changes" },
+          { label: "Waiting for a decision", to: "/changes/requests" },
           { label: "Scheduled", to: "/changes/scheduled" },
-          { label: "History", to: "/changes/history" },
+          { label: "Decided", to: "/changes/history" },
         ],
       },
-      // AWS and Splunk service operations (ADR-0010, ADR-0011): one queue, one approval flow.
-      { label: "Operations", to: "/aws/operations" },
-      // One timeline of what happened (What changed + the Activity log's changing actions, joined in the page), and
-      // the full Activity log with its own filters.
-      {
-        label: "Timeline",
-        to: "/issues/changed",
-        match: ["/issues/changed", "/activity"],
-        views: [
-          { label: "Timeline", to: "/issues/changed" },
-          { label: "Activity log", to: "/activity" },
-        ],
-      },
+      // AWS and Splunk service operations (ADR-0010, ADR-0011): approvals for production and critical operations.
+      { label: "Operations queue", to: "/aws/operations", hidden: true, searchable: true },
     ],
   },
   {
@@ -270,17 +295,19 @@ export const WORKSPACES: Workspace[] = [
       {
         label: "Workflows",
         to: "/workflows",
+        icon: Workflow,
         counter: "approvals",
         views: [
           { label: "Workflows", to: "/workflows" },
           { label: "Runs & approvals", to: "/workflows/activity" },
         ],
       },
-      { label: "Playbooks", to: "/playbooks" },
+      { label: "Playbooks", to: "/playbooks", icon: BookOpen },
       {
         // Servers, commands and APIs automation may reach (moves to Settings › Integrations & access in S5).
         label: "Access",
         to: "/workflows/servers",
+        icon: KeyRound,
         match: ["/workflows/servers", "/workflows/commands", "/workflows/integrations"],
         views: [
           { label: "Servers & access", to: "/workflows/servers" },
@@ -295,10 +322,10 @@ export const WORKSPACES: Workspace[] = [
     label: "Reports",
     question: "What can we prove for a period?",
     icon: FileText,
-    items: [
-      { label: "Reports", to: "/reports" },
-      { label: "KPIs", to: "/reports/kpis", match: ["/reports/kpis", "/kpis"] },
-    ],
+    group: "Reporting",
+    // The KPIs page was removed (owner, 11 Dec): OpsX is an engineering platform; its operational numbers live on the
+    // pages they belong to, and the reports keep the period evidence.
+    items: [{ label: "Reports", to: "/reports", icon: FileText }],
   },
   {
     id: "settings",
@@ -308,10 +335,11 @@ export const WORKSPACES: Workspace[] = [
     bottom: true,
     items: [
       // What the one command connected (ADR-0021); Connections keeps every connection and the manual forms.
-      { label: "Add connection", to: "/connect", roles: ["engineer", "soc_lead", "admin"] },
+      { label: "Add connection", to: "/connect", roles: ["engineer", "soc_lead", "admin"], icon: PlugZap },
       {
         label: "Connections",
         to: "/connections",
+        icon: Cable,
         views: [
           { label: "Onboarding & doctor", to: "/connections" },
           { label: "Manage", to: "/connections/manage" },
@@ -320,12 +348,12 @@ export const WORKSPACES: Workspace[] = [
         ],
       },
       // S5: one list of every read / run / send set-up; each keeps its own page.
-      { label: "Integrations & access", to: "/settings/access" },
-      { label: "Users & roles", to: "/admin/users", roles: ["admin"] },
-      { label: "Email sign-in", to: "/admin/email", roles: ["admin"] },
-      { label: "Audit log", to: "/admin/audit", roles: LEADS },
-      { label: "Platform health", to: "/admin/platform", roles: LEADS },
-      { label: "Lab & scenarios", to: "/lab" },
+      { label: "Integrations & access", to: "/settings/access", icon: KeyRound },
+      { label: "Users & roles", to: "/admin/users", roles: ["admin"], icon: UserCog },
+      { label: "Email sign-in", to: "/admin/email", roles: ["admin"], icon: Mail },
+      { label: "Audit log", to: "/admin/audit", roles: LEADS, icon: ScrollText },
+      { label: "Platform health", to: "/admin/platform", roles: LEADS, icon: HeartPulse },
+      { label: "Lab & scenarios", to: "/lab", icon: FlaskConical },
       // In the user menu; listed here only so the page has a home.
       { label: "My account", to: "/account", hidden: true, searchable: true },
     ],
@@ -348,7 +376,11 @@ export const REDIRECTS: Array<[from: string, to: string]> = [
   ["/infrastructure", "/splunk/performance"],
   ["/infrastructure/map", "/topology"],
   ["/infrastructure/logs", "/splunk/diagnostics"],
-  ["/kpis", "/reports/kpis"],
+  ["/kpis", "/reports"],
+  ["/reports/kpis", "/reports"],
+  // Change History replaced the timeline and the activity log (filters in the address are kept).
+  ["/issues/changed", "/changes"],
+  ["/activity", "/changes"],
 ];
 
 // Pages that search (Ctrl K) finds besides the sidebar items: every view of every item is added automatically

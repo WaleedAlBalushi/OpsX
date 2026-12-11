@@ -1,6 +1,8 @@
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
-import { APP_GUARD, NestFactory } from "@nestjs/core";
+import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from "@nestjs/core";
+import { ChangeRecorder } from "./change-recorder";
+import { ChangeHistoryController } from "./activity/change-history.controller";
 import type { NextFunction, Request, Response } from "express";
 import { raw } from "express";
 import { AuditController, UsersController } from "./admin/users.controller";
@@ -90,6 +92,7 @@ import { CustomerIngestionController } from "./assurance/customer-ingestion.cont
     AwsBillingController,
     AwsIntelController,
     ActivityController,
+    ChangeHistoryController,
     OperationsController,
     SplunkControlController,
     SearchStudioController,
@@ -126,7 +129,11 @@ import { CustomerIngestionController } from "./assurance/customer-ingestion.cont
     SearchController,
     LogsController,
   ],
-  providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
+  // Every change through the API is recorded centrally (change-recorder.ts), after the guard has checked who it is.
+  providers: [
+    { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_INTERCEPTOR, useClass: ChangeRecorder },
+  ],
 })
 class AppModule {}
 

@@ -198,14 +198,17 @@ export function fromAudit(a: AuditRow): ActivityIn {
     aws_account_ref: viewed ? ((d.account_ref as string) ?? null) : null,
     region: viewed ? ((d.region as string) ?? null) : null,
     // An operation names the customer whose system it acts on (null = shared), so it shows in that customer's history.
-    customer_id: a.target_type === "customer" ? a.target_id : op && typeof d.customer_id === "string" ? d.customer_id : null,
-    customer: a.target_type === "customer" ? a.customer : op && typeof d.customer === "string" ? d.customer : null,
+    // Any entry that names the customer it acted on (an operation, the change recorder) shows in that customer's history.
+    customer_id: a.target_type === "customer" ? a.target_id : typeof d.customer_id === "string" ? d.customer_id : null,
+    customer: a.target_type === "customer" ? a.customer : typeof d.customer === "string" ? d.customer : null,
     resources: res,
     action: a.action,
     result,
-    before: op ? (d.before ?? null) : null,
-    requested: op ? (d.requested ?? null) : null,
-    after: op ? (d.after ?? null) : null,
+    // Previous and new values, where the action recorded them (operations, settings changes); the request as sent by
+    // the change recorder, secrets removed.
+    before: d.before ?? null,
+    requested: d.requested ?? (d.via === "recorder" ? (d.request ?? null) : null),
+    after: d.after ?? null,
     approval_ref:
       a.action.startsWith("workflow_approval.") || a.target_type === "operation"
         ? a.target_id

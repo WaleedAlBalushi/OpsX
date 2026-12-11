@@ -176,10 +176,32 @@
   label:has(> input[type="checkbox"], > input[type="radio"]) { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
   input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; }
 }
-/* Where you are: the active rail item carries a short teal line on its left edge, the delivery line's colour. */
-@layer components {
-  [data-sidebar="sidebar"] :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] { box-shadow: inset 2px 0 0 #00b0b9; }
-}
+/* The rail (owner, 11 Dec): static muted headings, every destination visible, one icon column. Where you are is lit:
+   a teal light on the left edge that falls off across the row, a hairline of the same teal and the brightest text in
+   the rail. Hover is a surface step only. Rows are 32 px with 2 px between them; a heading sits closer to its own
+   links than to the group above. Unlayered on purpose: it must beat the sidebar component's own utility classes. */
+  .ox-nav-heading { height: 24px; padding-inline: 10px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: rgb(152 163 190 / 72%); }
+  [data-sidebar="sidebar"] .ox-nav-item { position: relative; height: 32px; gap: 10px; padding-inline: 10px; font-size: 13.5px; color: rgb(200 208 226 / 88%); }
+  [data-sidebar="sidebar"] .ox-nav-item > svg { width: 16px; height: 16px; stroke-width: 1.75; color: rgb(152 163 190); transition: color var(--dur-1) var(--ease-out); }
+  @media (hover: hover) and (pointer: fine) {
+    [data-sidebar="sidebar"] .ox-nav-item:hover { background: rgb(255 255 255 / 6%); color: rgb(244 246 250); }
+    [data-sidebar="sidebar"] .ox-nav-item:hover > svg { color: rgb(220 226 238); }
+  }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] {
+    background: linear-gradient(90deg, rgb(0 176 185 / 20%) 0%, rgb(0 176 185 / 7%) 55%, rgb(0 176 185 / 2%) 100%);
+    box-shadow: inset 0 0 0 1px rgb(0 176 185 / 16%), 0 1px 12px -4px rgb(0 176 185 / 35%);
+    color: rgb(248 250 252);
+    font-weight: 500;
+  }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"]::before {
+    content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2.5px; border-radius: 0 3px 3px 0;
+    background: #2fd3db; box-shadow: 0 0 10px 1px rgb(0 176 185 / 70%);
+  }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] > svg { color: #5fe0e6; }
+  .ox-nav-count { font-size: 11px; font-weight: 500; }
+  .ox-nav-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; pointer-events: none; }
+  /* As an icon rail the headings fold away; groups keep a little air between them. */
+  [data-collapsible="icon"] .ox-nav [data-sidebar="group"] { padding-block: 2px; }
 /* Hover feel, everywhere (owner review 11 Dec). Anything you can point at answers within 120 ms with a colour or
    surface change on one easing curve; a press shrinks to 0.97. Nothing jumps or slides more than a nudge, and
    Tailwind only applies hover on devices that hover. Base layer: a component's own transition still wins. */

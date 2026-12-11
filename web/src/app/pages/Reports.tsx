@@ -10,8 +10,18 @@ import { AwsDoc, CATALOG, DailyReport, EvidenceDoc, HostDoc, IngestionDoc, type 
 import { GapDocV3, OperationsDocV3, ServiceDocV3 } from "../report-docs";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LoadingBlock } from "../page";
-import { ReportsFrame } from "./Kpis";
+import type { ReactNode } from "react";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page";
+import type { Tone } from "../status";
+
+function ReportsFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <V3Page>
+      <PageHeader eyebrow="Reports & Evidence" title={title} tone={tone} sub={sub} actions={actions} />
+      {children}
+    </V3Page>
+  );
+}
 
 // Reports & Evidence · Reports (V3). "Which report do I need, for whom, and over what period?" Choose a report, then
 // its customer and period; every report says what was measured and what wasn't available. The service, gap and

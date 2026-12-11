@@ -42,11 +42,10 @@ import { ForCustomer } from "./app/customer-route";
 import { ArchitecturePage, AwsNetworkPage, DependenciesPage, FleetPage, FlowPage, ImpactPage } from "./app/pages/Topology";
 import { AwsSection } from "./app/pages/Aws";
 import { AwsInvestigationV3, AwsResourcePage } from "./app/pages/AwsResource";
-import { ActivityPage, ChangeShell, ChangesPage } from "./app/pages/Operations";
-import { WhatChangedPage } from "./app/pages/WhatChanged";
+import { ChangeShell, ChangesPage } from "./app/pages/Operations";
+import { ChangeHistoryPage } from "./app/pages/ChangeHistory";
 import { AccessHubPage } from "./app/pages/AccessHub";
 import { AccountPage, AuditPage, EmailSignInPage, PlatformPage, UsersPage } from "./app/pages/Admin";
-import { KpisPage } from "./app/pages/Kpis";
 import { ReportsPage } from "./app/pages/Reports";
 import { AllowedCommandsPage, ApiIntegrationsPage, PlaybooksPage, RunsApprovalsPage } from "./app/pages/Automation";
 import { ServersAccessPage } from "./app/pages/ServersAccess";
@@ -59,7 +58,6 @@ import { Issues } from "./pages/Issues";
 import { IssueWhy } from "./pages/IssueWhy";
 import { Situations } from "./pages/Situations";
 import { Delivery } from "./pages/Delivery";
-import { Kpis } from "./pages/Kpis";
 import { SituationDetail } from "./pages/SituationDetail";
 import { TelemetryLicence, TelemetrySources } from "./pages/Telemetry";
 import { Infrastructure, ServerWhy } from "./pages/Infrastructure";
@@ -253,7 +251,6 @@ function Routed() {
         <Route path="/classic/telemetry/history" element={<ReportingHistory />} />
         <Route path="/classic/telemetry/blindspots" element={<BlindSpots />} />
         <Route path="/classic/telemetry/volume" element={<VolumeQuality />} />
-        <Route path="/issues/changed" element={<ForCustomer section="changes" mode="timeline"><WhatChangedPage /></ForCustomer>} />
         <Route path="/classic/issues/changed" element={<WhatChanged />} />
         <Route path="/splunk/forwarders" element={<ForCustomer section="environment"><ForwardersPage /></ForCustomer>} />
         <Route path="/classic/splunk/forwarders" element={<Forwarders />} />
@@ -313,13 +310,12 @@ function Routed() {
         <Route path="/classic/infrastructure/:id" element={<ServerWhy />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/classic/reports" element={<Reports />} />
-        <Route path="/reports/kpis" element={<KpisPage />} />
-        <Route path="/classic/reports/kpis" element={<Kpis />} />
         <Route path="/playbooks" element={<PlaybooksPage />} />
         <Route path="/classic/playbooks" element={<Playbooks />} />
-        <Route path="/activity" element={<ForCustomer section="changes" mode="activity"><ActivityPage /></ForCustomer>} />
         <Route path="/classic/activity" element={<Activity />} />
-        <Route path="/changes" element={<ForCustomer section="changes"><ChangesPage section="pending" /></ForCustomer>} />
+        {/* Change History: every change made in OpsX, recorded centrally; change requests keep their own pages. */}
+        <Route path="/changes" element={<ForCustomer section="changes"><ChangeHistoryPage /></ForCustomer>} />
+        <Route path="/changes/requests" element={<ForCustomer section="changes"><ChangesPage section="pending" /></ForCustomer>} />
         <Route path="/classic/changes" element={<ChangeManagement section="pending" />} />
         <Route path="/changes/scheduled" element={<ForCustomer section="changes" mode="scheduled"><ChangesPage section="scheduled" /></ForCustomer>} />
         <Route path="/classic/changes/scheduled" element={<ChangeManagement section="scheduled" />} />

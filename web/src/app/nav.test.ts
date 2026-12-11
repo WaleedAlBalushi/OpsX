@@ -60,7 +60,7 @@ describe("V3 navigation registry: one home per capability", () => {
     expect(at("/issues/0b9f-alarm")).toBe("problems / Queue");
     expect(at("/issues/situations/42")).toBe("problems / Situations & maintenance");
     expect(at("/aws/investigate/abc")).toBe("problems / AWS problems");
-    expect(at("/issues/changed")).toBe("changes / Timeline");
+    expect(at("/changes/0b9f-change")).toBe("changes / Change history");
     expect(at("/telemetry/matrix")).toBe("customers / Telemetry");
     expect(at("/telemetry/delivery")).toBe("customers / Telemetry");
     expect(at("/connections/baselines")).toBe("customers / Baselines");
@@ -74,7 +74,7 @@ describe("V3 navigation registry: one home per capability", () => {
     expect(at("/aws")).toBe("infrastructure / Cloud");
     expect(at("/aws/resource/abc")).toBe("infrastructure / Cloud");
     expect(at("/recovery")).toBe("infrastructure / Recovery & Portability");
-    expect(at("/aws/operations")).toBe("changes / Operations");
+    expect(at("/aws/operations")).toBe("changes / Operations queue");
   });
 
   it("keeps automation and changes apart, with status as a filter", () => {
@@ -86,8 +86,26 @@ describe("V3 navigation registry: one home per capability", () => {
     expect(at("/playbooks")).toBe("automation / Playbooks");
     expect(at("/changes/history")).toBe("changes / Change requests");
     expect(at("/changes/scheduled")).toBe("changes / Change requests");
-    expect(locate("/changes")!.item.viewStyle).toBe("filter");
-    expect(at("/activity")).toBe("changes / Timeline");
+    expect(locate("/changes/requests")!.item.viewStyle).toBe("filter");
+    expect(at("/changes")).toBe("changes / Change history");
+  });
+
+  it("has one Change History in place of change requests, operations and the timeline, and no KPIs page", () => {
+    const visible = WORKSPACES.flatMap((w) => w.items.filter((i) => !i.hidden).map((i) => i.to));
+    expect(visible.includes("/changes")).toBe(true);
+    for (const gone of ["/changes/requests", "/aws/operations", "/issues/changed", "/activity", "/reports/kpis"]) expect(visible.includes(gone)).toBe(false);
+    const to = (from: string) => REDIRECTS.find(([f]) => f === from)?.[1];
+    expect(to("/activity")).toBe("/changes");
+    expect(to("/issues/changed")).toBe("/changes");
+    expect(to("/reports/kpis")).toBe("/reports");
+    expect(to("/kpis")).toBe("/reports");
+  });
+
+  it("gives every sidebar entry an icon and a static heading", () => {
+    const missing = WORKSPACES.flatMap((w) => w.items.filter((i) => !i.hidden && !i.icon).map((i) => i.to));
+    expect(missing).toEqual([]);
+    const headings = [...new Set(WORKSPACES.map((w) => w.group ?? w.label))];
+    expect(headings).toEqual(["Workspace", "Problems", "Infrastructure", "Changes", "Automation", "Reporting", "Settings"]);
   });
 
   it("keeps old addresses working", () => {
@@ -147,7 +165,7 @@ describe("Breadcrumbs", () => {
     expect(trail("/telemetry/matrix")).toBe("Customers › Telemetry→/telemetry › Matrix");
     expect(trail("/customers")).toBe("Customers");
     expect(trail("/aws/explore")).toBe("Infrastructure › Cloud→/aws › Resources");
-    expect(trail("/changes/history")).toBe("Changes › Change requests→/changes › History");
+    expect(trail("/changes/history")).toBe("Changes › Change requests→/changes/requests › Decided");
   });
 
   it("adds an object page's own name after the item that lists it", () => {

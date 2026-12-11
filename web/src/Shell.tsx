@@ -132,7 +132,6 @@ const PAGES: PageLink[] = [
     to: "/telemetry/delivery",
     group: "Telemetry",
   },
-  { label: "KPIs", to: "/reports/kpis", group: "Reports" },
   {
     label: "Customer architecture",
     to: "/topology/architecture",

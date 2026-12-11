@@ -19,8 +19,7 @@ import { BlindSpotsPage, HistoryPage, MatrixPage, VolumeQualityPage } from "./Te
 import { TelemetrySourcesPage } from "./TelemetrySources";
 import { DeliveryPage } from "./Delivery";
 import { AlarmsPage, SituationsPage } from "./Investigations";
-import { ActivityPage, ChangesPage } from "./Operations";
-import { WhatChangedPage } from "./WhatChanged";
+import { ChangeHistoryPage } from "./ChangeHistory";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -473,21 +472,13 @@ const MODES: Record<string, Array<[string, string]>> = {
     ["", "Collected evidence"],
     ["report", "Service report"],
   ],
-  changes: [
-    ["", "Waiting for a decision"],
-    ["scheduled", "Scheduled"],
-    ["history", "Change history"],
-    ["timeline", "Timeline"],
-    ["activity", "Activity log"],
-  ],
 };
 
 // The shared (all customers) page for a customer section, used when "All customers" is chosen in the header.
 function sharedPageFor(section: string, mode: string): string {
   const telemetry: Record<string, string> = { "": "/telemetry", matrix: "/telemetry/matrix", history: "/telemetry/history", volume: "/telemetry/volume", blindspots: "/telemetry/blindspots", delivery: "/telemetry/delivery", ingestion: "/ingestion", baselines: "/connections/baselines" };
-  const changes: Record<string, string> = { "": "/changes", scheduled: "/changes/scheduled", history: "/changes/history", timeline: "/issues/changed", activity: "/activity" };
   if (section === "telemetry") return telemetry[mode] ?? "/telemetry";
-  if (section === "changes") return changes[mode] ?? "/changes";
+  if (section === "changes") return "/changes";
   if (section === "problems") return mode === "situations" ? "/issues/situations" : "/issues";
   if (section === "environment") return "/splunk";
   if (section === "map") return "/topology";
@@ -611,8 +602,7 @@ export function CustomerPage() {
       {tab === "telemetry" &&
         (mode === "matrix" ? <MatrixPage /> : mode === "history" ? <HistoryPage /> : mode === "volume" ? <VolumeQualityPage /> : mode === "blindspots" ? <BlindSpotsPage /> : mode === "delivery" ? <DeliveryPage /> : mode === "ingestion" ? <CustomerIngestion customerId={id} /> : mode === "baselines" ? <CustomerBaseline customerId={c.id} customerName={c.name} canEdit={canEdit} /> : <TelemetrySourcesPage />)}
       {tab === "problems" && (mode === "situations" ? <SituationsPage /> : <AlarmsPage />)}
-      {tab === "changes" &&
-        (mode === "timeline" ? <WhatChangedPage /> : mode === "activity" ? <ActivityPage /> : <ChangesPage section={mode === "scheduled" ? "scheduled" : mode === "history" ? "history" : "pending"} />)}
+      {tab === "changes" && <ChangeHistoryPage />}
       {tab === "map" && (mode === "flow" ? <FlowPage /> : mode === "impact" ? <ImpactPage /> : <CustomerTopologyV3 customerId={id} />)}
       {tab === "setup" && (
         <Setup

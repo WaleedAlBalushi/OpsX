@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, PageHeader, Section, StatStrip, V3Page, KpiStrip } from "../page";
+import { ResponseTimes } from "../response-times";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { problems as nProblems, PROBLEM_DEFINITION, splitOpen, type Problem, type ProblemState } from "../problems";
 import { useProblems } from "../problems-context";
@@ -349,6 +350,7 @@ export function SituationsPage() {
             <Kpi label="Not acknowledged" value={open.filter((x) => !x.acknowledged_at).length} tone={open.some((x) => !x.acknowledged_at) ? "warn" : "ok"} note="nobody has taken it yet" />
             <Kpi label="Fewer things to chase" value={Math.max(0, alarms - open.length)} note="alarms grouped under a cause" />
           </KpiStrip>
+          <ResponseTimes />
           {data.waiting > 0 && <p className="text-sm text-muted-foreground">{data.waiting} new alarm{data.waiting === 1 ? "" : "s"} not grouped yet. The worker groups them within a minute; they show in Open alarms meanwhile.</p>}
           <Section title="Open situations" description="Worst first. Each row is one probable root cause and the alarms that follow from it." flush>
             {open.length === 0 ? (

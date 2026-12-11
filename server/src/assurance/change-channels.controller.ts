@@ -162,7 +162,7 @@ async function senders(userId: string) {
 
 // The sender to use: the one asked for, else the request's saved one, else the organization default. A personal
 // mailbox sends only for its owner.
-async function resolveSender(
+export async function resolveSender(
   key: string | null,
   userId: string,
 ): Promise<Sender> {

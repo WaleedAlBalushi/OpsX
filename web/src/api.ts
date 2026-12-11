@@ -22,14 +22,26 @@ async function request<T>(
   const data = res.headers.get("content-type")?.includes("json")
     ? await res.json()
     : null;
-  if (!res.ok) {
-    const message =
-      typeof data?.message === "string"
-        ? data.message
-        : (data?.message?.message ?? `Request failed (${res.status})`);
-    throw new ApiError(res.status, message, data);
-  }
+  const message = res.ok
+    ? undefined
+    : typeof data?.message === "string"
+      ? data.message
+      : (data?.message?.message ?? `Request failed (${res.status})`);
+  // Every change the API records names its record (server/src/change-recorder.ts); the shell offers to send it to a
+  // manager (app/send-to-manager.tsx). Successful and failed changes alike.
+  const change = res.headers.get("X-OpsX-Change");
+  if (change && method !== "GET")
+    window.dispatchEvent(new CustomEvent<ChangeEvent>("opsx:change", { detail: { id: change, ok: res.ok, method, path, message } }));
+  if (!res.ok) throw new ApiError(res.status, message!, data);
   return data as T;
+}
+
+export interface ChangeEvent {
+  id: string;
+  ok: boolean;
+  method: string;
+  path: string;
+  message?: string;
 }
 
 export const api = {
