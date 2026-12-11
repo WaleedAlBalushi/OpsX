@@ -2,8 +2,8 @@
 // null: nothing published for this version yet, so OpsX offers the offline command only.
 export const CONNECT_RELEASE: { base: string; file: string; sha256: string; key: string; content: string } | null = {
   "base": "https://raw.githubusercontent.com/WaleedAlBalushi/opsx-connect/main/",
-  "file": "bundles/8628d16c38a6/opsx-connect.bin",
-  "sha256": "7e05278b6fcc0677777bf16b8deb3c3bc883d6cd7f9194f2fc5c185928f66b82",
+  "file": "bundles/0f47575db7da/opsx-connect.bin",
+  "sha256": "a1a699dabb1cebd557dd19b89692cd789ce5c194205189e0102659d3bbf958ed",
   "key": "09618bf9174d00bace6d769d9097b97ad638c4b0a54763c341b52bc52e9cd431",
-  "content": "8628d16c38a6ae94b37b2b3ded868eeea7991dd2d578595dfde56e793fa43268"
+  "content": "0f47575db7daf28f47f1316d04177fc564ebbdb05d2aac86c514846e1b74f6b6"
 };
