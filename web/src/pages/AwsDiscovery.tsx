@@ -706,6 +706,7 @@ function ScopeEditor({
   const [regions, setRegions] = useState(account.regions.join(", "));
   const [excluded, setExcluded] = useState<string[]>(cov.excludedRegions);
   const [off, setOff] = useState<string[]>(cov.collectorsOff);
+  const [find, setFind] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const save = async () => {
@@ -758,20 +759,37 @@ function ScopeEditor({
           ))}
         </fieldset>
       )}
-      <fieldset className="aws-checks">
-        <legend>
-          Collectors: untick to stop reading (and drop from the policy)
-        </legend>
-        {collectors.map((x) => (
-          <label key={x.id}>
-            <input
-              type="checkbox"
-              checked={!off.includes(x.id)}
-              onChange={() => setOff(toggle(off, x.id))}
-            />{" "}
-            {x.title}
-          </label>
-        ))}
+      {/* Part 2: collectors by service category, searchable, each category switchable at once (was one wall of
+          checkboxes). An unticked collector stops reading and leaves the IAM policy. */}
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">Collectors: untick to stop reading (and drop from the policy)</legend>
+        <input type="search" aria-label="Search collectors" placeholder="Search collectors" value={find} onChange={(e) => setFind(e.target.value)} style={{ maxWidth: 280 }} />
+        {[...new Set(collectors.map((x) => x.categoryLabel))].map((cat) => {
+          const all = collectors.filter((x) => x.categoryLabel === cat);
+          const list = all.filter((x) => !find.trim() || `${x.title} ${x.id} ${x.service}`.toLowerCase().includes(find.trim().toLowerCase()));
+          if (!list.length) return null;
+          const on = all.filter((x) => !off.includes(x.id)).length;
+          return (
+            <details key={cat} open={!!find.trim() || on < all.length} className="rounded-lg border px-3 py-2">
+              <summary className="flex cursor-pointer items-center gap-2 text-sm">
+                <span className="font-medium">{cat}</span>
+                <span className="text-xs text-muted-foreground">{on} of {all.length} on</span>
+                <span className="ml-auto flex gap-2 text-xs">
+                  <button type="button" className="text-primary hover:underline" onClick={(e) => { e.preventDefault(); setOff(off.filter((id) => !all.some((x) => x.id === id))); }}>All on</button>
+                  <button type="button" className="text-primary hover:underline" onClick={(e) => { e.preventDefault(); setOff([...new Set([...off, ...all.map((x) => x.id)])]); }}>All off</button>
+                </span>
+              </summary>
+              <div className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2 xl:grid-cols-3">
+                {list.map((x) => (
+                  <label key={x.id} title={`${x.id} · ${x.scope} · every ${x.intervalMin} min · ${x.actions.join(", ")}`} className="min-w-0">
+                    <input type="checkbox" checked={!off.includes(x.id)} onChange={() => setOff(toggle(off, x.id))} />
+                    <span className="truncate">{x.title}</span>
+                  </label>
+                ))}
+              </div>
+            </details>
+          );
+        })}
       </fieldset>
       <button
         type="button"

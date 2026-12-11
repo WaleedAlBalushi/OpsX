@@ -819,11 +819,9 @@ export function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => vo
             {
               key: "t",
               head: "Can be assumed by (trust policy)",
-              cell: (r) => (
-                <span className="mono">
-                  {(r.trusted ?? []).slice(0, 3).join(", ") || "—"}
-                </span>
-              ),
+              // Plain text, so the shared table wraps a long list at its commas and keeps the role name readable.
+              cell: (r) =>
+                [...(r.trusted ?? []).slice(0, 3), ...((r.trusted?.length ?? 0) > 3 ? [`+${r.trusted!.length - 3} more`] : [])].join(", ") || "—",
             },
             {
               key: "p",

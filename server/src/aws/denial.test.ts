@@ -25,4 +25,12 @@ describe("denial cause (from AWS's own wording)", () => {
     expect(denialCause(null).cause).toBe("unknown");
     expect(denialCause("NotEnabled", "not_enabled").cause).toBe("not_enabled");
   });
+  it("tells a support plan, a temporary failure and an SCP apart (part 2: the five AWS reads)", () => {
+    const health = denialCause("SubscriptionRequiredException: The AWS Premium Support Subscription is required to use this service.", "not_enabled");
+    expect(health).toMatchObject({ cause: "plan_required", iamFixes: false });
+    expect(denialCause("ThrottlingException: Rate exceeded", "failed").cause).toBe("temporary");
+    expect(denialCause("connect ETIMEDOUT 52.94.1.1:443", "failed").cause).toBe("temporary");
+    for (const action of ["access-analyzer:ListAnalyzers", "securityhub:GetFindings", "guardduty:ListDetectors", "inspector2:ListFindings"])
+      expect(denialCause(`AccessDeniedException: User: arn:aws:sts::123456789012:assumed-role/OpsX/x is not authorized to perform: ${action} with an explicit deny in a service control policy`)).toMatchObject({ cause: "scp", iamFixes: false });
+  });
 });

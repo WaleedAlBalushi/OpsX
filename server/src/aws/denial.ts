@@ -12,6 +12,8 @@ export type DenialCause =
   | "resource_policy" // a resource-based policy on the target
   | "endpoint_policy" // a VPC endpoint policy on the network path
   | "not_enabled" // the service isn't enabled or available here
+  | "plan_required" // the account lacks a capability AWS sells separately (AWS Health needs a Business+ support plan)
+  | "temporary" // throttling, a network error or an AWS-side failure: retried, nothing to change
   | "unknown"; // AWS didn't say which policy
 
 export interface Denial {
@@ -45,6 +47,10 @@ const RULES: Array<[RegExp, DenialCause]> = [
   ],
   [/explicit deny in an identity-based policy/i, "explicit_identity"],
   [/no identity-based policy allows/i, "missing_allow"],
+  // Before "not enabled": AWS Health answers SubscriptionRequiredException when the account has no Business,
+  // Enterprise On-Ramp or Enterprise support plan. That is an account capability, not a service to switch on.
+  [/Premium Support Subscription|support plan|SubscriptionRequiredException.*health|health.*SubscriptionRequiredException/i, "plan_required"],
+  [/Throttl|Rate exceeded|RequestLimitExceeded|TooManyRequests|ServiceUnavailable|InternalFailure|InternalError|timed out|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ENOTFOUND|socket hang up/i, "temporary"],
   [
     /not subscribed|SubscriptionRequiredException|OptInRequired|not enabled|is not available in|isn't enabled/i,
     "not_enabled",
@@ -97,6 +103,16 @@ const WORD: Record<DenialCause, [string, string, boolean]> = {
     "The service isn't enabled or available here, so there is nothing to read.",
     false,
   ],
+  plan_required: [
+    "Needs an AWS support plan",
+    "AWS Health's API needs a Business, Enterprise On-Ramp or Enterprise support plan on this account. Adding IAM permissions won't help, and OpsX never changes the plan: without it this part stays unknown.",
+    false,
+  ],
+  temporary: [
+    "Temporary failure",
+    "Throttling, a network error or an AWS-side failure. OpsX retries on its own schedule; nothing needs changing unless it keeps happening.",
+    false,
+  ],
   unknown: [
     "Refused, cause not stated",
     "AWS refused it without saying which policy. The original error is kept; check IAM, SCPs and boundaries before changing anything.",
@@ -108,11 +124,13 @@ export function denialCause(
   error: string | null | undefined,
   state = "denied",
 ): Denial {
-  if (state === "not_enabled") {
+  const named = RULES.find(([re]) => re.test(error ?? ""))?.[1];
+  // A support-plan answer wins over the collector's own "not enabled" state: the fix differs.
+  if (state === "not_enabled" && named !== "plan_required") {
     const [label, fix, iamFixes] = WORD.not_enabled;
     return { cause: "not_enabled", label, fix, iamFixes };
   }
-  const cause = RULES.find(([re]) => re.test(error ?? ""))?.[1] ?? "unknown";
+  const cause = named ?? (state === "failed" ? "temporary" : "unknown");
   const [label, fix, iamFixes] = WORD[cause];
   return { cause, label, fix, iamFixes };
 }

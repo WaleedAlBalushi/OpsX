@@ -87,16 +87,15 @@ interface Finance {
   unavailable: Array<{ what: string; why: string }>;
 }
 
-// Four views (owner review 1 Dec: fewer places to look). Trends, Breakdown and Savings live in Details; old links to
-// them land there.
+// Three views (owner review 1 Dec: fewer places to look; part 2, 11 Dec: no customer cost allocation, OpsX doesn't
+// work out which customer AWS spending belongs to). Trends, Breakdown and Savings live in Details; old links land there.
 const VIEWS = [
   { key: "overview", label: "Overview" },
-  { key: "customers", label: "Customers" },
   { key: "details", label: "Details" },
   { key: "data", label: "Data" },
 ] as const;
 type View = (typeof VIEWS)[number]["key"];
-const OLD_VIEW: Record<string, View> = { trends: "details", breakdown: "details", savings: "details" };
+const OLD_VIEW: Record<string, View> = { trends: "details", breakdown: "details", savings: "details", customers: "overview" };
 
 export const money = (v: number | null | undefined, unit = "USD") =>
   v === null || v === undefined || !Number.isFinite(v)
@@ -266,7 +265,6 @@ function CostBody({ b, all, Frame, reload, onPick }: { b: Billing; all: Billing[
             </EmptyNote>
           )}
           {d && !noData && view === "overview" && <Overview d={d} c={c.data ?? undefined} />}
-          {d && !noData && view === "customers" && <Customers d={d} />}
           {d && !noData && view === "details" && (
             // Everything behind the overview, for whoever needs the full numbers: this month, budgets, credits, the
             // daily trend and increases, breakdowns by Region, account and usage type, and AWS's recommendations.
@@ -897,167 +895,6 @@ function BreakdownView({ d, c, cError }: { d: Finance; c: Cost | undefined; cErr
           </p>
         </div>
       ))}
-    </div>
-  );
-}
-
-// --- Customers -----------------------------------------------------------------------------------------------------
-
-function Customers({ d }: { d: Finance }) {
-  const a = d.allocation;
-  const u = a.unit;
-  const [params, setParams] = useSearchParams();
-  const part = d.freshness.find((x) => x.id === "allocation");
-  const share = (v: number) => (a.total > 0 ? (v / a.total) * 100 : 0);
-  const assigned = a.customers.reduce((m, x) => m + x.amount, 0);
-  // The same month, before credits, from another read: if they differ, say by how much and why (never leave two
-  // figures that should agree silently different).
-  const ref = d.history.months.find((m) => m.period === a.period);
-  const histPart = d.freshness.find((x) => x.id === "history");
-  const gap = ref?.gross != null ? a.total - ref.gross : null;
-  return (
-    <div className="space-y-[22px]">
-      <div className="flex items-start gap-2 rounded-lg border border-status-warn/40 bg-status-warn/8 px-4 py-3 text-sm">
-        <StatusIcon tone="warn" className="mt-0.5" />
-        <p>
-          This is AWS cost attributed by OpsX rules, not what a customer is charged. Open issue R18 (a server attributed to the wrong customer) uses the same rules: until it is fixed, treat customer figures as provisional.
-        </p>
-      </div>
-      {part?.state !== "ok" ? (
-        <Section title="Cost by customer">
-          <PartNote part={part} what="Cost by account and allocation tag" />
-        </Section>
-      ) : (
-        <>
-          <Section
-            title={`Cost by customer, ${monthName(a.period, true)}`}
-            description={a.definition}
-            action={
-              a.periods.length > 1 ? (
-                <select
-                  aria-label="Month"
-                  value={a.period.slice(0, 7)}
-                  onChange={(e) => {
-                    const p = new URLSearchParams(params);
-                    p.set("month", e.target.value);
-                    setParams(p, { replace: true });
-                  }}
-                  className="h-8 rounded-md border bg-transparent px-2 text-sm"
-                >
-                  {[...a.periods].reverse().map((p) => (
-                    <option key={p} value={p.slice(0, 7)}>
-                      {monthName(p, true)}
-                    </option>
-                  ))}
-                </select>
-              ) : undefined
-            }
-          >
-            <div className="space-y-4">
-              <StatStrip
-                items={[
-                  { label: "Attributed to customers", value: money(assigned, u), note: `${Math.round(share(assigned))}% of the month` },
-                  { label: "Shared", value: money(a.shared.amount, u), tone: a.shared.amount > 0.005 ? "unk" : undefined, note: "accounts several customers use" },
-                  { label: "Unattributed", value: money(a.unattributed.amount, u), tone: a.unattributed.amount > 0.005 ? "warn" : undefined, note: "no rule says whose" },
-                  { label: "Total, before credits", value: money(a.total, u), note: a.estimated ? "AWS still estimates this month" : "AWS's month" },
-                ]}
-              />
-              {gap !== null && Math.abs(gap) >= 0.01 && (
-                <p className="flex items-start gap-2 text-xs text-muted-foreground">
-                  <StatusIcon tone="info" className="mt-0.5 size-3.5" />
-                  <span>
-                    This total differs from the month in Trends ({money(ref!.gross, u)}) by {money(gap, u)}. Both are AWS's cost before credits for {monthName(a.period, true)}, read at different times
-                    {part?.at ? ` (this one ${agoText(part.at)}` : ""}
-                    {histPart?.at ? `, Trends ${agoText(histPart.at)})` : part?.at ? ")" : ""} while AWS was still updating the month. The newer read is the better figure.
-                  </span>
-                </p>
-              )}
-              {a.customers.length === 0 ? (
-                <p className="text-sm text-muted-foreground"><Explain>{"No cost is attributed to a customer this month. An AWS account that belongs to one customer, or an approved tag rule, attributes cost."}</Explain></p>
-              ) : (
-                <ul className="space-y-3">
-                  {a.customers.map((x) => (
-                    <li key={x.id} className="space-y-1">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="font-medium">{x.name}</span>
-                        <span className="tabular-nums">
-                          {money(x.amount, u)} <span className="text-muted-foreground">· {Math.round(share(x.amount))}%</span>
-                        </span>
-                      </div>
-                      <Meter percent={share(x.amount)} tone="info" label={`${x.name} share`} />
-                      <p className="text-xs text-muted-foreground">
-                        {x.byAccount ? `${money(x.byAccount, u)} by account` : ""}
-                        {x.byAccount && x.byTag ? " · " : ""}
-                        {x.byTag ? `${money(x.byTag, u)} by tag` : ""} · {x.how.slice(0, 3).join("; ")}
-                        {x.how.length > 3 ? ` and ${x.how.length - 3} more` : ""}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </Section>
-          <div className="grid gap-[22px] xl:grid-cols-2">
-            <Section title="Shared" description="Cost in accounts that several customers use, which no tag rule assigns. Never split by a guessed ratio.">
-              {a.shared.accounts.length === 0 ? (
-                <p className="text-sm text-muted-foreground">None this month.</p>
-              ) : (
-                <ul className="divide-y text-sm">
-                  {a.shared.accounts.map((s) => (
-                    <li key={s.account} className="flex items-start justify-between gap-3 py-2">
-                      <span>
-                        {s.name ?? s.account} <span className="font-mono text-xs text-muted-foreground">{s.account}</span>
-                        <span className="block text-xs text-muted-foreground">{s.reason}</span>
-                      </span>
-                      <span className="tabular-nums">{money(s.amount, u)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
-            <Section title="Unattributed" description="Cost OpsX can't place: accounts with no customer, tag values without a rule, or rules that conflict.">
-              {a.unattributed.items.length === 0 ? (
-                <p className="text-sm text-muted-foreground">None this month.</p>
-              ) : (
-                <ul className="divide-y text-sm">
-                  {a.unattributed.items.map((s) => (
-                    <li key={`${s.account}|${s.reason}`} className="flex items-start justify-between gap-3 py-2">
-                      <span>
-                        {s.name ?? s.account} <span className="font-mono text-xs text-muted-foreground">{s.account}</span>
-                        <span className="block text-xs text-muted-foreground">{s.reason}</span>
-                      </span>
-                      <span className="tabular-nums">{money(s.amount, u)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
-          </div>
-          <Section title="How cost is allocated" description="The rules behind the figures above.">
-            <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
-              <li>An AWS account linked to exactly one customer: all its cost is that customer's. Accounts are linked in Accounts &amp; Access.</li>
-              <li>
-                Otherwise, the allocation tag key:{" "}
-                {a.key ? (
-                  <>
-                    <code className="font-mono text-foreground">{a.key}</code>, used by {a.rules} approved tag rule{a.rules === 1 ? "" : "s"}
-                    {a.tagCoverage !== null ? `; rules placed ${Math.round(a.tagCoverage * 100)}% of the cost that needs a tag this month` : ""}.
-                  </>
-                ) : (
-                  "none yet: no approved customer tag rule exists, so cost in shared accounts stays shared."
-                )}
-              </li>
-              {a.unusedKeys.length > 0 && (
-                <li>
-                  Not used for cost: {a.unusedKeys.map((k) => `"${k}"`).join(", ")}. One key only, because grouping by two keys counts the same cost twice.
-                </li>
-              )}
-              <li>AWS attributes cost to a tag only after the key is activated as a cost allocation tag in the Billing console (by the payer account), and only from that day on. OpsX never activates it.</li>
-              {Math.abs(a.checks) >= 0.01 && <li className="text-status-warn">The buckets differ from the total by {money(a.checks, u)} (rounding). </li>}
-            </ul>
-          </Section>
-        </>
-      )}
     </div>
   );
 }

@@ -1034,15 +1034,6 @@ function Overview({ customerId }: { customerId: string }) {
           tone={extra.backup.tone}
           note={extra.backup.note}
         />
-        <Kpi
-          label="AWS cost this month"
-          to="/aws/cost"
-          value={extra.cost.value}
-          unit={extra.cost.unit}
-          tone={extra.cost.tone}
-          note={extra.cost.note}
-          title="AWS cost before credits, attributed by OpsX rules (an account of this customer or an approved tag rule). Not what the customer is charged."
-        />
       </KpiStrip>
       <CustomerProblemsAndServers customerId={id} backups={extra} />
       {/* No row of links here: every other view of this customer is a tab above, already scoped to them. */}
@@ -1332,24 +1323,13 @@ interface Extras {
   backupError: unknown;
   engineer: boolean;
   backup: { value: ReactNode; unit?: string; tone: Tone; note: string };
-  cost: { value: ReactNode; unit?: string; tone?: Tone; note: string };
 }
 function useCustomerExtras(customerId: string): Extras {
   const { me } = useAuth();
   const engineer = !!me && me.user.role !== "viewer";
-  const limited = !!me?.limited;
   const rec = useLoad(
     () => (engineer ? api.get<{ servers: RecServer[]; items: RecItem[]; setup: { ready: boolean } }>("/recovery/workspace") : Promise.resolve(null)),
     [engineer],
-  );
-  const billing = useLoad(() => (limited ? Promise.resolve(null) : api.get<Array<{ id: string }>>("/aws/billing")), [limited]);
-  const bid = billing.data?.[0]?.id ?? null;
-  const fin = useLoad(
-    () =>
-      bid
-        ? api.get<{ unit: string; allocation: { estimated: boolean; customers: Array<{ id: string; amount: number }> } }>(`/aws/billing/${bid}/finance`)
-        : Promise.resolve(null),
-    [bid],
   );
   const servers = rec.data
     ? rec.data.servers.filter((s) => s.group === `customer:${customerId}`).map((s) => ({ ...s, items: rec.data!.items.filter((i) => i.serverId === s.id) }))
@@ -1373,25 +1353,7 @@ function useCustomerExtras(customerId: string): Extras {
                 tone: failing ? "warn" : saved === items.length ? "ok" : "warn",
                 note: failing ? `${failing} failed, incomplete or out of date` : saved < items.length ? `${items.length - saved} not saved yet` : "Every discovered item has a usable backup",
               };
-  const line = fin.data?.allocation.customers.find((c) => c.id === customerId) ?? null;
-  const cost: Extras["cost"] = limited
-    ? { value: "—", note: "Not shown to accounts limited to some customers" }
-    : billing.error || fin.error
-      ? { value: "—", tone: "unk", note: "Couldn't read AWS billing" }
-      : !billing.data
-        ? { value: "—", note: "Reading…" }
-        : !bid
-          ? { value: "—", note: "No AWS billing connection" }
-          : !fin.data
-            ? { value: "—", note: "Reading…" }
-            : !line
-              ? { value: "—", note: "No cost attributed: no account or tag rule for this customer" }
-              : {
-                  value: Math.round(line.amount).toLocaleString("en-GB"),
-                  unit: fin.data.unit,
-                  note: `${fin.data.allocation.estimated ? "Estimated, " : ""}by OpsX's attribution rules, before credits`,
-                };
-  return { servers, backupError: rec.error, engineer, backup, cost };
+  return { servers, backupError: rec.error, engineer, backup };
 }
 
 const rankP = (p: { condition: string; state: string }) => (p.condition === "broken" && p.state === "active" ? 0 : p.condition === "broken" ? 1 : p.condition === "degraded" ? 2 : 3);

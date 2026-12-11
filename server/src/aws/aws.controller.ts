@@ -363,7 +363,7 @@ export class AwsController {
       // Each refusal with its cause, read from AWS's own wording (an SCP is never "add this IAM permission").
       rows: rows.map((r) => ({
         ...r,
-        denial: r.state === "denied" || r.state === "not_enabled" ? denialCause(r.error, r.state) : null,
+        denial: r.state === "denied" || r.state === "not_enabled" || r.state === "failed" ? denialCause(r.error, r.state) : null,
       })),
       collector: collectorState,
       global: GLOBAL,

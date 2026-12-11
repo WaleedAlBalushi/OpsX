@@ -7,7 +7,8 @@ import { usePageControls, useScope } from "../../scope";
 import { useLoad } from "../../ui";
 import { typeLabel } from "../../pages/AwsDiscovery";
 import { NextSteps, ManagePanel, type NextStep } from "../../pages/AwsControl";
-import { Cost, Monitoring, Network as NetworkView, Security, Storage, Summary, type R360 } from "../../pages/AwsResource360";
+import { Monitoring, Security, Storage, Summary, type R360 } from "../../pages/AwsResource360";
+import { NetworkPanel } from "../aws/network-rules";
 import { ActivityV3, RelationsV3 } from "../aws/resource-parts";
 import { ResourceWorkspace } from "../../pages/AwsResourceWorkspace";
 import { Badge } from "@/components/ui/badge";
@@ -66,7 +67,6 @@ function Resource({ x }: { x: R360 }) {
     ...(x.storage ? ["storage"] : []),
     "security",
     "monitoring",
-    "cost",
     "activity",
     "relations",
     ...(r.row && ["ec2_instance", "ebs_volume", "ebs_snapshot", "ami", "security_group"].includes(r.type) ? ["manage"] : []),
@@ -146,7 +146,9 @@ function Resource({ x }: { x: R360 }) {
 }
 
 // Phase 5 rebuild, stage C2 (PHASE5_AWS_REVIEW.md §4): one page instead of ten tabs. What matters first (risks, what
-// changed, actions), then how it connects, then health, cost and every raw field on demand. The sections are the same
+// changed, actions), then the network as boxes (part 2: placement, one permitted-traffic table, routes, ACL,
+// interfaces), how it connects beside health and metrics, storage, and every raw field on demand. No cost here: cost
+// analysis lives in Cloud › Cost. The sections are the same
 // components as before, so nothing is lost; an old ?tab= link opens and scrolls to its section.
 function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string | null; canManage: boolean; canvas: string | null; note: (k: string) => number | undefined }) {
   const r = x.resource;
@@ -198,26 +200,31 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
           )}
         </div>
       </div>
-      <div id="r360-relations">
-        <Section title="How it connects" description={note("relations") ? `${note("relations")} thing${note("relations") === 1 ? "" : "s"} depend on it` : "What it uses and what uses it, each link with its evidence"}>
-          <RelationsV3 x={x} />
-        </Section>
-      </div>
-      <Fold id="monitoring" title="Health and metrics" sub={`${x.monitoring.alarms.length} alarm${x.monitoring.alarms.length === 1 ? "" : "s"} defined`}>
-        <Monitoring x={x} />
-      </Fold>
-      <Fold id="cost" title="Cost" sub="what OpsX can attribute to it">
-        <Cost x={x} />
-      </Fold>
       {x.network && (
-        <Fold id="network" title="Network" sub={x.network.subnet ? x.network.subnet.name : undefined}>
-          <NetworkView x={x} />
-        </Fold>
+        <div id="r360-network" className="scroll-mt-20">
+          <Section title="Network" description="Where it sits and what traffic its configuration permits">
+            <NetworkPanel n={x.network} />
+          </Section>
+        </div>
       )}
+      <div className="grid gap-[22px] xl:grid-cols-2">
+        <div id="r360-relations" className="min-w-0 scroll-mt-20">
+          <Section title="How it connects" description={note("relations") ? `${note("relations")} thing${note("relations") === 1 ? "" : "s"} depend on it` : "What it uses and what uses it, each link with its evidence"}>
+            <RelationsV3 x={x} />
+          </Section>
+        </div>
+        <div id="r360-monitoring" className="min-w-0 scroll-mt-20">
+          <Section title="Health and metrics" description={`${x.monitoring.alarms.length} alarm${x.monitoring.alarms.length === 1 ? "" : "s"} defined · CloudWatch`}>
+            <div className="legacy"><Monitoring x={x} /></div>
+          </Section>
+        </div>
+      </div>
       {x.storage && (
-        <Fold id="storage" title="Storage" sub={`${x.storage.volumes.length} volume${x.storage.volumes.length === 1 ? "" : "s"}`}>
-          <Storage x={x} />
-        </Fold>
+        <div id="r360-storage" className="scroll-mt-20">
+          <Section title="Storage" description={`${x.storage.volumes.length} volume${x.storage.volumes.length === 1 ? "" : "s"} attached`}>
+            <div className="legacy"><Storage x={x} /></div>
+          </Section>
+        </div>
       )}
       <Fold id="summary" title="Evidence: every field read from AWS" sub="with its source and read time">
         <Summary x={x} />
