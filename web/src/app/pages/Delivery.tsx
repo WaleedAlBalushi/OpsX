@@ -203,7 +203,7 @@ export function DeliveryPage() {
         <Section title="What to check" description={`Times are the customer's (${tz}). Up to 31 days. Read-only; every check is kept and audited.`}>
           <form className="flex flex-col gap-4" onSubmit={run}>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <fieldset className="flex min-w-0 flex-col gap-2">
+              <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
                 <legend className="mb-2 text-sm font-medium text-foreground">Source</legend>
                 {!scope && (
                   <select aria-label="Customer" className="h-9 rounded-md border bg-transparent px-2 text-sm" value={customerId} onChange={(e) => { setCustomerId(e.target.value); setSubject(""); }} required>
@@ -239,7 +239,7 @@ export function DeliveryPage() {
                 </datalist>
                 {subject && !known && list.length > 0 && <p className="text-xs text-status-warn">Not in this customer's reported {KIND_LABEL[kind].toLowerCase()}s. The check still runs, and an unknown name finds nothing.</p>}
               </fieldset>
-              <fieldset className="flex min-w-0 flex-col gap-2">
+              <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
                 <legend className="mb-2 text-sm font-medium text-foreground">Time window</legend>
                 <div role="group" aria-label="Quick windows" className="flex flex-wrap gap-1.5">
                   {PRESETS.map((p) => (

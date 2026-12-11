@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Download, FileSpreadsheet, ImageDown, Printer } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../../api";
 import { TERMS } from "../../meaning";
 import { usePortfolio } from "../../portfolio";
@@ -227,11 +227,14 @@ export function MatrixPage() {
       ? "Log-type monitoring isn't set up for this customer"
       : lostHosts.size
         ? `${lostHosts.size} host${lostHosts.size > 1 ? "s" : ""} lost an expected log type`
-        : `No host lost an expected log type (${mon?.approved ?? ""} watched)`;
+        : unknownHosts.size
+          ? `${unknownHosts.size} host${unknownHosts.size > 1 ? "s" : ""} can't be evaluated right now`
+          : `No host lost an expected log type (${mon?.approved ?? ""} watched)`;
+  // No fresh evidence is Unknown, never "nothing lost" in green (core rule).
   return (
     <TelemetryFrame
       title={title}
-      tone={data ? (lostHosts.size ? "bad" : notSetUp ? "unk" : "ok") : undefined}
+      tone={data ? (lostHosts.size ? "bad" : notSetUp || unknownHosts.size ? "unk" : "ok") : undefined}
       sub={
         notSetUp
           ? `No log type is approved yet, so OpsX can't say whether any host lost one. ${mon ? `${mon.proposed} proposed, waiting for approval · ${mon.learning} still learning · ${mon.hostCheck} watched by their host check.` : ""}`
@@ -1134,9 +1137,11 @@ export function TelemetryFleetPage({ mode }: { mode?: "matrix" | "history" | "de
   const { scope } = useScope();
   const navigate = useNavigate();
   // A customer chosen in the header: the per-customer views open in its workspace (overview → investigation).
+  // An address that says "all customers" wins over the header's previous choice (it is applied a moment later).
+  const askedAll = new URLSearchParams(useLocation().search).get("customer") === "all";
   useEffect(() => {
-    if (scope) navigate(`/customers/${scope}/telemetry${mode ? `?mode=${mode}` : ""}`, { replace: true });
-  }, [scope, mode, navigate]);
+    if (scope && !askedAll) navigate(`/customers/${scope}/telemetry${mode ? `?mode=${mode}` : ""}`, { replace: true });
+  }, [scope, mode, navigate, askedAll]);
   const { data, error } = useLoad(() => api.get<FleetRow[]>("/telemetry/fleet"), []);
   const [term, setTerm] = useState("");
   const [focus, setFocus] = useState("");

@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useScope } from "../scope";
 
 // Owner decision (30 Nov): the customer chosen in the header is a filter, not a move. A shared page (Problems,
@@ -19,8 +19,9 @@ export function ForCustomer({ children }: { section: string; mode?: string; chil
 export function CustomerOnly({ section, mode, overview }: { section: string; mode: string; overview: string }) {
   const { scope } = useScope();
   const navigate = useNavigate();
+  const all = new URLSearchParams(useLocation().search).get("customer") === "all";
   useEffect(() => {
-    if (scope) navigate(`/customers/${scope}/${section}?mode=${mode}`, { replace: true });
-  }, [scope, section, mode, navigate]);
-  return scope ? null : <Navigate to={overview} replace />;
+    if (scope && !all) navigate(`/customers/${scope}/${section}?mode=${mode}`, { replace: true });
+  }, [scope, section, mode, navigate, all]);
+  return scope && !all ? null : <Navigate to={overview} replace />;
 }

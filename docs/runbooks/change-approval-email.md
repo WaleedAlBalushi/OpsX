@@ -1,7 +1,7 @@
-# Runbook: change approvals by email and Slack
+# Runbook: change approvals and notifications by email
 
 For Change Management C5 (`docs/CHANGE_MANAGEMENT_PLAN.md`). The request always waits in OpsX (Pending approvals);
-email and Slack only bring the approver to it. The approver must be an OpsX user (SOC lead or admin) and signs in with
+email only brings the approver to it. The approver must be an OpsX user (SOC lead or admin) and signs in with
 username and password before deciding. A decision link is single-use, only for that approver, for that version of the
 request, and expires after 72 hours; OpsX stores only a hash of it.
 
@@ -55,12 +55,15 @@ setup.
 Disconnecting a Gmail mailbox revokes OpsX's permission at Google; for Microsoft, also remove the app in the user's
 account (My Apps) if wanted.
 
-## 3. Slack (optional)
-Any Slack connection (incoming webhook) can receive the request summary with a link to the request in OpsX. Deciding
-always happens in OpsX; Slack buttons would need OpsX reachable from the internet.
+## 3. Notifications (email only)
+Slack was removed (owner, 11 Dec 2026): email is the only notification channel. New alarms, alarms that get worse,
+verified recoveries and backup failures are emailed through the organization sender to every active SOC lead and
+admin with an address. Each attempt and its delivery status is listed in Settings › Connections › Notifications
+(Recent notifications, table `notification_log`). "Send test email" sends one message to your own address. Slack
+connections made before stay listed under Manage, unused; an admin may remove them. Nothing was deleted.
 
 ## 4. Using it
 In the request form, section **7 · Approval & notifications**: the approver (OpsX SOC lead or admin), people to notify
 (To / CC: they read, they can't approve), the sender, **Preview the emails**, then **Submit and send**. On a submitted
-request the same section changes recipients, previews, sends again or posts to Slack. Every email and the mail
+request the same section changes recipients, previews, sends again. Every email and the mail
 service's answer are in **Delivery** on the request; sends and decisions (with their channel) are in the timeline.

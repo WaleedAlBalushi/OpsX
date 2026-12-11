@@ -144,7 +144,9 @@ check "customer shows its day zone" '"timezone":"Asia/Bahrain"' "$(call "$JAR" G
 check "no issues without checks is not called all clear" '"watching":{"checks":0,"health":0}' "$(call "$JAR" GET /issues)"
 check "telemetry page answers" 'HTTP200' "$(call "$JAR" GET /telemetry)"
 check "infrastructure lists Splunk servers" '"name":"Fake Splunk"' "$(call "$JAR" GET /infrastructure)"
-check "test message only for Slack webhooks" 'HTTP400' "$(call "$JAR" POST "/connections/$SID/notify-test")"
+check "test message only for an email sender (Slack removed)" 'Only an email sender' "$(call "$JAR" POST "/connections/$SID/notify-test")"
+check "a new Slack connection is refused" 'HTTP400' "$(call "$JAR" POST /connections '{"kind":"slack","name":"old","host":"hooks.slack.com","port":443,"secret":"https://hooks.slack.com/services/T0/B0/x"}')"
+check "notification history answers" 'HTTP200' "$(call "$JAR" GET /connections/notifications/log)"
 check "control tower answers, Unknown without evidence" '"slo":null' "$(call "$JAR" GET "/control-tower?days=7")"
 dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO assurance_results (baseline_item_id, customer_id, condition, evidence, expected, explanation, detail)
   SELECT id, customer_id, 'broken', 'fresh', 'x', 'No new events from host PCERF-L for 40 min.', '{\"silentMinutes\":40}' FROM baseline_items WHERE kind = 'telemetry_host' AND status = 'approved';
@@ -222,6 +224,13 @@ check "fleet topology answers" '"key":"opsx"' "$(call "$JAR" GET /topology/fleet
 check "source matrix answers" '"totalHosts":' "$(call "$JAR" GET "/telemetry/matrix?customerId=$CID")"
 check "reporting history answers" '"buckets":[' "$(call "$JAR" GET "/telemetry/history?customerId=$CID&hours=24")"
 check "ingestion for all customers answers" '"allowances":[' "$(call "$JAR" GET /ingestion/fleet)"
+echo "Part 2: global overviews and customer analysis"
+FLEET=$(call "$JAR" GET /telemetry/fleet)
+check "telemetry fleet: one row per customer" '"hosts_blind":' "$FLEET"
+check "telemetry fleet: a broken host counts as missing, by name" '"hosts_bad":1' "$FLEET"
+check "ingestion breakdown: nothing counted before a Splunk is the customer's" '"complete":false' "$(call "$JAR" GET "/customers/$CID/ingestion/breakdown")"
+check "ingestion breakdown: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET "/customers/$CID/ingestion/breakdown")"
+check "telemetry fleet: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /telemetry/fleet)"
 check "blind spots answer" '"workerGaps":[' "$(call "$JAR" GET /console/blindspots)"
 check "what changed answers" '"rows":[' "$(call "$JAR" GET "/console/changed?hours=24")"
 check "forwarders answer" 'HTTP200' "$(call "$JAR" GET /splunk/forwarders)"
@@ -583,6 +592,7 @@ MGR=$(sed -E 's/^\[\{"id":"([^"]+)".*/\1/' <<<"$MGRS")
 check "a proposal needs a reason" 'HTTP400' "$(call "$JAR2" POST /change-history/share "{\"to\":\"$MGR\",\"kind\":\"proposed\",\"title\":\"Restart smoke Splunk\",\"email\":false}")"
 check "nobody sends to someone who can't decide" 'HTTP400' "$(call "$JAR" POST /change-history/share "{\"to\":\"$EID\",\"kind\":\"proposed\",\"title\":\"x\",\"reason\":\"because\",\"email\":false}")"
 check "a proposal is delivered in OpsX, secrets removed" '"channel":"opsx","ok":true' "$(call "$JAR2" POST /change-history/share "{\"to\":\"$MGR\",\"kind\":\"proposed\",\"title\":\"Restart smoke Splunk\",\"reason\":\"queue blocked\",\"email\":false,\"context\":{\"proposed\":{\"token\":\"smoke-secret-value-2\"}}}")"
+check "sharing never posts to Slack, even when asked" '0' "$(call "$JAR2" POST /change-history/share "{\"to\":\"$MGR\",\"kind\":\"done\",\"title\":\"x\",\"email\":false,\"slack\":true}" >/dev/null; dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM change_shares WHERE delivery::text LIKE '%slack%'")"
 check "the manager finds it in Shared with me" 'Restart smoke Splunk' "$(call "$JAR" GET '/change-history/shared?box=inbox')"
 check "shared evidence holds no secret" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM change_shares WHERE evidence::text LIKE '%smoke-secret-value-2%'")"
 check "sending is recorded too" 'change.shared' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT action FROM audit_log WHERE action = 'change.shared' LIMIT 1")"

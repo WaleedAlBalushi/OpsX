@@ -172,9 +172,11 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, linkFor = (s) => `
                     <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-muted-foreground"><ServerIcon className="size-4" /></span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-mono text-sm font-medium text-foreground" title={s.name}>{s.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{s.os === "linux" ? "Linux" : "Windows"}{s.environment ? ` · ${s.environment}` : ""}{s.address ? ` · ${s.address}` : ""}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {showCustomer && <span className={cn(s.customer_id ? "text-foreground" : "")} title={s.customer_id ? "Belongs to this customer" : "Serves several customers"}>{s.customer_name ?? "Shared"} · </span>}
+                        {s.os === "linux" ? "Linux" : "Windows"}{s.environment ? ` · ${s.environment}` : ""}{s.address ? ` · ${s.address}` : ""}
+                      </span>
                     </span>
-                    {showCustomer && <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[11px]", s.customer_id ? "text-foreground" : "border-dashed text-muted-foreground")} title={s.customer_id ? "Belongs to this customer" : "Serves several customers"}>{s.customer_name ?? "Shared"}</span>}
                   </div>
                   <dl className="flex flex-col gap-2">
                     {line("Splunk", sp ? { tone: "ok", word: sp.name, detail: s.splunk_host ? `host ${s.splunk_host}` : "Splunk on this server" } : { tone: "unk", word: "None linked", detail: "No Splunk environment on this server" })}

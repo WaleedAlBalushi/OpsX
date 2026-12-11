@@ -101,7 +101,7 @@ Tick, then **Save schedule**: daily, weekly or monthly at given times, or every 
 - It covers what is ticked **now and later**: a new server in a ticked group, a new folder on a ticked server.
 - **Run now, edit, pause, resume, remove** (removing keeps the backups).
 - One backup per server at a time, at most `OPSX_BACKUP_CONCURRENCY` (default 3) at once; nothing queued twice.
-- Failed runs are retried with a growing wait; an interrupted run resumes. After the last retry a notice goes to Slack
+- Failed runs are retried with a growing wait; an interrupted run resumes. After the last retry a notice is emailed to the SOC leads and admins
   and the audit log.
 - **Retention: keep N copies per item** (default 7). Only complete, checked copies count, so failed or incomplete newer
   runs never push out the last good one, and the last usable copy is never removed. Copies made with *Back up now* are

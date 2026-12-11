@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 // One matrix for every "rows × columns of states" view (final improvements part 2): the telemetry host × log type
 // matrix, AWS coverage by Region × collector. Readable on purpose:
-// - column names are angled 40°, full name on hover, never written vertically;
+// - column names are angled 55°, full name on hover, never written vertically;
 // - the header row and the first column stay in view while you scroll, inside a bounded box;
 // - a row is one line of name plus one line of context, at a fixed height; long names truncate with the full name on
 //   hover and in the inspector;
@@ -75,8 +75,8 @@ export function StateMatrix({
   }, [full]);
   let lastGroup: string | undefined;
   const longest = Math.min(26, Math.max(8, ...cols.map((c) => c.label.length)));
-  // Header height follows the longest (clipped) column name at 40°: about 0.64 × its width plus the base.
-  const headH = Math.round(longest * 6.2 * 0.64 + 34);
+  // Header height follows the longest (clipped) column name at 55°: about 0.82 × its width plus the base.
+  const headH = Math.round(longest * 6.6 * 0.82 + 22);
   return (
     <div className={cn("flex min-w-0 flex-col gap-2", full && "fixed inset-0 z-50 bg-background p-4 sm:p-6")} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? label : undefined}>
       <div className="flex flex-wrap items-center gap-2">
@@ -89,17 +89,19 @@ export function StateMatrix({
         <table className="border-separate border-spacing-0 text-xs" aria-label={label}>
           <thead>
             <tr>
-              <th scope="col" style={{ height: headH }} className="sticky top-0 left-0 z-30 w-64 min-w-64 border-r border-b bg-card px-3 pb-2 text-left align-bottom text-[11px] font-medium text-muted-foreground">
+              <th scope="col" style={{ height: headH, zIndex: 40 + cols.length }} className="sticky top-0 left-0 w-64 min-w-64 border-r border-b bg-card px-3 pb-2 text-left align-bottom text-[11px] font-medium text-muted-foreground">
                 {rowHead}
               </th>
-              {cols.map((c) => (
-                <th key={c.key} scope="col" style={{ height: headH }} className={cn("sticky top-0 z-20 w-8 min-w-8 border-b bg-card p-0 align-bottom", sel?.col === c.key && "bg-primary/10")}>
+              {cols.map((c, i) => (
+                // Earlier columns stack above later ones: an angled name runs up and to the right over its neighbours.
+                <th key={c.key} scope="col" style={{ height: headH, width: 36, minWidth: 36, maxWidth: 36, zIndex: 20 + cols.length - i }} className={cn("sticky top-0 border-b bg-card p-0 align-bottom", sel?.col === c.key && "bg-primary/10")}>
+                  {/* Absolutely placed, so the angled name never widens its column. */}
                   <button
                     type="button"
                     title={`${c.label}: show it across every row`}
                     onClick={() => onCol?.(c.key)}
                     className={cn(
-                      "ox-matrix-col block origin-bottom-left translate-x-4 -rotate-[40deg] truncate pb-1.5 text-left font-normal text-muted-foreground hover:text-foreground focus-visible:text-foreground focus-visible:outline-none",
+                      "ox-matrix-col absolute bottom-2 left-1/2 block origin-bottom-left -rotate-[55deg] truncate text-left font-normal whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:text-foreground focus-visible:outline-none",
                       sel?.col === c.key && "font-medium text-primary",
                     )}
                     style={{ width: longest * 6.6 }}

@@ -12,7 +12,7 @@ export interface ExportMeta {
 }
 
 const stamp = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
-const cell = (v: unknown) => {
+export const cell = (v: unknown) => {
   const s = v === null || v === undefined ? "" : String(v);
   // Quote everything that needs it; a leading = + - @ is neutralised so a spreadsheet never runs it as a formula.
   const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;

@@ -110,6 +110,9 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
       ...past.map((d) => ["Day", d.day, d.mib.toFixed(3), "", "", "", ""]),
     ]);
   const err = usage.error ?? split.error;
+  // Unread data is unknown, never 0 (core rule): with a Splunk part unreadable, no total, comparison or advice is shown.
+  const known = !!b && !!u && b.complete && u.errors.length === 0;
+  const unknown = (note: string) => ({ value: "—", note });
   return (
     <div ref={box} className="flex flex-col gap-5">
       <Section
@@ -124,12 +127,18 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
             {(!b.complete || u.errors.length > 0) && (
               <p className="flex items-start gap-2 rounded-lg border border-status-warn/40 bg-status-warn/5 px-3 py-2 text-sm">
                 <StatusIcon tone="unk" className="mt-0.5" />
-                Not every Splunk part could be read, so totals below are incomplete, never smaller numbers that look real. {[...b.errors, ...u.errors].slice(0, 3).join(" · ")}
+                Not every Splunk part could be read, so totals below are incomplete, never smaller numbers that look real. {[...new Set([...b.errors, ...u.errors])].slice(0, 3).join(" · ")}
               </p>
             )}
             <StatStrip
               className="lg:grid-cols-5"
-              items={[
+              items={!known ? [
+                { label: "Today so far", ...unknown("unknown: a Splunk part can't be read") },
+                { label: "Average day, last 7", ...unknown("unknown") },
+                { label: "Last 30 days", ...unknown("unknown") },
+                { label: "This month", ...unknown("no estimate without complete data") },
+                { label: "Days over allowance", ...unknown(allow ? "unknown" : "no allowance set") },
+              ] : [
                 { label: "Today so far", value: size(b.totals.today), note: `${signed(change(b.totals.today, b.totals.yesterday))} vs same hours yesterday · measured` },
                 { label: "Average day, last 7", value: a7 === null ? "—" : size(a7), note: p7 && a7 !== null ? `${signed(change(a7, p7))} vs the 7 days before` : "needs 14 measured days to compare" },
                 { label: "Last 30 days", value: size(total30), note: `${past.length} measured days · median ${med === null ? "—" : size(med)}` },
@@ -143,11 +152,11 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
                   <div role="group" aria-label="Group by" className="inline-flex h-8 rounded-md border p-0.5">
                     {(["sourcetypes", "hosts", "indexes"] as By[]).map((k) => (
                       <button key={k} type="button" aria-pressed={by === k} onClick={() => { setBy(k); setAll(false); }} className={cn("rounded px-3 text-xs text-muted-foreground hover:text-foreground", by === k && "bg-accent font-medium text-foreground")}>
-                        {BY_LABEL[k]}s
+                        {k === "indexes" ? "Indexes" : `${BY_LABEL[k]}s`}
                       </button>
                     ))}
                   </div>
-                  <Input type="search" aria-label={`Search ${BY_LABEL[by].toLowerCase()}s`} placeholder={`Search ${BY_LABEL[by].toLowerCase()}s`} className="ml-auto h-8 w-48" value={term} onChange={(e) => setTerm(e.target.value)} />
+                  <Input type="search" aria-label={`Search ${BY_LABEL[by].toLowerCase()}s`} placeholder={`Search ${by === "indexes" ? "indexes" : `${BY_LABEL[by].toLowerCase()}s`}`} className="ml-auto h-8 w-48" value={term} onChange={(e) => setTerm(e.target.value)} />
                 </div>
                 <div className="overflow-x-auto rounded-xl border bg-card">
                   <Table>
@@ -194,7 +203,7 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
                       )}
                     </TableBody>
                   </Table>
-                  {list.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">{term ? "Nothing matches." : "Nothing measured in the last 8 days."}</p>}
+                  {list.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">{term ? "Nothing matches." : !known ? "Unknown while a Splunk part can't be read." : "Nothing measured in the last 8 days."}</p>}
                 </div>
                 {list.length > 12 && (
                   <button type="button" onClick={() => setAll(!all)} className="self-start text-sm text-primary hover:underline">{all ? "Show the top 12" : `Show all ${list.length}`}</button>
@@ -203,7 +212,9 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
               <div className="flex min-w-0 flex-col gap-4">
                 <div>
                   <h3 className="mb-2 text-sm font-medium text-foreground">What to look at</h3>
-                  {recs.length ? (
+                  {!known ? (
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground"><StatusIcon tone="unk" /> Nothing can be judged until every part of the customer's data is read.</p>
+                  ) : recs.length ? (
                     <ul className="space-y-2">
                       {recs.slice(0, 6).map((r) => (
                         <li key={r.text} className="flex items-start gap-2 text-sm">
@@ -218,7 +229,9 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
                 </div>
                 <div>
                   <h3 className="mb-2 text-sm font-medium text-foreground">Unusual days · last 30</h3>
-                  {med === null ? (
+                  {!known ? (
+                    <p className="text-sm text-muted-foreground">Unknown while a Splunk part can't be read.</p>
+                  ) : med === null ? (
                     <p className="text-sm text-muted-foreground">Not enough measured days.</p>
                   ) : unusual.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Every measured day was within half to one and a half times the median ({size(med)}).</p>
