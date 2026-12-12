@@ -32,6 +32,7 @@ How each suite works: [testing](README.md).
 |---|---|---|
 | A billing unit test failed after updating vitest | The test assumed a package was missing that is installed | The test replaces the package itself |
 | "A private key reached the state folder" in the agent test | The test was older than the agent's own key, which belongs there | The test allows only that key, checks that it is private, and now also looks inside the compressed inventory |
+| `npm run build` in `web` failed on a fresh clone | Three tests imported `vitest`, which `web` doesn't declare. On the development machine a leftover folder hid it. The Docker build was never affected | `web/src/test-globals.d.ts` declares what tests use |
 
 ## 3. Not tested in this release
 

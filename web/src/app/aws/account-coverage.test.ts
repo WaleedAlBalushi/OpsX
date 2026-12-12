@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import { kindOf, services, tally } from "./account-coverage";
 
 const row = (collector: string, region: string, state: string, cause?: string, extra: Record<string, unknown> = {}) => ({

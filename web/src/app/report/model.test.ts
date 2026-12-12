@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import { docCsv, isWay, isWide, paginate, splitColumns, squash, tidy, worstOf, type Piece, type ReportDoc } from "./model";
 
 const whole = (h: number, keepWithNext = false): Piece => ({ head: 0, rows: [], rest: h, keepWithNext });
