@@ -8,7 +8,7 @@ import { agoText } from "../status";
 import { logFilterFor, logTokens } from "../conf-text";
 import { Explain } from "../explain";
 
-// Phase 4 additions to the explorers: what a setting means (from the server's own Splunk spec file), the Splunk
+// Additions to the explorers: what a setting means (from the server's own Splunk spec file), the Splunk
 // service as Splunk Control last read it, related splunkd.log lines, and Save as evidence to an investigation.
 
 const enc = encodeURIComponent;
@@ -140,7 +140,7 @@ interface Win { text: string; offset: number; end: number; size: number; mtime: 
 /**
  * Recent splunkd.log lines from the components that act on this .conf (read on request). Under the viewer, and in an
  * investigation's Related panel. With `evidenceUrl`, the lines can be saved as a log excerpt: OpsX reads and filters
- * them again on the server (IA restructure S4).
+ * them again on the server.
  */
 export function RelatedLogs({ base, conf, fileName, evidenceUrl, situation }: { base: string; conf: string | null; fileName: string; evidenceUrl?: string; situation?: string | null }) {
   const [open, setOpen] = useState(true);

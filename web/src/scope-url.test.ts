@@ -34,7 +34,7 @@ describe("customer and time window in the address", () => {
     expect(fillScope("?view=quality", null, 168)).toBe("?view=quality&customer=all&hours=168");
     expect(fillScope(`?customer=${ID}&hours=6`, null, 24)).toBe(null);
   });
-  it("adds only what the page uses (Part 4: no customer on AWS, nothing on settings)", () => {
+  it("adds only what the page uses (no customer on AWS, nothing on settings)", () => {
     expect(fillScope("", ID, 24, { customer: false, time: true })).toBe("?hours=24");
     expect(fillScope("?view=x", ID, 24, { customer: false, time: false })).toBe(null);
     expect(fillScope("?hours=6", ID, 24, { customer: false, time: true })).toBe(null);

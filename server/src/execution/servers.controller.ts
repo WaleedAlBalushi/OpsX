@@ -97,6 +97,7 @@ const dup = (e: unknown) => {
 
 @Controller("servers")
 export class ServersController {
+  // Every registered server with its customer, channels and capabilities.
   @Get()
   async list() {
     return serversWithAccess();
@@ -114,7 +115,7 @@ export class ServersController {
       customer: string | null;
     }>(
       `SELECT r.resource_id AS instance_id, r.name, r.region, r.state,
-         -- Part 4: a suggested owner only when the account is dedicated to one customer (was: any linked customer).
+         -- A suggested owner only when the account is dedicated to one customer (was: any linked customer).
          (SELECT ac.customer_id FROM aws_account_owners ac WHERE ac.account_id = r.account_id) AS customer_id,
          (SELECT c.name FROM aws_account_owners ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = r.account_id) AS customer
        FROM aws_resources r
@@ -137,6 +138,7 @@ export class ServersController {
     return { aws, splunk };
   }
 
+  // One server with its bindings, capabilities and recent runs.
   @Get(":id")
   async get(@Param("id") id: string) {
     const [v] = await serversWithAccess(uuid(id));
@@ -144,6 +146,7 @@ export class ServersController {
     return v;
   }
 
+  // Register a server by address, or by EC2 instance id.
   @Post()
   @Roles(...LEAD)
   async create(@Body() body: B, @Req() req: AuthedRequest) {
@@ -174,6 +177,7 @@ export class ServersController {
     return row;
   }
 
+  // Change a server's details, customer, environment or linked Splunk.
   @Put(":id")
   @Roles(...LEAD)
   async update(
@@ -269,6 +273,7 @@ export class ServersController {
     return checkAccess(again!, route);
   }
 
+  // Remove a server registered by hand, with its bindings and agent set-ups. One made by Add connection is disconnected there.
   @Delete(":id")
   @Roles(...LEAD)
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -355,6 +360,7 @@ function selector(body: B): Selector {
 
 @Controller("execution-bindings")
 export class ExecutionBindingsController {
+  // Which connection reaches which server, with the result of its last access check.
   @Get()
   async list() {
     const rows = await query(
@@ -367,6 +373,7 @@ export class ExecutionBindingsController {
     return { bindings: rows, connections: await execConnections() };
   }
 
+  // Bind an SSH or SSM connection to a server or to servers matching a selector.
   @Post()
   @Roles("admin")
   async create(@Body() body: B, @Req() req: AuthedRequest) {
@@ -409,6 +416,7 @@ export class ExecutionBindingsController {
     return row;
   }
 
+  // Switch a binding on or off.
   @Post(":id/enabled")
   @Roles("admin")
   async setEnabled(
@@ -432,6 +440,7 @@ export class ExecutionBindingsController {
     return { ok: true };
   }
 
+  // Remove a binding.
   @Delete(":id")
   @Roles("admin")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {

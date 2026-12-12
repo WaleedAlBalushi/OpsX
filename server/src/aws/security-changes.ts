@@ -1,7 +1,7 @@
 import { opsxMatches, type OpsxContext } from "./resource360";
 import type { Link, Row } from "./topology";
 
-// Security configuration changes and their resource impact (plan §14 priority 5). Pure. A change is an AWS fact
+// Security configuration changes and their resource impact. Pure. A change is an AWS fact
 // (OpsX saw the configuration differ between reads, or CloudTrail recorded the API call); its impact is OpsX analysis
 // over discovered relationships: which resources use the changed control, and which OpsX services they back.
 

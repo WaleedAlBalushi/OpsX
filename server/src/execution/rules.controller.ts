@@ -27,6 +27,7 @@ type B = Record<string, unknown>;
 
 @Controller("command-rules")
 export class CommandRulesController {
+  // The allow-list of diagnostic commands with their state.
   @Get()
   async list() {
     return query(
@@ -48,6 +49,7 @@ export class CommandRulesController {
       : { ok: false, why: m.why };
   }
 
+  // Propose a command pattern for the allow-list; another person approves it.
   @Post()
   @Roles(...ENGINEER)
   async create(@Body() body: B, @Req() req: AuthedRequest) {
@@ -81,6 +83,7 @@ export class CommandRulesController {
     }
   }
 
+  // Approve a proposed command pattern. Nobody approves their own.
   @Post(":id/approve")
   @Roles(...LEAD)
   async approve(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -111,12 +114,14 @@ export class CommandRulesController {
     return { ok: true };
   }
 
+  // Set who may run a command pattern and whether each run needs an approval.
   @Post(":id/policy")
   @Roles(...LEAD)
   policy(@Param("id") id: string, @Body() body: B, @Req() req: AuthedRequest) {
     return setPolicy("command_rules", id, body, req);
   }
 
+  // Switch off a command pattern.
   @Post(":id/disable")
   @Roles(...LEAD)
   async disable(@Param("id") id: string, @Req() req: AuthedRequest) {

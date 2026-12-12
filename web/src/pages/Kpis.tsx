@@ -3,14 +3,12 @@ import { api, when } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useScope } from "../scope";
 import { usePortfolio } from "../portfolio";
-import { REPORT_TABS } from "./Reports";
 import {
   Bars,
   Distribution,
   FactStrip,
   KpiCard,
   Section,
-  Topbar,
 } from "../kit";
 import { Explain } from "../app/explain";
 
@@ -170,7 +168,6 @@ export function Kpis() {
   const k = data?.kpis;
   return (
     <>
-      <Topbar crumbs={["Reports", "KPIs"]} tabs={REPORT_TABS} />
       <Section
         title="How each KPI is calculated"
         sub="From OpsX's own records. Nothing here needs configuring."

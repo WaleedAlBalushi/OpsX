@@ -9,7 +9,7 @@ import { agoText } from "../status";
 import { Drawer, Glyph, Pill } from "../workspace";
 import { byGroup, type Schedule, type Sel, type Workspace } from "./types";
 
-// Recovery › Schedules (final improvements part 3): one card per schedule saying what it protects, how often and when
+// Recovery › Schedules: one card per schedule saying what it protects, how often and when
 // (with its time zone), what it keeps, how the last run went and when the next one is, with Run now, Edit, Pause and
 // Remove beside it. The form validates as you type and can pick what to protect itself (customers, OpsX, everything), so a
 // schedule no longer has to start from ticks in Environment.

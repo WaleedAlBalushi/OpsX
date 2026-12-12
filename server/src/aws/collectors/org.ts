@@ -11,7 +11,7 @@ import {
   type ResourceRow,
 } from "./types";
 
-// AWS Organizations (plan §5, Stage D): member accounts OpsX could also monitor. Suggestions only — OpsX never
+// AWS Organizations: member accounts OpsX could also monitor. Suggestions only — OpsX never
 // registers an account by itself; an admin does, with its own read-only role. Read-only
 // (organizations:DescribeOrganization, organizations:ListAccounts). Account e-mail addresses are never stored.
 // Only the management account (or a delegated administrator) may list accounts; from a member account OpsX shows

@@ -1,3 +1,4 @@
+// Writes the audit log: who did what to which target. Every write action calls it, or the change recorder does.
 import type { Request } from "express";
 import { query } from "./db";
 import type { UserRow } from "./auth/session";

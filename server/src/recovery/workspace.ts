@@ -115,7 +115,7 @@ export function opsxItem(st: ItemStatus | undefined, stored: number | null, now 
   return {
     serverId: "opsx", key: "opsx:self", name: "OpsX itself (database, settings, history, schedules; master key kept for your recovery keys)", category: "applications",
     size: null, custom: false, method: "application-consistent (its database's own dump)", consistent: true,
-    notes: ["Rebuild: install the same OpsX version, open the escrowed master key with a recovery key, restore the database (docs/runbooks/recovery.md)."], contains: [],
+    notes: ["Rebuild: install the same OpsX version, open the escrowed master key with a recovery key, restore the database (docs/operations/recovery.md)."], contains: [],
     status: simpleStatus(st, now), lastAt: st?.last?.at ?? null, lastGoodAt: st?.lastGood?.at ?? null, nextRunAt: st?.nextRunAt ?? null, storedBytes: stored,
     packageId: st?.lastGood?.id ?? st?.last?.id ?? null, missing: st?.missing ?? [], job: st?.job ?? null, schedules: (st?.policies ?? []).filter((p) => p.active).map((p) => p.name),
   };

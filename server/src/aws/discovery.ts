@@ -10,7 +10,7 @@ import type {
   ResourceRow,
 } from "./collectors/types";
 
-// The discovery engine (docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §3). Runs one collector for one account and Region,
+// The discovery engine (docs/integrations/aws.md). Runs one collector for one account and Region,
 // then stores what it read: resources (upsert), links (replaced), changes (hash diff against the last read) and
 // coverage. Rules: a failed read never marks anything gone or healthy; only a complete listing marks a resource
 // gone; the first successful read of a collector is the baseline and records no changes.

@@ -48,6 +48,17 @@ assert hashlib.sha256(blob).hexdigest() == sys.argv[2]
 inv = json.loads(zlib.decompress(blob))
 print("     os:", inv["host"]["os"]["pretty"], "| apps:", [a["name"] for a in inv["apps"]], "| unreadable:", len(inv["unreadable"]), "| took", inv["seconds"], "s")
 EOF
-grep -rq 'BEGIN .*PRIVATE KEY' "$TMP/state" 2>/dev/null && no "a private key reached the state folder" || ok "no key material in the state folder"
+# The agent's own key is the only one allowed here: OpsX seals secrets to it, and only its user may read it.
+python3 - "$TMP/state" <<'EOF' && ok "no key material in the state folder or the inventory" || no "a private key reached the state folder"
+import os, sys, zlib
+found = []
+for d, _, files in os.walk(sys.argv[1]):
+    for f in files:
+        data = open(os.path.join(d, f), "rb").read()
+        if f.endswith(".z"): data = zlib.decompress(data)
+        if b"PRIVATE KEY" in data and f != "agent-key.pem": found.append(f)
+assert not found, found
+EOF
+[ "$(stat -c %a "$TMP/state/agent-key.pem")" = 600 ] && ok "the agent's own key is private" || no "agent-key.pem is readable by others"
 echo "$pass passed, $failed failed"
 [ "$failed" -eq 0 ]

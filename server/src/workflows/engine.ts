@@ -203,8 +203,6 @@ async function runNodes(
   skip: Set<string>,
 ): Promise<boolean> {
   const d = f.run.definition;
-  const typeOf = (id: string) =>
-    d.nodes.find((x) => x.id === id)?.type ?? "logic.collect@1";
   for (const id of ids) {
     if (skip.has(id)) continue;
     const n = d.nodes.find((x) => x.id === id)!;
@@ -515,7 +513,6 @@ async function runItems(
   config: Record<string, unknown>,
   loopMap: ReturnType<typeof loops>,
 ) {
-  const d = f.run.definition;
   const parallel = Math.max(
     1,
     Math.min(Number(config.concurrency) || 5, 50, f.limits.maxParallelTargets),

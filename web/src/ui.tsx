@@ -1,6 +1,6 @@
+// Small shared parts: page head, empty state, error note, and useLoad, which every page reads its data with.
 import { useWholeTable } from "./app/report/source";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { ApiError } from "./api";
 
 export function PageHead({
@@ -143,29 +143,3 @@ export function Loading() {
   );
 }
 
-export function Kpi({
-  label,
-  value,
-  note,
-  to,
-}: {
-  label: string;
-  value: ReactNode;
-  note?: string;
-  to?: string;
-}) {
-  const body = (
-    <div className="card kpi">
-      <span className="muted small">{label}</span>
-      <span className="value">{value}</span>
-      {note && <span className="muted small">{note}</span>}
-    </div>
-  );
-  return to ? (
-    <Link to={to} style={{ textDecoration: "none" }}>
-      {body}
-    </Link>
-  ) : (
-    body
-  );
-}

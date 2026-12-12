@@ -165,7 +165,3 @@ export async function retentionSweep(): Promise<void> {
   for (const r of rows) await applyPolicyRetention(r.policy_id, r.server_id, r.target_key).catch((e: unknown) => console.error(`retention ${r.policy_id}: ${(e as Error).message}`));
 }
 
-/** The next run of an approved, active policy, computed from its schedule. */
-export function firstRun(schedule: Schedule, now = new Date()): Date {
-  return nextRun(schedule, now, null);
-}

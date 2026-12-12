@@ -1,3 +1,4 @@
+// A part that opens and closes (Radix).
 "use client";
 
 import { Collapsible as CollapsiblePrimitive } from "radix-ui";

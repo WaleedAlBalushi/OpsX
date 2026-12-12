@@ -9,7 +9,7 @@ CREATE TABLE enrollments (
   -- The AWS account enrollment a server is reached through.
   parent_id UUID REFERENCES enrollments(id) ON DELETE SET NULL,
   server_id UUID REFERENCES servers(id) ON DELETE SET NULL,
-  -- What this enrollment is for, so the same thing is never enrolled twice ("aws:251783195338", "ec2:i-0abc").
+  -- What this enrollment is for, so the same thing is never enrolled twice ("aws:111122223333", "ec2:i-0abc").
   target TEXT NOT NULL,
   capabilities TEXT[] NOT NULL CHECK (cardinality(capabilities) > 0),
   input JSONB NOT NULL DEFAULT '{}'::jsonb,   -- adapter settings, never secrets

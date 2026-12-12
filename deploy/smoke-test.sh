@@ -147,16 +147,10 @@ check "infrastructure lists Splunk servers" '"name":"Fake Splunk"' "$(call "$JAR
 check "test message only for an email sender (Slack removed)" 'Only an email sender' "$(call "$JAR" POST "/connections/$SID/notify-test")"
 check "a new Slack connection is refused" 'HTTP400' "$(call "$JAR" POST /connections '{"kind":"slack","name":"old","host":"hooks.slack.com","port":443,"secret":"https://hooks.slack.com/services/T0/B0/x"}')"
 check "notification history answers" 'HTTP200' "$(call "$JAR" GET /connections/notifications/log)"
-check "control tower answers, Unknown without evidence" '"slo":null' "$(call "$JAR" GET "/control-tower?days=7")"
 dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO assurance_results (baseline_item_id, customer_id, condition, evidence, expected, explanation, detail)
   SELECT id, customer_id, 'broken', 'fresh', 'x', 'No new events from host PCERF-L for 40 min.', '{\"silentMinutes\":40}' FROM baseline_items WHERE kind = 'telemetry_host' AND status = 'approved';
   INSERT INTO issues (key, customer_id, baseline_item_id, title, condition, evidence, explanation)
   SELECT 'item:' || id, customer_id, id, 'Host keeps sending', 'broken', 'fresh', 'No new events from host PCERF-L for 40 min.' FROM baseline_items WHERE kind = 'telemetry_host' AND status = 'approved';" >/dev/null
-check "control tower counts real results" '"sloResults":1' "$(call "$JAR" GET "/control-tower?days=1")"
-check "control tower 30-day series" '"percent":0' "$(call "$JAR" GET "/control-tower?days=30")"
-check "control tower for one customer" '"sloResults":1' "$(call "$JAR" GET "/control-tower?days=1&customerId=$CID")"
-check "control tower for an unknown customer is 404" 'HTTP404' "$(call "$JAR" GET "/control-tower?customerId=00000000-0000-4000-8000-000000000000")"
-check "control tower refuses a bad customer id" 'HTTP400' "$(call "$JAR" GET "/control-tower?customerId=x")"
 IID=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id FROM issues WHERE key LIKE 'item:%' LIMIT 1")
 check "why page has the evidence history" '"silent_minutes":40' "$(call "$JAR" GET "/issues/$IID")"
 # The worker groups open issues into situations every cycle (30 s): wait for it to place this one.
@@ -232,11 +226,9 @@ check "ingestion breakdown: nothing counted before a Splunk is the customer's" '
 check "ingestion breakdown: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET "/customers/$CID/ingestion/breakdown")"
 check "telemetry fleet: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /telemetry/fleet)"
 check "blind spots answer" '"workerGaps":[' "$(call "$JAR" GET /console/blindspots)"
-check "what changed answers" '"rows":[' "$(call "$JAR" GET "/console/changed?hours=24")"
 check "forwarders answer" 'HTTP200' "$(call "$JAR" GET /splunk/forwarders)"
 check "gap report answers" '"kind":"gaps"' "$(call "$JAR" GET "/reports/gaps?customerId=$CID")"
 check "gap report needs a customer" 'HTTP400' "$(call "$JAR" GET /reports/gaps)"
-check "overview lists what changed" '"recent":[' "$(call "$JAR" GET /control-tower)"
 check "monitoring states answer" '"cannot_evaluate":' "$(call "$JAR" GET /monitoring-states)"
 check "monitoring states for one customer" '"undecided":' "$(call "$JAR" GET "/monitoring-states?customerId=$CID")"
 check "agreements are retired" 'HTTP404' "$(call "$JAR" GET /catalog/agreements)"

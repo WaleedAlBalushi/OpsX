@@ -1,4 +1,4 @@
-/* The OpsX document (final improvements part 6): its own light page, whatever theme the app is in. Ink on white, one
+/* The OpsX document: its own light page, whatever theme the app is in. Ink on white, one
    accent (the brand teal) in the letterhead only; states carry a shape as well as a colour. Sizes are CSS pixels on an
    A4 page at 96 dpi (12px = 9pt). Unlayered, so no app style reaches inside. */
 .ox-doc { --ink: #161e32; --ink-2: #4a556b; --rule: #c9d0dc; --rule-2: #e3e7ee; --tint: #f4f6f9; --brand: #00737a; color: var(--ink); font: 400 11.5px/1.45 Geist, "Segoe UI", system-ui, sans-serif; color-scheme: light; text-align: left; }

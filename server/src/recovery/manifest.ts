@@ -116,7 +116,7 @@ function instructions(backups: ManifestInput["backups"]): Array<{ part: string; 
       docker: ["Install Docker and Compose.", "Restore the compose folders, then each volume tar into a new volume (docker volume create; tar -x into its mountpoint) and the mounted folders to their paths.", "docker load < image.tar for local images; registry images are pulled by digest.", "docker compose up -d in each project folder."],
       files: ["Extract the tar into / (absolute paths); check owners and permissions."],
       linux: ["Compare with the destination's /etc and merge only what is missing (users, units, cron); never overwrite network or disk settings."],
-      opsx: ["Follow docs/runbooks/recovery.md › Rebuild OpsX."],
+      opsx: ["Follow docs/operations/recovery.md › Rebuild OpsX."],
       wazuh: ["Install the same Wazuh version; extract configuration and keys; restore the indexer from its own snapshot."],
     };
     if (steps[ad]) out.push({ part: ad, steps: steps[ad] });

@@ -1,3 +1,4 @@
+// The Connection Doctor: checks a connection step by step and names the first step that fails, with a fix.
 import { promises as dns } from "dns";
 import { isIP, Socket } from "net";
 import * as tls from "tls";

@@ -28,9 +28,9 @@ import {
 
 // OpsX V3 navigation registry: the single source for the sidebar, every page's one tab row, breadcrumbs, search and
 // redirects of old addresses. The route and capability map that explains each choice is
-// docs/rebuild/NAVIGATION_MAP.md; the tests in nav.test.ts keep the two honest.
+// docs/frontend/navigation.md; the tests in nav.test.ts keep the two honest.
 //
-// Rules (Phase 1):
+// Rules:
 // - Sidebar = primary destinations (sections → items). A section with one item is a direct link.
 // - Tabs = `views` of the item you are on: distinct views of the same thing, never a copy of sidebar entries.
 //   `viewStyle: "filter"` draws them as a filter (same list, different status), not as tabs.
@@ -79,14 +79,14 @@ export interface Workspace {
   bottom?: boolean;
   /**
    * Items (by `to`) drawn as one tab row on their own pages, in this order; the item's views become pills under it.
-   * Customers uses it: the portfolio list and the fleet summaries across customers (Part 5).
+   * Customers uses it: the portfolio list and the fleet summaries across customers.
    */
   tabRow?: string[];
 }
 
 const LEADS: Role[] = ["soc_lead", "admin"];
 
-// IA restructure S1 (docs/rebuild/IA_RESTRUCTURE.md): 8 working sections plus Settings at the bottom of the rail.
+// IA restructure S1 (docs/frontend/navigation.md): 8 working sections plus Settings at the bottom of the rail.
 // Customer-specific work opens in the customer workspace (/customers/:id/<section>), server work in the server
 // workspace (/servers/:id/<section>); these sections keep the shared, cross-customer views and every old address.
 export const WORKSPACES: Workspace[] = [
@@ -98,8 +98,6 @@ export const WORKSPACES: Workspace[] = [
     group: "Workspace",
     items: [
       { label: "Shift board", to: "/", navLabel: "Home", icon: House },
-      // The previous Home, kept for side-by-side comparison only (no sidebar entry).
-      { label: "Previous Home", to: "/home/previous", hidden: true },
     ],
   },
   {
@@ -108,7 +106,7 @@ export const WORKSPACES: Workspace[] = [
     question: "What did we promise each customer, and is it delivered?",
     icon: Building2,
     group: "Workspace",
-    // Part 5 (owner, 12 Dec): Customers is the one workspace for the portfolio. Its tab row holds the fleet summaries
+    // Customers is the one workspace for the portfolio. Its tab row holds the fleet summaries
     // across every customer; any customer in them opens that customer's own workspace at the matching section, the same
     // page as reached from the customer. A customer's server or Splunk opens inside that customer
     // (/customers/:id/environment/server|splunk/:rid); shared, internal and unassigned ones keep /servers/:id, /splunk/:id.
@@ -160,7 +158,7 @@ export const WORKSPACES: Workspace[] = [
     icon: SearchCode,
     group: "Workspace",
     items: [
-      // Phase 3 (ADR-0012): shared across customers; opened from a customer it starts on that customer's Splunks.
+      // Shared across customers; opened from a customer it starts on that customer's Splunks.
       {
         label: "Search studio",
         to: "/splunk/search",
@@ -199,7 +197,7 @@ export const WORKSPACES: Workspace[] = [
         label: "Cloud",
         to: "/aws",
         icon: Cloud,
-        // One AWS workspace (Phase 5 rebuild): five questions, one tab row. Pages switch their own views in the header.
+        // One AWS workspace: five questions, one tab row. Pages switch their own views in the header.
         views: [
           { label: "Overview", to: "/aws" },
           { label: "Resources", to: "/aws/explore" },
@@ -226,7 +224,7 @@ export const WORKSPACES: Workspace[] = [
     ],
   },
   {
-    // Final improvements part 1 (owner, 11 Dec): one Change History replaces Change requests, Operations and Timeline.
+    // One Change History replaces Change requests, Operations and Timeline.
     // Every change made anywhere in OpsX is recorded centrally (server/src/change-recorder.ts) and shows here; any of
     // them, or one still to be done, can be sent to a manager from where the engineer works (SendToManager).
     // Change requests and the operations queue keep their pages: critical and production work still needs their
@@ -272,7 +270,7 @@ export const WORKSPACES: Workspace[] = [
           { label: "Runs & approvals", to: "/workflows/activity" },
         ],
       },
-      // Part 4: Playbooks and Access are set-up, not daily work; they moved to Settings.
+      // Playbooks and Access are set-up, not daily work; they moved to Settings.
     ],
   },
   {
@@ -281,7 +279,7 @@ export const WORKSPACES: Workspace[] = [
     question: "What can we prove for a period?",
     icon: FileText,
     group: "Reporting",
-    // The KPIs page was removed (owner, 11 Dec): OpsX is an engineering platform; its operational numbers live on the
+    // The KPIs page was removed: OpsX is an engineering platform; its operational numbers live on the
     // pages they belong to, and the reports keep the period evidence.
     items: [{ label: "Reports", to: "/reports", icon: FileText }],
   },
@@ -308,7 +306,7 @@ export const WORKSPACES: Workspace[] = [
       // S5: one list of every read / run / send set-up; each keeps its own page.
       { label: "Integrations & access", to: "/settings/access", icon: KeyRound },
       {
-        // Servers, commands and APIs automation may reach (was Automation › Access).
+        // Servers, commands and APIs automation may reach .
         label: "Automation access",
         to: "/workflows/servers",
         icon: Server,
@@ -319,7 +317,7 @@ export const WORKSPACES: Workspace[] = [
           { label: "API integrations", to: "/workflows/integrations" },
         ],
       },
-      // Part 4: playbooks run by themselves when a problem opens; their findings show on the problem (and in the side
+      // playbooks run by themselves when a problem opens; their findings show on the problem (and in the side
       // panel wherever it is listed). This is only their catalogue and a test run on a past problem.
       { label: "Automatic investigations", to: "/settings/playbooks", icon: BookOpen },
       // Who may use the two read-only readers. One Splunk's configuration opens in its workspace (Configuration) and one
@@ -358,17 +356,16 @@ export const REDIRECTS: Array<[from: string, to: string]> = [
   // Change History replaced the timeline and the activity log (filters in the address are kept).
   ["/issues/changed", "/changes"],
   ["/activity", "/changes"],
-  // Part 4: the playbook catalogue is a setting; one Splunk's configuration and one server's files open in their
+  // the playbook catalogue is a setting; one Splunk's configuration and one server's files open in their
   // workspaces (SplunkConfigPage / ServerFilesPage move a link that names the Splunk or server there).
   ["/playbooks", "/settings/playbooks"],
 ];
 
 // Pages that search (Ctrl K) finds besides the sidebar items: every view of every item is added automatically
-// (searchPages); these are actions and comparison pages.
+// (searchPages); these are actions.
 export const SEARCH_EXTRA: Array<{ label: string; to: string; group: string; roles?: Role[] }> = [
   { label: "New change request", to: "/changes/new", group: "Changes" },
   { label: "New workflow", to: "/workflows?new=1", group: "Automation" },
-  // Phase 7: the /classic comparison pages stay reachable by address only; search offers the current product.
 ];
 
 /** Every destination search offers: sidebar items, each item's views, then SEARCH_EXTRA. Allowed for `role` only. */
@@ -424,7 +421,7 @@ export interface Crumb {
  * link (it is the current page). A section with one item doesn't repeat its name (Customers › Customers).
  */
 export function crumbsFor(path: string, trail?: string | Crumb[] | null): Crumb[] {
-  // A trail (Part 5: customer › section › resource) is several crumbs after the item; its last one is the page.
+  // A trail is several crumbs after the item; its last one is the page.
   const extra: Crumb[] = !trail ? [] : typeof trail === "string" ? [{ label: trail }] : trail.map((c) => ({ ...c }));
   const object = extra.length ? extra[extra.length - 1]!.label : null;
   const here = locate(path);
@@ -449,7 +446,7 @@ export function crumbsFor(path: string, trail?: string | Crumb[] | null): Crumb[
 
 export const allowed = (i: { roles?: Role[] }, role: string) => !i.roles || (i.roles as string[]).includes(role);
 
-// Part 4 (owner): the header's customer filter exists only on fleet lists that are split by customer. Everywhere else
+// the header's customer filter exists only on fleet lists that are split by customer. Everywhere else
 // it is not shown and not applied: an object page already knows its customer, a customer's workspace is that customer,
 // and account-level pages (AWS, Recovery with its own customer filter, settings, automation) are not customer lists.
 // An explicit list, so a new page starts without the filter instead of silently inheriting it.
@@ -495,6 +492,6 @@ export const workspaceCustomer = (path: string): string | null => CUSTOMER_PATH.
 export function headerControls(path: string): { customer: boolean; time: boolean } {
   const under = (p: string) => path === p || path.startsWith(`${p}/`);
   const customer = CUSTOMER_LISTS.includes(path) || under("/splunk/search");
-  const time = path === "/" || path === "/aws" || !!workspaceCustomer(path) || ["/home", "/issues", "/telemetry"].some(under);
+  const time = path === "/" || path === "/aws" || !!workspaceCustomer(path) || ["/issues", "/telemetry"].some(under);
   return { customer, time };
 }

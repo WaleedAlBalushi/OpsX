@@ -6,7 +6,7 @@ import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Section, KpiStrip } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { AdminFrame } from "./Admin";
 import { Explain } from "../explain";
 

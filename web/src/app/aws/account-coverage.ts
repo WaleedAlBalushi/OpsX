@@ -1,6 +1,6 @@
 import type { Tone } from "../status";
 
-// What OpsX can and can't read in one AWS account, per service (collector) and per Region (final improvements part 3).
+// What OpsX can and can't read in one AWS account, per service (collector) and per Region.
 // Pure: the coverage rows the server recorded (state + AWS's own error, classified server-side in aws/denial.ts) become
 // one plain cause per read. Only a missing IAM allow is something the OpsX IAM policy fixes; an organisation SCP, a
 // support plan, a service not enabled or a Region where it doesn't exist never ask for IAM changes.

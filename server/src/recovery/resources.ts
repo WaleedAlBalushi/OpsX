@@ -343,14 +343,3 @@ function migrationNeeds(a: Obj, arch: string | null): string[] {
   }
 }
 
-/** Counts for a quick answer: how much exists, how much is protected, what needs attention. */
-export function summarise(rs: Resource[]) {
-  const count = (s: Protection) => rs.filter((r) => r.protection.state === s).length;
-  const backupable = rs.filter((r) => !["reference", "excluded"].includes(r.protection.state));
-  return {
-    resources: rs.length, backupable: backupable.length, protected: count("protected"), atRisk: count("at_risk"), partial: count("partial"), failed: count("failed"),
-    unprotected: count("unprotected"), notBackupable: count("not_backupable"), excluded: count("excluded"), unrecognised: rs.filter((r) => !r.recognized).length,
-    // Top-level data only (an index or a database inside an application is already in the application's size).
-    bytes: rs.filter((r) => ["application", "database", "volume", "directory"].includes(r.kind) && !!r.parent?.includes("|server|")).reduce((m, r) => m + (r.bytes ?? 0), 0),
-  };
-}

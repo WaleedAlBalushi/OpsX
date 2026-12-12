@@ -26,12 +26,14 @@ export const PROVIDERS: CloudProvider[] = [
 @Controller("cloud")
 @Roles("viewer", "engineer", "soc_lead", "admin")
 export class CloudController {
+  // The cloud providers OpsX knows, and which ones are supported.
   @Get("providers")
   async providers() {
     const aws = await one("SELECT 1 FROM aws_accounts LIMIT 1");
     return { providers: PROVIDERS.filter((p) => p.id === "aws" && aws) };
   }
 
+  // The cloud accounts to choose from, with their provider.
   @Get("accounts")
   async list() {
     const links = await query<{ account_id: string; customer_id: string }>("SELECT account_id, customer_id FROM aws_account_customers");

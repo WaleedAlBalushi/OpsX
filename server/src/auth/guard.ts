@@ -1,3 +1,4 @@
+// The global guard: every route is denied unless the session, the role and the customer scope allow it.
 import {
   CanActivate,
   ExecutionContext,

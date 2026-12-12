@@ -7,7 +7,7 @@ import { Tag } from "../console/deck";
 import { fmt } from "./ChangeShared";
 import { Explain } from "../app/explain";
 
-// Approval & Notifications (Change Management C7): who decides, who is told, which mailbox sends, a preview of the
+// Approval & Notifications: who decides, who is told, which mailbox sends, a preview of the
 // exact emails, and what each send returned. Notified people only read the request; approving stays with OpsX
 // SOC leads and admins signed in to OpsX. API: /api/changes/channels/senders, PUT /api/changes/:id/recipients,
 // POST /api/changes/:id/send/preview|now, GET /api/changes/:id/messages.

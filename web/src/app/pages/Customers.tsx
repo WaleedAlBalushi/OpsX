@@ -1,6 +1,7 @@
+// The customer list and the customer workspace: overview, environment, telemetry, problems, evidence, set-up.
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowRight, ChevronLeft, ChevronRight, Plug, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plug, Plus } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { crossingTime, size } from "../../console/deck";
@@ -95,7 +96,7 @@ export function CustomersPage() {
   const [sort, setSort] = useState<SortKey>("worst");
   const matrix = (id: string) => ov.data?.matrix.find((x) => x.id === id) ?? null;
   // A table by default (one row per customer, every area side by side); cards are one click away.
-  // The owner prefers cards; past 24 customers the table keeps the portfolio on a screen or two (Part 5).
+  // The owner prefers cards; past 24 customers the table keeps the portfolio on a screen or two.
   const view = layout ?? ((rows?.length ?? 0) > 24 ? "table" : "cards");
   const q = text.trim().toLowerCase();
   const list = (rows ?? [])
@@ -248,15 +249,6 @@ function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => voi
       {children}
     </button>
   );
-}
-
-// The headline under the name: the worst open problem, else the first area that is not healthy, else the checks.
-function cardLine(m: MatrixRow | null, p: PortfolioRow): string {
-  if (p.issues.worst) return p.issues.worst.title;
-  const bad = m && [m.telemetry, m.siem, m.infrastructure, m.ingestion].find((a) => a?.condition && a.condition !== "healthy" && a.note);
-  if (bad) return bad.note;
-  if (p.checks.total > 0) return `All ${p.checks.total - p.checks.unknown} checks with evidence pass.`;
-  return "No checks have run yet.";
 }
 
 function CustomerTable({
@@ -422,7 +414,7 @@ interface CustomerRecord {
   connections: Array<{ id: string; name: string; kind: string; status: string; last_test_at: string | null }>;
 }
 
-// The customer workspace (IA restructure S1, docs/rebuild/IA_RESTRUCTURE.md §3): everything about one customer under
+// The customer workspace: everything about one customer under
 // /customers/:id/<section>. Opening a customer sets the customer scope, so the sections reuse the shared pages already
 // filtered to it; shared infrastructure stays visible and marked as shared.
 const SECTIONS = [
@@ -476,12 +468,12 @@ const MODES: Record<string, Array<[string, string]>> = {
 };
 
 export function CustomerPage() {
-  // Part 5: /customers/:id/environment/server|splunk/:rid is a resource of this customer, inside its Environment.
+  // /customers/:id/environment/server|splunk/:rid is a resource of this customer, inside its Environment.
   const { id = "", section: sec = "", kind, rid } = useParams();
   const section = kind ? "environment" : sec;
   const canEdit = useCanEdit();
   const customer = useLoad(() => api.get<CustomerRecord>(`/customers/${id}`), [id]);
-  // The trail names the customer, then the section and view you are in (Part 5); with a resource open, the resource
+  // The trail names the customer, then the section and view you are in; with a resource open, the resource
   // names the trail itself (customer › Environment › resource).
   const [crumbParams] = useSearchParams();
   const sectionLabel = SECTIONS.find(([k]) => k === section)?.[1];
@@ -502,7 +494,7 @@ export function CustomerPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { rows: all, reload: reloadPortfolio } = usePortfolio();
-  // Part 4: this workspace is scoped by its own address (the scope provider reads the id from it). Opening a customer no
+  // this workspace is scoped by its own address (the scope provider reads the id from it). Opening a customer no
   // longer changes the header's customer filter, so it can't follow the engineer onto unrelated pages.
   const order = all ?? [];
   const at = order.findIndex((x) => x.id === id);
@@ -580,7 +572,7 @@ export function CustomerPage() {
           </div>
         )}
       </div>
-      {/* The customer workspace's one section row (IA restructure S1). */}
+      {/* The customer workspace's one section row. */}
       <LinkTabs
         label="Customer workspace"
         tabs={SECTIONS.map(([key, label]) => ({ label, to: `/customers/${id}${key ? `/${key}` : ""}`, active: tab === key }))}
@@ -719,7 +711,7 @@ function CustomerEvidence({ customerId }: { customerId: string }) {
 }
 
 // --- Environment: what this customer runs on ------------------------------------------------------------------------
-// Its servers (and the shared ones it relies on), its Splunk environments, and its AWS resources. Part 5: the customer's
+// Its servers (and the shared ones it relies on), its Splunk environments, and its AWS resources. The customer's
 // own server or Splunk opens here, under Environment, with the customer's sections still above it; a shared one opens
 // its own page. Shared infrastructure is marked, never counted as this customer's alone.
 function CustomerEnvironment({ customerId, name, kind, rid }: { customerId: string; name: string; kind?: string; rid?: string }) {
@@ -758,7 +750,7 @@ function CustomerEnvironment({ customerId, name, kind, rid }: { customerId: stri
   );
 }
 
-// The customer's AWS resources (Phase 5 C6): attributed the same way as on the resource page (tag rule, the account,
+// The customer's AWS resources: attributed the same way as on the resource page (tag rule, the account,
 // or an OpsX connection running on it); shared accounts' resources marked shared. Each opens the one AWS resource
 // page, so a resource has a single investigation home whether reached from AWS or from the customer.
 function CustomerAws({ customerId }: { customerId: string }) {
@@ -1297,7 +1289,7 @@ function Overview({ customerId }: { customerId: string }) {
 }
 const EXPECT_ROWS = 10;
 
-// --- Phase 7: what a customer overview was missing — backups, attributable cost, problems with their causes --------
+// --- What a customer overview was missing — backups, attributable cost, problems with their causes --------
 // Backups: GET /api/recovery/workspace (engineers and up; the server already limits it to the person's customers), the
 // items on this customer's servers. Cost: GET /api/aws/billing + /api/aws/billing/:id/finance, the customer's line of
 // OpsX's attribution (never a guessed split). A person limited to some customers doesn't read the account-wide finance

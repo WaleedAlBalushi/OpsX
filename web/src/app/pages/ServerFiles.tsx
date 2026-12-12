@@ -10,7 +10,7 @@ import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from
 import { agoText, StatusBadge } from "../status";
 import { CopyButton, fieldCls } from "./SplunkConfig";
 
-// Platforms › Server files (ADR-0015). One question per view:
+// Server files (ADR-0015), inside a server's workspace. One question per view:
 // Explorer: "What is on this server's disk: files, contents, owners and permissions?" · Access: "Which servers have
 // the file reader, through what, and who may look?" Read-only. Every server, not just Splunk. The reader runs on the
 // server as the unprivileged user opsx-fsread and hides secret values before anything leaves the server.
@@ -31,7 +31,7 @@ export function ServerFilesPage() {
   const view = pathname.replace(/\/$/, "").split("/")[3] ?? "explorer";
   const t = useLoad(() => api.get<{ targets: Target[] }>("/server-files/targets"), []);
   const [params] = useSearchParams();
-  // Part 4: one server's files live in its workspace (Files). A link here opens them there with the same file and
+  // one server's files live in its workspace (Files). A link here opens them there with the same file and
   // investigation; without a server named, the server list. Only Access (who may browse which server) stays a page.
   if (view !== "access") {
     const p = new URLSearchParams(params);

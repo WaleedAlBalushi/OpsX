@@ -1,4 +1,4 @@
-// Cost analysis over AWS's own billing numbers (plan §14 priority 4). Pure. OpsX never invents a price: every figure
+// Cost analysis over AWS's own billing numbers. Pure. OpsX never invents a price: every figure
 // is AWS's, and every comparison or explanation is labelled as OpsX analysis with the numbers it used.
 
 // Cost Explorer service names that bill each resource type. Used only to match what AWS returned.

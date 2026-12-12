@@ -71,6 +71,7 @@ const TRAIL = {
 
 @Controller("aws")
 export class AwsController {
+  // The AWS accounts with identity, Regions, collector state, ownership and what couldn't be read.
   @Get("accounts")
   list() {
     return query(
@@ -88,6 +89,7 @@ export class AwsController {
     );
   }
 
+  // Register an AWS account read-only. Nothing is read until its doctor has passed.
   @Post("accounts")
   @Roles("admin")
   async create(
@@ -179,6 +181,7 @@ export class AwsController {
     }
   }
 
+  // Remove an AWS account from OpsX with what OpsX stored about it. Nothing changes in AWS.
   @Delete("accounts/:id")
   @Roles("admin")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -199,6 +202,7 @@ export class AwsController {
     return { ok: true };
   }
 
+  // Test the account: credentials, identity, the expected account id and every collector's permission.
   @Post("accounts/:id/doctor")
   @Roles("admin", "soc_lead", "engineer")
   async doctor(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -269,7 +273,7 @@ export class AwsController {
   }
 
   // Region scope and collectors switched off. Admin only; never enables anything in AWS.
-  // Part 4: what this account is to OpsX's customers. `customers` are the customers it serves; `ownership` says whether
+  // what this account is to OpsX's customers. `customers` are the customers it serves; `ownership` says whether
   // the account itself is one customer's (dedicated: exactly one customer), shared, or the provider's own (internal).
   // Only a dedicated account attributes its resources by account (view aws_account_owners); the others use evidence.
   @Patch("accounts/:id/ownership")
@@ -308,6 +312,7 @@ export class AwsController {
     return { ownership, customers };
   }
 
+  // Choose the Regions and collectors OpsX reads for an account.
   @Patch("accounts/:id/scope")
   @Roles("admin")
   async scope(
@@ -1000,6 +1005,7 @@ export class AwsController {
     );
   }
 
+  // Stored CloudWatch points of one instance.
   @Get("metrics/:accountId/:region/:resourceId")
   async metrics(
     @Param("accountId") accountId: string,

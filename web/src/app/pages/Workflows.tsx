@@ -4,7 +4,6 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
-import { TopbarOff } from "../../kit";
 import { useLoad } from "../../ui";
 import { Editor, type ListItem } from "../../pages/WorkflowStudio";
 import { MODE_WORD, RUN_WORD, runTone, type Catalog } from "../../pages/WorkflowParts";
@@ -20,7 +19,7 @@ import { Explain } from "../explain";
 // Automation Studio · Workflows (V3). "Which workflows do we have, are they live, and how did they last run?"
 // Owner APIs: GET /api/workflows, GET /api/workflows/catalog; create / duplicate (engineer and up), delete (SOC lead,
 // admin). The visual editor at /workflows/:id is the existing canvas inside the V3 frame (it holds the build, test,
-// publish and run flows); old pages at /classic/workflows and /classic/workflows/:id.
+// publish and run flows).
 
 const STATE: Record<ListItem["status"], { tone: Tone; word: string }> = {
   active: { tone: "ok", word: "Active" },
@@ -183,7 +182,6 @@ export function WorkflowsPage() {
 // The visual editor: breadcrumb and Automation tabs in V3, the existing canvas, inspector and run panels inside.
 export function WorkflowEditorPage() {
   const { id } = useParams();
-  const role = useAuth().me?.user.role;
   const list = useLoad(() => api.get<ListItem[]>("/workflows"));
   const catalog = useLoad(() => api.get<Catalog>("/workflows/catalog"));
   useCrumb(list.data ? (list.data.find((w) => w.id === id)?.name ?? "Workflow") : null);
@@ -193,13 +191,11 @@ export function WorkflowEditorPage() {
       {!catalog.data && !catalog.error && <LoadingBlock rows={8} />}
       {catalog.data && id && (
         <div className="legacy v3-wf">
-          <TopbarOff.Provider value={true}>
-            <div className="wf-studio">
+          <div className="wf-studio">
               <ReactFlowProvider>
                 <Editor key={id} id={id} catalog={catalog.data} onSaved={list.reload} />
               </ReactFlowProvider>
             </div>
-          </TopbarOff.Provider>
         </div>
       )}
     </V3Page>

@@ -55,7 +55,7 @@ import { ConfigEditor } from "./SplunkConfigEdit";
 import { EvidenceButton, KeyWithMeaning, RelatedLogs, ServiceStrip, SettingMeaning, type ServiceInfo } from "./SplunkConfigExtras";
 import { Explain } from "../explain";
 
-// Platforms › Splunk configuration (Phase 4, ADR-0014). Read-only. One question per view:
+// Splunk configuration, inside a Splunk's workspace. Read-only. One question per view:
 // Explorer: "What do this Splunk's configuration files and logs say?" · Effective: "Which settings does Splunk end up
 // with after precedence, from which file, and is that what it reports?" · Access: "Who may look, and through what?"
 // Everything comes from the read-only reader on the Splunk server; secret values arrive already hidden.
@@ -86,7 +86,7 @@ interface FileWindow {
   path: string; kind: string; size: number; mtime: number; mode: string; owner: string; text: string; offset: number; end: number; hidden?: number; truncated?: boolean; binary?: boolean;
   sha256?: string | null;
   group?: string; special?: string; magic?: string;
-  /** P4.4: may this file be changed in OpsX, may you propose it, and your open draft. */
+  /** May this file be changed in OpsX, may you propose it, and your open draft. */
   edit?: { editable: boolean; why: string | null; canEdit: boolean; draft: { id: string; updated_at: string } | null };
 }
 interface Hit { path: string; type: "dir" | "file" | "link"; readable?: boolean }
@@ -193,7 +193,7 @@ export function SplunkConfigPage() {
   const view = pathname.replace(/\/$/, "").split("/")[3] ?? "explorer";
   const t = useLoad(() => api.get<{ targets: Target[] }>("/splunk/config/targets"), []);
   const [params] = useSearchParams();
-  // Part 4: one Splunk's configuration lives in its workspace (Configuration view). A link here (an investigation's
+  // one Splunk's configuration lives in its workspace (Configuration view). A link here (an investigation's
   // "Configuration that may explain it", splunkd.log, a change) opens it there with the same file, settings and
   // investigation; without a Splunk named, the Splunk list. Only Access (who may use the reader) stays a page.
   if (view !== "access") {
@@ -267,7 +267,7 @@ export function FileExplorer({ base, mode, splunkId, onActive }: { base: string;
       setInfoAt(summary.data.infoAt ?? null);
     }
   }, [summary.data]);
-  // The server workspace links the same file between the server's file tree and its Splunk view (IA restructure S2).
+  // The server workspace links the same file between the server's file tree and its Splunk view.
   useEffect(() => onActive?.(active), [active]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => store("opsx-conf-tree", treeW), [treeW]);
   useEffect(() => store("opsx-conf-side", side), [side]);
@@ -1457,7 +1457,7 @@ function AccessForm({ x, initial, onDone }: { x: Target; initial: Summary | null
   const [err, setErr] = useState<unknown>(null);
   // Only the dedicated reader: the SSM document OpsX-SplunkConfig, or the SSH user opsx-splunkconf.
   const readers = (conns.data ?? []).filter((k) => (k.kind === "aws_ssm" && k.settings?.document === "OpsX-SplunkConfig") || (k.kind === "ssh" && k.username === "opsx-splunkconf"));
-  // The apply channel (P4.4): only the SSM document OpsX-SplunkConfigApply or the SSH user opsx-splunkapply.
+  // The apply channel: only the SSM document OpsX-SplunkConfigApply or the SSH user opsx-splunkapply.
   const appliers = (conns.data ?? []).filter((k) => (k.kind === "aws_ssm" && k.settings?.document === "OpsX-SplunkConfigApply") || (k.kind === "ssh" && k.username === "opsx-splunkapply"));
   const linux = (servers.data ?? []).filter((s) => s.os === "linux");
   const save = async () => {

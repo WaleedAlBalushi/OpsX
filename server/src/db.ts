@@ -1,3 +1,4 @@
+// The one connection pool to PostgreSQL, with helpers for a query, one row and a transaction.
 import { Pool, PoolClient, QueryResultRow } from "pg";
 import { config } from "./config";
 

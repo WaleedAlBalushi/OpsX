@@ -59,6 +59,7 @@ const mayEnrolFirstAdmin = (req: Request, token: string) =>
 @Controller("auth")
 @CustomerScope("global")
 export class AuthController {
+  // Whether the first admin still has to be created, and whether this address needs the one-time link.
   @Public()
   @Get("setup")
   async setupStatus(@Req() req: Request) {
@@ -106,6 +107,8 @@ export class AuthController {
     return { ok: true };
   }
 
+  // Sign in with username and password. Five wrong passwords lock the account for 15 minutes; an unknown username
+  // gets the same answer.
   @Public()
   @Post("login")
   @HttpCode(200)
@@ -181,12 +184,15 @@ export class AuthController {
     return { stage: nextStage(user) };
   }
 
+  // Who is signed in, the role, the stage (a temporary password must be changed first) and whether the account is
+  // limited to some customers.
   @AnyStage()
   @Get("me")
   me(@Req() req: AuthedRequest) {
     return { user: publicUser(req.auth.user), stage: req.auth.stage, limited: !!req.auth.customers };
   }
 
+  // Change your own password. Every other session of the account ends.
   @AnyStage()
   @Post("password")
   @HttpCode(200)
@@ -231,6 +237,7 @@ export class AuthController {
     return { stage: nextStage({ must_change_password: false }) };
   }
 
+  // End this session.
   @Public()
   @Post("logout")
   @HttpCode(200)

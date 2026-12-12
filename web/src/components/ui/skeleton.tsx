@@ -1,3 +1,4 @@
+// A placeholder while something loads.
 import { cn } from "@/lib/utils";
 
 function Skeleton({ className, ...props }: React.ComponentProps<"div">) {

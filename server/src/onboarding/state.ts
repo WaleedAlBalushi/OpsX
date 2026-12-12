@@ -1,4 +1,4 @@
-// Universal onboarding (Phase 8, ADR-0018), the pure part: the stages, what a step may answer, and how an enrollment's
+// Universal onboarding, the pure part: the stages, what a step may answer, and how an enrollment's
 // state follows from its steps. The runner (runner.ts) only stores what these functions decide.
 
 export const STAGES = ["discover", "identify", "plan", "authorize", "install", "configure", "connect", "verify", "monitor"] as const;
@@ -72,12 +72,3 @@ export function childPast(child: { state: EnrollmentState; steps: Array<{ stage:
   return ["active", "failed", "cancelled"].includes(child.state) || child.steps.filter((s) => (stages as string[]).includes(s.stage)).every((s) => SETTLED.has(s.state));
 }
 
-const MOVES: Record<EnrollmentState, EnrollmentState[]> = {
-  awaiting_approval: ["running", "cancelled"],
-  running: ["running", "needs_you", "active", "failed", "cancelled"],
-  needs_you: ["needs_you", "running", "active", "failed", "cancelled"],
-  failed: ["running", "cancelled"],
-  active: ["running", "cancelled"],
-  cancelled: [],
-};
-export const canMove = (from: EnrollmentState, to: EnrollmentState): boolean => MOVES[from].includes(to);

@@ -279,8 +279,6 @@ export function summaryOf(n: WfNode): string {
       .filter(Boolean)
       .join(" · ")
       .slice(0, 70);
-  if (n.type.startsWith("notify.slack"))
-    return String(c.text ?? "").slice(0, 70);
   return "";
 }
 

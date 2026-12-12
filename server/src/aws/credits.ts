@@ -1,7 +1,7 @@
-// AWS credits as AWS reports them (Phase 5). The AWS Billing API's GetCredits (API version 2023-09-07) returns each
+// AWS credits as AWS reports them. The AWS Billing API's GetCredits (API version 2023-09-07) returns each
 // credit's initial and remaining amount, start, expiry and status. OpsX only reads it: it never redeems or changes a
-// credit. The SDK package (@aws-sdk/client-billing) is optional: until the owner approves adding it, OpsX says the
-// remaining balance is unavailable and never estimates it.
+// credit. Without the SDK package (@aws-sdk/client-billing) or the billing:GetCredits permission, OpsX says the remaining
+// balance is unavailable and never estimates it.
 
 export interface CreditMoney {
   amount: number | null;
@@ -26,7 +26,7 @@ export interface Credit {
 export class BillingSdkMissing extends Error {
   constructor() {
     super(
-      "Remaining credits need the AWS Billing SDK package (@aws-sdk/client-billing), which waits for the owner's approval.",
+      "Remaining credits need the AWS Billing SDK package (@aws-sdk/client-billing), which isn't installed in this build.",
     );
     this.name = "Unavailable";
   }
@@ -85,7 +85,7 @@ interface BillingSdk {
   GetCreditsCommand: new (input: Record<string, unknown>) => unknown;
 }
 
-// The package name is held in a variable so TypeScript doesn't need it installed; a missing package means "not yet".
+// Loaded on first use: the package is only needed once a day, and a build without it still starts.
 const BILLING_SDK = "@aws-sdk/client-billing";
 export async function loadBillingSdk(): Promise<BillingSdk | null> {
   try {

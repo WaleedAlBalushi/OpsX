@@ -67,7 +67,6 @@ function Resource({ x }: { x: R360 }) {
   usePageControls(view === "workspace" ? { time: true, customer: false } : { time: false, customer: false, note: "evidence shows the stored AWS records with their own read times" });
   const owner = x.customer as { id: string | null; name: string | null; how?: string; kind?: string; note?: string };
   const tone: Tone = x.goneAt ? "unk" : (DECK[x.health.tone] ?? "unk");
-  const inAlarm = x.monitoring.alarms.filter((a) => a.state === "ALARM").length;
   const note = (k: string) =>
     k === "activity" ? x.activity.changes.length + x.activity.events.length || undefined : k === "relations" ? x.relations.impacted.length || undefined : k === "security" ? x.security.indicators.length + x.security.findings.length || undefined : undefined;
   return (
@@ -81,7 +80,7 @@ function Resource({ x }: { x: R360 }) {
             <StatusBadge tone={tone} label={x.goneAt ? "Deleted" : x.health.word} />
             <span className="font-mono text-xs">{r.id}</span>
             <span>· read {agoText(r.observedAt)}</span>
-            {/* Part 4: whose resource this is, and only from evidence: a customer's, shared, internal or unassigned. */}
+            {/* whose resource this is, and only from evidence: a customer's, shared, internal or unassigned. */}
             <span title={owner.note}>
               ·{" "}
               {owner.id && owner.name ? (
@@ -135,7 +134,7 @@ function Resource({ x }: { x: R360 }) {
   );
 }
 
-// Part 3 (owner review): the resource as open boxes in two independent columns, so a short box never leaves a gap beside
+// the resource as open boxes in two independent columns, so a short box never leaves a gap beside
 // a long one. What needs attention comes first, in four layers (what, why, what to do, evidence). Network, storage, how it
 // connects and what changed on the left; health, actions, identity, security, OpsX and the configuration on the right.
 // Raw AWS records and the full security evidence open in drawers. An old ?tab= link scrolls to its box.

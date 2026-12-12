@@ -1,4 +1,4 @@
-// Part 5: the one address of a server or a Splunk. A customer's own lives inside that customer's workspace; a shared,
+// the one address of a server or a Splunk. A customer's own lives inside that customer's workspace; a shared,
 // internal or unassigned one has its own page. Links use these so they land without a redirect; the old /servers/:id
 // and /splunk/:id addresses forward the same way (ServerWorkspacePage, EnvironmentPage).
 export const splunkHref = (id: string, customerId?: string | null) =>

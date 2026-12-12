@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, Meter, PageHeader, Section, V3Page, ViewTabs, MoreLink } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, type Tone } from "../status";
+import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { LevelSheet, type LevelItem } from "./LevelSheet";
 
 // Technical baselines (V3). "What must OpsX monitor, and what is waiting for a decision?" Discovery proposes, an
@@ -29,7 +29,7 @@ const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 
 export function BaselinesPage() {
   const { rows, error } = usePortfolio();
   const inScope = useInScope();
-  // Part 5: each customer opens its own Baselines (Customers › <customer> › Telemetry › Baselines).
+  // each customer opens its own Baselines (Customers › <customer> › Telemetry › Baselines).
   const from = { label: "Baselines · all customers", to: "/connections/baselines" };
   const list = [...(rows ?? [])].filter((r) => inScope(r.id, true)).sort((a, b) => (b.next ? 1 : 0) - (a.next ? 1 : 0) || a.name.localeCompare(b.name));
   const waiting = list.filter((r) => r.next).length;

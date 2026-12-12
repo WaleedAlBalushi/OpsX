@@ -15,12 +15,12 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ErrorBlock, LoadingBlock } from "../page";
 import { agoText, StatusIcon, type Tone } from "../status";
-import { Box, Drawer, Facts, Figure, Glyph, PartsBar, Pill, type Accent } from "../workspace";
+import { Box, Drawer, Facts, Glyph, PartsBar, Pill, type Accent } from "../workspace";
 import { OrgAccountsV3, TagRulesV3 } from "./admin-parts";
 import { RegionsMap } from "../pages/AwsRegions";
 import { KIND, KIND_ORDER, services, tally, type Kind, type Service } from "./account-coverage";
 
-// AWS account workspace (final improvements part 3, owner review of part 2): one page of compact boxes, each answering one
+// AWS account workspace: one page of compact boxes, each answering one
 // question, with its actions beside it. Identity and connection health; what OpsX can't read and who fixes it (IAM,
 // organisation SCP, support plan, not enabled, not in the Region, off in OpsX, temporary); coverage by service category and
 // Region; Regions; collectors; ownership; management. Full lists, settings and AWS's raw answers open in a drawer beside
@@ -505,7 +505,7 @@ function Collectors({ svc, cols, admin, open }: { svc: Service[]; cols: Collecto
 
 const OWNERSHIP_WORD = { dedicated: "Dedicated to one customer", shared: "Shared by several customers", internal: "Internal (the provider's own)" } as const;
 
-// Part 4: what the account is (dedicated, shared, internal) is said once, by an admin; each resource's owner then comes
+// what the account is (dedicated, shared, internal) is said once, by an admin; each resource's owner then comes
 // from evidence. Only a dedicated account gives its untagged resources to its customer; otherwise they stay unassigned.
 function Ownership({ a, open, admin, reload }: { a: Account; open: () => void; admin: boolean; reload: () => void }) {
   const servers = useLoad(() => api.get<Array<{ aws_instance_id: string | null; customer_name: string | null; tags: Record<string, unknown> }>>("/servers").catch(() => []), []);

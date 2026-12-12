@@ -20,7 +20,7 @@ export function V3Page({ children, className }: { children: ReactNode; className
   const inner = useContext(InWorkspace);
   // Inside a customer workspace the page is a section of it: no second page width or margins.
   if (inner) return <div className={cn("v3 flex w-full flex-col gap-5", className?.replace(/max-w-\S+/g, ""))}>{children}</div>;
-  // Wide screens are used (owner review 11 Dec: a 1500 px column left large empty sides); reading text inside a
+  // Wide screens are used (a 1500 px column left large empty sides); reading text inside a
   // section keeps its own measure.
   return <div className={cn("v3 mx-auto flex w-full max-w-[1840px] flex-col gap-5", className)}>{children}</div>;
 }
@@ -47,7 +47,7 @@ export function PageHeader({
   sub?: ReactNode;
   tone?: Tone;
   actions?: ReactNode;
-  /** Part 4: on a resource's workspace, what it is and whose (e.g. "Server · Aster Finance"), beside its state. */
+  /** on a resource's workspace, what it is and whose (e.g. "Server · Aster Finance"), beside its state. */
   identity?: ReactNode;
 }) {
   const inner = useContext(InWorkspace);
@@ -65,7 +65,7 @@ export function PageHeader({
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
     );
-  // Phase 7: the page's answer as a quiet heading on the page itself (no tinted band, no shouting label): the state as
+  // The page's answer as a quiet heading on the page itself (no tinted band, no shouting label): the state as
   // a sentence-case word with its shape, the title, one line of scope and freshness, actions on the right.
   return (
     <div data-r="head" className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-1 pb-1">
@@ -119,7 +119,7 @@ function OneLine({ children }: { children: ReactNode }) {
 }
 
 /**
- * A section's way to its full view (owner review 11 Dec: a plain teal link read as loose text). A quiet button: the
+ * A section's way to its full view (a plain teal link read as loose text). A quiet button: the
  * label in secondary text, the arrow in a small round chip; on hover the row lifts to the hover surface, the chip
  * turns teal and the arrow nudges forward, so the target reads as "go there" without shouting at rest.
  */

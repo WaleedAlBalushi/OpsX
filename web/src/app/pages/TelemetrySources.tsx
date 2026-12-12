@@ -34,7 +34,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, MoreLink, Section } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { TelemetryFrame } from "./Telemetry";
 import { telemetryHeadline } from "../problems";
 import { Pager, SortHead, useTable } from "../table";

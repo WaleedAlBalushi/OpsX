@@ -26,7 +26,7 @@ export function CrumbProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * An object page's name in the breadcrumb (null while it loads), or a trail of crumbs under the item (Part 5: a server
+ * An object page's name in the breadcrumb (null while it loads), or a trail of crumbs under the item (a server
  * inside a customer is "Aster Finance › Environment › aster-splunk-01"). `false`: this component sets nothing, because
  * a page inside it names the trail.
  */

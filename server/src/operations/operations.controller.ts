@@ -61,7 +61,7 @@ import {
 } from "./store";
 import { errText } from "./run";
 
-// AWS Control Center API (Cloud Operations Phase 2, ADR-0010). Every operation goes through here — the web UI, opsxctl
+// AWS Control Center API (ADR-0010). Every operation goes through here — the web UI, opsxctl
 // and later workflow nodes — with the same catalog, policy, approval and audit. Nothing here calls a write API: the
 // operator process executes queued operations.
 
@@ -136,7 +136,7 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
   const risk = riskFor(a, t.tags, input);
   const impact = t.type === "cfn_stack" ? null : await impactOf(t);
   // OpsX never stops, reboots or resizes the instance it runs on: it would cut itself off mid-operation.
-  // Nor does it remove a rule from a security group, or detach a volume, that its own instance uses (Phase 5 B10).
+  // Nor does it remove a rule from a security group, or detach a volume, that its own instance uses.
   const selfStop =
     impact?.self && ["ec2.stop", "ec2.reboot", "ec2.resize"].includes(a.id)
       ? "This is the instance OpsX itself runs on. OpsX won't stop, reboot or resize it (it would cut itself off mid-operation); do it from the AWS console."
@@ -207,6 +207,7 @@ export class OperationsController {
     };
   }
 
+  // What an operation would do: current state, changes, impact, risk and approvals. Nothing is changed.
   @Post("preview")
   async preview(@Body() b: B, @Req() req: AuthedRequest) {
     const t = await resolveTarget(b);
@@ -219,6 +220,8 @@ export class OperationsController {
     );
   }
 
+  // Request an operation from its preview. It runs only after the policy's approvals, and only if the target hasn't
+  // changed since.
   @Post()
   async create(@Body() b: B, @Req() req: AuthedRequest) {
     const key = uuid(String(b?.idempotencyKey ?? ""));
@@ -322,6 +325,7 @@ export class OperationsController {
     return this.detail(row!.id, req);
   }
 
+  // Operations (AWS and Splunk) with their state, newest first.
   @Get()
   list(
     @Query("status") status: string | undefined,
@@ -340,6 +344,7 @@ export class OperationsController {
     );
   }
 
+  // Whether operations are paused, and by whom.
   @Get("settings")
   async settings() {
     return one(
@@ -360,6 +365,7 @@ export class OperationsController {
     return this.settings();
   }
 
+  // Pause or resume all operations (the kill switch; connections being made pause too).
   @Post("settings")
   @Roles("admin")
   async setSettings(@Body() b: B, @Req() req: AuthedRequest) {
@@ -380,6 +386,7 @@ export class OperationsController {
     return this.settings();
   }
 
+  // Who may request which action, where. Without a policy everything is denied.
   @Get("policies")
   policies() {
     return query(
@@ -389,6 +396,7 @@ export class OperationsController {
     );
   }
 
+  // Add an operation policy (allow or deny).
   @Post("policies")
   @Roles("admin")
   async addPolicy(@Body() b: B, @Req() req: AuthedRequest) {
@@ -442,6 +450,7 @@ export class OperationsController {
     return row;
   }
 
+  // Remove an operation policy.
   @Delete("policies/:id")
   @Roles("admin")
   async removePolicy(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -462,6 +471,7 @@ export class OperationsController {
 
   // ---- Change connections (admin): a separate role per account and tier ----
 
+  // The AWS change roles per account and tier, without their ARNs.
   @Get("connections")
   connections() {
     return changeConnections();
@@ -498,6 +508,7 @@ export class OperationsController {
     };
   }
 
+  // Register a change role for an account and tier.
   @Post("connections")
   @Roles("admin")
   async addConnection(@Body() b: B, @Req() req: AuthedRequest) {
@@ -751,6 +762,7 @@ export class OperationsController {
     return { status, checks };
   }
 
+  // Switch a change role on or off.
   @Post("connections/:id/enabled")
   @Roles("admin")
   async enableConnection(
@@ -775,6 +787,7 @@ export class OperationsController {
     return { ok: true };
   }
 
+  // Remove a change role from OpsX.
   @Delete("connections/:id")
   @Roles("admin")
   async removeConnection(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -813,6 +826,7 @@ export class OperationsController {
 
   // ---- One operation ----
 
+  // One operation: request, risk, approvals, steps, result and what was read back.
   @Get(":id")
   async detail(@Param("id") id: string, @Req() req: AuthedRequest) {
     const o = await one<Record<string, unknown> & OverrideTarget & { requested_by: string; status: string; risk: string }>(
@@ -863,12 +877,14 @@ export class OperationsController {
     return this.detail(o.id, req);
   }
 
+  // Approve an operation. Nobody approves their own; a critical one needs two people, each with their password.
   @Post(":id/approve")
   @Roles("soc_lead", "admin")
   approve(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
     return this.decideOn(id, "approve", b, req);
   }
 
+  // Reject a waiting operation with a reason.
   @Post(":id/reject")
   @Roles("soc_lead", "admin")
   reject(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -963,6 +979,7 @@ export class OperationsController {
     return this.detail(id, req);
   }
 
+  // Cancel an operation that hasn't started.
   @Post(":id/cancel")
   async cancel(@Param("id") id: string, @Req() req: AuthedRequest) {
     const o = await one<{

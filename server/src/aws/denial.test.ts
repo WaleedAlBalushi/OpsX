@@ -25,7 +25,7 @@ describe("denial cause (from AWS's own wording)", () => {
     expect(denialCause(null).cause).toBe("unknown");
     expect(denialCause("NotEnabled", "not_enabled").cause).toBe("not_enabled");
   });
-  it("tells a support plan, a temporary failure and an SCP apart (part 2: the five AWS reads)", () => {
+  it("tells a support plan, a temporary failure and an SCP apart", () => {
     const health = denialCause("SubscriptionRequiredException: The AWS Premium Support Subscription is required to use this service.", "not_enabled");
     expect(health).toMatchObject({ cause: "plan_required", iamFixes: false });
     expect(denialCause("ThrottlingException: Rate exceeded", "failed").cause).toBe("temporary");

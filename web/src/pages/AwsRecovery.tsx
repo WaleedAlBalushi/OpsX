@@ -15,7 +15,7 @@ import { OperationDrawer, RequestDrawer, type OpTarget } from "./AwsControl";
 import "./aws.css";
 import { Explain } from "../app/explain";
 
-// Templates & Migration (Cloud Operations Phases 4–5, docs/CLOUD_OPERATIONS_PLAN.md). The AWS Backup & Recovery workspace
+// Templates & Migration (Cloud Operations Phases 4–5, docs/automation/operations.md). The AWS Backup & Recovery workspace
 // was retired (recovery lives in Recovery, ADR-0016). Owner API: /api/aws/templates. Plans never act by themselves:
 // each step that changes AWS is an operation with its own preview, policy, approval and read-back.
 

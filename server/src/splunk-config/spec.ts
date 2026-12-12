@@ -1,4 +1,4 @@
-// Setting explanations (Phase 4 §2, "contextual explanations where reliable"). The only source is Splunk's own .spec
+// Setting explanations. The only source is Splunk's own .spec
 // file for that .conf on that server (etc/system/README/<conf>.conf.spec): the version of Splunk that runs there says
 // what the setting means. OpsX doesn't write or guess explanations; when the spec has no entry, it says so.
 

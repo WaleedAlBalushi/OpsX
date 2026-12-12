@@ -2,8 +2,7 @@ import { api } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
 import { Visibility } from "../console/Visibility";
-import { TELEMETRY_TABS } from "./Telemetry";
-import { LimitBar, Progress, StateBadge, Topbar, Verdict } from "../kit";
+import { LimitBar, StateBadge, Verdict } from "../kit";
 import { Explain } from "../app/explain";
 
 // Monitoring coverage. Primary question: "What can we verify right now?"
@@ -67,7 +66,6 @@ export function Coverage() {
     data?.totals.cells ? Math.round((n / data.totals.cells) * 100) : 0;
   return (
     <>
-      <Topbar crumbs={["Telemetry", "Coverage"]} tabs={TELEMETRY_TABS} />
       <Visibility />
       <PageHead
         title="Technical monitoring coverage"

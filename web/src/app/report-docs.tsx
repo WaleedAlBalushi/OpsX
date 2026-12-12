@@ -13,8 +13,8 @@ import { ErrorBlock, LoadingBlock } from "./page";
 import { StatusBadge, toneText, type Tone } from "./status";
 
 // Report documents in the V3 language: a printable page with its figures first, then its sections, then where the
-// numbers come from. Same report APIs (/api/reports/service, /gaps, /operations) and CSV as pages/Reports.tsx, which
-// old pages keep. A period without evidence is "not verified", never delivered.
+// numbers come from. Report APIs: /api/reports/service, /gaps, /operations.
+// A period without evidence is "not verified", never delivered.
 
 const DEFAULT_FOOTER = 'Every number comes from OpsX check results. Periods without evidence are reported as "not verified", never as delivered.';
 

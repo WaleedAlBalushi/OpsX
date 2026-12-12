@@ -9,7 +9,7 @@ import { simpleStatus, type ItemStatus } from "./status";
 import { maintainerPolicy, sessionPolicy } from "./s3";
 import { exportsCleanupPolicy } from "./retire-exports";
 import { buildWorkspace, categoryOf } from "./workspace";
-import { protectionOf, resourcesOf, summarise, type TargetStatus } from "./resources";
+import { protectionOf, resourcesOf, type TargetStatus } from "./resources";
 import { BUILTIN_SIGNATURES, customSignature, recognise } from "./signatures";
 
 // ADR-0026: environment-wide recovery. Recorded-shape inventories (agent 0.5.0 fields), no real customer data.
@@ -111,7 +111,6 @@ describe("resources: nothing hidden, protection only from real backups", () => {
       last: { id: "b", at: "2026-12-09T02:00:00Z", complete: false, verified: true, checks: [{ name: "index main (cold)", ok: false, detail: "its folder isn't in this backup's paths" }] }, lastGood: null };
     const r2 = resourcesOf(srv, inv, BUILTIN_SIGNATURES, (k) => (k === "splunk:/opt/splunk" ? st : undefined), Date.parse("2026-12-09T12:00:00Z"));
     expect(r2.find((r) => r.name === "index main")!.protection.state).toBe("partial");
-    expect(summarise(r2).partial).toBeGreaterThan(0);
   });
 });
 

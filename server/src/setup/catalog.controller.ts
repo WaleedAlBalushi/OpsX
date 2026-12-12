@@ -1,3 +1,4 @@
+// Customers: list, read, create and edit.
 import {
   BadRequestException,
   Body,
@@ -34,6 +35,7 @@ function uniqueViolation(error: unknown, message: string): never {
 
 @Controller("customers")
 export class CustomersController {
+  // The customers this account may see.
   @Get()
   @CustomerScope("filtered")
   list(@Req() req: AuthedRequest) {
@@ -43,6 +45,7 @@ export class CustomersController {
       FROM customers c WHERE ($1::uuid[] IS NULL OR c.id = ANY($1)) ORDER BY lower(c.name)`, [allowedCustomers(req.auth)]);
   }
 
+  // One customer.
   @Get(":id")
   @CustomerScope({ param: "id" })
   async get(@Param("id") id: string) {
@@ -57,6 +60,7 @@ export class CustomersController {
     return { ...customer, connections };
   }
 
+  // Create a customer. It starts in onboarding: nobody is alerted until it goes live.
   @Post()
   @Roles("admin", "soc_lead")
   async create(
@@ -92,6 +96,7 @@ export class CustomersController {
     }
   }
 
+  // Change a customer's name, status, owner team, time zone or notes.
   @Patch(":id")
   @Roles("admin", "soc_lead")
   async update(

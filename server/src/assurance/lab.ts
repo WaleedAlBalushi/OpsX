@@ -8,7 +8,7 @@ export interface Scenario {
   expects: {
     kinds?: string[]; // baseline kinds; omitted = any
     health?: boolean; // Splunk health issue
-    scheduler?: boolean; // the search scheduler issue of a Splunk (R2)
+    scheduler?: boolean; // the search scheduler issue of a Splunk
     evidence?: string[];
     conditions: string[];
   };
@@ -89,7 +89,7 @@ export const SCENARIOS: Record<string, Scenario> = {
     expects: { kinds: ["telemetry_forwarder"], conditions: ["broken"] },
     withinMinutes: 25,
   },
-  // Expected log types (R1). Run on real lab hosts whose log types are approved on the Baseline tab; OpsX itself
+  // Expected log types. Run on real lab hosts whose log types are approved on the Baseline tab; OpsX itself
   // never generates data.
   log_type_missing: {
     title: "One log type stops, the host keeps sending",
@@ -133,7 +133,7 @@ export const SCENARIOS: Record<string, Scenario> = {
     },
     withinMinutes: 20,
   },
-  // Scheduled searches (R2): execution only, never detection quality. Run on the lab Splunk's real searches.
+  // Scheduled searches: execution only, never detection quality. Run on the lab Splunk's real searches.
   search_skipped: {
     title: "The search scheduler skips searches",
     how: "Lab only: on the lab Splunk, make more searches due at once than the scheduler allows (for example lower the concurrent search limit in limits.conf, or schedule several long searches every minute). Undo it afterwards.",

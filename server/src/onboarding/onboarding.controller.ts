@@ -66,6 +66,7 @@ export class OnboardingController {
     return { enrollments: rows.map((r) => ({ ...r, label: adapterOf(r.provider)?.label ?? r.provider, summary: summaryOf(r.steps) })) };
   }
 
+  // One connection being made: its steps, what it found, and what it needs from a person.
   @Get(":id")
   @CustomerScope("filtered")
   async get(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -227,6 +228,7 @@ export class OnboardingController {
     return query("UPDATE enrollments SET state = 'running', next_run_at = NOW(), finished_at = NULL WHERE id = $1", [e.id]);
   }
 
+  // Check every step of a finished connection again.
   @Post(":id/check")
   @Roles("admin")
   async check(@Param("id") id: string) {

@@ -16,9 +16,8 @@ import { ErrorBlock, LoadingBlock, Section } from "./page";
 import { agoText, StatusPip, type PipState, type Tone } from "./status";
 import { Explain } from "./explain";
 
-// The parts of an investigation (alarm and situation pages) drawn in the V3 language. They replace the old embedded
-// views (pages/IssueWhy, pages/Known, console/EvidenceTimeline), which the old pages keep. Same APIs, same words for
-// what is and isn't proven: a match, a lined-up time or a shared server supports a hypothesis and never confirms one.
+// The parts of an investigation (alarm and situation pages) drawn in the V3 language. The words for what
+// is and isn't proven are fixed: a match, a lined-up time or a shared server supports a hypothesis and never confirms one.
 
 const at = (iso: string | null | undefined, tz?: string) =>
   iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", ...(tz ? { timeZone: tz } : {}) }) : "—";

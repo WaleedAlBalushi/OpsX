@@ -325,13 +325,3 @@ export function outOfScope(p: Preview, scope: { roots?: string[]; deny?: string[
   return paths.filter((x) => !roots.some((r) => under(x, r)) || deny.some((d) => under(x, d)));
 }
 
-/** Evidence level of an imported or OpsX-run restore report (L2 decrypted, L3 restored, L4 application checks passed). */
-export function evidenceLevel(report: Obj): { level: 2 | 3 | 4; summary: "recovered" | "partially_recovered" | "failed" } {
-  const summary = report.summary === "recovered" ? "recovered" : report.summary === "partially_recovered" ? "partially_recovered" : "failed";
-  const comps = arr(report.components);
-  const restored = comps.filter((c) => c.result === "restored" || c.result === "restored_with_warnings");
-  const checked = comps.filter((c) => arr(c.checks).length && arr(c.checks).every((x) => x.ok === true));
-  if (summary === "recovered" && checked.length === comps.length && comps.length) return { level: 4, summary };
-  if (restored.length) return { level: 3, summary };
-  return { level: 2, summary };
-}

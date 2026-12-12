@@ -16,9 +16,9 @@ import { StatusBadge, StatusIcon, type Tone } from "../status";
 import { FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
 import type { CameFrom } from "../AppShell";
 import { InCustomerFrame } from "./Splunk";
-import { FROM_SERVER_LIST, serverHref, splunkHref } from "../resource-links";
+import { FROM_SERVER_LIST, serverHref } from "../resource-links";
 
-// Server workspace (IA restructure S1, docs/rebuild/IA_RESTRUCTURE.md §3): one place per machine. A server is
+// Server workspace: one place per machine. A server is
 // registered once (the server registry, /api/servers); its Splunk, its files (both readers, kept separate on the server)
 // and its AWS instance link to it. Reached from a customer's Environment, Customers › Servers (All customers) or an investigation.
 // Reads only; every action keeps its approvals (Splunk control runs through the operations engine).
@@ -66,7 +66,7 @@ function useServerFacts() {
 }
 
 const VIA: Record<string, string> = { aws_ssm: "AWS SSM", ssh: "SSH" };
-// Part 2: what OpsX can do with a server, as three separate answers. Reading files (the server's file-access
+// what OpsX can do with a server, as three separate answers. Reading files (the server's file-access
 // connection) and running approved commands (Automation's execution bindings) are different set-ups; a server can be
 // readable and still have no command route, and that is not "unreachable".
 function accessOf(s: ServerRow, f: FileTarget | null) {
@@ -317,7 +317,7 @@ function useServer(id: string) {
   };
 }
 
-// /servers/:id/<section>. Part 5: a customer's server lives inside that customer's workspace
+// /servers/:id/<section>. A customer's server lives inside that customer's workspace
 // (/customers/:cid/environment/server/:id?tab=), whichever page links to it; this address forwards there with its view,
 // file and "Back to". Shared, internal and unassigned servers have this page.
 export function ServerWorkspacePage() {
@@ -411,7 +411,7 @@ function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTa
   ];
   return (
     <div className="grid gap-[22px] xl:grid-cols-12">
-      {/* Part 4: what runs on this server, each opening its own workspace. */}
+      {/* what runs on this server, each opening its own workspace. */}
       <Section className="xl:col-span-12" title="Applications on this server" description="Each application has its own workspace; this server's page keeps the machine: files, logs, activity and access." flush>
         <ul className="divide-y border-t">
           {splunk ? (
@@ -544,7 +544,7 @@ function useSplunkHome(splunk: CfgTarget | null): string | null {
   return home ? home.replace(/^\/+/, "").replace(/\/+$/, "") : null;
 }
 
-// The server's file tree (file reader, reads as the unprivileged opsx-fsread). Part 4: Splunk's configuration view of
+// The server's file tree (file reader, reads as the unprivileged opsx-fsread). Splunk's configuration view of
 // the same files (effective settings, setting meanings, related logs) belongs to the Splunk workspace; a Splunk .conf
 // opened here links there with the same file, instead of a second set of views inside the server.
 function ServerFiles({ id, fileT, splunk }: { id: string; fileT: FileTarget | null; splunk: CfgTarget | null }) {

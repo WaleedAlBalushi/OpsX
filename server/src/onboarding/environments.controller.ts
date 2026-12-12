@@ -22,6 +22,7 @@ const OPEN = ["pending_approval", "queued", "prechecking", "executing", "verifyi
 
 @Controller("environments")
 export class EnvironmentsController {
+  // What is connected: one entry per server or AWS account with its capabilities.
   @Get()
   @Roles("viewer", "engineer", "soc_lead", "admin")
   @CustomerScope("filtered")
@@ -109,6 +110,7 @@ export class EnvironmentsController {
     return { ok: true, customer: r.name };
   }
 
+  // What disconnecting this server would remove from OpsX, what stays, and what must be settled first.
   @Get("servers/:id/disconnect")
   @Roles("admin")
   async plan(@Param("id") id: string) {
@@ -118,6 +120,8 @@ export class EnvironmentsController {
     return { ...plan, seen: planHash(plan), name: server.name };
   }
 
+  // Disconnect a server from OpsX after the admin's password, if nothing changed since the plan. Nothing changes on
+  // the server.
   @Post("servers/:id/disconnect")
   @Roles("admin")
   async disconnect(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {

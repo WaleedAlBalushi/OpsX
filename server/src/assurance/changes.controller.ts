@@ -32,7 +32,7 @@ import {
   type Status,
 } from "./change-lifecycle";
 
-// Change Management (docs/CHANGE_MANAGEMENT_PLAN.md). An engineer describes the change, picks the affected resources
+// Change Management (docs/automation/change-management.md). An engineer describes the change, picks the affected resources
 // from what OpsX knows and sends it; another person decides. Approval never executes anything and never mutes alerts
 // by itself: muting is an explicit choice, limited to chosen checks and the approved window. The person who did the
 // work records it; OpsX verifies only what it can check.
@@ -158,15 +158,6 @@ export async function buildReport(
   return { report: { why, impact, during, proof }, assetName };
 }
 
-type Stage =
-  | "waiting"
-  | "changes_requested"
-  | "scheduled"
-  | "window"
-  | "verifying"
-  | "closed"
-  | "rejected";
-
 const TARGET_KINDS = [
   "customer",
   "splunk_environment",
@@ -188,8 +179,6 @@ interface TargetIn {
   state: string | null;
   detail: Record<string, unknown>;
 }
-
-const isLead = (role: string) => role === "admin" || role === "soc_lead";
 
 // Resources OpsX knows, for one target kind (reuses the Workflow Studio target registry; services from the catalog).
 async function knownTargets(kind: TargetKind): Promise<TargetIn[]> {
@@ -544,6 +533,7 @@ export class ChangesController {
     };
   }
 
+  // What a change can be about: customers, Splunk servers, hosts, indexes, services, AWS resources that OpsX knows.
   @Get("targets")
   async targets(@Query("kind") kind?: string) {
     if (!TARGET_KINDS.includes(kind as TargetKind))
@@ -559,6 +549,7 @@ export class ChangesController {
     );
   }
 
+  // Save change settings: retention, the address used in links, the sending mailbox.
   @Put("settings")
   @Roles("admin")
   async saveSettings(
@@ -683,6 +674,7 @@ export class ChangesController {
     res.end("\ufeff" + lines.join("\r\n"));
   }
 
+  // The approved checks that belong to the chosen targets: what alert muting can be limited to.
   @Post("checks")
   @Roles("admin", "soc_lead", "engineer")
   async checks(@Body() body: Record<string, unknown>) {
@@ -723,6 +715,7 @@ export class ChangesController {
     ).report;
   }
 
+  // Change requests by section (waiting, scheduled, decided), with counts.
   @Get()
   async list(@Query() q: Record<string, string>) {
     const st = q.status && /^[a-z_]{2,30}$/.test(q.status) ? q.status : null;
@@ -759,6 +752,7 @@ export class ChangesController {
     return { requests };
   }
 
+  // One change request with its targets, versions, events, checks and what you may do next.
   @Get(":id")
   async get(@Param("id") id: string, @Req() req: AuthedRequest) {
     const r = await one<Row & Record<string, unknown>>(
@@ -1077,6 +1071,7 @@ export class ChangesController {
     return { ok: true };
   }
 
+  // Add a comment to a change request's timeline.
   @Post(":id/comment")
   @Roles("admin", "soc_lead", "engineer")
   async comment(
@@ -1142,7 +1137,7 @@ export class ChangesController {
 }
 
 // One transition, in one transaction with the row locked: status, version, who, notes, side effects, event, audit.
-// Every channel (screen, email, Slack) ends here, so two decisions can never both win.
+// Every channel (screen, email) ends here, so two decisions can never both win.
 export async function transition(
   id: string,
   action: Action,

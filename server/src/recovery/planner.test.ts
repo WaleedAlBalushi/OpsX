@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appKey, appsOf, evidenceLevel, outOfScope, planExport } from "./planner";
+import { appKey, appsOf, outOfScope, planExport } from "./planner";
 
 // A discovered server like the lab's: Splunk with a hot bucket, PostgreSQL, Docker with a database container, OpsX,
 // Wazuh, an application folder, and secrets.
@@ -103,13 +103,5 @@ describe("export planner", () => {
   it("lists the paths the agent's own scope wouldn't allow", () => {
     const p = planExport(inv, { apps: [appKey(inv.apps[0])], linux: false });
     expect(outOfScope(p, { roots: ["/opt"], deny: ["/opt/splunk/var"] })).toEqual(["/opt/splunk/var/lib/splunk/main/db"]);
-  });
-
-  it("grades restore evidence: L4 only when everything restored and every check passed", () => {
-    const ok = { summary: "recovered", components: [{ result: "restored", checks: [{ ok: true }] }] };
-    expect(evidenceLevel(ok)).toEqual({ level: 4, summary: "recovered" });
-    const part = { summary: "partially_recovered", components: [{ result: "restored_with_warnings", checks: [{ ok: false }] }] };
-    expect(evidenceLevel(part).level).toBe(3);
-    expect(evidenceLevel({ summary: "failed", components: [{ result: "failed", checks: [] }] }).level).toBe(2);
   });
 });

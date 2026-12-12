@@ -1,3 +1,4 @@
+// OpsX's own health: processes, queues, database, jobs, and the public health check.
 import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
 import { config } from "./config";
 import { one, query } from "./db";
@@ -38,6 +39,7 @@ export class PlatformController {
     };
   }
 
+  // Counts and the overall condition across customers. Unknown without evidence.
   @Get("overview")
   async overview() {
     const c = await one<Record<string, number>>(`SELECT
@@ -63,7 +65,7 @@ export class PlatformController {
                           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
        WHERE b.status = 'approved' AND r.condition IS NOT NULL`,
     );
-    // open_issues counts alarms; open_problems is the one problem definition (R15).
+    // open_issues counts alarms; open_problems is the one problem definition.
     const problems = await problemSummary();
     const conditions = latest.map((r) => r.condition);
     const tally = Object.fromEntries(
@@ -90,6 +92,7 @@ export class PlatformController {
     };
   }
 
+  // OpsX's own health: database, worker, check rounds, connections.
   @Get("platform")
   @Roles("admin", "soc_lead")
   async platform() {

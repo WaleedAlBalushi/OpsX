@@ -102,6 +102,7 @@ export class DeliveryController {
     };
   }
 
+  // The delivery checks made so far, newest first.
   @Get("delivery")
   list(@Query("customerId") customerId?: string) {
     return query(
@@ -148,6 +149,8 @@ export class DeliveryController {
     };
   }
 
+  // Ask the customer's Splunk whether a source's events arrived in a time window. The answer is fingerprinted, signed
+  // and kept.
   @Post("delivery")
   @Roles("admin", "soc_lead", "engineer")
   async check(

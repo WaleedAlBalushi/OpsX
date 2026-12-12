@@ -152,6 +152,7 @@ async function auditException(
 
 @Controller()
 export class AssuranceController {
+  // Run discovery on one Splunk connection now (it also runs every 6 hours).
   @Post("connections/:id/discover")
   @Roles("admin", "soc_lead", "engineer")
   async discover(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -175,6 +176,7 @@ export class AssuranceController {
     return run;
   }
 
+  // A customer's baseline: approved, proposed and ignored expectations with their latest result.
   @Get("customers/:id/baseline")
   async baseline(@Param("id") id: string) {
     const customer = await one<{ status: string }>(
@@ -243,7 +245,7 @@ export class AssuranceController {
 
   // Telemetry checks (reporting levels, volume, data quality, forwarders) waiting for approval — all customers or one.
   // Approved expectations whose configured value changed (e.g. an allowance): the approved value stays until someone
-  // decides. Moved here from Change Approval (Change Management C1): it is a baseline decision, not a change request.
+  // decides. Moved here from Change Approval: it is a baseline decision, not a change request.
   @Get("baseline/changed")
   async changedExpectations() {
     return query(
@@ -257,6 +259,7 @@ export class AssuranceController {
     );
   }
 
+  // Proposed checks that would close a visibility gap (log types, volume, quality, forwarders), by customer.
   @Get("baseline/visibility")
   visibilityProposals(@Query("customerId") customerId?: string) {
     return query(
@@ -513,12 +516,14 @@ export class AssuranceController {
     );
   }
 
+  // Approve a proposed expectation: it becomes the baseline, the earlier version is kept as superseded.
   @Post("baseline/:id/approve")
   @Roles("admin", "soc_lead")
   approve(@Param("id") id: string, @Req() req: AuthedRequest) {
     return this.decideProposal(id, "approved", req);
   }
 
+  // Ignore a proposed expectation. It isn't proposed again unless its value changes.
   @Post("baseline/:id/ignore")
   @Roles("admin", "soc_lead")
   ignore(@Param("id") id: string, @Req() req: AuthedRequest) {

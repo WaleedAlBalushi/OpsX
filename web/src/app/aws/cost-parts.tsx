@@ -13,7 +13,7 @@ import { BarList, Disclose } from "./kit";
 import { Explain } from "../explain";
 
 // AWS cost parts in the V3 language: where the money goes, increases with their evidence, how the figures reconcile,
-// and the read-only billing policy. Same data as the old views (GET /api/aws/billing/:id/cost), which old pages keep.
+// and the read-only billing policy. Data: GET /api/aws/billing/:id/cost.
 // Every amount is AWS's own number or an OpsX sum of AWS numbers, labelled; nothing is estimated here.
 
 const money = (v: number | null | undefined, unit = "USD") =>

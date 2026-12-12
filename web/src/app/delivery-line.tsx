@@ -7,7 +7,7 @@ import { StatusPip, type PipState } from "./status";
 
 // The OpsX signature: a customer's delivery drawn as one line with stations (sources → collection → Splunk → OpsX).
 // Each station carries its status shape on the line; each segment says what OpsX knows about the hop between two
-// stations (final improvements part 1, owner 11 Dec: every state reads apart, and only a verified hop moves):
+// stations:
 //  - ok: verified working, teal, with data moving along it;
 //  - degraded: verified but late or partial, amber, moving slower;
 //  - suspect: where OpsX thinks the break is, purple dashes (a hypothesis until a person confirms it);
@@ -178,17 +178,3 @@ export function DeliveryLine({ stations, hops, label }: { stations: Station[]; h
   );
 }
 
-/** The same line in one row of small stops, for lists (a customer card, a table row). Words on hover and for screen readers. */
-export function MiniLine({ stations, hops, className }: { stations: Array<Pick<Station, "label" | "state" | "self">>; hops: Hop[]; className?: string }) {
-  const words = stations.map((s) => `${s.label}: ${s.self ? "OpsX" : (s.state ?? "not connected")}`).join(", ");
-  return (
-    <span role="img" aria-label={words} title={words} className={cn("flex items-center", className)}>
-      {stations.map((s, i) => (
-        <span key={s.label} className="flex flex-1 items-center last:flex-none">
-          <Stop s={s as Station} size="sm" />
-          {i < stations.length - 1 && <span className={cn("relative mx-0.5 h-[2px] min-w-3 flex-1 overflow-hidden rounded-full", SEG[hops[i] ?? "none"])}><Flow s={hops[i] ?? "none"} /></span>}
-        </span>
-      ))}
-    </span>
-  );
-}

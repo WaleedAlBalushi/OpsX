@@ -42,6 +42,8 @@ vi.mock("../db", () => {
     one: async () => null,
   };
 });
+// As if the package were missing: the test must never reach AWS.
+vi.mock("@aws-sdk/client-billing", () => ({}));
 vi.mock("./inventory", () => ({ authOf: async () => ({ mode: "default_chain" }) }));
 
 import { refreshBilling, type BillingRow } from "./billing";
@@ -118,7 +120,7 @@ beforeEach(() => {
   db.parts = null;
 });
 
-describe("billing refresh (Phase 5 parts)", () => {
+describe("billing refresh", () => {
   it("when the history is due, reads 13 months once and the new parts after the existing ones", async () => {
     const f = fakes();
     db.rules = [{ tag_key: "customer" }, { tag_key: "customer" }, { tag_key: "team" }];
@@ -169,9 +171,8 @@ describe("billing refresh (Phase 5 parts)", () => {
     const f = fakes();
     const clients = { ...f.clients, billing: undefined };
     const parts = await refreshBilling(row(), clients as any);
-    // The real package isn't installed in this repository (owner decision D1).
     expect(parts.credits!.state).toBe("unavailable");
-    expect(parts.credits!.error).toMatch(/owner's approval/);
+    expect(parts.credits!.error).toMatch(/isn't installed/);
     expect(db.data.has("credits")).toBe(false);
   });
 

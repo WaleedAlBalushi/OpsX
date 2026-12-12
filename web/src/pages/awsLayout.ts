@@ -108,7 +108,6 @@ export const RES_H = 120;
 const GAP = 14;
 const PAD = 16;
 const HEAD = 36;
-const LANE_H = RES_H + PAD * 2 + 20;
 const COLS = 3;
 const MAX_ROW_W = 2600;
 

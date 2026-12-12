@@ -8,11 +8,11 @@ import {
 } from "react-router-dom";
 import { X } from "lucide-react";
 import { api } from "../api";
-import { Topbar } from "../kit";
+import { } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Tag } from "../console/deck";
 import { useAuth } from "../auth";
-import { CHANGE_TABS, KIND_WORD, ref, type Target } from "./ChangeShared";
+import { KIND_WORD, ref, type Target } from "./ChangeShared";
 import { ChangeEvidence } from "./ChangeEvidence";
 import {
   EmailPreview,
@@ -342,13 +342,6 @@ function Form({
 
   return (
     <>
-      <Topbar
-        crumbs={[
-          "Change Management",
-          e ? `${ref(e.number)} · edit` : "New change request",
-        ]}
-        tabs={CHANGE_TABS(e ? null : "new")}
-      />
       <form className="page stack cm-form" onSubmit={onSubmit}>
         <div className="page-head">
           <div>

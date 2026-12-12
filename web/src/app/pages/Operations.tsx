@@ -13,7 +13,6 @@ import { actionLabel, EventDrawer, VisibilityStrip, type Ev, type Facets, type V
 import { ChangeDetail } from "../../pages/ChangeDetail";
 import { ChangeForm } from "../../pages/ChangeForm";
 import { ChangeDecide } from "../../pages/ChangeDecide";
-import { TopbarOff } from "../../kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -281,7 +280,7 @@ export function ChangeShell({ page }: { page: "detail" | "form" | "decide" }) {
   return (
     <V3Page>
       <div className="legacy">
-        <TopbarOff.Provider value={true}>{page === "detail" ? <ChangeDetail /> : page === "form" ? <ChangeForm /> : <ChangeDecide />}</TopbarOff.Provider>
+        {page === "detail" ? <ChangeDetail /> : page === "form" ? <ChangeForm /> : <ChangeDecide />}
       </div>
     </V3Page>
   );

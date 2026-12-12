@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Sev } from "./kit";
 
-// Security findings grouped (owner review 1 Dec): one row per kind of risk at one severity, listing every resource it
+// Security findings grouped: one row per kind of risk at one severity, listing every resource it
 // affects, instead of one large card per resource. The row says what is wrong in plain words, how sure OpsX is and
 // what can be done; why, the response and the AWS evidence open in place. Used by AWS › Security and Resource 360°.
 

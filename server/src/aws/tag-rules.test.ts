@@ -21,7 +21,7 @@ describe("attribution with OpsX evidence (D5)", () => {
   });
 });
 
-describe("resource owner from evidence only (part 4)", () => {
+describe("resource owner from evidence only", () => {
   const none = { customerId: null, how: "shared", rules: [] };
   const server = (customerId: string | null, ownership: string | null = null) => ({ name: "srv-1", customerId, customer: customerId ? "Aster" : null, ownership });
   it("a shared account's untagged resource without a registered server is unassigned, never the linked customer", () => {

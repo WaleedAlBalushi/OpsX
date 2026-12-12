@@ -90,7 +90,7 @@ export function RecoveryPage() {
 function Readiness() {
   return (
     <V3Page>
-      <PageHeader title="Recovery & Portability" sub="What exists in your environment, what is backed up and what isn't, and what it costs in S3. Backups go straight from each server to your bucket, encrypted; recovering without OpsX needs only AWS, Restic and your recovery key (docs/runbooks/recovery.md)." />
+      <PageHeader title="Recovery & Portability" sub="What exists in your environment, what is backed up and what isn't, and what it costs in S3. Backups go straight from each server to your bucket, encrypted; recovering without OpsX needs only AWS, Restic and your recovery key (docs/operations/recovery.md)." />
       <RecoveryWorkspace />
     </V3Page>
   );

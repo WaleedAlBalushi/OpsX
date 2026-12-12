@@ -131,7 +131,7 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
             </PanelBlock>
           )}
 
-          {/* Part 4: what OpsX's automatic investigation found, here wherever the problem is listed (no Playbooks page). */}
+          {/* what OpsX's automatic investigation found, here wherever the problem is listed (no Playbooks page). */}
           {data?.issue.investigation?.conclusion && (
             <PanelBlock title="What OpsX checked by itself">
               <p className="text-sm text-foreground">{data.issue.investigation.conclusion}</p>

@@ -201,7 +201,7 @@ export function changeOfInput(input: Record<string, unknown>): MacroChange {
   };
 }
 
-async function readBack(op: MacroOpRow, a: MacroActionDef, c: MacroChange, acc: MacroAccess, d: MacroDeps, before: MacroDef | null, writeError: string | null): Promise<Outcome> {
+async function readBack(a: MacroActionDef, c: MacroChange, acc: MacroAccess, d: MacroDeps, before: MacroDef | null, writeError: string | null): Promise<Outcome> {
   const read = d.read ?? readMacro;
   let after: MacroDef | null = null;
   let lastError: string | null = null;
@@ -253,7 +253,7 @@ export async function runMacroOperation(op: MacroOpRow, d: MacroDeps): Promise<O
   const writeError = w.ok ? null : `Splunk answered: ${w.kind.replace("_", " ")} — ${w.detail}.`;
   await d.step("sent", writeError ?? "Splunk accepted the change.");
   await d.status("verifying");
-  return readBack(op, a, c, acc, d, before, writeError);
+  return readBack(a, c, acc, d, before, writeError);
 }
 
 /** After a crash while verifying: read back only, never write again. */
@@ -262,5 +262,5 @@ export async function verifyMacroOperation(op: MacroOpRow, d: MacroDeps): Promis
   if (!a) return failed(`Unknown action ${op.action}.`);
   const acc = await (d.access ?? macroAccessOf)(op.resource_id);
   if (!acc) return { status: "unknown", result: {}, error: "The Splunk connection is gone; the change can't be read back.", before: null, after: null };
-  return readBack(op, a, changeOfInput(op.input), acc, d, null, null);
+  return readBack(a, changeOfInput(op.input), acc, d, null, null);
 }

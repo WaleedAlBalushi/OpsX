@@ -1,4 +1,4 @@
-// The customer and time window every page shares live in the address (P1, docs/rebuild/UX_REDESIGN_PLAN.md), so Back
+// The customer and time window every page shares live in the address (P1, docs/frontend/navigation.md), so Back
 // and Forward restore them, a reload keeps them and a copied link opens the same view. Pure: tested in
 // scope-url.test.ts.
 //
@@ -28,7 +28,7 @@ export function hoursOf(params: URLSearchParams): number | undefined {
   return (WINDOW_HOURS as readonly number[]).includes(n) ? n : undefined;
 }
 
-/** Which of the two a page uses (nav.ts headerControls). Part 4: a page only carries the ones it uses. */
+/** Which of the two a page uses (nav.ts headerControls). A page only carries the ones it uses. */
 export interface Uses {
   customer: boolean;
   time: boolean;

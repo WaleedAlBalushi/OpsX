@@ -51,6 +51,7 @@ const ROLE_ARN = /^arn:aws[\w-]*:iam::\d{12}:role\/[\w+=,.@/-]{1,64}$/;
 
 @Controller("aws/billing")
 export class AwsBillingController {
+  // The billing connections with their request budget and last refresh.
   @Get()
   async list() {
     const rows = await billings();
@@ -77,16 +78,18 @@ export class AwsBillingController {
     );
   }
 
+  // The read-only IAM policy for the billing role, with the reason for each action.
   @Get("policy")
   policy() {
     return {
       document: billingPolicy(),
       lines: BILLING_ACTIONS.map(([action, why]) => ({ action, why })),
-      // Not in the document above: add only after the owner's decision (PHASE5_DESIGN.md D1, L4).
+      // Not in the document above: add only after the owner's decision (docs/integrations/aws.md D1, L4).
       optional: CREDITS_ACTIONS.map(([action, why]) => ({ action, why })),
     };
   }
 
+  // Add a billing connection with its daily Cost Explorer request limit (default 20, at most 500).
   @Post()
   @Roles("admin")
   async create(
@@ -165,6 +168,7 @@ export class AwsBillingController {
     }
   }
 
+  // Change a billing connection's request limit or refresh interval.
   @Patch(":id")
   @Roles("admin")
   async update(
@@ -200,6 +204,7 @@ export class AwsBillingController {
     return { ok: true };
   }
 
+  // Remove a billing connection and the cost data OpsX stored for it.
   @Delete(":id")
   @Roles("admin")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -216,6 +221,7 @@ export class AwsBillingController {
     return { ok: true };
   }
 
+  // Test each billing API the connection needs.
   @Post(":id/doctor")
   @Roles("admin", "soc_lead", "engineer")
   async doctor(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -259,7 +265,7 @@ export class AwsBillingController {
     };
   }
 
-  // Phase 5: the financial view of one billing connection, from what the collector stored (no AWS call is made here).
+  // The financial view of one billing connection, from what the collector stored (no AWS call is made here).
   // ?month=YYYY-MM picks the month for customer allocation (default: this month).
   @Get(":id/finance")
   async finance(@Param("id") id: string, @Query("month") month?: string) {
@@ -364,7 +370,7 @@ export class AwsBillingController {
       },
       freshness: freshness(parts, now),
       delays: AWS_DELAYS,
-      // Not available by design (owner decisions, PHASE5_DESIGN.md §9).
+      // Not available by design (owner decisions, docs/integrations/aws.md).
       unavailable: [
         {
           what: "Cost per resource",
@@ -401,7 +407,7 @@ export class AwsBillingController {
         unit: string;
         estimated: boolean;
       }>(
-        // Phase 5 also stores monthly 'service' and 'tag' rows (served by /finance); this view keeps its three.
+        // The collector also stores monthly 'service' and 'tag' rows (served by /finance); this view keeps its three.
         "SELECT period, dimension, key, amount, unit, estimated, costs, quantity, quantity_unit FROM aws_cost_points WHERE billing_id = $1 AND granularity = 'month' AND dimension IN ('region', 'account', 'record_type') ORDER BY period, dimension, amount DESC",
         [b.id],
       )

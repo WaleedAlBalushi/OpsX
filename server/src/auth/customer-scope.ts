@@ -1,6 +1,6 @@
 import { SetMetadata } from "@nestjs/common";
 
-// Customer scope (Phase 8 M1). A user is limited either to nothing (all customers) or to a list. The rule fails closed:
+// Customer scope. A user is limited either to nothing (all customers) or to a list. The rule fails closed:
 // a limited user is refused on every route that hasn't declared how it keeps customers apart, so a forgotten route
 // can't leak another customer's data.
 

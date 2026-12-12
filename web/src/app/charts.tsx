@@ -1,3 +1,4 @@
+// Charts as plain SVG: bands, lines and bars with gaps for missing data, tooltips and arrow-key reading.
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { Tone } from "./status";

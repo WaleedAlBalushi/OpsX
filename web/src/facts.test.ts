@@ -1,6 +1,6 @@
 // Run with: npm test (uses the server's vitest with globals; the web app adds no test dependency).
 import { duration, readResult, siemVerdict } from "./facts";
-import { dayForecast, daysToFloor } from "./forecast";
+import { daysToFloor } from "./forecast";
 
 declare const test: (name: string, fn: () => void) => void;
 declare const expect: (v: unknown) => {
@@ -125,12 +125,6 @@ test("siem: a red IOWait is not on the data path", () => {
 const H = 3_600_000;
 const line = (n: number, step: number, from: number, slope: number) =>
   Array.from({ length: n }, (_, i) => ({ t: i * step, value: from + slope * i }));
-
-test("a day forecast needs enough of the day", () => {
-  assert.equal(dayForecast(100, 2), null);
-  assert.equal(dayForecast(null, 12), null);
-  assert.equal(dayForecast(100, 12), 200);
-});
 
 test("disk forecast needs enough history and a falling trend", () => {
   assert.equal(daysToFloor(line(10, 12 * H, 100, -1), 5), null);

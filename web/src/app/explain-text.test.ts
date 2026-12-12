@@ -5,7 +5,7 @@ declare const describe: (name: string, fn: () => void) => void;
 declare const it: (name: string, fn: () => void) => void;
 declare const expect: (v: unknown) => { toEqual: (w: unknown) => void; toBe: (w: unknown) => void };
 
-describe("long explanations fold to their first sentence (owner review 11 Dec)", () => {
+describe("long explanations fold to their first sentence", () => {
   it("leaves a short text alone", () => {
     expect(firstLine("Exactly the reads switched on.")).toBe(null);
   });

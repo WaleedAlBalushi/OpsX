@@ -166,7 +166,6 @@ export function logFilterFor(conf: string | null, fileName: string): (line: stri
   const re = comps.length ? new RegExp(`\\s(${comps.map((c) => c.replace(/[.*+?^${}()|[\]\\:]/g, "\\$&")).join("|")})\\s`) : null;
   return (line) => (re ? re.test(line) : false) || (!!fileName && line.includes(fileName));
 }
-export const hasLogComponents = (conf: string | null) => !!conf && conf in LOG_COMPONENTS;
 
 export type DiffOp ={ t: "same" | "add" | "del"; a: number | null; b: number | null; s: string };
 /**

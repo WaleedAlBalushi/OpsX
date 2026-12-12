@@ -88,6 +88,7 @@ function params(def: Definition, raw: unknown): Record<string, unknown> {
 
 @Controller("workflows")
 export class WorkflowsController {
+  // The node types with their inputs, outputs, class and role.
   @Get("catalog")
   async catalog() {
     const conns = await query(
@@ -136,6 +137,7 @@ export class WorkflowsController {
     };
   }
 
+  // The resources a workflow can run on.
   @Get("targets")
   targets(@Query("type") type: string) {
     if (!TARGET_TYPES.some((t) => t.type === type))
@@ -143,17 +145,20 @@ export class WorkflowsController {
     return listTargets(type as TargetType);
   }
 
+  // Which resources a target rule selects now.
   @Post("targets/preview")
   async preview(@Body() body: Record<string, unknown>) {
     const { limits } = await loadSettings();
     return resolveTargets(spec(body?.spec), limits.maxTargets);
   }
 
+  // The limits and switches of Workflow Studio. Set through the API; no page shows them.
   @Get("settings")
   settings() {
     return loadSettings();
   }
 
+  // Change the limits, or switch off workflows, remote commands or code nodes.
   @Put("settings")
   @Roles("admin")
   async saveSettings(
@@ -210,6 +215,7 @@ export class WorkflowsController {
     return loadSettings();
   }
 
+  // The workflows with their status and last run.
   @Get()
   list() {
     return query(
@@ -223,6 +229,7 @@ export class WorkflowsController {
     );
   }
 
+  // Create a workflow as a draft.
   @Post()
   @Roles(...ENGINEER)
   async create(
@@ -259,6 +266,7 @@ export class WorkflowsController {
     return row;
   }
 
+  // One workflow with its draft and published version.
   @Get(":id")
   async get(@Param("id") id: string) {
     const w = await one(
@@ -277,6 +285,7 @@ export class WorkflowsController {
     };
   }
 
+  // One published version of a workflow.
   @Get(":id/versions/:version")
   async version(@Param("id") id: string, @Param("version") v: string) {
     const r = await one(
@@ -313,6 +322,7 @@ export class WorkflowsController {
     return { ok: true, problems: validate(def) };
   }
 
+  // Copy a workflow as a new draft.
   @Post(":id/duplicate")
   @Roles(...ENGINEER)
   async duplicate(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -346,6 +356,7 @@ export class WorkflowsController {
     return row;
   }
 
+  // Delete a workflow and stop its runs. Its history stays.
   @Delete(":id")
   @Roles(...LEAD)
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -420,6 +431,7 @@ export class WorkflowsController {
     return { version: v };
   }
 
+  // Put an earlier version back as the draft.
   @Post(":id/restore/:version")
   @Roles(...LEAD)
   async restore(
@@ -446,6 +458,7 @@ export class WorkflowsController {
     return { ok: true };
   }
 
+  // Switch a published workflow on or off. Off also stops its runs.
   @Post(":id/status")
   @Roles(...LEAD)
   async setStatus(
@@ -564,6 +577,7 @@ export class WorkflowsController {
     return row;
   }
 
+  // One workflow's runs.
   @Get(":id/runs")
   runs(@Param("id") id: string) {
     return query(
@@ -577,6 +591,7 @@ export class WorkflowsController {
 
 @Controller("workflow-runs")
 export class WorkflowRunsController {
+  // One run with every step's input, output and timing.
   @Get(":id")
   async get(@Param("id") id: string) {
     const r = await one(
@@ -596,6 +611,7 @@ export class WorkflowRunsController {
     return { ...r, steps, findings };
   }
 
+  // Stop a run.
   @Post(":id/cancel")
   @Roles(...ENGINEER)
   async cancel(@Param("id") id: string, @Req() req: AuthedRequest) {

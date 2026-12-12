@@ -8,7 +8,6 @@ import { daysToFloor } from "../../forecast";
 import { healthMeaning } from "../../meaning";
 import { usePortfolio } from "../../portfolio";
 import { useScope } from "../../scope";
-import { TopbarOff } from "../../kit";
 import { useLoad } from "../../ui";
 import { TelemetrySiem } from "../../pages/Telemetry";
 import type { Env } from "../../pages/Environments";
@@ -312,11 +311,11 @@ const VIEWS = [
   { key: "overview", label: "Overview" },
   { key: "performance", label: "Performance" },
   { key: "health", label: "Health & queues" },
-  // Phase 2 (ADR-0011): service status, start/stop/restart, splunkd.log, through the operations engine.
+  // Service status, start/stop/restart, splunkd.log, through the operations engine.
   { key: "control", label: "Control" },
-  // Part 2: splunkd.log diagnostics live here, with the server they read (was a shared tab).
+  // splunkd.log diagnostics live here, with the server they read (was a shared tab).
   { key: "diagnostics", label: "Diagnostics" },
-  // Part 4: this Splunk's configuration files, effective settings and configuration changes (was a server pill and
+  // this Splunk's configuration files, effective settings and configuration changes (was a server pill and
   // a separate explorer page).
   { key: "config", label: "Configuration" },
 ] as const;
@@ -326,7 +325,7 @@ const CONFIG_MODES = [
   ["changes", "Changes"],
 ] as const;
 
-// /splunk/:id. Part 5: a customer's Splunk lives inside that customer's workspace
+// /splunk/:id. A customer's Splunk lives inside that customer's workspace
 // (/customers/:cid/environment/splunk/:id), whichever page links to it (the Splunk list, the server it runs on, a
 // problem, search); this address forwards there with its view, file and "Back to". A shared Splunk has this page.
 export function EnvironmentPage() {
@@ -418,9 +417,7 @@ export function SplunkWorkspace({ id, inCustomer }: { id: string; inCustomer?: {
       {view === "overview" && (env ? <EnvOverview e={env} here /> : envs.error ? <ErrorBlock error={envs.error} what="the environment summary" /> : <LoadingBlock rows={5} />)}
       {view === "health" && (
         <div className="legacy legacy-noverdict">
-          <TopbarOff.Provider value={true}>
-            <TelemetrySiem only={id} />
-          </TopbarOff.Provider>
+          <TelemetrySiem only={id} />
         </div>
       )}
       {view === "performance" && <Performance d={data} hours={hours} setHours={setHours} host={host} now={now} notGreen={notGreen} />}
@@ -812,8 +809,8 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
 }
 
 /**
- * A customer's Environment › Splunk: the same cards as the Splunk list, each opening the one Splunk workspace (Part 4:
- * no second copy of its views inside the customer). Shared Splunks the customer's data passes through are marked.
+ * A customer's Environment › Splunk: the same cards as the Splunk list, each opening the one Splunk workspace
+ * (no second copy of its views inside the customer). Shared Splunks the customer's data passes through are marked.
  */
 export function CustomerSplunkV3({ customerId, from }: { customerId: string; from?: { label: string; to: string } }) {
   const { tick } = useScope();

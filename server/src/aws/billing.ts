@@ -23,7 +23,7 @@ import { classify, sdkConfig, type AwsAuth } from "./client";
 import { authOf } from "./inventory";
 import { allocationKey } from "./tag-rules";
 
-// B1 cost and budgets (plan §8.1). Read-only billing APIs through a separate billing connection. Every amount shown is
+// B1 cost and budgets. Read-only billing APIs through a separate billing connection. Every amount shown is
 // AWS's own number; OpsX only adds comparisons of those numbers and labels them. Cost Explorer charges per request
 // (each page counts), so every Cost Explorer call first takes one unit of the connection's daily request budget.
 
@@ -36,14 +36,13 @@ export const BILLING_ACTIONS = [
   ["freetier:GetFreeTierUsage", "Free Tier usage"],
   ["cost-optimization-hub:ListRecommendations", "AWS savings recommendations"],
 ] as const;
-// Phase 5, optional and not in the generated policy: only after the owner approves the AWS Billing SDK package (D1)
-// and adds the permission to the billing role (L4). The action name follows AWS's naming; confirm it in the Service
+// Optional and not in the generated policy: an AWS administrator adds this permission to the billing role by hand. The action name follows AWS's naming; confirm it in the Service
 // Authorization Reference before adding it. Read only.
 export const CREDITS_ACTIONS = [
   ["billing:GetCredits", "Credits: remaining balance and expiry (AWS Billing API), optional"],
 ] as const;
 
-// Phase 5: closed months don't change, so the 13-month history (and the slow-moving parts) are read at most once in
+// Closed months don't change, so the 13-month history (and the slow-moving parts) are read at most once in
 // this many hours. Cost Explorer keeps 13 months of history (14 with multi-year data turned on).
 export const DAILY_PART_HOURS = 20;
 export const HISTORY_MONTHS = 13;
@@ -568,7 +567,7 @@ export async function refreshBilling(
         })),
       );
     });
-    // --- Phase 5 parts, after everything above so the request budget protects the existing reads. ---
+    // --- The slower parts, after everything above so the request budget protects the existing reads. ---
     // 13 months by service, before credits and refunds: what each service used, month by month.
     if (historyDue)
       await run("history", async (count) =>

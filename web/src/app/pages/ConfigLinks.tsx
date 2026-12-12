@@ -1,16 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { FileCog, FolderTree, Layers, Server } from "lucide-react";
+import { FileCog, Layers, Server } from "lucide-react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
-import { Button } from "@/components/ui/button";
 import { ErrorBlock, LoadingBlock, Section } from "../page";
 import { agoText, StatusBadge } from "../status";
 import { RelatedLogs } from "./SplunkConfigExtras";
 import { configHints, hintLink } from "../config-hints";
 
-// Links from other pages into the read-only explorers (Phase 4, ADR-0014 §1/§6, ADR-0015). They appear only when the
+// Links from other pages into the read-only explorers. They appear only when the
 // explorer is set up for that Splunk or server and your role may view it; otherwise they say so, never a dead link.
 
 interface SplunkTarget { id: string; name: string; configured: boolean; canView: boolean; serverId: string | null; instanceId: string | null }
@@ -22,58 +21,6 @@ function useTargets() {
   const splunk = useLoad(() => (engineer ? api.get<{ targets: SplunkTarget[] }>("/splunk/config/targets") : Promise.resolve({ targets: [] })), [engineer]);
   const files = useLoad(() => (engineer ? api.get<{ targets: FileTarget[] }>("/server-files/targets") : Promise.resolve({ targets: [] })), [engineer]);
   return { splunk: splunk.data?.targets ?? [], files: files.data?.targets ?? [], engineer };
-}
-
-/**
- * "Configuration" and "Server files" buttons for one Splunk (by connection id) or one EC2 instance (by instance id).
- * Renders nothing when neither explorer is set up there for your role.
- */
-// `customerId`: inside a customer's workspace the buttons open the server's Files there (IA restructure: stay in the
-// customer); otherwise the shared explorer pages.
-export function ExplorerButtons({ splunkId, instanceId, legacy = false, customerId }: { splunkId?: string; instanceId?: string; legacy?: boolean; customerId?: string | null }) {
-  const t = useTargets();
-  const sp = t.splunk.find((x) => (splunkId ? x.id === splunkId : !!instanceId && x.instanceId === instanceId) && x.canView);
-  const serverId = sp?.serverId ?? null;
-  const fs = t.files.find((x) => (serverId ? x.id === serverId : !!instanceId && x.instanceId === instanceId) && x.canView);
-  if (!sp && !fs) return null;
-  void customerId; // Part 4: a Splunk's configuration and a server's files have one home each, whoever owns them.
-  const links = [
-    sp && { to: `/splunk/${sp.id}?tab=config`, label: "Splunk configuration", icon: <FileCog aria-hidden /> },
-    fs && { to: `/servers/${fs.id}/files`, label: "Server files", icon: <FolderTree aria-hidden /> },
-  ].filter(Boolean) as Array<{ to: string; label: string; icon: ReactNode }>;
-  if (legacy)
-    return (
-      <>
-        {links.map((l) => (
-          <Link key={l.to} className="btn btn-sm" to={l.to}>
-            {l.label}
-          </Link>
-        ))}
-      </>
-    );
-  return (
-    <>
-      {links.map((l) => (
-        <Button key={l.to} variant="outline" size="sm" asChild>
-          <Link to={l.to}>{l.icon} {l.label}</Link>
-        </Button>
-      ))}
-    </>
-  );
-}
-
-/** Investigation › Investigate: which configuration can explain a problem of this kind, opened on that Splunk. */
-export function ConfigToCheck({ splunkId, kind, subject, situationId }: { splunkId: string | null; kind: string | null | undefined; subject: string | null | undefined; situationId?: string }) {
-  const t = useTargets();
-  if (!t.engineer) return null;
-  return (
-    <Section
-      title="Configuration to check"
-      description="Places in this Splunk's configuration that can explain a problem of this kind. A lead to read, not a finding: no file is assumed to be the cause."
-    >
-      <ConfigHintList t={t} splunkId={splunkId} kind={kind} subject={subject} situationId={situationId} />
-    </Section>
-  );
 }
 
 /** The configuration places that can explain a problem of this kind, opened on that Splunk (or why they can't be). */
@@ -108,7 +55,7 @@ function ConfigHintList({ t, splunkId, kind, subject, situationId }: { t: Return
   );
 }
 
-// ---- Related panel (IA restructure S4, IA_RESTRUCTURE.md §6) -------------------------------------------------------
+// ---- Related panel -------------------------------------------------------
 
 type ServerRef = { id: string; name: string; customer_id: string | null; customer_name: string | null };
 interface Related {

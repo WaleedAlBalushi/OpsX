@@ -39,7 +39,7 @@ import {
   type FileFact,
 } from "./protocol";
 
-// Splunk Configuration Explorer API (Phase 4, ADR-0014). Home: Platforms › Splunk › Configuration (/splunk/config).
+// Splunk Configuration Explorer API. Home: a Splunk's workspace › Configuration.
 // Read-only. Set-up (server, reader channel, environment, who may view): admins. Viewing: the roles an admin allowed
 // per Splunk (engineer, SOC lead, admin; never viewers). Every file read, search, check and effective view is audited.
 // OpsX has no per-user customer scope yet: access is per Splunk per role.
@@ -120,6 +120,7 @@ export class SplunkConfigController {
     };
   }
 
+  // One Splunk's configuration access: its reader, scope, roles and last check.
   @Get(":id")
   @Roles("viewer", "engineer", "soc_lead", "admin")
   async summary(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -134,6 +135,7 @@ export class SplunkConfigController {
 
   // ---- Set-up (admins) ----
 
+  // Choose the reader and apply connections and the roles that may read or edit.
   @Put(":id/access")
   @Roles("admin")
   async setAccess(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -152,7 +154,7 @@ export class SplunkConfigController {
     const enabled = typeof b?.enabled === "boolean" ? b.enabled : true;
     const server = await one<{ name: string; os: string; address: string | null; aws_instance_id: string | null }>(
       "SELECT name, os, address, aws_instance_id FROM servers WHERE id = $1 AND deleted_at IS NULL", [serverId]);
-    if (!server) throw new BadRequestException("Pick a registered server (Automation › Access › Servers & access).");
+    if (!server) throw new BadRequestException("Pick a registered server (Settings › Automation access).");
     if (server.os !== "linux") throw new BadRequestException("The configuration reader works on Linux servers only.");
     const conn = await one<{ name: string; kind: string; settings: Record<string, string> | null; username: string | null }>(
       "SELECT name, kind::text AS kind, settings, username FROM connections WHERE id = $1", [connId]);
@@ -203,6 +205,7 @@ export class SplunkConfigController {
     return this.summary(splunk.id, req);
   }
 
+  // Remove configuration access to a Splunk from OpsX.
   @Delete(":id/access")
   @Roles("admin")
   async removeAccess(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -289,7 +292,7 @@ export class SplunkConfigController {
     }
     await audit(req.auth.user, "splunk.config.read", { type: "connection", id: a.splunkId },
       { splunk: a.splunkName, server: a.serverName, path: rel, offset: v.offset, end: v.end, hidden: v.hidden ?? 0 }, clientIp(req));
-    // Editing (P4.4): may this file be changed in OpsX, may you propose it, and do you already have a draft?
+    // Editing: may this file be changed in OpsX, may you propose it, and do you already have a draft?
     const why = editProblem(rel, v as never);
     const draft = await one<{ id: string; updated_at: string }>(
       "SELECT id, updated_at FROM splunk_config_drafts WHERE splunk_connection_id = $1 AND path = $2 AND created_by = $3 AND status = 'draft'",
@@ -387,7 +390,7 @@ export class SplunkConfigController {
       restMessages(a.splunkId),
     ]);
     const startup = rest?.startedAt ? Math.floor(Date.parse(rest.startedAt) / 1000) : null;
-    // The service as Splunk Control last read it (Phase 2): running, process, start time. Stored, not re-read here.
+    // The service as Splunk Control last read it: running, process, start time. Stored, not re-read here.
     const control = await one<{ last_status: Record<string, unknown> | null; last_status_at: string | null }>(
       "SELECT last_status, last_status_at FROM splunk_controls WHERE splunk_connection_id = $1", [a.splunkId]);
     const files = Array.isArray(facts) ? facts : [];

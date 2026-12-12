@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { one, query, tx } from "../db";
 import { customerFor, type TagRule } from "../aws/tag-rules";
 
-// Unified Activity Log (Cloud Operations Phase 1, ADR-0010). The worker copies every source that already records
+// Unified Activity Log (ADR-0010). The worker copies every source that already records
 // activity into one normalized, append-only, hash-chained table. Nothing is guessed: a missing actor stays NULL, a
 // confirmed configuration change is never presented as an API call (and the other way round).
 
@@ -461,7 +461,7 @@ async function owners(): Promise<Owners> {
     "SELECT id, account_id, tag_key, tag_value, customer_id FROM aws_customer_tag_rules",
   );
   const ac = await query<{ account_id: string; customer_id: string }>(
-    "SELECT account_id, customer_id FROM aws_account_owners", // Part 4: only a dedicated account's one owner
+    "SELECT account_id, customer_id FROM aws_account_owners", // only a dedicated account's one owner
   );
   const byAccount = new Map<string, string[]>();
   for (const x of ac)

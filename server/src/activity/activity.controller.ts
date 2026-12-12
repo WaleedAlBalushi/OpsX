@@ -15,8 +15,8 @@ import { one, query } from "../db";
 import { uuid } from "../validate";
 import { verifyAll } from "./ingest";
 
-// Unified Activity Log API (Cloud Operations Phase 1). Read-only. Sign-in and user-management activity and source IPs
-// are shown to SOC leads and admins only (same rule as Admin › Audit and CloudTrail IPs).
+// Unified Activity Log API. Read-only. Sign-in and user-management activity and source IPs
+// are shown to SOC leads and admins only (same rule as Settings › Audit log and CloudTrail IPs).
 
 export const RETENTION_DAYS = 365;
 const isLead = (r: AuthedRequest) =>
@@ -41,7 +41,7 @@ const COLS = `e.id::text AS id, e.occurred_at, e.observed_at, e.source, e.source
 
 type Q = Record<string, string | undefined>;
 
-// Routine AWS calls (Phase 5 C4): agents and services checking in, not someone changing something. On the lab, 98 of
+// Routine AWS calls: agents and services checking in, not someone changing something. On the lab, 98 of
 // the last 100 AWS events were ssm:UpdateInstanceInformation. With ?routine=hide they are left out of the list and
 // counted by GET /activity/routine; the rows themselves are kept for forensic use.
 export const ROUTINE_ACTIONS: Record<string, string> = {
@@ -117,7 +117,7 @@ export function filters(
   const cat = pick(q.category, CATEGORIES, "category");
   if (cat.length) add("e.category = ANY(?)", cat);
   if (!lead) w.push("e.category <> 'access'");
-  // Change History (final improvements part 1): changes only, not resources looked at or sign-ins and sign-outs.
+  // Change History: changes only, not resources looked at or sign-ins and sign-outs.
   if (q.kind === "changes") w.push("e.category <> 'view' AND e.action NOT LIKE 'auth.%'");
   else if (q.kind) throw new BadRequestException("kind is changes.");
   // One recorded OpsX action by its audit entry (the id the change recorder returns in X-OpsX-Change).
@@ -208,6 +208,8 @@ export function csvCell(v: unknown): string {
 @Controller("activity")
 @Roles("engineer", "soc_lead", "admin")
 export class ActivityController {
+  // The activity log, newest first, with filters (kind, category, result, customer, actor, time). Sign-ins and source
+  // IPs only for SOC leads and admins.
   @Get()
   async list(@Query() q: Q, @Req() req: AuthedRequest) {
     const lead = isLead(req);
@@ -252,6 +254,7 @@ export class ActivityController {
     };
   }
 
+  // The filter values that exist in the log, with counts.
   @Get("facets")
   async facets(@Req() req: AuthedRequest) {
     const lead = isLead(req);
@@ -320,6 +323,7 @@ export class ActivityController {
     };
   }
 
+  // Walk the whole hash chain and say whether any entry was edited or removed.
   @Get("verify")
   @Roles("soc_lead", "admin")
   async verify(@Req() req: AuthedRequest) {
@@ -334,6 +338,7 @@ export class ActivityController {
     return v;
   }
 
+  // The filtered activity log as CSV; cells that a spreadsheet would run as formulas are neutralised.
   @Get("export")
   async export(@Query() q: Q, @Req() req: AuthedRequest, @Res() res: Response) {
     const lead = isLead(req);
@@ -379,6 +384,7 @@ export class ActivityController {
     res.end(lines.join("\n"));
   }
 
+  // One activity entry with its before/after detail and related entries.
   @Get(":id")
   async detail(@Param("id") id: string, @Req() req: AuthedRequest) {
     if (!/^\d+$/.test(id)) throw new BadRequestException("Invalid id.");

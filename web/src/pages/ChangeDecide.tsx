@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Topbar } from "../kit";
+import { } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Tag } from "../console/deck";
-import { CHANGE_TABS, fmt, ref, RISK_TONE } from "./ChangeShared";
+import { fmt, ref, RISK_TONE } from "./ChangeShared";
 import { Explain } from "../app/explain";
 
-// The decision page an approval email opens (Change Management C5). One question: do you approve this change?
+// The decision page an approval email opens. One question: do you approve this change?
 // Reaching it needed a full OpsX sign-in; the server also checks the link was sent to you, is unused,
 // unexpired and for the current version. The decision runs through the same code as the change page.
 
@@ -62,10 +62,6 @@ export function ChangeDecide() {
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <Topbar
-        crumbs={["Change Management", "Decision"]}
-        tabs={CHANGE_TABS(null)}
-      />
       <div className="page stack" style={{ maxWidth: 900 }}>
         {!!d.error && (
           <section className="card stack">

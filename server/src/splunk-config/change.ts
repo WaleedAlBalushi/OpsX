@@ -6,7 +6,7 @@ import { readRest, type RestStatus } from "../operations/splunk-control";
 import { configAccessOf, runApplier, runReader, type ConfigAccess } from "./channel";
 import { ConfigError, type Verb, type WriteVerb } from "./protocol";
 
-// Splunk configuration changes as operations (Phase 4, P4.4, ADR-0014 addendum): same table, policy, approvals,
+// Splunk configuration changes as operations: same table, policy, approvals,
 // Admin Override rules, operator and audit as every other operation. The approval covers one file's exact content
 // (its SHA-256 before and the new content's SHA-256). The operator re-reads the file, refuses if it moved, sends the
 // content in chunks through the separate apply channel, and calls it done only when the reader reads back the

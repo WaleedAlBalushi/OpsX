@@ -1,10 +1,4 @@
-import {
-  Controller,
-  Get,
-  NotFoundException,
-  Param,
-  Query,
-} from "@nestjs/common";
+import { Controller, Get, NotFoundException, Param } from "@nestjs/common";
 import { STALE_MINUTES } from "./states";
 import { one, query } from "../db";
 import { uuid } from "../validate";
@@ -105,45 +99,9 @@ function groupCell(items: Latest[], noun: string): Cell {
   };
 }
 
-// Forwarders seen by the customer's Splunk (metrics.log), or an honest "not monitored" row when none are seen.
-async function forwarderComponents(connectionIds: string[]) {
-  const rows = connectionIds.length
-    ? await query<{
-        name: string;
-        forwarders: Array<{ name: string; last: string }> | null;
-      }>(
-        `SELECT k.name, f.value->'forwarders' AS forwarders FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-         WHERE f.connection_id = ANY($1) AND f.kind = 'host_metrics'`,
-        [connectionIds],
-      )
-    : [];
-  const list = rows.flatMap((r) =>
-    (r.forwarders ?? []).map((f) => ({ ...f, splunk: r.name })),
-  );
-  if (!list.length)
-    return [
-      {
-        component: "Forwarders / transport",
-        requirement: "—",
-        owner: "SOC Engineering",
-        dependsOn: "—",
-        how: "not monitored · none seen",
-      },
-    ];
-  return list.map((f) => ({
-    component: `Forwarder ${f.name}`,
-    requirement: "connected · seen ≤ 15 min",
-    owner: "SOC Engineering",
-    dependsOn: f.splunk,
-    how:
-      Date.now() - new Date(f.last).getTime() < STALE_MINUTES * 60_000
-        ? "confirmed · metrics.log"
-        : `assumed · last seen ${ago(f.last)}`,
-  }));
-}
-
 @Controller()
 export class ServiceController {
+  // What OpsX can verify per customer: every expected item with its monitoring state and evidence.
   @Get("coverage")
   async coverage() {
     const customers = await query<{ id: string; name: string; status: string }>(

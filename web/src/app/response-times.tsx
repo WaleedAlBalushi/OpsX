@@ -5,7 +5,7 @@ import { dur, type Kpis as KpiData } from "../pages/Kpis";
 import { Kpi, KpiStrip } from "./page";
 
 // How fast problems are detected, taken and fixed this month, and how much visibility was lost (GET /api/kpis). Kept
-// on the Situations page when the separate KPIs page was removed (owner, 11 Dec): it is operational, not compliance.
+// on the Situations page when the separate KPIs page was removed: it is operational, not compliance.
 // OpsX's own records only; a month without data shows "—", never zero.
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
 

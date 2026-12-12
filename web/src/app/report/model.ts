@@ -1,7 +1,7 @@
 import { cell as csvCell } from "../export";
 import type { Tone } from "../status";
 
-// A report document (final improvements part 6): text, figures, tables and chart data, never page markup. The preview,
+// A report document: text, figures, tables and chart data, never page markup. The preview,
 // the printed pages, the CSV, the stored copy and the server's cleaning (server/src/assurance/report-clean.ts) all use
 // this one shape, so what is printed is what was recorded.
 

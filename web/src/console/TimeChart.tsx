@@ -66,7 +66,7 @@ export function TimeChart({
     return { k: "lines", label, unit, series: series.map((x) => ({ name: x.name, s: tone(x.tone), dash: x.dashed, pts: x.points.map((p) => [p.t, p.v] as [number, number | null]) })), limits: limits.map((l) => ({ v: l.value, label: l.label, s: tone(l.tone) })), marker: marker ?? undefined };
   });
   const svg = useRef<SVGSVGElement>(null);
-  // Part 2: drawn at the width it is shown at, so the chart keeps its height on a wide screen (a fixed 900-wide
+  // drawn at the width it is shown at, so the chart keeps its height on a wide screen (a fixed 900-wide
   // drawing scaled up to 1600 px made every chart almost twice as tall) and its labels keep their size.
   const [fig, setFig] = useState<HTMLElement | null>(null);
   const [W, setW] = useState(drawWidth);

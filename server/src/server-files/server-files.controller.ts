@@ -22,7 +22,7 @@ import { fileAccessOf, fsConnectionProblem, runFs, type FileAccess } from "./cha
 import { fsInstallCommand, fsInstallProblem } from "./install";
 import { cleanFsPath, FsError } from "./protocol";
 
-// Server File Explorer API (ADR-0015). Home: Platforms › Server files (/servers/files). Read-only, for any registered
+// Server File Explorer API (ADR-0015). Home: a server's workspace › Files. Read-only, for any registered
 // Linux server. Set-up (which file reader connection, who may view): admins. Viewing: the roles an admin allowed per
 // server (engineer, SOC lead, admin; never viewers). Every file read, search and check is audited. The same routes
 // (list, file, find, check) as the Splunk Configuration Explorer, so the web explorer is shared.
@@ -88,7 +88,7 @@ export class ServerFilesController {
         id: r.id, name: r.name, os: r.os, address: r.address, instanceId: r.instance_id, customer: r.customer,
         configured: !!r.connection, connection: role === "admin" ? r.connection : null, enabled: r.enabled ?? false,
         viewRoles: r.view_roles ?? [], host: r.host, osName: r.os_name,
-        // How file reads reach the server (aws_ssm / ssh). Not a secret; part 2 shows it so "files readable" and "runs
+        // How file reads reach the server (aws_ssm / ssh). Not a secret; the page shows it so "files readable" and "runs
         // commands" (workflow execution bindings, a separate set-up) are never confused.
         via: r.connection_kind,
         canView: !!r.connection && !!r.enabled && canView(role, { viewRoles: r.view_roles ?? [] }),
@@ -96,6 +96,7 @@ export class ServerFilesController {
     };
   }
 
+  // One server's file access: its reader, scope, roles and last check.
   @Get(":id")
   @Roles("viewer", "engineer", "soc_lead", "admin")
   async summary(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -123,6 +124,7 @@ export class ServerFilesController {
     return { command: fsInstallCommand(o) };
   }
 
+  // Choose the reader connection and the roles that may read a server's files.
   @Put(":id/access")
   @Roles("admin")
   async setAccess(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -157,6 +159,7 @@ export class ServerFilesController {
     return this.summary(s.id, req);
   }
 
+  // Remove file access to a server from OpsX.
   @Delete(":id/access")
   @Roles("admin")
   async removeAccess(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -189,6 +192,7 @@ export class ServerFilesController {
     return { info, infoAt: new Date().toISOString() };
   }
 
+  // List a folder on the server, as the unprivileged reader sees it.
   @Get(":id/list")
   @Roles("engineer", "soc_lead", "admin")
   async list(@Param("id") id: string, @Query("path") p: string | undefined, @Query("fresh") fresh: string | undefined, @Req() req: AuthedRequest) {

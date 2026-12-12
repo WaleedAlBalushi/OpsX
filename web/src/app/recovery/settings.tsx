@@ -13,7 +13,7 @@ import { bytes, KeyGenerator, Obsolete, useAct, type Setup, type StorageCheck, t
 import { Box, Drawer, Facts, Pill, TwoStacks } from "../workspace";
 import type { Workspace } from "./types";
 
-// Recovery › Settings (final improvements part 3): one box per concern, each with its state and its actions: where
+// Recovery › Settings: one box per concern, each with its state and its actions: where
 // backups go (S3), whether that storage is healthy, repository upkeep, recovery keys, repositories no longer used,
 // discovery and program signatures. Destructive actions are red, ask first and need a password where the server says so.
 // All controls and safeguards are the same as before (admin-only where they were, passwords, retention, escrow).

@@ -1,3 +1,4 @@
+// Sessions: random tokens, stored only as a hash, with an end time.
 import { createHash, randomBytes } from "crypto";
 import { config } from "../config";
 import { one, query } from "../db";

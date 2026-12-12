@@ -1,3 +1,4 @@
+// Whether the window is phone-sized.
 import * as React from "react";
 
 const MOBILE_BREAKPOINT = 768;

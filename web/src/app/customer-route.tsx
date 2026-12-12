@@ -13,7 +13,7 @@ export function ForCustomer({ children }: { section: string; mode?: string; chil
   return <>{children}</>;
 }
 
-// Part 2 (owner, 11 Dec): global pages are overviews; a view that only makes sense for one customer (its matrix,
+// global pages are overviews; a view that only makes sense for one customer (its matrix,
 // history, delivery check, ingestion detail) lives in the customer workspace. Its old shared address opens the chosen
 // customer's view, or the overview to choose one from.
 export function CustomerOnly({ section, mode, overview }: { section: string; mode: string; overview: string }) {

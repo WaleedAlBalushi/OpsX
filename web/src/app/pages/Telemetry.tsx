@@ -24,9 +24,8 @@ import { openReport } from "../report/generate";
 import { capAll, useBlock, useReportFacts } from "../report/source";
 import { drawMatrix, MatrixLegend, StateMatrix, type MatrixState } from "../matrix";
 
-// Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Rebuilt here: Matrix, History,
-// Volume & quality, Blind spots. Sources (the main list with its approval actions) is the existing view inside
-// the frame until milestone 2c. Owner APIs: /api/telemetry/matrix, /telemetry/history, /console/volume-quality,
+// Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Here: the fleet overview, Matrix, History,
+// Volume & quality, Blind spots. Sources is TelemetrySources.tsx, Delivery check is Delivery.tsx. Owner APIs: /api/telemetry/matrix, /telemetry/history, /console/volume-quality,
 // /console/blindspots. Read only.
 
 export function TelemetryFrame({
@@ -858,7 +857,7 @@ export function VolumeQualityPage() {
   // Unusual = a verdict of Degraded or Broken. Unknown (still learning, stale) is "not measured", not unusual:
   // the old page counted it as unusual, so its headline contradicted its own card.
   const unusual = volume.filter((i) => !i.stale && (i.condition === "degraded" || i.condition === "broken")).length;
-  // Part 2: many customers mean many charts. Past four, only what needs a look is drawn (unusual or not measured);
+  // many customers mean many charts. Past four, only what needs a look is drawn (unusual or not measured);
   // the rest is one click away. Charts sit two to a row on wide screens.
   const [every, setEvery] = useState(false);
   const flagged = (i: VqItem) => i.stale || i.condition !== "healthy";
@@ -1169,7 +1168,7 @@ export function BlindSpotsPage() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Fleet (part 2, owner): the global Telemetry page is an overview to prioritise from, one row per customer. The matrix,
+// Fleet: the global Telemetry page is an overview to prioritise from, one row per customer. The matrix,
 // history and delivery check are per customer: they open in the customer's workspace. Built for 100 customers: a
 // sortable table with search, a filter by state and pages, never a card per source.
 
@@ -1207,7 +1206,7 @@ export function TelemetryFleetPage({ mode }: { mode?: "matrix" | "history" | "de
   // An address that says "all customers" wins over the header's previous choice (it is applied a moment later).
   const askedAll = new URLSearchParams(useLocation().search).get("customer") === "all";
   // Only an old per-customer address (/telemetry/matrix, history, delivery) moves into the customer's workspace; the
-  // overview itself stays the fleet summary and the header's customer narrows it (Part 5).
+  // overview itself stays the fleet summary and the header's customer narrows it.
   useEffect(() => {
     if (mode && scope && !askedAll) navigate(`/customers/${scope}/telemetry?mode=${mode}`, { replace: true });
   }, [scope, mode, navigate, askedAll]);

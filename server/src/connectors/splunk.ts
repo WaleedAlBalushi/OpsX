@@ -2,7 +2,7 @@ import type { Check, CheckState } from "../setup/doctor";
 import { Endpoint, FailureKind, Limits, requestJson, Result } from "./http";
 
 // Splunk connector (REST, port 8089, token auth). Read-only: only GET and search requests.
-// Required role setup: docs/runbooks/splunk-setup.md
+// Required role setup: docs/operations/splunk-setup.md
 
 export interface SplunkTarget extends Endpoint {
   username: string | null;
@@ -129,7 +129,7 @@ const FIX: Record<FailureKind, string> = {
   auth_failed:
     "Check the token is correct, enabled and not expired (Splunk → Settings → Tokens). OpsX uses Splunk authentication tokens, not passwords.",
   permission_denied:
-    "Give the OpsX role the missing capability (see docs/runbooks/splunk-setup.md).",
+    "Give the OpsX role the missing capability (see docs/operations/splunk-setup.md).",
   timeout: "Splunk is slow or overloaded — check splunkd on that server.",
   unreachable:
     "Check splunkd is running and the security group allows OpsX on this port.",

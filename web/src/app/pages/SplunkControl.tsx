@@ -14,7 +14,7 @@ import { agoText, StatusBadge, StatusPip, type Tone } from "../status";
 import { Explain } from "../explain";
 import { SendToManagerButton } from "../send-to-manager";
 
-// Splunk Control Center (Phase 2, ADR-0011): the Control view of a Splunk environment (/infrastructure/:id?tab=control).
+// Splunk Control Center: the Control view of a Splunk environment (/infrastructure/:id?tab=control).
 // One question: "Is this Splunk service up, and can I safely start, stop or restart it here?" Status and logs come
 // from the fixed wrapper on the server plus Splunk's own REST answer; actions are operations (preview → approval →
 // operator → read-back), decided in the same queue as AWS operations (Changes › Operations). Nothing here runs on the
@@ -100,7 +100,7 @@ export function SplunkControl({ splunkId }: { splunkId: string }) {
           <Setup splunkId={splunkId} onDone={s.reload} />
         ) : (
           <EmptyNote title="Control isn't set up for this Splunk instance">
-            An admin connects it to the server it runs on, through a dedicated control channel (docs/runbooks/splunk-control.md). Until then OpsX
+            An admin connects it to the server it runs on, through a dedicated control channel (docs/operations/splunk-control.md). Until then OpsX
             doesn't read the service state or offer start, stop or restart here; monitoring is unaffected.
           </EmptyNote>
         )}
@@ -422,7 +422,7 @@ function RequestPanel({ splunkId, action, onClose, onCreated }: { splunkId: stri
             <Button disabled={!ready || busy} onClick={() => void submit()}>
               {busy ? "Requesting…" : x.policy.decision === "approve" ? "Request (goes for approval)" : `Request ${x.verb}`}
             </Button>
-            {/* Or ask a manager first, with what this preview read live (final improvements part 1). */}
+            {/* Or ask a manager first, with what this preview read live. */}
             <SendToManagerButton
               size="default"
               target={() => ({
@@ -527,7 +527,7 @@ function Setup({ splunkId, onDone }: { splunkId: string; onDone: () => void }) {
       <Section title="1. Install on the Splunk server" description="One command, pasted in a terminal on the server Splunk runs on. It detects how Splunk runs, installs the fixed wrapper and checks it. It doesn't start or stop Splunk.">
         <InstallCommand />
       </Section>
-      <Section title="2. Connect it in OpsX" description="The server it runs on and the dedicated control channel (docs/runbooks/splunk-control.md). Until then nothing here reads or changes the service.">
+      <Section title="2. Connect it in OpsX" description="The server it runs on and the dedicated control channel (docs/operations/splunk-control.md). Until then nothing here reads or changes the service.">
         <SetupForm splunkId={splunkId} onDone={onDone} />
       </Section>
     </>

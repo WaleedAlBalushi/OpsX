@@ -1,4 +1,4 @@
-// AWS collector registry types (docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §3.1). One module per AWS service; the engine
+// AWS collector registry types (docs/integrations/aws.md). One module per AWS service; the engine
 // (aws/discovery.ts) does paging limits, coverage, storage, change detection and links for every collector, so a new
 // service is one module plus its IAM actions. Collectors only call read-only Describe / List / Get-metadata APIs.
 

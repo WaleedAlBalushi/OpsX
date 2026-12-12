@@ -3,7 +3,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, LogOut, Moon, RefreshCw, Search, Sun, UserRound } from "lucide-react";
 import { api, ROLE_LABEL } from "../api";
-import { TopbarOff } from "../kit";
 import { useAuth, useTheme } from "../auth";
 import { Palette, type PageLink } from "../Palette";
 import { PortfolioProvider, typing, usePortfolio } from "../portfolio";
@@ -51,8 +50,7 @@ import { ago, pipOf, StatusPip } from "./status";
 
 // OpsX V3 application shell: one sidebar with the ten sections (nav.ts), one header with the breadcrumb and the
 // controls every page shares (customer, time window, evidence freshness, Splunk reachability, search), and the
-// content area. Old components embedded in V3 pages never draw their own breadcrumb or area tabs here (TopbarOff):
-// only the old pages under /classic keep them, for comparison.
+// content area.
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -61,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <ProblemsProvider>
           <ControlsProvider>
             <CrumbProvider>
-            {/* The navigation is open by default, its headings and every link visible (owner, 11 Dec); a person who
+            {/* The navigation is open by default, its headings and every link visible; a person who
                 folds it to the icon rail keeps it folded (the sidebar remembers its state in a cookie). */}
             <SidebarProvider
               defaultOpen={typeof document === "undefined" || !document.cookie.includes("sidebar_state=false")}
@@ -182,11 +180,8 @@ function Frame({ children }: { children: ReactNode }) {
           </div>
         )}
         <ContextBar />
-        <header className="topbar">
-          <div id="topbar-slot" />
-        </header>
         <main id="main" tabIndex={-1} className="page outline-none" key={tick} ref={main}>
-          <TopbarOff.Provider value={!pathname.startsWith("/classic")}>{children}</TopbarOff.Provider>
+          {children}
         </main>
       </SidebarInset>
       {searching && <Palette pages={pages} onClose={() => setSearching(false)} />}
@@ -196,7 +191,7 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-// Part 4: where you came from and what is filtered, in one thin line under the header. "Back to …" appears when a
+// where you came from and what is filtered, in one thin line under the header. "Back to …" appears when a
 // link said where it came from (Link state `from`, e.g. a customer's Environment opening a server); the filter note
 // appears whenever the header's customer narrows this page, so a short list is never mistaken for the whole fleet.
 export interface CameFrom {
@@ -304,7 +299,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent className="ox-nav gap-0 py-1">
-        {/* Static headings with every destination listed under them (owner, 11 Dec: nothing folds). A page that has
+        {/* Static headings with every destination listed under them. A page that has
             no sidebar entry of its own (a server, a change request) lights the first entry of its section. */}
         {groups.map((g) =>
           g.bottom ? (
@@ -327,7 +322,7 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
   );
 }
 
-// Settings folds (owner, 11 Dec, part 2): the working sections stay listed, the platform pages sit behind one row at the
+// Settings folds: the working sections stay listed, the platform pages sit behind one row at the
 // bottom. It opens by itself on a settings page and remembers what you chose. As an icon rail it opens a flyout.
 function SettingsGroup({ label, icon: Icon, rail, active, entries, children }: { label: string; icon: React.ComponentType; rail: boolean; active: boolean; entries: Array<{ i: { to: string; label: string; navLabel?: string } }>; children: ReactNode }) {
   const [open, setOpen] = useState(() => active || localStorage.getItem("ox-settings-open") === "1");
@@ -516,7 +511,6 @@ function Header({ onSearch }: { onSearch: () => void }) {
   const { byCustomer } = useProblems();
   const { scope, setScope, hours, setHours, refresh, tick } = useScope();
   const controls = usePageControlsState();
-  const navigate = useNavigate();
   const [env, setEnv] = useState<{ total: number; reachable: number; last: string | null } | null>(null);
   useEffect(() => {
     let alive = true;
@@ -561,7 +555,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
         <AddConnection variant="outline" short />
         <PageReport />
         <PageSendToManager />
-        {/* Phase 7: a control shows only where it changes the page. A page that isn't split by customer or uses its own
+        {/* A control shows only where it changes the page. A page that isn't split by customer or uses its own
             periods says so itself; the header no longer carries a greyed-out picker there. */}
         {rows?.length && !customerOff ? (
           <CustomerPicker

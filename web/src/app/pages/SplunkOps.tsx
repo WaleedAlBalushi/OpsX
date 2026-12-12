@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, Meter, Section, StatStrip } from "../page";
-import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { SplunkFrame } from "./Splunk";
 import { Explain as Fold } from "../explain";
 
@@ -591,7 +591,7 @@ const READ_FAILURE: Record<string, [string, string]> = {
   bad_response: ["unexpected answer", "Splunk answered with something OpsX couldn't read."],
 };
 
-// Part 2 (owner): diagnostics live with the Splunk server they read, as its Diagnostics view (EnvironmentPage), where
+// diagnostics live with the Splunk server they read, as its Diagnostics view (EnvironmentPage), where
 // the engineer already has the server in context. The old shared address opens the chosen server's view.
 export function DiagnosticsPage() {
   const inScope = useInScope();

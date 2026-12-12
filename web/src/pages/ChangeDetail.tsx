@@ -5,21 +5,10 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { ChangeEvidence } from "./ChangeEvidence";
 import { ApprovalNotifications } from "./ChangeNotify";
-import { Topbar, KeyValues } from "../kit";
+import { KeyValues } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Tag } from "../console/deck";
-import {
-  CHANGE_TABS,
-  fmt,
-  KIND_WORD,
-  ref,
-  RISK_TONE,
-  StatusTag,
-  Track,
-  windowText,
-  type Status,
-  type Target,
-} from "./ChangeShared";
+import { fmt, KIND_WORD, ref, RISK_TONE, StatusTag, Track, windowText, type Status, type Target } from "./ChangeShared";
 import { Explain } from "../app/explain";
 
 // Change Management › one change. One question: what is this change, where does it stand, and what happens next?
@@ -183,10 +172,6 @@ export function ChangeDetail() {
   const decide = can("approve") || can("reject") || can("return");
   return (
     <>
-      <Topbar
-        crumbs={["Change Management", ref(c.number)]}
-        tabs={CHANGE_TABS(null)}
-      />
       <div className="page stack">
         <div className="page-head">
           <div>

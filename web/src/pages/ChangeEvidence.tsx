@@ -6,7 +6,7 @@ import { Tag, type DeckTone } from "../console/deck";
 import { fmt } from "./ChangeShared";
 import { Explain } from "../app/explain";
 
-// Evidence on a change (Change Management C3). Optional. Each item is frozen when attached and says when it was
+// Evidence on a change. Optional. Each item is frozen when attached and says when it was
 // collected, which period it covers and what OpsX observed then. API: /api/changes/:id/evidence[...].
 
 interface Evidence {

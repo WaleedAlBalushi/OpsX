@@ -9,9 +9,9 @@ import { typeLabel } from "../../pages/AwsDiscovery";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { agoText, StatusIcon, type Tone } from "../status";
-import { Box, CapacityBar, Drawer, Facts, Glyph, Pill, type Accent } from "../workspace";
+import { Box, CapacityBar, Drawer, Facts, Pill, type Accent } from "../workspace";
 
-// Resource details, part 3 (owner review): the parts of one AWS resource's page. A strip of signals first (what is
+// Resource details: the parts of one AWS resource's page. A strip of signals first (what is
 // happening), then what needs attention in four layers (what, why it matters, what to do, the evidence), then boxes that
 // stay open: storage with allocated capacity apart from measured use, health and metrics, identity, OpsX context and the
 // configuration. Raw AWS records open in a drawer. Nothing here is estimated: a value OpsX didn't read is "not read".

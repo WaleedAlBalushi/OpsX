@@ -1,3 +1,4 @@
+// The worker process: one loop that runs the checks, then every background job in a fixed order.
 import { siemKinds } from "./siem/adapters";
 import { hostname } from "os";
 import { config } from "./config";
@@ -146,7 +147,7 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     },
   },
   {
-    // Unified Activity Log: copy new activity from every source (Cloud Operations Phase 1).
+    // Unified Activity Log: copy new activity from every source.
     name: "activity-log",
     run: async () => {
       if (due("activity-log", MINUTE - 5_000)) await ingestActivity();
@@ -161,7 +162,7 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
       if (due("recovery", 10_000)) await recoveryTick();
     },
   },
-  // AWS reads moved to their own container (aws-collector.ts, docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §6).
+  // AWS reads moved to their own container (aws-collector.ts, docs/integrations/aws.md).
 ];
 
 let stopping = false;

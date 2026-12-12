@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
-import { useAuth } from "../auth";
-import { Topbar, KeyValues } from "../kit";
+import { KeyValues } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
-import { customerParam } from "../scope-url";
 import { sinceAgo } from "../console/ui";
-import { Disclosure, Drawer, EmptyState } from "../console/ds";
+import { Disclosure, Drawer } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import "./aws.css";
-import { Explain } from "../app/explain";
 
-// Unified Activity Log (Cloud Operations Phase 1, docs/CLOUD_OPERATIONS_PLAN.md). One question: what happened, who
+// Unified Activity Log (docs/automation/operations.md). One question: what happened, who
 // did it, and what can't OpsX see? Owner API: GET /api/activity (+ /facets, /visibility, /verify, /export, /:id).
 // Activity without an approved change is labelled as such, never as "unauthorized".
 
@@ -78,15 +75,6 @@ const SOURCE_WORD: Record<string, string> = {
   workflow: "Workflow run",
   change_verify: "Change check",
 };
-const CATEGORY_WORD: Record<string, string> = {
-  aws_call: "AWS API calls (CloudTrail)",
-  aws_config: "AWS configuration changes",
-  opsx: "OpsX actions",
-  view: "Resources viewed",
-  workflow: "Workflows",
-  change: "Change Management",
-  access: "Sign-in & users",
-};
 const RESULT_TONE: Record<string, DeckTone> = {
   succeeded: "ok",
   failed: "bad",
@@ -95,25 +83,6 @@ const RESULT_TONE: Record<string, DeckTone> = {
   pending: "info",
   unknown: "unk",
 };
-const PERIODS = [
-  { d: 1, label: "Last 24 hours" },
-  { d: 7, label: "Last 7 days" },
-  { d: 30, label: "Last 30 days" },
-  { d: 90, label: "Last 90 days" },
-  { d: 365, label: "Last 365 days" },
-];
-const FILTER_KEYS = [
-  "q",
-  "days",
-  "category",
-  "result",
-  "actor",
-  "account",
-  "region",
-  "customer",
-  "approval",
-  "resource",
-] as const;
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, {
@@ -151,286 +120,6 @@ const who = (a: string | null) =>
 // OpsX records name their target when the audit entry has a name; otherwise the type says more than an internal id.
 const resLabel = (r: Res) =>
   r.name || (r.type && /^[0-9a-f-]{36}$/i.test(r.id) ? r.type.replace(/_/g, " ") : r.id);
-
-function params(sp: URLSearchParams): URLSearchParams {
-  const p = new URLSearchParams();
-  for (const k of FILTER_KEYS) {
-    // The customer is the app-wide one from the address: only a real id goes to the API ("all" means no filter).
-    const v = k === "customer" ? customerParam(sp) : sp.get(k);
-    if (v && k !== "days") p.set(k, v);
-  }
-  const days = Number(sp.get("days") ?? 7);
-  p.set("from", new Date(Date.now() - days * 86_400_000).toISOString());
-  return p;
-}
-
-export function Activity() {
-  const me = useAuth().me?.user;
-  const lead = me?.role === "admin" || me?.role === "soc_lead";
-  const [sp, setSp] = useSearchParams();
-  const [q, setQ] = useState(sp.get("q") ?? "");
-  const [open, setOpen] = useState<string | null>(sp.get("event"));
-  const [more, setMore] = useState<Ev[]>([]);
-  const [next, setNext] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const key = FILTER_KEYS.map((k) => sp.get(k) ?? "").join("|");
-  const p = useMemo(() => params(sp), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const d = useLoad(
-    () => api.get<{ rows: Ev[]; next: string | null }>(`/activity?${p}`),
-    [p],
-  );
-  const vis = useLoad(() => api.get<Visibility>("/activity/visibility"), []);
-  const facets = useLoad(() => api.get<Facets>("/activity/facets"), []);
-  useEffect(() => {
-    setMore([]);
-    setNext(d.data?.next ?? null);
-  }, [d.data]);
-  const set = (k: string, v: string) => {
-    const n = new URLSearchParams(sp);
-    if (v) n.set(k, v);
-    // The customer filter is the app-wide customer (scope-url.ts): "All" is written out, or the address would refill it.
-    else if (k === "customer") n.set(k, "all");
-    else n.delete(k);
-    setSp(n, { replace: true });
-  };
-  const rows = [...(d.data?.rows ?? []), ...more];
-  const days = useMemo(() => {
-    const m = new Map<string, Ev[]>();
-    for (const e of rows)
-      m.set(day(e.occurred_at), [...(m.get(day(e.occurred_at)) ?? []), e]);
-    return [...m];
-  }, [rows]);
-  const loadMore = async () => {
-    if (!next) return;
-    setLoadingMore(true);
-    try {
-      const r = await api.get<{ rows: Ev[]; next: string | null }>(
-        `/activity?${p}&before=${encodeURIComponent(next)}`,
-      );
-      setMore((m) => [...m, ...r.rows]);
-      setNext(r.next);
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-  const f = facets.data;
-  const active = FILTER_KEYS.some((k) => k !== "days" && sp.get(k));
-  return (
-    <>
-      <Topbar crumbs={["Activity"]} />
-      <div className="page stack">
-        <div className="page-head">
-          <div>
-            <h1>What happened, who did it, and what can't OpsX see?</h1>
-            <p className="muted small"><Explain>{"Every action through OpsX, AWS API calls from CloudTrail, the configuration changes OpsX confirmed, workflow runs and change checks, in one timeline. A record only says what its source can prove."}</Explain></p>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <a
-              className="btn btn-sm"
-              href={`/api/activity/export?${p}&format=csv`}
-            >
-              Export CSV
-            </a>
-            <a
-              className="btn btn-sm"
-              href={`/api/activity/export?${p}&format=json`}
-            >
-              Export JSON
-            </a>
-          </div>
-        </div>
-
-        <VisibilityStrip v={vis.data} error={vis.error} lead={lead} />
-
-        <form
-          className="aws-filters"
-          onSubmit={(e) => {
-            e.preventDefault();
-            set("q", q.trim());
-          }}
-        >
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Action, person, resource or customer"
-            aria-label="Search activity"
-          />
-          <button className="btn btn-sm">Search</button>
-          <select
-            aria-label="Period"
-            value={sp.get("days") ?? "7"}
-            onChange={(e) => set("days", e.target.value)}
-          >
-            {PERIODS.map((x) => (
-              <option key={x.d} value={x.d}>
-                {x.label}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Kind"
-            value={sp.get("category") ?? ""}
-            onChange={(e) => set("category", e.target.value)}
-          >
-            <option value="">All kinds</option>
-            {Object.entries(CATEGORY_WORD)
-              .filter(([k]) => lead || k !== "access")
-              .map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-          </select>
-          <select
-            aria-label="Result"
-            value={sp.get("result") ?? ""}
-            onChange={(e) => set("result", e.target.value)}
-          >
-            <option value="">Any result</option>
-            {Object.keys(RESULT_TONE).map((k) => (
-              <option key={k} value={k}>
-                {k.charAt(0).toUpperCase() + k.slice(1)}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Approval"
-            value={sp.get("approval") ?? ""}
-            onChange={(e) => set("approval", e.target.value)}
-          >
-            <option value="">Any approval</option>
-            <option value="linked">Covered by an approved change</option>
-            <option value="none">AWS calls with no approved change</option>
-          </select>
-          {f && f.actors.length > 0 && (
-            <select
-              aria-label="Who"
-              value={sp.get("actor") ?? ""}
-              onChange={(e) => set("actor", e.target.value)}
-            >
-              <option value="">Anyone</option>
-              {f.actors.map((a) => (
-                <option key={a} value={a}>
-                  {who(a)}
-                </option>
-              ))}
-            </select>
-          )}
-          {f && f.accounts.length > 0 && (
-            <select
-              aria-label="AWS account"
-              value={sp.get("account") ?? ""}
-              onChange={(e) => set("account", e.target.value)}
-            >
-              <option value="">All accounts</option>
-              {f.accounts.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-          )}
-          {f && f.regions.length > 0 && (
-            <select
-              aria-label="Region"
-              value={sp.get("region") ?? ""}
-              onChange={(e) => set("region", e.target.value)}
-            >
-              <option value="">All Regions</option>
-              {f.regions.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-          )}
-          {f && f.customers.length > 0 && (
-            <select
-              aria-label="Customer"
-              value={customerParam(sp) ?? ""}
-              onChange={(e) => set("customer", e.target.value)}
-            >
-              <option value="">All customers</option>
-              {f.customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {sp.get("resource") && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => set("resource", "")}
-              title="Clear the resource filter"
-            >
-              Resource {sp.get("resource")} ✕
-            </button>
-          )}
-          {active && (
-            <button
-              type="button"
-              className="aws-link"
-              onClick={() => {
-                setQ("");
-                setSp(
-                  new URLSearchParams(
-                    sp.get("days") ? { days: sp.get("days")! } : {},
-                  ),
-                  { replace: true },
-                );
-              }}
-            >
-              Clear filters
-            </button>
-          )}
-        </form>
-
-        <ErrorNote error={d.error} />
-        {!d.data && !d.error && <Loading />}
-        {d.data && !rows.length && (
-          <EmptyState
-            title={
-              active
-                ? "No activity matches these filters"
-                : "No activity in this period"
-            }
-          >
-            {vis.data && !vis.data.copied.length
-              ? "OpsX hasn't copied any activity yet; the worker does it every minute."
-              : "Try a longer period. Activity a source didn't record can't appear here: see what this log can see above."}
-          </EmptyState>
-        )}
-        {days.map(([label, items]) => (
-          <Card
-            key={label}
-            title={label}
-            tag={<span className="dk-note">{items.length}</span>}
-          >
-            <ul className="dk-lines aws-timeline">
-              {items.map((e) => (
-                <Row key={e.id} e={e} onOpen={setOpen} />
-              ))}
-            </ul>
-          </Card>
-        ))}
-        {next && (
-          <button
-            className="btn btn-sm"
-            disabled={loadingMore}
-            onClick={() => void loadMore()}
-          >
-            {loadingMore ? "Loading…" : "Show older activity"}
-          </button>
-        )}
-      </div>
-      {open && (
-        <EventDrawer id={open} onClose={() => setOpen(null)} onOpen={setOpen} />
-      )}
-    </>
-  );
-}
 
 function Row({ e, onOpen }: { e: Ev; onOpen: (id: string) => void }) {
   return (

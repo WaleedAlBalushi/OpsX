@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
-import { DataTable, Disclosure, Drawer, EmptyState } from "../console/ds";
+import { DataTable, Disclosure, Drawer } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import "./aws.css";
 import { Explain } from "../app/explain";
@@ -759,7 +759,7 @@ function ScopeEditor({
           ))}
         </fieldset>
       )}
-      {/* Part 2: collectors by service category, searchable, each category switchable at once (was one wall of
+      {/* collectors by service category, searchable, each category switchable at once (was one wall of
           checkboxes). An unticked collector stops reading and leaves the IAM policy. */}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Collectors: untick to stop reading (and drop from the policy)</legend>
@@ -829,220 +829,6 @@ export interface InvRow {
   first_seen: string;
   gone_at: string | null;
   resource_type: string | null;
-}
-
-const CATS = [
-  { value: "network", label: "Networking" },
-  { value: "compute", label: "Compute" },
-  { value: "storage", label: "Storage" },
-  { value: "database", label: "Databases" },
-  { value: "identity", label: "Identity" },
-  { value: "security", label: "Security" },
-  { value: "monitoring", label: "Monitoring" },
-  { value: "other", label: "Other services" },
-];
-
-export function ResourceExplorerView({
-  accounts,
-  initialCategory,
-}: {
-  accounts: AccountLite[];
-  initialCategory?: string;
-}) {
-  const nav = useNavigate();
-  const [account, setAccount] = useState("");
-  const [category, setCategory] = useState(initialCategory ?? "");
-  const [q, setQ] = useState("");
-  const [query, setQuery] = useState("");
-  const [gone, setGone] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
-  const inv = useLoad(
-    () =>
-      api.get<{
-        rows: InvRow[];
-        facets: Array<{
-          category: string;
-          type: string;
-          region: string;
-          n: number;
-        }>;
-        limit: number;
-        gaps: Gap[];
-      }>(
-        `/aws/inventory?${new URLSearchParams({ ...(account ? { accountId: account } : {}), ...(category ? { category } : {}), ...(query ? { q: query } : {}), ...(gone ? { gone: "1" } : {}) })}`,
-      ),
-    [account, category, query, gone],
-  );
-  const rows = inv.data?.rows ?? [];
-  const typeOptions = useMemo(
-    () =>
-      [...new Set(rows.map((r) => r.type))]
-        .sort()
-        .map((t) => ({ value: t, label: typeLabel(t) })),
-    [rows],
-  );
-  if (!accounts.length)
-    return (
-      <EmptyState title="No AWS account connected">
-        Connect an account in Accounts & Regions. OpsX lists only what it read.
-      </EmptyState>
-    );
-  return (
-    <>
-      <form
-        className="aws-filters"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setQuery(q.trim());
-        }}
-      >
-        <select
-          value={account}
-          onChange={(e) => setAccount(e.target.value)}
-          aria-label="Account"
-        >
-          <option value="">All accounts</option>
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          aria-label="Category"
-        >
-          <option value="">All categories</option>
-          {CATS.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Name, ID, tag or type"
-          aria-label="Search AWS resources"
-        />
-        <button className="btn btn-sm">Search</button>
-        <label className="dk-note">
-          <input
-            type="checkbox"
-            checked={gone}
-            onChange={(e) => setGone(e.target.checked)}
-          />{" "}
-          include deleted
-        </label>
-      </form>
-      <ErrorNote error={inv.error} />
-      {inv.data && (
-        <ReadGaps
-          gaps={inv.data.gaps}
-          what={
-            category
-              ? `The ${CATS.find((x) => x.value === category)?.label.toLowerCase() ?? category} list`
-              : "The list"
-          }
-        />
-      )}
-      {!inv.data && !inv.error ? (
-        <Loading />
-      ) : (
-        <DataTable
-          rows={rows}
-          rowKey={(r) => r.id}
-          onRow={(r) => nav(`/aws/resource/${r.id}`)}
-          selected={open}
-          pageSize={50}
-          rowLabel={(r) => `${typeLabel(r.type)} ${r.name ?? r.resource_id}`}
-          filters={[
-            {
-              key: "type",
-              label: "Type",
-              get: (r) => r.type,
-              options: typeOptions,
-            },
-            { key: "region", label: "Region", get: (r) => r.region },
-          ]}
-          groupBy={{ label: "Type", get: (r) => typeLabel(r.type) }}
-          empty={
-            <EmptyState title="Nothing found">
-              No resource matches. If the account is new, discovery may still be
-              running: check coverage in Accounts & Regions. A Region or service
-              without permission shows there, never as an empty list here.
-            </EmptyState>
-          }
-          columns={[
-            {
-              key: "name",
-              head: "Resource",
-              cell: (r) => (
-                <span>
-                  <b>{r.name ?? r.resource_id}</b>
-                  {r.name && r.name !== r.resource_id && (
-                    <span className="dk-note mono" style={{ display: "block" }}>
-                      {r.resource_id.length > 60
-                        ? `…${r.resource_id.slice(-58)}`
-                        : r.resource_id}
-                    </span>
-                  )}
-                </span>
-              ),
-              sort: (r) => (r.name ?? r.resource_id).toLowerCase(),
-            },
-            {
-              key: "type",
-              head: "Type",
-              cell: (r) =>
-                r.source === "resource_explorer"
-                  ? (r.resource_type ?? "Other")
-                  : typeLabel(r.type),
-              sort: (r) => r.type,
-            },
-            {
-              key: "region",
-              head: "Region",
-              cell: (r) => r.region,
-              sort: (r) => r.region,
-            },
-            {
-              key: "state",
-              head: "State",
-              cell: (r) =>
-                r.gone_at ? (
-                  <Tag tone="unk">Deleted {sinceAgo(r.gone_at)}</Tag>
-                ) : (
-                  (r.state ?? "—")
-                ),
-            },
-            { key: "acct", head: "Account", cell: (r) => r.account },
-            {
-              key: "seen",
-              head: "Read",
-              cell: (r) => (
-                <span title={r.observed_at}>{sinceAgo(r.observed_at)}</span>
-              ),
-              sort: (r) => r.observed_at,
-            },
-          ]}
-        />
-      )}
-      {inv.data && rows.length >= inv.data.limit && (
-        <p className="dk-note">
-          Showing the first {inv.data.limit}. Narrow with a category or search.
-        </p>
-      )}
-      {open && (
-        <ResourceDrawer
-          id={open}
-          onClose={() => setOpen(null)}
-          onOpen={setOpen}
-        />
-      )}
-    </>
-  );
 }
 
 interface Detail {

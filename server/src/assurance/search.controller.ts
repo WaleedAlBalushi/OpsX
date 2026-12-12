@@ -23,6 +23,7 @@ export interface Hit {
 
 @Controller()
 export class SearchController {
+  // Global search: customers, Splunk servers, hosts, open problems, changes. Each group is capped.
   @Get("search")
   async search(@Query("q") raw?: string): Promise<{ hits: Hit[] }> {
     const q = (raw ?? "").trim().slice(0, 80);

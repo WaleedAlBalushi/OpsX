@@ -1,3 +1,4 @@
+// The API client: one fetch wrapper with the CSRF header, errors as sentences, and the signed-in user's type.
 export class ApiError extends Error {
   constructor(
     public status: number,

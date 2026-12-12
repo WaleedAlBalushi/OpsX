@@ -8,8 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { openOf, usePortfolio, type PortfolioRow } from "./portfolio";
-import { toneOf } from "./kit";
+import { usePortfolio, type PortfolioRow } from "./portfolio";
 import { customerOf, fillScope, hoursOf, withScope } from "./scope-url";
 import { headerControls, workspaceCustomer } from "./app/nav";
 
@@ -105,7 +104,7 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
     },
     [go],
   );
-  // Part 4: what this address uses. The customer filter applies only to fleet lists split by customer; a customer's
+  // what this address uses. The customer filter applies only to fleet lists split by customer; a customer's
   // workspace is scoped by its own address; every other page sees no customer filter (and its address carries none),
   // so a choice made on one page can't empty an unrelated one. The choice is remembered and comes back on the lists.
   const uses = headerControls(location.pathname);
@@ -183,50 +182,3 @@ export function useInScope() {
     !scope || customerId === scope || (!own && !customerId);
 }
 
-export function ScopePicker() {
-  const { rows } = usePortfolio();
-  const { scope, customer, setScope } = useScope();
-  const controls = usePageControlsState();
-  const off = controls && !controls.customer;
-  const { pathname } = useLocation();
-  if (!rows?.length) return null;
-  const pick = (id: string) => {
-    const next = id || null;
-    // A person's choice: Back undoes it. On a customer's own page the picker moves between customers.
-    setScope(next, "push", pathname.startsWith("/customers/") ? (next ? `/customers/${next}` : "/customers") : undefined);
-  };
-  return (
-    <span className={`scope${scope ? " on" : ""}`}>
-      <span
-        className={`dot bg-${customer?.overall ? toneOf(customer.overall) : "muted"}`}
-        aria-hidden="true"
-      />
-      <select
-        aria-label="Customer shown on every page"
-        value={scope ?? ""}
-        onChange={(e) => pick(e.target.value)}
-        disabled={!!off}
-        title={off ? `Not used on this page: ${controls?.note ?? "it shows data that isn't split by customer"}` : undefined}
-      >
-        <option value="">All customers</option>
-        {rows.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.name}
-            {openOf(r).open ? ` · ${openOf(r).open} open` : ""}
-          </option>
-        ))}
-      </select>
-      {off && <span className="scope-off">not used here</span>}
-      {scope && !off && (
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => pick("")}
-          title="Show all customers"
-        >
-          Show all
-        </button>
-      )}
-    </span>
-  );
-}

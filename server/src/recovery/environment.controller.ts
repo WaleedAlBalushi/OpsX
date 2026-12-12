@@ -52,12 +52,14 @@ export class RecoveryEnvironmentController {
 
   // ---- Signatures (how OpsX recognises programs) ---------------------------------------------------------------------
 
+  // How OpsX recognises applications: built-in and added rules.
   @Get("signatures")
   @Roles(...ENGINEERS)
   async listSignatures() {
     return signatures();
   }
 
+  // Teach OpsX an application: how to recognise it, and its data and configuration paths.
   @Post("signatures")
   @Roles("admin")
   async addSignature(@Body() b: B, @Req() req: AuthedRequest) {
@@ -77,6 +79,7 @@ export class RecoveryEnvironmentController {
     return { id: r!.id };
   }
 
+  // Remove an added recognition rule.
   @Delete("signatures/:id")
   @Roles("admin")
   async removeSignature(@Param("id") id: string, @Req() req: AuthedRequest) {

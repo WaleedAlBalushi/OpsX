@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-// Splunk Search Studio (Phase 3, ADR-0012): the pure rules. Parameters and their safe substitution, Splunk macro
+// Splunk Search Studio: the pure rules. Parameters and their safe substitution, Splunk macro
 // parsing and expansion (OpsX expands macros itself, per target, so what runs is exactly what was checked), and the
 // role limits. No I/O here: everything is tested in studio.test.ts.
 

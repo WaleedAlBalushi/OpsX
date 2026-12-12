@@ -22,7 +22,7 @@ import { ScheduleCards, ScheduleForm } from "../recovery/schedules";
 import { ActivityView } from "../recovery/history";
 import { NotConnected, SettingsView } from "../recovery/settings";
 
-// Recovery & Portability (ADR-0026; final improvements part 1, owner 11 Dec): environment backup management,
+// Recovery & Portability (ADR-0026): environment backup management,
 // visualisation and storage monitoring. Five views instead of stacked sections:
 //  - Environment: one card per customer, shared infrastructure and OpsX itself, each saying what exists, what is
 //    backed up and what is missing; opening one shows its servers as cards, every item with its status, its size on
@@ -31,7 +31,7 @@ import { NotConnected, SettingsView } from "../recovery/settings";
 //    server and application, growth from the daily measurements, versions and retention;
 //  - Schedules, Activity & history, Settings.
 // Export to S3 and Retrieve are no longer in the workspace (owner): recovery without OpsX stays documented
-// (docs/runbooks/recovery.md: AWS, Restic, the recovery keys). Owner API: /api/recovery/workspace, /backup, /schedules,
+// (docs/operations/recovery.md: AWS, Restic, the recovery keys). Owner API: /api/recovery/workspace, /backup, /schedules,
 // /storage/breakdown.
 
 const OPSX_SERVER: Server = { id: OPSX, name: "OpsX", group: "internal", customer: null, environment: null, os: null, arch: null, provider: null, agentVersion: null, discoveredAt: null, discovery: "done", problems: [], ready: true };
@@ -307,7 +307,7 @@ function iconOf(id: string) {
   return id.startsWith("customer:") ? Building2 : id === "internal" ? ShieldCheck : id === "shared" ? Network : Boxes;
 }
 
-/** Saved, incomplete, failed and missing, each its own colour and count (part 3: they must read apart). */
+/** Saved, incomplete, failed and missing, each its own colour and count. */
 function Coverage({ items }: { items: Item[] }) {
   const n = (f: (s: State) => boolean) => items.filter((i) => f(i.status.state)).length;
   const parts: Array<{ value: number; tone: Tone; label: string }> = [

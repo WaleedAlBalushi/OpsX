@@ -15,7 +15,7 @@ import { viaOf } from "../execution/tunnel";
 import { runDoctor, summarize, type Check } from "../setup/doctor";
 import { configAccessOf, READER_USER, runReader } from "../splunk-config/channel";
 import { accountOf, ensureChannel, serversRole } from "./aws-account";
-import { ENROLL_TAG, KNOWN_SERVERS, parseInstall, READ_CAPS, SERVER_DOCS, type KnownServer, type ServerCapability } from "./aws-kit";
+import { ENROLL_TAG, KNOWN_SERVERS, parseInstall, SERVER_DOCS, type KnownServer, type ServerCapability } from "./aws-kit";
 import { linkCommand, newSshKey, publicOf, readLink, sshKeyOk, sshPublicOf, type HostAnswer, type SessionKeys, type SplunkLink } from "./splunk-link";
 import type { StepResult } from "./state";
 import type { Enrollment, OnboardingAdapter, StepSpec } from "./types";
@@ -125,7 +125,7 @@ async function registerOnce(e: Enrollment, m: { ip: string | null; instance: str
   if (have?.customer_id && e.customer_id && have.customer_id !== e.customer_id)
     return {
       state: "needs_you", detail: `This server is registered as "${have.name}" of ${have.customer}.`,
-      help: { why: "OpsX never moves a server from one customer to another by itself.", where: "Automation › Access › Servers", instructions: [`Change the customer of "${have.name}" there if that's right, or cancel this connection and choose ${have.customer} at the top first.`] },
+      help: { why: "OpsX never moves a server from one customer to another by itself.", where: "Settings › Automation access", instructions: [`Change the customer of "${have.name}" there if that's right, or cancel this connection and choose ${have.customer} at the top first.`] },
     };
   const id = have?.id ?? (await addServer(e, m.ip, m.instance, source));
   if (have) {
@@ -556,4 +556,3 @@ function steps(ssh: boolean) {
 
 export const linuxSsm: OnboardingAdapter = { id: "linux_ssm", label: "Linux server in AWS", kind: "server", available: true, what: "A server of a connected AWS account, reached through Systems Manager.", capabilities: [...CAPS, ...CONTROL, ...CHANGE], steps: steps(false) };
 export const linuxSsh: OnboardingAdapter = { id: "linux_ssh", label: "Linux server", kind: "server", available: true, what: "Any other Linux server, reached over a restricted SSH route.", capabilities: [...CAPS, ...CONTROL], steps: steps(true) };
-export const SERVER_CAPS: string[] = READ_CAPS;

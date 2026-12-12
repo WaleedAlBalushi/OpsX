@@ -34,7 +34,7 @@ import {
 import { canEdit, fail, mustView } from "./config.controller";
 import { cleanPath, ConfigError } from "./protocol";
 
-// Splunk configuration changes API (Phase 4, P4.4, ADR-0014 addendum). Drafts are OpsX-only (saving never touches the
+// Splunk configuration changes API. Drafts are OpsX-only (saving never touches the
 // server). Requesting turns a draft into an operation: always approved by someone else (or an Admin Override where
 // ADR-0013 permits), executed only by the operator through the separate apply channel, read back, audited.
 // Rollback is a second operation that puts the server-side backup back.
@@ -112,6 +112,7 @@ const pinned = (a: ConfigAccess) => ({ server_id: a.serverId, applier_id: a.appl
 export class SplunkConfigChangeController {
   // ---- Drafts (OpsX only) ----
 
+  // The drafts of configuration changes for one Splunk.
   @Get(":id/drafts")
   @Roles(...ENGINEERS)
   async drafts(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -123,6 +124,7 @@ export class SplunkConfigChangeController {
     };
   }
 
+  // One draft with the file it is based on.
   @Get(":id/drafts/:draftId")
   @Roles(...ENGINEERS)
   async draft(@Param("id") id: string, @Param("draftId") draftId: string, @Req() req: AuthedRequest) {
@@ -156,6 +158,7 @@ export class SplunkConfigChangeController {
     return this.draft(a.splunkId, row!.id, req);
   }
 
+  // Save a draft. A draft that holds a secret is refused.
   @Put(":id/drafts/:draftId")
   @Roles(...ENGINEERS)
   async save(@Param("id") id: string, @Param("draftId") draftId: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -173,6 +176,7 @@ export class SplunkConfigChangeController {
     return { saved: true, updated_at: new Date().toISOString(), ...diffCounts(d.base_text, content) };
   }
 
+  // Discard a draft.
   @Delete(":id/drafts/:draftId")
   @Roles(...ENGINEERS)
   async discard(@Param("id") id: string, @Param("draftId") draftId: string, @Req() req: AuthedRequest) {

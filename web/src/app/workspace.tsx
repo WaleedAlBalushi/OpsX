@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Tone } from "./status";
 
-// The workspace kit (final improvements part 3): one set of parts for the AWS, Recovery and resource workspaces, so they
+// The workspace kit: one set of parts for the AWS, Recovery and resource workspaces, so they
 // read the same. A Box is a compact panel with an icon in its category's colour, a status, its actions in the header and
 // its content always visible; deep or advanced content opens in a Drawer beside the page instead of a new page or a stack
 // of folds. Colour means something: the category of a thing (network, compute, storage…) or a state, never decoration.
@@ -21,11 +21,6 @@ const ACCENT: Record<Accent, string> = {
   backup: "bg-emerald-500/12 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300",
   customer: "bg-primary/12 text-primary ring-primary/25",
   neutral: "bg-muted text-muted-foreground ring-border",
-};
-/** The bar colour of an accent, for charts that show categories. */
-export const ACCENT_BAR: Record<Accent, string> = {
-  network: "bg-sky-500", compute: "bg-amber-500", storage: "bg-violet-500", database: "bg-fuchsia-500", security: "bg-rose-500",
-  identity: "bg-indigo-500", monitoring: "bg-teal-500", backup: "bg-emerald-500", customer: "bg-primary", neutral: "bg-muted-foreground",
 };
 const DOT: Record<Tone, string> = { ok: "bg-status-ok", warn: "bg-status-warn", bad: "bg-status-bad", unk: "bg-status-unknown", info: "bg-status-info" };
 const TXT: Record<Tone, string> = { ok: "text-status-ok", warn: "text-status-warn", bad: "text-status-bad", unk: "text-muted-foreground", info: "text-status-info" };
@@ -176,16 +171,6 @@ export function Drawer({ open, onOpenChange, title, description, children, size 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
       </SheetContent>
     </Sheet>
-  );
-}
-
-/** One small figure inside a box: value over a label. */
-export function Figure({ value, label, tone, className }: { value: ReactNode; label: ReactNode; tone?: Tone; className?: string }) {
-  return (
-    <div className={cn("min-w-0", className)}>
-      <p className={cn("font-heading text-xl leading-tight font-medium tabular-nums", tone ? TXT[tone] : "text-foreground")}>{value}</p>
-      <p className="truncate text-xs text-muted-foreground">{label}</p>
-    </div>
   );
 }
 

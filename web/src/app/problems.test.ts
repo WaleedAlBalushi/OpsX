@@ -1,5 +1,5 @@
 // Run with: npm test (the server's vitest with globals). No vitest import: the production build type-checks this file.
-// Regression tests for P0 (docs/rebuild/UX_REDESIGN_PLAN.md §2.1): every screen counts open problems the same way and
+// Regression tests for P0 (docs/frontend/navigation.md): every screen counts open problems the same way and
 // says whether a problem is the customer's own or shared.
 import type { Situation } from "../pages/Situations";
 import { awsOwnership, awsSplit, buildProblems, openByCustomer, openCount, splitOpen, telemetryHeadline, type Alarm } from "./problems";

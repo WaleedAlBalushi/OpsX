@@ -32,7 +32,7 @@ export async function targetRow(rowId: string): Promise<TargetRow | null> {
     "SELECT id, account_id, tag_key, tag_value, customer_id FROM aws_customer_tag_rules",
   );
   const ac = await query<{ customer_id: string }>(
-    "SELECT customer_id FROM aws_account_owners WHERE account_id = $1", // Part 4: only a dedicated account's one owner
+    "SELECT customer_id FROM aws_account_owners WHERE account_id = $1", // only a dedicated account's one owner
     [r.account_ref],
   );
   const id = customerFor(
@@ -112,7 +112,7 @@ export async function portFor(
   return ec2Port(await authOf(a), region, change, sessionName);
 }
 
-// Impact preview (redesign benchmark, experience C): what is known to depend on the resource, which OpsX monitoring
+// Impact preview: what is known to depend on the resource, which OpsX monitoring
 // uses it, and what OpsX can't know. Only recorded relationships and connections count; nothing is guessed.
 export interface Impact {
   dependents: Array<{ name: string; type: string; relation: string; row: string | null }>;

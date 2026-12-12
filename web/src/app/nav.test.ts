@@ -82,7 +82,7 @@ describe("V3 navigation registry: one home per capability", () => {
     expect(at("/workflows")).toBe("automation / Workflows");
     expect(at("/workflows/abc-123")).toBe("automation / Workflows");
     expect(at("/workflows/activity")).toBe("automation / Workflows");
-    // Part 4: set-up moved to Settings; Playbooks are automatic investigations, catalogued there.
+    // Set-up moved to Settings; Playbooks are automatic investigations, catalogued there.
     expect(at("/workflows/commands")).toBe("settings / Automation access");
     expect(at("/workflows/integrations")).toBe("settings / Automation access");
     expect(at("/settings/playbooks")).toBe("settings / Automatic investigations");
@@ -112,7 +112,7 @@ describe("V3 navigation registry: one home per capability", () => {
     expect(headings).toEqual(["Workspace", "Problems", "Infrastructure", "Changes", "Automation", "Reporting", "Settings"]);
   });
 
-  it("keeps the portfolio in Customers: one sidebar entry, fleet summaries as its tab row (Part 5)", () => {
+  it("keeps the portfolio in Customers: one sidebar entry, fleet summaries as its tab row", () => {
     const customers = WORKSPACES.find((w) => w.id === "customers")!;
     expect(customers.items.filter((i) => !i.hidden).map((i) => i.to)).toEqual(["/customers"]);
     expect(customers.tabRow).toEqual(["/customers", "/servers", "/splunk", "/telemetry", "/ingestion", "/connections/baselines"]);
@@ -152,7 +152,7 @@ describe("Routes in main.tsx against the registry", () => {
   const special = new Set(["/:area", "*", "/login/*", "/setup"]);
 
   it("gives every page route a home", () => {
-    const homeless = ROUTES.filter((p) => !p.startsWith("/classic") && !special.has(p) && !redirectFrom.has(p) && !locate(p));
+    const homeless = ROUTES.filter((p) => !special.has(p) && !redirectFrom.has(p) && !locate(p));
     expect(homeless).toEqual([]);
   });
 
@@ -183,7 +183,7 @@ describe("Breadcrumbs", () => {
     expect(trail("/")).toBe("Home");
     expect(trail("/telemetry")).toBe("Customers › Telemetry");
     expect(trail("/telemetry/volume")).toBe("Customers › Telemetry→/telemetry › Volume & quality");
-    // Part 2: the matrix is per customer; its old shared address has a home but no view of its own.
+    // The matrix is per customer; its old shared address has a home but no view of its own.
     expect(trail("/telemetry/matrix")).toBe("Customers › Telemetry→/telemetry");
     expect(trail("/customers")).toBe("Customers");
     expect(trail("/aws/explore")).toBe("Infrastructure › Cloud→/aws › Resources");
@@ -196,7 +196,7 @@ describe("Breadcrumbs", () => {
     expect(trail("/aws/investigate/x", "Instance down")).toBe("Problems › AWS problems→/aws › Instance down");
     expect(trail("/splunk/env1", "shared-search-hub")).toBe("Customers › Splunk→/splunk › shared-search-hub");
     expect(trail("/servers/s1", "opsx-01")).toBe("Customers › Servers→/servers › opsx-01");
-    // Part 5: a customer's own resource names the customer and the section it sits in.
+    // A customer's own resource names the customer and the section it sits in.
     const inCustomer = crumbsFor("/customers/c1/environment/server/s1", [{ label: "Aster", to: "/customers/c1" }, { label: "Environment", to: "/customers/c1/environment" }, { label: "aster-splunk-01" }]);
     expect(inCustomer.map((c) => (c.to ? `${c.label}→${c.to}` : c.label)).join(" › ")).toBe("Customers→/customers › Aster→/customers/c1 › Environment→/customers/c1/environment › aster-splunk-01");
     // While the object loads, the trail ends at its list, still a link back.
@@ -222,6 +222,5 @@ describe("Search finds every destination once", () => {
     expect(searchPages("admin").some((p) => p.to === "/admin/users")).toBe(true);
     expect(tos.includes("/aws/investigate")).toBe(false); // a prefix, not a page
     expect(tos.includes("/account")).toBe(true); // in the user menu, still searchable
-    expect(tos.includes("/home/previous")).toBe(false);
   });
 });

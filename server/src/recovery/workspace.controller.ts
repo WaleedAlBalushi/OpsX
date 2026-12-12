@@ -165,6 +165,7 @@ export class RecoveryWorkspaceController {
     });
   }
 
+  // Add a backup schedule for what is ticked.
   @Post("schedules")
   @Roles(...ENGINEERS)
   async addSchedule(@Body() b: B, @Req() req: AuthedRequest) {
@@ -178,6 +179,7 @@ export class RecoveryWorkspaceController {
     return { id: r!.id, nextRunAt: next };
   }
 
+  // Change a schedule.
   @Put("schedules/:id")
   @Roles(...ENGINEERS)
   async editSchedule(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -193,6 +195,7 @@ export class RecoveryWorkspaceController {
     return { changed: true, nextRunAt: next };
   }
 
+  // Pause or resume a schedule.
   @Post("schedules/:id/state")
   @Roles(...ENGINEERS)
   async scheduleState(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -208,6 +211,7 @@ export class RecoveryWorkspaceController {
     return { state, nextRunAt: next };
   }
 
+  // Run a schedule now.
   @Post("schedules/:id/run")
   @Roles(...ENGINEERS)
   async runSchedule(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -220,6 +224,7 @@ export class RecoveryWorkspaceController {
     return r;
   }
 
+  // Remove a schedule. Its backups stay.
   @Delete("schedules/:id")
   @Roles(...ENGINEERS)
   async removeSchedule(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -254,6 +259,7 @@ export class RecoveryWorkspaceController {
 
   // ---- Folders and files added by hand -------------------------------------------------------------------------------
 
+  // Add a custom path to what can be backed up on a server.
   @Post("servers/:id/paths")
   @Roles(...ENGINEERS)
   async addPath(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -272,6 +278,7 @@ export class RecoveryWorkspaceController {
     return { key: `dir:${path}` };
   }
 
+  // Stop backing up a custom path.
   @Delete("servers/:id/paths")
   @Roles(...ENGINEERS)
   async removePath(@Param("id") id: string, @Query("path") path: string, @Req() req: AuthedRequest) {

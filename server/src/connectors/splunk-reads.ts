@@ -617,7 +617,7 @@ export async function readScopeHourly(
 }
 
 // --- Who used the licence: today, the same hours yesterday, and the 7 days before today --------------------
-// Part 2 (ingestion analysis): one search over the licence usage log, split by host, sourcetype and index. Splunk
+// Ingestion analysis: one search over the licence usage log, split by host, sourcetype and index. Splunk
 // "squashes" host and source when a pool has too many distinct values: those rows come back with an empty h / st and
 // are reported as not attributed, never guessed.
 export interface UsageSplit {
@@ -1321,7 +1321,7 @@ export async function readTopProcesses(
   };
 }
 
-// --- Scheduled searches (R2: execution health, not detection quality) ------------------------------
+// --- Scheduled searches ------------------------------
 // Which saved searches are scheduled (REST, those this account can read), and how their runs went (the scheduler
 // log plus Splunk's search messages, both in _internal; joined by sid). A run that fails at search time is logged by
 // the scheduler as status=success: only its ERROR search message shows the failure (verified on Splunk 10).

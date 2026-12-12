@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { STATE_WORD } from "../console/ui";
 
 // One status vocabulary and one status look for every V3 page: an icon and a word, never colour alone.
-// Words come from STATE_WORD (console/ui.tsx), shared with the old pages, so old and new never disagree.
+// Words come from STATE_WORD (console/ui.tsx), shared by every page, so two pages never disagree.
 
 export type Tone = "ok" | "warn" | "bad" | "unk" | "info";
 
@@ -24,16 +24,9 @@ const SOFT: Record<Tone, string> = {
   unk: "bg-muted text-muted-foreground ring-border",
   info: "bg-status-info/12 text-status-info ring-status-info/25",
 };
-const DOT: Record<Tone, string> = {
-  ok: "bg-status-ok",
-  warn: "bg-status-warn",
-  bad: "bg-status-bad",
-  unk: "bg-status-unknown",
-  info: "bg-status-info",
-};
 export const toneText = (t: Tone) => TEXT[t];
 
-/** A status as a shape (docs/design/DESIGN_LANGUAGE.md §5): Broken diamond, Degraded triangle, Unknown dashed ring,
+/** A status as a shape (docs/frontend/design-language.md): Broken diamond, Degraded triangle, Unknown dashed ring,
  *  Healthy dot, Recovering open ring. Always next to a word; never the only signal. */
 export type PipState = "broken" | "degraded" | "unknown" | "healthy" | "recovering" | "none";
 export const pipOf = (condition: string | null | undefined, recovering = false): PipState =>
@@ -78,24 +71,6 @@ export function StatusBadge({
 }
 
 const PIP: Record<Exclude<Tone, "info">, PipState> = { ok: "healthy", warn: "degraded", bad: "broken", unk: "unknown" };
-
-export function StatusDot({ tone, label }: { tone: Tone; label?: string }) {
-  // A condition dot is its status shape (design language §5); a plain info dot stays a dot.
-  if (tone !== "info")
-    return (
-      <span role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} className="inline-flex shrink-0 items-center">
-        <StatusPip state={PIP[tone]} className="scale-90" />
-      </span>
-    );
-  return (
-    <span
-      role={label ? "img" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-      className={cn("inline-block size-2 shrink-0 rounded-full", DOT[tone])}
-    />
-  );
-}
 
 /** Age of an ISO time in words, from now: "now", "4 min", "3 h", "2 d". */
 export function ago(iso: string | null | undefined, now = Date.now()): string | null {

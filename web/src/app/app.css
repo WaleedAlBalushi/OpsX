@@ -1,7 +1,7 @@
 /* OpsX V3 design system: Tailwind v4 + shadcn/ui on the OpsX palette and fonts.
    Layer order: the old stylesheets (styles.css, console/*.css, pages/aws.css) sit in "legacy", the lowest layer,
-   so new components always win and old pages keep their look until each is rebuilt. Tailwind only scans the new
-   code (components/, app/, hooks/, lib/), so no utility class can leak into an old page. */
+   so the design system always wins over the first-generation components (pages/, console/) it still embeds. Tailwind only scans the new
+   code (components/, app/, hooks/, lib/), so no utility class can leak into an embedded component. */
 @layer legacy, theme, base, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
@@ -45,7 +45,7 @@
   --chart-3: var(--ok);
   --chart-4: var(--warn);
   --chart-5: var(--bad);
-  /* Where you are (part 6): one look for every navigation and choice. A 2 px teal line, a soft teal light that rises
+  /* Where you are: one look for every navigation and choice. A 2 px teal line, a soft teal light that rises
      from it, and the strongest text. The same tokens draw the sidebar, tab rows, view rows, switches and filters. */
   --nav-active-line: var(--primary);
   --nav-active-light: color-mix(in oklab, var(--primary) 20%, transparent);
@@ -81,7 +81,7 @@
   color-scheme: dark;
 }
 
-/* One "you are here" for the whole app (part 6). The shapes differ by job, the selected look does not:
+/* One "you are here" for the whole app. The shapes differ by job, the selected look does not:
    .ox-tab   the page's primary row (.ox-tabs: a row on a hairline)
    .ox-seg   views inside it, and switches (.ox-segs: a small box)
    .ox-chip  a filter with a count
@@ -150,7 +150,7 @@
   --color-status-bad: var(--bad);
   --color-status-unknown: var(--dim);
   --color-status-info: var(--info);
-  /* Probable causes and suspected links: a hypothesis until a person confirms it (docs/design/DESIGN_LANGUAGE.md §3). */
+  /* Probable causes and suspected links: a hypothesis until a person confirms it (docs/frontend/design-language.md). */
   --color-hypothesis: var(--shadow);
   --font-sans: var(--font);
   --font-heading: var(--font-head);
@@ -215,7 +215,7 @@ html { scrollbar-gutter: stable; }
   0% { opacity: 0.55; transform: scale(1); }
   100% { opacity: 0; transform: scale(1.9); }
 }
-/* Design language primitives (docs/design/DESIGN_LANGUAGE.md §5–7): status shapes, the freshness beat, a flow
+/* Design language primitives (docs/frontend/design-language.md–7): status shapes, the freshness beat, a flow
    dot on a healthy path, the dashed hypothesis link, bars growing in. Only these move continuously. */
 @layer components {
   .ox-pip { display: inline-block; flex: none; width: 10px; height: 10px; }
@@ -225,18 +225,14 @@ html { scrollbar-gutter: stable; }
   .ox-pip[data-s="healthy"] { background: var(--ok); border-radius: 50%; }
   .ox-pip[data-s="recovering"] { border: 2px solid var(--ok); border-left-color: transparent; border-radius: 50%; animation: ox-spin 2.2s linear infinite; }
   .ox-pip[data-s="none"] { background: var(--border-strong); border-radius: 50%; }
-  .ox-beat { animation: ox-beat 2.4s ease-out infinite; }
+
   .ox-grow { transform-origin: bottom; animation: ox-grow var(--dur-3) var(--ease-out) both; }
   .ox-rise { animation: ox-rise 0.45s var(--ease-out) both; }
-  .ox-link { position: relative; height: 2px; background: var(--border-strong); }
-  .ox-link[data-s="ok"] { background: color-mix(in oklab, var(--ok) 55%, transparent); }
-  .ox-link[data-s="ok"]::after { content: ""; position: absolute; top: -2px; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: ox-flow 2.6s linear infinite; }
-  .ox-link[data-s="suspect"] { background: repeating-linear-gradient(90deg, var(--shadow) 0 6px, transparent 6px 11px); animation: ox-dash 1s linear infinite; }
-  .ox-link[data-s="unknown"] { background: repeating-linear-gradient(90deg, var(--dim) 0 4px, transparent 4px 8px); }
+
   .ox-spine-unknown { background: repeating-linear-gradient(180deg, var(--muted-fg) 0 4px, transparent 4px 7px); }
   .ox-hatch { background: repeating-linear-gradient(135deg, var(--primary) 0 4px, color-mix(in oklab, var(--primary) 45%, transparent) 4px 8px); }
 }
-/* Browser surfaces carry the palette too (owner review 11 Dec: checkboxes showed the browser's blue). Every native
+/* Browser surfaces carry the palette too (checkboxes showed the browser's blue). Every native
    checkbox, radio, range and progress takes the brand teal; text selection, the caret and scrollbars come from the
    ramp. A checkbox or radio sits on its label's first line instead of floating above it. */
 @layer components {
@@ -247,8 +243,8 @@ html { scrollbar-gutter: stable; }
   label:has(> input[type="checkbox"], > input[type="radio"]) { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
   input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; }
 }
-/* The rail (owner, 11 Dec; part 2: no glow). Static muted headings, every working destination visible, one icon
-   column; Settings folds at the bottom. Where you are: the app's one selected look turned on its side (part 6), the
+/* The rail. Static muted headings, every working destination visible, one icon
+   column; Settings folds at the bottom. Where you are: the app's one selected look turned on its side, the
    line on the left edge and a teal icon. Hover is a smaller surface step. Rows are 32 px
    with 2 px between them; a heading sits closer to its own links than to the group above. Unlayered on purpose: it
    must beat the sidebar component's own utility classes. */
@@ -275,7 +271,7 @@ html { scrollbar-gutter: stable; }
   .ox-nav-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; pointer-events: none; }
   /* As an icon rail the headings fold away; groups keep a little air between them. */
   [data-collapsible="icon"] .ox-nav [data-sidebar="group"] { padding-block: 2px; }
-/* Hover feel, everywhere (owner review 11 Dec). Anything you can point at answers within 120 ms with a colour or
+/* Hover feel, everywhere. Anything you can point at answers within 120 ms with a colour or
    surface change on one easing curve; a press shrinks to 0.97. Nothing jumps or slides more than a nudge, and
    Tailwind only applies hover on devices that hover. Base layer: a component's own transition still wins. */
 @layer base {
@@ -335,7 +331,7 @@ html { scrollbar-gutter: stable; }
   [data-slot="collapsible-content"][data-state="closed"] { animation: v3-collapse-up var(--dur-2) var(--ease-out); }
   /* Bars and meters grow from their baseline when they first appear. */
   .v3-grow-x { transform-origin: left center; animation: v3-grow-x var(--dur-3) var(--ease-out) both; }
-  .v3-grow-y { transform-box: fill-box; transform-origin: bottom; animation: v3-grow-y var(--dur-3) var(--ease-out) both; }
+
   /* A skeleton appears only when loading takes longer than a blink, so fast pages don't flash. */
   .v3-delayed { animation: v3-fade-in var(--dur-2) ease-out 150ms both; }
   .v3-fade { animation: v3-fade-in var(--dur-2) var(--ease-out) both; }
@@ -360,17 +356,9 @@ html { scrollbar-gutter: stable; }
   }
 }
 
-/* The shell's second row holds an old page's breadcrumb and area tabs; it disappears when a page has none. */
-@layer base {
-  .topbar:has(> #topbar-slot:empty) {
-    display: none;
-  }
-}
-
 /* A scoped preflight. It applies inside new V3 surfaces (class "v3": the shell's sidebar and header, every rebuilt
    page) and inside shadcn pop-ups portaled to <body> (menus, sheets, tooltips, dialogs: data-slot "…-content").
-   It never reaches an old page rendered in the shell's content area, nor an old component placed inside a new page
-   with class "legacy". */
+   It never reaches a first-generation component placed inside a page with class "legacy". */
 @layer base {
   :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]),
   :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :not(.legacy, .legacy *),

@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { allowed } from "../nav";
 import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, StatStrip, V3Page, ZeroOr, FilterChips, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 

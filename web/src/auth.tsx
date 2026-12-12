@@ -1,3 +1,4 @@
+// The signed-in user and the theme, for every page.
 import {
   createContext,
   useCallback,

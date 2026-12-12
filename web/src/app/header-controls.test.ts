@@ -7,7 +7,7 @@ declare const expect: (v: unknown) => { toEqual: (w: unknown) => void; toBe: (w:
 
 const ID = "6f1c2a0e-9b7d-4c1e-8a55-2d3f4b5c6d7e";
 
-describe("header controls show only where they change the page (Part 4)", () => {
+describe("header controls show only where they change the page", () => {
   it("keeps customer and time on fleet lists that read both", () => {
     for (const p of ["/", "/issues", "/issues/situations", "/telemetry", "/telemetry/volume"])
       expect([p, headerControls(p)]).toEqual([p, { customer: true, time: true }]);

@@ -23,7 +23,7 @@ import { req as reqText, text, uuid } from "../validate";
 // recovery. Acknowledged ≠ recovered.
 // Maintenance windows mute notifications for a customer or server; evidence and issues are still recorded.
 
-// Confirmed causes, by whose side they are (R3, 2026-11-05). Values recorded before R3 stay as they were.
+// Confirmed causes, by whose side they are. Values recorded before R3 stay as they were.
 export const CAUSES = CAUSE_LIST.map((c) => c.cause);
 
 // A confirmed cause from the request: one of the list, whose side (defaults to the cause's side), what was done.
@@ -187,12 +187,13 @@ function issueIds(body: Record<string, unknown>): string[] {
 
 @Controller()
 export class SituationsController {
-  // The open-problem count every client uses (R15): web, opsxctl and integrations read the same number.
+  // The open-problem count every client uses: web, opsxctl and integrations read the same number.
   @Get("problems/summary")
   async problemsSummary() {
     return { definition: PROBLEM_DEFINITION, ...(await problemSummary()), checkedAt: new Date().toISOString() };
   }
 
+  // Open and recently resolved situations with their cause, effects and owner.
   @Get("situations")
   async situations() {
     const open = await query<Row>(
@@ -249,7 +250,7 @@ export class SituationsController {
          FROM spl_runs r JOIN users u ON u.id = r.requested_by WHERE r.situation_ref = $1 ORDER BY r.requested_at DESC LIMIT 20`,
       [row.id],
     );
-    // Configuration and file excerpts saved as evidence from the explorers (Phase 4): what a file said, when, where.
+    // Configuration and file excerpts saved as evidence from the explorers: what a file said, when, where.
     const evidence = await query(
       `SELECT e.id, e.kind, e.source, e.target_id, e.target_name, e.path, e.conf, e.stanza, e.app, e.lines, e.file_mtime, e.file_sha256,
          e.content, e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by,
@@ -422,7 +423,7 @@ export class SituationsController {
   }
 
   /**
-   * IA restructure S4 (IA_RESTRUCTURE.md §6): what is related to an investigation, for its Related panel. The server
+   * IA restructure S4 (docs/frontend/navigation.md): what is related to an investigation, for its Related panel. The server
    * its Splunk runs on, the sending host's server for host and log-type problems, the Splunk service as Splunk Control
    * last read it, and operations on that Splunk in the last 14 days. Leads to look at, never a cause. Read only.
    */
@@ -508,6 +509,7 @@ export class SituationsController {
     );
   }
 
+  // Acknowledge a situation: someone has it. It isn't recovery.
   @Post("situations/:id/acknowledge")
   @Roles("admin", "soc_lead", "engineer")
   async acknowledge(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -526,6 +528,7 @@ export class SituationsController {
     return { ok: true, issues: ids.length };
   }
 
+  // Assign a situation to an engineer, or to nobody.
   @Post("situations/:id/assign")
   @Roles("admin", "soc_lead", "engineer")
   async assign(
@@ -559,6 +562,7 @@ export class SituationsController {
     return { ok: true };
   }
 
+  // Add a note to a situation.
   @Post("situations/:id/notes")
   @Roles("admin", "soc_lead", "engineer")
   async note(
@@ -611,6 +615,7 @@ export class SituationsController {
     return { ok: true };
   }
 
+  // Start a maintenance window for a customer or a Splunk: notifications are muted, evidence is still recorded.
   @Post("maintenance")
   @Roles("admin", "soc_lead")
   async startMaintenance(
@@ -649,6 +654,7 @@ export class SituationsController {
     return row;
   }
 
+  // End a maintenance window now.
   @Post("maintenance/:id/end")
   @Roles("admin", "soc_lead")
   async endMaintenance(@Param("id") id: string, @Req() req: AuthedRequest) {

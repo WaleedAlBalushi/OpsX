@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { Src, type R360, type Rule } from "../../pages/AwsResource360";
 import { StatusBadge } from "../status";
 
-// Network placement and permitted traffic for one AWS resource (final improvements part 2). Replaces a stack of folded
+// Network placement and permitted traffic for one AWS resource. Replaces a stack of folded
 // cards with: where it sits (one line, VPC → subnet → zone → addresses), every security-group rule in one table that
 // reads like a sentence (direction, protocol, ports, from/to, via which group, why), then routes, the network ACL and
 // its interfaces side by side. Rules are configuration, never proof of traffic. Same R360 data as before.
@@ -49,7 +49,7 @@ export function NetworkPanel({ n }: { n: Net }) {
     .sort((a, b) => Number(isOpen(b.r) && b.dir === "in") - Number(isOpen(a.r) && a.dir === "in") || (a.dir === b.dir ? 0 : a.dir === "in" ? -1 : 1));
   const openIn = rules.filter((x) => x.dir === "in" && isOpen(x.r)).length;
   return (
-    // Laid out by its own width (part 3): it sits in a column of the resource page, not the full window.
+    // Laid out by its own width: it sits in a column of the resource page, not the full window.
     <div className="@container flex flex-col gap-4">
       <Box title="Where it sits" note={<Src s={n.tier.source} />}>
         <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm">

@@ -152,7 +152,7 @@ export function IngestionPage() {
           OpsX can only compare usage once a customer's daily allowance is set. Open a customer's Ingestion & licence for its usage history.
         </EmptyNote>
       )}
-      {/* Part 5: always the fleet summary. A customer opens its own Ingestion & licence section (the same page as from
+      {/* always the fleet summary. A customer opens its own Ingestion & licence section (the same page as from
           the customer), never a reduced copy here. */}
       {data && rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
@@ -548,7 +548,7 @@ export function CustomerIngestion({ customerId }: { customerId: string }) {
   if (!data) return <LoadingBlock rows={5} />;
   const rows = [...data.allowances].sort((a, b) => riskOf(b) - riskOf(a) || (b.percent ?? -1) - (a.percent ?? -1));
   return (
-    // Part 2: the customer's one ingestion workspace. Allowance and today first, then the analysis (contributors,
+    // the customer's one ingestion workspace. Allowance and today first, then the analysis (contributors,
     // comparisons, unusual days, the month, what to look at), then index allowances. The shared licence stays apart.
     <div className="flex flex-col gap-5">
       <CustomerAllowancePanel customerId={customerId} />

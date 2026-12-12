@@ -1,6 +1,6 @@
 import type { Indicator } from "./exposure";
 
-// AWS Command Center (redesign benchmark, docs/REDESIGN_PLAN.md §5.1). Pure: turns what OpsX read into a computed
+// AWS Command Center. Pure: turns what OpsX read into a computed
 // summary, clickable figures and an attention queue with ONE item per root cause. Grouping never hides anything:
 // every affected resource and every piece of evidence stays listed inside the item. No AI; no invented history.
 

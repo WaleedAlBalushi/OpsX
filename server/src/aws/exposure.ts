@@ -7,7 +7,7 @@ import {
 } from "./topology";
 import { guideFor, type Guide } from "./finding-guide";
 
-// B2 exposure and hygiene indicators (plan §8.2). Deterministic rules over what OpsX read from AWS. Each indicator
+// B2 exposure and hygiene indicators. Deterministic rules over what OpsX read from AWS. Each indicator
 // cites the exact configuration it comes from and says what it does NOT prove. No indicator claims effective access,
 // exploitation or traffic: "configured as reachable" needs public address + route + NACL + security group together,
 // and still says nothing about the host itself.

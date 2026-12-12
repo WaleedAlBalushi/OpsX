@@ -14,7 +14,7 @@ import { EmptyNote, ErrorBlock, FilterChips, LoadingBlock, PageHeader, Section, 
 import { agoText, StatusBadge, type Tone } from "../status";
 import { Explain } from "../explain";
 
-// Platforms › Search studio (Phase 3, ADR-0012). One question per view:
+// Search. One question per view:
 // Search: "What does this search return on each Splunk, right now?" · Library: "Which searches can we reuse, and which
 // are approved?" · Macros: "What are this Splunk's macros, and who may change them?" · Runs: "What was searched, where,
 // by whom, and what came back?" · Access: "Who may search which Splunk?"

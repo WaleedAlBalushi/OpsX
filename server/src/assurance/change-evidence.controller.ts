@@ -18,10 +18,10 @@ import { audit, clientIp } from "../audit";
 import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { req as reqText, text, uuid } from "../validate";
-import { detectFile, MAX_FILE, safeName } from "./change-files";
+import { detectFile, safeName } from "./change-files";
 import { buildReport, checksFor } from "./changes.controller";
 
-// Evidence on a change request (Change Management C3). Optional; a request is valid with a justification only.
+// Evidence on a change request. Optional; a request is valid with a justification only.
 // Every item is frozen when attached: collected_at, the period it covers, the condition observed then and a snapshot of
 // what OpsX had. It is never recalculated, so a server healthy today can still carry the proof of last week's outage.
 // Never "no data = healthy": a period without recorded checks is "no evidence".
@@ -49,7 +49,6 @@ interface ChangeRef {
 
 async function changeFor(
   id: string,
-  req: AuthedRequest,
   write: boolean,
 ): Promise<ChangeRef> {
   const c = await one<ChangeRef>(
@@ -224,9 +223,10 @@ async function issueEvidence(issueId: string) {
 
 @Controller("changes")
 export class ChangeEvidenceController {
+  // The evidence attached to a change request, each item frozen at the moment it was attached.
   @Get(":id/evidence")
-  async list(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const c = await changeFor(id, req, false);
+  async list(@Param("id") id: string) {
+    const c = await changeFor(id, false);
     return query(
       `SELECT e.id, e.kind, e.title, e.summary, e.condition, e.period_from, e.period_to, e.collected_at, e.snapshot, e.issue_id, e.url,
          e.added_at, au.name AS added_by_name, e.added_by, e.removed_at, ru.name AS removed_by_name, e.remove_note,
@@ -243,9 +243,8 @@ export class ChangeEvidenceController {
   async candidates(
     @Param("id") id: string,
     @Query() q: Record<string, string>,
-    @Req() req: AuthedRequest,
   ) {
-    const c = await changeFor(id, req, false);
+    const c = await changeFor(id, false);
     const t = await targetsOf(c.id);
     const customers = [
       ...new Set(
@@ -284,12 +283,12 @@ export class ChangeEvidenceController {
   async issuePreview(
     @Param("id") id: string,
     @Param("issueId") issueId: string,
-    @Req() req: AuthedRequest,
   ) {
-    await changeFor(id, req, false);
+    await changeFor(id, false);
     return issueEvidence(uuid(issueId));
   }
 
+  // Attach an alarm as evidence: its condition, explanation and recorded results as they were.
   @Post(":id/evidence/issue")
   @Roles("admin", "soc_lead", "engineer")
   async issue(
@@ -297,7 +296,7 @@ export class ChangeEvidenceController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const c = await changeFor(id, req, true);
+    const c = await changeFor(id, true);
     return save(
       c,
       req,
@@ -314,7 +313,7 @@ export class ChangeEvidenceController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const c = await changeFor(id, req, true);
+    const c = await changeFor(id, true);
     const { from, to } = range(body);
     const t = await targetsOf(c.id);
     const checks = await checksFor(
@@ -423,10 +422,11 @@ export class ChangeEvidenceController {
     return body?.preview === true ? item : save(c, req, item);
   }
 
+  // Attach the recorded state of the change's targets now.
   @Post(":id/evidence/state")
   @Roles("admin", "soc_lead", "engineer")
   async state(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const c = await changeFor(id, req, true);
+    const c = await changeFor(id, true);
     const t = await targetsOf(c.id);
     const checks = await checksFor(
       t.map((x) => ({
@@ -464,10 +464,11 @@ export class ChangeEvidenceController {
     });
   }
 
+  // Attach an OpsX report of the chosen period as evidence.
   @Post(":id/evidence/report")
   @Roles("admin", "soc_lead", "engineer")
   async report(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const c = await changeFor(id, req, true);
+    const c = await changeFor(id, true);
     const t = await targetsOf(c.id);
     const k =
       t.find((x) => x.kind === "splunk_environment") ??
@@ -495,6 +496,7 @@ export class ChangeEvidenceController {
     });
   }
 
+  // Attach a link with a title and a note; OpsX never opens it.
   @Post(":id/evidence/link")
   @Roles("admin", "soc_lead", "engineer")
   async link(
@@ -502,7 +504,7 @@ export class ChangeEvidenceController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const c = await changeFor(id, req, true);
+    const c = await changeFor(id, true);
     const url = reqText(body, "url", 2000);
     let u: URL;
     try {
@@ -531,7 +533,7 @@ export class ChangeEvidenceController {
     @Headers("x-file-name") rawName: string | undefined,
     @Req() req: AuthedRequest,
   ) {
-    const c = await changeFor(id, req, true);
+    const c = await changeFor(id, true);
     if (!Buffer.isBuffer(body))
       throw new BadRequestException(
         "Send the file as application/octet-stream.",
@@ -568,7 +570,7 @@ export class ChangeEvidenceController {
     @Req() req: AuthedRequest,
     @Res() res: Response,
   ) {
-    const c = await changeFor(id, req, false);
+    const c = await changeFor(id, false);
     const f = await one<{
       name: string;
       mime: string;
@@ -607,7 +609,7 @@ export class ChangeEvidenceController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const c = await changeFor(id, req, true);
+    const c = await changeFor(id, true);
     const note = reqText(body, "note", 1000);
     const e = await one<{ added_by: string | null; title: string }>(
       "SELECT added_by, title FROM change_evidence WHERE id = $1 AND change_id = $2 AND removed_at IS NULL",
@@ -645,4 +647,3 @@ export class ChangeEvidenceController {
   }
 }
 
-export const MAX_UPLOAD = MAX_FILE;

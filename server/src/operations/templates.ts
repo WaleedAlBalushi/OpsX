@@ -1,4 +1,4 @@
-// Infrastructure templates (Phase 3): a CloudFormation template generated from what OpsX discovered in one VPC.
+// Infrastructure templates: a CloudFormation template generated from what OpsX discovered in one VPC.
 // Pure. Templates recreate infrastructure; backups preserve data; cloning combines both. What can't be expressed
 // safely is listed as a manual step, never guessed. No secret values: no user data, passwords or keys are read.
 

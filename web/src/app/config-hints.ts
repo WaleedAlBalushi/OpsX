@@ -1,4 +1,4 @@
-// Where to look in a Splunk's configuration for a problem (Phase 4, ADR-0014 §6). Pure. These are places that can
+// Where to look in a Splunk's configuration for a problem. Pure. These are places that can
 // explain a problem of this kind, never a claim that a file caused it: the investigation decides from evidence.
 // Issue kinds and subjects are the baseline kinds (server/src/assurance/baseline.ts): an index name, "index/value"
 // for a host or sourcetype (or "index/host|sourcetype" for a log type), a forwarder host, or "app/name" for a search.

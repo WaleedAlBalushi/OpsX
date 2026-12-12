@@ -43,7 +43,7 @@ import {
 } from "./splunk-control";
 import { installCommand, installProblem, wrapperSha256, type InstallOptions } from "./splunkctl-install";
 
-// Splunk Control Center API (Phase 2, ADR-0011). Home: the Splunk environment page (/infrastructure/:id › Control).
+// Splunk Control Center API. Home: the Splunk environment page (/infrastructure/:id › Control).
 // Reading the last known state: everyone signed in. Reading live (status, logs): engineers and up, audited, because it
 // runs the wrapper on the server. Start, stop, restart: requested here as operations, decided in the same approval
 // queue as AWS operations (POST /api/aws/operations/:id/approve), executed only by the operator process.
@@ -273,6 +273,7 @@ export class SplunkControlController {
     return { command: installCommand(o), wrapperSha256: wrapperSha256() };
   }
 
+  // Set up service control for a Splunk: its server, control connection and environment.
   @Put(":id/setup")
   @Roles("admin")
   async setup(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -285,7 +286,7 @@ export class SplunkControlController {
     const enabled = typeof b?.enabled === "boolean" ? b.enabled : true;
     const server = await one<{ name: string; os: string; address: string | null; aws_instance_id: string | null }>(
       "SELECT name, os, address, aws_instance_id FROM servers WHERE id = $1 AND deleted_at IS NULL", [serverId]);
-    if (!server) throw new BadRequestException("Pick a registered server (Automation › Access › Servers & access).");
+    if (!server) throw new BadRequestException("Pick a registered server (Settings › Automation access).");
     if (server.os !== "linux") throw new BadRequestException("Splunk control works on Linux servers only.");
     const conn = await one<{ name: string; kind: string; settings: Record<string, string> | null; username: string | null }>(
       "SELECT name, kind::text AS kind, settings, username FROM connections WHERE id = $1", [connId]);
@@ -308,6 +309,7 @@ export class SplunkControlController {
     return this.summary(splunk.id, req);
   }
 
+  // Remove a Splunk's service-control set-up from OpsX.
   @Delete(":id/setup")
   @Roles("admin")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {

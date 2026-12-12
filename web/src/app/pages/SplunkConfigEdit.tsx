@@ -10,7 +10,7 @@ import { agoText, StatusBadge, type Tone } from "../status";
 import { diffCounts, diffLines, placeOf, sideBySide } from "../conf-text";
 import { SendToManagerButton } from "../send-to-manager";
 
-// Splunk configuration editing (Phase 4, P4.4, ADR-0014 addendum). The workflow on screen:
+// Splunk configuration editing. The workflow on screen:
 // Edit a draft (saved in OpsX only) → see the changes side by side → Validate → Request approval → the operation
 // (approve or Admin Override where permitted → applied by the operator → read back) → Roll back if needed.
 // Nothing here writes to the Splunk server directly.

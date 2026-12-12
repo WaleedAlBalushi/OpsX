@@ -149,10 +149,6 @@ export function delayThresholdMinutes(p95Seconds: number | null): number {
   return Math.min(60, Math.max(5, Math.ceil((p95Seconds * 3) / 60)));
 }
 
-export function isBaselineKind(v: unknown): v is BaselineKind {
-  return typeof v === "string" && v in BASELINE_KINDS;
-}
-
 // --- Reporting levels (how long a source may be silent) ---------------------------------------
 // Three timing layers: the source's own rhythm says when it is Late (needs a check); its level, set by how
 // sensitive the device is, says when it is Not reporting. The level is suggested from the log type and never lowered
@@ -358,7 +354,7 @@ export interface PairHistory {
   gaps: number;
 }
 export const LEARN_DAYS = 7;
-// A first, provisional proposal after 2 days (owner, 6 Dec): a person still approves it, and once the pair has 7 days a
+// A first, provisional proposal after 2 days: a person still approves it, and once the pair has 7 days a
 // different limit is proposed again (discovery.ts). Fewer than 2 days stays learning.
 export const FIRST_PROPOSAL_DAYS = 2;
 const MOSTLY_STEADY_MAX_MINUTES = 96 * 60;
@@ -454,7 +450,7 @@ function classifyFull(h: PairHistory): {
   };
 }
 
-// --- Scheduled searches (R2) ------------------------------------------------------------------------
+// --- Scheduled searches ------------------------------------------------------------------------
 // Late: the run started more than 5 min after its scheduled time, or more than half its interval for searches that
 // run more often than every 10 min (agreed 2026-11-04). In seconds.
 export function searchLateSeconds(intervalMinutes: number): number {

@@ -1,3 +1,4 @@
+// Technical connections to Splunk, AWS and other systems: create, edit, test, remove. Secrets go in, never out.
 import {
   BadRequestException,
   Body,
@@ -30,7 +31,7 @@ import { mailConnection, mailDoctor, sendMail } from "../assurance/change-mail";
 const KINDS = [
   "splunk",
   "aws",
-  // "slack" removed (owner, 11 Dec): email is the only notification channel. Existing Slack rows stay, unused.
+  // No "slack": email is the only notification channel. Slack rows from older versions stay, unused.
   "email",
   "http",
   "ssh",
@@ -222,6 +223,7 @@ const COLUMNS = `k.id, k.name, k.kind, k.customer_id, c.name AS customer_name, k
 
 @Controller("connections")
 export class ConnectionsController {
+  // Every technical connection with its last test. Never a secret.
   @Get()
   list() {
     return query(
@@ -425,6 +427,7 @@ export class ConnectionsController {
     );
   }
 
+  // Delete a connection nothing uses, with its secret.
   @Delete(":id")
   @Roles("admin")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -455,6 +458,7 @@ export class ConnectionsController {
     return { ok: true };
   }
 
+  // Run the Connection Doctor: address, network, TLS, sign-in, permissions and a real request.
   @Post(":id/test")
   @Roles("admin", "soc_lead", "engineer")
   async test(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -554,6 +558,7 @@ export class ConnectionsController {
     return { ok: true };
   }
 
+  // Forget a pinned certificate (a renewed one must be trusted again).
   @Delete(":id/trust-certificate")
   @Roles("admin")
   async forget(@Param("id") id: string, @Req() req: AuthedRequest) {

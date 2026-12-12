@@ -12,7 +12,7 @@ import { agoText, StatusBadge } from "./status";
 import { Explain } from "./explain";
 
 // The selected topology resource (V3): what OpsX knows about it, its checks, open alarms and relationships, and the
-// audited edits (engineers and up). Same API and the same rules as topology/NodePanel.tsx, which old pages keep.
+// audited edits (engineers and up). Same rules as topology/NodePanel.tsx.
 // A recorded component has no evidence of health, so it never gets a health word.
 
 const CHECK_LABEL: Record<string, string> = {
@@ -37,7 +37,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /**
- * The map's key (owner review 11 Dec: the old one was a run-on paragraph). Three groups side by side, each mark drawn
+ * The map's key (the old one was a run-on paragraph). Three groups side by side, each mark drawn
  * the way the canvas draws it: what a box's border means, what a line's style means, what a badge's shape means.
  * Folded by default, under the map, so it never takes space from the diagram.
  */

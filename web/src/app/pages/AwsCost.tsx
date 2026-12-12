@@ -14,7 +14,7 @@ import { BarList, Columns, Disclose, Gauge, HowTo, Panel, Stack, Switch, Tile, T
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Explain } from "../explain";
 
-// Platforms › AWS › Cost (Phase 5, Cloud Financial Intelligence). "What does AWS cost us, what is covered, what will
+// Infrastructure › Cloud › Cost. "What does AWS cost us, what is covered, what will
 // we pay, and whose is it?" Every amount is AWS's own number (Cost Explorer, Budgets, the Billing API, Cost
 // Optimization Hub) or an OpsX sum of AWS numbers, labelled. Estimates say "estimate"; spend, credits, budget remaining
 // and the payable range are separate figures and never added together. Data: GET /api/aws/billing/:id/finance (Phase
@@ -88,7 +88,7 @@ interface Finance {
   unavailable: Array<{ what: string; why: string }>;
 }
 
-// Three views (owner review 1 Dec: fewer places to look; part 2, 11 Dec: no customer cost allocation, OpsX doesn't
+// Three views (fewer places to look; no customer cost allocation, OpsX doesn't
 // work out which customer AWS spending belongs to). Trends, Breakdown and Savings live in Details; old links land there.
 const VIEWS = [
   { key: "overview", label: "Overview" },
@@ -289,7 +289,7 @@ function CostBody({ b, all, Frame, reload, onPick }: { b: Billing; all: Billing[
 
 // --- Overview ------------------------------------------------------------------------------------------------------
 
-// The overview is a dashboard (owner review 1 Dec): the situation is read from the visuals first, explanations open on
+// The overview is a dashboard: the situation is read from the visuals first, explanations open on
 // demand. Accuracy stays: each figure keeps its own period and source, a month not read is "—", never $0, and figures
 // that look comparable but aren't are explained under "How these figures are worked out".
 function Overview({ d, c }: { d: Finance; c: Cost | undefined }) {

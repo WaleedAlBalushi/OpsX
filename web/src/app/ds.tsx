@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { ago, pipOf, StatusPip } from "./status";
 import { Explain } from "./explain";
 
-// Shared building blocks of the OpsX design language (docs/design/DESIGN_LANGUAGE.md §6), first built for Home and
+// Shared building blocks of the OpsX design language (docs/frontend/design-language.md), first built for Home and
 // used on every page that shows the same kind of thing: panels, tags, a ranked problem row, a customer posture card.
 
 export const WORD: Record<string, string> = { broken: "Broken", degraded: "Degraded", unknown: "Unknown", healthy: "Healthy" };

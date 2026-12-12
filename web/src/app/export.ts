@@ -1,4 +1,4 @@
-// Shared exports (final improvements part 2): every export carries what it was taken from (customer scope, filters,
+// Shared exports: every export carries what it was taken from (customer scope, filters,
 // when, and what each state means), so a file or a printout still reads correctly when it leaves OpsX.
 
 export interface ExportMeta {

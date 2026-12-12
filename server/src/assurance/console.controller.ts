@@ -85,6 +85,7 @@ export function infrastructureCondition(
 
 @Controller("console")
 export class ConsoleController {
+  // Every customer's dedicated Splunk at a glance, from recorded results only.
   @Get("overview")
   async overview(
     @Query("customerId") customerRaw?: string,

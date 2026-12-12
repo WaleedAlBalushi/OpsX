@@ -19,7 +19,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page, MoreLink } from "../page";
+import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
 import { openReport } from "../report/generate";
@@ -390,7 +390,7 @@ interface Detail extends Situation {
   /** Operations taken for this problem (a Splunk restart from its Control view, ADR-0011). */
   actions?: Array<{ id: string; number: number; action: string; target_kind: string; resource_name: string | null; status: string; requested_at: string; finished_at: string | null; error: string | null; requester: string }>;
   /** Searches run from this problem in Search studio (ADR-0012). */
-  /** Configuration and file excerpts saved from the explorers (Phase 4). */
+  /** Configuration and file excerpts saved from the explorers. */
   evidence?: Evidence[];
   searches?: Array<{ id: string; batch_id: string; search_name: string | null; connection_name: string; state: string; result_count: number | null; requested_at: string; finished_at: string | null; requester: string }>;
   others: Array<{ id: string; title: string }>;

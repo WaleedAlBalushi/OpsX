@@ -1,3 +1,4 @@
+// Settings from the environment. A missing required value is an error that names it.
 function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Missing required environment variable ${name}`);
@@ -5,7 +6,7 @@ function required(name: string): string {
 }
 
 export const config = {
-  version: process.env.OPSX_VERSION ?? "2.0.0-dev",
+  version: process.env.OPSX_VERSION ?? "3.0.0",
   port: Number(process.env.OPSX_API_PORT ?? 3100),
   db: {
     host: process.env.OPSX_DB_HOST ?? "localhost",

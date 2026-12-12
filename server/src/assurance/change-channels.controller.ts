@@ -17,7 +17,6 @@ import type { Response } from "express";
 import { audit, clientIp } from "../audit";
 import { one, query } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
-import { open } from "../security/secretbox";
 import { email as emailIn, oneOf, text, uuid } from "../validate";
 import {
   account as mailAccount,
@@ -32,14 +31,13 @@ import {
 } from "./change-mail";
 import { transition } from "./changes.controller";
 
-// Approval channels (Change Management C5). The request always waits in OpsX; email only brings the approver
+// Approval channels. The request always waits in OpsX; email only brings the approver
 // to it. Email decision links are single-use, bound to one approver and one request version, expire after 72 h and
 // grant nothing alone: the page needs a signed-in OpsX session as that approver, and the decision runs
 // through the same transition as the screen (row lock, status, version), so it can't be decided twice.
 
 const LINK_HOURS = 72;
 const hash = (t: string) => createHash("sha256").update(t).digest("hex");
-const ref = (n: number) => `CHG-${String(n).padStart(3, "0")}`;
 
 async function settings() {
   return (
@@ -683,6 +681,8 @@ export class ChangeChannelsController {
     return { change: c, linkFor: l.approver_name, expires: l.expires_at };
   }
 
+  // Decide a change from an email link. The link alone is never enough: the signed-in person must be the approver it
+  // was sent to.
   @Post("decide/:token/confirm")
   @Roles("admin", "soc_lead")
   async confirm(

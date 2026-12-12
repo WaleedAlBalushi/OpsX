@@ -73,7 +73,7 @@ export async function runFs(a: FileAccess, verb: FsVerb, args: Record<string, un
       if (k.kind === "ssh") {
         if (!a.address) throw new ExecError("failed", `${a.serverName} has no address for SSH.`);
         const pin = await pinOf(a.serverId, k.id);
-        if (!pin) throw new ExecError("host_key_unknown", "No trusted host key for this server and the file reader connection; run Check access in Automation › Access.");
+        if (!pin) throw new ExecError("host_key_unknown", "No trusted host key for this server and the file reader connection; run Check access in Settings › Automation access.");
         return sshExec({ host: a.address, port: k.port, username: k.username ?? "", privateKey: k.secret ?? "", pin }, line, opts);
       }
       if (!a.instanceId) throw new ExecError("failed", `${a.serverName} has no EC2 instance id for SSM.`);

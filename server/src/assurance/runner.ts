@@ -552,7 +552,7 @@ async function evaluateForwarderItem(
 
 // Opens an issue on the first non-healthy result, keeps it current, and closes it when healthy again.
 // A new issue (or one that gets worse) is investigated by its playbook. Issues that share one cause (same
-// customer, condition and explanation) reuse the first one's investigation. Slack hears about situations, not
+// customer, condition and explanation) reuse the first one's investigation. Notifications are about situations, not
 // single issues: correlate.ts groups them after the checks and notifies once per situation.
 export async function trackIssue(
   key: string,
@@ -893,7 +893,7 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
       result,
       now,
     );
-    // The search scheduler as a whole (R2): Splunk's own behaviour, so nothing to approve, like the health report.
+    // The search scheduler as a whole: Splunk's own behaviour, so nothing to approve, like the health report.
     const [runs, saved] = await Promise.all([
       readSchedulerRuns(conn.target, 15),
       readSavedSearches(conn.target),

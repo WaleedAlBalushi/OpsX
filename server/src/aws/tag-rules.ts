@@ -28,7 +28,7 @@ export function matchRules<T extends Tagged>(
   );
 }
 
-// Phase 5: the one tag key cost is allocated by. Grouping cost by two keys would count the same cost twice, so OpsX
+// The one tag key cost is allocated by. Grouping cost by two keys would count the same cost twice, so OpsX
 // uses the key most approved rules use (ties: alphabetical) and lists the others as not used for cost.
 export function allocationKey(rules: Array<{ tag_key: string }>): {
   key: string | null;
@@ -44,7 +44,7 @@ export function allocationKey(rules: Array<{ tag_key: string }>): {
 // else shared (null). `how` says which, for display.
 // Which customer a resource belongs to, and how OpsX knows (owner decision D5, 1 Dec). A tag rule wins. The account's
 // one customer applies only when nothing OpsX knows says otherwise: if an OpsX connection on this instance belongs to
-// another customer (R18: opsx-splunk-02 serves Cedar in an account mapped to Aster), it stays unattributed and says why.
+// another customer, it stays unattributed and says why.
 export function attribution(
   owner: { customerId: string | null; how: string; rules: Array<{ tag_key: string; tag_value: string }> },
   ownerName: string | null,
@@ -71,7 +71,7 @@ export function attribution(
   return { id: owner.customerId, name: ownerName, how: owner.how, rules, note };
 }
 
-// Part 4 (owner, 12 Dec): every AWS resource is one of four things, from evidence only:
+// every AWS resource is one of four things, from evidence only:
 //   customer    an approved tag rule, the OpsX server registered on this instance, or a dedicated account
 //   shared      the server registered on it serves several customers
 //   internal    the provider's own (a registered server tagged ownership=internal, or an internal account)

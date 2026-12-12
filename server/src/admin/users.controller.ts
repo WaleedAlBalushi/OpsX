@@ -1,3 +1,4 @@
+// User accounts, roles, customer scope and reading the audit log (admin).
 import {
   BadRequestException,
   Body,
@@ -31,6 +32,7 @@ async function refuseTaken(name: string, address: string | null, self: string | 
 @Controller("users")
 @Roles("admin")
 export class UsersController {
+  // Every account with its role, state and customer scope. Never a password hash.
   @Get()
   list() {
     return query(`SELECT ${COLUMNS} FROM users ORDER BY created_at`);
@@ -66,6 +68,8 @@ export class UsersController {
     return { id: user!.id, temporaryPassword: temp };
   }
 
+  // Change an account's role, name, username, email, customers or disabled state. Nobody changes their own role or
+  // disables themselves.
   @Patch(":id")
   async update(
     @Param("id") id: string,
@@ -114,6 +118,8 @@ export class UsersController {
     return { ok: true };
   }
 
+  // Set a temporary password (shown once) and end the person's sessions; they must choose their own at the next
+  // sign-in.
   @Post(":id/reset-password")
   async resetPassword(@Param("id") id: string, @Req() req: AuthedRequest) {
     uuid(id);
@@ -139,6 +145,7 @@ export class UsersController {
 @Controller("audit")
 @Roles("admin", "soc_lead")
 export class AuditController {
+  // The audit log, newest first (paged, filtered by action, actor and target).
   @Get()
   list() {
     return query(

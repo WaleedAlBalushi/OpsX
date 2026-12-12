@@ -7,6 +7,7 @@ import { siemConnections } from "./adapters";
 @Controller("siem")
 @Roles("viewer", "engineer", "soc_lead", "admin")
 export class SiemController {
+  // The SIEM connections with what each one can do (capabilities with their reason).
   @Get("connections")
   @CustomerScope("filtered")
   async connections(@Req() req: AuthedRequest) {

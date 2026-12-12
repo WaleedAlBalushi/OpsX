@@ -1,6 +1,6 @@
 import { BASE_ACTIONS, COLLECTORS } from "./collectors";
 
-// Least-privilege, read-only IAM policy generated from the collectors that are switched on (plan §5). Only the actions
+// Least-privilege, read-only IAM policy generated from the collectors that are switched on. Only the actions
 // OpsX calls; no wildcards; no data reads. Regional reads are limited to the Regions in scope with
 // aws:RequestedRegion; global reads (S3 bucket listing, Resource Explorer index lookup, enabled Regions) can't be.
 

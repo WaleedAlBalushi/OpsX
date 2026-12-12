@@ -11,7 +11,7 @@ import { ErrorBlock, LoadingBlock } from "../page";
 import { agoText, StatusBadge } from "../status";
 import { Panel } from "./kit";
 
-// AWS › Accounts › Administration, redrawn (owner review 11 Dec: too much text, layout not liked). Same APIs as
+// AWS › Accounts › Administration, redrawn (less text). Same APIs as
 // pages/AwsAccountsExtra.tsx: /api/aws/tag-rules (+ /preview), /api/aws/tags, /api/customers, /api/aws/inventory.
 // Rules never change anything in AWS; an admin previews what a rule matches before approving it.
 

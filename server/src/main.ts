@@ -1,3 +1,4 @@
+// The API process: registers the controllers, the global guard, the change recorder and the body limits.
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
 import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from "@nestjs/core";
@@ -160,7 +161,7 @@ async function bootstrap(): Promise<void> {
   app.getHttpAdapter().getInstance().set("trust proxy", 1);
   app.getHttpAdapter().getInstance().disable("x-powered-by");
   app.use(securityHeaders);
-  // Change attachments only: the raw file as the body, at most 10 MB (Change Management C3). Every other route keeps
+  // Change attachments only: the raw file as the body, at most 10 MB. Every other route keeps
   // the default JSON body limit.
   app.use(
     /^\/api\/changes\/[0-9a-f-]{36}\/evidence\/file$/,

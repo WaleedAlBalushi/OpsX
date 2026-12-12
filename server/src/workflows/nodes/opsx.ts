@@ -195,7 +195,7 @@ export const findingNode: NodeType = {
   },
 };
 
-// Email replaced Slack (owner, 11 Dec). Recipients must be active OpsX users, so a workflow can't mail data outside
+// Email is the only channel. Recipients must be active OpsX users, so a workflow can't mail data outside
 // the organization; the organization's email sender (Settings › Connections) sends it.
 export const emailNode: NodeType = {
   type: "notify.email",

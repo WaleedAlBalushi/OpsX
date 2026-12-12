@@ -1,47 +1,32 @@
 # Dependencies
 node_modules/
-**/node_modules/
 
-# Environment / secrets
+# Secrets and installation state: never in git
 .env
-**/.env
+*.env
+secrets/
+*.pem
+*.p12
+*.pfx
+hec-token
 
-# Build output
+# Build output and caches
 dist/
-**/dist/
-
-# Logs
-*.log
-
-# OpsX local development artifacts
-.opsx-local-backups/
-**/__pycache__/
+__pycache__/
 *.pyc
-*.sqlite3
-*.sqlite3-*
+*.tsbuildinfo
+
+# Database dumps and local data
+deploy/backups/
+*.dump
+*.sqlite3*
 *.db
 *.jsonl
 *.tgz
 *.tar.gz
-*.p12
-*.pfx
-*.pem
-**/secrets/
-**/checkpoint.json
-**/full_checkpoint.json
-**/hec-token
 
-.opsx-local-backups/
-**/__pycache__/
-*.pyc
-*.sqlite3*
-*.jsonl
-*.tgz
-*.tar.gz
-**/secrets/
-**/checkpoint.json
-**/full_checkpoint.json
-
-# v2
-deploy/.env
-deploy/backups/
+# Logs and local working files
+*.log
+.screenshots/
+opsx-review/
+.claude/settings.local.json

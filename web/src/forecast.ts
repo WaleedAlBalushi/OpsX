@@ -3,15 +3,6 @@
 
 const HOUR = 3_600_000;
 
-// Where a day ends at its current pace. Needs at least 4 hours of the day, so a morning burst doesn't decide it.
-export function dayForecast(
-  usedMib: number | null,
-  hoursElapsed: number,
-): number | null {
-  if (usedMib === null || hoursElapsed < 4 || hoursElapsed > 24) return null;
-  return (usedMib / hoursElapsed) * 24;
-}
-
 // Days until a falling value (free disk) reaches a floor, from a straight-line fit. Needs at least 3 days of points,
 // a clear trend (R² of at least 0.7), and a value that is really falling.
 export function daysToFloor(

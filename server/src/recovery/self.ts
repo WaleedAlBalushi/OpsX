@@ -13,7 +13,7 @@ import { ensureS3Store } from "./store";
 // OpsX protects itself (ADR-0026 §8) without an agent: the worker dumps OpsX's own database (pg_dump, consistent) and a
 // description of the deployment straight into OpsX's own Restic repository (repos/<nil customer>/<installation id>/
 // opsx-self/), and escrows the master key for the recovery keys (escrow/<nil>/<installation id>/opsx-master-key.age).
-// With the bucket and a recovery key alone, a new OpsX can be rebuilt (docs/runbooks/recovery.md › Rebuild OpsX).
+// With the bucket and a recovery key alone, a new OpsX can be rebuilt (docs/operations/recovery.md › Rebuild OpsX).
 
 const SYSTEM = { system: "backup" } as const;
 type Obj = Record<string, unknown>;

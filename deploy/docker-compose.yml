@@ -1,7 +1,7 @@
 name: opsx-v2
 
 x-server-env: &server-env
-  OPSX_VERSION: ${OPSX_VERSION:-2.0.0-dev}
+  OPSX_VERSION: ${OPSX_VERSION:-3.0.0}
   OPSX_DB_HOST: db
   OPSX_DB_PORT: 5432
   OPSX_DB_USER: opsx
@@ -11,6 +11,11 @@ x-server-env: &server-env
   # The EC2 instance OpsX runs on (opsxctl start finds it); empty anywhere else. Add connection uses it.
   OPSX_HOST_INSTANCE: ${OPSX_HOST_INSTANCE:-}
   OPSX_HOST_REGION: ${OPSX_HOST_REGION:-}
+  # Optional limits, set in deploy/.env (docs/deployment/README.md).
+  OPSX_SESSION_HOURS: ${OPSX_SESSION_HOURS:-8}
+  OPSX_WORKER_INTERVAL_MS: ${OPSX_WORKER_INTERVAL_MS:-30000}
+  OPSX_BACKUP_CONCURRENCY: ${OPSX_BACKUP_CONCURRENCY:-3}
+  OPSX_DISCOVERY_HOURS: ${OPSX_DISCOVERY_HOURS:-24}
 
 services:
   db:
@@ -33,7 +38,7 @@ services:
 
   migrate:
     build: ../server
-    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    image: opsx-server:${OPSX_VERSION:-3.0.0}
     command: ["node", "dist/migrate.js"]
     environment: *server-env
     depends_on:
@@ -42,7 +47,7 @@ services:
     restart: "no"
 
   api:
-    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    image: opsx-server:${OPSX_VERSION:-3.0.0}
     command: ["node", "dist/main.js"]
     # Lets connectors reach tunnels running on the host (e.g. SSH to a private AWS network).
     extra_hosts:
@@ -62,7 +67,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    image: opsx-server:${OPSX_VERSION:-3.0.0}
     command: ["node", "dist/worker.js"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -77,7 +82,7 @@ services:
   # Workflow Studio runner (ADR-0009): its own container, so custom workflows never share the assurance worker's
   # process, queue or limits. Stopping it never affects monitoring.
   workflow-runner:
-    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    image: opsx-server:${OPSX_VERSION:-3.0.0}
     command: ["node", "dist/workflow-runner.js"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -92,10 +97,10 @@ services:
           cpus: "1.0"
           memory: 512M
 
-  # AWS collector (docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §6): read-only AWS discovery in its own container, with its
+  # AWS collector (docs/integrations/aws.md): read-only AWS discovery in its own container, with its
   # own CPU / memory limit and concurrency, so AWS never delays Splunk monitoring. Stopping it never affects the worker.
   aws-collector:
-    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    image: opsx-server:${OPSX_VERSION:-3.0.0}
     command: ["node", "dist/aws-collector.js"]
     environment:
       <<: *server-env
@@ -112,7 +117,7 @@ services:
   # Cloud Operations (ADR-0010): the only process that changes infrastructure; idle until an admin adds a change
   # connection and a policy. Monitoring never depends on it.
   operator:
-    image: opsx-server:${OPSX_VERSION:-2.0.0-dev}
+    image: opsx-server:${OPSX_VERSION:-3.0.0}
     command: ["node", "dist/operator.js"]
     environment:
       <<: *server-env
@@ -128,7 +133,7 @@ services:
 
   web:
     build: ../web
-    image: opsx-web:${OPSX_VERSION:-2.0.0-dev}
+    image: opsx-web:${OPSX_VERSION:-3.0.0}
     ports:
       - "${OPSX_BIND:-127.0.0.1}:${OPSX_WEB_PORT:-5180}:8080"
     depends_on:

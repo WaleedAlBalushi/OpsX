@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
-// The motion system (final improvements part 6). One curve, three durations (app.css --dur-*), and four jobs:
+// The motion system. One curve, three durations (app.css --dur-*), and four jobs:
 //  - the page:       useRouteMotion: the shell and any tab row you stay on keep still; the content under them arrives,
 //                    from the side you moved to when you switch tabs.
 //  - "you are here": useIndicators / slideFrom: the selected line slides from the old tab to the new one.
@@ -14,19 +14,6 @@ const QUERY = "(prefers-reduced-motion: reduce)";
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 export const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.(QUERY).matches;
-
-/** Live reduced-motion preference, for components that switch behaviour (not just duration). */
-export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(reducedMotion);
-  useEffect(() => {
-    const m = window.matchMedia?.(QUERY);
-    if (!m) return;
-    const on = () => setReduced(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return reduced;
-}
 
 /** Fade in, from a few pixels away. A fade alone when motion is reduced. */
 function arrive(el: Element, { x = 0, y = 0, from = 0, duration = 200 }: { x?: number; y?: number; from?: number; duration?: number }) {

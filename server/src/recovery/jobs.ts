@@ -228,7 +228,7 @@ async function finishExport(j: JobRow, a: RecoveryAgent, st: Obj, progress: Obj)
   await runAgent(a, "cleanup", { job: j.id }).catch(() => undefined);
 }
 
-/** Failure notices: the audit log always, Slack when a connection exists (never with secrets). */
+/** Failure notices: the audit log always, email to leads and admins when a sender is set up (never with secrets). */
 export async function notifyProblem(text: string): Promise<void> {
   await notifyText(text.slice(0, 1500)).catch(() => false);
 }

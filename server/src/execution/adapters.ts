@@ -399,7 +399,7 @@ export async function ssmDoctor(s: SsmSettings): Promise<Check[]> {
         name: "OpsX document",
         state: "fail",
         detail: `${doc}: ${c.message}`,
-        fix: `Create ${doc} from ${known?.source ?? "docs/runbooks/remote-commands.md"} and allow ssm:GetDocument on that document (only that one).`,
+        fix: `Create ${doc} from ${known?.source ?? "docs/operations/remote-commands.md"} and allow ssm:GetDocument on that document (only that one).`,
       });
     }
     try {

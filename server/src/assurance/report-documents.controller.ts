@@ -8,7 +8,7 @@ import { uuid } from "../validate";
 import { canonical, fingerprint } from "./delivery";
 import { checkDocument, cleanDocument, MAX_BYTES, type Audience } from "./report-clean";
 
-// Reports generated from any page (final improvements part 6). The page sends what the engineer sees as a document of
+// Reports generated from any page. The page sends what the engineer sees as a document of
 // text, tables and chart data; the server decides what may be in it (report-clean.ts), numbers, signs and keeps it.
 //  - POST documents/preview: the cleaned document, nothing stored (so a customer copy can be read before it is made);
 //  - POST documents:         the same, stored, signed and written to the activity log;
@@ -75,6 +75,7 @@ async function prepare(req: AuthedRequest, b: Input) {
 
 @Controller("reports/documents")
 export class ReportDocumentsController {
+  // The cleaned report without storing it, so a customer copy can be read first.
   @Post("preview")
   @CustomerScope("filtered")
   async preview(@Body() b: Input, @Req() req: AuthedRequest) {
@@ -82,6 +83,7 @@ export class ReportDocumentsController {
     return { doc, removed, masked };
   }
 
+  // Store a report made from a page: cleaned, numbered, fingerprinted and signed.
   @Post()
   @CustomerScope("filtered")
   async create(@Body() b: Input, @Req() req: AuthedRequest) {
@@ -107,6 +109,7 @@ export class ReportDocumentsController {
     return { id: row.id, ref: reportRef(row), fingerprint: hash, keyId: s.keyId, doc, removed: p.removed, masked: p.masked };
   }
 
+  // Generated reports you may open, newest first.
   @Get()
   @CustomerScope("filtered")
   async list(@Query("customerId") customerRaw: string | undefined, @Req() req: AuthedRequest) {
@@ -121,6 +124,7 @@ export class ReportDocumentsController {
     return rows.map((r) => ({ id: r.id, ref: reportRef(r), at: r.created_at, by: r.created_label, audience: r.audience, title: r.title, customer: r.customer, customerId: r.customer_id }));
   }
 
+  // One stored report with its verification (fingerprint and signature).
   @Get(":id")
   @CustomerScope("filtered")
   async read(@Param("id") id: string, @Req() req: AuthedRequest) {

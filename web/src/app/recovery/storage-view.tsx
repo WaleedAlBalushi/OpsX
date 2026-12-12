@@ -12,7 +12,7 @@ import { bytes } from "../pages/RecoveryExport";
 import { Box, Glyph, PartsBar, Pill } from "../workspace";
 import { byGroup, good, kindOfKey, money, TONE, WORD, type Breakdown, type Item, type State } from "./types";
 
-// Recovery › Storage (final improvements part 3): what S3 holds, grouped by customer. Each customer shows its subtotal,
+// Recovery › Storage: what S3 holds, grouped by customer. Each customer shows its subtotal,
 // its backups and their state; inside a group the servers and applications sort by size, number of backups or the newest
 // complete backup. Filters by customer, server, kind and backup state; selecting a customer in the chart filters the list.
 // Three sizes stay apart: original (one copy of the newest backups), what Restic keeps (deduplicated, compressed) and what

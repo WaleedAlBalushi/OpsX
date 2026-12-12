@@ -84,7 +84,7 @@ async function openSocket(ep: Endpoint, connectMs: number): Promise<Socket> {
       reject(new ConnectorError(kind, detail));
     };
     // No TCP/TLS connection at all is a connection failure (network, port, security group, firewall or tunnel), not
-    // a slow answer: "timeout" is kept for a server that connected and didn't answer in time (part 2: the 5-second
+    // a slow answer: "timeout" is kept for a server that connected and didn't answer in time (the 5-second
     // "timeout" on a Splunk's diagnostics was this connect limit, and read as a slow search).
     const timer = setTimeout(
       () => fail("unreachable", `Couldn't open a connection to ${ep.host}:${ep.port} within ${connectMs / 1000} s (network, port, security group, firewall or tunnel).`),

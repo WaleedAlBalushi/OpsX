@@ -32,7 +32,7 @@ export interface PortfolioRow {
     condition: string;
     evaluatedAt: string | null;
   } | null;
-  /** Open problems by the server's one definition (R15). Absent from a server older than R15. */
+  /** Open problems by the server's one definition. Absent from a server older than R15. */
   problems?: { open: number; broken: number };
   /** Raw open alarms (one problem can carry several). */
   issues: {
@@ -91,7 +91,7 @@ const RANK: Record<string, number> = {
 export const rankOf = (r: PortfolioRow) => RANK[r.overall ?? ""] ?? 4;
 
 /**
- * A customer's open count for lists and pickers: problems when the server sends them (R15), else alarms, labelled as
+ * A customer's open count for lists and pickers: problems when the server sends them, else alarms, labelled as
  * alarms so an older server's number is never shown as a problem count.
  */
 export function openOf(r: PortfolioRow): { open: number; broken: number; word: "problem" | "alarm" } {

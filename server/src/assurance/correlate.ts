@@ -19,7 +19,7 @@ import {
 } from "./situations";
 
 // Worker job, every cycle after the checks: puts every open issue into a situation, works out each situation's
-// probable root cause and what it harms, closes situations whose issues all recovered, and tells Slack once per
+// probable root cause and what it harms, closes situations whose issues all recovered, and notifies once per
 // situation (again only when it gets worse, and when it is resolved). The rules live in situations.ts.
 
 // Held for the whole grouping step, by this job and by a person's split or merge, so they never interleave.
@@ -42,7 +42,7 @@ export const CLOSED_BY = `WITH r AS (
       ELSE 'not_watched' END AS closed_by
     FROM r)`;
 
-// Open issues, plus those Slack already heard about one by one (before situations existed): a situation made only
+// Open issues, plus those already notified one by one (before situations existed): a situation made only
 // of these is not announced again when OpsX is upgraded.
 export async function loadNodes(
   c: PoolClient,
@@ -216,7 +216,7 @@ async function analysisFor(
     rootSteps: rootRow.rows[0]?.steps ?? [],
     changes,
   });
-  // Seen before (R3): past verified situations with a confirmed cause that look like this one.
+  // Seen before: past verified situations with a confirmed cause that look like this one.
   const rootNode = rootOf(members);
   const seenBefore = matchKnown(
     {
@@ -397,7 +397,7 @@ export async function correlate(now = new Date()): Promise<number> {
     }
     return open.length;
   });
-  // Slack after the transaction: a slow webhook never holds the lock.
+  // Notify after the transaction: a slow mail server never holds the lock.
   for (const n of outbox) {
     const sent = await notifySituation(n.id, n.event);
     if (sent && n.event !== "resolved")

@@ -1,5 +1,5 @@
-// Phase 5: Cloud Financial Intelligence (pure). Turns AWS's own billing numbers, as stored by the billing collector,
-// into the figures the Cost page shows. Rules (PHASES_2_5.md Phase 5):
+// Cloud Financial Intelligence (pure). Turns AWS's own billing numbers, as stored by the billing collector,
+// into the figures the Cost page shows. Rules (docs/integrations/aws.md):
 // - AWS cost, credits remaining, budget remaining and the estimated payable amount are different numbers, each with
 //   its own definition, source and read time. They are never added into one figure.
 // - A forecast and anything built on it is an estimate and says so; a payable amount is a range with its assumptions.
@@ -73,10 +73,6 @@ const monthKey = (d: Date) =>
 const addMonths = (period: string, n: number) => {
   const d = new Date(`${period}T00:00:00Z`);
   return monthKey(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1)));
-};
-const daysInMonth = (period: string) => {
-  const d = new Date(`${period}T00:00:00Z`);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
 };
 
 // --- History: 13 months of cost before credits, credits and refunds, by month ---------------------------------------

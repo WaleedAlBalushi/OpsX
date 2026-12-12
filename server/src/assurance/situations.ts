@@ -50,7 +50,7 @@ export interface Member {
   notGreen?: string[];
   // Reporting check only: Late (needs a check), not yet Not reporting.
   late?: boolean;
-  // A Splunk server issue about its search scheduler (R2), not its health report.
+  // A Splunk server issue about its search scheduler, not its health report.
   scheduler?: boolean;
   // An OpsX alarm on AWS facts (issue key "aws:…": status check, CloudWatch alarm, finding, unreadable check, budget).
   // It has no baseline kind either, but it is not a Splunk health report: its cause and impact are worded for AWS.
@@ -134,7 +134,7 @@ export function linkBetween(a: Node, b: Node): string | null {
   if (!together) return null;
   if (!a.connectionId || a.connectionId !== b.connectionId) return null;
   const [up, down] = rank(a.level) <= rank(b.level) ? [a, b] : [b, a];
-  // Scheduled searches (R2) link only to each other and to the same Splunk's scheduler: a search not running does
+  // Scheduled searches link only to each other and to the same Splunk's scheduler: a search not running does
   // not stop data, and missing data is not why a search is skipped.
   // A search with its own clear cause (disabled, deleted, unscheduled, slower schedule, its own error) is not
   // explained by anything shared; only skipped or silently stopped searches can share the scheduler as a cause.
@@ -865,11 +865,11 @@ export function analyse(input: {
   };
 }
 
-// --- Slack -----------------------------------------------------------------------------------
+// --- Notifications ---------------------------------------------------------------------------
 
 export type SituationEvent = "opened" | "worse";
 
-// Tell Slack once when a situation opens, again only when it gets worse (Broken, or a cause higher up), and when
+// Notify once when a situation opens, again only when it gets worse (Broken, or a cause higher up), and when
 // it is resolved (correlate.ts, at closing).
 // Every member is a reporting (silence) check that is only Late, not yet Not reporting.
 export const isLateOnly = (members: Node[]) =>
@@ -880,7 +880,7 @@ export const isLateOnly = (members: Node[]) =>
       !!m.kind &&
       SOURCE_KINDS.includes(m.kind) &&
       m.level === "source" &&
-      // A missing log type is Degraded too (partial reporting): only its Late state stays off Slack.
+      // A missing log type is Degraded too (partial reporting): only its Late state isn't notified.
       (m.kind !== LOGTYPE || m.late === true),
   );
 
@@ -890,7 +890,7 @@ export function eventFor(s: {
   notifiedCondition: string | null;
   level: Level;
   condition: string;
-  // Only sources that are Late (needs a check): shown on screen, Slack hears only when they stop reporting.
+  // Only sources that are Late (needs a check): shown on screen, notified only when they stop reporting.
   lateOnly?: boolean;
 }): SituationEvent | null {
   if (s.lateOnly) return null;

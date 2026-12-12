@@ -11,7 +11,7 @@ import type { Response } from "express";
 import { catchError, from, mergeMap, Observable, throwError } from "rxjs";
 import type { AuthedRequest } from "./auth/guard";
 
-// One recorder for every change made through OpsX (final improvements part 1, owner 11 Dec): "perform the work,
+// One recorder for every change made through OpsX: "perform the work,
 // automatically track it and share it with management when needed". It wraps every writing request (POST, PUT, PATCH,
 // DELETE) of a signed-in user:
 //  - a handler that already writes its own audit entry (most do, with the right words and before/after values) is left

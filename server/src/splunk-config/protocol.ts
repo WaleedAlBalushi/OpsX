@@ -1,12 +1,12 @@
 import { inflateSync } from "node:zlib";
 
-// Splunk Configuration Explorer (Phase 4, ADR-0014): the pure part. How OpsX talks to the read-only reader on the
+// Splunk Configuration Explorer: the pure part. How OpsX talks to the read-only reader on the
 // Splunk server (one verb + one base64url JSON argument; one compressed JSON answer), the same path rules the reader
 // enforces (checked here first, as defence in depth), and how btool's answer becomes layers OpsX can explain.
 
 export const VERBS = ["info", "list", "read", "find", "stat", "btool", "check"] as const;
 export type Verb = (typeof VERBS)[number];
-/** Only through the separate apply channel (P4.4). */
+/** Only through the separate apply channel. */
 export const WRITE_VERBS = ["stage", "apply", "restore"] as const;
 export type WriteVerb = (typeof WRITE_VERBS)[number];
 export const MARK = "OPSXCONF1 ";

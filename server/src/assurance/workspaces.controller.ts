@@ -19,7 +19,6 @@ import {
 const MATRIX_HOSTS = 200;
 const MATRIX_TYPES = 40;
 const HISTORY_ROWS = 120;
-const CHANGED_ROWS = 200;
 const HOURS = [6, 24, 168];
 const hoursOf = (raw?: string) =>
   HOURS.includes(Number(raw)) ? Number(raw) : 24;
@@ -141,7 +140,7 @@ export class WorkspacesController {
     };
   }
 
-  // Telemetry · Fleet (part 2, owner: global = overview and priority, customer = investigation). One row per customer
+  // Telemetry · Fleet. One row per customer
   // from recorded results only: approved hosts and log types by their latest result (reporting / missing or lost /
   // can't evaluate, a stale or absent result counts as can't evaluate, never as fine), what waits for approval, the
   // first few missing names, and when the last result arrived. Customers needing attention sort first.
@@ -478,62 +477,6 @@ export class WorkspacesController {
       workerGaps: firstCheck?.at ? workerGaps(cycles.map((c) => c.started_at), start, to) : [],
       integrationFailed: failed,
     };
-  }
-
-  // Issues · What changed: one timeline across monitoring, OpsX and people's actions. For troubleshooting, not change control.
-  @Get("console/changed")
-  async changed(
-    @Query("customerId") customerRaw?: string,
-    @Query("hours") hoursRaw?: string,
-  ) {
-    const only = customerRaw ? uuid(customerRaw) : null;
-    const hours = hoursOf(hoursRaw);
-    const rows = await query<{
-      at: string;
-      source: string;
-      what: string;
-      detail: string | null;
-      customer: string | null;
-      to: string | null;
-    }>(
-      `SELECT * FROM (
-         SELECT i.opened_at AS at, 'Monitoring' AS source, 'Issue opened' AS what, i.title AS detail, c.name AS customer, '/issues/' || i.id AS to
-         FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
-         WHERE i.opened_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR i.customer_id = $1)
-         UNION ALL
-         SELECT i.closed_at, 'Monitoring', 'Recovery verified', i.title, c.name, '/issues/' || i.id
-         FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
-         WHERE i.closed_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR i.customer_id = $1)
-         UNION ALL
-         SELECT f.first_seen, 'Splunk', 'New ' || replace(replace(f.kind, '_activity', ''), '_pattern', ''), f.subject, c.name, NULL
-         FROM discovered_facts f JOIN connections k ON k.id = f.connection_id LEFT JOIN customers c ON c.id = k.customer_id
-         WHERE f.first_seen > NOW() - make_interval(hours => $2) AND f.kind IN ('index_activity', 'host_activity', 'logtype_pattern', 'forwarder', 'saved_search')
-           AND f.first_seen > k.created_at + interval '1 day' AND ($1::uuid IS NULL OR k.customer_id = $1)
-         UNION ALL
-         SELECT r.requested_at, 'Change approval', 'CR-' || r.number || ' requested', r.title, c.name, '/changes?id=' || r.id
-         FROM change_requests r LEFT JOIN customers c ON c.id = r.customer_id
-         WHERE r.requested_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR r.customer_id = $1)
-         UNION ALL
-         SELECT r.done_at, 'Change approval', 'CR-' || r.number || ' done', r.title, c.name, '/changes?id=' || r.id
-         FROM change_requests r LEFT JOIN customers c ON c.id = r.customer_id
-         WHERE r.done_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR r.customer_id = $1)
-         UNION ALL
-         SELECT m.starts_at, 'Maintenance', 'Maintenance window', m.reason, c.name, NULL
-         FROM maintenance_windows m LEFT JOIN customers c ON c.id = m.customer_id
-         WHERE m.starts_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR m.customer_id = $1 OR m.customer_id IS NULL)
-         UNION ALL
-         SELECT a.at, 'OpsX', replace(a.action, '.', ' · '), a.actor_label, c.name, NULL
-         FROM audit_log a LEFT JOIN customers c ON c.id::text = COALESCE(a.detail->>'customerId', CASE WHEN a.target_type = 'customer' THEN a.target_id END)
-         WHERE a.at > NOW() - make_interval(hours => $2)
-           AND (a.action LIKE 'baseline.%' OR a.action LIKE 'topology.%' OR a.action LIKE 'connection.%' OR a.action LIKE 'customer.%')
-           AND ($1::uuid IS NULL OR c.id = $1)
-       ) t ORDER BY at DESC LIMIT ${CHANGED_ROWS}`,
-      [only, hours],
-    );
-    const connected = await one<{ n: number }>(
-      "SELECT count(*)::int AS n FROM connections WHERE kind = 'aws'",
-    );
-    return { hours, rows, limit: CHANGED_ROWS, awsConnected: (connected?.n ?? 0) > 0 };
   }
 
   // Investigation: aligned evidence around a problem, and the same check before and after it.

@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { DisconnectButton } from "../disconnect";
-import { allowed, WORKSPACES } from "../nav";
 import { OwnerForm } from "../owner";
 import { CopyButton } from "./SplunkConfig";
 import { CustomerAllowanceSheet } from "./CustomerAllowance";
@@ -92,11 +91,9 @@ const METHOD: Record<string, string> = {
 };
 
 export function ConnectionsFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const role = useAuth().me?.user.role;
-  const items = (WORKSPACES.find((w) => w.id === "admin")?.items ?? []).filter((i) => role && allowed(i, role));
   return (
     <V3Page>
-      <PageHeader title={title} tone={tone} sub={sub} actions={<>{actions}</>} />
+      <PageHeader title={title} tone={tone} sub={sub} actions={actions} />
       <ViewTabs />
       {children}
     </V3Page>
@@ -572,7 +569,7 @@ export function NotificationsPage() {
   const [error, setError] = useState<unknown>(null);
   const [all, setAll] = useState(false);
   const mail = (conns.data ?? []).filter((k) => k.kind === "email");
-  // Slack was removed (owner, 11 Dec). Connections made before stay listed under Manage, unused, until an admin removes them.
+  // Slack connections from older versions stay listed under Manage, unused, until an admin removes them.
   const oldSlack = (conns.data ?? []).filter((k) => k.kind === "slack");
   const test = async (id: string) => {
     setError(null);

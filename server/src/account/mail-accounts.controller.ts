@@ -28,8 +28,8 @@ import {
   type Provider,
 } from "./mail-oauth";
 
-// My account › Email accounts (Change Management C7): connect your own Gmail or Microsoft 365 mailbox to send change
-// emails from it. Admin › Email sign-in: the OAuth app per provider (client id + sealed secret).
+// My account › Email accounts: connect your own Gmail or Microsoft 365 mailbox to send change
+// emails from it. Settings › Email sign-in: the OAuth app per provider (client id + sealed secret).
 // The browser comes back from the provider to the OpsX page /account/mail/callback (the session cookie is
 // SameSite=Strict, so the API isn't called by the provider's redirect); that page posts code + state here.
 
@@ -54,6 +54,7 @@ function redirectUri(req: AuthedRequest): string {
 
 @Controller()
 export class MailAccountsController {
+  // Your own connected mailboxes and, per provider, whether a sign-in app is available. Never a token.
   @Get("account/mail")
   async mine(@Req() req: AuthedRequest) {
     const apps = await query<{ provider: Provider }>(
@@ -76,6 +77,7 @@ export class MailAccountsController {
     };
   }
 
+  // Start connecting a mailbox: returns the provider's sign-in address with a single-use state and PKCE challenge.
   @Post("account/mail/:provider/start")
   @Roles("admin", "soc_lead", "engineer")
   async start(@Param("provider") p: string, @Req() req: AuthedRequest) {
@@ -91,6 +93,7 @@ export class MailAccountsController {
     };
   }
 
+  // Finish the sign-in: claims the state, exchanges the code and keeps only the sealed refresh token.
   @Post("account/mail/finish")
   @Roles("admin", "soc_lead", "engineer")
   async finish(
@@ -270,6 +273,7 @@ export class MailAccountsController {
     return { id: row.id, provider, address };
   }
 
+  // Disconnect a mailbox: its sealed refresh token or app password is deleted.
   @Post("account/mail/:id/remove")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
     const a = await one<{
@@ -313,6 +317,7 @@ export class MailAccountsController {
   // ---- My own sign-in app (no admin step) -------------------------------------------------------------------------
   // Used for my sign-ins when OpsX has no shared app (or I prefer mine). Only I can use it; the secret is sealed.
 
+  // Save your own OAuth app (client id and sealed secret) for one provider.
   @Put("account/mail-apps/:provider")
   @Roles("admin", "soc_lead", "engineer")
   async saveOwnApp(
@@ -369,6 +374,7 @@ export class MailAccountsController {
     return { ok: true };
   }
 
+  // Remove your own OAuth app and its secret.
   @Post("account/mail-apps/:provider/remove")
   async removeOwnApp(@Param("provider") p: string, @Req() req: AuthedRequest) {
     const prov = provider(p);
@@ -388,8 +394,9 @@ export class MailAccountsController {
     return { ok: true };
   }
 
-  // ---- Admin › Email sign-in --------------------------------------------------------------------------------------
+  // ---- Settings › Email sign-in --------------------------------------------------------------------------------------
 
+  // The organization's OAuth apps per provider, without secrets.
   @Get("admin/mail-apps")
   @Roles("admin")
   async apps() {
@@ -398,6 +405,7 @@ export class MailAccountsController {
     );
   }
 
+  // Save the organization's OAuth app for one provider; the secret is sealed.
   @Put("admin/mail-apps/:provider")
   @Roles("admin")
   async saveApp(

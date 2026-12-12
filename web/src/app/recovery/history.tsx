@@ -13,7 +13,7 @@ import { bytes, evidence, JobsPanel, OlderPackage, RestoreTest, Results, S3Backu
 import { Box, Pill } from "../workspace";
 import type { Workspace } from "./types";
 
-// Recovery › Activity & history (final improvements part 3): a summary first (running, succeeded and failed this week,
+// Recovery › Activity & history: a summary first (running, succeeded and failed this week,
 // data added, typical duration), backups in progress with a progress bar, then every backup as a timeline by day with
 // its customer, size, new data and duration. Filters by customer, result and text. A backup's checks, files, verification
 // and restore tests open on click; nothing technical is shown by default. Approvals stay in "Running and waiting".

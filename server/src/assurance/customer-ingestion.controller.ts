@@ -55,7 +55,7 @@ export function splitUsage(rows: Array<{ period: string; index: string; host: st
 
 @Controller()
 export class CustomerIngestionController {
-  // Part 2: what drives a customer's ingestion. Measured from each Splunk's licence usage log over what counts for the
+  // what drives a customer's ingestion. Measured from each Splunk's licence usage log over what counts for the
   // customer (its own Splunk, or its indexes on a shared one), cached 5 minutes. A Splunk that can't be read is listed
   // in `errors` and the totals are marked incomplete; nothing is estimated in its place.
   @Get("customers/:id/ingestion/breakdown")
@@ -84,6 +84,7 @@ export class CustomerIngestionController {
     return { day: today.day, timezone: c.timezone, complete: resources.length > 0 && !errors.length, errors, ...splitUsage(rows) };
   }
 
+  // A customer's usage today against its allowance, its parts by index, host and log type, and the last days.
   @Get("customers/:id/ingestion")
   @CustomerScope({ param: "id" })
   async ingestion(@Param("id") id: string) {
@@ -231,6 +232,7 @@ export class CustomerIngestionController {
     return { shared: [...shared.values()] };
   }
 
+  // Assign an index of a shared Splunk to this customer, or take it back.
   @Post("customers/:id/ingestion-scope")
   @Roles("admin", "soc_lead")
   @CustomerScope({ param: "id" })

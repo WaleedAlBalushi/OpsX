@@ -28,8 +28,8 @@ import { uuid } from "../validate";
 import { agentOf, runAgent } from "./channel";
 import { continueJob as resumeJob, jobOf, recipients, setJob, startExport } from "./jobs";
 import { backupStorage, dumpFile, forgetBackup, retrievalScript, usage, verifyInBackground } from "./backup";
-import { BACKUP_TYPES, outOfScope, planExport, type BackupType, type ExportOptions } from "./planner";
-import { ensureS3Store, packagePath, STORE_DIR } from "./store";
+import { outOfScope, planExport, type ExportOptions } from "./planner";
+import { packagePath, STORE_DIR } from "./store";
 
 // Application backups to S3 (ADR-0016 amendment 4): backups, history, keys and backup policies. Home: Infrastructure ›
 // Recovery. One backup = one application, straight from its server to S3 with Restic. Engineers request; a SOC lead or
@@ -49,7 +49,6 @@ const reasonOf = (b: B) => {
   if (r.length < 5 || r.length > 500) throw new BadRequestException("Say why, in 5 to 500 characters.");
   return r;
 };
-const strList = (v: unknown, max = 50) => (Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, max) : undefined);
 
 // The one application a job or policy backs up (options.apps = [key]), else NULL (older whole-server exports).
 const ONE_APP = (t: string) =>
@@ -128,37 +127,12 @@ export async function passwordOk(req: AuthedRequest, b: B): Promise<void> {
   if (r.result !== "ok") throw new UnauthorizedException(r.result === "locked" ? "Account locked for a while after too many wrong passwords." : "Wrong password.");
 }
 
-const optionsOf = (b: B): ExportOptions => {
-  const o = (b?.options ?? {}) as Obj;
-  const mode = o.splunkMode;
-  return {
-    apps: strList(o.apps), folders: strList(o.folders), linux: o.linux !== false, exclude: strList(o.exclude, 200), secrets: strList(o.secrets),
-    splunkMode: mode === "two-pass" || mode === "live-no-hot" ? mode : "live",
-    backupType: BACKUP_TYPES.includes(o.backupType as BackupType) ? (o.backupType as BackupType) : undefined,
-    partMiB: typeof o.partMiB === "number" ? o.partMiB : undefined, rateMiB: typeof o.rateMiB === "number" ? o.rateMiB : undefined,
-  };
-};
-
-/** An admin's own request in a permitted non-production environment, not high risk (ADR-0013): Admin Override. */
-async function adminOverride(req: AuthedRequest, serverId: string, risk: string): Promise<boolean> {
-  if (req.auth.user.role !== "admin" || risk === "high") return false;
-  const env = normalizeEnv((await one<{ environment: string | null }>("SELECT environment FROM servers WHERE id = $1", [serverId]))?.environment);
-  return !!env && env !== "production" && (await overrideEnvironments()).includes(env);
-}
-
-/** The S3 store, once the backup storage passed its test (ADR-0016 amendment 4); else null. */
-async function s3Store(): Promise<{ id: string; name: string } | null> {
-  const st = await backupStorage();
-  return st ? ensureS3Store(st.bucket) : null;
-}
-
 const AGENT_S3 = [0, 4, 1];
 const older = (v: unknown, min: number[]) => {
   const p = String(v ?? "0").split(".").map(Number);
   for (let i = 0; i < 3; i++) if ((p[i] ?? 0) !== min[i]) return (p[i] ?? 0) < min[i]!;
   return false;
 };
-
 
 /** What a backup of one target would do on a server (the plan) and what blocks it, for "Back up now" and schedules. */
 export async function planFor(serverId: string, options: ExportOptions, role: string) {
@@ -196,6 +170,7 @@ export async function planFor(serverId: string, options: ExportOptions, role: st
 export class RecoveryExportsController {
   // ---- Recovery keys and the restore tool for older packages ---------------------------------------------------------
 
+  // What backups need and whether it is ready: storage, keys, agents.
   @Get("setup")
   @Roles(...ENGINEERS)
   async setup() {
@@ -213,6 +188,7 @@ export class RecoveryExportsController {
     res.send(REC_RESTORE);
   }
 
+  // Add a recovery public key (age). OpsX never sees the private key.
   @Post("keys")
   @Roles("admin")
   async addKey(@Body() b: B, @Req() req: AuthedRequest) {
@@ -228,6 +204,7 @@ export class RecoveryExportsController {
     return r;
   }
 
+  // Retire a recovery key: nothing new is sealed to it. Older backups still need its private part.
   @Delete("keys/:id")
   @Roles("admin")
   async retireKey(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -239,12 +216,14 @@ export class RecoveryExportsController {
 
   // ---- Jobs ------------------------------------------------------------------------------------------------------------
 
+  // Backup jobs, newest first, with their progress.
   @Get("jobs")
   @Roles(...ENGINEERS)
   async jobs(@Req() req: AuthedRequest, @Query("serverId") serverId?: string, @Query("policyId") policyId?: string) {
     return jobList(scopeParam(req), { serverId: serverId ? uuid(serverId) : null, policyId: policyId ? uuid(policyId) : null });
   }
 
+  // One backup job with its steps.
   @Get("jobs/:id")
   @Roles(...ENGINEERS)
   async job(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -287,6 +266,7 @@ export class RecoveryExportsController {
     return { approved: true, override };
   }
 
+  // Reject a backup that waits for approval.
   @Post("jobs/:id/reject")
   @Roles(...DECIDERS)
   async reject(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -299,6 +279,7 @@ export class RecoveryExportsController {
     return { rejected: true };
   }
 
+  // Stop a backup job: the agent is told to stop, then its temporary files on the server are removed.
   @Post("jobs/:id/cancel")
   @Roles(...ENGINEERS)
   async cancel(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -334,6 +315,7 @@ export class RecoveryExportsController {
 
   // ---- Packages --------------------------------------------------------------------------------------------------------
 
+  // The backups, newest first, with their verification.
   @Get("packages")
   @Roles(...ENGINEERS)
   async packages(@Req() req: AuthedRequest, @Query("serverId") serverId?: string) {
@@ -352,6 +334,7 @@ export class RecoveryExportsController {
     return rows.map((r) => ({ ...r, status: packageStatus(r), results: resultsOf(r) }));
   }
 
+  // One backup with its contents, checks and verification.
   @Get("packages/:id")
   @Roles(...ENGINEERS)
   async pkg(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -414,6 +397,7 @@ export class RecoveryExportsController {
     return { script: r.script, expires: r.expires, os };
   }
 
+  // Read every file of a backup back from S3 and compare it with the recorded SHA-256.
   @Post("packages/:id/verify")
   @Roles(...ENGINEERS)
   async verifyPkg(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -433,6 +417,7 @@ export class RecoveryExportsController {
     return r;
   }
 
+  // Hold a backup so nothing removes it, or release it.
   @Post("packages/:id/hold")
   @Roles(...DECIDERS)
   async hold(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -470,6 +455,7 @@ export class RecoveryExportsController {
     return { url: `/api/recovery/downloads/${token}`, expiresInSeconds: 600, file: `${p.name}.tar` };
   }
 
+  // Delete one backup after the admin's password. A held backup is refused until it is released.
   @Post("packages/:id/delete")
   @Roles("admin")
   async deletePkg(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {

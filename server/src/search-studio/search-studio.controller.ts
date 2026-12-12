@@ -55,7 +55,7 @@ import {
   type ParamDef,
 } from "./studio";
 
-// Splunk Search Studio API (Phase 3, ADR-0012). Home: Platforms › Search studio (/splunk/search).
+// Splunk Search Studio API. Home: Search (/splunk/search).
 // Viewing the library: everyone signed in. Running: engineers and up, and only on a Splunk whose access lets your role
 // (splunk_search_access.run_roles, empty by default). Approving a library version: SOC leads and admins, never the
 // author of that version. Macro changes: operations (same approval queue as AWS and Splunk service actions).
@@ -191,6 +191,7 @@ export class SearchStudioController {
     };
   }
 
+  // Choose which roles may run searches on a Splunk, and its environment.
   @Put("access/:id")
   @Roles("admin")
   async setAccess(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -230,6 +231,7 @@ export class SearchStudioController {
     return accessOf(a.id);
   }
 
+  // Forget the token that may write macros; macros become read-only.
   @Delete("access/:id/macro-token")
   @Roles("admin")
   async removeMacroToken(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -258,6 +260,7 @@ export class SearchStudioController {
 
   // ---- Library ----
 
+  // The saved searches with their versions and approval state.
   @Get("library")
   @Roles("viewer", "engineer", "soc_lead", "admin")
   async library(@Query("archived") archived?: string) {
@@ -273,6 +276,7 @@ export class SearchStudioController {
     );
   }
 
+  // One saved search with its versions.
   @Get("library/:id")
   @Roles("viewer", "engineer", "soc_lead", "admin")
   async search(@Param("id") id: string) {
@@ -306,6 +310,7 @@ export class SearchStudioController {
     return { spl, params, earliest, latest, note: text(b, "note", { optional: true, max: 500 }), warnings: t.warnings };
   }
 
+  // Save a search as a draft in the library.
   @Post("library")
   @Roles(...ENGINEERS)
   async create(@Body() b: B, @Req() req: AuthedRequest) {
@@ -384,6 +389,7 @@ export class SearchStudioController {
     return this.search(s.id);
   }
 
+  // Archive a saved search.
   @Post("library/:id/archive")
   @Roles(...ENGINEERS)
   async archive(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -534,6 +540,7 @@ export class SearchStudioController {
     return { batchId: batch, runs: rows.map((r) => r.id) };
   }
 
+  // Search runs, newest first. Results are kept for 7 days.
   @Get("runs")
   @Roles(...ENGINEERS)
   async runs(@Query("connection") connection?: string, @Query("search") search?: string, @Query("situation") situation?: string, @Query("mine") mine?: string, @Req() req?: AuthedRequest) {
@@ -573,6 +580,7 @@ export class SearchStudioController {
     });
   }
 
+  // Cancel a batch of runs, on OpsX and on each Splunk.
   @Post("runs/batch/:batchId/cancel")
   @Roles(...ENGINEERS)
   async cancel(@Param("batchId") batchId: string, @Req() req: AuthedRequest) {
@@ -586,6 +594,7 @@ export class SearchStudioController {
 
   // ---- Native macros ----
 
+  // The macros of one Splunk, read live.
   @Get("macros/:id")
   @Roles(...ENGINEERS)
   async macros(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -629,6 +638,7 @@ export class SearchStudioController {
     };
   }
 
+  // Preview a macro change; it runs as an operation after approval.
   @Post("macros/:id/preview")
   @Roles(...ENGINEERS)
   async previewMacro(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {

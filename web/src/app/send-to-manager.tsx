@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { ErrorBlock, LoadingBlock } from "./page";
 import { StatusBadge, type Tone } from "./status";
 
-// "Send to manager" (final improvements part 1, owner 11 Dec): from wherever the engineer works, send a change to a
+// "Send to manager": from wherever the engineer works, send a change to a
 // SOC lead or admin, either done (with its recorded result) or proposed (before doing it, with the evidence OpsX
 // collects). One host sheet is mounted by the shell; every button, the "change recorded" note after any change and the
 // header's button open it through one event, so each page needs one line, not its own form. Sending informs; it never

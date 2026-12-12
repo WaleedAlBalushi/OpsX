@@ -1,7 +1,7 @@
 import { pool as db, query } from "./db";
 import { retention, runCycle } from "./aws/scheduler";
 
-// AWS collector: its own process and container (docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §6), so AWS discovery never
+// AWS collector: its own process and container (docs/integrations/aws.md), so AWS discovery never
 // shares the assurance worker's time or limits. Strictly read-only towards AWS. If it stops, Splunk monitoring is
 // unchanged and AWS pages say the collector isn't running.
 

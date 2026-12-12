@@ -17,7 +17,6 @@ beforeAll(async () => {
   reg = await import("./registry");
 });
 
-
 describe("state machine", () => {
   const s = (key: string, state: import("./state").StepState, attempts = 0) => ({ key, state, attempts });
   it("runs steps in order and stops at one that waits or failed", () => {
@@ -39,11 +38,6 @@ describe("state machine", () => {
   it("waiting for a person never uses up the attempts", () => {
     const r = { state: "needs_you", detail: "x", help: { why: "", where: "" } } as const;
     expect(st.afterStep({ attempts: 4 }, r)).toEqual({ state: "needs_you", attempts: 0, waitMs: st.CHECK_MS });
-  });
-  it("refuses impossible moves", () => {
-    expect(st.canMove("awaiting_approval", "active")).toBe(false);
-    expect(st.canMove("cancelled", "running")).toBe(false);
-    expect(st.canMove("needs_you", "running")).toBe(true);
   });
 });
 

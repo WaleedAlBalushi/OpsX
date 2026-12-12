@@ -2,7 +2,7 @@ import { one } from "../db";
 import { open } from "../security/secretbox";
 import type { Check } from "../setup/doctor";
 
-// Mail for change approvals (Change Management C5). One sender, configured as an `email` connection:
+// Mail for change approvals. One sender, configured as an `email` connection:
 //  - SMTP (any relay; STARTTLS or TLS; user + password sealed), via nodemailer 10.2.1 (pinned);
 //  - Microsoft 365 through Microsoft Graph `sendMail` with an app registration (client credentials, permission
 //    Mail.Send limited to the sending mailbox by the tenant admin; client secret sealed).

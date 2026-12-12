@@ -169,7 +169,7 @@ describe("activity API helpers", () => {
     expect(f.params).toEqual([["failed"], "%100\\%\\_%"]);
   });
 
-  it("hides or keeps only routine AWS calls on request (Phase 5 C4)", () => {
+  it("hides or keeps only routine AWS calls on request", () => {
     const hide = filters({ routine: "hide" }, true);
     expect(hide.where).toContain("NOT (e.action = ANY($1))");
     expect(hide.params[0]).toContain("ssm:UpdateInstanceInformation");

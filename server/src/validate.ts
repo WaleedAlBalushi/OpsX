@@ -1,3 +1,4 @@
+// Reads and checks request fields. A bad value becomes a 400 that names the field.
 import { BadRequestException } from "@nestjs/common";
 
 type Body = Record<string, unknown> | undefined;

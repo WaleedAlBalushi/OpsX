@@ -14,7 +14,7 @@ import { StatusBadge } from "../status";
 import { localZone } from "../table";
 import { EvidenceView, human, RESULT_TONE, SendToManagerButton, Values } from "../send-to-manager";
 
-// Change History (final improvements part 1, owner 11 Dec). "What changed, who did it, where, and did it work?" One page
+// Change History. "What changed, who did it, where, and did it work?" One page
 // for every change made in OpsX (recorded centrally by the API's change recorder), AWS configuration changes OpsX
 // confirmed, workflow runs and change checks: the activity log filtered to changes (GET /api/activity?kind=changes).
 // Each row opens in place with who, when, where, previous and new values, the evidence and the result, and can go to a

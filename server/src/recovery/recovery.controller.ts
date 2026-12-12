@@ -23,7 +23,7 @@ import { signingKeySpki, storeSpecs } from "./store";
 import { briefOf, RecoveryError } from "./protocol";
 import { claimDiscovery, runDiscovery } from "./discovery";
 
-// Environment Recovery API (ADR-0016). Home: Infrastructure › Recovery (/recovery). P6.2: the recovery agent's set-up
+// Environment Recovery API (ADR-0016). Home: Infrastructure › Recovery & Portability (/recovery). P6.2: the recovery agent's set-up
 // and discovery (what is on a server, where, how big, what couldn't be read). Read-only towards the server: discovery
 // lists and measures; nothing is exported yet. Set-up (which connection, who may view): admins. Viewing and running a
 // discovery: the roles an admin allowed per server (engineer, SOC lead, admin; never viewers). Every set-up change,
@@ -118,6 +118,7 @@ export class EnvironmentRecoveryController {
     return { command: recInstallCommand(o) };
   }
 
+  // Choose the connection OpsX uses for a server's recovery agent.
   @Put("servers/:id/agent")
   @Roles("admin")
   async setAgent(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -157,6 +158,7 @@ export class EnvironmentRecoveryController {
     return this.server(s.id, req);
   }
 
+  // Stop using a server's recovery agent. Nothing is uninstalled.
   @Delete("servers/:id/agent")
   @Roles("admin")
   async removeAgent(@Param("id") id: string, @Req() req: AuthedRequest) {

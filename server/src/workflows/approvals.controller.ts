@@ -23,6 +23,7 @@ const LEAD = ["admin", "soc_lead"] as const;
 
 @Controller("workflow-approvals")
 export class WorkflowApprovalsController {
+  // Approvals that workflows wait for, and the decided ones.
   @Get()
   async list(@Query("status") status?: string) {
     const st = ["pending", "approved", "rejected", "expired"].includes(
@@ -42,6 +43,7 @@ export class WorkflowApprovalsController {
     );
   }
 
+  // Approve or reject a waiting workflow step. Nobody approves a run they started.
   @Post(":id/decide")
   @Roles(...LEAD)
   async decide(
@@ -134,6 +136,7 @@ export class WorkflowApprovalsController {
 // What workflows did outside OpsX: every remote command and API call, with the run, workflow and who started it.
 @Controller("workflow-activity")
 export class WorkflowActivityController {
+  // Workflow runs, newest first.
   @Get()
   @Roles(...LEAD, "engineer")
   async list(@Query("kind") kind?: string, @Query("days") days?: string) {

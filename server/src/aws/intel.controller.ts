@@ -26,7 +26,7 @@ import { buildResource360, type OpsxContext, type Unread } from "./resource360";
 import { customerFor, resourceOwner, type TagRule } from "./tag-rules";
 import { health, type Link, type Row } from "./topology";
 
-// AWS intelligence views built on the discovered graph (plan §14): the account Overview and Resource 360°.
+// AWS intelligence views built on the discovered graph: the account Overview and Resource 360°.
 // Read-only. Every figure is either read from AWS, OpsX analysis that names its rule, or "unknown" with the reason.
 
 interface Cov {
@@ -207,7 +207,7 @@ export class AwsIntelController {
       [a.id],
     );
     const ctx = await loadOpsx(a.id);
-    // Whose resource this is (Part 4), from evidence only: an approved tag rule, the OpsX server registered on this
+    // Whose resource this is, from evidence only: an approved tag rule, the OpsX server registered on this
     // instance, or the account's one owner when the account is declared dedicated. Otherwise unassigned.
     const rules = await query<TagRule & { customer: string }>(
       "SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id",
@@ -319,7 +319,7 @@ export class AwsIntelController {
         }
       : null;
 
-    // Filesystem use inside the server (part 3): EBS says what is allocated, not what is used. When the instance is a
+    // Filesystem use inside the server: EBS says what is allocated, not what is used. When the instance is a
     // registered server with the recovery agent, its last discovery measured each local filesystem. Shown with that
     // source and time; never mapped to a volume OpsX can't prove, never invented when there is no agent.
     const instanceId = t.type === "ec2_instance" ? t.resource_id : t.type === "ebs_volume" ? ((t.config.attachments ?? []) as Array<{ instanceId?: string }>)[0]?.instanceId ?? null : null;
@@ -376,13 +376,13 @@ export class AwsIntelController {
 
   // Global Accounts & Regions: per Region, three separate facts — enabled for the account (ec2:DescribeRegions),
   // monitored by OpsX (scope), and affected by an AWS Health event — plus what OpsX read there.
-  // A customer's AWS resources (Phase 5 C6): the same attribution as Resource 360° (tag rule, then the account's one
+  // A customer's AWS resources: the same attribution as Resource 360° (tag rule, then the account's one
   // customer unless an OpsX connection on the instance belongs to someone else), plus the resources of shared accounts
   // this customer uses, marked shared. Each opens the one Resource 360° page. Read-only; no AWS call.
   @Get("customers/:id/owned-resources") // "/resources" is the tag-rule view (tag-rules.controller.ts)
   async customerResources(@Param("id") id: string) {
     const cid = uuid(id);
-    // Part 4: `served` = customers linked to the account; `owners` = its one owner only when declared dedicated.
+    // `served` = customers linked to the account; `owners` = its one owner only when declared dedicated.
     const accts = await query<{ id: string; ownership: string; served: string[]; owners: string[] }>(
       `SELECT a.id, a.ownership,
          COALESCE(array_agg(ac.customer_id::text) FILTER (WHERE ac.customer_id IS NOT NULL), '{}') AS served,
@@ -424,6 +424,7 @@ export class AwsIntelController {
     return { resources: out };
   }
 
+  // Resources, problems and read state per AWS Region.
   @Get("regions")
   async regions() {
     const list = await accounts();
@@ -1017,7 +1018,7 @@ export class AwsIntelController {
     };
   }
 
-  // Command Center (redesign benchmark): the overview's facts, regrouped by root cause, with a computed summary,
+  // Command Center: the overview's facts, regrouped by root cause, with a computed summary,
   // clickable figures, the daily cost series and a merged change timeline. Read-only; nothing invented.
   @Get("command-center")
   async commandCenter(

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { Tone } from "./status";
 import { useBlock } from "./report/source";
 
-// One matrix for every "rows × columns of states" view (final improvements part 2): the telemetry host × log type
+// One matrix for every "rows × columns of states" view: the telemetry host × log type
 // matrix, AWS coverage by Region × collector. Readable on purpose:
 // - column names are angled 55°, full name on hover, never written vertically;
 // - the header row and the first column stay in view while you scroll, inside a bounded box;

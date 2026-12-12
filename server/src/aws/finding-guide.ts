@@ -1,4 +1,4 @@
-// Phase 5 AWS rebuild, stage C3 (PHASE5_AWS_REVIEW.md §5.6): what a security indicator means in plain words, how sure
+// What a security indicator means in plain words, how sure
 // OpsX is, what to do, and which approved action (if any) can do it. Pure; OpsX never changes anything here.
 //
 // Classes (owner brief §6):

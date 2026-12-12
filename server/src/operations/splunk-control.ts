@@ -9,7 +9,7 @@ import { withSlot } from "../workflows/spl";
 import { stateHash, type Risk } from "./types";
 import type { Outcome } from "./run";
 
-// Splunk Control Center (Phase 2, ADR-0011). Start, stop and restart of a self-hosted Splunk instance are operations
+// Splunk Control Center. Start, stop and restart of a self-hosted Splunk instance are operations
 // like AWS ones (same table, policy, approvals, operator, audit); this file is what is Splunk-specific: the fixed
 // wrapper requests, reading the service state, the precondition and plan, and deciding from what OpsX observes
 // whether it worked. OpsX sends the wrapper one word; how Splunk runs (Docker, systemd, CLI) is the server's own setting.
@@ -50,7 +50,6 @@ export const SPLUNK_ACTIONS: SplunkActionDef[] = [
 export const SPLUNK_ACTION = new Map(SPLUNK_ACTIONS.map((a) => [a.id, a]));
 export const SPLUNK_RESOURCE = "splunk_instance";
 export const ENVIRONMENTS = ["production", "staging", "test", "lab"] as const;
-export type Environment = (typeof ENVIRONMENTS)[number];
 
 const UP: Record<Risk, Risk> = { low: "medium", medium: "high", high: "critical", critical: "critical" };
 /** Production is one risk level higher (restart and stop become critical: two approvers). */
@@ -294,7 +293,7 @@ export async function runWrapper(c: Control, argv: string[], timeoutMs: number, 
     if (k.kind === "ssh") {
       if (!c.address) throw new ExecError("failed", `${c.serverName} has no address for SSH.`);
       const pin = await pinOf(c.serverId, k.id);
-      if (!pin) throw new ExecError("host_key_unknown", "No trusted host key for this server and control connection; run Check access in Automation › Access.");
+      if (!pin) throw new ExecError("host_key_unknown", "No trusted host key for this server and control connection; run Check access in Settings › Automation access.");
       return sshExec({ host: c.address, port: k.port, username: k.username ?? "", privateKey: k.secret ?? "", pin }, line, opts);
     }
     if (!c.instanceId) throw new ExecError("failed", `${c.serverName} has no EC2 instance id for SSM.`);

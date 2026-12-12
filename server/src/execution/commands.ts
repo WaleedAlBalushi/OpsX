@@ -1,4 +1,4 @@
-// Allowed commands (Workflow Studio U4, docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md §3.4). Pure rules.
+// Allowed commands (Workflow Studio U4, docs/automation/workflow-studio.md). Pure rules.
 //
 // An engineer types a command ("df -h", "journalctl -u nginx -n 200"). OpsX splits it into arguments itself and
 // refuses every character a shell would treat specially, so pipes, redirects, ";", "&&", "$()", globs, quotes and

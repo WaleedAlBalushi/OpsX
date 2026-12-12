@@ -14,7 +14,7 @@ import { StatusBadge, StatusPip, type PipState, type Tone } from "../status";
 
 // AWS Resource 360° parts in the V3 language: what changed (OpsX's diffs, CloudTrail calls, AWS Config history) and
 // how the resource connects (what it depends on, what depends on it, every link with the AWS call it came from).
-// Same API (GET /api/aws/resource360/:row) and the same source labels as pages/AwsResource360.tsx, which old pages keep.
+// API: GET /api/aws/resource360/:row; source labels from pages/AwsResource360.tsx.
 
 type Ref = R360["relations"]["dependsOn"][number];
 const TONE: Record<string, Tone> = { ok: "ok", warn: "warn", bad: "bad", unk: "unk", info: "info", muted: "unk" };

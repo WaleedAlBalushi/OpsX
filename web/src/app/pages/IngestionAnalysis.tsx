@@ -14,7 +14,7 @@ import { ErrorBlock, LoadingBlock, Section, StatStrip } from "../page";
 import { StatusIcon, type Tone } from "../status";
 import { ExportMenu } from "./Telemetry";
 
-// Ingestion analysis for one customer (final improvements part 2): what drives the volume, how it compares with earlier
+// Ingestion analysis for one customer: what drives the volume, how it compares with earlier
 // periods, which days were unusual, where the month is heading, and what to do about it. Every figure says whether it is
 // measured (Splunk's licence usage log), estimated (a projection from measured days) or not attributed (Splunk squashed
 // host or source). The customer allowance and the shared Splunk licence stay separate limits. Reads:

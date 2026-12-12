@@ -1,14 +1,6 @@
 import { useBlock } from "./app/report/source";
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
-import { Link, NavLink } from "react-router-dom";
-import { Check, Circle, Minus, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 // Shared building blocks for the OpsX look (design canvas "OpsX Platform"): sections, KPI cards,
 // segmented tabs, charts and step lists. Charts are plain HTML/SVG: bounded, labelled, gaps for missing data.
@@ -22,102 +14,6 @@ export const toneOf = (condition: string | null | undefined): Tone =>
       : condition === "broken" || condition === "fail"
         ? "bad"
         : "muted";
-
-// --- Top bar: each page puts its breadcrumb and area tabs into the shell's top bar --------------
-
-// A page shown inside another page's tab keeps its content and leaves the top bar to its host.
-export const TopbarOff = createContext(false);
-
-export function Topbar({
-  crumbs,
-  tabs,
-  actions,
-}: {
-  crumbs: string[];
-  // `active` set: the tab is matched by the caller (e.g. ?tab= query), not by the path.
-  tabs?: Array<{
-    label: string;
-    to: string;
-    end?: boolean;
-    active?: boolean;
-    // Shown instead of the label when the content area is narrow.
-    short?: string;
-  }>;
-  actions?: ReactNode;
-}) {
-  const off = useContext(TopbarOff);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => setSlot(document.getElementById("topbar-slot")), []);
-  // A sideways-scrolling tab strip keeps the current tab visible.
-  useEffect(() => {
-    slot
-      ?.querySelector(".seg .active")
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  });
-  if (!slot || off) return null;
-  return createPortal(
-    <>
-      <nav aria-label="Breadcrumb" className="crumbs">
-        {crumbs.map((c, i) => (
-          <span key={i}>
-            {i > 0 && <span aria-hidden="true"> / </span>}
-            <span className={i === crumbs.length - 1 ? "here" : undefined}>
-              {c}
-            </span>
-          </span>
-        ))}
-      </nav>
-      {tabs && (
-        <div className="seg" role="tablist" aria-label="Area pages">
-          {tabs.map((t) =>
-            t.active === undefined ? (
-              <NavLink
-                key={t.to}
-                to={t.to}
-                end={t.end ?? true}
-                role="tab"
-                title={t.label}
-              >
-                {t.short ? (
-                  <>
-                    <span className="t-long">{t.label}</span>
-                    <span className="t-short">{t.short}</span>
-                  </>
-                ) : (
-                  t.label
-                )}
-              </NavLink>
-            ) : (
-              <Link
-                key={t.to}
-                to={t.to}
-                role="tab"
-                aria-selected={t.active}
-                className={t.active ? "active" : undefined}
-                title={t.label}
-              >
-                {t.short ? (
-                  <>
-                    <span className="t-long">{t.label}</span>
-                    <span className="t-short">{t.short}</span>
-                  </>
-                ) : (
-                  t.label
-                )}
-              </Link>
-            ),
-          )}
-        </div>
-      )}
-      {actions && (
-        <div className="row" style={{ gap: 8 }}>
-          {actions}
-        </div>
-      )}
-    </>,
-    slot,
-  );
-}
 
 // --- Page sections -------------------------------------------------------------------------------
 
@@ -226,7 +122,7 @@ export function StateBadge({
       : v.charAt(0).toUpperCase() + v.slice(1).replace("_", " "));
   return (
     <span className={`pill tone-${v === "none" ? "muted" : toneOf(v)}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      {/* The status shape of the design language (§5), so old pages read like the rebuilt ones. */}
+      {/* The status shape of the design language (§5). */}
       {v !== "none" && (
         <span
           className="ox-pip"
@@ -355,53 +251,6 @@ export function LimitBar({
       </span>
       {!compact && <span className="lb-label">{label}</span>}
     </span>
-  );
-}
-
-const CHECKED_WORD = {
-  ok: "OK",
-  warn: "Look",
-  fail: "Problem",
-  skip: "Not checked",
-};
-
-// What OpsX checked, one line each: a word and an icon for the result, the step, the short answer. The full
-// answer and the exact query open on demand.
-export function Checked({
-  steps,
-}: {
-  steps: Array<{
-    name: string;
-    state: "ok" | "warn" | "fail" | "skip";
-    // Overrides the result word (e.g. "Ruled out", "Evidence").
-    word?: string;
-    short: ReactNode;
-    more?: ReactNode;
-    query?: string;
-  }>;
-}) {
-  return (
-    <ul className="checked">
-      {steps.map((s, i) => (
-        <li key={i}>
-          <span className={`ck tone-${toneOf(s.state)}`}>
-            {STEP_ICON[s.state]}
-            {s.word ?? CHECKED_WORD[s.state]}
-          </span>
-          <span className="stack" style={{ gap: 2, minWidth: 0 }}>
-            <span className="ck-name">{s.name}</span>
-            {s.short && <span className="small muted">{s.short}</span>}
-            {(s.more || s.query) && (
-              <details className="ck-more">
-                <summary>Details</summary>
-                {s.more && <div className="small">{s.more}</div>}
-                {s.query && <code className="mono ck-query">{s.query}</code>}
-              </details>
-            )}
-          </span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -662,43 +511,6 @@ export function Distribution({
 
 // --- Steps and timelines -------------------------------------------------------------------------
 
-const STEP_ICON = {
-  ok: <Check size={13} />,
-  warn: <Minus size={13} />,
-  fail: <X size={13} />,
-  skip: <Circle size={11} />,
-};
-
-export function Steps({
-  steps,
-}: {
-  steps: Array<{
-    name: string;
-    state: "ok" | "warn" | "fail" | "skip";
-    detail: string;
-    fix?: string;
-  }>;
-}) {
-  return (
-    <ol className="numsteps">
-      {steps.map((s, i) => (
-        <li key={i}>
-          <span className={`n tone-${toneOf(s.state)}`} aria-label={s.state}>
-            {STEP_ICON[s.state]}
-          </span>
-          <span className="stack" style={{ gap: 2 }}>
-            <strong>{s.name}</strong>
-            <span className="small muted">{s.detail}</span>
-            {s.fix && s.state !== "ok" && (
-              <span className="small">Fix: {s.fix}</span>
-            )}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 export function KeyValues({ rows }: { rows: Array<[ReactNode, ReactNode]> }) {
   return (
     <dl className="kv">
@@ -712,69 +524,3 @@ export function KeyValues({ rows }: { rows: Array<[ReactNode, ReactNode]> }) {
   );
 }
 
-export const timeLabel = (iso: string, timeZone?: string) =>
-  new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
-export const dayLabel = (iso: string) =>
-  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(
-    new Date(iso),
-  );
-
-// Small daily strip (e.g. 30 days): one bar per day, green = all Healthy, red = some not, hatched = no checks.
-export function DayStrip({
-  days,
-  label,
-}: {
-  days: Array<{ day: string; value: number | null }>;
-  label: string;
-}) {
-  const hover = useHover(days.length);
-  const d = hover.active === null ? null : days[hover.active];
-  return (
-    <div
-      className="strip"
-      role="img"
-      aria-label={`${label}: ${days.map((x) => `${x.day} ${x.value === null ? "no checks" : `${x.value}%`}`).join(", ")}`}
-      {...hover.props}
-    >
-      {days.map((x, i) => (
-        <span
-          key={x.day}
-          className={`${
-            x.value === null
-              ? "gap"
-              : x.value >= 99
-                ? "bg-ok"
-                : x.value >= 90
-                  ? "bg-warn"
-                  : "bg-bad"
-          }${hover.active === i ? " on" : ""}`}
-          style={{
-            height: x.value === null ? "100%" : `${Math.max(35, x.value)}%`,
-          }}
-          onMouseEnter={() => hover.setActive(i)}
-        />
-      ))}
-      {d && (
-        <HoverCard
-          index={hover.active!}
-          count={days.length}
-          bottom="calc(100% + 6px)"
-          lines={[
-            new Date(`${d.day}T12:00:00Z`).toLocaleDateString("en-GB", {
-              weekday: "short",
-              day: "numeric",
-              month: "short",
-            }),
-            d.value === null
-              ? "no checks ran — not counted as good"
-              : `${d.value}% of checks Healthy`,
-          ]}
-        />
-      )}
-    </div>
-  );
-}

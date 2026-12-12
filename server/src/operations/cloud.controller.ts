@@ -1,23 +1,10 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Delete,
-  Get,
-  NotFoundException,
-  Param,
-  Post,
-  Query,
-  Req,
-  Res,
-} from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { Response } from "express";
 import { audit, clientIp } from "../audit";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query } from "../db";
 import { text, uuid } from "../validate";
-import { accounts, scopeRegions } from "../aws/inventory";
 import { REGION } from "./types";
 import { STACK_NAME } from "./actions-stack";
 import {
@@ -26,14 +13,7 @@ import {
   diffTemplates,
   type Row,
 } from "./templates";
-import {
-  PROVIDERS,
-  assess,
-  clonePlan,
-  readiness,
-  type CloneStep,
-  type Provider,
-} from "./planning";
+import { PROVIDERS, assess, clonePlan, type CloneStep, type Provider } from "./planning";
 
 // Templates & Migration and Backup & Recovery (Cloud Operations Phases 3–5). Everything here reads or plans; every
 // step that changes AWS is an operation (/api/aws/operations) with its own preview, policy, approval and audit.
@@ -56,11 +36,13 @@ const TEMPLATE_LIST = `SELECT DISTINCT ON (t.id) t.id, t.version, t.name, t.note
 @Controller("aws/templates")
 @Roles("engineer", "soc_lead", "admin")
 export class TemplatesController {
+  // The infrastructure templates made from discovered VPCs.
   @Get()
   list() {
     return query(`${TEMPLATE_LIST} ORDER BY t.id, t.version DESC`);
   }
 
+  // The discovered VPCs a template can be made from.
   @Get("vpcs")
   vpcs(@Query("accountRef") accountRef: string) {
     return query(
@@ -144,6 +126,7 @@ export class TemplatesController {
     };
   }
 
+  // The current values a template's parameters need in a Region.
   @Get("resolve")
   async resolve(
     @Query("accountRef") accountRef: string,
@@ -161,6 +144,7 @@ export class TemplatesController {
     return { row: r?.id ?? null };
   }
 
+  // How each resource type could move to another Region or provider. An assessment, not a migration.
   @Get("portability")
   async portability(
     @Query("accountRef") accountRef: string,
@@ -192,6 +176,7 @@ export class TemplatesController {
 
   // ---- Clone plans ----
 
+  // The plans to copy an environment to another Region or account.
   @Get("clone-plans")
   clonePlans() {
     return query(
@@ -202,6 +187,7 @@ export class TemplatesController {
     );
   }
 
+  // Make a clone plan: operations, checks and manual steps in order.
   @Post("clone-plans")
   async createClonePlan(@Body() b: B, @Req() req: AuthedRequest) {
     const templateId = uuid(String(b?.templateId ?? ""));
@@ -277,6 +263,7 @@ export class TemplatesController {
     return row;
   }
 
+  // One clone plan with the state of each step.
   @Get("clone-plans/:id")
   async clonePlanDetail(@Param("id") id: string) {
     const c = await one<{
@@ -346,6 +333,7 @@ export class TemplatesController {
     return { ok: true };
   }
 
+  // A template version as a CloudFormation file.
   @Get(":id/:version/download")
   async download(
     @Param("id") id: string,
@@ -366,6 +354,7 @@ export class TemplatesController {
     res.end(JSON.stringify(t.body, null, 2));
   }
 
+  // A template's versions.
   @Get(":id")
   async versions(@Param("id") id: string) {
     const v = await query(
@@ -377,6 +366,7 @@ export class TemplatesController {
     return v;
   }
 
+  // One version of a template, with what it can't recreate.
   @Get(":id/:version")
   async version(@Param("id") id: string, @Param("version") version: string) {
     const t = await one<{ body: Record<string, unknown> }>(

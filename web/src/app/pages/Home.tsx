@@ -1,5 +1,5 @@
 import { capAll, useBlock, useReportFacts } from "../report/source";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronRight, Waves } from "lucide-react";
 import { api } from "../../api";
@@ -18,13 +18,12 @@ import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, V3Page } from "../page";
 import { AddConnection } from "../add-connection";
 import { ago, agoText, pipOf, StatusPip, type PipState } from "../status";
-import { fmtDay, areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from "../ds";
+import { fmtDay, areaWord, Panel, plural, Posture, ProblemRow, TEXT, WORD } from "../ds";
 import { DeliveryLine, HopLegend } from "../delivery-line";
 
-// Home · Command Center, in the OpsX design language (docs/design/DESIGN_LANGUAGE.md). Approved prototype:
-// canvas "OpsX Home — Command Center prototype" (26 Nov 2026). Question: "What is happening, what matters, and what
+// Home · Command Center, in the OpsX design language (docs/frontend/design-language.md). Question: "What is happening, what matters, and what
 // do I do next?" The brief answers it in one sentence; the panels below support it, each in its own shape.
-// Read only. Owner APIs (unchanged from the previous Home): /api/situations + /api/issues (problems), /api/portfolio,
+// Read only. Owner APIs: /api/situations + /api/issues (problems), /api/portfolio,
 // /api/console/overview, /api/ingestion/fleet, /api/aws/accounts, /api/aws/command-center.
 
 export interface Env {
@@ -147,7 +146,7 @@ export function HomePage() {
         </Panel>
         <Panel className="col-span-12 xl:col-span-5" title="Customers" sub={scope ? "select again for all customers" : "select one to scope the page"} right="14 days · share of checks healthy" delay={0.1}>
           {!portfolio ? <LoadingBlock rows={4} /> : customers.length === 0 ? <EmptyNote title="No customer yet">Add a customer and connect their Splunk in Settings › Connections.</EmptyNote> : (
-            // Part 3 (scale): the customers that need attention first, six at a time; every customer is one click away.
+            // The customers that need attention first, six at a time; every customer is one click away.
             <div className="flex flex-col gap-2.5">
               {[...customers]
                 .sort((a, b) => (prob.byCustomer.get(b.id)?.open ?? 0) - (prob.byCustomer.get(a.id)?.open ?? 0) || (b.checks.total - b.checks.healthy) - (a.checks.total - a.checks.healthy) || a.name.localeCompare(b.name))
@@ -200,7 +199,7 @@ export function HomePage() {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-// Phase 7 · the platform at a glance (from the approved canvas): Splunk, backups and AWS spend, one tile each, every
+// The platform at a glance: Splunk, backups and AWS spend, one tile each, every
 // figure from a real read with its own empty, error and permission state. Each tile opens its workspace.
 interface RecoveryLite {
   servers: Array<{ id: string; group: string }>;
@@ -307,7 +306,7 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
   const share = counted.length ? broken / counted.length : 0;
   const mode = lead?.customerId ? portfolio.find((c) => c.id === lead.customerId)?.status : null;
   return (
-    // Phase 7: a quiet panel; the ring and the state word carry the colour, not a tinted wash.
+    // A quiet panel; the ring and the state word carry the colour, not a tinted wash.
     <section ref={data} aria-label="What matters now" className="ox-rise relative grid grid-cols-1 items-center gap-x-7 gap-y-4 overflow-hidden rounded-[14px] border bg-sidebar p-5 md:p-6 xl:grid-cols-[minmax(0,1fr)_auto]">
       <div className="flex min-w-0 items-center gap-5">
         {/* 88 px so the word under the number fits inside the ring (it was clipped at 76 px). */}
@@ -411,7 +410,7 @@ export function PathView({ rows, envOf, portfolio, problems }: { rows: Overview[
                   },
                   { label: "OpsX", state: null, self: true, value: pf ? `${pf.checks.total} checks` : "—", note: pf ? (pf.status === "live" ? (pf.checks.unknown ? `${pf.checks.unknown} cannot be evaluated` : "all evaluated") : "onboarding: no alerts sent") : "" },
                 ]}
-                // Only a verified hop moves (owner, 11 Dec). Healthy checks prove data from the sources reaches Splunk,
+                // Only a verified hop moves. Healthy checks prove data from the sources reaches Splunk,
                 // through collection; degraded checks prove it arrives late or partly. OpsX's own reads prove the last hop.
                 hops={[
                   telemetryBroken && env?.reachable

@@ -1,4 +1,4 @@
-// One customer's ingestion today, in one word, for the summary across customers (Part 5). Pure; ingestion-status.test.ts.
+// One customer's ingestion today, in one word, for the summary across customers. Pure; ingestion-status.test.ts.
 // No reading today, or only an old one, is unknown: never "within allowance". Already over stays over: that happened.
 
 export type IngestionKey = "over" | "may_pass" | "watch" | "unknown" | "within";
@@ -17,4 +17,3 @@ export function ingestionStatus(r: { usedMib: number | null; percent: number | n
   if (r.signal === "low") return { key: "watch", tone: "warn", word: "Unusually low" };
   return { key: "within", tone: "ok", word: "Within allowance" };
 }
-export const INGESTION_ORDER: IngestionKey[] = ["over", "may_pass", "watch", "unknown", "within"];

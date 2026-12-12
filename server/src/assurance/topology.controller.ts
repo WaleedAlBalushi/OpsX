@@ -40,6 +40,7 @@ async function layoutOf(view: string) {
 
 @Controller("topology")
 export class TopologyController {
+  // The kinds and relations a person may record, with their meaning.
   @Get("vocabulary")
   vocabulary() {
     return {
@@ -61,6 +62,7 @@ export class TopologyController {
     return { ...graph, layout: await layoutOf("fleet") };
   }
 
+  // One customer's graph: sources, forwarders, indexes, Splunk and recorded resources.
   @Get("customers/:id")
   async customer(@Param("id") id: string) {
     if (!(await one("SELECT 1 FROM customers WHERE id = $1", [uuid(id)])))
@@ -94,6 +96,7 @@ export class TopologyController {
     return { start, entries: impactOf(graph, start) };
   }
 
+  // Record a resource OpsX can't discover.
   @Post("nodes")
   @Roles("admin", "soc_lead", "engineer")
   async addNode(
@@ -129,6 +132,7 @@ export class TopologyController {
     return row;
   }
 
+  // Edit a recorded resource.
   @Patch("nodes/:id")
   @Roles("admin", "soc_lead", "engineer")
   async editNode(
@@ -163,6 +167,7 @@ export class TopologyController {
     return { ok: true };
   }
 
+  // Remove a recorded resource and its recorded links.
   @Delete("nodes/:id")
   @Roles("admin", "soc_lead", "engineer")
   async removeNode(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -190,6 +195,7 @@ export class TopologyController {
     return { ok: true };
   }
 
+  // Record a relationship OpsX can't discover.
   @Post("links")
   @Roles("admin", "soc_lead", "engineer")
   async addLink(
@@ -236,6 +242,7 @@ export class TopologyController {
     }
   }
 
+  // Remove a recorded relationship. Discovered ones can't be removed.
   @Delete("links/:id")
   @Roles("admin", "soc_lead", "engineer")
   async removeLink(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -294,6 +301,7 @@ export class TopologyController {
     return { ok: true };
   }
 
+  // Forget the saved positions of a diagram.
   @Delete("layout/:view")
   @Roles("admin", "soc_lead", "engineer")
   async resetLayout(@Param("view") view: string, @Req() req: AuthedRequest) {

@@ -12,7 +12,7 @@ import { effectiveText, excerpt, MAX_EVIDENCE, sha } from "./evidence";
 import { filterLog, isLogPath } from "./log-components";
 import { APP_NAME, cleanPath, CONF_NAME, STANZA, type BtoolAnswer } from "./protocol";
 
-// Save as evidence (Phase 4 §5, IA restructure S4): attach a file excerpt, an effective view or a log excerpt to an
+// Save as evidence: attach a file excerpt, an effective view or a log excerpt to an
 // investigation. OpsX re-reads it on the server itself (never trusts text from the browser), records where and when,
 // the file's SHA-256 and change time, the customer and the server, and keeps the excerpt unchanged. Engineers, SOC
 // leads and admins who may view that Splunk or server.
@@ -50,6 +50,7 @@ interface Owner {
 
 @Controller()
 export class ConfigEvidenceController {
+  // Save a configuration excerpt, an effective view or log lines as evidence. OpsX reads them again itself.
   @Post("splunk/config/:id/evidence")
   @Roles(...ENGINEERS)
   async splunk(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -122,6 +123,7 @@ export class ConfigEvidenceController {
     return this.save(req, s, "splunk_config", a.splunkId, a.splunkName, owner, row, note);
   }
 
+  // Save an excerpt of a server file as evidence on a situation. OpsX reads the file again itself.
   @Post("server-files/:id/evidence")
   @Roles(...ENGINEERS)
   async server(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {

@@ -16,7 +16,7 @@ export interface InstallOptions {
   config?: boolean;
   /** The configuration reader's own SSH key (a separate user); leave empty for AWS SSM. */
   configSshKey?: string;
-  /** Also install the apply step for approved configuration changes (P4.4; implies config). */
+  /** Also install the apply step for approved configuration changes (implies config). */
   apply?: boolean;
   /** The apply step's own SSH key (a third user); leave empty for AWS SSM. */
   applySshKey?: string;

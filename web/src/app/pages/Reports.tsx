@@ -1,8 +1,8 @@
+// Reports: choose one, read it on screen, export it.
 import { Link, useSearchParams } from "react-router-dom";
 import { useEffect } from "react";
 import { ArrowLeft, ArrowRight, FileText } from "lucide-react";
 import { api } from "../../api";
-import { TopbarOff } from "../../kit";
 import { useInScope, useScope } from "../../scope";
 import { customerParam } from "../../scope-url";
 import { useLoad } from "../../ui";
@@ -141,9 +141,7 @@ export function ReportsPage() {
               {entry.key === "ingestion" && <IngestionDoc />}
               {entry.key === "aws" && <AwsDoc />}
               {entry.key === "coverage" && (
-                <TopbarOff.Provider value={true}>
-                  <div className="stack"><Coverage /></div>
-                </TopbarOff.Provider>
+                <div className="stack"><Coverage /></div>
               )}
               {entry.key === "hosts" && <HostDoc />}
               {entry.key === "evidence" && proof && !proof.startsWith("s:") && <EvidenceDoc id={proof} />}

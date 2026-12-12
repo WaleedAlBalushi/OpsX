@@ -1,6 +1,6 @@
 import { query } from "../db";
 
-// One definition of "open problem" for every client (R15). The web app applies the same rules to the rows it lists
+// One definition of "open problem" for every client. The web app applies the same rules to the rows it lists
 // (web/src/app/problems.ts); this is the count for the API, opsxctl and integrations, so nobody counts alarms instead.
 //
 // - A problem is one open situation, or one open alarm that no listed situation holds.

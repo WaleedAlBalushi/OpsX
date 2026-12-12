@@ -166,7 +166,7 @@ export function matchKnown(
   };
 }
 
-// One line for Slack and summaries: "Seen before (2×): customer side — Customer configuration change … (12 Oct)".
+// One line for notifications and summaries: "Seen before (2×): customer side — Customer configuration change … (12 Oct)".
 export function knownLine(k: {
   matches: KnownMatch[];
   repeats: number;

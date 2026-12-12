@@ -11,7 +11,7 @@ import "./aws.css";
 import { Explain } from "../app/explain";
 import { SendToManagerButton } from "../app/send-to-manager";
 
-// AWS Control Center (Cloud Operations Phase 2, docs/CLOUD_OPERATIONS_PLAN.md, ADR-0010). Owner API: /api/aws/operations.
+// AWS Control Center (docs/automation/operations.md, ADR-0010). Owner API: /api/aws/operations.
 // One path for every change: preview (live state, changes, risk, cost, policy) → request → approval if needed →
 // the operator executes with the change role → read-back decides the result → Activity Log.
 
@@ -215,7 +215,7 @@ export function ManagePanel({ rowId }: { rowId: string }) {
     cat.reload();
     ops.reload();
   };
-  // Part 3 (owner): one reason when every action is blocked the same way (it was repeated under each action), then
+  // one reason when every action is blocked the same way (it was repeated under each action), then
   // compact rows: risk, name, what it needs, Preview.
   const why = (a: CatalogAction) =>
     cat.data!.paused
@@ -552,7 +552,7 @@ export function RequestDrawer({
                   <button className="btn btn-primary" disabled={busy}>
                     {busy ? "Sending…" : p.policy.decision === "approve" ? "Request approval" : `${p.label} now`}
                   </button>
-                  {/* Or ask a manager first, with what this preview read from AWS (final improvements part 1). */}
+                  {/* Or ask a manager first, with what this preview read from AWS. */}
                   <SendToManagerButton
                     target={() => ({
                       kind: "proposed",
@@ -1160,7 +1160,6 @@ export function ControlCenterSetup({
         {admin && (
           <AddConnection
             accounts={accounts}
-            existing={conns.data ?? []}
             onDone={conns.reload}
           />
         )}
@@ -1254,11 +1253,9 @@ export function ControlCenterSetup({
 
 function AddConnection({
   accounts,
-  existing,
   onDone,
 }: {
   accounts: Array<{ id: string; name: string }>;
-  existing: Conn[];
   onDone: () => void;
 }) {
   const free = accounts;

@@ -10,7 +10,7 @@ import { generateAgeKey, type AgeKey } from "@/lib/agekey";
 import { EmptyNote, ErrorBlock, LoadingBlock } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Disclose, Panel } from "../aws/kit";
-import { CopyButton, fieldCls } from "./SplunkConfig";
+import { fieldCls } from "./SplunkConfig";
 
 // Backups to S3 with Restic (ADR-0016 amendment 4, ADR-0026): requests and progress, history with the six results,
 // keys and storage. Owner API: /api/recovery/*. Data goes from the server straight to S3; OpsX plans, approves, verifies
@@ -102,7 +102,6 @@ export const STATE: Record<string, [string, Tone]> = {
   waiting: ["Waiting for you", "warn"], done: ["Done", "ok"], failed: ["Failed", "bad"], rejected: ["Rejected", "unk"], cancelled: ["Cancelled", "unk"],
   interrupted: ["Interrupted", "warn"],
 };
-const SUPPORT: Record<string, string> = { supported: "Supported", partial: "Partly supported", generic: "Files only", verified: "Restore verified" };
 
 /** A backup's state, in words. Verified = complete on the server and every file read back intact from S3. */
 export function evidence(p: { status: PackageStatus; store_kind: string }): [string, Tone] {
@@ -300,8 +299,8 @@ export function S3BackupActions({ p, busy, act, role }: { p: PackageRow; busy: b
           ))}
         </ul>
       )}
-      {/* Final improvements part 1 (owner): no download or retrieval here. Recovering without OpsX uses AWS, Restic and
-          the recovery key (docs/runbooks/recovery.md). */}
+      {/* no download or retrieval here. Recovering without OpsX uses AWS, Restic and
+          the recovery key (docs/operations/recovery.md). */}
       <div className="flex flex-wrap items-center gap-2">
         {role === "admin" && !p.held && <Input className="h-8 w-44" type="password" placeholder="Your password (to delete)" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => { await api.post(`/recovery/packages/${p.id}/verify`); }, "Reading every file back from S3; the result shows here when done.")}>Verify now</Button>
@@ -395,48 +394,6 @@ export function KeyGenerator({ hasPrimary, onDone }: { hasPrimary: boolean; onDo
   );
 }
 
-export function KeysPanel() {
-  const role = useAuth().me?.user.role;
-  const d = useLoad(() => api.get<Setup>("/recovery/setup"), []);
-  const { busy, err, msg, act } = useAct(d.reload);
-  const [k, setK] = useState({ name: "", publicKey: "", role: "primary" });
-  const admin = role === "admin";
-  const keys = (d.data?.keys ?? []).filter((x) => !x.retired_at);
-  return (
-    <Panel id="keys" title="Recovery keys" note="Each repository's password is escrowed in the bucket for these keys, so backups stay readable without OpsX. OpsX keeps only the public halves.">
-      <ErrorBlock error={d.error} what="the keys" />
-      <ErrorBlock error={err} what="the change" />
-      {msg && <Note>{msg}</Note>}
-      {!d.data && !d.error && <LoadingBlock rows={2} />}
-      {d.data && (
-        <div className="space-y-3 text-sm">
-          {!keys.length && <Note tone="warn">No recovery key yet. Backups need one. Generate it below: it is made in your browser, you keep the private key file, and OpsX gets only the public key.</Note>}
-          <ul className="space-y-1">
-            {keys.map((x) => (
-              <li key={x.id} className="flex flex-wrap items-center gap-2">
-                <StatusBadge tone={x.role === "primary" ? "ok" : "info"} label={x.role === "primary" ? "primary" : "break-glass"} />
-                <span>{x.name}</span> <span className="font-mono text-xs text-muted-foreground">{x.public_key.slice(0, 16)}…</span>
-                {admin && <Button size="xs" variant="ghost" disabled={busy} onClick={() => void act(() => api.del(`/recovery/keys/${x.id}`))}>Retire</Button>}
-              </li>
-            ))}
-          </ul>
-          {admin && keys.length < 2 && <KeyGenerator hasPrimary={keys.some((x) => x.role === "primary")} onDone={d.reload} />}
-          {admin && (
-            <Disclose title="Advanced: register a public key you made yourself (age-keygen)">
-              <div className="flex flex-wrap gap-2 p-2">
-                <Input className="h-8 w-40" placeholder="Name / who holds it" value={k.name} onChange={(e) => setK({ ...k, name: e.target.value })} />
-                <Input className="h-8 min-w-60 flex-1 font-mono" placeholder="age1… (public key only)" value={k.publicKey} onChange={(e) => setK({ ...k, publicKey: e.target.value })} />
-                <select className={fieldCls} value={k.role} onChange={(e) => setK({ ...k, role: e.target.value })} aria-label="Key role"><option value="primary">primary</option><option value="break_glass">break-glass</option></select>
-                <Button size="sm" disabled={busy} onClick={() => void act(() => api.post("/recovery/keys", k), "Key added.")}>Add key</Button>
-              </div>
-            </Disclose>
-          )}
-        </div>
-      )}
-    </Panel>
-  );
-}
-
 // ---- Backup storage (S3) ------------------------------------------------------------------------------------------------
 
 export interface StorageCheck { name: string; state: "ok" | "fail" | "warn"; detail: string }
@@ -446,7 +403,6 @@ export interface StorageView {
   testResult?: { checks: StorageCheck[]; recovery?: { command: string } } | null;
   obsolete?: Array<{ id: string; serverName: string; key: string; lastBackupAt: string | null; s3Bytes: number | null; coveredBy: string | null }>;
 }
-const CHECK_TONE: Record<StorageCheck["state"], Tone> = { ok: "ok", warn: "warn", fail: "bad" };
 
 /** Repositories whose item is gone from discovery: kept until an admin retires one, which OpsX allows only after proving
  *  every file of it is in a newer backup of the item that holds it now. */
@@ -484,97 +440,3 @@ export function Obsolete({ list, admin, reload }: { list: NonNullable<StorageVie
   );
 }
 
-export function StoragePanel() {
-  const admin = useAuth().me?.user.role === "admin";
-  const d = useLoad(() => api.get<StorageView>("/recovery/storage"), []);
-  const setup = useLoad(() => api.get<Setup>("/recovery/setup"), []);
-  const noKey = !!setup.data && !setup.data.keys.some((k) => !k.retired_at && k.role === "primary");
-  const { busy, err, msg, act } = useAct(d.reload);
-  const [bucket, setBucket] = useState("");
-  const running = d.data?.testState === "running";
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(d.reload, 3000);
-    return () => clearInterval(t);
-  }, [running, d.reload]);
-  const s = d.data;
-  const checks = s?.testResult?.checks ?? [];
-  const failed = checks.filter((c) => c.state === "fail").length;
-  return (
-    <Panel id="storage" title="Backup storage (S3)" note="Backups go from each server straight to this bucket, encrypted by Restic. OpsX uses short sessions in three roles, never stored keys.">
-      {!s && !d.error && <LoadingBlock rows={2} />}
-      <ErrorBlock error={d.error} what="the backup storage" />
-      <ErrorBlock error={err} what="the change" />
-      {msg && <Note>{msg}</Note>}
-      {s && !s.configured && (
-        <EmptyNote title="No backup storage connected">
-          Run the connection command (Add connection) in AWS CloudShell and choose the bucket when it lists them. OpsX then registers and tests it by itself.
-        </EmptyNote>
-      )}
-      {noKey && (
-        <div className="mt-2 space-y-2">
-          <Note tone="warn">Backups need a recovery key first: each repository's password is escrowed in the bucket for it, so backups stay readable without OpsX.</Note>
-          {admin && <KeyGenerator hasPrimary={false} onDone={setup.reload} />}
-        </div>
-      )}
-      {s?.configured && (
-        <div className="mt-3 space-y-3 text-sm">
-          <p className="flex flex-wrap items-center gap-2">
-            <StatusBadge tone={running ? "info" : s.testState === "passed" ? "ok" : s.testState === "failed" ? "bad" : "unk"}
-              label={running ? "Testing…" : s.testState === "passed" ? "Tested, all checks passed" : s.testState === "failed" ? `Test failed${failed ? ` (${failed} check${failed === 1 ? "" : "s"})` : ""}` : "Not tested"} />
-            <span className="font-mono">{s.bucket}</span>
-            <span className="text-muted-foreground">{s.region} · account {s.accountId}{s.testedAt ? ` · tested ${agoText(s.testedAt)}` : ""}</span>
-          </p>
-          {s.stale && <Note tone="warn">The last test stopped without an answer (OpsX restarted?). Run it again.</Note>}
-          {s.usage && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-2 text-xs">
-              <span><span className="text-muted-foreground">Stored</span> <span className="font-medium tabular-nums">{bytes(s.usage.storedBytes)}</span></span>
-              <span><span className="text-muted-foreground">Backed-up data</span> <span className="tabular-nums">{bytes(s.usage.logicalBytes)}</span></span>
-              <span><span className="text-muted-foreground">Backups</span> <span className="tabular-nums">{s.usage.backups}</span> in {s.usage.repositories} repositor{s.usage.repositories === 1 ? "y" : "ies"}</span>
-              <span title={`S3 Standard at $${s.usage.priceGbMonth}/GB-month; requests and downloads not included`}><span className="text-muted-foreground">Estimated</span> <span className="tabular-nums">${s.usage.monthlyCost.toFixed(2)}</span>/month</span>
-              {admin && <Button size="xs" variant="ghost" className="ml-auto" disabled={busy} onClick={() => void act(() => api.post("/recovery/storage/maintain", {}), "Upkeep runs now: prune, check and statistics per repository.")}>Run upkeep now</Button>}
-            </div>
-          )}
-          {(s.obsolete ?? []).length > 0 && <Obsolete list={s.obsolete!} admin={admin} reload={d.reload} />}
-          {admin && (
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={busy || running} onClick={() => void act(() => api.post("/recovery/storage/test", {}), "The test is running.")}>Test again</Button>
-              {s.testData && <Button size="sm" variant="ghost" disabled={busy || running} onClick={() => void act(() => api.del("/recovery/storage/test-data"), "Test data removed.")}>Remove test data</Button>}
-            </div>
-          )}
-          {checks.length > 0 && (
-            <Disclose title={`The storage test: ${checks.length} checks${failed ? `, ${failed} failed` : ""}`}>
-              <ul className="divide-y rounded-lg border">
-                {checks.map((c) => (
-                  <li key={c.name} className="flex items-start gap-2 px-3 py-2">
-                    <StatusIcon tone={CHECK_TONE[c.state]} className="mt-0.5" />
-                    <span className="min-w-56 font-medium">{c.name}</span>
-                    <span className="text-muted-foreground">{c.detail}</span>
-                  </li>
-                ))}
-              </ul>
-            </Disclose>
-          )}
-          {admin && s.testResult?.recovery && (
-            <Disclose title="Check the storage without OpsX (CloudShell)">
-              <div className="space-y-2 p-2">
-                <p className="text-muted-foreground">With your own AWS sign-in, not OpsX's roles, this reads the test repository with Restic. The password only opens this test repository.</p>
-                <pre className="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs">{s.testResult.recovery.command}</pre>
-                <CopyButton text={s.testResult.recovery.command} label="Copy the command" />
-              </div>
-            </Disclose>
-          )}
-        </div>
-      )}
-      {s && admin && (
-        <Disclose title="Advanced: use another bucket">
-          <div className="flex flex-wrap gap-2 p-2">
-            <Input className="h-8 w-72 font-mono" placeholder={s.bucket ?? "bucket name"} aria-label="Bucket name" value={bucket} onChange={(e) => setBucket(e.target.value)} />
-            <Button size="sm" disabled={busy || running || !bucket.trim()} onClick={() => void act(() => api.put("/recovery/storage", { bucket: bucket.trim() }), "Saved. The test is running.")}>Save and test</Button>
-            <p className="w-full text-xs text-muted-foreground">The bucket needs OpsX's roles first: run the connection command and choose it there. Repositories made in another bucket stay where they are.</p>
-          </div>
-        </Disclose>
-      )}
-    </Panel>
-  );
-}

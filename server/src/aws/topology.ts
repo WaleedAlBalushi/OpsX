@@ -1,4 +1,4 @@
-// AWS architecture topology (plan §7), built only from discovered resources and the links read from AWS. Pure: the
+// AWS architecture topology, built only from discovered resources and the links read from AWS. Pure: the
 // controller loads rows, this arranges them as AWS diagrams do (account → Region → VPC → Availability Zone → subnet)
 // and derives edges. Every node and edge keeps its evidence. Three layers stay apart: configured (read from AWS),
 // measured (traffic evidence; not collected without approval) and inferred (a suggestion, never a working connection).

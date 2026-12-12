@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { firstLine } from "./explain-text";
 
-// Less text on every page (owner review 11 Dec: "the typing in the content is too much, it's noisy"). An explanation
+// Less text on every page. An explanation
 // shows its first sentence only; the rest is one ⓘ away: on hover as a tip, on click (or tap) in place. Nothing is
 // deleted, so every rule a page explains is still there for whoever needs it.
 

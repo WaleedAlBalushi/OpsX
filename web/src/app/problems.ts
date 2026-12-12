@@ -1,6 +1,6 @@
 import type { Situation } from "../pages/Situations";
 
-// One definition of "open problem" for every screen (P0 of docs/rebuild/UX_REDESIGN_PLAN.md). Pure: no React, no fetch,
+// One definition of "open problem" for every screen (P0 of docs/frontend/navigation.md). Pure: no React, no fetch,
 // so the rules are unit-tested (problems.test.ts) and the sidebar, the header picker, the customer cards, the
 // Command Center and Investigations all count the same thing.
 //

@@ -3,7 +3,7 @@ import { mailConnection, sendMail } from "./assurance/change-mail";
 import { one, query } from "./db";
 import type { Analysis } from "./assurance/situations";
 
-// Notifications go by email only (owner, 11 Dec: Slack removed). The organization's email sender (Settings ›
+// Notifications go by email only (no chat channel). The organization's email sender (Settings ›
 // Connections, the one change emails use) writes to every active SOC lead and admin with an address. Only for live
 // customers and shared (SOC-owned) servers — onboarding and shadow customers are never alerted. Each send is written
 // to notification_log (delivery status) without the message body's secrets: the text never carries any.

@@ -1,7 +1,7 @@
 import { audit } from "../audit";
 import { query, tx } from "../db";
 
-// Change verification (Change Management C4). After a change is implemented, OpsX checks the conditions the request
+// Change verification. After a change is implemented, OpsX checks the conditions the request
 // chose, from evidence it records anyway. Never "no data = healthy": a check without fresh results after the work is
 // pending, and at the deadline it fails as "no evidence". All passed → Verified; one failed → Verification failed.
 

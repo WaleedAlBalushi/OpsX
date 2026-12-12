@@ -83,6 +83,7 @@ async function startTest(by: string): Promise<void> {
 
 @Controller("recovery/storage")
 export class BackupStorageController {
+  // The backup bucket: its set-up, last test, size, cost and upkeep.
   @Get()
   @Roles("viewer", "engineer", "soc_lead", "admin")
   async get(@Req() req: AuthedRequest) {
@@ -95,7 +96,7 @@ export class BackupStorageController {
   }
 
   /**
-   * Where the S3 storage goes (final improvements part 1, owner 11 Dec): every repository with what OpsX measured in S3
+   * Where the S3 storage goes: every repository with what OpsX measured in S3
    * (all object versions: the physical size, deduplicated and compressed by Restic, so nothing is counted twice), the
    * original size of its newest complete backup, how many backups it holds, the newest complete one; totals by customer;
    * and the daily measurements (growth). A person limited to some customers sees only theirs. Nothing is estimated
@@ -253,6 +254,7 @@ export class BackupStorageController {
     return { bucket, region, accountId, testState: "running" };
   }
 
+  // Test the bucket for real: write, read back, and prove that the writer can't delete.
   @Post("test")
   @Roles("admin")
   async test(@Req() req: AuthedRequest) {

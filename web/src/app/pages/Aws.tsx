@@ -1,7 +1,7 @@
 import { capAll } from "../report/source";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
-import { ArrowRight, ChevronRight, Cloud } from "lucide-react";
+import { ArrowRight, Cloud } from "lucide-react";
 import { api } from "../../api";
 import { fmtMoney, PathDiagram, type PathData, type QueueItem } from "../../console/ops";
 import { usePageControls, useScope } from "../../scope";
@@ -37,7 +37,7 @@ import { BandBars } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, SegmentBar, V3Page, KpiStrip, ViewTabs } from "../page";
 import { AddConnection } from "../add-connection";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
-import { Disclose, HowTo, Panel, Ring, Stack, Switch, Tile, TileRow } from "../aws/kit";
+import { Panel, Stack, Switch, Tile, TileRow } from "../aws/kit";
 import { FindingGroups, groupFindings } from "../aws/findings";
 import { CloudBar, useCloudAccount } from "../cloud";
 import { Explain } from "../explain";
@@ -45,16 +45,15 @@ import { Explain } from "../explain";
 // Infrastructure & Cloud · AWS (V3). Read-only: OpsX never changes AWS from these views; every number was read from
 // AWS by OpsX, nothing is sampled. Command Center: "What in this AWS account needs me now, and what is it touching?"
 // (GET /api/aws/command-center). Explore: everything discovered, as an inventory, a map, compute and storage health,
-// alarms and changes (GET /api/aws/accounts, /api/aws/resources, /api/aws/inventory). Security, cost, recovery,
-// operations and accounts are still the existing views until their milestones.
+// alarms and changes (GET /api/aws/accounts, /api/aws/resources, /api/aws/inventory). Security, Cost and Accounts each have their own part
+// below; operations embed pages/AwsControl.tsx.
 
 const V3_TABS = new Set([undefined, "explore", "security", "cost", "accounts", "recovery", "operations"]);
 
 export function AwsSection() {
   const { tab } = useParams();
   if (tab && MOVED[tab]) return <Navigate to={MOVED[tab]} replace />;
-  // The new workspace never falls back into an old page: an unknown AWS address opens the Overview. (The old pages
-  // stay reachable only under /classic/aws for side-by-side comparison until the owner accepts the rebuild.)
+  // An unknown AWS address opens the Overview.
   if (!V3_TABS.has(tab)) return <Navigate to="/aws" replace />;
   return <AwsV3 tab={tab} />;
 }
@@ -88,7 +87,7 @@ function AwsFrame({ title, tone, sub, actions, children }: { title: ReactNode; t
 }
 
 function AwsV3({ tab }: { tab: string | undefined }) {
-  // Part 4: AWS works per provider, account, Region and resource; the header's customer filter never applies here
+  // AWS works per provider, account, Region and resource; the header's customer filter never applies here
   // (it emptied the overview when a customer had been picked elsewhere). Who owns each resource is shown on it.
   // Only the overview follows the shared time window.
   usePageControls(tab ? { time: false, customer: false, note: "this AWS section shows the whole account, with its own periods" } : { time: true, customer: false });
@@ -118,7 +117,7 @@ function AwsV3({ tab }: { tab: string | undefined }) {
   ) : tab === "security" ? (
     <SecurityV3 list={list} />
   ) : tab === "cost" ? (
-    // Phase 5: Cloud Financial Intelligence, rebuilt in place (app/pages/AwsCost.tsx).
+    // Cloud Financial Intelligence, rebuilt in place (app/pages/AwsCost.tsx).
     <AwsCostV3 Frame={AwsFrame} />
   ) : tab === "operations" ? (
     <OperationsV3 list={list} />
@@ -162,7 +161,7 @@ const SEC_LABEL: Record<SecView, string> = {
 // Old views land on their new place: investigations and the indicator list are "What to fix", changes sit beside it.
 const SEC_OLD: Record<string, SecView> = { investigations: "fix", exposure: "fix", changes: "fix" };
 
-// Security (owner review 1 Dec): risks grouped by kind with the resources they affect, severity and confidence at a
+// Security: risks grouped by kind with the resources they affect, severity and confidence at a
 // glance, why / response / evidence in place; recent security changes and what OpsX can't see beside them. The
 // identity, network, logging and AWS-findings lists are one switch away. GET /api/aws/security.
 function SecurityV3({ list }: { list: Account[] }) {
@@ -283,13 +282,13 @@ function SecurityV3({ list }: { list: Account[] }) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Accounts (owner review 1 Dec): one account at a time, in five short areas instead of one long page. Overview: is it
+// Accounts: one account at a time, in five short areas instead of one long page. Overview: is it
 // healthy and what needs someone. Connection: how OpsX reaches it, the Doctor, connecting another account. Coverage &
 // permissions: what OpsX can read, gaps grouped by cause with who fixes them, the full matrix on demand.
 // Administration: IAM policy, customer tag rules, control set-up. Regions: the map. An SCP is never "add an IAM
 // permission" (causes come from AWS's own error text, server aws/denial.ts).
 
-// Accounts (final improvements part 3, owner review of part 2): one account workspace of compact boxes instead of three
+// Accounts: one account workspace of compact boxes instead of three
 // areas (app/aws/account-workspace.tsx). Old links keep working: ?area=coverage scrolls to the coverage, ?area=settings
 // (and the older connection/admin/regions views) opens the Regions and collectors drawer.
 function AccountsV3({ list, reload }: { list: Account[]; reload: () => void }) {

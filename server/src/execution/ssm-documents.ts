@@ -20,7 +20,7 @@ export interface KnownDocument {
 export const KNOWN_DOCUMENTS: KnownDocument[] = [
   {
     name: "OpsX-Diagnostic", kind: "diagnostic", label: "allow-listed diagnostic commands as opsx-diag", run: null,
-    accepts: ["'uname' '-s'"], refuses: ["'uname' '-s'; id", "$(id)"], source: "docs/runbooks/remote-commands.md",
+    accepts: ["'uname' '-s'"], refuses: ["'uname' '-s'; id", "$(id)"], source: "docs/operations/remote-commands.md",
   },
   {
     name: "OpsX-SplunkControl", kind: "control", label: "the Splunk control wrapper (status, start, stop, restart, logs)",

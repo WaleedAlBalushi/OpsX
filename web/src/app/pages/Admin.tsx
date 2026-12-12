@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Copy, RefreshCw } from "lucide-react";
 import { api, ROLE_LABEL, when, type Role } from "../../api";
 import { useAuth } from "../../auth";
@@ -11,8 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { BandBars } from "../charts";
-import { allowed, WORKSPACES } from "../nav";
-import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, KpiStrip } from "../page";
+import { ErrorBlock, Kpi, LoadingBlock, PageHeader, Section, V3Page, KpiStrip } from "../page";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
 import { localZone, Pager, SortHead, useTable } from "../table";
 
@@ -22,9 +21,6 @@ import { localZone, Pager, SortHead, useTable } from "../table";
 // /api/platform. Every change is audited by the API; nobody can change their own role or disable themselves here.
 
 export function AdminFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  const { pathname } = useLocation();
-  const role = useAuth().me?.user.role;
-  const items = (WORKSPACES.find((w) => w.id === "admin")?.items ?? []).filter((i) => role && allowed(i, role));
   return (
     <V3Page>
       <PageHeader eyebrow="Administration" title={title} tone={tone} sub={sub} actions={actions} />
@@ -463,7 +459,7 @@ export function AccountPage() {
 export function EmailSignInPage() {
   return (
     <AdminFrame title="Email sign-in" sub="Lets users connect their own Gmail or Microsoft 365 mailbox to send change emails. The organization sender (Connections) stays the default.">
-      {/* The old page draws its own title; the frame already has it, so it is hidden here (one h1 per page). */}
+      {/* The embedded component draws its own title; the frame already has it, so it is hidden here (one h1 per page). */}
       <div className="legacy legacy-nohead"><MailApps /></div>
     </AdminFrame>
   );

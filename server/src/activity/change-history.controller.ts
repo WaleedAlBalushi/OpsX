@@ -18,7 +18,7 @@ import { redact } from "../change-recorder";
 import { resolveSender } from "../assurance/change-channels.controller";
 import { readableReport, reportRef } from "../assurance/report-documents.controller";
 
-// Change History and "Send to manager" (final improvements part 1, owner 11 Dec). The list itself is the activity log
+// Change History and "Send to manager". The list itself is the activity log
 // filtered to changes (GET /activity?kind=changes); this controller adds what sits around it:
 //  - GET  summary:    what needs a manager or a second look (requests waiting, operations waiting, failures, shared
 //                     with me and not opened yet);
@@ -235,6 +235,7 @@ function render(e: Evidence, from: string, reason: string, link: string | null) 
 @Controller("change-history")
 @Roles("engineer", "soc_lead", "admin")
 export class ChangeHistoryController {
+  // What needs a second look: requests and operations waiting, failed changes, unopened shares.
   @Get("summary")
   async summary(@Req() req: AuthedRequest) {
     const r = await one<{ requests: number; operations: number; failed: number; inbox: number }>(
@@ -248,6 +249,7 @@ export class ChangeHistoryController {
     return r;
   }
 
+  // Who a change can be sent to: active SOC leads and admins, not yourself.
   @Get("managers")
   async managers(@Req() req: AuthedRequest) {
     return query<{ id: string; name: string; role: string; email: boolean }>(
@@ -263,6 +265,8 @@ export class ChangeHistoryController {
     return collectEvidence(req, b ?? {});
   }
 
+  // Send one recorded or proposed change, or a report, to a manager: in OpsX always, by email when a sender is set
+  // up.
   @Post("share")
   async share(@Body() b: Body, @Req() req: AuthedRequest) {
     const to = await one<{ id: string; name: string; email: string | null; role: string; disabled: boolean }>(
@@ -341,6 +345,7 @@ export class ChangeHistoryController {
     return { id, delivery };
   }
 
+  // What was shared with you, or by you, with its read state.
   @Get("shared")
   async shared(@Query("box") box: string | undefined, @Req() req: AuthedRequest) {
     const sent = box === "sent";
@@ -352,6 +357,7 @@ export class ChangeHistoryController {
     );
   }
 
+  // Mark one item shared with you as opened.
   @Post("shared/:id/seen")
   async seen(@Param("id") id: string, @Req() req: AuthedRequest) {
     const r = await query<{ id: string }>(

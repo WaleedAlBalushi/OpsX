@@ -1,6 +1,7 @@
+// Workflow expressions: plain references, and computed ones that run in JSONata with a time and depth limit.
 import jsonata = require("jsonata");
 
-// Phase 1 expressions: references only, never evaluated code. "{{ nodes.cpu.output.max }}" reads a value; a string
+// References: "{{ nodes.cpu.output.max }}" reads a value; a string
 // that is exactly one reference keeps the value's type, otherwise references are interpolated as text.
 // Roots: params, target, nodes.<id>.output, input, run; inside a For each also item and loop (index, count).
 

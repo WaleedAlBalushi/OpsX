@@ -243,7 +243,7 @@ export function readResult(r: ResultLike): Reading {
       };
     }
 
-    // A scheduled search (R2): did it run as approved? Execution only.
+    // A scheduled search: did it run as approved? Execution only.
     case "scheduled_search": {
       const interval = r.value ?? null;
       const state = String(d.searchState ?? "");

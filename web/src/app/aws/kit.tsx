@@ -8,7 +8,7 @@ import { ChartTip } from "../charts";
 import type { Tone } from "../status";
 import { Explain } from "../explain";
 
-// The AWS workspace kit (Phase 5 rebuild, owner review 1 Dec): one set of parts every AWS page uses, so the pages look
+// The AWS workspace kit: one set of parts every AWS page uses, so the pages look
 // and read the same. A page shows a visual answer first (tile, bar, ring), then details on demand (Disclose, HowTo).
 // Colours come from the theme tokens (dark and light). A missing value is drawn as a gap or "—", never as zero.
 
@@ -125,30 +125,6 @@ export function Stack({ parts, label }: { parts: Array<{ name: string; value: nu
           </span>
         ))}
       </div>
-    </div>
-  );
-}
-
-/** A ring for one share (coverage, budget used). `null` draws an empty dashed ring. */
-export function Ring({ parts, size = 72, children }: { parts: Array<{ value: number; tone: Tone }>; size?: number; children?: ReactNode }) {
-  const total = parts.reduce((m, p) => m + p.value, 0);
-  const r = 15.9155;
-  let at = 0;
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg viewBox="0 0 36 36" className="size-full -rotate-90" aria-hidden>
-        <circle cx="18" cy="18" r={r} fill="none" strokeWidth="3.5" className="stroke-muted" strokeDasharray={total ? undefined : "2 2"} />
-        {total > 0 &&
-          parts.map((p, i) => {
-            const len = (p.value / total) * 100;
-            const el = (
-              <circle key={i} cx="18" cy="18" r={r} fill="none" strokeWidth="3.5" strokeDasharray={`${len} ${100 - len}`} strokeDashoffset={-at} style={{ stroke: `var(--color-status-${p.tone === "unk" ? "unknown" : p.tone})` }} />
-            );
-            at += len;
-            return el;
-          })}
-      </svg>
-      {children && <div className="absolute inset-0 flex items-center justify-center text-center">{children}</div>}
     </div>
   );
 }

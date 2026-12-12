@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTION, riskFor, tierPolicy, type Ec2Port } from "./catalog";
 import { decide } from "./policy";
-import { assess, clonePlan, readiness } from "./planning";
+import { assess, clonePlan } from "./planning";
 import { buildTemplate, diffTemplates, type Row } from "./templates";
 
 const A = (id: string) => ACTION.get(id)!;
@@ -120,16 +120,6 @@ describe("planning", () => {
     expect(s.filter((x) => x.kind === "operation").map((x) => x.action)).toEqual(["ec2.create_image", "ami.copy_region", "ami.share", "cfn.change_set", "cfn.execute"]);
     expect(s.find((x) => x.action === "ami.share")!.target!.from_step).toBe(2);
     expect(s.at(-1)!.kind).toBe("manual");
-  });
-  it("readiness: unknown is never green, copies older than the RPO fail, untested plans warn", () => {
-    const base = { plan: { rpo_minutes: 60, rto_minutes: 120, region: "eu-north-1", dr_region: "eu-west-1", volumes: ["vol-1"], instances: [], has_template: true }, volumeCopies: {}, instanceImages: {}, connection: "ok" as const, drills: [], now: Date.parse("2026-11-16T12:00:00Z") };
-    expect(readiness({ ...base, drInScope: false }).state).toBe("unknown");
-    expect(readiness({ ...base, drInScope: true, volumeCopies: { "vol-1": "2026-11-16T09:00:00Z" } }).state).toBe("fail");
-    const fresh = readiness({ ...base, drInScope: true, volumeCopies: { "vol-1": "2026-11-16T11:30:00Z" } });
-    expect(fresh.state).toBe("warn");
-    expect(fresh.checks.at(-1)!.detail).toMatch(/Never tested/);
-    const drilled = readiness({ ...base, drInScope: true, volumeCopies: { "vol-1": "2026-11-16T11:30:00Z" }, drills: [{ kind: "drill", result: "succeeded", started_at: "2026-11-10T10:00:00Z", finished_at: "2026-11-10T11:00:00Z", data_point: "2026-11-10T09:30:00Z" }] });
-    expect(drilled.state).toBe("ok");
   });
   it("portability never promises one-click moves to another provider", () => {
     const r = assess(rows.slice(0, 8), "azure");
